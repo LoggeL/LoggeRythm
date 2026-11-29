@@ -42,7 +42,7 @@ from ..schemas.auth import (
     RegisterRequest,
     UserOut,
 )
-from ..services import auth_mail, google_oauth, mail, passkeys
+from ..services import auth_mail, connect_hub, google_oauth, mail, passkeys
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -310,6 +310,12 @@ def reset_password(
     )
     db.commit()
     db.refresh(user)
+    # Connect sockets and tickets were authenticated by the revoked sessions.
+    connect_hub.hub.evict_user(
+        user.id,
+        close_reason="Sessions revoked",
+        command_error="The account's sessions were revoked by a password reset",
+    )
     set_session_cookie(response, create_token(user.id))
     return _user_out(user)
 

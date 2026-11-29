@@ -1343,8 +1343,18 @@ class ConnectHub:
         if sender is not None and result_payload is not None:
             await _send_broadcast([sender], result_payload)
 
-    def evict_user(self, user_id: int) -> None:
-        """Evict a deleted user's live Connect room, tickets, pending commands, and sockets."""
+    def evict_user(
+        self,
+        user_id: int,
+        *,
+        close_reason: str = "Account deleted",
+        command_error: str = "User account was deleted",
+    ) -> None:
+        """Evict a user's live Connect room, tickets, pending commands, and sockets.
+
+        Used when the account is deleted and when a password reset revokes its
+        sessions (sockets authenticated by those sessions must not live on).
+        """
         with self._lock:
             room = self._rooms.pop(user_id, None)
             stale_tickets = [k for k, v in self._tickets.items() if v.user_id == user_id]
@@ -1353,7 +1363,7 @@ class ConnectHub:
             conns: list[DeviceConnection] = []
             if room is not None:
                 for entry in room.pending_commands.values():
-                    entry.resolve(False, "User account was deleted")
+                    entry.resolve(False, command_error)
                 room.pending_commands.clear()
                 conns = list(room.devices.values())
                 room.devices.clear()
@@ -1361,7 +1371,7 @@ class ConnectHub:
         async def _close_conn(target: DeviceConnection) -> None:
             try:
                 async with target.send_lock:
-                    await target.websocket.close(code=4401, reason="Account deleted")
+                    await target.websocket.close(code=4401, reason=close_reason)
             except Exception:  # noqa: BLE001 — socket may already be closed
                 pass
 

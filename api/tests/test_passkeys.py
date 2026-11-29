@@ -33,7 +33,7 @@ from app.main import _run_column_migrations
 from app.routers import auth as auth_router
 from app.routers import passkeys as passkeys_router
 from app.routers import profile as profile_router
-from app.services import mail, passkeys
+from app.services import connect_hub, mail, passkeys
 
 WEB_ORIGIN = "https://music.example.com"
 RP_ID = "music.example.com"
@@ -632,10 +632,19 @@ class PasskeyTests(unittest.TestCase):
             )
             db.commit()
 
-        reset = self.client.post(
-            "/api/auth/password/reset",
-            json={"token": "reset-token-for-the-squatted-account", "password": "a new strong password"},
-        )
+        stale_ticket, _ = connect_hub.hub.issue_ticket(victim_id)
+        with patch.object(
+            connect_hub.hub, "evict_user", wraps=connect_hub.hub.evict_user
+        ) as evict:
+            reset = self.client.post(
+                "/api/auth/password/reset",
+                json={"token": "reset-token-for-the-squatted-account", "password": "a new strong password"},
+            )
+        evict.assert_called_once()
+        self.assertEqual(evict.call_args.args, (victim_id,))
+        # Connect tickets issued for the revoked sessions are gone.
+        self.assertIsNone(connect_hub.hub.consume_ticket(stale_ticket))
+
         self.assertEqual(reset.status_code, 200, reset.text)
         self.assertTrue(reset.json()["has_password"])
         with self.db() as db:
