@@ -52,6 +52,8 @@ class User(Base):
     google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Random WebAuthn user handle (base64url), assigned with the first passkey.
     webauthn_user_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Sessions (JWT iat) issued before this instant are revoked, e.g. by a password reset.
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

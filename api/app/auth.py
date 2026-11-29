@@ -1,6 +1,7 @@
 """Authentication: argon2 password hashing, JWT in an httpOnly cookie."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Cookie, Depends, HTTPException, Response, Security, status
@@ -63,13 +64,50 @@ def create_token(user_id: int) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def _decode_user_id(token: str) -> int | None:
+@dataclass(frozen=True)
+class SessionClaims:
+    user_id: int
+    issued_at: int  # JWT ``iat``, whole seconds since the epoch
+
+
+def _decode_session(token: str) -> SessionClaims | None:
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
         sub = payload.get("sub")
-        return int(sub) if sub is not None else None
-    except (JWTError, ValueError):
+        iat = payload.get("iat")
+        if sub is None or iat is None:
+            return None
+        return SessionClaims(user_id=int(sub), issued_at=int(iat))
+    except (JWTError, ValueError, TypeError):
         return None
+
+
+def session_is_current(user: User, issued_at: int) -> bool:
+    """False for sessions issued before the account's last revocation (password reset)."""
+    cutoff = user.sessions_valid_after
+    if cutoff is None:
+        return True
+    return issued_at >= int(cutoff.replace(tzinfo=timezone.utc).timestamp())
+
+
+def revoke_sessions(user: User) -> None:
+    """End every session issued so far; tokens created from now on stay valid.
+
+    Stored with whole seconds because ``iat`` has whole seconds: a token made
+    in the same request (same second) must not be revoked with the rest.
+    """
+    user.sessions_valid_after = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
+def user_for_session(db: Session, token: str | None) -> User | None:
+    """The account a session cookie belongs to, or None if it is invalid or revoked."""
+    claims = _decode_session(token) if token else None
+    if claims is None:
+        return None
+    user = db.get(User, claims.user_id)
+    if user is None or not session_is_current(user, claims.issued_at):
+        return None
+    return user
 
 
 # --- cookie helpers -------------------------------------------------------
@@ -101,12 +139,7 @@ def get_current_user_optional(
     db: Session = Depends(get_db),
 ) -> User | None:
     """Return the authenticated user or None (anonymous browse allowed)."""
-    if not sf_session:
-        return None
-    user_id = _decode_user_id(sf_session)
-    if user_id is None:
-        return None
-    return db.get(User, user_id)
+    return user_for_session(db, sf_session)
 
 
 def get_current_user(
@@ -114,8 +147,7 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     """Return an approved authenticated user or raise 401/403."""
-    user_id = _decode_user_id(sf_session) if sf_session else None
-    user = db.get(User, user_id) if user_id is not None else None
+    user = user_for_session(db, sf_session)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
@@ -133,8 +165,7 @@ def get_current_session_user(
     db: Session = Depends(get_db),
 ) -> User:
     """Return the cookie user, including pending accounts, or raise 401."""
-    user_id = _decode_user_id(sf_session) if sf_session else None
-    user = db.get(User, user_id) if user_id is not None else None
+    user = user_for_session(db, sf_session)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"

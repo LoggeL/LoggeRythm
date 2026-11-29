@@ -16,7 +16,7 @@ from fastapi.security import APIKeyCookie
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import _decode_user_id, _session_cookie_scheme
+from .auth import _session_cookie_scheme, user_for_session
 from .config import COOKIE_MAX_AGE, COOKIE_SAMESITE, COOKIE_SECURE
 from .db.models import PartyGuest, User
 from .db.session import get_db
@@ -119,8 +119,7 @@ def get_party_actor(
     identifies an anonymous guest. A pending account without a guest token
     gets the usual 403; nobody at all gets 401.
     """
-    user_id = _decode_user_id(sf_session) if sf_session else None
-    user = db.get(User, user_id) if user_id is not None else None
+    user = user_for_session(db, sf_session)
     if user is not None and (user.is_approved or user.is_admin):
         return PartyActor(user=user)
     if sf_party_guest:

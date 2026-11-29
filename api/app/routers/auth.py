@@ -16,6 +16,7 @@ from ..auth import (
     get_current_session_user,
     has_password,
     hash_password,
+    revoke_sessions,
     set_session_cookie,
     verify_password,
 )
@@ -295,10 +296,12 @@ def reset_password(
     if user is None:
         raise RuntimeError(f"Password reset token {row.id} points to missing user {row.user_id}")
     user.password_hash = hash_password(body.password)
-    # A reset proves control of the email address. Passkeys that existed when
-    # the link was requested are revoked: otherwise someone who squatted the
-    # address with a passwordless sign-up would keep a working sign-in after
-    # the real owner recovered the account.
+    # A reset proves control of the email address and recovers the account:
+    # every earlier session ends, and passkeys that existed when the link was
+    # requested are revoked. Otherwise someone who squatted the address with a
+    # passwordless sign-up would keep a working sign-in (or a session to add
+    # a new passkey with) after the real owner took the account over.
+    revoke_sessions(user)
     db.execute(
         delete(Passkey).where(
             Passkey.user_id == user.id,

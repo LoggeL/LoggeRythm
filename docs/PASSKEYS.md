@@ -21,11 +21,17 @@ Accounts without a password use the existing `password_hash = ""` sentinel
 user sets a password in the profile or via the reset mail.
 
 Passwordless sign-up does not verify the email address, just like password
-sign-up. A password reset therefore **revokes every passkey that existed when
-the reset link was requested**: the reset proves control of the address, and
-someone who signed up with another person's address must not keep a working
-passkey after the owner recovers the account. Passkeys added after the link
-was requested stay.
+sign-up. A password reset therefore **ends every existing session**
+(`users.sessions_valid_after`, compared with the session JWT's `iat`) and
+**revokes every passkey that existed when the reset link was requested**: the
+reset proves control of the address, and someone who signed up with another
+person's address must keep neither a working passkey nor a session to add a
+new one with after the owner recovers the account. Passkeys added after the
+link was requested stay; other devices have to sign in again.
+
+Known gap: signing in with Google links an existing account by its (Google-
+verified) email address but leaves that account's passkeys and sessions in
+place, as it already did for passwords.
 
 Sign-in errors: `404` from `/api/auth/passkeys/login/verify` means no account
 on this server has the passkey (clients suggest removing it from the password

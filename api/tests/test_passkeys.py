@@ -18,12 +18,14 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from jose import jwt as jose_jwt
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import config as cfg
+from app import auth as app_auth
 from app.auth import hash_password
 from app.db.models import InviteCode, Passkey, PasskeyChallenge, PasswordResetToken, User
 from app.db.session import Base, get_db
@@ -591,6 +593,19 @@ class PasskeyTests(unittest.TestCase):
         self.client.cookies.clear()
         requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
         with self.db() as db:
+            victim_id = db.scalar(select(User.id).where(User.email == "victim@example.com"))
+        # The squatter's sign-up session, issued a minute before the reset
+        # (iat has whole seconds, so it must be at least a second older).
+        squatter_session = jose_jwt.encode(
+            {
+                "sub": str(victim_id),
+                "iat": datetime.now(timezone.utc) - timedelta(minutes=1),
+                "exp": datetime.now(timezone.utc) + timedelta(days=1),
+            },
+            app_auth.JWT_SECRET,
+            algorithm=app_auth.JWT_ALGORITHM,
+        )
+        with self.db() as db:
             user_id = db.scalar(select(User.id).where(User.email == "victim@example.com"))
             db.add(
                 PasswordResetToken(
@@ -626,6 +641,13 @@ class PasskeyTests(unittest.TestCase):
         with self.db() as db:
             names = [row.name for row in db.scalars(select(Passkey))]
         self.assertEqual(names, ["Neu"])
+        # The new session works; the squatter's earlier one is revoked, so it
+        # can neither use the account nor add a fresh passkey.
+        self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
+        self.client.cookies.clear()
+        self.client.cookies.set("sf_session", squatter_session)
+        self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+        self.assertEqual(self.client.post("/api/auth/passkeys/register/options").status_code, 401)
         self.client.cookies.clear()
         self.assertEqual(self.login(squatter).status_code, 404)
 

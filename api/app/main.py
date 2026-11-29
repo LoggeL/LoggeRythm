@@ -163,6 +163,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.dj_transitions_enabled,
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
+    User.__table__.c.sessions_valid_after,
     StoredLyrics.__table__.c.instrumental,
     ImportJob.__table__.c.target_playlist_id,
     ImportJob.__table__.c.create_playlist_name,

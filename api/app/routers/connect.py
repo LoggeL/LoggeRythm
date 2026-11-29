@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from ..auth import _decode_user_id, get_current_user
+from ..auth import _decode_session, get_current_user, session_is_current
 from ..config import SESSION_COOKIE
 from ..db.models import User
 from ..db.session import SessionLocal
@@ -108,11 +108,17 @@ async def transfer_connect_playback(
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
-def _lookup_ws_user(user_id: int) -> tuple[int | None, bool]:
-    """Load approval status in a short-lived DB session (closed before WS loop)."""
+def _lookup_ws_user(user_id: int, issued_at: int | None) -> tuple[int | None, bool]:
+    """Load approval status in a short-lived DB session (closed before WS loop).
+
+    ``issued_at`` is the session cookie's ``iat`` (None for a ticket, which an
+    authenticated request issued moments ago); revoked sessions are rejected.
+    """
     with SessionLocal() as db:
         user = db.get(User, user_id)
         if user is None:
+            return None, False
+        if issued_at is not None and not session_is_current(user, issued_at):
             return None, False
         return user.id, bool(user.is_approved or user.is_admin)
 
@@ -127,9 +133,12 @@ async def _authenticate_ws(websocket: WebSocket) -> int | None:
     ticket = websocket.query_params.get("ticket")
 
     user_id: int | None = None
+    issued_at: int | None = None
     if session_cookie:
-        user_id = _decode_user_id(session_cookie)
-        if user_id is None and ticket:
+        claims = _decode_session(session_cookie)
+        if claims is not None:
+            user_id, issued_at = claims.user_id, claims.issued_at
+        elif ticket:
             user_id = connect_hub.hub.consume_ticket(ticket)
     elif ticket:
         user_id = connect_hub.hub.consume_ticket(ticket)
@@ -138,7 +147,7 @@ async def _authenticate_ws(websocket: WebSocket) -> int | None:
         await websocket.close(code=4401, reason="Not authenticated")
         return None
 
-    found_id, approved = await run_in_threadpool(_lookup_ws_user, user_id)
+    found_id, approved = await run_in_threadpool(_lookup_ws_user, user_id, issued_at)
     if found_id is None:
         await websocket.close(code=4401, reason="Not authenticated")
         return None
