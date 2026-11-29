@@ -12,6 +12,50 @@ export type AuthProviderLookupState =
 
 const PROVIDER_DEBOUNCE_MS = 250;
 
+interface SharedLookup {
+  promise: Promise<AuthProviders>;
+  controller: AbortController;
+  users: number;
+}
+
+const pendingLookups = new Map<string, SharedLookup>();
+
+/**
+ * One /api/auth/providers request per server at a time. The sign-in form asks
+ * for several providers at once (passkey and Google buttons); sharing the
+ * request means they always see the same answer, so one error message under
+ * the form describes them all. The request is aborted once every caller has
+ * aborted.
+ */
+export function lookupAuthProviders(server: string, signal: AbortSignal): Promise<AuthProviders> {
+  let shared = pendingLookups.get(server);
+  if (shared === undefined) {
+    const controller = new AbortController();
+    const entry: SharedLookup = {
+      controller,
+      users: 0,
+      promise: getAuthProviders(server, controller.signal).finally(() => {
+        if (pendingLookups.get(server) === entry) pendingLookups.delete(server);
+      }),
+    };
+    pendingLookups.set(server, entry);
+    shared = entry;
+  }
+  const entry = shared;
+  entry.users += 1;
+  signal.addEventListener(
+    'abort',
+    () => {
+      entry.users -= 1;
+      if (entry.users > 0) return;
+      if (pendingLookups.get(server) === entry) pendingLookups.delete(server);
+      entry.controller.abort();
+    },
+    { once: true },
+  );
+  return entry.promise;
+}
+
 /**
  * Ask the server typed into the sign-in form whether it offers one optional
  * authentication provider. Returns null while the server is invalid, the
@@ -41,7 +85,7 @@ export function useAuthProviderLookup(
     hasCheckedRef.current = true;
 
     const runLookup = () => {
-      void getAuthProviders(targetServer, controller.signal)
+      void lookupAuthProviders(targetServer, controller.signal)
         .then((providers) => {
           if (controller.signal.aborted) return;
           setState(

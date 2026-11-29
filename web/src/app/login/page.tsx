@@ -68,6 +68,10 @@ function LoginForm() {
       if (!(await browserSupportsWebAuthnAutofill())) return;
       while (!stopped) {
         renewing = false;
+        // Only the autofill path that reached verification owns the busy
+        // state; a pending suggestion aborted by the passkey button must not
+        // reset the button's spinner and in-flight guard.
+        let verifying = false;
         try {
           const ceremony = await api.passkeyLoginOptions();
           if (stopped) return;
@@ -78,6 +82,7 @@ function LoginForm() {
           const credential = await startAutofill(ceremony.options);
           clearTimeout(renewTimer);
           if (stopped) return;
+          verifying = true;
           setPasskeyLoading(true);
           inFlight.current = true;
           setError(null);
@@ -86,8 +91,10 @@ function LoginForm() {
           return;
         } catch (err) {
           clearTimeout(renewTimer);
-          inFlight.current = false;
-          setPasskeyLoading(false);
+          if (verifying) {
+            inFlight.current = false;
+            setPasskeyLoading(false);
+          }
           if (isPasskeyAborted(err)) {
             if (renewing && !stopped) continue;
             return; // unmounted, or the passkey button took over

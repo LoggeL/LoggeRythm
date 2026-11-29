@@ -61,6 +61,7 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "admin-usage-user",
   "search",
   "track-plays",
+  "passkeys",
 ]);
 
 export function isPersistedQueryKey(queryKey: readonly unknown[]): boolean {

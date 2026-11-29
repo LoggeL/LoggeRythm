@@ -20,7 +20,14 @@ from ..auth import (
     verify_password,
 )
 from ..config import COOKIE_SECURE
-from ..db.models import InviteCode, OAuthExchangeCode, OAuthState, PasswordResetToken, User
+from ..db.models import (
+    InviteCode,
+    OAuthExchangeCode,
+    OAuthState,
+    Passkey,
+    PasswordResetToken,
+    User,
+)
 from ..db.session import get_db
 from ..email_identity import find_user_by_email, normalize_email
 from ..schemas.auth import (
@@ -288,6 +295,16 @@ def reset_password(
     if user is None:
         raise RuntimeError(f"Password reset token {row.id} points to missing user {row.user_id}")
     user.password_hash = hash_password(body.password)
+    # A reset proves control of the email address. Passkeys that existed when
+    # the link was requested are revoked: otherwise someone who squatted the
+    # address with a passwordless sign-up would keep a working sign-in after
+    # the real owner recovered the account.
+    db.execute(
+        delete(Passkey).where(
+            Passkey.user_id == user.id,
+            Passkey.created_at <= _as_naive_utc(row.created_at),
+        )
+    )
     db.commit()
     db.refresh(user)
     set_session_cookie(response, create_token(user.id))

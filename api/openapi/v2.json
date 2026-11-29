@@ -8183,6 +8183,12 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The passkey's signature, origin or counter did not verify."
+          },
+          "404": {
+            "description": "No account on this server has this passkey."
+          },
           "422": {
             "content": {
               "application/json": {

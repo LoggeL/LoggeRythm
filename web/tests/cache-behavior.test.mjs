@@ -113,6 +113,8 @@ test("an account change removes private and wrong-user cached queries", () => {
   assert.equal(shouldRemoveQueryForUserChange(["search", "track", "Queen"], "user-b"), true);
   assert.equal(shouldRemoveQueryForUserChange(["search", "track", "Queen"]), true);
   assert.equal(shouldRemoveQueryForUserChange(["track-plays", "1,2"], "user-b"), true);
+  assert.equal(shouldRemoveQueryForUserChange(["passkeys"], "user-b"), true);
+  assert.equal(shouldRemoveQueryForUserChange(["passkeys"]), true);
   assert.equal(
     shouldRemoveQueryForUserChange(["release-radar", "user-a"], "user-b"),
     true,

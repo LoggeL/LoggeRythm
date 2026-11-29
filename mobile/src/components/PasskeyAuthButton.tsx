@@ -25,8 +25,9 @@ export function PasskeyAuthButton({
     'passkey',
     strings.auth.googleProvidersUnavailable,
   );
-  // A failed lookup is the same /api/auth/providers request GoogleAuthButton
-  // makes, and that button already shows its error under the form.
+  // The lookup shares its /api/auth/providers request with GoogleAuthButton
+  // (lookupAuthProviders), so a failure is the same one that button already
+  // shows under the form.
   if (state === null || state.kind !== 'ready') return null;
 
   const label = creatingAccount

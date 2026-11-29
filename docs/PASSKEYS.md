@@ -20,6 +20,18 @@ Accounts without a password use the existing `password_hash = ""` sentinel
 (as Google-only accounts already do); `has_password` stays `false` until the
 user sets a password in the profile or via the reset mail.
 
+Passwordless sign-up does not verify the email address, just like password
+sign-up. A password reset therefore **revokes every passkey that existed when
+the reset link was requested**: the reset proves control of the address, and
+someone who signed up with another person's address must not keep a working
+passkey after the owner recovers the account. Passkeys added after the link
+was requested stay.
+
+Sign-in errors: `404` from `/api/auth/passkeys/login/verify` means no account
+on this server has the passkey (clients suggest removing it from the password
+manager); `401` means a known passkey failed verification (origin, RP ID,
+signature, counter) and carries the cause in `detail`.
+
 ## Server configuration
 
 Nothing new to set. Passkeys are on whenever `PUBLIC_APP_URL` is a secure

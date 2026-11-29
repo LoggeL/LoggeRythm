@@ -82,7 +82,9 @@ export function passkeyErrorMessage(
     if (message) return message;
   }
   if (cause instanceof PasskeyResponseError) return strings.auth.passkeyInvalidResponse;
-  if (signingIn && cause instanceof ApiError && cause.status === 401) {
+  // /passkeys/login/verify answers 404 only for a passkey no account has; a
+  // 401 is a failed check of a known passkey and keeps the server's cause.
+  if (signingIn && cause instanceof ApiError && cause.status === 404) {
     return strings.auth.passkeyUnknown;
   }
   const presented = presentError(cause, fallbackMessage);

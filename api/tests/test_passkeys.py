@@ -25,7 +25,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import config as cfg
 from app.auth import hash_password
-from app.db.models import InviteCode, Passkey, PasskeyChallenge, User
+from app.db.models import InviteCode, Passkey, PasskeyChallenge, PasswordResetToken, User
 from app.db.session import Base, get_db
 from app.main import _run_column_migrations
 from app.routers import auth as auth_router
@@ -407,9 +407,12 @@ class PasskeyTests(unittest.TestCase):
         self.assertEqual(phish.status_code, 401)
         self.assertIn("geprüft", phish.json()["detail"])
         self.assertEqual(self.login(authenticator, rp_id="evil.test").status_code, 401)
-        self.assertEqual(self.login(SoftAuthenticator()).status_code, 401)
+        # Unknown keys are 404 so clients can tell them apart from failed checks.
+        unknown = self.login(SoftAuthenticator())
+        self.assertEqual(unknown.status_code, 404)
+        self.assertIn("kein Konto", unknown.json()["detail"])
         self.assertEqual(
-            self.login(authenticator, user_handle=b64url(os.urandom(32))).status_code, 401
+            self.login(authenticator, user_handle=b64url(os.urandom(32))).status_code, 404
         )
         self.assertNotIn("sf_session", self.client.cookies)
         # A response without userHandle is still matched by credential ID.
@@ -581,6 +584,50 @@ class PasskeyTests(unittest.TestCase):
         self.assertEqual(
             self.client.patch(f"/api/auth/passkeys/{theirs}", json={"name": "x"}).status_code, 404
         )
+
+    def test_password_reset_revokes_passkeys_that_predate_the_reset_link(self) -> None:
+        squatter = SoftAuthenticator()
+        self.signup(squatter, "victim@example.com")
+        self.client.cookies.clear()
+        requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        with self.db() as db:
+            user_id = db.scalar(select(User.id).where(User.email == "victim@example.com"))
+            db.add(
+                PasswordResetToken(
+                    user_id=user_id,
+                    token_hash=auth_router._hash_reset_token("reset-token-for-the-squatted-account"),
+                    created_at=requested_at,
+                    expires_at=requested_at + timedelta(hours=1),
+                )
+            )
+            # A passkey the owner adds after requesting the link is theirs.
+            db.add(
+                Passkey(
+                    user_id=user_id,
+                    credential_id="added-after-request",
+                    public_key=b"k",
+                    aaguid="00000000-0000-0000-0000-000000000000",
+                    sign_count=0,
+                    transports_json="[]",
+                    backed_up=False,
+                    device_type="single_device",
+                    name="Neu",
+                    created_at=requested_at + timedelta(seconds=1),
+                )
+            )
+            db.commit()
+
+        reset = self.client.post(
+            "/api/auth/password/reset",
+            json={"token": "reset-token-for-the-squatted-account", "password": "a new strong password"},
+        )
+        self.assertEqual(reset.status_code, 200, reset.text)
+        self.assertTrue(reset.json()["has_password"])
+        with self.db() as db:
+            names = [row.name for row in db.scalars(select(Passkey))]
+        self.assertEqual(names, ["Neu"])
+        self.client.cookies.clear()
+        self.assertEqual(self.login(squatter).status_code, 404)
 
     def test_account_deletion_removes_passkeys_and_ceremonies(self) -> None:
         self.signup(SoftAuthenticator(), "admin@example.com")

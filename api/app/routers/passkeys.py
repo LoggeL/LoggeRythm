@@ -184,7 +184,15 @@ def login_options(response: Response, db: Session = Depends(get_db)) -> PasskeyC
     )
 
 
-@router.post("/login/verify", response_model=UserOut, responses=_NOT_CONFIGURED_RESPONSES)
+@router.post(
+    "/login/verify",
+    response_model=UserOut,
+    responses={
+        **_NOT_CONFIGURED_RESPONSES,
+        401: {"description": "The passkey's signature, origin or counter did not verify."},
+        404: {"description": "No account on this server has this passkey."},
+    },
+)
 def login_verify(
     body: PasskeyLoginVerifyRequest,
     response: Response,
@@ -199,13 +207,15 @@ def login_verify(
     except passkeys.PasskeyError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.detail) from exc
     row = db.scalar(select(Passkey).where(Passkey.credential_id == credential_id))
+    # 404 (not 401) so clients can tell "unknown passkey, remove it from the
+    # password manager" apart from a failed verification of a known one.
     if row is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_UNKNOWN_PASSKEY)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_UNKNOWN_PASSKEY)
     user = db.get(User, row.user_id)
     if user is None:
         raise RuntimeError(f"Passkey {row.id} points to missing user {row.user_id}")
     if user_handle is not None and user_handle != user.webauthn_user_handle:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_UNKNOWN_PASSKEY)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_UNKNOWN_PASSKEY)
     try:
         verified = passkeys.verify_authentication(
             credential=body.credential,

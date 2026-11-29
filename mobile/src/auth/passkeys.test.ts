@@ -100,12 +100,18 @@ describe('passkey bridge', () => {
     );
   });
 
-  it('explains an unknown passkey only for sign-in 401s', () => {
-    const unauthorized = new ApiError(401, '{"detail":"x"}', 'x');
-    expect(passkeyErrorMessage(unauthorized, 'fallback', { signingIn: true })).toBe(
+  it('explains an unknown passkey only for sign-in 404s', () => {
+    const unknown = new ApiError(404, '{"detail":"x"}', 'x');
+    expect(passkeyErrorMessage(unknown, 'fallback', { signingIn: true })).toBe(
       strings.auth.passkeyUnknown,
     );
-    expect(passkeyErrorMessage(unauthorized, 'fallback')).toBe('fallback');
+    expect(passkeyErrorMessage(unknown, 'fallback')).not.toBe(strings.auth.passkeyUnknown);
+    // A failed check of a known passkey (wrong origin, bad signature) must not
+    // tell the user to delete a passkey that is registered.
+    const rejected = new ApiError(401, '{"detail":"x"}', 'x');
+    expect(passkeyErrorMessage(rejected, 'fallback', { signingIn: true })).not.toBe(
+      strings.auth.passkeyUnknown,
+    );
   });
 
   it('names a new passkey after the device model', () => {
