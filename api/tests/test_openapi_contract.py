@@ -238,8 +238,8 @@ class OpenApiContractTests(unittest.TestCase):
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
         self.assertEqual(len(schemas), 142)
-        self.assertEqual(len(schema["paths"]), 125)
-        self.assertEqual(len(operation_ids), 138)
+        self.assertEqual(len(schema["paths"]), 126)
+        self.assertEqual(len(operation_ids), 139)
         self.assertIn("/api/admin/likes/deduplicate", schema["paths"])
         self.assertIn("/api/admin/usage", schema["paths"])
         self.assertIn("/api/admin/usage/users/{user_id}", schema["paths"])
@@ -262,6 +262,7 @@ class OpenApiContractTests(unittest.TestCase):
             "/api/tracks/preload",
             "/api/tracks/cached-check",
             "/api/tracks/{deezer_id}/audio-meta",
+            "/api/tracks/{deezer_id}/download",
             "/api/connect/command",
             "/api/connect/transfer",
             "/api/playlists/{playlist_id}/sync-manifest",

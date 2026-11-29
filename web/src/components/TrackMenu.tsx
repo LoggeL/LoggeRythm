@@ -6,10 +6,12 @@ import type { Track } from "@/types";
 import { usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
 import { toast } from "@/store/toast";
+import { trackDownloadUrl } from "@/lib/api";
+import { trackArtistLabel } from "@/lib/trackArtists";
 import { startTrackRadio } from "@/lib/radio";
 import { useMe } from "@/hooks/useAuth";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
-import { MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
+import { DownloadIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 
 const ICON = { width: 17, height: 17 } as const;
@@ -57,6 +59,16 @@ export function useTrackMenuItems(
       },
     },
   ];
+  if (me?.is_approved || me?.is_admin) {
+    const filename = `${trackArtistLabel(track)} - ${track.title}`.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_");
+    items.push({
+      label: "Als MP3 herunterladen",
+      icon: <DownloadIcon {...ICON} />,
+      href: trackDownloadUrl(track.id),
+      download: `${filename}.mp3`,
+      onClick: () => undefined,
+    });
+  }
   if (me)
     items.push({
       label: "Zu Playlist hinzufügen…",

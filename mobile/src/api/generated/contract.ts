@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "ac7dc6b5a410ea26c3ffde6f615e14c2a01a5c0068b5e604b3850b2bf3928545" as const;
+export const GENERATED_OPENAPI_SHA256 = "7ca714c2cccf06f56f58ae9db725de5dc7b40bacf41d9c93f7477f79b9a8d6ba" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1658,6 +1658,20 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "download_track_api_tracks__deezer_id__download_get": {
+    request: {
+      path: {
+        deezer_id: string;
+      };
+    };
+    responses: {
+      "200": Blob;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: Blob;
+  };
   "end_party_api_party__code__delete": {
     request: {
       path: {
@@ -3278,6 +3292,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "download_track_api_tracks__deezer_id__download_get": {
+    method: "GET",
+    path: "/api/tracks/{deezer_id}/download",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "end_party_api_party__code__delete": {
     method: "DELETE",

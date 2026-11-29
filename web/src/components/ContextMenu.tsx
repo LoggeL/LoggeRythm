@@ -14,7 +14,7 @@ export interface ContextMenuItem {
   separated?: boolean;
   /** Render the item as a link (e.g. a file download) instead of a button. */
   href?: string;
-  download?: boolean;
+  download?: boolean | string;
 }
 
 const MENU_WIDTH = 264;

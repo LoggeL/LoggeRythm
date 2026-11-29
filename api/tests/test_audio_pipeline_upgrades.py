@@ -220,6 +220,41 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
             flac_data = zf.read(names[1])
             self.assertTrue(flac_data.startswith(b"fLaC"))
 
+    def test_single_mp3_download_preserves_bytes_and_requires_login(self) -> None:
+        mp3 = self.tmp_path / "tracks" / "555.mp3"
+        _generate_test_mp3(mp3)
+        url = "/api/tracks/555/download"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.get("/api/tracks/invalid/download", headers=self.headers).status_code, 400)
+        response = self.client.get(url, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "audio/mpeg")
+        self.assertEqual(response.headers["content-disposition"], "attachment")
+        self.assertEqual(response.content, mp3.read_bytes())
+
+    def test_single_flac_download_returns_mp3_and_keeps_source_intact(self) -> None:
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed on test host")
+        flac = self.tmp_path / "tracks" / "556.flac"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=0.2", str(flac)], check=True)
+        original = flac.read_bytes()
+        response = self.client.get("/api/tracks/556/download", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "audio/mpeg")
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-f", "mp3", "-i",
+                        "pipe:0", "-f", "null", "-"], input=response.content, check=True)
+        self.assertEqual(flac.read_bytes(), original)
+        self.assertFalse((flac.parent / "556.mp3").exists())
+
+    def test_single_download_rejects_unreadable_cached_audio(self) -> None:
+        broken = self.tmp_path / "tracks" / "557.mp3"
+        broken.write_bytes(b"invalid audio")
+        response = self.client.get("/api/tracks/557/download", headers=self.headers)
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("MP3 conversion failed", response.json()["detail"])
+        self.assertNotIn("content-disposition", response.headers)
+
     def test_stream_quality_tiers_etag_304_range_and_settings_preference(self) -> None:
         # Update user's preferred_quality via PATCH /api/me/settings
         s_resp = self.client.patch(

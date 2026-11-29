@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import subprocess
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -16,6 +18,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
@@ -331,6 +334,65 @@ def effective_stream_quality(quality: str | None, user: User) -> str:
         if getattr(user, "preferred_quality", None) in storage.VALID_QUALITIES
         else "high"
     )
+
+
+def _mp3_attachment(path: str) -> FileResponse:
+    headers = {"Content-Disposition": "attachment", "Cache-Control": "private, no-store"}
+    if storage.looks_like_mp3(path):
+        return FileResponse(path, media_type="audio/mpeg", headers=headers)
+
+    # Keep the lossless original. Each request owns its output until it has been sent.
+    temp = TemporaryDirectory(prefix="loggerythm-mp3-")
+    output = os.path.join(temp.name, "track.mp3")
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", path,
+                "-map", "0:a:0", "-map_metadata", "0",
+                "-c:a", "libmp3lame", "-q:a", "0", output,
+            ],
+            check=True,
+            capture_output=True,
+            timeout=300,
+        )
+        return FileResponse(
+            output, media_type="audio/mpeg", headers=headers,
+            background=BackgroundTask(temp.cleanup),
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        temp.cleanup()
+        reason = str(exc)
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            reason = exc.stderr.decode(errors="replace").strip()
+        raise HTTPException(status_code=500, detail=f"MP3 conversion failed: {reason}") from exc
+
+
+@router.get(
+    "/tracks/{deezer_id}/download",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Complete MP3 file for download.",
+            "content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}},
+            "headers": {"Content-Disposition": {"schema": {"type": "string"}}},
+        },
+    },
+)
+async def download_track(
+    deezer_id: str,
+    user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Download a single track as MP3, reusing a cached quality when available."""
+    if not deezer_id.isdigit():
+        raise HTTPException(status_code=400, detail="deezer_id must be numeric")
+    quality = next(
+        (tier for tier in ("high", "lossless", "saver") if storage.is_ready(deezer_id, tier)),
+        "high",
+    )
+    path = await _materialize_track(
+        deezer_id, requested_by_user_id=user.id, source="stream", quality=quality,
+    )
+    return await run_in_threadpool(_mp3_attachment, path)
 
 
 @router.get(

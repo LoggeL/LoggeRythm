@@ -725,6 +725,10 @@ export function streamUrl(trackId: string, quality?: AudioQuality): string {
   return quality ? `${base}?quality=${encodeURIComponent(quality)}` : base;
 }
 
+export function trackDownloadUrl(trackId: string): string {
+  return `${BASE}/tracks/${encodeURIComponent(trackId)}/download`;
+}
+
 export function playlistExportUrl(playlistId: string): string {
   return `${BASE}/playlists/${encodeURIComponent(playlistId)}/export`;
 }

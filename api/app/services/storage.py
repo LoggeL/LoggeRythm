@@ -173,6 +173,14 @@ def _looks_like_real_audio(path: str, size: int) -> bool:
     return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
 
 
+def looks_like_mp3(path: str) -> bool:
+    with open(path, "rb") as fh:
+        head = fh.read(4)
+    if head[:3] == b"ID3":
+        return True
+    return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+
+
 def media_type_for_path(path: str) -> str:
     """Return authoritative audio MIME type by inspecting file header bytes."""
     try:

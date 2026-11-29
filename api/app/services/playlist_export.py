@@ -54,14 +54,6 @@ def _fetch_cover_jpeg(cover_url: str, cache: dict[str, bytes]) -> bytes:
     return data
 
 
-def _looks_like_mp3_bytes(path: str) -> bool:
-    with open(path, "rb") as fh:
-        head = fh.read(4)
-    if head[:3] == b"ID3":
-        return True
-    return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
-
-
 def _safe_filename_component(value: str, field: str) -> str:
     if not value.strip():
         raise PlaylistExportError(f"Playlist export requires a non-empty {field}.")
@@ -130,7 +122,7 @@ def build_playlist_archive(
                     is_flac = storage.media_type_for_path(source_path) == "audio/flac"
                     ext = "flac" if is_flac else "mp3"
                     write_path = source_path
-                    if not is_flac and track.cover_url and _looks_like_mp3_bytes(source_path):
+                    if not is_flac and track.cover_url and storage.looks_like_mp3(source_path):
                         cover_bytes = _fetch_cover_jpeg(track.cover_url, cover_cache)
                         tfd, tagged_tmp = tempfile.mkstemp(
                             prefix="loggerhythm-export-track-",
