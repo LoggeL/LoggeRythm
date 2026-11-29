@@ -679,6 +679,18 @@ export function LockIcon(props: IconProps) {
   );
 }
 
+/** Key with a person: the usual passkey symbol. */
+export function PasskeyIcon(props: IconProps) {
+  return (
+    <svg {...strokeIcon} {...props}>
+      <circle cx="9" cy="7" r="3.5" />
+      <path d="M2.5 20v-1a5.5 5.5 0 015.5-5.5h2.5" />
+      <circle cx="17.5" cy="11.5" r="2.5" />
+      <path d="M17.5 14v6.5M17.5 17.5h2M17.5 20h1.5" />
+    </svg>
+  );
+}
+
 export function GlobeIcon(props: IconProps) {
   return (
     <svg {...strokeIcon} {...props}>

@@ -1,7 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import AuthDivider from "@/components/AuthDivider";
+import { useAuthProviders } from "@/hooks/useAuth";
 import { buildGoogleAuthStartHref, type GoogleAuthOrigin } from "@/lib/googleAuth";
 
 const LABELS = {
@@ -48,17 +48,12 @@ export default function GoogleAuthButton({
   disabled?: boolean;
   showDivider?: boolean;
 }) {
-  const { data, isError, error } = useQuery({
-    queryKey: ["auth-providers"],
-    queryFn: api.authProviders,
-    staleTime: 60_000,
-    retry: false,
-  });
+  const { data, isError, error } = useAuthProviders();
 
   if (isError) {
     return (
       <p role="alert" className="error-panel mt-4">
-        Google-Anmeldung konnte nicht geprüft werden: {error instanceof Error ? error.message : String(error)}
+        Anmeldeoptionen (Google, Passkey) konnten nicht geprüft werden: {error instanceof Error ? error.message : String(error)}
       </p>
     );
   }
@@ -68,13 +63,7 @@ export default function GoogleAuthButton({
 
   return (
     <>
-      {showDivider && (
-        <div className="my-5 flex items-center gap-3 text-xs uppercase tracking-[0.14em] text-subtle">
-          <span className="h-px flex-1 bg-hairline" />
-          <span>oder</span>
-          <span className="h-px flex-1 bg-hairline" />
-        </div>
-      )}
+      {showDivider && <AuthDivider />}
       <a
         href={href}
         aria-disabled={disabled || undefined}

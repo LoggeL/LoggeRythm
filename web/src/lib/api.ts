@@ -2,6 +2,8 @@ import type {
   Track,
   User,
   AuthProviders,
+  Passkey,
+  PasskeyCeremony,
   AdminUser,
   Album,
   AlbumSummary,
@@ -45,6 +47,12 @@ import type {
   SocialActivityResponse,
   StatsInsightsRange,
 } from "@/types";
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/browser";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks } from "@/lib/searchDecoders";
 
@@ -270,6 +278,27 @@ export const api = {
       body: JSON.stringify({ email, password, display_name, invite }),
     }),
   logout: () => req<void>(`/auth/logout`, { method: "POST" }),
+  // Passkeys (WebAuthn)
+  passkeyLoginOptions: () =>
+    req<PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>>(`/auth/passkeys/login/options`, { method: "POST" }),
+  passkeyLoginVerify: (challenge_id: string, credential: AuthenticationResponseJSON) =>
+    req<User>(`/auth/passkeys/login/verify`, { method: "POST", body: JSON.stringify({ challenge_id, credential }) }),
+  passkeySignupOptions: (email: string, display_name: string, invite?: string) =>
+    req<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>(`/auth/passkeys/signup/options`, {
+      method: "POST",
+      body: JSON.stringify({ email, display_name, invite }),
+    }),
+  passkeySignupVerify: (challenge_id: string, credential: RegistrationResponseJSON, name: string) =>
+    req<User>(`/auth/passkeys/signup/verify`, { method: "POST", body: JSON.stringify({ challenge_id, credential, name }) }),
+  passkeys: () => req<Passkey[]>(`/auth/passkeys`),
+  passkeyRegisterOptions: () =>
+    req<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>(`/auth/passkeys/register/options`, { method: "POST" }),
+  passkeyRegisterVerify: (challenge_id: string, credential: RegistrationResponseJSON, name: string) =>
+    req<Passkey>(`/auth/passkeys/register/verify`, { method: "POST", body: JSON.stringify({ challenge_id, credential, name }) }),
+  renamePasskey: (id: number, name: string) =>
+    req<Passkey>(`/auth/passkeys/${encodeURIComponent(String(id))}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  deletePasskey: (id: number) =>
+    req<void>(`/auth/passkeys/${encodeURIComponent(String(id))}`, { method: "DELETE" }),
   forgotPassword: (email: string) =>
     req<void>(`/auth/password/forgot`, { method: "POST", body: JSON.stringify({ email }) }),
   resetPassword: (token: string, password: string) =>

@@ -22,6 +22,16 @@ export function useMe() {
   });
 }
 
+/** Optional sign-in methods this server offers (Google, passkeys). */
+export function useAuthProviders() {
+  return useQuery({
+    queryKey: ["auth-providers"],
+    queryFn: api.authProviders,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 export function useLogout() {
   const qc = useQueryClient();
   const router = useRouter();

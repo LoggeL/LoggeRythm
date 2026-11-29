@@ -10,6 +10,7 @@ import Modal from "@/components/Modal";
 import { EyeIcon, EyeOffIcon } from "@/components/feedbackIcons";
 import { DownloadIcon, EditIcon, UserIcon, UsersIcon } from "@/components/icons";
 import type { PlaybackSettings, User } from "@/types";
+import PasskeysCard from "./PasskeysCard";
 import { errorMessage, SectionError, SettingsCard, SettingsRow, Switch } from "./presentation";
 
 const FORM_ID = "edit-profile-form";
@@ -307,7 +308,7 @@ export default function ProfileTab({ me }: { me: User }) {
           label="Passwort"
           description={
             me.has_password === false
-              ? "Anmeldung über Google – du kannst jederzeit ein Passwort festlegen."
+              ? `Anmeldung über ${me.google_linked ? "Google" : "Passkey"} – du kannst jederzeit ein Passwort festlegen.`
               : "Mindestens 8 Zeichen."
           }
         >
@@ -325,6 +326,8 @@ export default function ProfileTab({ me }: { me: User }) {
           </SettingsRow>
         )}
       </SettingsCard>
+
+      <PasskeysCard />
 
       <SocialPrivacyCard />
 

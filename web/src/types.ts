@@ -85,6 +85,24 @@ export interface User {
 
 export interface AuthProviders {
   google: boolean;
+  /** WebAuthn passkeys are configured on this server. */
+  passkey: boolean;
+}
+
+/** A started passkey ceremony: WebAuthn options plus the token that finishes it. */
+export interface PasskeyCeremony<Options> {
+  challenge_id: string;
+  options: Options;
+  expires_in_sec: number;
+}
+
+export interface Passkey {
+  id: number;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  /** Synced passkey (password manager or cloud keychain). */
+  backed_up: boolean;
 }
 
 export interface PublicProfile {
