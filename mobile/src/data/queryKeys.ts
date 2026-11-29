@@ -173,6 +173,7 @@ export const queryKeys = {
     wrapped: (scope: QueryScope, range: StatsInsightsRange) =>
       [...queryKeys.profile.private(scope), 'wrapped', range] as const,
     settings: (scope: QueryScope) => [...queryKeys.profile.private(scope), 'settings'] as const,
+    passkeys: (scope: QueryScope) => [...queryKeys.profile.private(scope), 'passkeys'] as const,
   },
   social: {
     root: () => [...root, 'social'] as const,

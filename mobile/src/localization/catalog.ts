@@ -107,6 +107,45 @@ export interface StringCatalog {
     googleInvalidInvite: string;
     googleNotConfigured: string;
     googleProvidersUnavailable: string;
+    signInWithPasskey: string;
+    createAccountWithPasskey: string;
+    signingInWithPasskey: string;
+    creatingAccountWithPasskey: string;
+    passkeySignInFailed: string;
+    passkeyCreateAccountFailed: string;
+    passkeyCancelled: string;
+    passkeyNone: string;
+    passkeyUnknown: string;
+    passkeyUnsupported: string;
+    passkeyRpRejected: string;
+    passkeyExists: string;
+    passkeyNotAllowed: string;
+    passkeyBusy: string;
+    passkeyNoActivity: string;
+    passkeyInvalidResponse: string;
+    passkeyDefaultName: (device: string) => string;
+    passkeysTitle: string;
+    passkeysDescription: string;
+    passkeysEmpty: string;
+    passkeysLoadFailed: string;
+    passkeyAdd: string;
+    passkeyAdding: string;
+    passkeyAdded: string;
+    passkeyAddFailed: string;
+    passkeyName: string;
+    passkeyRename: string;
+    passkeySaveName: string;
+    passkeyRenameFailed: string;
+    passkeyRemove: string;
+    passkeyRemoveConfirmTitle: string;
+    passkeyRemoveConfirmBody: (name: string) => string;
+    passkeyRemoveFailed: string;
+    passkeyLastMethod: string;
+    passkeyCancel: string;
+    passkeySynced: string;
+    passkeyCreated: (date: string) => string;
+    passkeyLastUsed: (date: string) => string;
+    passkeyNeverUsed: string;
   };
   navigation: {
     home: string;
@@ -1373,6 +1412,45 @@ export const de: StringCatalog = {
     googleNotConfigured:
       'Die Google-Anmeldung ist auf diesem Server nicht eingerichtet.',
     googleProvidersUnavailable: 'Anmeldeoptionen konnten nicht geladen werden.',
+    signInWithPasskey: 'Mit Passkey anmelden',
+    createAccountWithPasskey: 'Ohne Passwort mit Passkey registrieren',
+    signingInWithPasskey: 'Anmeldung mit Passkey …',
+    creatingAccountWithPasskey: 'Konto mit Passkey wird erstellt …',
+    passkeySignInFailed: 'Die Anmeldung mit Passkey ist fehlgeschlagen.',
+    passkeyCreateAccountFailed: 'Das Konto konnte nicht mit Passkey erstellt werden.',
+    passkeyCancelled: 'Der Passkey-Dialog wurde abgebrochen.',
+    passkeyNone: 'Auf diesem Gerät ist kein Passkey für diesen Server gespeichert.',
+    passkeyUnknown: 'Dieser Passkey gehört zu keinem Konto auf diesem Server. Entferne ihn in deinem Passwortmanager oder melde dich anders an.',
+    passkeyUnsupported: 'Dieses Gerät unterstützt keine Passkeys oder es ist kein Passwortmanager dafür eingerichtet.',
+    passkeyRpRejected: 'Android hat den Passkey abgelehnt: Der Server erlaubt dieser App keine Passkeys (Digital Asset Links unter /.well-known/assetlinks.json fehlen oder passen nicht).',
+    passkeyExists: 'Für dieses Konto ist auf diesem Gerät schon ein Passkey gespeichert.',
+    passkeyNotAllowed: 'Der Passkey wurde nicht freigegeben (abgebrochen oder Zeit abgelaufen).',
+    passkeyBusy: 'Es läuft bereits eine Passkey-Anfrage.',
+    passkeyNoActivity: 'Passkeys funktionieren nur, solange die App im Vordergrund ist.',
+    passkeyInvalidResponse: 'Android hat eine ungültige Passkey-Antwort geliefert.',
+    passkeyDefaultName: (device) => `LoggeRythm-App auf ${device}`,
+    passkeysTitle: 'Passkeys',
+    passkeysDescription: 'Melde dich ohne Passwort mit Fingerabdruck, Gesicht oder Displaysperre an.',
+    passkeysEmpty: 'Noch kein Passkey eingerichtet.',
+    passkeysLoadFailed: 'Passkeys konnten nicht geladen werden.',
+    passkeyAdd: 'Passkey hinzufügen',
+    passkeyAdding: 'Passkey wird erstellt …',
+    passkeyAdded: 'Passkey hinzugefügt.',
+    passkeyAddFailed: 'Der Passkey konnte nicht hinzugefügt werden.',
+    passkeyName: 'Name',
+    passkeyRename: 'Umbenennen',
+    passkeySaveName: 'Name speichern',
+    passkeyRenameFailed: 'Der Passkey konnte nicht umbenannt werden.',
+    passkeyRemove: 'Entfernen',
+    passkeyRemoveConfirmTitle: 'Passkey entfernen?',
+    passkeyRemoveConfirmBody: (name) => `„${name}“ kann danach nicht mehr zur Anmeldung genutzt werden. Den Passkey selbst löschst du zusätzlich in deinem Passwortmanager.`,
+    passkeyRemoveFailed: 'Der Passkey konnte nicht entfernt werden.',
+    passkeyLastMethod: 'Das ist deine letzte Anmeldemethode. Lege zuerst ein Passwort oder einen weiteren Passkey an.',
+    passkeyCancel: 'Abbrechen',
+    passkeySynced: 'Synchronisiert',
+    passkeyCreated: (date) => `Erstellt am ${date}`,
+    passkeyLastUsed: (date) => `Zuletzt benutzt am ${date}`,
+    passkeyNeverUsed: 'Noch nie benutzt',
   },
   navigation: {
     home: 'Start',
@@ -2645,6 +2723,45 @@ export const en: StringCatalog = {
     googleInvalidInvite: 'The invite code is invalid or has already been used.',
     googleNotConfigured: 'Google sign-in is not configured on this server.',
     googleProvidersUnavailable: 'Could not check sign-in options.',
+    signInWithPasskey: 'Sign in with a passkey',
+    createAccountWithPasskey: 'Register with a passkey, no password',
+    signingInWithPasskey: 'Signing in with passkey…',
+    creatingAccountWithPasskey: 'Creating account with passkey…',
+    passkeySignInFailed: 'Signing in with a passkey failed.',
+    passkeyCreateAccountFailed: 'Could not create the account with a passkey.',
+    passkeyCancelled: 'The passkey dialog was cancelled.',
+    passkeyNone: 'This device has no passkey saved for this server.',
+    passkeyUnknown: 'This passkey does not belong to an account on this server. Remove it from your password manager or sign in another way.',
+    passkeyUnsupported: 'This device does not support passkeys, or no password manager is set up for them.',
+    passkeyRpRejected: 'Android rejected the passkey: the server does not allow this app to use passkeys (Digital Asset Links at /.well-known/assetlinks.json are missing or do not match).',
+    passkeyExists: 'This device already holds a passkey for this account.',
+    passkeyNotAllowed: 'The passkey was not approved (cancelled or timed out).',
+    passkeyBusy: 'Another passkey request is already running.',
+    passkeyNoActivity: 'Passkeys only work while the app is in the foreground.',
+    passkeyInvalidResponse: 'Android returned an invalid passkey response.',
+    passkeyDefaultName: (device) => `LoggeRythm app on ${device}`,
+    passkeysTitle: 'Passkeys',
+    passkeysDescription: 'Sign in without a password using your fingerprint, face or screen lock.',
+    passkeysEmpty: 'No passkey set up yet.',
+    passkeysLoadFailed: 'Could not load passkeys.',
+    passkeyAdd: 'Add passkey',
+    passkeyAdding: 'Creating passkey…',
+    passkeyAdded: 'Passkey added.',
+    passkeyAddFailed: 'Could not add the passkey.',
+    passkeyName: 'Name',
+    passkeyRename: 'Rename',
+    passkeySaveName: 'Save name',
+    passkeyRenameFailed: 'Could not rename the passkey.',
+    passkeyRemove: 'Remove',
+    passkeyRemoveConfirmTitle: 'Remove passkey?',
+    passkeyRemoveConfirmBody: (name) => `"${name}" can no longer be used to sign in. Delete the passkey itself in your password manager as well.`,
+    passkeyRemoveFailed: 'Could not remove the passkey.',
+    passkeyLastMethod: 'This is your last way to sign in. Set a password or add another passkey first.',
+    passkeyCancel: 'Cancel',
+    passkeySynced: 'Synced',
+    passkeyCreated: (date) => `Created ${date}`,
+    passkeyLastUsed: (date) => `Last used ${date}`,
+    passkeyNeverUsed: 'Never used',
   },
   navigation: {
     home: 'Home', search: 'Search', discover: 'Discover', radio: 'Radio', library: 'Library',

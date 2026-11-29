@@ -5,6 +5,7 @@ import type { MeUpdateRequest } from '../api/endpoints';
 import { useAuth } from '../auth/AuthContext';
 import AndroidUpdateCard from '../components/profile/AndroidUpdateCard';
 import LanguageSelector from '../components/profile/LanguageSelector';
+import { PasskeysSection } from '../components/profile/PasskeysPanel';
 import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
 import { ProfileGroup } from '../components/profile/ProfileGroup';
 import {
@@ -13,7 +14,7 @@ import {
 } from '../components/profile/ProfileSections';
 import { ActionButton, AppText, BottomSheet } from '../components/ui';
 import { getCurrentApiBase } from '../config';
-import { musicRepository, queryKeys } from '../data';
+import { musicCacheScope, musicRepository, queryKeys } from '../data';
 import { strings } from '../localization';
 import { spacing } from '../theme';
 import { tvFocusRegistry, useTvEnvironment } from '../tv';
@@ -80,6 +81,9 @@ export default function AccountAppSettingsScreen() {
       user={user}
       onSave={saveProfile}
     />
+  );
+  const passkeysSection = (
+    <PasskeysSection scope={musicCacheScope(apiBase, user.id)} apiBase={apiBase} />
   );
   const languagePanel = <LanguageSelector />;
   const updateCard = <AndroidUpdateCard />;
@@ -151,6 +155,7 @@ export default function AccountAppSettingsScreen() {
         <>
           {accountDetailsCard}
           {editForm}
+          {passkeysSection}
           {dangerGroup}
         </>
       )}
@@ -164,6 +169,7 @@ export default function AccountAppSettingsScreen() {
     >
       {accountDetailsCard}
       {editForm}
+      {passkeysSection}
       {languagePanel}
       {updateCard}
       {dangerGroup}

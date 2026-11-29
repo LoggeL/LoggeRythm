@@ -430,6 +430,12 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         queryFn: ({ signal }) => repository.getPlaybackSettings(signal),
       });
     },
+    passkeys(scope: QueryScope) {
+      return queryOptions({
+        queryKey: queryKeys.profile.passkeys(scope),
+        queryFn: ({ signal }) => repository.listPasskeys(signal),
+      });
+    },
     party(scope: QueryScope, code: string) {
       const normalized = code.trim();
       return queryOptions({

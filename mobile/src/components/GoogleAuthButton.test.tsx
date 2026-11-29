@@ -131,7 +131,6 @@ describe('GoogleAuthButton', () => {
     expect(setState).toHaveBeenCalledWith({
       server: 'https://loggerythm.logge.top',
       kind: 'ready',
-      google: true,
     });
     if (typeof cleanup === 'function') cleanup();
 

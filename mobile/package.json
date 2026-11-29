@@ -3,6 +3,7 @@
   "version": "1.0.33",
   "main": "index.ts",
   "dependencies": {
+    "@loggerythm/passkeys-native": "file:modules/loggerythm-passkeys",
     "@loggerythm/player-native": "file:modules/loggerythm-player",
     "@loggerythm/updater-native": "file:modules/loggerythm-updater",
     "@react-native-async-storage/async-storage": "2.2.0",

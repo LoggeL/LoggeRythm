@@ -21,7 +21,18 @@ import {
   validateGoogleAuthUrl,
 } from '../auth/googleOAuth';
 import { presentError } from '../auth/presentationError';
-import { buildRegisterRequest, RegistrationValidationError } from '../auth/registration';
+import {
+  createPasskeyCredential,
+  defaultPasskeyName,
+  getPasskeyCredential,
+  isPasskeyCancellation,
+  passkeyErrorMessage,
+} from '../auth/passkeys';
+import {
+  buildPasskeySignupRequest,
+  buildRegisterRequest,
+  RegistrationValidationError,
+} from '../auth/registration';
 import { registrationLinkFromUrl } from '../auth/inviteLink';
 import AppIcon from '../components/AppIcon';
 import AuthBackdrop from '../components/AuthBackdrop';
@@ -29,6 +40,7 @@ import BrandLockup from '../components/BrandLockup';
 import { FormField, PasswordField } from '../components/FormField';
 import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { GuestJamEntry } from '../components/party/GuestJamEntry';
+import { PasskeyAuthButton } from '../components/PasskeyAuthButton';
 import { ActionButton, AppText } from '../components/ui';
 import {
   getCurrentApiBase,
@@ -47,7 +59,16 @@ const formGutter = spacing.xl;
 const FORM_MAX_WIDTH = layout.artwork.hero * 2;
 
 export default function LoginScreen() {
-  const { login, register, startGoogleLogin, completeGoogleLogin } = useAuth();
+  const {
+    login,
+    register,
+    startGoogleLogin,
+    completeGoogleLogin,
+    startPasskeyLogin,
+    completePasskeyLogin,
+    startPasskeySignup,
+    completePasskeySignup,
+  } = useAuth();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<AuthMode>('sign-in');
   const [serverUrl, setServerUrl] = useState(getCurrentApiBase());
@@ -61,6 +82,7 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverSwitchNotice, setServerSwitchNotice] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -272,6 +294,76 @@ export default function LoginScreen() {
     }
   };
 
+  const onPasskey = async () => {
+    if (authRequestInFlightRef.current) return;
+    setError(null);
+    let normalizedServer: string;
+    try {
+      normalizedServer = normalizeSignInApiBase(serverUrlRef.current);
+    } catch {
+      setError(strings.auth.serverInvalid);
+      return;
+    }
+    serverUrlRef.current = normalizedServer;
+    setServerUrl(normalizedServer);
+    let ceremony: () => Promise<void>;
+    if (creatingAccount) {
+      let request: ReturnType<typeof buildPasskeySignupRequest>;
+      try {
+        request = buildPasskeySignupRequest({ displayName, email, invite });
+      } catch (cause) {
+        setError(
+          cause instanceof RegistrationValidationError
+            ? cause.message
+            : strings.auth.passkeyCreateAccountFailed,
+        );
+        return;
+      }
+      ceremony = async () => {
+        const started = await startPasskeySignup(request, normalizedServer);
+        const credential = await createPasskeyCredential(started.options);
+        await completePasskeySignup(
+          started.challenge_id,
+          credential,
+          defaultPasskeyName(),
+          normalizedServer,
+        );
+      };
+    } else {
+      ceremony = async () => {
+        const started = await startPasskeyLogin(normalizedServer);
+        const credential = await getPasskeyCredential(started.options);
+        await completePasskeyLogin(started.challenge_id, credential, normalizedServer);
+      };
+    }
+
+    let authenticationCommitted = false;
+    authRequestInFlightRef.current = true;
+    setBusy(true);
+    setPasskeyBusy(true);
+    try {
+      await ceremony();
+      authenticationCommitted = true;
+      AccessibilityInfo.announceForAccessibility(
+        creatingAccount ? strings.auth.accountCreated : strings.auth.signedIn,
+      );
+    } catch (cause) {
+      setError(
+        isPasskeyCancellation(cause)
+          ? strings.auth.passkeyCancelled
+          : passkeyErrorMessage(
+            cause,
+            creatingAccount ? strings.auth.passkeyCreateAccountFailed : strings.auth.passkeySignInFailed,
+            { signingIn: !creatingAccount },
+          ),
+      );
+    } finally {
+      if (!authenticationCommitted) authRequestInFlightRef.current = false;
+      setBusy(false);
+      setPasskeyBusy(false);
+    }
+  };
+
   const requiredMissing =
     !serverUrl.trim() ||
     !email.trim() ||
@@ -279,7 +371,9 @@ export default function LoginScreen() {
     (mode === 'create-account' && (!displayName.trim() || !confirmPassword));
   const creatingAccount = mode === 'create-account';
   const submitLabel = creatingAccount ? strings.auth.createAccount : strings.auth.signIn;
-  const busyLabel = creatingAccount ? strings.auth.creatingAccount : strings.auth.signingIn;
+  const busyLabel = passkeyBusy
+    ? (creatingAccount ? strings.auth.creatingAccountWithPasskey : strings.auth.signingInWithPasskey)
+    : (creatingAccount ? strings.auth.creatingAccount : strings.auth.signingIn);
 
   // A local validation message belongs under its input; anything else
   // (server responses, link failures) stays in the form-level alert.
@@ -438,6 +532,12 @@ export default function LoginScreen() {
               disabled={requiredMissing}
               fullWidth
               onPress={onSubmit}
+            />
+            <PasskeyAuthButton
+              serverUrl={serverUrl}
+              creatingAccount={creatingAccount}
+              disabled={busy}
+              onPress={() => void onPasskey()}
             />
             <GoogleAuthButton
               serverUrl={serverUrl}

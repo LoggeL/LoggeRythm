@@ -112,6 +112,25 @@ export interface User {
 
 export interface AuthProviders {
   google: boolean;
+  /** WebAuthn passkeys; false for servers that predate them (field absent). */
+  passkey: boolean;
+}
+
+/** Server-issued WebAuthn ceremony: JSON options plus the token to finish it. */
+export interface PasskeyCeremony {
+  challenge_id: string;
+  /** PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON. */
+  options: Record<string, unknown>;
+  expires_in_sec: number;
+}
+
+export interface Passkey {
+  id: number;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  /** Synced passkey (e.g. Google Password Manager) rather than device-bound. */
+  backed_up: boolean;
 }
 
 export interface GoogleMobileStartResponse {

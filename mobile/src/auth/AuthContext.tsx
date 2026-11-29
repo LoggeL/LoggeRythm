@@ -21,7 +21,7 @@ import {
   ServerCompatibilityCheckError,
   UnsupportedServerError,
 } from '../api/compatibility';
-import type { GoogleMobileStartResponse, User } from '../api/types';
+import type { GoogleMobileStartResponse, PasskeyCeremony, User } from '../api/types';
 import { getApiBase, getCurrentApiBase } from '../config';
 import {
   clearAccountQueryState,
@@ -56,6 +56,7 @@ import { clearPendingGoogleOAuth } from './googleOAuth';
 import {
   defaultAuthRepository,
   type AuthRepository,
+  type PasskeySignupRequest,
   type RegisterRequest,
 } from './repository';
 import { strings } from '../localization';
@@ -70,6 +71,21 @@ interface AuthState {
   register: (request: RegisterRequest, apiBase: string) => Promise<void>;
   startGoogleLogin: (invite: string | null, apiBase: string) => Promise<GoogleMobileStartResponse>;
   completeGoogleLogin: (code: string, handoffSecret: string, apiBase: string) => Promise<void>;
+  /** Fetch sign-in options; the caller runs the Credential Manager prompt. */
+  startPasskeyLogin: (apiBase: string) => Promise<PasskeyCeremony>;
+  completePasskeyLogin: (
+    challengeId: string,
+    credential: Record<string, unknown>,
+    apiBase: string,
+  ) => Promise<void>;
+  /** Fetch passwordless sign-up options (taken email / bad invite fail here). */
+  startPasskeySignup: (request: PasskeySignupRequest, apiBase: string) => Promise<PasskeyCeremony>;
+  completePasskeySignup: (
+    challengeId: string,
+    credential: Record<string, unknown>,
+    name: string,
+    apiBase: string,
+  ) => Promise<void>;
   logout: () => Promise<void>;
   forgetSession: () => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -447,6 +463,54 @@ export function AuthProvider({
     ],
   );
 
+  // Shared commit path for every passkey verification response, exactly like
+  // the Google exchange: only the session-capturing request runs inside the
+  // account-replacement boundary, never the user-paced system prompt.
+  const commitAuthentication = useCallback(
+    async (authenticate: () => Promise<User>) => {
+      let identityRevision = authCommitBarrier.capture();
+      try {
+        const authenticated = await authenticateReplacingAccount(() => {
+          identityRevision = authCommitBarrier.capture();
+          return authenticate();
+        });
+        setBootstrapError(null);
+        await enterAuthenticatedState(
+          await persistValidatedIdentity(authenticated, identityRevision),
+          identityRevision,
+        );
+      } finally {
+        setBootstrapping(false);
+      }
+    },
+    [authCommitBarrier, authenticateReplacingAccount, enterAuthenticatedState, persistValidatedIdentity],
+  );
+
+  const startPasskeyLogin = useCallback(
+    (apiBase: string) => repository.startPasskeyLogin(apiBase),
+    [repository],
+  );
+
+  const completePasskeyLogin = useCallback(
+    (challengeId: string, credential: Record<string, unknown>, apiBase: string) =>
+      commitAuthentication(() => repository.finishPasskeyLogin(challengeId, credential, apiBase)),
+    [commitAuthentication, repository],
+  );
+
+  const startPasskeySignup = useCallback(
+    (request: PasskeySignupRequest, apiBase: string) =>
+      repository.startPasskeySignup(request, apiBase),
+    [repository],
+  );
+
+  const completePasskeySignup = useCallback(
+    (challengeId: string, credential: Record<string, unknown>, name: string, apiBase: string) =>
+      commitAuthentication(() =>
+        repository.finishPasskeySignup(challengeId, credential, name, apiBase),
+      ),
+    [commitAuthentication, repository],
+  );
+
   const leaveSession = useCallback(async (revokeServerSession: boolean) => {
     authCommitBarrier.invalidate();
     const departingScope = cacheScope.current ?? cleanupBarrier.accountScope;
@@ -553,6 +617,10 @@ export function AuthProvider({
       register,
       startGoogleLogin,
       completeGoogleLogin,
+      startPasskeyLogin,
+      completePasskeyLogin,
+      startPasskeySignup,
+      completePasskeySignup,
       logout,
       forgetSession,
       deleteAccount,
@@ -568,6 +636,10 @@ export function AuthProvider({
       register,
       startGoogleLogin,
       completeGoogleLogin,
+      startPasskeyLogin,
+      completePasskeyLogin,
+      startPasskeySignup,
+      completePasskeySignup,
       logout,
       forgetSession,
       deleteAccount,

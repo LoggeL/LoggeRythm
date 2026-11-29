@@ -1,8 +1,8 @@
 import * as endpoints from '../api/endpoints';
-import type { RegisterRequest } from '../api/endpoints';
-import type { AuthProviders, GoogleMobileStartResponse, User } from '../api/types';
+import type { PasskeySignupRequest, RegisterRequest } from '../api/endpoints';
+import type { AuthProviders, GoogleMobileStartResponse, PasskeyCeremony, User } from '../api/types';
 
-export type { RegisterRequest } from '../api/endpoints';
+export type { PasskeySignupRequest, RegisterRequest } from '../api/endpoints';
 
 /**
  * Transport seam for the native authentication lifecycle.
@@ -20,6 +20,19 @@ export interface AuthRepository {
   exchangeGoogleMobileAuth(
     code: string,
     handoffSecret: string,
+    apiBase?: string,
+  ): Promise<User>;
+  startPasskeyLogin(apiBase?: string): Promise<PasskeyCeremony>;
+  finishPasskeyLogin(
+    challengeId: string,
+    credential: Record<string, unknown>,
+    apiBase?: string,
+  ): Promise<User>;
+  startPasskeySignup(request: PasskeySignupRequest, apiBase?: string): Promise<PasskeyCeremony>;
+  finishPasskeySignup(
+    challengeId: string,
+    credential: Record<string, unknown>,
+    name: string,
     apiBase?: string,
   ): Promise<User>;
   logout(apiBase?: string): Promise<{ ok: boolean }>;
@@ -47,6 +60,25 @@ export const defaultAuthRepository: AuthRepository = Object.freeze({
     apiBase === undefined
       ? endpoints.exchangeGoogleMobileAuth(code, handoffSecret)
       : endpoints.exchangeGoogleMobileAuth(code, handoffSecret, apiBase),
+  startPasskeyLogin: (apiBase?: string) =>
+    apiBase === undefined ? endpoints.startPasskeyLogin() : endpoints.startPasskeyLogin(apiBase),
+  finishPasskeyLogin: (challengeId: string, credential: Record<string, unknown>, apiBase?: string) =>
+    apiBase === undefined
+      ? endpoints.finishPasskeyLogin(challengeId, credential)
+      : endpoints.finishPasskeyLogin(challengeId, credential, apiBase),
+  startPasskeySignup: (request: PasskeySignupRequest, apiBase?: string) =>
+    apiBase === undefined
+      ? endpoints.startPasskeySignup(request)
+      : endpoints.startPasskeySignup(request, apiBase),
+  finishPasskeySignup: (
+    challengeId: string,
+    credential: Record<string, unknown>,
+    name: string,
+    apiBase?: string,
+  ) =>
+    apiBase === undefined
+      ? endpoints.finishPasskeySignup(challengeId, credential, name)
+      : endpoints.finishPasskeySignup(challengeId, credential, name, apiBase),
   logout: (apiBase?: string) =>
     apiBase === undefined ? endpoints.logout() : endpoints.logout(apiBase),
   deleteMe: () => endpoints.deleteMe(),

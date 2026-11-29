@@ -313,6 +313,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => [signal],
   },
   {
+    factory: 'passkeys', repositoryMethod: 'listPasskeys',
+    option: (queries) => queries.passkeys('  account-a  '),
+    expectedKey: ['music', 'profile', 'private', 'account-a', 'passkeys'],
+    expectedArguments: (signal) => [signal],
+  },
+  {
     factory: 'party', repositoryMethod: 'getParty',
     option: (queries) => queries.party('  account-a  ', '  ABC123  '),
     expectedKey: ['music', 'party', 'scope', 'account-a', 'ABC123'],

@@ -26,6 +26,8 @@ import type {
   PartyReaction,
   PartyState,
   PartyVoteSkipResult,
+  Passkey,
+  PasskeyCeremony,
   PlaybackSettings,
   Playlist,
   PlaylistBlendResult,
@@ -206,6 +208,15 @@ export interface ProfileRepository {
   deleteMe(): Promise<void>;
   getPlaybackSettings(signal?: AbortSignal): Promise<PlaybackSettings>;
   updatePlaybackSettings(patch: PlaybackSettingsUpdate): Promise<PlaybackSettings>;
+  listPasskeys(signal?: AbortSignal): Promise<Passkey[]>;
+  startPasskeyRegistration(): Promise<PasskeyCeremony>;
+  finishPasskeyRegistration(
+    challengeId: string,
+    credential: Record<string, unknown>,
+    name: string,
+  ): Promise<Passkey>;
+  renamePasskey(passkeyId: number, name: string): Promise<Passkey>;
+  deletePasskey(passkeyId: number): Promise<void>;
 }
 
 export interface PartyRepository {
@@ -362,6 +373,11 @@ export const musicRepository: MusicRepository = {
   deleteMe: api.deleteMe,
   getPlaybackSettings: api.getPlaybackSettings,
   updatePlaybackSettings: api.updatePlaybackSettings,
+  listPasskeys: api.listPasskeys,
+  startPasskeyRegistration: api.startPasskeyRegistration,
+  finishPasskeyRegistration: api.finishPasskeyRegistration,
+  renamePasskey: api.renamePasskey,
+  deletePasskey: api.deletePasskey,
   createParty: api.createParty,
   getActiveParty: api.getActiveParty,
   getParty: api.getParty,

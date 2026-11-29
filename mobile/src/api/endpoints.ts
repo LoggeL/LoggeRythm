@@ -48,6 +48,9 @@ import {
   decodePublicProfile,
   decodeReleaseRadar,
   decodeGoogleMobileStart,
+  decodePasskey,
+  decodePasskeyCeremony,
+  decodePasskeys,
   decodeImportJobDetail,
   decodeImportJobStatus,
   decodeImportJobStatuses,
@@ -120,6 +123,8 @@ import type {
   TrackInput,
   TrackPlayCounts,
   TrackPlayQuery,
+  Passkey,
+  PasskeyCeremony,
   User,
   UserStatsInsights,
   WrappedReport,
@@ -257,6 +262,104 @@ export function exchangeGoogleMobileAuth(
     ...(apiBase === undefined ? {} : { apiBase }),
     decode: decodeUser,
   });
+}
+
+// --- Passkeys (WebAuthn) ---
+export interface PasskeySignupRequest {
+  email: string;
+  display_name: string | null;
+  invite: string | null;
+}
+
+/** Start a discoverable-passkey sign-in on the server the form selected. */
+export function startPasskeyLogin(apiBase?: string): Promise<PasskeyCeremony> {
+  return apiRequest<PasskeyCeremony>('/api/auth/passkeys/login/options', {
+    method: 'POST',
+    noAuth: true,
+    ...(apiBase === undefined ? {} : { apiBase }),
+    decode: decodePasskeyCeremony,
+  });
+}
+
+export function finishPasskeyLogin(
+  challengeId: string,
+  credential: Record<string, unknown>,
+  apiBase?: string,
+): Promise<User> {
+  return apiRequest<User>('/api/auth/passkeys/login/verify', {
+    method: 'POST',
+    body: { challenge_id: challengeId, credential },
+    captureSession: true,
+    noAuth: true,
+    ...(apiBase === undefined ? {} : { apiBase }),
+    decode: decodeUser,
+  });
+}
+
+/** Start a passwordless sign-up; the server rejects a taken email or bad invite here. */
+export function startPasskeySignup(
+  request: PasskeySignupRequest,
+  apiBase?: string,
+): Promise<PasskeyCeremony> {
+  return apiRequest<PasskeyCeremony>('/api/auth/passkeys/signup/options', {
+    method: 'POST',
+    body: request,
+    noAuth: true,
+    ...(apiBase === undefined ? {} : { apiBase }),
+    decode: decodePasskeyCeremony,
+  });
+}
+
+export function finishPasskeySignup(
+  challengeId: string,
+  credential: Record<string, unknown>,
+  name: string,
+  apiBase?: string,
+): Promise<User> {
+  return apiRequest<User>('/api/auth/passkeys/signup/verify', {
+    method: 'POST',
+    body: { challenge_id: challengeId, credential, name },
+    captureSession: true,
+    noAuth: true,
+    ...(apiBase === undefined ? {} : { apiBase }),
+    decode: decodeUser,
+  });
+}
+
+export function listPasskeys(signal?: AbortSignal): Promise<Passkey[]> {
+  return apiRequest<Passkey[]>('/api/auth/passkeys', { signal, decode: decodePasskeys });
+}
+
+/** Start adding a passkey to the signed-in account. */
+export function startPasskeyRegistration(): Promise<PasskeyCeremony> {
+  return apiRequest<PasskeyCeremony>('/api/auth/passkeys/register/options', {
+    method: 'POST',
+    decode: decodePasskeyCeremony,
+  });
+}
+
+export function finishPasskeyRegistration(
+  challengeId: string,
+  credential: Record<string, unknown>,
+  name: string,
+): Promise<Passkey> {
+  return apiRequest<Passkey>('/api/auth/passkeys/register/verify', {
+    method: 'POST',
+    body: { challenge_id: challengeId, credential, name },
+    decode: decodePasskey,
+  });
+}
+
+export function renamePasskey(passkeyId: number, name: string): Promise<Passkey> {
+  return apiRequest<Passkey>(`/api/auth/passkeys/${passkeyId}`, {
+    method: 'PATCH',
+    body: { name },
+    decode: decodePasskey,
+  });
+}
+
+export function deletePasskey(passkeyId: number): Promise<void> {
+  return apiRequest<void>(`/api/auth/passkeys/${passkeyId}`, { method: 'DELETE' });
 }
 
 export function me(): Promise<User> {

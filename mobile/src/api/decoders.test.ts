@@ -11,6 +11,8 @@ import {
   decodeAlbumSummaries,
   decodeArtistDetail,
   decodeAuthProviders,
+  decodePasskeyCeremony,
+  decodePasskeys,
   decodeCachedTrackIds,
   decodeConnectDevice,
   decodeConnectServerFrame,
@@ -209,8 +211,39 @@ describe('API response decoders', () => {
       }),
     ).toThrow(/User.has_password/);
 
-    expect(decodeAuthProviders({ google: true })).toEqual({ google: true });
+    expect(
+      decodePasskeyCeremony({
+        challenge_id: 'token',
+        options: { challenge: 'abc', rpId: 'x' },
+        expires_in_sec: 600,
+      }),
+    ).toEqual({ challenge_id: 'token', options: { challenge: 'abc', rpId: 'x' }, expires_in_sec: 600 });
+    expect(() =>
+      decodePasskeyCeremony({ challenge_id: 'token', options: {}, expires_in_sec: 600 }),
+    ).toThrow(/options.challenge/);
+    expect(() =>
+      decodePasskeyCeremony({ challenge_id: ' ', options: { challenge: 'a' }, expires_in_sec: 600 }),
+    ).toThrow(/challenge_id/);
+    expect(
+      decodePasskeys([
+        { id: 1, name: 'Pixel', created_at: '2026-11-29T10:00:00', last_used_at: null, backed_up: true },
+      ]),
+    ).toEqual([
+      { id: 1, name: 'Pixel', created_at: '2026-11-29T10:00:00', last_used_at: null, backed_up: true },
+    ]);
+    expect(() => decodePasskeys([{ id: 1, name: 'x', created_at: '', last_used_at: null, backed_up: true }]))
+      .toThrow(/Passkeys\[0\].created_at/);
+
+    // Servers before passkey support omit the field entirely.
+    expect(decodeAuthProviders({ google: true })).toEqual({ google: true, passkey: false });
+    expect(decodeAuthProviders({ google: false, passkey: true })).toEqual({
+      google: false,
+      passkey: true,
+    });
     expect(() => decodeAuthProviders({ google: 'yes' })).toThrow(/AuthProviders.google/);
+    expect(() => decodeAuthProviders({ google: true, passkey: 'yes' })).toThrow(
+      /AuthProviders.passkey/,
+    );
 
     expect(
       decodeGoogleMobileStart({

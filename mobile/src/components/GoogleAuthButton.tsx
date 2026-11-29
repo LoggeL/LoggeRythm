@@ -1,12 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { ApiError } from '../api/client';
-import { getAuthProviders } from '../api/endpoints';
-import { presentError } from '../auth/presentationError';
-import { normalizeSignInApiBase } from '../config';
 import { strings } from '../localization';
 import { colors, spacing } from '../theme';
 import { ActionButton, AppText } from './ui';
+import { useAuthProviderLookup } from './useAuthProviderLookup';
 
 export interface GoogleAuthButtonProps {
   serverUrl: string;
@@ -16,13 +13,6 @@ export interface GoogleAuthButtonProps {
   onPress: () => void;
 }
 
-type ProviderLookupState =
-  | { server: string; kind: 'hidden' }
-  | { server: string; kind: 'ready'; google: boolean }
-  | { server: string; kind: 'error'; message: string };
-
-const PROVIDER_DEBOUNCE_MS = 250;
-
 export function GoogleAuthButton({
   serverUrl,
   creatingAccount,
@@ -30,67 +20,12 @@ export function GoogleAuthButton({
   busy = false,
   onPress,
 }: GoogleAuthButtonProps) {
-  const [state, setState] = useState<ProviderLookupState | null>(null);
-  const hasCheckedRef = useRef(false);
-
-  let normalizedServer: string | null = null;
-  try {
-    normalizedServer = normalizeSignInApiBase(serverUrl);
-  } catch {
-    normalizedServer = null;
-  }
-
-  useEffect(() => {
-    if (normalizedServer === null) return undefined;
-
-    const targetServer = normalizedServer;
-    const controller = new AbortController();
-    const delayMs = hasCheckedRef.current ? PROVIDER_DEBOUNCE_MS : 0;
-    hasCheckedRef.current = true;
-
-    const runLookup = () => {
-      void getAuthProviders(targetServer, controller.signal)
-        .then((providers) => {
-          if (controller.signal.aborted) return;
-          setState(
-            providers.google
-              ? { server: targetServer, kind: 'ready', google: true }
-              : { server: targetServer, kind: 'hidden' },
-          );
-        })
-        .catch((cause: unknown) => {
-          if (controller.signal.aborted) return;
-          if (cause instanceof ApiError && cause.status === 404) {
-            setState({ server: targetServer, kind: 'hidden' });
-            return;
-          }
-          setState({
-            server: targetServer,
-            kind: 'error',
-            message: presentError(cause, strings.auth.googleProvidersUnavailable).message,
-          });
-        });
-    };
-
-    if (delayMs === 0) {
-      runLookup();
-      return () => {
-        controller.abort();
-      };
-    }
-
-    const timer = setTimeout(runLookup, delayMs);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [normalizedServer]);
-
-  if (normalizedServer === null || state === null || state.server !== normalizedServer) {
-    return null;
-  }
-
-  if (state.kind === 'hidden') return null;
+  const state = useAuthProviderLookup(
+    serverUrl,
+    'google',
+    strings.auth.googleProvidersUnavailable,
+  );
+  if (state === null || state.kind === 'hidden') return null;
 
   if (state.kind === 'error') {
     return (
@@ -105,8 +40,6 @@ export function GoogleAuthButton({
       </AppText>
     );
   }
-
-  if (!state.google) return null;
 
   const label = creatingAccount
     ? strings.auth.registerWithGoogle

@@ -1,4 +1,4 @@
-import type { RegisterRequest } from '../api/endpoints';
+import type { PasskeySignupRequest, RegisterRequest } from '../api/endpoints';
 import { strings } from '../localization';
 import { isValidEmail, normalizeEmail } from './email';
 
@@ -18,7 +18,7 @@ export class RegistrationValidationError extends Error {
   }
 }
 
-export function buildRegisterRequest(fields: RegistrationFields): RegisterRequest {
+function validatedIdentity(fields: Pick<RegistrationFields, 'displayName' | 'email'>) {
   const displayName = fields.displayName.trim();
   const email = normalizeEmail(fields.email);
   if (!displayName) throw new RegistrationValidationError(strings.auth.displayNameRequired);
@@ -29,6 +29,19 @@ export function buildRegisterRequest(fields: RegistrationFields): RegisterReques
   if (!isValidEmail(email)) {
     throw new RegistrationValidationError(strings.auth.emailInvalid);
   }
+  return { displayName, email };
+}
+
+/** Passwordless sign-up: the same identity rules as a password registration. */
+export function buildPasskeySignupRequest(
+  fields: Pick<RegistrationFields, 'displayName' | 'email' | 'invite'>,
+): PasskeySignupRequest {
+  const { displayName, email } = validatedIdentity(fields);
+  return { email, display_name: displayName, invite: fields.invite.trim() || null };
+}
+
+export function buildRegisterRequest(fields: RegistrationFields): RegisterRequest {
+  const { displayName, email } = validatedIdentity(fields);
   if (!fields.password) throw new RegistrationValidationError(strings.auth.passwordRequired);
   if (!fields.confirmPassword) {
     throw new RegistrationValidationError(strings.auth.passwordConfirmationRequired);

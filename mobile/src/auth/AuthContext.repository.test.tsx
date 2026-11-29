@@ -120,6 +120,10 @@ function injectedRepository(): AuthRepository & {
   getAuthProviders: ReturnType<typeof vi.fn>;
   startGoogleMobileAuth: ReturnType<typeof vi.fn>;
   exchangeGoogleMobileAuth: ReturnType<typeof vi.fn>;
+  startPasskeyLogin: ReturnType<typeof vi.fn>;
+  finishPasskeyLogin: ReturnType<typeof vi.fn>;
+  startPasskeySignup: ReturnType<typeof vi.fn>;
+  finishPasskeySignup: ReturnType<typeof vi.fn>;
   logout: ReturnType<typeof vi.fn>;
   deleteMe: ReturnType<typeof vi.fn>;
 } {
@@ -127,13 +131,25 @@ function injectedRepository(): AuthRepository & {
     me: vi.fn(async () => user),
     login: vi.fn(async () => user),
     register: vi.fn(async () => user),
-    getAuthProviders: vi.fn(async () => ({ google: true })),
+    getAuthProviders: vi.fn(async () => ({ google: true, passkey: true })),
     startGoogleMobileAuth: vi.fn(async () => ({
       auth_url: 'https://accounts.google.com/o/oauth2/v2/auth',
       handoff_secret: 'secret',
       expires_in_sec: 600,
     })),
     exchangeGoogleMobileAuth: vi.fn(async () => user),
+    startPasskeyLogin: vi.fn(async () => ({
+      challenge_id: 'challenge-token-for-tests',
+      options: { challenge: 'abc', rpId: 'loggerythm.logge.top' },
+      expires_in_sec: 600,
+    })),
+    finishPasskeyLogin: vi.fn(async () => user),
+    startPasskeySignup: vi.fn(async () => ({
+      challenge_id: 'challenge-token-for-tests',
+      options: { challenge: 'abc' },
+      expires_in_sec: 600,
+    })),
+    finishPasskeySignup: vi.fn(async () => user),
     logout: vi.fn(async () => ({ ok: true })),
     deleteMe: vi.fn(async () => undefined),
   };

@@ -416,6 +416,16 @@ const EXPLICIT_API_BASE_PUBLIC_PATHS = new Set([
   '/api/auth/logout',
   '/api/auth/providers',
   '/api/auth/google/mobile/start',
+  '/api/auth/passkeys/login/options',
+  '/api/auth/passkeys/signup/options',
+]);
+
+// Requests that begin an authentication attempt against a form-selected
+// server re-run the compatibility preflight before any credential flows.
+const AUTH_ATTEMPT_START_PATHS = new Set([
+  '/api/auth/google/mobile/start',
+  '/api/auth/passkeys/login/options',
+  '/api/auth/passkeys/signup/options',
 ]);
 
 export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}): Promise<T> {
@@ -434,7 +444,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}):
     : normalizeSignInApiBase(opts.apiBase);
   if (
     opts.apiBase !== undefined
-    && (opts.captureSession || path === '/api/auth/google/mobile/start')
+    && (opts.captureSession || AUTH_ATTEMPT_START_PATHS.has(path))
   ) {
     resetApiCompatibilityCheck(base);
   }

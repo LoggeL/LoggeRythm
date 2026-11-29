@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPasskeySignupRequest,
   buildRegisterRequest,
   RegistrationValidationError,
   type RegistrationFields,
@@ -67,5 +68,25 @@ describe('registration validation', () => {
   it('marks only local validation copy as safe to present verbatim', () => {
     expect(() => buildRegisterRequest({ ...valid, email: 'not-an-email' }))
       .toThrow(RegistrationValidationError);
+  });
+});
+
+describe('passwordless registration validation', () => {
+  it('builds the passkey sign-up body without any password', () => {
+    expect(buildPasskeySignupRequest(valid)).toEqual({
+      email: 'ada@example.test',
+      display_name: 'Ada Lovelace',
+      invite: 'invited-123',
+    });
+    expect(buildPasskeySignupRequest({ ...valid, invite: ' ' }).invite).toBeNull();
+  });
+
+  it('applies the same identity rules as password registration', () => {
+    expect(() => buildPasskeySignupRequest({ ...valid, displayName: ' ' })).toThrow(
+      RegistrationValidationError,
+    );
+    expect(() => buildPasskeySignupRequest({ ...valid, email: 'not-an-email' })).toThrow(
+      RegistrationValidationError,
+    );
   });
 });

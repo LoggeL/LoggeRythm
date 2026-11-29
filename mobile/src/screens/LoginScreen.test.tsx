@@ -4,6 +4,8 @@ import { byTestId, byType, queryByTestId } from '../test/render';
 import LoginScreen from './LoginScreen';
 
 const mocks = vi.hoisted(() => ({
+  createPasskeyCredential: vi.fn(),
+  getPasskeyCredential: vi.fn(),
   announce: vi.fn(),
   linkingAddEventListener: vi.fn(),
   linkingGetInitialURL: vi.fn(),
@@ -62,6 +64,15 @@ vi.mock('../auth/googleOAuth', async (importOriginal) => {
     clearPendingGoogleOAuth: mocks.clearPendingGoogleOAuth,
   };
 });
+vi.mock('../auth/passkeys', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../auth/passkeys')>();
+  return {
+    ...actual,
+    createPasskeyCredential: mocks.createPasskeyCredential,
+    getPasskeyCredential: mocks.getPasskeyCredential,
+    defaultPasskeyName: () => 'LoggeRythm-App auf Pixel 7',
+  };
+});
 vi.mock('../components/BrandLockup', () => ({ default: 'BrandLockup' }));
 // PasswordField owns the visibility state; string mocks keep every input prop.
 vi.mock('../components/FormField', () => ({
@@ -70,6 +81,9 @@ vi.mock('../components/FormField', () => ({
 }));
 vi.mock('../components/GoogleAuthButton', () => ({
   GoogleAuthButton: 'GoogleAuthButton',
+}));
+vi.mock('../components/PasskeyAuthButton', () => ({
+  PasskeyAuthButton: 'PasskeyAuthButton',
 }));
 vi.mock('../components/party/GuestJamEntry', () => ({
   GuestJamEntry: 'GuestJamEntry',
@@ -96,9 +110,9 @@ function render({
   serverSwitchNotice = null,
   error = null,
 }: RenderOptions = {}) {
-  const setters = Array.from({ length: 10 }, () => vi.fn());
+  const setters = Array.from({ length: 11 }, () => vi.fn());
   const values = mode === 'sign-in'
-    ? [mode, serverUrl, '', email, password, '', '', busy, error, serverSwitchNotice]
+    ? [mode, serverUrl, '', email, password, '', '', busy, error, serverSwitchNotice, false]
     : [
       mode,
       serverUrl,
@@ -110,6 +124,7 @@ function render({
       busy,
       error,
       serverSwitchNotice,
+      false,
     ];
   values.forEach((value, index) => mocks.useState.mockReturnValueOnce([value, setters[index]]));
   const serverUrlRef = { current: serverUrl };
@@ -130,6 +145,7 @@ function render({
     setBusy: setters[7],
     setError: setters[8],
     setServerSwitchNotice: setters[9],
+    setPasskeyBusy: setters[10],
   };
 }
 
@@ -582,5 +598,86 @@ describe('LoginScreen action feedback', () => {
     );
 
     if (typeof cleanup === 'function') cleanup();
+  });
+
+  it('signs in with a passkey: options, Credential Manager, then the session commit', async () => {
+    const options = { challenge: 'c1', rpId: 'loggerythm.logge.top' };
+    const credential = { id: 'cred', response: {} };
+    const startPasskeyLogin = vi.fn(async () => ({
+      challenge_id: 'token-1', options, expires_in_sec: 600,
+    }));
+    const completePasskeyLogin = vi.fn(async () => undefined);
+    mocks.getPasskeyCredential.mockResolvedValue(credential);
+    mocks.useAuth.mockReturnValue({ startPasskeyLogin, completePasskeyLogin });
+    const rendered = render();
+    const [passkeyButton] = byType(rendered.tree, 'PasskeyAuthButton');
+    expect(passkeyButton.props.creatingAccount).toBe(false);
+
+    (passkeyButton.props.onPress as () => void)();
+
+    await vi.waitFor(() =>
+      expect(completePasskeyLogin).toHaveBeenCalledExactlyOnceWith(
+        'token-1', credential, 'https://loggerythm.logge.top',
+      ),
+    );
+    expect(startPasskeyLogin).toHaveBeenCalledExactlyOnceWith('https://loggerythm.logge.top');
+    expect(mocks.getPasskeyCredential).toHaveBeenCalledExactlyOnceWith(options);
+    expect(mocks.announce).toHaveBeenCalledWith(strings.auth.signedIn);
+    expect(rendered.setPasskeyBusy.mock.calls).toEqual([[true], [false]]);
+    expect(rendered.authRequestInFlightRef.current).toBe(true);
+  });
+
+  it('creates a passwordless account with the form identity and a device-named passkey', async () => {
+    const options = { challenge: 'c2' };
+    const credential = { id: 'new', response: {} };
+    const startPasskeySignup = vi.fn(async () => ({
+      challenge_id: 'token-2', options, expires_in_sec: 600,
+    }));
+    const completePasskeySignup = vi.fn(async () => undefined);
+    mocks.createPasskeyCredential.mockResolvedValue(credential);
+    mocks.useAuth.mockReturnValue({ startPasskeySignup, completePasskeySignup });
+    const rendered = render({ mode: 'create-account', email: ' Person@Example.test ' });
+    const [passkeyButton] = byType(rendered.tree, 'PasskeyAuthButton');
+
+    (passkeyButton.props.onPress as () => void)();
+
+    await vi.waitFor(() => expect(completePasskeySignup).toHaveBeenCalled());
+    expect(startPasskeySignup).toHaveBeenCalledExactlyOnceWith(
+      { email: 'person@example.test', display_name: 'Person', invite: 'invite' },
+      'https://loggerythm.logge.top',
+    );
+    expect(completePasskeySignup).toHaveBeenCalledExactlyOnceWith(
+      'token-2', credential, 'LoggeRythm-App auf Pixel 7', 'https://loggerythm.logge.top',
+    );
+    expect(mocks.announce).toHaveBeenCalledWith(strings.auth.accountCreated);
+  });
+
+  it('validates the passwordless identity locally and maps Credential Manager outcomes', async () => {
+    const startPasskeySignup = vi.fn();
+    mocks.useAuth.mockReturnValue({ startPasskeySignup });
+    const invalid = render({ mode: 'create-account', displayName: '   ' });
+    (byType(invalid.tree, 'PasskeyAuthButton')[0].props.onPress as () => void)();
+    expect(invalid.setError).toHaveBeenLastCalledWith(strings.auth.displayNameRequired);
+    expect(startPasskeySignup).not.toHaveBeenCalled();
+
+    const startPasskeyLogin = vi.fn(async () => ({
+      challenge_id: 'token-3', options: { challenge: 'c3' }, expires_in_sec: 600,
+    }));
+    const completePasskeyLogin = vi.fn();
+    mocks.useAuth.mockReturnValue({ startPasskeyLogin, completePasskeyLogin });
+    for (const [code, message] of [
+      ['passkey-cancelled', strings.auth.passkeyCancelled],
+      ['passkey-none', strings.auth.passkeyNone],
+      ['passkey-rp-rejected', strings.auth.passkeyRpRejected],
+    ] as const) {
+      mocks.getPasskeyCredential.mockRejectedValueOnce(
+        Object.assign(new Error('native detail'), { code }),
+      );
+      const rendered = render();
+      (byType(rendered.tree, 'PasskeyAuthButton')[0].props.onPress as () => void)();
+      await vi.waitFor(() => expect(rendered.setError).toHaveBeenLastCalledWith(message));
+      expect(rendered.authRequestInFlightRef.current).toBe(false);
+    }
+    expect(completePasskeyLogin).not.toHaveBeenCalled();
   });
 });

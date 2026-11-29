@@ -77,12 +77,14 @@ vi.mock('../components/profile/PlaybackSettingsPanel', () => ({ default: 'Playba
 vi.mock('../components/profile/ConnectSettingsPanel', () => ({ default: 'ConnectSettingsPanel' }));
 vi.mock('../components/profile/StorageCachePanel', () => ({ default: 'StorageCachePanel' }));
 vi.mock('../components/profile/LanguageSelector', () => ({ default: 'LanguageSelector' }));
+vi.mock('../components/profile/PasskeysPanel', () => ({ PasskeysSection: 'PasskeysSection' }));
 vi.mock('../components/profile/AndroidUpdateCard', () => ({ default: 'AndroidUpdateCard' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../config', () => ({
   getCurrentApiBase: () => 'https://music.example.test',
 }));
 vi.mock('../data', () => ({
+  musicCacheScope: (origin: string, userId: number) => `${origin}#${userId}`,
   musicRepository: { updateMe: vi.fn() },
   queryKeys: { profile: { public: (id: number) => ['profile', id] } },
 }));

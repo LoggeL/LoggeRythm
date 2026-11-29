@@ -92,6 +92,8 @@ import type {
   TimestampedPlay,
   Track,
   TrackAudioMeta,
+  Passkey,
+  PasskeyCeremony,
   TrackPlayCount,
   TrackPlayCounts,
   User,
@@ -319,7 +321,45 @@ export function decodeAuthProviders(value: unknown): AuthProviders {
   const source = object(value, 'AuthProviders');
   return {
     google: boolean(source.google, 'AuthProviders.google'),
+    // Servers before passkey support omit the field: that means "not offered",
+    // while a present non-boolean value is still a contract violation.
+    passkey: 'passkey' in source ? boolean(source.passkey, 'AuthProviders.passkey') : false,
   };
+}
+
+export function decodePasskeyCeremony(value: unknown): PasskeyCeremony {
+  const source = object(value, 'PasskeyCeremony');
+  const challengeId = string(source.challenge_id, 'PasskeyCeremony.challenge_id');
+  if (challengeId.trim().length === 0) {
+    throw new Error('PasskeyCeremony.challenge_id must not be empty');
+  }
+  const options = object(source.options, 'PasskeyCeremony.options');
+  string(options.challenge, 'PasskeyCeremony.options.challenge');
+  return {
+    challenge_id: challengeId,
+    options,
+    expires_in_sec: positiveInteger(source.expires_in_sec, 'PasskeyCeremony.expires_in_sec'),
+  };
+}
+
+function decodePasskeyAt(value: unknown, path: string): Passkey {
+  const source = object(value, path);
+  return {
+    id: nonNegativeInteger(source.id, `${path}.id`),
+    name: string(source.name, `${path}.name`),
+    created_at: nonEmptyTimestamp(source.created_at, `${path}.created_at`),
+    last_used_at: nullableString(source.last_used_at, `${path}.last_used_at`),
+    backed_up: boolean(source.backed_up, `${path}.backed_up`),
+  };
+}
+
+export function decodePasskey(value: unknown): Passkey {
+  return decodePasskeyAt(value, 'Passkey');
+}
+
+export function decodePasskeys(value: unknown): Passkey[] {
+  if (!Array.isArray(value)) throw new Error('Passkeys must be an array');
+  return value.map((entry, index) => decodePasskeyAt(entry, `Passkeys[${index}]`));
 }
 
 export function decodeGoogleMobileStart(value: unknown): GoogleMobileStartResponse {

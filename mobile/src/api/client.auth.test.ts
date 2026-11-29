@@ -419,4 +419,29 @@ describe('authenticated client lifecycle', () => {
       apiBase: 'https://music.example.test',
     })).rejects.toThrow('explicit API base is allowed only');
   });
+
+  it('lets passkey ceremonies start against the form server after a fresh compatibility check', async () => {
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(null);
+    const ceremony = { challenge_id: 'token', options: { challenge: 'c' }, expires_in_sec: 600 };
+    mocks.fetch.mockResolvedValueOnce(ok(ceremony)).mockResolvedValueOnce(ok(ceremony));
+    const client = await import('./client');
+
+    for (const path of ['/api/auth/passkeys/login/options', '/api/auth/passkeys/signup/options']) {
+      mocks.resetApiCompatibilityCheck.mockClear();
+      await expect(client.apiRequest(path, {
+        method: 'POST',
+        noAuth: true,
+        apiBase: 'https://music.example.test',
+      })).resolves.toEqual(ceremony);
+      expect(mocks.resetApiCompatibilityCheck)
+        .toHaveBeenCalledExactlyOnceWith('https://music.example.test');
+    }
+
+    // Managing passkeys belongs to the signed-in session, never an explicit base.
+    await expect(client.apiRequest('/api/auth/passkeys/register/options', {
+      method: 'POST',
+      noAuth: true,
+      apiBase: 'https://music.example.test',
+    })).rejects.toThrow('explicit API base is allowed only');
+  });
 });
