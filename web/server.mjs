@@ -74,6 +74,15 @@ export function resolveApiOrigin(env = process.env) {
   return new URL(`http://127.0.0.1:${apiPort}`);
 }
 
+// Android's Credential Manager reads this from the web origin before it lets the
+// app use the server's passkeys; the API generates it from its passkey config.
+const API_OWNED_WELL_KNOWN = new Set(["/.well-known/assetlinks.json"]);
+
+/** HTTP paths served by FastAPI: `/api/*` plus the API-owned `/.well-known` files. */
+export function isProxiedHttpPath(urlPath) {
+  return isApiPath(urlPath) || (typeof urlPath === "string" && API_OWNED_WELL_KNOWN.has(urlPath.split("?")[0]));
+}
+
 export function isApiPath(urlPath) {
   return typeof urlPath === "string" && (urlPath === "/api" || urlPath.startsWith("/api/") || urlPath.startsWith("/api?"));
 }
@@ -202,7 +211,7 @@ export function proxyApiUpgrade(req, socket, head, upstream) {
  */
 export function createCustomServer({ handleRequest, handleUpgrade, upstream }) {
   const server = http.createServer((req, res) => {
-    if (isApiPath(req.url)) {
+    if (isProxiedHttpPath(req.url)) {
       proxyApiHttp(req, res, upstream);
       return;
     }

@@ -28,6 +28,8 @@ class UserOut(BaseModel):
 
 class AuthProvidersOut(BaseModel):
     google: bool
+    # WebAuthn passkeys (web and the Android app) are available on this server.
+    passkey: bool
 
 
 class GoogleMobileStartRequest(BaseModel):

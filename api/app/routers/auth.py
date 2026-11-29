@@ -34,7 +34,7 @@ from ..schemas.auth import (
     RegisterRequest,
     UserOut,
 )
-from ..services import auth_mail, google_oauth, mail
+from ..services import auth_mail, google_oauth, mail, passkeys
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -59,32 +59,43 @@ def register(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> UserOut:
-    email = normalize_email(str(body.email))
-    existing = find_user_by_email(db, email)
-    if existing is not None:
-        raise HTTPException(status_code=409, detail="Email already registered")
-    # The first user to register becomes the admin and is auto-approved.
-    user_count = db.scalar(select(func.count()).select_from(User)) or 0
-    is_first = user_count == 0
-    # A valid, unused invite code auto-approves a non-first user.
-    invite: InviteCode | None = None
-    if not is_first and body.invite:
-        invite = db.scalar(
-            select(InviteCode).where(
-                InviteCode.code == body.invite, InviteCode.used_by.is_(None)
-            )
-        )
-        if invite is None:
-            raise HTTPException(
-                status_code=400, detail="Invalid or already used invite code"
-            )
+    user = create_account(
+        db,
+        email=str(body.email),
+        password_hash=hash_password(body.password),
+        display_name=body.display_name,
+        invite_code=body.invite,
+    )
+    db.commit()
+    db.refresh(user)
+    notify_pending_registration(db, user, background_tasks)
+    set_session_cookie(response, create_token(user.id))
+    return _user_out(user)
+
+
+def create_account(
+    db: Session,
+    *,
+    email: str,
+    password_hash: str,
+    display_name: str | None,
+    invite_code: str | None,
+    webauthn_user_handle: str | None = None,
+) -> User:
+    """Add a new account (not yet committed) under the first-user/invite approval rules.
+
+    Raises 409 for a taken email and 400 for an invalid or used invite code.
+    """
+    email = normalize_email(email)
+    is_first, invite = check_signup(db, email=email, invite_code=invite_code)
     is_approved = is_first or invite is not None
     user = User(
         email=email,
-        password_hash=hash_password(body.password),
-        display_name=body.display_name,
+        password_hash=password_hash,
+        display_name=display_name,
         is_admin=is_first,
         is_approved=is_approved,
+        webauthn_user_handle=webauthn_user_handle,
     )
     db.add(user)
     db.flush()
@@ -101,19 +112,50 @@ def register(
             raise HTTPException(
                 status_code=400, detail="Invalid or already used invite code"
             )
-    db.commit()
-    db.refresh(user)
-    if not user.is_approved and mail.configured():
-        admin_emails = list(db.scalars(select(User.email).where(User.is_admin.is_(True))))
-        if not admin_emails:
-            raise RuntimeError("A registration awaits approval but no admin account exists")
-        # After the response: a mail outage must not block sign-up, and a
-        # background task failure is logged with its traceback by Starlette.
-        background_tasks.add_task(
-            auth_mail.send_pending_registration_notice, admin_emails, user.email
+    return user
+
+
+def check_signup(
+    db: Session, *, email: str, invite_code: str | None
+) -> tuple[bool, InviteCode | None]:
+    """Validate a sign-up without writing: return (is_first_user, usable invite).
+
+    Raises 409 for a taken email and 400 for an invalid or used invite code.
+    """
+    if find_user_by_email(db, email) is not None:
+        raise HTTPException(status_code=409, detail="Email already registered")
+    # The first user to register becomes the admin and is auto-approved.
+    user_count = db.scalar(select(func.count()).select_from(User)) or 0
+    is_first = user_count == 0
+    # A valid, unused invite code auto-approves a non-first user.
+    invite: InviteCode | None = None
+    if not is_first and invite_code:
+        invite = db.scalar(
+            select(InviteCode).where(
+                InviteCode.code == invite_code, InviteCode.used_by.is_(None)
+            )
         )
-    set_session_cookie(response, create_token(user.id))
-    return _user_out(user)
+        if invite is None:
+            raise HTTPException(
+                status_code=400, detail="Invalid or already used invite code"
+            )
+    return is_first, invite
+
+
+def notify_pending_registration(
+    db: Session, user: User, background_tasks: BackgroundTasks
+) -> None:
+    """Mail the admins about a committed account that awaits approval."""
+    if user.is_approved or not mail.configured():
+        return
+    admin_emails = list(db.scalars(select(User.email).where(User.is_admin.is_(True))))
+    if not admin_emails:
+        raise RuntimeError("A registration awaits approval but no admin account exists")
+    # After the response: a mail outage must not block sign-up, and a
+    # background task failure is logged with its traceback by Starlette.
+    background_tasks.add_task(
+        auth_mail.send_pending_registration_notice, admin_emails, user.email
+    )
 
 
 @router.post("/login", response_model=UserOut)
@@ -385,7 +427,7 @@ def _resolve_or_create_google_user(
 def auth_providers(response: Response) -> AuthProvidersOut:
     """Report which optional authentication providers are configured on this server."""
     response.headers["Cache-Control"] = "no-store"
-    return AuthProvidersOut(google=google_oauth.configured())
+    return AuthProvidersOut(google=google_oauth.configured(), passkey=passkeys.configured())
 
 
 @router.get("/google/start", include_in_schema=False)

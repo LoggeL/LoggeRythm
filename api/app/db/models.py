@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -35,6 +36,13 @@ class User(Base):
             sqlite_where=text("google_sub IS NOT NULL"),
             postgresql_where=text("google_sub IS NOT NULL"),
         ),
+        Index(
+            "uq_users_webauthn_user_handle",
+            "webauthn_user_handle",
+            unique=True,
+            sqlite_where=text("webauthn_user_handle IS NOT NULL"),
+            postgresql_where=text("webauthn_user_handle IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -42,6 +50,8 @@ class User(Base):
     # Empty string "" serves as the explicit no-password sentinel for OAuth-only accounts.
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Random WebAuthn user handle (base64url), assigned with the first passkey.
+    webauthn_user_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -571,3 +581,51 @@ class UserPlaybackState(Base):
     shuffle: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     repeat: Mapped[str] = mapped_column(String(8), nullable=False, default="off")
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class Passkey(Base):
+    """A WebAuthn credential (passkey) a user can sign in with."""
+
+    __tablename__ = "passkeys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # base64url credential ID as the authenticator reports it.
+    credential_id: Mapped[str] = mapped_column(String(1400), nullable=False, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sign_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    transports_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    aaguid: Mapped[str] = mapped_column(String(36), nullable=False)
+    backed_up: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    device_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PasskeyChallenge(Base):
+    """Single-use WebAuthn ceremony state; clients hold the token, we store its SHA-256.
+
+    ``purpose`` is ``login`` (discoverable sign-in), ``register`` (add a passkey
+    to ``user_id``) or ``signup`` (create a passwordless account from the stored
+    email/display name/invite with the reserved ``user_handle``).
+    """
+
+    __tablename__ = "passkey_challenges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)
+    challenge: Mapped[str] = mapped_column(String(128), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    user_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    invite_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

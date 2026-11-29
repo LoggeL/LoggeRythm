@@ -188,9 +188,9 @@ class GoogleOAuthTests(unittest.TestCase):
                 cfg.validate_runtime_config()
 
     def test_auth_providers_and_admin_status_reflect_google_config(self) -> None:
-        self.assertEqual(self.client.get("/api/auth/providers").json(), {"google": True})
+        self.assertEqual(self.client.get("/api/auth/providers").json(), {"google": True, "passkey": True})
         with patch.object(cfg, "GOOGLE_CLIENT_SECRET", ""):
-            self.assertEqual(self.client.get("/api/auth/providers").json(), {"google": False})
+            self.assertEqual(self.client.get("/api/auth/providers").json(), {"google": False, "passkey": True})
 
         with self.db_session() as db:
             admin = User(email="admin@example.com", password_hash="", is_admin=True, is_approved=True)

@@ -44,6 +44,7 @@ from .routers import (
     likes,
     lyrics,
     party,
+    passkeys,
     playlists,
     profile,
     radio,
@@ -161,6 +162,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.preferred_quality,
     User.__table__.c.dj_transitions_enabled,
     User.__table__.c.google_sub,
+    User.__table__.c.webauthn_user_handle,
     StoredLyrics.__table__.c.instrumental,
     ImportJob.__table__.c.target_playlist_id,
     ImportJob.__table__.c.create_playlist_name,
@@ -203,7 +205,7 @@ _PORTABLE_INDEX_MIGRATIONS = (
     *(
         index
         for index in User.__table__.indexes
-        if index.name == "uq_users_google_sub"
+        if index.name in {"uq_users_google_sub", "uq_users_webauthn_user_handle"}
     ),
 )
 
@@ -343,6 +345,8 @@ app.include_router(agent.router)
 app.include_router(compatibility.router)
 app.include_router(stream.router)
 app.include_router(auth.router)
+app.include_router(passkeys.router)
+app.include_router(passkeys.well_known_router)
 app.include_router(likes.router)
 app.include_router(playlists.router)
 app.include_router(follows.router)

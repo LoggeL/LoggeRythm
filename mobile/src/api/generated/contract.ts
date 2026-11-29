@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "7ca714c2cccf06f56f58ae9db725de5dc7b40bacf41d9c93f7477f79b9a8d6ba" as const;
+export const GENERATED_OPENAPI_SHA256 = "03ca4513aef4074b0b6b022ee397a68468189bde2625541cd368fd9fc2b3b36f" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -256,6 +256,7 @@ export interface AuthErrorWire {
 }
 export interface AuthProvidersOutWire {
   google: boolean;
+  passkey: boolean;
 }
 export interface BatchPreloadRequestWire {
   track_ids: string[];
@@ -587,6 +588,35 @@ export interface PartyVoteSkipOutWire {
   track_item_id: number;
   votes?: string[];
   votes_needed: number;
+}
+export interface PasskeyCeremonyOutWire {
+  challenge_id: string;
+  expires_in_sec: number;
+  options: Record<string, unknown>;
+}
+export interface PasskeyLoginVerifyRequestWire {
+  challenge_id: string;
+  credential: Record<string, unknown>;
+}
+export interface PasskeyOutWire {
+  backed_up: boolean;
+  created_at: string;
+  id: number;
+  last_used_at?: string | null;
+  name: string;
+}
+export interface PasskeyRegisterVerifyRequestWire {
+  challenge_id: string;
+  credential: Record<string, unknown>;
+  name: string;
+}
+export interface PasskeyRenameWire {
+  name: string;
+}
+export interface PasskeySignupOptionsRequestWire {
+  display_name?: string | null;
+  email: string;
+  invite?: string | null;
 }
 export interface PasswordForgotRequestWire {
   email: string;
@@ -1217,6 +1247,12 @@ export interface GeneratedApiSchemas {
   "PartyState": PartyStateWire;
   "PartyTrackOut": PartyTrackOutWire;
   "PartyVoteSkipOut": PartyVoteSkipOutWire;
+  "PasskeyCeremonyOut": PasskeyCeremonyOutWire;
+  "PasskeyLoginVerifyRequest": PasskeyLoginVerifyRequestWire;
+  "PasskeyOut": PasskeyOutWire;
+  "PasskeyRegisterVerifyRequest": PasskeyRegisterVerifyRequestWire;
+  "PasskeyRename": PasskeyRenameWire;
+  "PasskeySignupOptionsRequest": PasskeySignupOptionsRequestWire;
   "PasswordForgotRequest": PasswordForgotRequestWire;
   "PasswordResetRequest": PasswordResetRequestWire;
   "PlayQuery": PlayQueryWire;
@@ -1627,6 +1663,20 @@ export interface GeneratedApiOperations {
       "204": undefined;
       "401": AuthErrorWire;
       "403": AuthErrorWire;
+    };
+    response: undefined;
+  };
+  "delete_passkey_api_auth_passkeys__passkey_id__delete": {
+    request: {
+      path: {
+        passkey_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
     };
     response: undefined;
   };
@@ -2198,6 +2248,14 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistIncomingInvitationWire[];
   };
+  "list_passkeys_api_auth_passkeys_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": PasskeyOutWire[];
+      "401": AuthErrorWire;
+    };
+    response: PasskeyOutWire[];
+  };
   "list_playlist_invitations_api_playlists__playlist_id__invitations_get": {
     request: {
       path: {
@@ -2242,6 +2300,25 @@ export interface GeneratedApiOperations {
     responses: {
       "200": UserOutWire;
       "422": HTTPValidationErrorWire;
+    };
+    response: UserOutWire;
+  };
+  "login_options_api_auth_passkeys_login_options_post": {
+    request: Record<never, never>;
+    responses: {
+      "200": PasskeyCeremonyOutWire;
+      "503": undefined;
+    };
+    response: PasskeyCeremonyOutWire;
+  };
+  "login_verify_api_auth_passkeys_login_verify_post": {
+    request: {
+      body: PasskeyLoginVerifyRequestWire;
+    };
+    responses: {
+      "200": UserOutWire;
+      "422": HTTPValidationErrorWire;
+      "503": undefined;
     };
     response: UserOutWire;
   };
@@ -2485,6 +2562,29 @@ export interface GeneratedApiOperations {
     };
     response: UserOutWire;
   };
+  "register_options_api_auth_passkeys_register_options_post": {
+    request: Record<never, never>;
+    responses: {
+      "200": PasskeyCeremonyOutWire;
+      "401": AuthErrorWire;
+      "503": undefined;
+    };
+    response: PasskeyCeremonyOutWire;
+  };
+  "register_verify_api_auth_passkeys_register_verify_post": {
+    request: {
+      body: PasskeyRegisterVerifyRequestWire;
+    };
+    responses: {
+      "200": PasskeyOutWire;
+      "400": undefined;
+      "401": AuthErrorWire;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
+      "503": undefined;
+    };
+    response: PasskeyOutWire;
+  };
   "release_radar_api_home_release_radar_get": {
     request: {
       query?: {
@@ -2573,6 +2673,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: undefined;
+  };
+  "rename_passkey_api_auth_passkeys__passkey_id__patch": {
+    request: {
+      path: {
+        passkey_id: number;
+      };
+      body: PasskeyRenameWire;
+    };
+    responses: {
+      "200": PasskeyOutWire;
+      "401": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PasskeyOutWire;
   };
   "reorder_playlist_entries_api_playlists__playlist_id__tracks_entries_order_patch": {
     request: {
@@ -2821,6 +2935,32 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistSummaryWire;
+  };
+  "signup_options_api_auth_passkeys_signup_options_post": {
+    request: {
+      body: PasskeySignupOptionsRequestWire;
+    };
+    responses: {
+      "200": PasskeyCeremonyOutWire;
+      "400": undefined;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
+      "503": undefined;
+    };
+    response: PasskeyCeremonyOutWire;
+  };
+  "signup_verify_api_auth_passkeys_signup_verify_post": {
+    request: {
+      body: PasskeyRegisterVerifyRequestWire;
+    };
+    responses: {
+      "200": UserOutWire;
+      "400": undefined;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
+      "503": undefined;
+    };
+    response: UserOutWire;
   };
   "social_activity_events_api_social_activity_events_get": {
     request: Record<never, never>;
@@ -3279,6 +3419,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [204],
   },
+  "delete_passkey_api_auth_passkeys__passkey_id__delete": {
+    method: "DELETE",
+    path: "/api/auth/passkeys/{passkey_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
   "delete_playlist_api_playlists__playlist_id__delete": {
     method: "DELETE",
     path: "/api/playlists/{playlist_id}",
@@ -3601,6 +3748,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "list_passkeys_api_auth_passkeys_get": {
+    method: "GET",
+    path: "/api/auth/passkeys",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "list_playlist_invitations_api_playlists__playlist_id__invitations_get": {
     method: "GET",
     path: "/api/playlists/{playlist_id}/invitations",
@@ -3625,6 +3779,20 @@ export const GENERATED_API_OPERATIONS = {
   "login_api_auth_login_post": {
     method: "POST",
     path: "/api/auth/login",
+    auth: "none",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "login_options_api_auth_passkeys_login_options_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/login/options",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "login_verify_api_auth_passkeys_login_verify_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/login/verify",
     auth: "none",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
@@ -3762,6 +3930,20 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
+  "register_options_api_auth_passkeys_register_options_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/register/options",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "register_verify_api_auth_passkeys_register_verify_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/register/verify",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
   "release_radar_api_home_release_radar_get": {
     method: "GET",
     path: "/api/home/release-radar",
@@ -3803,6 +3985,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "rename_passkey_api_auth_passkeys__passkey_id__patch": {
+    method: "PATCH",
+    path: "/api/auth/passkeys/{passkey_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
   },
   "reorder_playlist_entries_api_playlists__playlist_id__tracks_entries_order_patch": {
     method: "PATCH",
@@ -3927,6 +4116,20 @@ export const GENERATED_API_OPERATIONS = {
     method: "PATCH",
     path: "/api/playlists/{playlist_id}/visibility",
     auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "signup_options_api_auth_passkeys_signup_options_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/signup/options",
+    auth: "none",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "signup_verify_api_auth_passkeys_signup_verify_post": {
+    method: "POST",
+    path: "/api/auth/passkeys/signup/verify",
+    auth: "none",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },

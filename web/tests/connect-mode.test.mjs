@@ -67,6 +67,7 @@ const { capturePlayerSession } = await import("../src/store/playerSession.ts");
 const {
   createCustomServer,
   isApiPath,
+  isProxiedHttpPath,
   parseServerArgs,
   proxyApiHttp,
   proxyApiUpgrade,
@@ -338,6 +339,10 @@ test("server.mjs CLI parsing, origin resolution, and live HTTP + WS upgrade prox
   assert.equal(resolveApiOrigin({ API_PORT: "8123" }).origin, "http://127.0.0.1:8123");
   assert.equal(isApiPath("/api/connect/ws"), true);
   assert.equal(isApiPath("/_next/webpack-hmr"), false);
+  assert.equal(isProxiedHttpPath("/.well-known/assetlinks.json"), true);
+  assert.equal(isProxiedHttpPath("/api/auth/me"), true);
+  assert.equal(isProxiedHttpPath("/.well-known/other.json"), false);
+  assert.equal(isApiPath("/.well-known/assetlinks.json"), false);
 
   // Spin up an upstream mock server that echoes HTTP + upgrades WS with Cookie verification.
   const upgradedSockets = new Set();

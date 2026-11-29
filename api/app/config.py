@@ -75,6 +75,24 @@ PUBLIC_APP_URL: str = os.getenv("PUBLIC_APP_URL", "").strip().rstrip("/")
 GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 
+# --- Passkeys (WebAuthn) ---
+# Passkeys are available whenever PUBLIC_APP_URL is a secure origin (https, or
+# http on localhost for development). Its host is the WebAuthn relying-party ID
+# and its origin the only accepted browser origin, so a passkey created on
+# https://music.example.com only works there.
+#
+# The Android app signs passkey requests as ``android:apk-key-hash:<sha256 of
+# its signing certificate>``. The server accepts those origins and publishes
+# /.well-known/assetlinks.json so Android's Credential Manager lets this app use
+# the server's passkeys. These describe the app this repository builds: the CI
+# APK is signed with the React Native debug keystore (see
+# .github/workflows/mobile-android.yml, ALLOW_DEBUG_RELEASE_SIGNING). Switching
+# to a dedicated release key means adding its fingerprint here.
+ANDROID_APP_PACKAGE: str = "top.logge.loggerythm"
+ANDROID_APP_CERT_SHA256: tuple[str, ...] = (
+    "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C",
+)
+
 
 def validate_runtime_config() -> None:
     if APP_ENV in {"prod", "production"} and JWT_SECRET in _DEV_JWT_SECRETS:
