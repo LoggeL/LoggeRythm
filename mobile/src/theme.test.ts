@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blendPalette,
   colors,
   elevation,
   layout,
@@ -99,6 +100,26 @@ describe('production Android color contract', () => {
     expect(elevation.floating.elevation).toBeLessThan(elevation.sheet.elevation);
     expect(radii.pill).toBeGreaterThan(radii.sheet);
     expect(radii.panel).toBeLessThan(metrics.miniPlayerSurfaceHeight / 2);
+  });
+
+  it('pins the Blend palette: distinct hues, brand first, dark initials legible on each', () => {
+    expect(blendPalette).toEqual([
+      '#d6ff4b',
+      '#ff8a65',
+      '#a78bfa',
+      '#4fd8eb',
+      '#ff79c6',
+      '#ffc857',
+      '#5fe0a8',
+      '#6ea8ff',
+    ]);
+    expect(blendPalette[0]).toBe(colors.brand);
+    expect(new Set(blendPalette).size).toBe(blendPalette.length);
+    // Even length so a colliding partner can take the opposite hue.
+    expect(blendPalette.length % 2).toBe(0);
+    for (const hue of blendPalette) {
+      expect(contrast(colors.onAccent, hue)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('pins the header avatar and its notification dot', () => {

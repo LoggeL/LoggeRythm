@@ -130,6 +130,8 @@ const offlinePlaylists: OfflinePlaylistBrowseSummary[] = [
     is_collaborator: false,
     can_edit_tracks: false,
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     track_count: 2,
     offline: {
       status: 'complete',
@@ -159,6 +161,8 @@ const offlinePlaylists: OfflinePlaylistBrowseSummary[] = [
     is_collaborator: false,
     can_edit_tracks: false,
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     track_count: 3,
     offline: {
       status: 'partial',

@@ -4,7 +4,14 @@ import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon, { type AppIconName } from '../AppIcon';
 import type { OfflinePlaylistControlState } from '../offline/OfflinePlaylistControl';
-import { AppText, Artwork, IconButton, PlayButton } from '../ui';
+import {
+  AppText,
+  Artwork,
+  BlendCover,
+  IconButton,
+  PlayButton,
+  type BlendCoverMember,
+} from '../ui';
 
 /** "48 Min." / "1 Std. 12 Min." for a positive whole duration, null when nothing is known. */
 export function playlistDurationLabel(totalSeconds: number): string | null {
@@ -54,6 +61,8 @@ export interface PlaylistHeroProps {
   title: string;
   /** Absolute cover URL; null shows the placeholder. */
   coverUrl: string | null;
+  /** A blend's members (avatars already absolute): draws the BlendCover instead of coverUrl. */
+  blendMembers?: readonly BlendCoverMember[] | null;
   /** The liked-tracks collection gets its accent heart tile instead of a cover. */
   liked: boolean;
   ownerName: string | null;
@@ -94,6 +103,7 @@ export interface PlaylistHeroProps {
 export function PlaylistHero({
   title,
   coverUrl,
+  blendMembers = null,
   liked,
   ownerName,
   onOpenOwner,
@@ -154,6 +164,12 @@ export function PlaylistHero({
         <View style={styles.likedCover}>
           <AppIcon name="heart" color={colors.onAccent} size={layout.artwork.lg} />
         </View>
+      ) : blendMembers !== null ? (
+        <BlendCover
+          members={blendMembers}
+          size={layout.artwork.hero}
+          testID="playlist-blend-cover"
+        />
       ) : (
         <Artwork uri={coverUrl} size={layout.artwork.hero} icon="playlist-music" />
       )}

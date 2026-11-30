@@ -71,6 +71,10 @@ class PlaylistInvitationPlaylist(BaseModel):
     track_count: int = 0
     collaborator_count: int = 0
     owner: PlaylistCollaboratorUser
+    # See PlaylistSummary.is_blend / blend_members: the invitee sees the same
+    # avatar cover the members do.
+    is_blend: bool
+    blend_members: list[PlaylistCollaboratorUser]
 
 
 class PlaylistIncomingInvitation(BaseModel):
@@ -132,6 +136,13 @@ class PlaylistSummary(BaseModel):
     is_collaborator: bool = False
     can_edit_tracks: bool = False
     collaborator_count: int = 0
+    # Additive v2 fields keep schema defaults so the OpenAPI ``required`` lists
+    # stay v1-compatible (see test_openapi_contract); every builder still sets
+    # them explicitly and the server always serializes them.
+    is_blend: bool = False
+    # Blend: [owner, recorded blend partner]; [owner] once the partner left.
+    # Always [] for non-blend playlists.
+    blend_members: list[PlaylistCollaboratorUser] = Field(default_factory=list)
 
 
 class PlaylistDetail(BaseModel):
@@ -150,6 +161,9 @@ class PlaylistDetail(BaseModel):
     collaborators: list[PlaylistCollaboratorOut] = Field(default_factory=list)
     collaborator_count: int = 0
     revision: int = 0
+    # See PlaylistSummary.is_blend / blend_members.
+    is_blend: bool = False
+    blend_members: list[PlaylistCollaboratorUser] = Field(default_factory=list)
     tracks: list[PlaylistTrackEntry]
 
 

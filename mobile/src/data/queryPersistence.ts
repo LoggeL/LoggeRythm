@@ -1,7 +1,19 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-export const QUERY_CACHE_VERSION = 1 as const;
+/**
+ * Bump whenever a persisted payload shape gains required fields: hydration
+ * puts snapshots back into the cache WITHOUT running the API decoders, so an
+ * older snapshot would reach screens with fields missing. v2: playlists carry
+ * the required `is_blend` / `blend_members`.
+ */
+export const QUERY_CACHE_VERSION = 2 as const;
 export const QUERY_CACHE_PREFIX = `lr.query-cache.v${QUERY_CACHE_VERSION}:`;
+/**
+ * Prefixes of snapshots written by older app versions. They are obsolete by
+ * design after an update (not a failure), so they are deleted unread and are
+ * part of the logout/deletion boundary until no install can still hold them.
+ */
+export const LEGACY_QUERY_CACHE_PREFIXES = ['lr.query-cache.v1:'] as const;
 export const MAX_PERSISTED_QUERY_CACHE_CHARS = 512_000;
 const PERSIST_DEBOUNCE_MS = 1_200;
 
@@ -64,6 +76,11 @@ function normalizedScope(accountScope: string): string {
 
 export function queryCacheStorageKey(accountScope: string): string {
   return `${QUERY_CACHE_PREFIX}${encodeURIComponent(normalizedScope(accountScope))}`;
+}
+
+export function legacyQueryCacheStorageKeys(accountScope: string): readonly string[] {
+  const encoded = encodeURIComponent(normalizedScope(accountScope));
+  return LEGACY_QUERY_CACHE_PREFIXES.map((prefix) => `${prefix}${encoded}`);
 }
 
 /**
@@ -161,6 +178,8 @@ export async function readAccountQueryCacheSnapshot(
 ): Promise<PersistedQuerySnapshot | null> {
   const scope = normalizedScope(accountScope);
   await waitForQueryCacheWrites(scope);
+  // Snapshots from older app versions predate required fields; never hydrate them.
+  await Promise.all(legacyQueryCacheStorageKeys(scope).map((legacy) => storage.removeItem(legacy)));
   const key = queryCacheStorageKey(scope);
   const raw = await storage.getItem(key);
   if (raw === null || raw.length === 0 || raw.length > MAX_PERSISTED_QUERY_CACHE_CHARS) {

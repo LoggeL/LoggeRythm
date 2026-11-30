@@ -2,7 +2,6 @@ import { useIsFocused } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary, Track } from '../api/types';
-import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
 import AppIcon from '../components/AppIcon';
 import { CatalogPlaylistCard } from '../components/catalog/CatalogCards';
@@ -527,11 +526,7 @@ export default function HomeScreen(props: HomeScreenProps) {
           renderItem={(playlist) => (
             <CatalogPlaylistCard
               playlist={playlist}
-              coverUrl={
-                playlist.cover_url === null
-                  ? null
-                  : resolveServerUrl(playlist.cover_url, apiBase)
-              }
+              apiBase={apiBase}
               testID={`home-community-playlist-${testIdSegment(playlist.id)}`}
               onPress={() => openPlaylistRoute(playlist)}
             />

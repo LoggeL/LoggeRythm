@@ -44,6 +44,22 @@ describe('playlistDurationLabel', () => {
 });
 
 describe('PlaylistHero', () => {
+  it('replaces the cover with the BlendCover for a blend', () => {
+    const { tree } = render({
+      blendMembers: [
+        { id: 1, display_name: 'Logge', avatar_url: 'https://music.test/api/users/1/avatar' },
+        { id: 2, display_name: 'Jule', avatar_url: 'https://music.test/api/users/2/avatar' },
+      ],
+    });
+
+    expect(byTestId(tree, 'playlist-blend-cover')).toBeDefined();
+    expect(byTestId(tree, 'playlist-blend-cover-badge')).toBeDefined();
+    expect(byType(tree, 'Image').map((image) => image.props.source)).toEqual([
+      { uri: 'https://music.test/api/users/1/avatar' },
+      { uri: 'https://music.test/api/users/2/avatar' },
+    ]);
+  });
+
   it('shows the cover, a truncating header title and one metadata line', () => {
     const { tree } = render();
     const title = byTestId(tree, 'playlist-title');

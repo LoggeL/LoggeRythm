@@ -15,6 +15,16 @@ export {
   type ArtworkLoadState,
   type ArtworkProps,
 } from './Artwork';
+export {
+  BLEND_COMPACT_BELOW,
+  BLEND_HUES,
+  BlendCover,
+  blendHueIndex,
+  blendHues,
+  blendInitials,
+  type BlendCoverMember,
+  type BlendCoverProps,
+} from './BlendCover';
 export { BottomSheet, shouldDismissSheet, type BottomSheetProps } from './BottomSheet';
 export { FilterChip, type FilterChipProps } from './FilterChip';
 export {

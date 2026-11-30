@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../api/types';
 import { catalogStrings } from '../../screens/catalogStrings';
 import { layout } from '../../theme';
+import { PlaylistArtwork } from '../PlaylistArtwork';
 import { Artwork } from '../ui';
 import {
   CatalogAlbumCard,
@@ -248,6 +249,8 @@ describe('CatalogPlaylistCard', () => {
     is_collaborator: false,
     can_edit_tracks: true,
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
   };
   const texts = (card: React.ReactElement) =>
     elements(card)
@@ -265,7 +268,7 @@ describe('CatalogPlaylistCard', () => {
         owner_name: 'Sam',
       },
       titleLines: 1,
-      coverUrl: null,
+      apiBase: 'https://music.test',
       testID: 'discover-playlist-7',
       onPress: vi.fn(),
     });
@@ -287,7 +290,7 @@ describe('CatalogPlaylistCard', () => {
     const card = CatalogPlaylistCard({
       playlist,
       own: true,
-      coverUrl: null,
+      apiBase: 'https://music.test',
       testID: 'discover-playlist-7',
       onPress,
     });
@@ -316,7 +319,7 @@ describe('CatalogPlaylistCard', () => {
         collaborator_count: 2,
       },
       own: false,
-      coverUrl: null,
+      apiBase: 'https://music.test',
       testID: 'discover-playlist-7',
       onPress: vi.fn(),
     });
@@ -327,5 +330,27 @@ describe('CatalogPlaylistCard', () => {
       catalogStrings.common.tracks(12),
       catalogStrings.discover.collaborativeBadge,
     ]);
+  });
+
+  it('hands the playlist to PlaylistArtwork so blends get their member cover', () => {
+    const blend = {
+      ...playlist,
+      is_blend: true,
+      blend_members: [{ id: 1, display_name: 'Logge', avatar_url: '/api/users/1/avatar' }],
+    };
+    const card = CatalogPlaylistCard({
+      playlist: blend,
+      apiBase: 'https://music.test',
+      testID: 'discover-playlist-7',
+      onPress: vi.fn(),
+    });
+
+    const cover = elements(card).find(({ props }) => props.testID === 'discover-playlist-7-cover');
+    expect(cover?.type).toBe(PlaylistArtwork);
+    expect(cover?.props).toMatchObject({
+      playlist: blend,
+      apiBase: 'https://music.test',
+      size: layout.artwork.lg,
+    });
   });
 });

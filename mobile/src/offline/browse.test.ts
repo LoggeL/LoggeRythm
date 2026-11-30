@@ -52,6 +52,8 @@ function playlist(id: number, name: string, tracks: Track[]): Playlist {
     can_edit_tracks: false,
     collaborators: [],
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     revision: 0,
     tracks,
   };
@@ -88,6 +90,8 @@ describe('cold offline playlist browse selectors', () => {
         is_collaborator: false,
         can_edit_tracks: false,
         collaborator_count: 0,
+        is_blend: false,
+        blend_members: [],
         offline: {
           status: 'partial',
           downloadedOccurrences: 2,
@@ -285,5 +289,55 @@ describe('cold offline playlist browse selectors', () => {
       avatar_url: '/api/users/9/avatar',
     });
     expect(reconstructed?.tracks[0].added_at).toBe('2026-11-24T09:00:00Z');
+  });
+});
+
+describe('offline blend browse', () => {
+  const owner = { id: 3, display_name: 'Jule', avatar_url: '/api/users/3/avatar?v=2' };
+  const partner = { id: 4, display_name: 'Mo', avatar_url: null };
+
+  function downloaded(source: Playlist) {
+    let manifest = beginPlaylistDownload(createEmptyOfflineManifest(scope), source, firstTime);
+    manifest = attachDownloadedTrack(manifest, source.id, source.tracks[0], 4_000, firstTime);
+    return settlePlaylistDownload(manifest, source, firstTime);
+  }
+
+  it('keeps the blend members on offline summaries and reconstructed playlists', () => {
+    const source: Playlist = {
+      ...playlist(11, 'Blend: Jule × Mo', [track('91')]),
+      owner_id: 3,
+      is_collaborative: true,
+      is_blend: true,
+      blend_members: [owner, partner],
+    };
+    const manifest = downloaded(source);
+
+    expect(listOfflinePlaylistSummaries(manifest, scope)[0]).toMatchObject({
+      is_blend: true,
+      blend_members: [owner, partner],
+    });
+    const reconstructed = reconstructOfflinePlaylist(manifest, scope, 11);
+    expect(reconstructed).toMatchObject({ is_blend: true, blend_members: [owner, partner] });
+    // Browse output is a copy; mutating it cannot corrupt the manifest.
+    if (reconstructed === null) throw new Error('expected the blend to reconstruct');
+    reconstructed.blend_members[0].display_name = 'X';
+    expect(manifest.playlists['11'].blend_members?.[0].display_name).toBe('Jule');
+  });
+
+  it('browses a snapshot taken before blends were flagged as a regular playlist', () => {
+    const manifest = downloaded(playlist(12, 'Legacy', [track('92')]));
+    const legacyEntry = { ...manifest.playlists['12'] };
+    delete legacyEntry.is_blend;
+    delete legacyEntry.blend_members;
+    const legacy = { ...manifest, playlists: { '12': legacyEntry } };
+
+    expect(listOfflinePlaylistSummaries(legacy, scope)[0]).toMatchObject({
+      is_blend: false,
+      blend_members: [],
+    });
+    expect(reconstructOfflinePlaylist(legacy, scope, 12)).toMatchObject({
+      is_blend: false,
+      blend_members: [],
+    });
   });
 });

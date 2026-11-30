@@ -77,7 +77,13 @@ describe('Release Radar track boundary', () => {
   });
 
   it('downloads as part of an offline playlist snapshot', () => {
-    const source = { id: 4, name: 'From the radar', tracks: [radarTrack] };
+    const source = {
+      id: 4,
+      name: 'From the radar',
+      tracks: [radarTrack],
+      is_blend: false,
+      blend_members: [],
+    };
     const started = beginPlaylistDownload(createEmptyOfflineManifest(scope), source, downloadedAt);
     const manifest = attachDownloadedTrack(started, 4, radarTrack, 4_096, downloadedAt);
 

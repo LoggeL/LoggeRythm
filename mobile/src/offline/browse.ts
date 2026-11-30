@@ -1,4 +1,9 @@
-import type { Playlist, PlaylistSummary, Track } from '../api/types';
+import type {
+  Playlist,
+  PlaylistCollaboratorUser,
+  PlaylistSummary,
+  Track,
+} from '../api/types';
 import {
   offlinePlaylistId,
   offlinePlaylistViews,
@@ -72,6 +77,31 @@ function cloneTrack(track: Track): Track {
   return cloned;
 }
 
+/**
+ * Blend fields of a snapshot.
+ *
+ * Accepted legacy state: manifests written before blends were flagged carry
+ * neither key. Those snapshots were taken before the server or app could tell
+ * a blend apart, so "not a blend" is the only truthful reading of them; they
+ * show the first-track cover until the playlist is downloaded again. Snapshots
+ * written by this app version always carry both keys (`playlistSnapshot`
+ * throws otherwise), so this branch is reachable only for legacy manifests.
+ */
+function blendFields(
+  view: OfflinePlaylistView,
+): { is_blend: boolean; blend_members: PlaylistCollaboratorUser[] } {
+  if (view.is_blend === undefined || view.blend_members === undefined) {
+    if (view.is_blend !== undefined || view.blend_members !== undefined) {
+      throw new Error(`Offline playlist ${view.id} must carry is_blend and blend_members together`);
+    }
+    return { is_blend: false, blend_members: [] };
+  }
+  return {
+    is_blend: view.is_blend,
+    blend_members: view.blend_members.map((member) => ({ ...member })),
+  };
+}
+
 function cloneFailure(failure: OfflineTrackFailure): OfflineTrackFailure {
   return { ...failure };
 }
@@ -121,6 +151,7 @@ function playlistFromView(view: OfflinePlaylistView): Playlist {
     collaborators: [],
     collaborator_count: view.collaborator_count ?? 0,
     revision: 0,
+    ...blendFields(view),
     // The source occurrence snapshot, rather than the deduplicated file table, is authoritative.
     tracks: view.sourceTracks.map(({ track }) => cloneTrack(track)),
   };
@@ -162,6 +193,7 @@ export function listOfflinePlaylistSummaries(
       is_collaborator: view.is_collaborator ?? false,
       can_edit_tracks: false,
       collaborator_count: view.collaborator_count ?? 0,
+      ...blendFields(view),
       offline: evidence(view),
     };
   });

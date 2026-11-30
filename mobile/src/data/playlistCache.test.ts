@@ -56,6 +56,8 @@ const summary = (id = 4): PlaylistSummary => ({
   is_collaborator: false,
   can_edit_tracks: true,
   collaborator_count: 0,
+  is_blend: false,
+  blend_members: [],
 });
 
 const detail = (): Playlist => ({

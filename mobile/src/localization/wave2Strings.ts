@@ -286,6 +286,20 @@ export interface Wave2Strings {
     sharedTracks: (count: number) => string;
     openPlaylist: string;
     failed: string;
+    /** Full-screen creation overlay (components/blend/BlendCreationOverlay). */
+    overlayLabel: string;
+    mixingCaption: string;
+    mixingPair: (me: string, partner: string) => string;
+    revealTitle: string;
+    matchLabel: string;
+    matchValue: (percent: number) => string;
+    sharedArtistsTitle: string;
+    revealAnnouncement: (partner: string, percent: number) => string;
+    openBlend: string;
+    close: string;
+    retry: string;
+    /** How the signed-in listener is named next to the partner ("Du × Jule"). */
+    you: string;
   };
   collab: {
     liveBadge: string;
@@ -652,6 +666,19 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       sharedTracks: (count) => `${count} gemeinsame Favoriten`,
       openPlaylist: 'Blend-Playlist öffnen',
       failed: 'Taste Blend konnte nicht erstellt werden.',
+      overlayLabel: 'Taste Blend wird erstellt',
+      mixingCaption: 'Wir mischen euren Geschmack …',
+      mixingPair: (me, partner) => `${me} × ${partner}`,
+      revealTitle: 'Euer Blend ist da',
+      matchLabel: 'Geschmacks-Match',
+      matchValue: (percent) => `${Math.round(percent)} %`,
+      sharedArtistsTitle: 'Gemeinsame Artists',
+      revealAnnouncement: (partner, percent) =>
+        `Blend mit ${partner} erstellt: ${Math.round(percent)} % Match.`,
+      openBlend: 'Blend öffnen',
+      close: 'Schließen',
+      retry: 'Erneut versuchen',
+      you: 'Du',
     },
     collab: {
       liveBadge: 'Live-Sync',
@@ -1019,6 +1046,19 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       sharedTracks: (count) => `${count} shared favorites`,
       openPlaylist: 'Open Blend playlist',
       failed: 'Could not create Taste Blend.',
+      overlayLabel: 'Creating Taste Blend',
+      mixingCaption: 'Mixing your tastes…',
+      mixingPair: (me, partner) => `${me} × ${partner}`,
+      revealTitle: 'Your Blend is ready',
+      matchLabel: 'Taste match',
+      matchValue: (percent) => `${Math.round(percent)}%`,
+      sharedArtistsTitle: 'Shared artists',
+      revealAnnouncement: (partner, percent) =>
+        `Blend with ${partner} created: ${Math.round(percent)}% match.`,
+      openBlend: 'Open Blend',
+      close: 'Close',
+      retry: 'Try again',
+      you: 'You',
     },
     collab: {
       liveBadge: 'Live Sync',

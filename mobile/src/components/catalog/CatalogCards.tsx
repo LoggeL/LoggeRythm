@@ -12,6 +12,7 @@ import { catalogStrings } from '../../screens/catalogStrings';
 import type { AlbumRouteParams, ArtistRouteParams } from '../../screens/catalogModel';
 import { colors, layout, radii, spacing } from '../../theme';
 import AppIcon, { type AppIconName } from '../AppIcon';
+import { PlaylistArtwork } from '../PlaylistArtwork';
 import { ActionButton, AppText, Artwork, PressableScale } from '../ui';
 import StandardTrackRow, {
   type TrackOccurrenceTarget,
@@ -212,14 +213,15 @@ export function CatalogArtistCard({
 
 export function CatalogPlaylistCard({
   playlist,
-  coverUrl,
+  apiBase,
   testID,
   own = false,
   titleLines = 2,
   onPress,
 }: {
   playlist: PlaylistSummary;
-  coverUrl: string | null;
+  /** Origin that server-relative cover and avatar URLs resolve against. */
+  apiBase: string;
   testID: string;
   /** The signed-in user's own playlist: the owner line reads "by you". */
   own?: boolean;
@@ -251,7 +253,12 @@ export function CatalogPlaylistCard({
       scaleTo={0.98}
       style={styles.playlistCard}
     >
-      <Artwork uri={coverUrl} size={layout.artwork.lg} icon="playlist-music" />
+      <PlaylistArtwork
+        playlist={playlist}
+        apiBase={apiBase}
+        size={layout.artwork.lg}
+        testID={`${testID}-cover`}
+      />
       <View style={styles.playlistMeta}>
         <AppText variant="bodyStrong" numberOfLines={titleLines} ellipsizeMode="tail">{playlist.name}</AppText>
         {ownerLine !== null ? (

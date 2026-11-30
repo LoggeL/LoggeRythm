@@ -78,7 +78,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     playlists: Mapped[list["Playlist"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="Playlist.user_id",
     )
     likes: Mapped[list["Like"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -125,9 +127,23 @@ class Playlist(Base):
     revision: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Set by ``POST /api/playlists/blend/{other_user_id}``. Blend covers are
+    # drawn from the two members' avatars, so the flag must not be inferred
+    # from the (renamable) playlist name at read time.
+    is_blend: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # The other user the blend was made with. Recorded at creation so a later
+    # collaborator never takes their place on the cover; the partner is shown
+    # only while this user is still a collaborator.
+    blend_partner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
-    user: Mapped["User"] = relationship(back_populates="playlists")
+    user: Mapped["User"] = relationship(
+        back_populates="playlists", foreign_keys="Playlist.user_id"
+    )
     tracks: Mapped[list["PlaylistTrack"]] = relationship(
         back_populates="playlist",
         cascade="all, delete-orphan",

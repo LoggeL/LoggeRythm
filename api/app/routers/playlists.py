@@ -192,6 +192,36 @@ def _user_ref(user: User) -> PlaylistCollaboratorUser:
     )
 
 
+def _blend_members(
+    pl: Playlist, owner: User, partner: User | None
+) -> list[PlaylistCollaboratorUser]:
+    """Members a blend cover is drawn from: owner first, then the partner.
+
+    ``partner`` is the recorded ``blend_partner_user_id`` while that user is
+    still a collaborator; once they left the blend only the owner remains.
+    Non-blend playlists have no blend members.
+    """
+    if not pl.is_blend:
+        if partner is not None:
+            raise RuntimeError(
+                f"Playlist {pl.id} is not a blend but was given blend partner {partner.id}"
+            )
+        return []
+    if owner.id != pl.user_id:
+        raise RuntimeError(
+            f"Blend playlist {pl.id} owner mismatch: expected user {pl.user_id}, got {owner.id}"
+        )
+    members = [_user_ref(owner)]
+    if partner is not None:
+        if partner.id != pl.blend_partner_user_id:
+            raise RuntimeError(
+                f"Blend playlist {pl.id} partner mismatch: expected user "
+                f"{pl.blend_partner_user_id}, got {partner.id}"
+            )
+        members.append(_user_ref(partner))
+    return members
+
+
 def _require_owner_user(db: Session, pl: Playlist) -> User:
     owner = db.get(User, pl.user_id)
     if owner is None:
@@ -279,10 +309,26 @@ def build_playlist_summaries(
             .group_by(PlaylistCollaborator.playlist_id)
         ).all()
     }
-    owner_ids = {pl.user_id for pl in playlists_list}
+    # Recorded blend partners that are still collaborators, in one query for
+    # the whole page. A partner who left is absent, so only the owner remains.
+    recorded_partners = {
+        pl.id: pl.blend_partner_user_id
+        for pl in playlists_list
+        if pl.is_blend and pl.blend_partner_user_id is not None
+    }
+    blend_partner_ids: dict[int, int] = {}
+    if recorded_partners:
+        for playlist_id, collaborator_user_id in db.execute(
+            select(PlaylistCollaborator.playlist_id, PlaylistCollaborator.user_id)
+            .where(PlaylistCollaborator.playlist_id.in_(recorded_partners.keys()))
+        ).all():
+            if recorded_partners[playlist_id] == collaborator_user_id:
+                blend_partner_ids[playlist_id] = collaborator_user_id
+    user_ids = {pl.user_id for pl in playlists_list}
+    user_ids.update(blend_partner_ids.values())
     owners = {
         u.id: u
-        for u in db.scalars(select(User).where(User.id.in_(owner_ids))).all()
+        for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()
     }
     viewer_collab_ids: set[int] = set()
     if viewer is not None:
@@ -307,6 +353,12 @@ def build_playlist_summaries(
             viewer is not None and not is_owner and pl.id in viewer_collab_ids
         )
         is_collaborative = bool(pl.is_collaborative)
+        partner: User | None = None
+        partner_id = blend_partner_ids.get(pl.id)
+        if partner_id is not None:
+            partner = _require_user(
+                owners, partner_id, f"Blend playlist {pl.id} collaborator"
+            )
         summaries.append(
             PlaylistSummary(
                 id=pl.id,
@@ -323,6 +375,8 @@ def build_playlist_summaries(
                 is_collaborator=is_collaborator,
                 can_edit_tracks=is_owner or (is_collaborator and is_collaborative),
                 collaborator_count=collab_counts.get(pl.id, 0),
+                is_blend=bool(pl.is_blend),
+                blend_members=_blend_members(pl, owner, partner),
             )
         )
     return summaries
@@ -548,6 +602,8 @@ def list_my_playlist_invitations(
                     track_count=summary.track_count,
                     collaborator_count=summary.collaborator_count,
                     owner=_user_ref(owner),
+                    is_blend=summary.is_blend,
+                    blend_members=summary.blend_members,
                 ),
                 invited_by=_user_ref(inviter) if inviter is not None else None,
                 created_at=_require_created_at(row),
@@ -869,6 +925,8 @@ def create_blend_playlist(
         description=f"{match_percent}% Taste Match",
         cover_url=next((t["cover_url"] for t in blended if t.get("cover_url")), None),
         is_collaborative=True,
+        is_blend=True,
+        blend_partner_user_id=other.id,
         revision=1,
     )
     db.add(pl)
@@ -979,6 +1037,15 @@ def get_playlist(
         }
 
     is_collaborative = bool(pl.is_collaborative)
+    blend_partner: User | None = None
+    if pl.is_blend and pl.blend_partner_user_id is not None and any(
+        row.user_id == pl.blend_partner_user_id for row in collab_rows
+    ):
+        blend_partner = _require_user(
+            users_by_id,
+            pl.blend_partner_user_id,
+            f"Blend playlist {pl.id} partner",
+        )
     return PlaylistDetail(
         id=pl.id,
         name=pl.name,
@@ -995,6 +1062,8 @@ def get_playlist(
         collaborators=collaborators,
         collaborator_count=len(collaborators),
         revision=int(pl.revision or 0),
+        is_blend=bool(pl.is_blend),
+        blend_members=_blend_members(pl, owner, blend_partner),
         tracks=[
             _pt_to_track(pt, users_by_id, stored_by_id.get(pt.deezer_id))
             for pt in ordered_tracks

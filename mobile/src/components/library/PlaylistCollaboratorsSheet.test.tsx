@@ -118,6 +118,8 @@ function makePlaylist(overrides: Partial<Playlist> = {}): Playlist {
     can_edit_tracks: true,
     collaborators: [editor],
     collaborator_count: 1,
+    is_blend: false,
+    blend_members: [],
     revision: 2,
     tracks: [],
     ...overrides,

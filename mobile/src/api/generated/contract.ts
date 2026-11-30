@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "0d4fccc86011f5e98c438105673779261d3a04348c4b87ceca43f036a6d8decc" as const;
+export const GENERATED_OPENAPI_SHA256 = "69b498bcdffc7e847598dd5c17b73eb96180f74900325ce4ee6eefa52837c203" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -747,12 +747,14 @@ export interface PlaylistDeduplicateResultWire {
   revision: number;
 }
 export interface PlaylistDetailWire {
+  blend_members?: PlaylistCollaboratorUserWire[];
   can_edit_tracks?: boolean;
   collaborator_count?: number;
   collaborators?: PlaylistCollaboratorOutWire[];
   cover_url?: string | null;
   description?: string | null;
   id: number;
+  is_blend?: boolean;
   is_collaborative?: boolean;
   is_collaborator?: boolean;
   is_owner?: boolean;
@@ -789,9 +791,11 @@ export interface PlaylistInvitationCreateWire {
   user_id: number;
 }
 export interface PlaylistInvitationPlaylistWire {
+  blend_members: PlaylistCollaboratorUserWire[];
   collaborator_count?: number;
   cover_url?: string | null;
   description?: string | null;
+  is_blend: boolean;
   name: string;
   owner: PlaylistCollaboratorUserWire;
   playlist_id: number;
@@ -823,11 +827,13 @@ export interface PlaylistSearchResultWire {
   track_count?: number;
 }
 export interface PlaylistSummaryWire {
+  blend_members?: PlaylistCollaboratorUserWire[];
   can_edit_tracks?: boolean;
   collaborator_count?: number;
   cover_url?: string | null;
   description?: string | null;
   id: number;
+  is_blend?: boolean;
   is_collaborative?: boolean;
   is_collaborator?: boolean;
   is_owner?: boolean;
