@@ -57,6 +57,7 @@ const iconStub = moduleUrl(`
   export const PlayIcon = Icon;
   export const ShuffleIcon = Icon;
   export const QueueIcon = Icon;
+  export const ChevronDownIcon = Icon;
 `);
 
 const stubs = {
@@ -89,6 +90,21 @@ const stubs = {
         isFetching: false,
         isError: false,
         error: null,
+        refetch: async () => {},
+      };
+    }
+    export function useInfiniteQuery(options) {
+      const f = globalThis.__adminUsageRouteFixture;
+      f.requests.push(options);
+      const key = options.queryKey[0];
+      return f.queries[key] ?? {
+        data: undefined,
+        isLoading: false,
+        isFetching: false,
+        error: null,
+        hasNextPage: false,
+        isFetchingNextPage: false,
+        fetchNextPage: async () => {},
         refetch: async () => {},
       };
     }
@@ -157,6 +173,7 @@ const stubs = {
 await compileInto(stubs, [
   ["@/lib/playlistPermissions", "src/lib/playlistPermissions.ts"],
   ["@/lib/adminUsage", "src/lib/adminUsage.ts"],
+  ["@/lib/adminDiagnostics", "src/lib/adminDiagnostics.ts"],
   ["./authRedirect", "src/lib/authRedirect.ts"],
   ["@/lib/googleAuth", "src/lib/googleAuth.ts"],
   ["@/components/Avatar", "src/components/Avatar.tsx"],
@@ -179,6 +196,7 @@ await compileInto(stubs, [
   ["./_admin/UsersAndInvitesSection", "src/app/account/_admin/UsersAndInvitesSection.tsx"],
   ["./_admin/StorageSection", "src/app/account/_admin/StorageSection.tsx"],
   ["./_admin/StatusSection", "src/app/account/_admin/StatusSection.tsx"],
+  ["./_admin/DiagnosticsSection", "src/app/account/_admin/DiagnosticsSection.tsx"],
   ["./AdministrationTab", "src/app/account/AdministrationTab.tsx"],
 ]);
 
@@ -188,6 +206,9 @@ const { default: AccountPage } = await import(
 );
 const { default: LegacyAdminUsagePage } = await import(
   await compileSource("src/app/admin/usage/page.tsx", stubs)
+);
+const { default: AdminDiagnosticsPage } = await import(
+  await compileSource("src/app/admin/diagnostics/page.tsx", stubs)
 );
 const { default: LegacyStatusPage } = await import(
   await compileSource("src/app/status/page.tsx", stubs)
@@ -454,7 +475,7 @@ test("account auth error renders loud alert with retry button", () => {
   assert.match(html, /Erneut versuchen/);
 });
 
-test("admin hub widens to max-w-6xl, renders 4 sub-sections, and defaults to Usage with KPIs & drawer", () => {
+test("admin hub widens to max-w-6xl, renders 5 sub-sections, and defaults to Usage with KPIs & drawer", () => {
   fixture.meQuery = null;
   fixture.me = { id: 1, email: "admin@test", display_name: "Admin", is_admin: true, is_approved: true };
   fixture.searchParams = new URLSearchParams("tab=admin&range=all&user=2");
@@ -480,6 +501,7 @@ test("admin hub widens to max-w-6xl, renders 4 sub-sections, and defaults to Usa
   assert.match(html, /admin-section-tab-users/);
   assert.match(html, /admin-section-tab-storage/);
   assert.match(html, /admin-section-tab-status/);
+  assert.match(html, /admin-section-tab-diagnostics/);
   assert.match(html, /Nutzungsübersicht/);
   assert.match(html, /7 Tage/);
   assert.match(html, /30 Tage/);
@@ -626,6 +648,59 @@ test("admin hub renders Users & Invites, Storage, and inline Systemstatus sectio
   assert.match(statusHtml, /href="\/account\?tab=admin&amp;section=users"/);
 });
 
+test("Diagnose section lists codes with counts as collapsed, expandable rows", () => {
+  fixture.meQuery = null;
+  fixture.me = { id: 1, email: "admin@test", display_name: "Admin", is_admin: true, is_approved: true };
+  fixture.searchParams = new URLSearchParams("tab=admin&section=diagnostics");
+  fixture.queries = {
+    "admin-diagnostics": {
+      data: {
+        days: 7,
+        retention_days: 90,
+        since: "2026-11-23T10:00:00Z",
+        total_events: 6,
+        codes: [
+          {
+            kind: "smart",
+            code: "alignment-failed",
+            count: 4,
+            users: 2,
+            devices: 3,
+            first_seen: "2026-11-24T10:00:00Z",
+            last_seen: "2026-11-30T09:00:00Z",
+            top_app_versions: [{ app_version: "1.0.36", count: 3 }],
+          },
+          {
+            kind: "mixer",
+            code: "underrun-burst",
+            count: 2,
+            users: 1,
+            devices: 1,
+            first_seen: "2026-11-25T10:00:00Z",
+            last_seen: "2026-11-29T09:00:00Z",
+            top_app_versions: [{ app_version: "1.0.35", count: 2 }],
+          },
+        ],
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    },
+  };
+  const html = renderAccount();
+  assert.match(html, /aria-selected="true"[^>]*>.*Diagnose/);
+  assert.match(html, /nur Ereignisse,\s+deren Übermittlung/);
+  assert.match(html, /Aufbewahrung: 90 Tage/);
+  assert.match(html, /alignment-failed/);
+  assert.match(html, /underrun-burst/);
+  assert.match(html, /Smart-Crossfade/);
+  assert.match(html, /1\.0\.36 \(3\)/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /admin@test<\/code>/);
+  const request = fixture.requests.find((r) => r.queryKey[0] === "admin-diagnostics");
+  assert.deepEqual(request.queryKey, ["admin-diagnostics", 7]);
+});
+
 test("null display_name and created_at render cleanly and combined headers reflect aria-sort", () => {
   const sparseUser = {
     ...sampleOverview.users[1],
@@ -725,6 +800,9 @@ test("legacy /admin/usage and /status routes redirect cleanly into /account?tab=
     () => LegacyAdminUsagePage({ searchParams: Promise.resolve({ range: "invalid", user: "  " }) }),
     /NEXT_REDIRECT:\/account\?tab=admin&section=usage/,
   );
+
+  fixture.redirects = [];
+  assert.throws(() => AdminDiagnosticsPage(), /NEXT_REDIRECT:\/account\?tab=admin&section=diagnostics/);
 
   fixture.redirects = [];
   assert.throws(

@@ -202,14 +202,44 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
   );
 }
 
-function SocialPrivacyCard() {
+type DiagnosticsPrivacyField = "diagnostics_transitions" | "diagnostics_audio_performance" | "diagnostics_include_tracks";
+
+const DIAGNOSTICS_PRIVACY_ROWS: { field: DiagnosticsPrivacyField; label: string; description: string }[] = [
+  {
+    field: "diagnostics_transitions",
+    label: "Übergangs-Diagnose senden",
+    description:
+      "Die Android-App meldet, wenn ein Smart-Crossfade nicht ausgerichtet werden konnte oder ein DJ-Übergang abgelehnt wurde. Ausschalten löscht bereits gesendete Übergangsdaten.",
+  },
+  {
+    field: "diagnostics_audio_performance",
+    label: "Audio-Leistungsdaten senden",
+    description:
+      "Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.",
+  },
+  {
+    field: "diagnostics_include_tracks",
+    label: "Titel in Diagnosedaten nennen",
+    description:
+      "Diagnosedaten dürfen die IDs der beteiligten Titel enthalten. Ausschalten entfernt sie aus bereits gesendeten Daten.",
+  },
+];
+
+const DIAGNOSTICS_PRIVACY_TOASTS: Record<DiagnosticsPrivacyField, [string, string]> = {
+  diagnostics_transitions: ["Übergangs-Diagnose wird gesendet.", "Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht."],
+  diagnostics_audio_performance: ["Audio-Leistungsdaten werden gesendet.", "Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht."],
+  diagnostics_include_tracks: ["Diagnosedaten dürfen Titel nennen.", "Diagnosedaten nennen keine Titel mehr."],
+};
+
+function PrivacyCard() {
   const qc = useQueryClient();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
     queryFn: api.settings,
   });
 
-  const update = useMutation({
+  const updateShare = useMutation({
     mutationFn: (share: boolean) => api.updateSettings({ share_listening_activity: share }),
     onSuccess: (next) => {
       qc.setQueryData(["playback-settings"], next);
@@ -222,11 +252,49 @@ function SocialPrivacyCard() {
     onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${errorMessage(err)}`),
   });
 
+  const updateDiagnostics = useMutation({
+    mutationFn: ({ field, value }: { field: DiagnosticsPrivacyField; value: boolean }) =>
+      api.updateSettings({ privacy: { [field]: value } }),
+    onSuccess: (next, { field }) => {
+      qc.setQueryData(["playback-settings"], next);
+      toast.success(DIAGNOSTICS_PRIVACY_TOASTS[field][next.privacy[field] ? 0 : 1]);
+    },
+    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${errorMessage(err)}`),
+  });
+
+  const deleteDiagnostics = useMutation({
+    mutationFn: api.deleteMyDiagnostics,
+    onSuccess: (result) => {
+      setConfirmingDelete(false);
+      toast.success(
+        result.deleted === 0
+          ? "Es waren keine Diagnosedaten gespeichert."
+          : `${result.deleted} ${result.deleted === 1 ? "Diagnoseereignis" : "Diagnoseereignisse"} gelöscht.`,
+      );
+    },
+    onError: (err) => toast.error(`Diagnosedaten konnten nicht gelöscht werden: ${errorMessage(err)}`),
+  });
+
+  const busy = updateShare.isPending || updateDiagnostics.isPending;
+
   return (
     <SettingsCard
-      title="Privatsphäre & Freunde"
+      title="Privatsphäre"
+      description="Alles ist standardmäßig aus. Diagnosedaten sieht nur der Betreiber, sie werden nach 90 Tagen gelöscht."
       icon={<UsersIcon width={18} height={18} />}
     >
+      <ConfirmDialog
+        open={confirmingDelete}
+        title="Diagnosedaten löschen?"
+        confirmLabel="Löschen"
+        destructive
+        busy={deleteDiagnostics.isPending}
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={() => deleteDiagnostics.mutate()}
+      >
+        Alle Diagnoseereignisse, die deine Android-App an den Server gesendet hat, werden endgültig gelöscht. Deine
+        Einstellungen bleiben unverändert.
+      </ConfirmDialog>
       {isLoading && <span className="skeleton block h-11 rounded-xl" />}
       {error && (
         <SectionError
@@ -237,17 +305,42 @@ function SocialPrivacyCard() {
         />
       )}
       {data && (
-        <SettingsRow
-          label="Höraktivität teilen"
-          description="Zeigt Freunden deinen aktuellen Titel und ermöglicht den Direktbeitritt zu deiner aktiven Jam."
-        >
-          <Switch
-            label="Höraktivität mit Freunden teilen"
-            checked={Boolean(data.share_listening_activity)}
-            disabled={update.isPending}
-            onChange={(checked) => update.mutate(checked)}
-          />
-        </SettingsRow>
+        <>
+          <SettingsRow
+            label="Höraktivität teilen"
+            description="Zeigt Freunden deinen aktuellen Titel und ermöglicht den Direktbeitritt zu deiner aktiven Jam."
+          >
+            <Switch
+              label="Höraktivität mit Freunden teilen"
+              checked={data.privacy.share_listening_activity}
+              disabled={busy}
+              onChange={(checked) => updateShare.mutate(checked)}
+            />
+          </SettingsRow>
+          {DIAGNOSTICS_PRIVACY_ROWS.map((row) => (
+            <SettingsRow key={row.field} label={row.label} description={row.description}>
+              <Switch
+                label={row.label}
+                checked={data.privacy[row.field]}
+                disabled={busy}
+                onChange={(checked) => updateDiagnostics.mutate({ field: row.field, value: checked })}
+              />
+            </SettingsRow>
+          ))}
+          <SettingsRow
+            label="Diagnosedaten löschen"
+            description="Entfernt alle bisher gesendeten Diagnoseereignisse dieses Kontos sofort."
+          >
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(true)}
+              disabled={deleteDiagnostics.isPending}
+              className="action-secondary"
+            >
+              Diagnosedaten löschen
+            </button>
+          </SettingsRow>
+        </>
       )}
     </SettingsCard>
   );
@@ -380,7 +473,7 @@ export default function ProfileTab({
 
       <PasskeysCard />
 
-      <SocialPrivacyCard />
+      <PrivacyCard />
 
       <AndroidAppCard />
 

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -73,6 +74,17 @@ class User(Base):
     )
     # Beat-matched DJ transitions in the Android player (opt-in).
     dj_transitions_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Privacy consent for uploading Android diagnostics (all opt-in). See
+    # docs/CLIENT_DIAGNOSTICS.md: the server refuses events without consent.
+    privacy_diagnostics_transitions: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    privacy_diagnostics_audio_performance: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    privacy_diagnostics_include_tracks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -681,3 +693,34 @@ class PasskeyChallenge(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class DiagnosticEvent(Base):
+    """A structured diagnostic event uploaded by the Android app with consent.
+
+    Rows exist only for categories the user allowed in their privacy settings;
+    revoking a category deletes its rows. Retention: see
+    ``services.diagnostics.RETENTION_DAYS``.
+    """
+
+    __tablename__ = "diagnostic_events"
+    __table_args__ = (
+        Index("uq_diagnostic_events_user_event", "user_id", "event_id", unique=True),
+        Index("ix_diagnostic_events_user_received", "user_id", "received_at"),
+        Index("ix_diagnostic_events_kind_code_received", "kind", "code", "received_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    event_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    code: Mapped[str] = mapped_column(String(80), nullable=False)
+    detail_json: Mapped[str] = mapped_column(Text, nullable=False)
+    from_track_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    to_track_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    app_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    device_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    android_sdk: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Naive UTC (server clock), the basis for retention and the rate guard.
+    received_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)

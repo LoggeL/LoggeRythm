@@ -40,6 +40,7 @@ from .routers import (
     browse,
     compatibility,
     connect,
+    diagnostics,
     dj,
     download_templates,
     follows,
@@ -57,6 +58,7 @@ from .routers import (
     stream,
 )
 from .services import deezer_client, import_jobs, likes_dedup, radar_preload, storage
+from .services import diagnostics as diagnostics_service
 
 app = FastAPI(title="LoggeRythm API", version=API_VERSION)
 
@@ -164,6 +166,9 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.share_listening_activity,
     User.__table__.c.preferred_quality,
     User.__table__.c.dj_transitions_enabled,
+    User.__table__.c.privacy_diagnostics_transitions,
+    User.__table__.c.privacy_diagnostics_audio_performance,
+    User.__table__.c.privacy_diagnostics_include_tracks,
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
     User.__table__.c.sessions_valid_after,
@@ -337,7 +342,8 @@ def _bootstrap_admin() -> None:
 
 
 def _cleanup_loop() -> None:
-    """Daemon: evict tracks past the retention window every few hours.
+    """Daemon: every few hours, evict tracks past the retention window and
+    delete client diagnostics past their 90-day retention.
 
     A failure stops the daemon (no silent retry loop). The failure is recorded
     so ``/api/admin/status`` reports that automatic cleanup is down until the
@@ -349,16 +355,20 @@ def _cleanup_loop() -> None:
         time.sleep(6 * 3600)
         try:
             result = storage.cleanup_old()
+            pruned = diagnostics_service.prune_all_expired()
         except BaseException as exc:
             storage.record_cleanup_daemon_failure(exc)
             print(
-                "Storage cleanup daemon STOPPED: automatic eviction is disabled "
-                f"until restart. Cause: {type(exc).__name__}: {exc}",
+                "Storage cleanup daemon STOPPED: automatic eviction of tracks and "
+                "expired diagnostics is disabled until restart. "
+                f"Cause: {type(exc).__name__}: {exc}",
                 flush=True,
             )
             raise
         if result.get("removed"):
             print(f"Storage cleanup: removed {result['removed']} stale tracks.")
+        if pruned:
+            print(f"Diagnostics retention: removed {pruned} expired events.")
 
 
 @app.on_event("startup")
@@ -373,6 +383,9 @@ def _startup() -> None:
     deezer_client.init_session()
     storage.reconcile()  # backfill DB rows for pre-existing files
     storage.cleanup_old()  # evict stale tracks on boot
+    pruned = diagnostics_service.prune_all_expired()  # then every 6 h in _cleanup_loop
+    if pruned:
+        print(f"Diagnostics retention: removed {pruned} expired events.")
     threading.Thread(target=_cleanup_loop, daemon=True).start()
     radar_preload.start()  # background worker that pre-caches new radar tracks
     likes_dedup.start()  # background worker that backfills ISRCs and merges duplicate likes
@@ -414,6 +427,7 @@ app.include_router(social.router)
 app.include_router(stats.router)
 app.include_router(home.router)
 app.include_router(dj.router)
+app.include_router(diagnostics.router)
 
 # Install after every router so the dependency walk sees the complete API.
 install_auth_openapi(app)

@@ -24,12 +24,19 @@ from ..db.models import (
     User,
 )
 from ..db.session import engine, get_db
+from ..schemas.diagnostics import (
+    CODE_PATTERN,
+    AdminDiagnosticEventsPage,
+    AdminDiagnosticsOverview,
+    DiagnosticKind,
+)
 from ..schemas.admin_usage import (
     AdminUsageOverviewResponse,
     AdminUserUsageDetailResponse,
     UsageRange,
 )
 from ..services import admin_usage as admin_usage_service
+from ..services import diagnostics as diagnostics_service
 from ..services import deezer_client, google_oauth, likes_dedup, mail, storage
 from .profile import purge_user_account
 
@@ -419,3 +426,52 @@ def admin_user_usage(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return admin_usage_service.get_user_usage_detail(db, user, usage_range=range)
+
+
+@router.get(
+    "/diagnostics",
+    response_model=AdminDiagnosticsOverview,
+    description=(
+        "Android client diagnostics aggregated per (kind, code) over the last `days`. "
+        "Only events users uploaded with consent exist on the server (revoking "
+        "consent deletes them), so this view never contains unconsented data."
+    ),
+)
+def admin_diagnostics(
+    days: int = Query(default=7, ge=1, le=diagnostics_service.RETENTION_DAYS),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminDiagnosticsOverview:
+    return AdminDiagnosticsOverview(
+        **diagnostics_service.admin_overview(db, days, diagnostics_service.utcnow())
+    )
+
+
+@router.get(
+    "/diagnostics/events",
+    response_model=AdminDiagnosticEventsPage,
+    description=(
+        "Newest individual diagnostic events with their detail. Page with `before` "
+        "(the previous page's `next_before`, an event row id). Consented uploads only."
+    ),
+)
+def admin_diagnostic_events(
+    kind: DiagnosticKind | None = Query(default=None),
+    code: str | None = Query(
+        default=None, min_length=1, max_length=80, pattern=CODE_PATTERN
+    ),
+    limit: int = Query(default=50, ge=1, le=200),
+    before: int | None = Query(default=None, ge=1),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminDiagnosticEventsPage:
+    return AdminDiagnosticEventsPage(
+        **diagnostics_service.admin_events(
+            db,
+            now=diagnostics_service.utcnow(),
+            kind=kind,
+            code=code,
+            limit=limit,
+            before=before,
+        )
+    )

@@ -67,6 +67,8 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "admin-status",
   "admin-usage",
   "admin-usage-user",
+  "admin-diagnostics",
+  "admin-diagnostic-events",
   "search",
   "track-plays",
   "passkeys",
