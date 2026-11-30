@@ -48,6 +48,7 @@ const iconStub = moduleUrl(`
   export const PlusIcon = Icon;
   export const LibraryIcon = Icon;
   export const ClockIcon = Icon;
+  export const DownloadIcon = Icon;
   export const HomeIcon = Icon;
   export const CompassIcon = Icon;
   export const RadioIcon = Icon;
@@ -144,6 +145,9 @@ const stubs = {
   ),
   "./PlaybackTab": moduleUrl(
     `import { createElement } from ${JSON.stringify(reactUrl)}; export default function PlaybackTab() { return createElement('div', null, 'Wiedergabe-Inhalt'); }`,
+  ),
+  "./DownloadsTab": moduleUrl(
+    `import { createElement } from ${JSON.stringify(reactUrl)}; export default function DownloadsTab() { return createElement('div', null, 'Downloads-Inhalt'); }`,
   ),
   "./ProfileTab": moduleUrl(
     `import { createElement } from ${JSON.stringify(reactUrl)}; export default function ProfileTab({ googleLinkError }) { return createElement('div', null, 'Profil-Inhalt', googleLinkError ? createElement('p', { 'data-google-link-error': 'true' }, googleLinkError) : null); }`,

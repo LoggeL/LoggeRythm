@@ -114,6 +114,20 @@ die Dateinamen beginnen mit einer laufenden Nummer. Für Downloads ist eine
 freigegebene Sitzung erforderlich. Eine Playlist muss dem Konto gehören, geteilt
 (Mitwirkender) oder öffentlich sein. Eine leere Playlist kann nicht exportiert werden.
 
+Dateinamen folgen den Download-Vorlagen des Kontos (Web: Konto → Downloads).
+`GET /api/tracks/{id}/download` liefert einen Song als Anhang mit Vorlagen-Dateinamen;
+`?template_id=` wählt eine bestimmte Vorlage, ohne Parameter gilt die Standard-Vorlage,
+sonst `{artist} - {title}` bzw. `{index} - {artist} - {title}` im Playlist-ZIP:
+
+```sh
+loggerythm request GET /api/me/download-templates
+loggerythm request POST /api/me/download-templates --json '{"name":"DJ","track_pattern":"{artist} - {title}","playlist_pattern":"{index} {title}","is_default":true}'
+loggerythm request GET /api/playlists/12/export --query template_id=3 --output ./playlist.zip
+```
+
+Ergibt eine Vorlage für zwei Playlist-Einträge denselben Dateinamen, antwortet der
+Export mit 422, bevor Audio geladen wird.
+
 Das Zielverzeichnis muss existieren. Downloads werden gestreamt, zuerst in eine
 temporäre Datei geschrieben und erst nach vollständigem Empfang übernommen.
 Fehlerantworten, leere oder abgebrochene Downloads werden nicht als fertige Dateien

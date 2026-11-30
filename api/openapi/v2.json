@@ -2211,6 +2211,181 @@
         "title": "DjTransitionClip",
         "type": "object"
       },
+      "DownloadPlaceholder": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "playlist_only": {
+            "title": "Playlist Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "playlist_only"
+        ],
+        "title": "DownloadPlaceholder",
+        "type": "object"
+      },
+      "DownloadTemplateCreate": {
+        "properties": {
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "playlist_pattern": {
+            "maxLength": 220,
+            "title": "Playlist Pattern",
+            "type": "string"
+          },
+          "track_pattern": {
+            "maxLength": 220,
+            "title": "Track Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "track_pattern",
+          "playlist_pattern"
+        ],
+        "title": "DownloadTemplateCreate",
+        "type": "object"
+      },
+      "DownloadTemplateList": {
+        "description": "The user's templates plus the built-in patterns used when none is default.",
+        "properties": {
+          "builtin_playlist_pattern": {
+            "title": "Builtin Playlist Pattern",
+            "type": "string"
+          },
+          "builtin_track_pattern": {
+            "title": "Builtin Track Pattern",
+            "type": "string"
+          },
+          "placeholders": {
+            "items": {
+              "$ref": "#/components/schemas/DownloadPlaceholder"
+            },
+            "title": "Placeholders",
+            "type": "array"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/DownloadTemplateOut"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "builtin_track_pattern",
+          "builtin_playlist_pattern",
+          "placeholders"
+        ],
+        "title": "DownloadTemplateList",
+        "type": "object"
+      },
+      "DownloadTemplateOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "playlist_pattern": {
+            "title": "Playlist Pattern",
+            "type": "string"
+          },
+          "track_pattern": {
+            "title": "Track Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "track_pattern",
+          "playlist_pattern",
+          "is_default"
+        ],
+        "title": "DownloadTemplateOut",
+        "type": "object"
+      },
+      "DownloadTemplateUpdate": {
+        "properties": {
+          "is_default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Default"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "playlist_pattern": {
+            "anyOf": [
+              {
+                "maxLength": 220,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playlist Pattern"
+          },
+          "track_pattern": {
+            "anyOf": [
+              {
+                "maxLength": 220,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Pattern"
+          }
+        },
+        "title": "DownloadTemplateUpdate",
+        "type": "object"
+      },
       "FriendActivityItem": {
         "properties": {
           "avatar_url": {
@@ -10953,6 +11128,253 @@
         ]
       }
     },
+    "/api/me/download-templates": {
+      "get": {
+        "description": "The user's templates, the built-in fallback patterns and all placeholders.",
+        "operationId": "list_download_templates_api_me_download_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadTemplateList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "List Download Templates",
+        "tags": [
+          "download-templates"
+        ]
+      },
+      "post": {
+        "operationId": "create_download_template_api_me_download_templates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadTemplateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Create Download Template",
+        "tags": [
+          "download-templates"
+        ]
+      }
+    },
+    "/api/me/download-templates/{template_id}": {
+      "delete": {
+        "description": "Delete a template; deleting the default falls back to the built-in patterns.",
+        "operationId": "delete_download_template_api_me_download_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Delete Download Template",
+        "tags": [
+          "download-templates"
+        ]
+      },
+      "patch": {
+        "operationId": "update_download_template_api_me_download_templates__template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadTemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Update Download Template",
+        "tags": [
+          "download-templates"
+        ]
+      }
+    },
     "/api/me/following/artists": {
       "get": {
         "operationId": "list_following_api_me_following_artists_get",
@@ -14866,6 +15288,24 @@
               "title": "Playlist Id",
               "type": "integer"
             }
+          },
+          {
+            "description": "Download template for the ZIP entry names. Without it the user's default template applies, else the built-in pattern.",
+            "in": "query",
+            "name": "template_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Download template for the ZIP entry names. Without it the user's default template applies, else the built-in pattern.",
+              "title": "Template Id"
+            }
           }
         ],
         "responses": {
@@ -16867,7 +17307,7 @@
     },
     "/api/tracks/{deezer_id}/download": {
       "get": {
-        "description": "Download a single track as MP3, reusing a cached quality when available.",
+        "description": "Download a single track as MP3 named by the user's download template,\nreusing a cached quality when available.",
         "operationId": "download_track_api_tracks__deezer_id__download_get",
         "parameters": [
           {
@@ -16877,6 +17317,24 @@
             "schema": {
               "title": "Deezer Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Download template for the filename; without it the user's default template applies, else the built-in pattern.",
+            "in": "query",
+            "name": "template_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Download template for the filename; without it the user's default template applies, else the built-in pattern.",
+              "title": "Template Id"
             }
           }
         ],

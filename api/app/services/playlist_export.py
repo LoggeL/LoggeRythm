@@ -10,21 +10,23 @@ from dataclasses import dataclass
 import requests
 
 from . import deezer, storage
+from .download_templates import (
+    BUILTIN_PLAYLIST_PATTERN,
+    TemplateRenderError,
+    TemplateTrack,
+    render_playlist_entry_stem,
+    safe_filename_component,
+)
 
-_UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _COVER_SIZE_RE = re.compile(r"/\d+x\d+(-\d+-\d+-\d+-\d+)?\.jpg$", re.IGNORECASE)
-_WINDOWS_RESERVED_NAMES = {
-    "CON",
-    "PRN",
-    "AUX",
-    "NUL",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
-}
 
 
 class PlaylistExportError(RuntimeError):
     """A playlist could not be exported completely."""
+
+
+class PlaylistNamingError(PlaylistExportError):
+    """The chosen filename template cannot name every playlist entry uniquely."""
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,18 @@ class PlaylistExportTrack:
     artist: str
     title: str
     cover_url: str | None = None
+    album: str = ""
+    # Every credited performer; empty means "only the primary artist".
+    artists: tuple[str, ...] = ()
+
+    def template_track(self) -> TemplateTrack:
+        return TemplateTrack(
+            deezer_id=self.deezer_id,
+            title=self.title,
+            artist=self.artist,
+            artists=self.artists or (self.artist,),
+            album=self.album,
+        )
 
 
 def _hi_res_cover_url(url: str) -> str:
@@ -54,19 +68,47 @@ def _fetch_cover_jpeg(cover_url: str, cache: dict[str, bytes]) -> bytes:
     return data
 
 
-def _safe_filename_component(value: str, field: str) -> str:
-    if not value.strip():
-        raise PlaylistExportError(f"Playlist export requires a non-empty {field}.")
-    cleaned = _UNSAFE_FILENAME_CHARS.sub("_", value)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
-    cleaned = cleaned[:120].rstrip(" .")
-    if not cleaned:
-        raise PlaylistExportError(
-            f"Playlist export {field} contains no filename-safe characters."
-        )
-    if cleaned.upper() in _WINDOWS_RESERVED_NAMES:
-        cleaned += "_"
-    return cleaned
+def playlist_entry_stems(
+    playlist_name: str,
+    tracks: Sequence[PlaylistExportTrack],
+    entry_pattern: str,
+) -> list[str]:
+    """Render every ZIP entry name (without extension) before any audio is fetched.
+
+    Raises :class:`PlaylistNamingError` naming the track when a name cannot be
+    rendered or when two entries would collide inside the archive.
+    """
+    stems: list[str] = []
+    first_index_by_stem: dict[str, int] = {}
+    total = len(tracks)
+    for index, track in enumerate(tracks, start=1):
+        if not track.deezer_id.isdigit():
+            raise PlaylistExportError(
+                f"Track {index} has an invalid Deezer id: {track.deezer_id!r}."
+            )
+        try:
+            stem = render_playlist_entry_stem(
+                entry_pattern,
+                track.template_track(),
+                index=index,
+                total=total,
+                playlist_name=playlist_name,
+            )
+        except TemplateRenderError as exc:
+            raise PlaylistNamingError(
+                f"Track {index} „{track.artist} – {track.title}“ kann mit der "
+                f"Vorlage „{entry_pattern}“ nicht benannt werden: {exc}"
+            ) from exc
+        key = stem.casefold()
+        if key in first_index_by_stem:
+            raise PlaylistNamingError(
+                f"Die Vorlage „{entry_pattern}“ ergibt für Track "
+                f"{first_index_by_stem[key]} und Track {index} denselben Dateinamen "
+                f"„{stem}“. Ergänze z. B. {{index}}."
+            )
+        first_index_by_stem[key] = index
+        stems.append(stem)
+    return stems
 
 
 def build_playlist_archive(
@@ -74,6 +116,7 @@ def build_playlist_archive(
     tracks: Sequence[PlaylistExportTrack],
     *,
     requested_by_user_id: int | None = None,
+    entry_pattern: str = BUILTIN_PLAYLIST_PATTERN,
 ) -> tuple[str, str]:
     """Materialize every track and return ``(temp_path, download_filename)``.
 
@@ -83,15 +126,18 @@ def build_playlist_archive(
     if not tracks:
         raise PlaylistExportError("An empty playlist cannot be exported.")
 
-    safe_playlist_name = _safe_filename_component(playlist_name, "playlist name")
+    try:
+        safe_playlist_name = safe_filename_component(playlist_name, "Playlist-Name")
+    except TemplateRenderError as exc:
+        raise PlaylistNamingError(f"Playlist-Name ist als Dateiname ungeeignet: {exc}") from exc
     archive_filename = f"{safe_playlist_name}.zip"
+    entry_stems = playlist_entry_stems(playlist_name, tracks, entry_pattern)
     fd, archive_path = tempfile.mkstemp(
         prefix="loggerhythm-playlist-",
         suffix=".zip",
     )
     os.close(fd)
 
-    width = max(2, len(str(len(tracks))))
     cover_cache: dict[str, bytes] = {}
     try:
         with zipfile.ZipFile(
@@ -99,19 +145,9 @@ def build_playlist_archive(
             mode="w",
             compression=zipfile.ZIP_STORED,
         ) as archive:
-            for index, track in enumerate(tracks, start=1):
-                if not track.deezer_id.isdigit():
-                    raise PlaylistExportError(
-                        f"Track {index} has an invalid Deezer id: {track.deezer_id!r}."
-                    )
-                artist = _safe_filename_component(
-                    track.artist,
-                    f"artist for track {index}",
-                )
-                title = _safe_filename_component(
-                    track.title,
-                    f"title for track {index}",
-                )
+            for index, (track, entry_stem) in enumerate(
+                zip(tracks, entry_stems, strict=True), start=1
+            ):
                 tagged_tmp: str | None = None
                 try:
                     source_path = storage.materialize(
@@ -133,7 +169,7 @@ def build_playlist_archive(
                         write_path = tagged_tmp
                     archive.write(
                         write_path,
-                        arcname=f"{index:0{width}d} - {artist} - {title}.{ext}",
+                        arcname=f"{entry_stem}.{ext}",
                     )
                 except Exception as exc:  # noqa: BLE001 - add track context
                     raise PlaylistExportError(

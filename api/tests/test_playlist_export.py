@@ -7,6 +7,7 @@ from unittest.mock import patch
 from app.services.playlist_export import (
     PlaylistExportError,
     PlaylistExportTrack,
+    PlaylistNamingError,
     build_playlist_archive,
 )
 
@@ -42,6 +43,49 @@ class PlaylistExportTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(archive.read(archive.namelist()[0]), b"test-mp3")
+
+    @patch("app.services.playlist_export.storage.materialize")
+    def test_entry_names_follow_custom_template(self, materialize) -> None:
+        materialize.return_value = self.audio_path
+        tracks = [
+            PlaylistExportTrack("123", "Daft Punk", "One More Time", album="Discovery"),
+            PlaylistExportTrack(
+                "456", "Daft Punk", "Aerodynamic", album="Discovery",
+                artists=("Daft Punk", "Guest"),
+            ),
+        ]
+
+        archive_path, filename = build_playlist_archive(
+            "Mix", tracks, entry_pattern="{playlist} {index} {album} - {artists} - {title}"
+        )
+        self.addCleanup(os.remove, archive_path)
+
+        self.assertEqual(filename, "Mix.zip")
+        with zipfile.ZipFile(archive_path) as archive:
+            self.assertEqual(
+                archive.namelist(),
+                [
+                    "Mix 01 Discovery - Daft Punk - One More Time.mp3",
+                    "Mix 02 Discovery - Daft Punk, Guest - Aerodynamic.mp3",
+                ],
+            )
+
+    @patch("app.services.playlist_export.storage.materialize")
+    def test_colliding_entry_names_fail_before_fetching_audio(self, materialize) -> None:
+        tracks = [
+            PlaylistExportTrack("123", "Artist", "Same"),
+            PlaylistExportTrack("123", "Artist", "Same"),
+        ]
+        with self.assertRaisesRegex(PlaylistNamingError, "Track 1 und Track 2"):
+            build_playlist_archive("Dupes", tracks, entry_pattern="{artist} - {title}")
+        materialize.assert_not_called()
+
+    @patch("app.services.playlist_export.storage.materialize")
+    def test_empty_album_used_by_template_names_the_track(self, materialize) -> None:
+        tracks = [PlaylistExportTrack("123", "Artist", "Single", album="")]
+        with self.assertRaisesRegex(PlaylistNamingError, "Track 1 .*Single.*Albumtitel ist leer"):
+            build_playlist_archive("Singles", tracks, entry_pattern="{index} {album}")
+        materialize.assert_not_called()
 
     def test_rejects_empty_playlist(self) -> None:
         with self.assertRaisesRegex(

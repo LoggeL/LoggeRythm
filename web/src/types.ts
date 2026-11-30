@@ -205,6 +205,35 @@ export interface LyricsWord {
   text: string;
 }
 
+/** Named filename patterns for song downloads and playlist ZIP entries. */
+export interface DownloadTemplate {
+  id: number;
+  name: string;
+  track_pattern: string;
+  playlist_pattern: string;
+  is_default: boolean;
+}
+
+export interface DownloadPlaceholder {
+  name: string;
+  description: string;
+  playlist_only: boolean;
+}
+
+export interface DownloadTemplateList {
+  templates: DownloadTemplate[];
+  builtin_track_pattern: string;
+  builtin_playlist_pattern: string;
+  placeholders: DownloadPlaceholder[];
+}
+
+export interface DownloadTemplateInput {
+  name: string;
+  track_pattern: string;
+  playlist_pattern: string;
+  is_default: boolean;
+}
+
 export interface LyricsLine {
   t: number;
   text: string;

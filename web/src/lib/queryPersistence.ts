@@ -53,6 +53,7 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "playlist-sync-preview",
   "following",
   "playback-settings",
+  "download-templates",
   "stats",
   "stats-insights",
   "stats-wrapped",

@@ -93,6 +93,17 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
             patch.object(storage, "_storage_dir", return_value=str(self.tmp_path / "tracks")),
             patch.object(storage, "SessionLocal", self.SessionFactory),
             patch.object(audio_analysis, "SessionLocal", self.SessionFactory),
+            # The single-track download names its file from catalog metadata.
+            patch(
+                "app.routers.stream.dc.track_public",
+                side_effect=lambda deezer_id: {
+                    "id": deezer_id,
+                    "title": f"Song {deezer_id}",
+                    "artist": "Artist",
+                    "artists": [{"id": "1", "name": "Artist"}],
+                    "album": "Album",
+                },
+            ),
         )
         os.makedirs(self.tmp_path / "tracks", exist_ok=True)
         for p in self.patches:
@@ -235,7 +246,10 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         response = self.client.get(url, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["content-type"], "audio/mpeg")
-        self.assertEqual(response.headers["content-disposition"], "attachment")
+        self.assertEqual(
+            response.headers["content-disposition"],
+            "attachment; filename*=utf-8''Artist%20-%20Song%20555.mp3",
+        )
         self.assertEqual(response.content, mp3.read_bytes())
 
     def test_single_flac_download_returns_mp3_and_keeps_source_intact(self) -> None:

@@ -5,6 +5,7 @@ import { playlistExportUrl } from "@/lib/api";
 import { canEditPlaylistTracks, playlistMemberCount } from "@/lib/playlistPermissions";
 import { startSeededRadio } from "@/lib/radio";
 import type { ContextMenuItem } from "@/components/ContextMenu";
+import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 import {
   DedupIcon,
   DownloadIcon,
@@ -116,6 +117,12 @@ export default function PlaylistActions({
   });
   const visibility = usePlaylistVisibility(id, !!playlist.is_public);
   const queueAll = useQueueAllItem(tracks);
+  const exportItems = useDownloadMenuItems(
+    "Als MP3-ZIP exportieren",
+    (templateId) => playlistExportUrl(id, templateId),
+    <ImportIcon width={18} height={18} />,
+    tracks.length > 0,
+  );
 
   async function handleStartRadio() {
     if (startingRadio || tracks.length === 0) return;
@@ -167,9 +174,7 @@ export default function PlaylistActions({
       onClick: onManageCollaborators,
     });
   }
-  if (tracks.length > 0) {
-    items.push({ label: "Als MP3-ZIP exportieren", icon: <ImportIcon width={18} height={18} />, href: playlistExportUrl(id), download: true, onClick: () => undefined });
-  }
+  items.push(...exportItems);
   if (isOwner) {
     items.push({ label: "Playlist löschen", icon: <TrashIcon />, danger: true, separated: true, onClick: onDelete });
   } else if (isCollaborator) {

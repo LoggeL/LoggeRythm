@@ -210,6 +210,9 @@ const commonStubs = {
   "@/lib/api": moduleUrl(
     `export const ApiError = globalThis.__FakeApiError; export const playlistExportUrl = (id) => "/api/playlists/" + id + "/export";`,
   ),
+  "@/components/useDownloadMenuItems": moduleUrl(
+    `export const useDownloadMenuItems = (base, hrefFor, icon, enabled) => enabled ? [{ label: base, icon, href: hrefFor(null), download: true, onClick() {} }] : [];`,
+  ),
   "./collection.module.css": collectionStyleStub,
   "./usePlaylistOffline": moduleUrl(
     `export const usePlaylistOffline = () => ({ supported: false, downloaded: false, pending: null, progress: null, sizePreviewBytes: null, toggle() {} });`,

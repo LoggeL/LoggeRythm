@@ -65,6 +65,7 @@ from ..services.lastfm_client import LastfmError
 from ..services.playlist_export import (
     PlaylistExportError,
     PlaylistExportTrack,
+    PlaylistNamingError,
     build_playlist_archive,
 )
 from ..services.track_identity import (
@@ -76,6 +77,7 @@ from ..services.track_identity import (
     same_recording,
 )
 from ..uploads import image_extension, save_image_upload
+from .download_templates import resolve_patterns
 from .errors import to_http
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
@@ -1326,18 +1328,30 @@ def deduplicate_playlist(
 )
 async def export_playlist(
     playlist_id: int,
+    template_id: int | None = Query(
+        default=None,
+        description=(
+            "Download template for the ZIP entry names. Without it the user's "
+            "default template applies, else the built-in pattern."
+        ),
+    ),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> FileResponse:
     """Download all tracks in a visible playlist as an ordered MP3 ZIP."""
     pl, _, _ = _load_access(db, playlist_id, user)
 
+    _track_pattern, entry_pattern = resolve_patterns(db, user, template_id)
     tracks = [
         PlaylistExportTrack(
             deezer_id=track.deezer_id,
             artist=track.artist,
             title=track.title,
             cover_url=track.cover_url,
+            album=track.album,
+            artists=tuple(
+                ref.name for ref in load_artists(track.artists_json, track.artist)
+            ),
         )
         for track in _ordered_tracks(pl)
     ]
@@ -1347,7 +1361,10 @@ async def export_playlist(
             pl.name,
             tracks,
             requested_by_user_id=user.id,
+            entry_pattern=entry_pattern,
         )
+    except PlaylistNamingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PlaylistExportError as exc:
         raise HTTPException(
             status_code=502,

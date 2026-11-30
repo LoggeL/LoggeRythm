@@ -41,6 +41,9 @@ import type {
   PlaylistDeduplicateResponse,
   PlaylistDuplicatesResponse,
   PlaylistSyncManifest,
+  DownloadTemplate,
+  DownloadTemplateInput,
+  DownloadTemplateList,
   LyricsResponse,
   PartyReaction,
   PartyVoteSkipResult,
@@ -328,6 +331,17 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
+
+  downloadTemplates: () => req<DownloadTemplateList>(`/me/download-templates`),
+  createDownloadTemplate: (body: DownloadTemplateInput) =>
+    req<DownloadTemplate>(`/me/download-templates`, { method: "POST", body: JSON.stringify(body) }),
+  updateDownloadTemplate: (id: number, patch: Partial<DownloadTemplateInput>) =>
+    req<DownloadTemplate>(`/me/download-templates/${encodeURIComponent(String(id))}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteDownloadTemplate: (id: number) =>
+    req<void>(`/me/download-templates/${encodeURIComponent(String(id))}`, { method: "DELETE" }),
 
   // Admin
   adminUsers: () => req<AdminUser[]>(`/admin/users`),
@@ -768,12 +782,18 @@ export function streamUrl(trackId: string, quality?: AudioQuality): string {
   return quality ? `${base}?quality=${encodeURIComponent(quality)}` : base;
 }
 
-export function trackDownloadUrl(trackId: string): string {
-  return `${BASE}/tracks/${encodeURIComponent(trackId)}/download`;
+function templateQuery(templateId: number | null): string {
+  return templateId === null ? "" : `?template_id=${encodeURIComponent(String(templateId))}`;
 }
 
-export function playlistExportUrl(playlistId: string): string {
-  return `${BASE}/playlists/${encodeURIComponent(playlistId)}/export`;
+/** ZIP export; `templateId` null uses the user's default (or built-in) template. */
+export function playlistExportUrl(playlistId: string, templateId: number | null = null): string {
+  return `${BASE}/playlists/${encodeURIComponent(playlistId)}/export${templateQuery(templateId)}`;
+}
+
+/** Single MP3 as an attachment named by the download template. */
+export function trackDownloadUrl(trackId: string, templateId: number | null = null): string {
+  return `${BASE}/tracks/${encodeURIComponent(trackId)}/download${templateQuery(templateId)}`;
 }
 
 export function playlistEventsUrl(playlistId: string): string {

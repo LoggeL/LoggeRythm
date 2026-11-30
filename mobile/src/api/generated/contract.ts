@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "6ce63da5b2965def093558ef7b6f5da9b6975d28af8a18a9cc76a587b8b56044" as const;
+export const GENERATED_OPENAPI_SHA256 = "0d4fccc86011f5e98c438105673779261d3a04348c4b87ceca43f036a6d8decc" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -394,6 +394,36 @@ export interface DjTransitionClipWire {
   mix_start_s: number;
   primary_seek_s: number;
   render_version: number;
+}
+export interface DownloadPlaceholderWire {
+  description: string;
+  name: string;
+  playlist_only: boolean;
+}
+export interface DownloadTemplateCreateWire {
+  is_default?: boolean;
+  name: string;
+  playlist_pattern: string;
+  track_pattern: string;
+}
+export interface DownloadTemplateListWire {
+  builtin_playlist_pattern: string;
+  builtin_track_pattern: string;
+  placeholders: DownloadPlaceholderWire[];
+  templates: DownloadTemplateOutWire[];
+}
+export interface DownloadTemplateOutWire {
+  id: number;
+  is_default: boolean;
+  name: string;
+  playlist_pattern: string;
+  track_pattern: string;
+}
+export interface DownloadTemplateUpdateWire {
+  is_default?: boolean | null;
+  name?: string | null;
+  playlist_pattern?: string | null;
+  track_pattern?: string | null;
 }
 export interface FriendActivityItemWire {
   avatar_url?: string | null;
@@ -1256,6 +1286,11 @@ export interface GeneratedApiSchemas {
   "DeviceCapabilities": DeviceCapabilitiesWire;
   "DjTransition": DjTransitionWire;
   "DjTransitionClip": DjTransitionClipWire;
+  "DownloadPlaceholder": DownloadPlaceholderWire;
+  "DownloadTemplateCreate": DownloadTemplateCreateWire;
+  "DownloadTemplateList": DownloadTemplateListWire;
+  "DownloadTemplateOut": DownloadTemplateOutWire;
+  "DownloadTemplateUpdate": DownloadTemplateUpdateWire;
   "FriendActivityItem": FriendActivityItemWire;
   "Genre": GenreWire;
   "GenreChart": GenreChartWire;
@@ -1654,6 +1689,18 @@ export interface GeneratedApiOperations {
     };
     response: ConnectTicketOutWire;
   };
+  "create_download_template_api_me_download_templates_post": {
+    request: {
+      body: DownloadTemplateCreateWire;
+    };
+    responses: {
+      "201": DownloadTemplateOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: DownloadTemplateOutWire;
+  };
   "create_invite_api_admin_invites_post": {
     request: Record<never, never>;
     responses: {
@@ -1748,6 +1795,20 @@ export interface GeneratedApiOperations {
     };
     response: DeezerPlaylistDetailWire;
   };
+  "delete_download_template_api_me_download_templates__template_id__delete": {
+    request: {
+      path: {
+        template_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "delete_import_job_api_resolve_jobs__job_id__delete": {
     request: {
       path: {
@@ -1818,6 +1879,9 @@ export interface GeneratedApiOperations {
       path: {
         deezer_id: string;
       };
+      query?: {
+        template_id?: number | null;
+      };
     };
     responses: {
       "200": Blob;
@@ -1845,6 +1909,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         playlist_id: number;
+      };
+      query?: {
+        template_id?: number | null;
       };
     };
     responses: {
@@ -2356,6 +2423,15 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: Record<string, boolean>;
+  };
+  "list_download_templates_api_me_download_templates_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": DownloadTemplateListWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: DownloadTemplateListWire;
   };
   "list_following_api_me_following_artists_get": {
     request: Record<never, never>;
@@ -3347,6 +3423,21 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "update_download_template_api_me_download_templates__template_id__patch": {
+    request: {
+      path: {
+        template_id: number;
+      };
+      body: DownloadTemplateUpdateWire;
+    };
+    responses: {
+      "200": DownloadTemplateOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: DownloadTemplateOutWire;
+  };
   "update_me_api_me_patch": {
     request: {
       body: MeUpdateWire;
@@ -3628,6 +3719,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "create_download_template_api_me_download_templates_post": {
+    method: "POST",
+    path: "/api/me/download-templates",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [201],
+  },
   "create_invite_api_admin_invites_post": {
     method: "POST",
     path: "/api/admin/invites",
@@ -3683,6 +3781,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "none",
     requestMediaTypes: [],
     successStatuses: [200],
+  },
+  "delete_download_template_api_me_download_templates__template_id__delete": {
+    method: "DELETE",
+    path: "/api/me/download-templates/{template_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
   },
   "delete_import_job_api_resolve_jobs__job_id__delete": {
     method: "DELETE",
@@ -4016,6 +4121,13 @@ export const GENERATED_API_OPERATIONS = {
   "likes_contains_api_me_likes_contains_get": {
     method: "GET",
     path: "/api/me/likes/contains",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "list_download_templates_api_me_download_templates_get": {
+    method: "GET",
+    path: "/api/me/download-templates",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -4558,6 +4670,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "update_download_template_api_me_download_templates__template_id__patch": {
+    method: "PATCH",
+    path: "/api/me/download-templates/{template_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
   },
   "update_me_api_me_patch": {
     method: "PATCH",

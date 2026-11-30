@@ -24,8 +24,16 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user
 from ..db.models import StoredTrack, User
 from ..db.session import get_db
-from ..schemas.track import TrackAudioMeta
+from ..schemas.track import Track, TrackAudioMeta
 from ..services import audio_analysis, deezer, storage
+from ..services import deezer_client as dc
+from ..services.download_templates import (
+    TemplateRenderError,
+    TemplateTrack,
+    render_track_stem,
+)
+from .download_templates import resolve_patterns
+from .errors import to_http
 
 router = APIRouter(prefix="/api", tags=["stream"])
 
@@ -391,10 +399,10 @@ def effective_stream_quality(quality: str | None, user: User) -> str:
     )
 
 
-def _mp3_attachment(path: str) -> FileResponse:
-    headers = {"Content-Disposition": "attachment", "Cache-Control": "private, no-store"}
+def _mp3_attachment(path: str, filename: str) -> FileResponse:
+    headers = {"Cache-Control": "private, no-store"}
     if storage.looks_like_mp3(path):
-        return FileResponse(path, media_type="audio/mpeg", headers=headers)
+        return FileResponse(path, media_type="audio/mpeg", headers=headers, filename=filename)
 
     # Keep the lossless original. Each request owns its output until it has been sent.
     temp = TemporaryDirectory(prefix="loggerythm-mp3-")
@@ -411,7 +419,7 @@ def _mp3_attachment(path: str) -> FileResponse:
             timeout=300,
         )
         return FileResponse(
-            output, media_type="audio/mpeg", headers=headers,
+            output, media_type="audio/mpeg", headers=headers, filename=filename,
             background=BackgroundTask(temp.cleanup),
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -435,11 +443,45 @@ def _mp3_attachment(path: str) -> FileResponse:
 )
 async def download_track(
     deezer_id: str,
+    template_id: int | None = Query(
+        default=None,
+        description=(
+            "Download template for the filename; without it the user's default "
+            "template applies, else the built-in pattern."
+        ),
+    ),
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> FileResponse:
-    """Download a single track as MP3, reusing a cached quality when available."""
+    """Download a single track as MP3 named by the user's download template,
+    reusing a cached quality when available."""
     if not deezer_id.isdigit():
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
+    track_pattern, _playlist_pattern = resolve_patterns(db, user, template_id)
+    try:
+        meta = await run_in_threadpool(dc.track_public, deezer_id)
+    except dc.DeezerClientError as exc:
+        raise to_http(exc) from exc
+    catalog_track = Track.model_validate(meta)
+    try:
+        stem = render_track_stem(
+            track_pattern,
+            TemplateTrack(
+                deezer_id=deezer_id,
+                title=catalog_track.title,
+                artist=catalog_track.artist,
+                artists=tuple(ref.name for ref in catalog_track.artists),
+                album=catalog_track.album,
+            ),
+        )
+    except TemplateRenderError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Track {deezer_id} kann mit der Vorlage „{track_pattern}“ nicht "
+                f"benannt werden: {exc}"
+            ),
+        ) from exc
     quality = next(
         (tier for tier in ("high", "lossless", "saver") if storage.is_ready(deezer_id, tier)),
         "high",
@@ -447,7 +489,7 @@ async def download_track(
     path = await _materialize_track(
         deezer_id, requested_by_user_id=user.id, source="stream", quality=quality,
     )
-    return await run_in_threadpool(_mp3_attachment, path)
+    return await run_in_threadpool(_mp3_attachment, path, f"{stem}.mp3")
 
 
 @router.get(
