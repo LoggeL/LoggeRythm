@@ -19,6 +19,7 @@ from app.db.models import Like, Playlist, PlaylistTrack, StoredTrack, User
 from app.db.session import Base, get_db
 from app.main import app
 from app.services import audio_analysis, deezer, playlist_export, storage
+from app.services.download_templates import TrackAlbumInfo
 
 
 def _generate_test_mp3(path: Path) -> None:
@@ -217,6 +218,12 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         with (
             patch.object(playlist_export.storage, "materialize", side_effect=fake_materialize),
             patch.object(playlist_export.requests, "get", return_value=fake_resp),
+            # Real FLAC tagging (ffmpeg) is covered by test_jellyfin_export; this
+            # fixture is only a FLAC header, so tagging copies it unchanged.
+            patch.object(
+                playlist_export, "_tag_flac",
+                side_effect=lambda src, dest, _track: shutil.copyfile(src, dest),
+            ) as tag_flac,
         ):
             zip_path, filename = playlist_export.build_playlist_archive(
                 "Export Mix",
@@ -224,7 +231,9 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
                     playlist_export.PlaylistExportTrack("111", "Artist A", "Song One", cover_url="https://img.example/1.jpg"),
                     playlist_export.PlaylistExportTrack("222", "Artist B", "Lossless Two", cover_url="https://img.example/2.jpg"),
                 ],
+                album_info_loader=lambda _id, _cache: TrackAlbumInfo("Artist B", 2, 1, "2020"),
             )
+        tag_flac.assert_called_once()
         self.addCleanup(os.remove, zip_path)
         self.assertTrue(filename.endswith(".zip"))
         with zipfile.ZipFile(zip_path) as zf:

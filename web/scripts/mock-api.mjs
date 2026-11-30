@@ -143,6 +143,10 @@ const DOWNLOAD_PLACEHOLDERS = [
   { name: "title", description: "Songtitel", playlist_only: false },
   { name: "album", description: "Albumtitel", playlist_only: false },
   { name: "id", description: "Deezer-Track-ID", playlist_only: false },
+  { name: "album_artist", description: "Album-Künstler (bei Samplern z. B. „Various Artists“)", playlist_only: false },
+  { name: "track_number", description: "Tracknummer auf dem Album, zweistellig", playlist_only: false },
+  { name: "disc_number", description: "CD-Nummer des Albums", playlist_only: false },
+  { name: "year", description: "Erscheinungsjahr des Albums", playlist_only: false },
   { name: "index", description: "Position in der Playlist, mit führenden Nullen", playlist_only: true },
   { name: "playlist", description: "Name der Playlist", playlist_only: true },
 ];

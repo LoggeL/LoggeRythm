@@ -26,6 +26,8 @@ from app.services.download_templates import (
     TemplateTrack,
     render_playlist_entry_stem,
     render_track_stem,
+    TrackAlbumInfo,
+    needs_album_info,
     validate_pattern,
 )
 
@@ -55,7 +57,12 @@ class PatternValidationTests(unittest.TestCase):
             ("Song", "track", "mindestens einen Platzhalter"),
             ("{titel}", "track", "Unbekannter Platzhalter {titel}"),
             ("{index} {title}", "track", "nur bei Playlist-Einträgen"),
-            ("{artist}/{title}", "playlist", "nicht erlaubt"),
+            ("{artist}/{title}", "track", "Ordner"),
+            ("{album}//{title}", "playlist", "Ordnername im Muster ist leer"),
+            ("/{title}", "playlist", "Ordnername im Muster ist leer"),
+            ("{album}/Cover", "playlist", "nach dem letzten"),
+            ("../{title}", "playlist", "kein gültiger Ordner"),
+            ("{album}\\{title}", "playlist", "nicht erlaubt"),
             ("{title} {", "track", "Geschweifte Klammern"),
             ("{" + "title}" * 40, "track", "länger als 200"),
         ]
@@ -63,6 +70,12 @@ class PatternValidationTests(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 with self.assertRaisesRegex(TemplatePatternError, message):
                     validate_pattern(pattern, kind=kind)
+
+    def test_folders_are_allowed_in_playlist_patterns(self) -> None:
+        pattern = "Musik/{album_artist}/{album}/{disc_number}-{track_number} {title}"
+        self.assertEqual(validate_pattern(pattern, kind="playlist"), pattern)
+        self.assertTrue(needs_album_info(pattern))
+        self.assertFalse(needs_album_info("{index} {artist} - {title}"))
 
     def test_builtin_patterns_are_valid(self) -> None:
         validate_pattern(BUILTIN_TRACK_PATTERN, kind="track")
@@ -85,6 +98,23 @@ class RenderTests(unittest.TestCase):
             "{index} {title}", TRACK, index=7, total=120, playlist_name="Mix"
         )
         self.assertEqual(name, "007 Harder, Better_ Faster")
+
+    def test_folder_pattern_renders_sanitized_segments(self) -> None:
+        track = TemplateTrack(
+            "1", "Song/Part 2", "A", ("A",), "Best: Of",
+            album_info=TrackAlbumInfo("AC/DC", track_number=3, disc_number=2, year="1980"),
+        )
+        self.assertEqual(
+            render_playlist_entry_stem(
+                "{album_artist}/{album} ({year})/{disc_number}-{track_number} {title}",
+                track, index=1, total=1, playlist_name="Mix",
+            ),
+            "AC_DC/Best_ Of (1980)/2-03 Song_Part 2",
+        )
+
+    def test_album_placeholder_without_loaded_info_is_a_programming_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "needs album info"):
+            render_track_stem("{track_number} {title}", TRACK)
 
     def test_empty_value_fails_loudly(self) -> None:
         track = TemplateTrack("1", "Song", "A", ("A",), "")
@@ -294,6 +324,30 @@ class DownloadEndpointTests(unittest.TestCase):
             "LP%20-%20Band%2C%20Guest%20-%20%C3%9Cn%C3%AFcode%20Song.mp3",
             response.headers["content-disposition"],
         )
+
+    @patch("app.routers.stream.load_album_info")
+    @patch("app.routers.stream.storage.looks_like_mp3", return_value=True)
+    @patch("app.routers.stream.storage.is_ready", return_value=False)
+    @patch("app.routers.stream.storage.materialize")
+    @patch("app.routers.stream.dc.track_public")
+    def test_track_download_loads_album_info_only_when_needed(
+        self, track_public, materialize, _is_ready, _looks_like_mp3, load_info
+    ) -> None:
+        track_public.return_value = {"id": "11", "title": "Song", "artist": "Band", "album": "LP"}
+        materialize.return_value = self.audio_path
+        load_info.return_value = TrackAlbumInfo("Band", track_number=4, disc_number=1, year="2020")
+
+        self.client.get("/api/tracks/11/download")
+        load_info.assert_not_called()
+
+        template_id = self._create_template(
+            name="Numbered", track_pattern="{track_number} {title} ({year})",
+            playlist_pattern="{album_artist}/{album}/{track_number} {title}",
+        )
+        response = self.client.get(f"/api/tracks/11/download?template_id={template_id}")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("04%20Song%20%282020%29.mp3", response.headers["content-disposition"])
+        load_info.assert_called_once()
 
     @patch("app.routers.stream.storage.materialize")
     @patch("app.routers.stream.dc.track_public")

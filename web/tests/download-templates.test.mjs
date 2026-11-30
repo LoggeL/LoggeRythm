@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { downloadChoices, previewFilename } from "../src/lib/downloadTemplates.ts";
+import { JELLYFIN_PRESET, downloadChoices, previewFilename } from "../src/lib/downloadTemplates.ts";
 
 const template = (id, name, is_default = false) => ({
   id,
@@ -43,4 +43,9 @@ test("preview fills placeholders, keeps unknown ones visible and sanitizes value
   assert.equal(previewFilename("{index} - {artist} - {title}"), "01 - Daft Punk - One More Time.mp3");
   assert.equal(previewFilename("{bpm} {title}"), "{bpm} One More Time.mp3");
   assert.equal(previewFilename("   "), "");
+});
+
+test("preview renders folder segments for the Jellyfin preset", () => {
+  assert.equal(previewFilename(JELLYFIN_PRESET.playlist_pattern), "Daft Punk/Discovery/1-01 One More Time.mp3");
+  assert.equal(previewFilename(JELLYFIN_PRESET.track_pattern), "Daft Punk - One More Time.mp3");
 });
