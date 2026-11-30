@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { MeUpdateRequest } from '../api/endpoints';
 import { useAuth } from '../auth/AuthContext';
 import AndroidUpdateCard from '../components/profile/AndroidUpdateCard';
+import { GoogleLinkSection } from '../components/profile/GoogleLinkPanel';
 import LanguageSelector from '../components/profile/LanguageSelector';
 import { PasskeysSection } from '../components/profile/PasskeysPanel';
 import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
@@ -85,6 +86,7 @@ export default function AccountAppSettingsScreen() {
   const passkeysSection = (
     <PasskeysSection scope={musicCacheScope(apiBase, user.id)} apiBase={apiBase} />
   );
+  const googleLinkSection = <GoogleLinkSection apiBase={apiBase} />;
   const languagePanel = <LanguageSelector />;
   const updateCard = <AndroidUpdateCard />;
   const dangerGroup = (
@@ -156,6 +158,7 @@ export default function AccountAppSettingsScreen() {
           {accountDetailsCard}
           {editForm}
           {passkeysSection}
+          {googleLinkSection}
           {dangerGroup}
         </>
       )}
@@ -170,6 +173,7 @@ export default function AccountAppSettingsScreen() {
       {accountDetailsCard}
       {editForm}
       {passkeysSection}
+      {googleLinkSection}
       {languagePanel}
       {updateCard}
       {dangerGroup}

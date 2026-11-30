@@ -2,14 +2,37 @@ import * as SecureStore from 'expo-secure-store';
 import { normalizeSignInApiBase } from '../config';
 import { strings } from '../localization';
 
+/**
+ * One SecureStore slot for the one Google flow that can be in the browser at a
+ * time: a sign-in (signed out, LoginScreen) or a profile link (signed in).
+ * The key keeps its historic name so version-1 entries are still found.
+ */
 export const PENDING_GOOGLE_OAUTH_KEY = 'lr.google.oauth.pending.v1';
 
+/**
+ * Both flows come back on the same `loggerythm://auth/google/callback` link,
+ * so the stored purpose is the only thing that says who owns a callback.
+ */
+export type GoogleOAuthPurpose = 'signin' | 'link';
+
 export interface PendingGoogleOAuth {
-  version: 1;
+  version: 2;
+  purpose: GoogleOAuthPurpose;
   serverUrl: string;
   handoffSecret: string;
   expiresAt: number;
 }
+
+/** Outcome of claiming the stored state for one flow. */
+export type PendingGoogleOAuthClaim =
+  /** The state belonged to this flow, was still valid, and is now consumed. */
+  | { kind: 'claimed'; pending: PendingGoogleOAuth }
+  /** Nothing is stored: no flow of either kind is waiting for a callback. */
+  | { kind: 'none' }
+  /** This flow's state had expired; it is deleted. */
+  | { kind: 'expired' }
+  /** The state belongs to the other flow and is left in place for it. */
+  | { kind: 'other-purpose'; purpose: GoogleOAuthPurpose };
 
 export type GoogleCallbackResult =
   | { kind: 'code'; code: string }
@@ -68,7 +91,21 @@ function parsePendingGoogleOAuth(raw: string): PendingGoogleOAuth {
     throw new Error('Stored Google OAuth state must be an object');
   }
   const candidate = parsed as Record<string, unknown>;
-  if (candidate.version !== 1) {
+  let purpose: GoogleOAuthPurpose;
+  if (candidate.version === 1) {
+    // Version 1 predates the link flow: every such entry is a sign-in.
+    if ('purpose' in candidate) {
+      throw new Error('Stored Google OAuth state version 1 must not carry a purpose');
+    }
+    purpose = 'signin';
+  } else if (candidate.version === 2) {
+    if (candidate.purpose !== 'signin' && candidate.purpose !== 'link') {
+      throw new Error(
+        `Stored Google OAuth state has an unknown purpose ${JSON.stringify(candidate.purpose)}`,
+      );
+    }
+    purpose = candidate.purpose;
+  } else {
     throw new Error('Stored Google OAuth state has an unsupported version');
   }
   if (typeof candidate.serverUrl !== 'string') {
@@ -86,7 +123,8 @@ function parsePendingGoogleOAuth(raw: string): PendingGoogleOAuth {
     throw new Error('Stored Google OAuth state has an invalid expiration timestamp');
   }
   return {
-    version: 1,
+    version: 2,
+    purpose,
     serverUrl,
     handoffSecret: candidate.handoffSecret,
     expiresAt: candidate.expiresAt,
@@ -94,8 +132,12 @@ function parsePendingGoogleOAuth(raw: string): PendingGoogleOAuth {
 }
 
 export async function savePendingGoogleOAuth(pending: PendingGoogleOAuth): Promise<void> {
+  if (pending.purpose !== 'signin' && pending.purpose !== 'link') {
+    throw new Error(`Unknown Google OAuth purpose ${JSON.stringify(pending.purpose)}`);
+  }
   const normalized: PendingGoogleOAuth = {
-    version: 1,
+    version: 2,
+    purpose: pending.purpose,
     serverUrl: normalizeSignInApiBase(pending.serverUrl),
     handoffSecret: pending.handoffSecret,
     expiresAt: pending.expiresAt,
@@ -107,15 +149,29 @@ export async function clearPendingGoogleOAuth(): Promise<void> {
   await SecureStore.deleteItemAsync(PENDING_GOOGLE_OAUTH_KEY);
 }
 
+/**
+ * Claim the stored state for `purpose`, single use. State that belongs to the
+ * other flow is left untouched, so a sign-in never consumes a link and vice
+ * versa. Unreadable state is deleted and fails loudly; it is never treated as
+ * "nothing pending".
+ */
 export async function consumePendingGoogleOAuth(
+  purpose: GoogleOAuthPurpose,
   nowMs: number = Date.now(),
-): Promise<PendingGoogleOAuth | null> {
+): Promise<PendingGoogleOAuthClaim> {
   const raw = await SecureStore.getItemAsync(PENDING_GOOGLE_OAUTH_KEY);
-  if (raw === null) return null;
+  if (raw === null) return { kind: 'none' };
+  let parsed: PendingGoogleOAuth;
+  try {
+    parsed = parsePendingGoogleOAuth(raw);
+  } catch (cause) {
+    await SecureStore.deleteItemAsync(PENDING_GOOGLE_OAUTH_KEY);
+    throw cause;
+  }
+  if (parsed.purpose !== purpose) return { kind: 'other-purpose', purpose: parsed.purpose };
   await SecureStore.deleteItemAsync(PENDING_GOOGLE_OAUTH_KEY);
-  const parsed = parsePendingGoogleOAuth(raw);
-  if (parsed.expiresAt <= nowMs) return null;
-  return parsed;
+  if (parsed.expiresAt <= nowMs) return { kind: 'expired' };
+  return { kind: 'claimed', pending: parsed };
 }
 
 export function googleOAuthErrorMessage(code: string): string {
@@ -130,9 +186,51 @@ export function googleOAuthErrorMessage(code: string): string {
       return strings.auth.googleEmailUnverified;
     case 'google_account_conflict':
       return strings.auth.googleAccountConflict;
+    case 'google_link_required':
+      return strings.auth.googleLinkRequired;
     case 'not_configured':
       return strings.auth.googleNotConfigured;
     default:
       return strings.auth.googleSignInFailed;
   }
+}
+
+/**
+ * Copy for a link callback (`?error=` on the app link while linking from the
+ * profile). The wording speaks of linking, not of signing in.
+ */
+export function googleLinkErrorMessage(code: string): string {
+  switch (code.trim()) {
+    case 'access_denied':
+      return strings.auth.googleLinkCancelled;
+    case 'invalid_state':
+      return strings.auth.googleLinkExpired;
+    case 'google_email_unverified':
+      return strings.auth.googleEmailUnverified;
+    case 'google_account_in_use':
+      return strings.auth.googleAccountInUse;
+    case 'google_already_linked':
+      return strings.auth.googleAlreadyLinked;
+    case 'not_configured':
+      return strings.auth.googleNotConfigured;
+    default:
+      return strings.auth.googleLinkFailed;
+  }
+}
+
+/**
+ * Android keeps returning the launch link from Linking.getInitialURL() for
+ * the whole process. Google callbacks a flow already took (claimed or found
+ * expired) are remembered here, so a later mount - the sign-in screen after a
+ * sign-out, or the link host after signing in again - does not report the
+ * old callback as an expired sign-in or link.
+ */
+const handledGoogleCallbacks = new Set<string>();
+
+export function markGoogleCallbackHandled(url: string): void {
+  handledGoogleCallbacks.add(url);
+}
+
+export function isGoogleCallbackHandled(url: string): boolean {
+  return handledGoogleCallbacks.has(url);
 }

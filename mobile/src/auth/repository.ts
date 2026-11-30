@@ -22,6 +22,10 @@ export interface AuthRepository {
     handoffSecret: string,
     apiBase?: string,
   ): Promise<User>;
+  /** Session-bound: begin linking Google to the signed-in account. */
+  startGoogleMobileLink(): Promise<GoogleMobileStartResponse>;
+  /** Session-bound: finish the link; returns the same account, now linked. */
+  exchangeGoogleMobileLink(code: string, handoffSecret: string): Promise<User>;
   startPasskeyLogin(apiBase?: string): Promise<PasskeyCeremony>;
   finishPasskeyLogin(
     challengeId: string,
@@ -60,6 +64,9 @@ export const defaultAuthRepository: AuthRepository = Object.freeze({
     apiBase === undefined
       ? endpoints.exchangeGoogleMobileAuth(code, handoffSecret)
       : endpoints.exchangeGoogleMobileAuth(code, handoffSecret, apiBase),
+  startGoogleMobileLink: () => endpoints.startGoogleMobileLink(),
+  exchangeGoogleMobileLink: (code: string, handoffSecret: string) =>
+    endpoints.exchangeGoogleMobileLink(code, handoffSecret),
   startPasskeyLogin: (apiBase?: string) =>
     apiBase === undefined ? endpoints.startPasskeyLogin() : endpoints.startPasskeyLogin(apiBase),
   finishPasskeyLogin: (challengeId: string, credential: Record<string, unknown>, apiBase?: string) =>

@@ -92,6 +92,11 @@ describe('cold app-link state construction', () => {
     })).toBeUndefined();
   });
 
+  it('routes no screen for the Google callback link; GoogleLinkCallbackHost owns it', () => {
+    expect(getAppStateFromPath('auth/google/callback?code=link-code')).toBeUndefined();
+    expect(getAppStateFromPath('auth/google/callback?error=access_denied')).toBeUndefined();
+  });
+
   it('no longer opens playlist invite links; invitations are answered in the Library', () => {
     expect(getAppStateFromPath('playlist/join/demo_invite-token_1234567890')).toBeUndefined();
     expect(validateAppLinkedState({

@@ -15,6 +15,8 @@ import { isValidEmail, normalizeEmail } from '../auth/email';
 import {
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
+  isGoogleCallbackHandled,
+  markGoogleCallbackHandled,
   googleOAuthErrorMessage,
   parseGoogleCallbackUrl,
   savePendingGoogleOAuth,
@@ -87,21 +89,26 @@ export default function LoginScreen() {
   useEffect(() => {
     let active = true;
     const applyGoogleCallback = async (
+      url: string,
       callback: NonNullable<ReturnType<typeof parseGoogleCallbackUrl>>,
     ) => {
       if (authRequestInFlightRef.current) return;
-      let pending: Awaited<ReturnType<typeof consumePendingGoogleOAuth>>;
+      let claim: Awaited<ReturnType<typeof consumePendingGoogleOAuth>>;
       try {
-        pending = await consumePendingGoogleOAuth();
+        claim = await consumePendingGoogleOAuth('signin');
       } catch (cause) {
         if (active) setError(presentError(cause, strings.auth.googleSignInFailed).message);
         return;
       }
       if (!active) return;
-      if (pending === null) {
+      // A profile link callback is not a sign-in: leave its state to the link flow.
+      if (claim.kind === 'other-purpose') return;
+      if (claim.kind !== 'none') markGoogleCallbackHandled(url);
+      if (claim.kind !== 'claimed') {
         setError(strings.auth.googleSessionExpired);
         return;
       }
+      const pending = claim.pending;
       if (callback.kind === 'error') {
         setError(googleOAuthErrorMessage(callback.error));
         return;
@@ -127,7 +134,7 @@ export default function LoginScreen() {
       if (!active || url === null) return;
       const googleCallback = parseGoogleCallbackUrl(url);
       if (googleCallback !== null) {
-        void applyGoogleCallback(googleCallback);
+        void applyGoogleCallback(url, googleCallback);
         return;
       }
       const registrationLink = registrationLinkFromUrl(url);
@@ -170,7 +177,12 @@ export default function LoginScreen() {
       setMode('create-account');
       setError(null);
     };
-    void Linking.getInitialURL().then(applyUrl).catch((cause) => {
+    void Linking.getInitialURL().then((url) => {
+      // Android returns the launch link for the whole process; a Google
+      // callback an earlier mount (or the link flow) took is not news.
+      if (url !== null && isGoogleCallbackHandled(url)) return;
+      applyUrl(url);
+    }).catch((cause) => {
       if (active) setError(presentError(cause, strings.auth.inviteLinkFailed).message);
     });
     const subscription = Linking.addEventListener('url', ({ url }) => applyUrl(url));
@@ -279,7 +291,8 @@ export default function LoginScreen() {
       );
       const validatedAuthUrl = validateGoogleAuthUrl(started.auth_url);
       await savePendingGoogleOAuth({
-        version: 1,
+        version: 2,
+        purpose: 'signin',
         serverUrl: normalizedServer,
         handoffSecret: started.handoff_secret,
         expiresAt: Date.now() + started.expires_in_sec * 1000,

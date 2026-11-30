@@ -12,6 +12,7 @@ import BrandLockup from './src/components/BrandLockup';
 import SessionRestoreError from './src/components/SessionRestoreError';
 import TrackActionsHost from './src/components/TrackActionsHost';
 import ConnectivityBanner from './src/components/ConnectivityBanner';
+import GoogleLinkCallbackHost from './src/components/GoogleLinkCallbackHost';
 import { AppText } from './src/components/ui/AppText';
 import NotificationFavoriteHost from './src/components/NotificationFavoriteHost';
 import { strings } from './src/localization';
@@ -94,6 +95,7 @@ function Gate() {
   if (route === 'pending') return <PendingApprovalScreen />;
   return (
     <View style={styles.authenticatedApp}>
+      <GoogleLinkCallbackHost />
       <RootNavigator />
       <ConnectivityBanner />
     </View>

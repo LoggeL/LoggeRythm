@@ -106,6 +106,8 @@ interface AuthValue {
   register(request: RegisterRequest, apiBase: string): Promise<void>;
   startGoogleLogin(invite: string | null, apiBase: string): Promise<unknown>;
   completeGoogleLogin(code: string, handoffSecret: string, apiBase: string): Promise<void>;
+  startGoogleLink(): Promise<unknown>;
+  completeGoogleLink(code: string, handoffSecret: string): Promise<User>;
   logout(): Promise<void>;
   forgetSession(): Promise<void>;
   deleteAccount(): Promise<void>;
@@ -120,6 +122,8 @@ function injectedRepository(): AuthRepository & {
   getAuthProviders: ReturnType<typeof vi.fn>;
   startGoogleMobileAuth: ReturnType<typeof vi.fn>;
   exchangeGoogleMobileAuth: ReturnType<typeof vi.fn>;
+  startGoogleMobileLink: ReturnType<typeof vi.fn>;
+  exchangeGoogleMobileLink: ReturnType<typeof vi.fn>;
   startPasskeyLogin: ReturnType<typeof vi.fn>;
   finishPasskeyLogin: ReturnType<typeof vi.fn>;
   startPasskeySignup: ReturnType<typeof vi.fn>;
@@ -138,6 +142,12 @@ function injectedRepository(): AuthRepository & {
       expires_in_sec: 600,
     })),
     exchangeGoogleMobileAuth: vi.fn(async () => user),
+    startGoogleMobileLink: vi.fn(async () => ({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?link=1',
+      handoff_secret: 'link-secret',
+      expires_in_sec: 600,
+    })),
+    exchangeGoogleMobileLink: vi.fn(async () => ({ ...user, google_linked: true })),
     startPasskeyLogin: vi.fn(async () => ({
       challenge_id: 'challenge-token-for-tests',
       options: { challenge: 'abc', rpId: 'loggerythm.logge.top' },
@@ -213,6 +223,40 @@ describe('AuthProvider repository injection', () => {
       'secret',
       'https://music.example.test',
     );
+  });
+
+  it('links Google with the current session and commits the linked account without replacing it', async () => {
+    const repository = injectedRepository();
+    const auth = renderProvider(repository);
+
+    await expect(auth.startGoogleLink()).resolves.toMatchObject({ handoff_secret: 'link-secret' });
+    expect(repository.startGoogleMobileLink).toHaveBeenCalledExactlyOnceWith();
+
+    await expect(auth.completeGoogleLink('link-code', 'link-secret')).resolves.toEqual({
+      ...user,
+      google_linked: true,
+    });
+    expect(repository.exchangeGoogleMobileLink).toHaveBeenCalledExactlyOnceWith(
+      'link-code',
+      'link-secret',
+    );
+    expect(mocks.persistOfflineIdentity).toHaveBeenCalledExactlyOnceWith(
+      { ...user, google_linked: true },
+      'https://loggerythm.logge.top',
+    );
+    // No account switch: the session is neither cleared nor exchanged.
+    expect(mocks.clearSession).not.toHaveBeenCalled();
+    expect(mocks.clearPlayerSession).not.toHaveBeenCalled();
+    expect(repository.exchangeGoogleMobileAuth).not.toHaveBeenCalled();
+  });
+
+  it('refuses a link exchange whose account does not come back google_linked', async () => {
+    const repository = injectedRepository();
+    repository.exchangeGoogleMobileLink.mockResolvedValueOnce({ ...user, google_linked: false });
+
+    await expect(renderProvider(repository).completeGoogleLink('link-code', 'link-secret'))
+      .rejects.toThrow(/not google_linked/);
+    expect(mocks.persistOfflineIdentity).not.toHaveBeenCalled();
   });
 
   it('joins a pending authoritative cleanup before replacement login', async () => {

@@ -10,7 +10,7 @@ const LABELS = {
   continue: "Mit Google fortfahren",
 } as const;
 
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="shrink-0">
       <path

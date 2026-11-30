@@ -3,6 +3,7 @@ import { strings } from '../localization';
 import {
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
+  googleLinkErrorMessage,
   googleOAuthErrorMessage,
   parseGoogleCallbackUrl,
   PENDING_GOOGLE_OAUTH_KEY,
@@ -72,58 +73,136 @@ describe('googleOAuth helpers', () => {
   });
 
   it('saves, consumes single-use, expires, and rejects corrupted SecureStore state', async () => {
-    const pending = {
-      version: 1 as const,
+    const stored = (overrides: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        version: 2,
+        purpose: 'signin',
+        serverUrl: 'https://loggerythm.logge.top',
+        handoffSecret: 'secret-value-1234567890',
+        expiresAt: 10_000,
+        ...overrides,
+      });
+    await savePendingGoogleOAuth({
+      version: 2,
+      purpose: 'signin',
       serverUrl: 'https://loggerythm.logge.top/',
       handoffSecret: 'secret-value-1234567890',
       expiresAt: 10_000,
-    };
-    await savePendingGoogleOAuth(pending);
-    expect(mocks.secureStore.setItemAsync).toHaveBeenCalledWith(
-      PENDING_GOOGLE_OAUTH_KEY,
-      JSON.stringify({
-        version: 1,
-        serverUrl: 'https://loggerythm.logge.top',
-        handoffSecret: 'secret-value-1234567890',
-        expiresAt: 10_000,
-      }),
-    );
+    });
+    expect(mocks.secureStore.setItemAsync).toHaveBeenCalledWith(PENDING_GOOGLE_OAUTH_KEY, stored());
 
-    mocks.secureStore.getItemAsync.mockResolvedValueOnce(
-      JSON.stringify({
-        version: 1,
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(stored());
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).resolves.toEqual({
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
         serverUrl: 'https://loggerythm.logge.top',
         handoffSecret: 'secret-value-1234567890',
         expiresAt: 10_000,
+      },
+    });
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith(PENDING_GOOGLE_OAUTH_KEY);
+
+    // Nothing stored.
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).resolves.toEqual({ kind: 'none' });
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
+
+    // Expired entry is still deleted and reported as expired.
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(stored());
+    await expect(consumePendingGoogleOAuth('signin', 10_000)).resolves.toEqual({ kind: 'expired' });
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(2);
+
+    // Corrupted JSON is deleted and fails loudly.
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce('{broken');
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).rejects.toThrow(/invalid JSON/);
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
+
+    // An unknown purpose is corrupted state too, for either flow.
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(stored({ purpose: 'merge' }));
+    await expect(consumePendingGoogleOAuth('link', 5_000)).rejects.toThrow(/unknown purpose/);
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(4);
+
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(stored({ version: 3 }));
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).rejects.toThrow(/unsupported version/);
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(5);
+
+    await clearPendingGoogleOAuth();
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(6);
+  });
+
+  it('keeps sign-in and link state apart: neither flow consumes the other one', async () => {
+    const link = JSON.stringify({
+      version: 2,
+      purpose: 'link',
+      serverUrl: 'https://music.example.test',
+      handoffSecret: 'link-secret-1234567890',
+      expiresAt: 10_000,
+    });
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(link);
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).resolves.toEqual({
+      kind: 'other-purpose',
+      purpose: 'link',
+    });
+    expect(mocks.secureStore.deleteItemAsync).not.toHaveBeenCalled();
+
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(link);
+    await expect(consumePendingGoogleOAuth('link', 5_000)).resolves.toMatchObject({
+      kind: 'claimed',
+      pending: { purpose: 'link', handoffSecret: 'link-secret-1234567890' },
+    });
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledOnce();
+
+    // An expired entry of the other flow is still not ours to delete.
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(link);
+    await expect(consumePendingGoogleOAuth('signin', 20_000)).resolves.toEqual({
+      kind: 'other-purpose',
+      purpose: 'link',
+    });
+    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledOnce();
+
+    await expect(
+      savePendingGoogleOAuth({
+        version: 2,
+        purpose: 'merge' as never,
+        serverUrl: 'https://music.example.test',
+        handoffSecret: 'secret',
+        expiresAt: 10_000,
       }),
-    );
-    await expect(consumePendingGoogleOAuth(5_000)).resolves.toEqual({
+    ).rejects.toThrow(/Unknown Google OAuth purpose/);
+    expect(mocks.secureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('reads version-1 entries (written before the link flow) as sign-in state', async () => {
+    const legacy = JSON.stringify({
       version: 1,
       serverUrl: 'https://loggerythm.logge.top',
       handoffSecret: 'secret-value-1234567890',
       expiresAt: 10_000,
     });
-    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith(PENDING_GOOGLE_OAUTH_KEY);
-
-    // Expired entry is still deleted and returns null.
-    mocks.secureStore.getItemAsync.mockResolvedValueOnce(
-      JSON.stringify({
-        version: 1,
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(legacy);
+    await expect(consumePendingGoogleOAuth('link', 5_000)).resolves.toEqual({
+      kind: 'other-purpose',
+      purpose: 'signin',
+    });
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(legacy);
+    await expect(consumePendingGoogleOAuth('signin', 5_000)).resolves.toEqual({
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
         serverUrl: 'https://loggerythm.logge.top',
         handoffSecret: 'secret-value-1234567890',
         expiresAt: 10_000,
-      }),
+      },
+    });
+
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(
+      JSON.stringify({ ...JSON.parse(legacy), purpose: 'link' }),
     );
-    await expect(consumePendingGoogleOAuth(10_000)).resolves.toBeNull();
-    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(2);
-
-    // Corrupted JSON is deleted and fails loudly.
-    mocks.secureStore.getItemAsync.mockResolvedValueOnce('{broken');
-    await expect(consumePendingGoogleOAuth(5_000)).rejects.toThrow(/invalid JSON/);
-    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(3);
-
-    await clearPendingGoogleOAuth();
-    expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledTimes(4);
+    await expect(consumePendingGoogleOAuth('link', 5_000)).rejects.toThrow(
+      /version 1 must not carry a purpose/,
+    );
   });
 
   it('maps callback error codes to localized copy', () => {
@@ -136,7 +215,20 @@ describe('googleOAuth helpers', () => {
     expect(googleOAuthErrorMessage('google_account_conflict')).toBe(
       strings.auth.googleAccountConflict,
     );
+    expect(googleOAuthErrorMessage('google_link_required')).toBe(strings.auth.googleLinkRequired);
     expect(googleOAuthErrorMessage('not_configured')).toBe(strings.auth.googleNotConfigured);
     expect(googleOAuthErrorMessage('anything_else')).toBe(strings.auth.googleSignInFailed);
+  });
+
+  it('maps link callback error codes to link copy', () => {
+    expect(googleLinkErrorMessage('access_denied')).toBe(strings.auth.googleLinkCancelled);
+    expect(googleLinkErrorMessage('invalid_state')).toBe(strings.auth.googleLinkExpired);
+    expect(googleLinkErrorMessage('google_email_unverified')).toBe(
+      strings.auth.googleEmailUnverified,
+    );
+    expect(googleLinkErrorMessage('google_account_in_use')).toBe(strings.auth.googleAccountInUse);
+    expect(googleLinkErrorMessage('google_already_linked')).toBe(strings.auth.googleAlreadyLinked);
+    expect(googleLinkErrorMessage('not_configured')).toBe(strings.auth.googleNotConfigured);
+    expect(googleLinkErrorMessage('google_exchange_failed')).toBe(strings.auth.googleLinkFailed);
   });
 });

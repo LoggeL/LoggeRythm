@@ -9,6 +9,8 @@ const endpoints = vi.hoisted(() => ({
   getAuthProviders: vi.fn(),
   startGoogleMobileAuth: vi.fn(),
   exchangeGoogleMobileAuth: vi.fn(),
+  startGoogleMobileLink: vi.fn(),
+  exchangeGoogleMobileLink: vi.fn(),
   logout: vi.fn(),
   deleteMe: vi.fn(),
 }));
@@ -44,6 +46,12 @@ describe('default auth repository', () => {
       expires_in_sec: 600,
     });
     endpoints.exchangeGoogleMobileAuth.mockResolvedValue(user);
+    endpoints.startGoogleMobileLink.mockResolvedValue({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?link=1',
+      handoff_secret: 'link-secret',
+      expires_in_sec: 600,
+    });
+    endpoints.exchangeGoogleMobileLink.mockResolvedValue({ ...user, google_linked: true });
     endpoints.logout.mockResolvedValue({ ok: true });
     endpoints.deleteMe.mockResolvedValue(undefined);
   });
@@ -62,6 +70,10 @@ describe('default auth repository', () => {
     await expect(
       defaultAuthRepository.exchangeGoogleMobileAuth('code1', 'secret', 'https://music.example.test'),
     ).resolves.toBe(user);
+    await expect(defaultAuthRepository.startGoogleMobileLink())
+      .resolves.toMatchObject({ handoff_secret: 'link-secret' });
+    await expect(defaultAuthRepository.exchangeGoogleMobileLink('link-code', 'link-secret'))
+      .resolves.toMatchObject({ google_linked: true });
     await expect(defaultAuthRepository.logout()).resolves.toEqual({ ok: true });
     await expect(defaultAuthRepository.deleteMe()).resolves.toBeUndefined();
 
@@ -83,6 +95,12 @@ describe('default auth repository', () => {
       'code1',
       'secret',
       'https://music.example.test',
+    );
+    // Link calls are session-bound: no form-selected origin is passed.
+    expect(endpoints.startGoogleMobileLink).toHaveBeenCalledExactlyOnceWith();
+    expect(endpoints.exchangeGoogleMobileLink).toHaveBeenCalledExactlyOnceWith(
+      'link-code',
+      'link-secret',
     );
     expect(endpoints.logout).toHaveBeenCalledOnce();
     expect(endpoints.deleteMe).toHaveBeenCalledOnce();

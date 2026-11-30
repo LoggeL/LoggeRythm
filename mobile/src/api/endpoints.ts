@@ -264,6 +264,29 @@ export function exchangeGoogleMobileAuth(
   });
 }
 
+/**
+ * Begin linking Google to the signed-in account (session origin and cookie).
+ * The answer has the same shape as the sign-in start.
+ */
+export function startGoogleMobileLink(): Promise<GoogleMobileStartResponse> {
+  return apiRequest<GoogleMobileStartResponse>('/api/auth/google/mobile/link/start', {
+    method: 'POST',
+    decode: decodeGoogleMobileStart,
+  });
+}
+
+/**
+ * Finish linking with the callback code and handoff secret. Runs with the
+ * current session and never replaces it; a sign-in code is refused here.
+ */
+export function exchangeGoogleMobileLink(code: string, handoffSecret: string): Promise<User> {
+  return apiRequest<User>('/api/auth/google/mobile/link/exchange', {
+    method: 'POST',
+    body: { code, handoff_secret: handoffSecret },
+    decode: decodeUser,
+  });
+}
+
 // --- Passkeys (WebAuthn) ---
 export interface PasskeySignupRequest {
   email: string;

@@ -146,13 +146,15 @@ const stubs = {
     `import { createElement } from ${JSON.stringify(reactUrl)}; export default function PlaybackTab() { return createElement('div', null, 'Wiedergabe-Inhalt'); }`,
   ),
   "./ProfileTab": moduleUrl(
-    `import { createElement } from ${JSON.stringify(reactUrl)}; export default function ProfileTab() { return createElement('div', null, 'Profil-Inhalt'); }`,
+    `import { createElement } from ${JSON.stringify(reactUrl)}; export default function ProfileTab({ googleLinkError }) { return createElement('div', null, 'Profil-Inhalt', googleLinkError ? createElement('p', { 'data-google-link-error': 'true' }, googleLinkError) : null); }`,
   ),
 };
 
 await compileInto(stubs, [
   ["@/lib/playlistPermissions", "src/lib/playlistPermissions.ts"],
   ["@/lib/adminUsage", "src/lib/adminUsage.ts"],
+  ["./authRedirect", "src/lib/authRedirect.ts"],
+  ["@/lib/googleAuth", "src/lib/googleAuth.ts"],
   ["@/components/Avatar", "src/components/Avatar.tsx"],
   ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
   ["@/components/ui/EmptyState", "src/components/ui/EmptyState.tsx"],
@@ -492,6 +494,34 @@ test("admin hub widens to max-w-6xl, renders 4 sub-sections, and defaults to Usa
   assert.match(html, /Im Cache/);
   assert.match(html, /Entfernt/);
   assert.match(html, /Laternen/);
+});
+
+test("Google link return lands on the profile tab and passes the error on", () => {
+  fixture.meQuery = null;
+  fixture.me = { id: 2, email: "jule@test", display_name: "Jule", is_admin: false, is_approved: true };
+  fixture.queries = {};
+
+  fixture.searchParams = new URLSearchParams("google_linked=1");
+  let html = renderAccount();
+  assert.match(html, /Profil-Inhalt/);
+  assert.match(html, /id="account-tab-profile"[^>]*aria-selected="true"/);
+  assert.doesNotMatch(html, /Hörprofil-Inhalt/);
+  assert.doesNotMatch(html, /data-google-link-error/);
+
+  fixture.searchParams = new URLSearchParams("oauth_error=google_account_in_use");
+  html = renderAccount();
+  assert.match(html, /Profil-Inhalt/);
+  assert.match(html, /data-google-link-error="true">Dieses Google-Konto ist schon mit einem anderen Konto verknüpft\./);
+});
+
+test("Google link error stays visible when the session is gone", () => {
+  fixture.meQuery = { data: null, isLoading: false, isFetching: false, error: null, refetch: async () => {} };
+  fixture.searchParams = new URLSearchParams("oauth_error=invalid_state");
+  const html = renderAccount();
+  fixture.meQuery = null;
+
+  assert.match(html, /Du bist nicht angemeldet/);
+  assert.match(html, /role="alert"[^>]*>Die Google-Verknüpfung ist abgelaufen oder gehört zu einer anderen Sitzung/);
 });
 
 test("non-admin account tabs stay compact at max-w-5xl", () => {

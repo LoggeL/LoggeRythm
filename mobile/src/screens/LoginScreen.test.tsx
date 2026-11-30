@@ -155,7 +155,7 @@ describe('LoginScreen action feedback', () => {
     mocks.linkingGetInitialURL.mockResolvedValue(null);
     mocks.linkingAddEventListener.mockReturnValue({ remove: vi.fn() });
     mocks.linkingOpenURL.mockResolvedValue(undefined);
-    mocks.consumePendingGoogleOAuth.mockResolvedValue(null);
+    mocks.consumePendingGoogleOAuth.mockResolvedValue({ kind: 'none' });
     mocks.savePendingGoogleOAuth.mockResolvedValue(undefined);
     mocks.clearPendingGoogleOAuth.mockResolvedValue(undefined);
   });
@@ -539,13 +539,34 @@ describe('LoginScreen action feedback', () => {
       'https://loggerythm.logge.top',
     );
     expect(mocks.savePendingGoogleOAuth).toHaveBeenCalledWith({
-      version: 1,
+      version: 2,
+      purpose: 'signin',
       serverUrl: 'https://loggerythm.logge.top',
       handoffSecret: 'handoff-secret-1234567890',
       expiresAt: expect.any(Number),
     });
     expect(rendered.authRequestInFlightRef.current).toBe(false);
     expect(rendered.setBusy.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('ignores a Google launch callback that a flow already took (sign-out after a cold start)', async () => {
+    const { markGoogleCallbackHandled } = await import('../auth/googleOAuth');
+    const url = 'loggerythm://auth/google/callback?code=already-linked-1234567890';
+    markGoogleCallbackHandled(url);
+    mocks.linkingGetInitialURL.mockResolvedValueOnce(url);
+    mocks.useAuth.mockReturnValue({
+      login: vi.fn(),
+      register: vi.fn(),
+      startGoogleLogin: vi.fn(),
+      completeGoogleLogin: vi.fn(),
+    });
+    const rendered = render();
+    const effect = mocks.useEffect.mock.calls[0]?.[0] as (() => (() => void) | void);
+    const cleanup = effect();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(mocks.consumePendingGoogleOAuth).not.toHaveBeenCalled();
+    expect(rendered.setError).not.toHaveBeenCalled();
+    if (typeof cleanup === 'function') cleanup();
   });
 
   it('handles Google OAuth callbacks for success, cancellation, and expired state', async () => {
@@ -563,10 +584,14 @@ describe('LoginScreen action feedback', () => {
       ((event: { url: string }) => void);
 
     mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
-      version: 1,
-      serverUrl: 'https://loggerythm.logge.top',
-      handoffSecret: 'handoff-secret-1234567890',
-      expiresAt: Date.now() + 60_000,
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
+        serverUrl: 'https://loggerythm.logge.top',
+        handoffSecret: 'handoff-secret-1234567890',
+        expiresAt: Date.now() + 60_000,
+      },
     });
     listener({ url: 'loggerythm://auth/google/callback?code=exchange-code-1234567890' });
     await vi.waitFor(() => expect(completeGoogleLogin).toHaveBeenCalledOnce());
@@ -580,10 +605,14 @@ describe('LoginScreen action feedback', () => {
     rendered.authRequestInFlightRef.current = false;
     rendered.setError.mockClear();
     mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
-      version: 1,
-      serverUrl: 'https://loggerythm.logge.top',
-      handoffSecret: 'handoff-secret-1234567890',
-      expiresAt: Date.now() + 60_000,
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
+        serverUrl: 'https://loggerythm.logge.top',
+        handoffSecret: 'handoff-secret-1234567890',
+        expiresAt: Date.now() + 60_000,
+      },
     });
     listener({ url: 'loggerythm://auth/google/callback?error=access_denied' });
     await vi.waitFor(() =>
@@ -591,11 +620,64 @@ describe('LoginScreen action feedback', () => {
     );
 
     rendered.setError.mockClear();
-    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce(null);
+    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({ kind: 'none' });
     listener({ url: 'loggerythm://auth/google/callback?code=stale' });
     await vi.waitFor(() =>
       expect(rendered.setError).toHaveBeenCalledWith(strings.auth.googleSessionExpired),
     );
+
+    rendered.setError.mockClear();
+    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({ kind: 'expired' });
+    listener({ url: 'loggerythm://auth/google/callback?code=late' });
+    await vi.waitFor(() =>
+      expect(rendered.setError).toHaveBeenCalledWith(strings.auth.googleSessionExpired),
+    );
+
+    // The server refuses a Google sign-in for an existing unlinked account.
+    rendered.setError.mockClear();
+    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
+        serverUrl: 'https://loggerythm.logge.top',
+        handoffSecret: 'handoff-secret-1234567890',
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    listener({ url: 'loggerythm://auth/google/callback?error=google_link_required' });
+    await vi.waitFor(() =>
+      expect(rendered.setError).toHaveBeenCalledWith(strings.auth.googleLinkRequired),
+    );
+    expect(mocks.consumePendingGoogleOAuth.mock.calls.every(([purpose]) => purpose === 'signin'))
+      .toBe(true);
+
+    if (typeof cleanup === 'function') cleanup();
+  });
+
+  it('leaves a profile link callback alone: no exchange, no error', async () => {
+    const completeGoogleLogin = vi.fn(async () => undefined);
+    mocks.useAuth.mockReturnValue({
+      login: vi.fn(),
+      register: vi.fn(),
+      startGoogleLogin: vi.fn(),
+      completeGoogleLogin,
+    });
+    const rendered = render();
+    const effect = mocks.useEffect.mock.calls[0]?.[0] as (() => (() => void) | void);
+    const cleanup = effect();
+    const listener = mocks.linkingAddEventListener.mock.calls[0]?.[1] as
+      ((event: { url: string }) => void);
+
+    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({ kind: 'other-purpose', purpose: 'link' });
+    listener({ url: 'loggerythm://auth/google/callback?code=link-code-1234567890' });
+    await vi.waitFor(() =>
+      expect(mocks.consumePendingGoogleOAuth).toHaveBeenCalledExactlyOnceWith('signin'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(completeGoogleLogin).not.toHaveBeenCalled();
+    expect(rendered.setError).not.toHaveBeenCalled();
+    expect(rendered.setBusy).not.toHaveBeenCalled();
 
     if (typeof cleanup === 'function') cleanup();
   });

@@ -15,6 +15,7 @@ import {
   deletePlaylist,
   DISCOVERY_TIMEOUT_MS,
   endParty,
+  exchangeGoogleMobileLink,
   getActiveParty,
   getAdminInvites,
   getAdminStatus,
@@ -73,6 +74,7 @@ import {
   reorderPlaylistTracks,
   setPlaylistCollaborative,
   setPlaylistVisibility,
+  startGoogleMobileLink,
   startImportJob,
   unlikeTrack,
   updatePlaylist,
@@ -226,6 +228,62 @@ describe('API endpoint URL construction', () => {
       authenticatedRequestAuthority: authority,
       decode: expect.any(Function),
     });
+  });
+});
+
+describe('Google link endpoints', () => {
+  beforeEach(() => {
+    mocks.apiRequest.mockReset();
+    mocks.apiRequest.mockResolvedValue(undefined);
+  });
+
+  it('use the signed-in session: no explicit origin, no noAuth, no session capture', () => {
+    startGoogleMobileLink();
+    expect(mocks.apiRequest).toHaveBeenCalledWith('/api/auth/google/mobile/link/start', {
+      method: 'POST',
+      decode: expect.any(Function),
+    });
+
+    exchangeGoogleMobileLink('link-code', 'link-secret');
+    expect(mocks.apiRequest).toHaveBeenLastCalledWith('/api/auth/google/mobile/link/exchange', {
+      method: 'POST',
+      body: { code: 'link-code', handoff_secret: 'link-secret' },
+      decode: expect.any(Function),
+    });
+  });
+
+  it('decode strictly like the sign-in start and the user payload', () => {
+    startGoogleMobileLink();
+    exchangeGoogleMobileLink('link-code', 'link-secret');
+    const [startOptions, exchangeOptions] = mocks.apiRequest.mock.calls.map(
+      (call) => call[1] as { decode: (value: unknown) => unknown },
+    );
+    expect(() => startOptions.decode({ auth_url: '', handoff_secret: 's', expires_in_sec: 600 }))
+      .toThrow(/auth_url/);
+    expect(
+      startOptions.decode({
+        auth_url: 'https://accounts.google.com/o/oauth2/v2/auth',
+        handoff_secret: 'secret',
+        expires_in_sec: 600,
+      }),
+    ).toEqual({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth',
+      handoff_secret: 'secret',
+      expires_in_sec: 600,
+    });
+    expect(() => exchangeOptions.decode({ id: 1, email: 'x@example.test', google_linked: 'yes' }))
+      .toThrow();
+    expect(
+      exchangeOptions.decode({
+        id: 7,
+        email: 'person@example.test',
+        display_name: null,
+        is_admin: false,
+        is_approved: true,
+        avatar_url: null,
+        google_linked: true,
+      }),
+    ).toMatchObject({ id: 7, google_linked: true });
   });
 });
 

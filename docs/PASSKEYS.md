@@ -32,9 +32,14 @@ WebSockets and unused Connect tickets of the account are closed as well.
 Read-only event streams (social, playlist, party SSE) opened before the reset
 are not cut; they authenticate again when they reconnect.
 
-Known gap: signing in with Google links an existing account by its (Google-
-verified) email address but leaves that account's passkeys and sessions in
-place, as it already did for passwords.
+Rule for every sign-in method: **only a signed-in user adds one, from the
+profile**; afterwards each method signs in to that account. Sign-up refuses
+an email that already has an account (`409`), and Google sign-in never links
+an existing account by email any more: it fails with
+`oauth_error=google_link_required`, and the user signs in with password or
+passkey and uses "Mit Google verknüpfen" in the profile
+(`/api/auth/google/link/start` on the web, `/api/auth/google/mobile/link/*`
+in the app). Unlinking Google is not available yet.
 
 Sign-in errors: `404` from `/api/auth/passkeys/login/verify` means no account
 on this server has the passkey (clients suggest removing it from the password

@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLogout } from "@/hooks/useAuth";
+import { useAuthProviders, useLogout } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { GoogleMark } from "@/components/GoogleAuthButton";
 import Modal from "@/components/Modal";
 import { EyeIcon, EyeOffIcon } from "@/components/feedbackIcons";
-import { DownloadIcon, EditIcon, UserIcon, UsersIcon } from "@/components/icons";
+import { CloseIcon, DownloadIcon, EditIcon, UserIcon, UsersIcon } from "@/components/icons";
+import { GOOGLE_LINK_START_HREF } from "@/lib/googleAuth";
 import type { PlaybackSettings, User } from "@/types";
 import PasskeysCard from "./PasskeysCard";
 import { errorMessage, SectionError, SettingsCard, SettingsRow, Switch } from "./presentation";
@@ -251,8 +253,48 @@ function SocialPrivacyCard() {
   );
 }
 
+/** Google row of the personal data card: link state and, when the server offers
+ *  Google and the account has none yet, the full-page link flow. */
+function GoogleAccountRow({ linked }: { linked: boolean }) {
+  const providers = useAuthProviders();
+  const canLink = !linked && providers.data?.google === true;
+
+  return (
+    <SettingsRow
+      label="Google-Konto"
+      description={
+        linked
+          ? "Du kannst dich mit Google bei diesem Konto anmelden."
+          : providers.isError
+            ? `Ob Google angeboten wird, konnte nicht geprüft werden: ${errorMessage(providers.error)}`
+            : canLink
+              ? "Danach meldest du dich mit Google ebenfalls bei diesem Konto an."
+              : undefined
+      }
+    >
+      {canLink ? (
+        // Full-page navigation: the API redirects to Google and back to /account.
+        <a href={GOOGLE_LINK_START_HREF} className="action-secondary">
+          <GoogleMark /> Mit Google verknüpfen
+        </a>
+      ) : (
+        <span className="text-sm text-muted">{linked ? "Verknüpft" : "Nicht verknüpft"}</span>
+      )}
+    </SettingsRow>
+  );
+}
+
 /** "Profil" tab: personal data, privacy, Android app download, session and account deletion. */
-export default function ProfileTab({ me }: { me: User }) {
+export default function ProfileTab({
+  me,
+  googleLinkError,
+  onDismissGoogleLinkError,
+}: {
+  me: User;
+  /** Failure reported by the Google link flow on its return to /account. */
+  googleLinkError: string | null;
+  onDismissGoogleLinkError: () => void;
+}) {
   const logout = useLogout();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -320,10 +362,19 @@ export default function ProfileTab({ me }: { me: User }) {
             </span>
           )}
         </SettingsRow>
-        {typeof me.google_linked === "boolean" && (
-          <SettingsRow label="Google-Konto">
-            <span className="text-sm text-muted">{me.google_linked ? "Verknüpft" : "Nicht verknüpft"}</span>
-          </SettingsRow>
+        {typeof me.google_linked === "boolean" && <GoogleAccountRow linked={me.google_linked} />}
+        {googleLinkError && (
+          <div role="alert" className="error-panel flex items-start justify-between gap-3">
+            <p className="min-w-0 [overflow-wrap:anywhere]">Google konnte nicht verknüpft werden: {googleLinkError}</p>
+            <button
+              type="button"
+              onClick={onDismissGoogleLinkError}
+              aria-label="Hinweis schließen"
+              className="action-icon -my-1.5 h-9 min-h-9 w-9 shrink-0"
+            >
+              <CloseIcon width={16} height={16} />
+            </button>
+          </div>
         )}
       </SettingsCard>
 

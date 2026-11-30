@@ -78,6 +78,7 @@ vi.mock('../components/profile/ConnectSettingsPanel', () => ({ default: 'Connect
 vi.mock('../components/profile/StorageCachePanel', () => ({ default: 'StorageCachePanel' }));
 vi.mock('../components/profile/LanguageSelector', () => ({ default: 'LanguageSelector' }));
 vi.mock('../components/profile/PasskeysPanel', () => ({ PasskeysSection: 'PasskeysSection' }));
+vi.mock('../components/profile/GoogleLinkPanel', () => ({ GoogleLinkSection: 'GoogleLinkSection' }));
 vi.mock('../components/profile/AndroidUpdateCard', () => ({ default: 'AndroidUpdateCard' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../config', () => ({
@@ -201,6 +202,8 @@ describe('thematic profile settings screens', () => {
     expect(nodes.some((el) => el.type === 'ProfileEditForm')).toBe(true);
     expect(nodes.some((el) => el.type === 'LanguageSelector')).toBe(true);
     expect(nodes.some((el) => el.type === 'AndroidUpdateCard')).toBe(true);
+    const googleLink = nodes.find((el) => el.type === 'GoogleLinkSection');
+    expect(googleLink?.props.apiBase).toBe('https://music.example.test');
     expect(byTestId(tree, 'profile-danger')).toBeDefined();
     expect(nodes.some((el) => el.props.testID === 'profile-bottom-safe-spacer')).toBe(true);
 

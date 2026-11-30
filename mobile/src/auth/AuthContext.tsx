@@ -71,6 +71,13 @@ interface AuthState {
   register: (request: RegisterRequest, apiBase: string) => Promise<void>;
   startGoogleLogin: (invite: string | null, apiBase: string) => Promise<GoogleMobileStartResponse>;
   completeGoogleLogin: (code: string, handoffSecret: string, apiBase: string) => Promise<void>;
+  /** Signed in only: begin linking Google to this account (session origin). */
+  startGoogleLink: () => Promise<GoogleMobileStartResponse>;
+  /**
+   * Signed in only: finish the link and commit the returned account (now
+   * `google_linked`) as the current user. The session is kept, never replaced.
+   */
+  completeGoogleLink: (code: string, handoffSecret: string) => Promise<User>;
   /** Fetch sign-in options; the caller runs the Credential Manager prompt. */
   startPasskeyLogin: (apiBase: string) => Promise<PasskeyCeremony>;
   completePasskeyLogin: (
@@ -463,6 +470,31 @@ export function AuthProvider({
     ],
   );
 
+  const startGoogleLink = useCallback(
+    () => repository.startGoogleMobileLink(),
+    [repository],
+  );
+
+  const completeGoogleLink = useCallback(
+    async (code: string, handoffSecret: string): Promise<User> => {
+      const identityRevision = authCommitBarrier.capture();
+      const linked = await repository.exchangeGoogleMobileLink(code, handoffSecret);
+      if (linked.google_linked !== true) {
+        throw new Error(
+          'Google link exchange succeeded but the returned account is not google_linked',
+        );
+      }
+      // Same account, same session: commit it like an approval refresh. An
+      // unexpected identity change is rejected by enterAuthenticatedState.
+      await enterAuthenticatedState(
+        await persistValidatedIdentity(linked, identityRevision),
+        identityRevision,
+      );
+      return linked;
+    },
+    [authCommitBarrier, enterAuthenticatedState, persistValidatedIdentity, repository],
+  );
+
   // Shared commit path for every passkey verification response, exactly like
   // the Google exchange: only the session-capturing request runs inside the
   // account-replacement boundary, never the user-paced system prompt.
@@ -617,6 +649,8 @@ export function AuthProvider({
       register,
       startGoogleLogin,
       completeGoogleLogin,
+      startGoogleLink,
+      completeGoogleLink,
       startPasskeyLogin,
       completePasskeyLogin,
       startPasskeySignup,
@@ -636,6 +670,8 @@ export function AuthProvider({
       register,
       startGoogleLogin,
       completeGoogleLogin,
+      startGoogleLink,
+      completeGoogleLink,
       startPasskeyLogin,
       completePasskeyLogin,
       startPasskeySignup,

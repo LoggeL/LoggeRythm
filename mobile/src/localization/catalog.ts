@@ -107,6 +107,21 @@ export interface StringCatalog {
     googleInvalidInvite: string;
     googleNotConfigured: string;
     googleProvidersUnavailable: string;
+    googleLinkRequired: string;
+    googleLinkTitle: string;
+    googleLinkDescription: string;
+    googleLinkAction: string;
+    googleLinkStarting: string;
+    googleLinkWaiting: string;
+    googleLinkCompleting: string;
+    googleLinkSucceeded: string;
+    googleLinkedState: string;
+    googleLinkCancelled: string;
+    googleLinkExpired: string;
+    googleLinkFailed: string;
+    googleAccountInUse: string;
+    googleAlreadyLinked: string;
+    googleLinkProvidersFailed: string;
     signInWithPasskey: string;
     createAccountWithPasskey: string;
     signingInWithPasskey: string;
@@ -1412,6 +1427,25 @@ export const de: StringCatalog = {
     googleNotConfigured:
       'Die Google-Anmeldung ist auf diesem Server nicht eingerichtet.',
     googleProvidersUnavailable: 'Anmeldeoptionen konnten nicht geladen werden.',
+    googleLinkRequired:
+      'Für diese E-Mail-Adresse gibt es bereits ein Konto. Melde dich mit Passwort oder Passkey an und verknüpfe Google danach in deinem Profil.',
+    googleLinkTitle: 'Google',
+    googleLinkDescription:
+      'Verknüpfe dein Google-Konto, dann kannst du dich auch mit Google anmelden.',
+    googleLinkAction: 'Mit Google verknüpfen',
+    googleLinkStarting: 'Google wird geöffnet…',
+    googleLinkWaiting:
+      'Bestätige die Verknüpfung im Browser. Danach geht es hier automatisch weiter.',
+    googleLinkCompleting: 'Google wird verknüpft…',
+    googleLinkSucceeded: 'Google-Konto verknüpft. Du kannst dich jetzt auch mit Google anmelden.',
+    googleLinkedState: 'Dein Konto ist mit Google verknüpft. Du kannst dich damit anmelden.',
+    googleLinkCancelled: 'Die Verknüpfung mit Google wurde abgebrochen.',
+    googleLinkExpired:
+      'Die Google-Verknüpfung ist abgelaufen oder ungültig. Bitte versuche es erneut.',
+    googleLinkFailed: 'Google konnte nicht verknüpft werden. Bitte versuche es erneut.',
+    googleAccountInUse: 'Dieses Google-Konto ist schon mit einem anderen Konto verknüpft.',
+    googleAlreadyLinked: 'Dein Konto ist schon mit einem anderen Google-Konto verknüpft.',
+    googleLinkProvidersFailed: 'Ob dieser Server Google anbietet, konnte nicht geprüft werden.',
     signInWithPasskey: 'Mit Passkey anmelden',
     createAccountWithPasskey: 'Ohne Passwort mit Passkey registrieren',
     signingInWithPasskey: 'Anmeldung mit Passkey …',
@@ -2723,6 +2757,22 @@ export const en: StringCatalog = {
     googleInvalidInvite: 'The invite code is invalid or has already been used.',
     googleNotConfigured: 'Google sign-in is not configured on this server.',
     googleProvidersUnavailable: 'Could not check sign-in options.',
+    googleLinkRequired:
+      'An account with this email address already exists. Sign in with your password or a passkey, then link Google in your profile.',
+    googleLinkTitle: 'Google',
+    googleLinkDescription: 'Link your Google account to sign in with Google as well.',
+    googleLinkAction: 'Link with Google',
+    googleLinkStarting: 'Opening Google…',
+    googleLinkWaiting: 'Confirm the link in your browser. You will come back here automatically.',
+    googleLinkCompleting: 'Linking Google…',
+    googleLinkSucceeded: 'Google account linked. You can now sign in with Google as well.',
+    googleLinkedState: 'Your account is linked with Google. You can use it to sign in.',
+    googleLinkCancelled: 'Linking with Google was cancelled.',
+    googleLinkExpired: 'The Google link expired or is invalid. Please try again.',
+    googleLinkFailed: 'Google could not be linked. Please try again.',
+    googleAccountInUse: 'This Google account is already linked to another account.',
+    googleAlreadyLinked: 'Your account is already linked to a different Google account.',
+    googleLinkProvidersFailed: 'Could not check whether this server offers Google.',
     signInWithPasskey: 'Sign in with a passkey',
     createAccountWithPasskey: 'Register with a passkey, no password',
     signingInWithPasskey: 'Signing in with passkey…',

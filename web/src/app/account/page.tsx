@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/useAuth";
 import EmptyState from "@/components/ui/EmptyState";
 import { ClockIcon, LockIcon, StatusIcon, UserIcon, VisualizerIcon } from "@/components/icons";
 import ListeningStats from "@/components/profile/ListeningStats";
+import { handleGoogleLinkReturn, readGoogleLinkReturn } from "@/lib/googleAuth";
+import { toast } from "@/store/toast";
 import AdministrationTab from "./AdministrationTab";
 import PlaybackTab from "./PlaybackTab";
 import ProfileHeader from "./ProfileHeader";
@@ -43,6 +46,27 @@ function AccountContent() {
   const searchParams = useSearchParams();
   const { data: me, isLoading, error, refetch, isFetching } = useMe();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const qc = useQueryClient();
+
+  // The Google link flow returns full-page to /account?google_linked=1 or
+  // /account?oauth_error=<code>. Keep an error visible on the profile tab after
+  // the parameters are removed from the URL (so a reload does not repeat it).
+  const query = searchParams.toString();
+  const linkReturn = readGoogleLinkReturn(searchParams);
+  const [linkError, setLinkError] = useState<{ query: string; message: string | null } | null>(null);
+  if (linkReturn && !linkReturn.ok && linkError?.query !== query) {
+    setLinkError({ query, message: linkReturn.message });
+  }
+  const handledLinkReturn = useRef<string | null>(null);
+  useEffect(() => {
+    if (handledLinkReturn.current === query) return;
+    const handled = handleGoogleLinkReturn(query, {
+      success: (message) => toast.success(message),
+      invalidateMe: () => void qc.invalidateQueries({ queryKey: ["me"] }),
+      replace: (href) => router.replace(href, { scroll: false }),
+    });
+    if (handled) handledLinkReturn.current = query;
+  }, [query, qc, router]);
 
   if (isLoading) return <AccountSkeleton />;
 
@@ -60,18 +84,24 @@ function AccountContent() {
 
   if (!me) {
     return (
-      <EmptyState
-        className="mx-auto max-w-xl"
-        icon={<UserIcon />}
-        title="Du bist nicht angemeldet"
-        action={
-          <Link href="/login" className="action-primary">
-            Anmelden
-          </Link>
-        }
-      >
-        Melde dich an, um dein Profil, deinen Hörverlauf und deine Einstellungen zu öffnen.
-      </EmptyState>
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
+        {linkError?.message && (
+          <p role="alert" className="error-panel [overflow-wrap:anywhere]">
+            {linkError.message}
+          </p>
+        )}
+        <EmptyState
+          icon={<UserIcon />}
+          title="Du bist nicht angemeldet"
+          action={
+            <Link href="/login" className="action-primary">
+              Anmelden
+            </Link>
+          }
+        >
+          Melde dich an, um dein Profil, deinen Hörverlauf und deine Einstellungen zu öffnen.
+        </EmptyState>
+      </div>
     );
   }
 
@@ -80,7 +110,9 @@ function AccountContent() {
   const deniedAdmin = requested === "admin" && !me.is_admin;
   const tab: AccountTab = deniedAdmin
     ? "admin"
-    : (tabs.find((item) => item.key === requested)?.key ?? "stats");
+    : linkReturn
+      ? "profile"
+      : (tabs.find((item) => item.key === requested)?.key ?? "stats");
 
   function selectTab(next: AccountTab) {
     const params = new URLSearchParams(searchParams.toString());
@@ -168,7 +200,13 @@ function AccountContent() {
             <>
               {tab === "stats" && <ListeningStats />}
               {tab === "playback" && <PlaybackTab />}
-              {tab === "profile" && <ProfileTab me={me} />}
+              {tab === "profile" && (
+                <ProfileTab
+                  me={me}
+                  googleLinkError={linkError?.message ?? null}
+                  onDismissGoogleLinkError={() => setLinkError((current) => current && { ...current, message: null })}
+                />
+              )}
               {tab === "admin" && <AdministrationTab />}
             </>
           )}
