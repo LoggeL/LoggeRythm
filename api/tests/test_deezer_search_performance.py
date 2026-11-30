@@ -530,7 +530,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                         {"id": "429675", "name": "Bruno Mars"},
                     ],
                 )
-                self.assertEqual(saved_like.loudness_gain_db, -7.5)
+                self.assertEqual(saved_like.loudness_gain_db, -6.5)  # Deezer gain -7.5 is LUFS
 
                 pt = db.scalar(select(PlaylistTrack).where(PlaylistTrack.playlist_id == pl.id))
                 self.assertIsNotNone(pt)
@@ -542,7 +542,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                         {"id": "429675", "name": "Bruno Mars"},
                     ],
                 )
-                self.assertEqual(pt.loudness_gain_db, -7.5)
+                self.assertEqual(pt.loudness_gain_db, -6.5)
         finally:
             engine.dispose()
 
@@ -627,13 +627,13 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                 self.assertIsNotNone(saved_like)
                 assert saved_like is not None
                 self.assertEqual(json.loads(saved_like.artists_json), expected_artists)
-                self.assertEqual(saved_like.loudness_gain_db, -7.5)
+                self.assertEqual(saved_like.loudness_gain_db, -6.5)  # Deezer gain -7.5 is LUFS
 
                 saved_pt = db.scalar(select(PlaylistTrack).where(PlaylistTrack.playlist_id == pl.id))
                 self.assertIsNotNone(saved_pt)
                 assert saved_pt is not None
                 self.assertEqual(json.loads(saved_pt.artists_json), expected_artists)
-                self.assertEqual(saved_pt.loudness_gain_db, -7.5)
+                self.assertEqual(saved_pt.loudness_gain_db, -6.5)
         finally:
             engine.dispose()
 
@@ -714,7 +714,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                     self.assertIsNotNone(saved_pt)
                     assert saved_pt is not None
                     self.assertEqual(json.loads(saved_pt.artists_json), expected_artists)
-                    self.assertEqual(saved_pt.loudness_gain_db, -6.8)
+                    self.assertEqual(saved_pt.loudness_gain_db, -7.2)  # Deezer gain -6.8 is LUFS
 
                     # Upstream 429 during cold hydration MUST fail loud (429 + Retry-After), never silently lose credits.
                     _reset_all_deezer_state()

@@ -33,6 +33,7 @@ from ..config import STORAGE_RETENTION_DAYS
 from ..db.models import Like, PlaylistTrack, StoredTrack, TrackRequest
 from ..db.session import SessionLocal
 from . import audio_analysis, deezer
+from .loudness import gain_db_for_lufs
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,12 @@ def _record_track_request(
     )
 
 
+def _deezer_loudness(song: dict) -> tuple[float | None, float | None]:
+    """Return ``(lufs, gain_db)`` from Deezer's ``GAIN`` (integrated loudness)."""
+    lufs = _optional_float(song.get("GAIN"))
+    return lufs, (None if lufs is None else gain_db_for_lufs(lufs))
+
+
 def _optional_float(value: object) -> float | None:
     if value in (None, ""):
         return None
@@ -238,7 +245,7 @@ def _upsert_record(
 ) -> None:
     """Create/refresh the StoredTrack DB row for a freshly stored file."""
     _validate_request_source(request_source)
-    gain_db = _optional_float(song.get("GAIN"))
+    lufs, gain_db = _deezer_loudness(song)
     raw_bpm = _optional_float(song.get("BPM"))
     bpm = round(raw_bpm, 2) if raw_bpm is not None and raw_bpm > 0 else None
     try:
@@ -267,6 +274,7 @@ def _upsert_record(
                         status="ready",
                         audio_format=audio_format,
                         loudness_gain_db=gain_db,
+                        loudness_lufs=lufs,
                         bpm=bpm,
                         requested_by_user_id=requested_by_user_id,
                         request_source=request_source,
@@ -283,6 +291,7 @@ def _upsert_record(
                 row.last_accessed = now
                 if gain_db is not None and row.loudness_gain_db is None:
                     row.loudness_gain_db = gain_db
+                    row.loudness_lufs = lufs
                 if bpm is not None and row.bpm is None:
                     row.bpm = bpm
                 if row.requested_by_user_id is None and requested_by_user_id is not None:
@@ -329,6 +338,13 @@ def _row_from_disk(deezer_id: str, when: datetime) -> StoredTrack | None:
         return None
     meta = get_meta(deezer_id) or {}
     audio_format = "flac" if media_type_for_path(final) == "audio/flac" else "mp3"
+    gain_db = _optional_float(meta.get("loudness_gain_db"))
+    lufs = _optional_float(meta.get("loudness_lufs"))
+    if gain_db is not None and lufs is None:
+        # Sidecars written before 2026-11-30 stored Deezer's GAIN — which is
+        # integrated loudness, not a gain — under loudness_gain_db. Every
+        # writer since stores both fields together.
+        lufs, gain_db = gain_db, gain_db_for_lufs(gain_db)
     return StoredTrack(
         deezer_id=deezer_id,
         file_path=final,
@@ -340,8 +356,8 @@ def _row_from_disk(deezer_id: str, when: datetime) -> StoredTrack | None:
         size_bytes=os.path.getsize(final),
         status="ready",
         audio_format=audio_format,
-        loudness_gain_db=_optional_float(meta.get("loudness_gain_db")),
-        loudness_lufs=_optional_float(meta.get("loudness_lufs")),
+        loudness_gain_db=gain_db,
+        loudness_lufs=lufs,
         loudness_peak=_optional_float(meta.get("loudness_peak")),
         bpm=_optional_float(meta.get("bpm")),
         last_accessed=when,
@@ -945,7 +961,7 @@ def _materialize_locked(
                 raise RuntimeError(f"Deezer downloaded empty audio for track {deezer_id}")
             detected_mime = media_type_for_path(tmp)
             detected_format = "flac" if detected_mime == "audio/flac" else "mp3"
-            gain_db = _optional_float(song.get("GAIN"))
+            lufs, gain_db = _deezer_loudness(song)
             raw_bpm = _optional_float(song.get("BPM"))
             bpm = round(raw_bpm, 2) if raw_bpm is not None and raw_bpm > 0 else None
             existing_meta = get_meta(deezer_id) if os.path.exists(sidecar) else None
@@ -968,6 +984,7 @@ def _materialize_locked(
             )
             if gain_db is not None:
                 meta["loudness_gain_db"] = gain_db
+                meta["loudness_lufs"] = lufs
             if bpm is not None:
                 meta["bpm"] = bpm
             with open(tmp_meta, "w", encoding="utf-8") as f:
