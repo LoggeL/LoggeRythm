@@ -150,19 +150,47 @@ async def _materialize_track(
         if quality != "high":
             kwargs["quality"] = quality
         return await run_in_threadpool(storage.materialize, deezer_id, **kwargs)
-    except deezer.Deezer404Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - mapped to a specific HTTP error
+        raise _track_error(deezer_id, exc) from exc
+
+
+def _track_error(deezer_id: str, exc: Exception) -> HTTPException:
+    if isinstance(exc, deezer.Deezer404Exception):
         # Withdrawn catalog entries (``readable: false``) 404 on Deezer. That
         # is a client-visible fact about the track, not a gateway failure, and
         # a 502 body would be replaced by Cloudflare's HTML error page.
-        raise HTTPException(
+        return HTTPException(
             status_code=404,
             detail=f"Track {deezer_id} is not available on Deezer: {exc}",
-        ) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=502,
-            detail=f"Could not materialize track: {exc}",
-        ) from exc
+        )
+    return HTTPException(
+        status_code=502,
+        detail=f"Could not materialize track: {exc}",
+    )
+
+
+async def _open_stream(
+    deezer_id: str,
+    *,
+    requested_by_user_id: int,
+    record_cache_hit: bool,
+    quality: str,
+) -> "str | storage.StreamingTrack":
+    """The stored path, or a track still downloading (``storage.open_stream``)."""
+    if not deezer_id.isdigit():
+        raise HTTPException(status_code=400, detail="deezer_id must be numeric")
+    try:
+        return await run_in_threadpool(
+            lambda: storage.open_stream(
+                deezer_id,
+                requested_by_user_id=requested_by_user_id,
+                source="stream",
+                record_cache_hit=record_cache_hit,
+                quality=quality,
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 - mapped to a specific HTTP error
+        raise _track_error(deezer_id, exc) from exc
 
 
 def _etag_for(deezer_id: str, quality: str, st: os.stat_result) -> str:
@@ -170,6 +198,42 @@ def _etag_for(deezer_id: str, quality: str, st: os.stat_result) -> str:
         f"{deezer_id}:{quality}:{st.st_size}:{st.st_mtime_ns}".encode("utf-8")
     ).hexdigest()[:24]
     return f'"{digest}"'
+
+
+def _unsatisfiable(size: int, detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=416,
+        detail=detail,
+        headers={"Content-Range": f"bytes */{size}"},
+    )
+
+
+def _parse_range(range_header: str, size: int) -> tuple[int, int]:
+    """Resolve a single ``bytes=`` range to inclusive (start, end)."""
+    m = _RANGE_RE.fullmatch(range_header.strip())
+    if not m:
+        raise _unsatisfiable(size, "Invalid Range header")
+
+    start_s, end_s = m.group(1), m.group(2)
+    if start_s == "" and end_s == "":
+        raise _unsatisfiable(size, "Invalid Range header")
+    if start_s == "":
+        # suffix range: last N bytes
+        length = int(end_s)
+        if length <= 0:
+            raise _unsatisfiable(size, "Requested Range Not Satisfiable")
+        start = max(size - length, 0)
+        end = size - 1
+    else:
+        try:
+            start = int(start_s)
+            end = int(end_s) if end_s else size - 1
+        except ValueError as exc:
+            raise _unsatisfiable(size, "Invalid Range header") from exc
+
+    if start > end or start >= size:
+        raise _unsatisfiable(size, "Requested Range Not Satisfiable")
+    return start, min(end, size - 1)
 
 
 def _range_response(
@@ -201,50 +265,7 @@ def _range_response(
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         return FileResponse(path, headers=headers, media_type=media_type)
 
-    m = _RANGE_RE.fullmatch(range_header.strip())
-    if not m:
-        raise HTTPException(
-            status_code=416,
-            detail="Invalid Range header",
-            headers={"Content-Range": f"bytes */{file_size}"},
-        )
-
-    start_s, end_s = m.group(1), m.group(2)
-    if start_s == "" and end_s == "":
-        raise HTTPException(
-            status_code=416,
-            detail="Invalid Range header",
-            headers={"Content-Range": f"bytes */{file_size}"},
-        )
-    if start_s == "":
-        # suffix range: last N bytes
-        length = int(end_s)
-        if length <= 0:
-            raise HTTPException(
-                status_code=416,
-                detail="Requested Range Not Satisfiable",
-                headers={"Content-Range": f"bytes */{file_size}"},
-            )
-        start = max(file_size - length, 0)
-        end = file_size - 1
-    else:
-        try:
-            start = int(start_s)
-            end = int(end_s) if end_s else file_size - 1
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=416,
-                detail="Invalid Range header",
-                headers={"Content-Range": f"bytes */{file_size}"},
-            ) from exc
-
-    if start > end or start >= file_size:
-        raise HTTPException(
-            status_code=416,
-            detail="Requested Range Not Satisfiable",
-            headers={"Content-Range": f"bytes */{file_size}"},
-        )
-    end = min(end, file_size - 1)
+    start, end = _parse_range(range_header, file_size)
     length = end - start + 1
 
     def body():
@@ -265,6 +286,40 @@ def _range_response(
         }
     )
     return StreamingResponse(body(), status_code=206, headers=headers, media_type=media_type)
+
+
+def _growing_response(
+    track: storage.StreamingTrack, request: Request, *, quality: str
+) -> Response:
+    """Serve a track that is still downloading.
+
+    Its final size is already known, so length and range headers are the same
+    as for a stored file; the body waits for bytes that have not arrived yet.
+    There is no ETag (the file is not final) and no long-lived caching. If the
+    download fails mid-way the body raises and the connection is cut short of
+    Content-Length, which the client reports as a failed read.
+    """
+    size = track.size
+    range_header = request.headers.get("range")
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Type": track.media_type,
+        "Cache-Control": _CACHE_CONTROL_DYNAMIC,
+        "X-Audio-Quality": quality,
+    }
+    if range_header is None:
+        start, end, status_code = 0, size - 1, 200
+    else:
+        start, end = _parse_range(range_header, size)
+        status_code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    headers["Content-Length"] = str(end - start + 1)
+    return StreamingResponse(
+        track.iter_range(start, end, _CHUNK),
+        status_code=status_code,
+        headers=headers,
+        media_type=track.media_type,
+    )
 
 
 @router.post(
@@ -401,7 +456,9 @@ async def download_track(
     description=(
         "Materializes and returns audio bytes (audio/mpeg or audio/flac), with a 206 "
         "response for a valid single Range request and ETag/Cache-Control headers. "
-        "Supports optional quality tiers (lossless, high, saver)."
+        "Supports optional quality tiers (lossless, high, saver). A cache miss "
+        "streams while the server downloads; the full size is known up front, "
+        "and the ETag is only sent once the file is stored."
     ),
     responses={
         200: {
@@ -447,15 +504,16 @@ async def stream(
     user: User = Depends(get_current_user),
 ) -> Response:
     effective_quality = effective_stream_quality(quality, user)
-    path = await _materialize_track(
+    source = await _open_stream(
         deezer_id,
         requested_by_user_id=user.id,
-        source="stream",
         record_cache_hit=_is_initial_stream_request(request),
         quality=effective_quality,
     )
+    if isinstance(source, storage.StreamingTrack):
+        return _growing_response(source, request, quality=effective_quality)
     return _range_response(
-        path,
+        source,
         request,
         deezer_id=deezer_id,
         quality=effective_quality,
