@@ -1,15 +1,26 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PlaylistBlendResult, PublicProfile } from '../api/types';
 import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
 import { CatalogArtistCard, HorizontalCatalogRail } from '../components/catalog/CatalogCards';
+import {
+  BlendCreationOverlay,
+  type BlendRequestState,
+} from '../components/blend/BlendCreationOverlay';
+import {
+  blendFailureDetail,
+  blendFailureText,
+  blendMemberFrom,
+  blendResultMembers,
+} from '../components/blend/blendMembers';
 import { LibraryPlaylistRow } from '../components/library/LibraryRows';
 import {
   ActionButton,
   AppText,
   Artwork,
+  BlendCover,
   EmptyState,
   ErrorState,
   SectionHeader,
@@ -51,6 +62,18 @@ export interface UserProfileViewProps {
   blendSection?: React.ReactNode;
 }
 
+/** The name a public profile is shown under: its display name, the route's name, or the generic title. */
+export function profileDisplayName(
+  profile: PublicProfile | undefined,
+  fallbackName: string | undefined,
+): string {
+  return (
+    profile?.display_name?.trim()
+    || fallbackName?.trim()
+    || strings.profile.publicProfileTitle
+  );
+}
+
 export function UserProfileView({
   profile,
   fallbackName,
@@ -86,10 +109,7 @@ export function UserProfileView({
     );
   }
 
-  const displayName =
-    profile?.display_name?.trim()
-    || fallbackName?.trim()
-    || strings.profile.publicProfileTitle;
+  const displayName = profileDisplayName(profile, fallbackName);
   const avatarUri =
     profile?.avatar_url ? resolveServerUrl(profile.avatar_url, apiBase) : null;
   const playlists = profile?.playlists ?? [];
@@ -166,42 +186,73 @@ export function UserProfileView({
   );
 }
 
-function TasteBlendCard({
-  otherUserId,
-  onOpenPlaylist,
-}: {
-  otherUserId: number;
+interface TasteBlendCardProps {
+  /** The loaded profile of the other listener; its id is the blend partner. */
+  partner: PublicProfile;
+  partnerName: string;
+  apiBase: string;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
-}) {
+}
+
+/**
+ * "Create Taste Blend" on someone else's profile. Tapping opens the
+ * full-screen BlendCreationOverlay while the request runs. The request and
+ * its result live here, not in the overlay: closing the overlay early never
+ * loses the new blend, which then shows up in the inline result card.
+ */
+export function TasteBlendCard({ partner, partnerName, apiBase, onOpenPlaylist }: TasteBlendCardProps) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [result, setResult] = useState<PlaylistBlendResult | null>(null);
-  const [blendError, setBlendError] = useState<string | null>(null);
+  const [request, setRequest] = useState<BlendRequestState | null>(null);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  // Set synchronously on tap: `mutation.isPending` only flips after a
+  // re-render, and create_blend_playlist is not idempotent (every POST makes
+  // another "Blend: A × B"), so a double tap must never send two requests.
+  const requestInFlight = useRef(false);
 
   const mutation = useMutation({
     mutationFn: async () => {
       if (!musicRepository.createPlaylistBlend) {
         throw new Error('Taste Blend endpoint is unavailable');
       }
-      return musicRepository.createPlaylistBlend(otherUserId);
-    },
-    onMutate: () => {
-      setBlendError(null);
+      return musicRepository.createPlaylistBlend(partner.id);
     },
     onSuccess: (created) => {
+      requestInFlight.current = false;
       setResult(created);
+      setRequest({ status: 'success', result: created });
       if (user !== null) {
         const scope = musicCacheScope(getCurrentApiBase(), user.id);
         void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope) });
       }
     },
     onError: (cause: unknown) => {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setBlendError(`${wave2Strings.blend.failed} (${detail})`);
+      requestInFlight.current = false;
+      setRequest({ status: 'error', detail: blendFailureDetail(cause) });
     },
   });
 
-  if (user !== null && user.id === otherUserId) return null;
+  // A blend is made by a signed-in listener with someone else.
+  if (user === null || user.id === partner.id) return null;
+
+  const startBlend = () => {
+    // A second tap (create button or the overlay's Retry) while the request runs.
+    if (requestInFlight.current || mutation.isPending) return;
+    requestInFlight.current = true;
+    setRequest({ status: 'pending' });
+    setOverlayOpen(true);
+    mutation.mutate();
+  };
+  const openBlend = (created: PlaylistBlendResult) => {
+    setOverlayOpen(false);
+    onOpenPlaylist({
+      kind: 'playlist',
+      playlistId: created.playlist.id,
+      name: created.playlist.name,
+    });
+  };
+  const blendError = request?.status === 'error' ? blendFailureText(request.detail) : null;
 
   return (
     <View testID="user-profile-blend" style={styles.blendWrap}>
@@ -213,33 +264,36 @@ function TasteBlendCard({
           label={mutation.isPending ? wave2Strings.blend.creating : wave2Strings.blend.createButton}
           busy={mutation.isPending}
           disabled={mutation.isPending}
-          onPress={() => mutation.mutate()}
+          onPress={startBlend}
         />
       ) : (
         <Surface padded testID="user-profile-blend-result" style={styles.blendCard}>
-          <AppText variant="title" color="accent">
-            {wave2Strings.blend.matchBadge(result.match_percent)}
-          </AppText>
+          <View style={styles.blendSummary}>
+            <BlendCover
+              testID="user-profile-blend-cover"
+              members={blendResultMembers(result, apiBase)}
+              size={layout.artwork.md}
+            />
+            <View style={styles.blendSummaryText}>
+              <AppText variant="title" color="accent">
+                {wave2Strings.blend.matchBadge(result.match_percent)}
+              </AppText>
+              <AppText variant="caption" color="secondary">
+                {wave2Strings.blend.sharedTracks(result.shared_tracks_count)}
+              </AppText>
+            </View>
+          </View>
           {result.shared_artists.length > 0 ? (
-            <AppText variant="callout" color="primary">
+            <AppText variant="callout" color="primary" align="center">
               {wave2Strings.blend.sharedArtists(result.shared_artists.slice(0, 5).join(', '))}
             </AppText>
           ) : null}
-          <AppText variant="caption" color="secondary">
-            {wave2Strings.blend.sharedTracks(result.shared_tracks_count)}
-          </AppText>
           <ActionButton
             testID="user-profile-open-blend"
             icon="playlist-music"
             variant="primary"
             label={wave2Strings.blend.openPlaylist}
-            onPress={() =>
-              onOpenPlaylist({
-                kind: 'playlist',
-                playlistId: result.playlist.id,
-                name: result.playlist.name,
-              })
-            }
+            onPress={() => openBlend(result)}
           />
         </Surface>
       )}
@@ -247,6 +301,25 @@ function TasteBlendCard({
         <AppText testID="user-profile-blend-error" accessibilityRole="alert" variant="caption" color="danger">
           {blendError}
         </AppText>
+      ) : null}
+      {overlayOpen && request !== null ? (
+        <BlendCreationOverlay
+          request={request}
+          me={blendMemberFrom(user, apiBase)}
+          partner={blendMemberFrom(partner, apiBase)}
+          partnerName={partnerName}
+          apiBase={apiBase}
+          onOpenPlaylist={(playlistId) => {
+            if (result === null || result.playlist.id !== playlistId) {
+              throw new Error(
+                `Blend overlay opened playlist ${playlistId}, but the created blend is ${result === null ? 'missing' : result.playlist.id}`,
+              );
+            }
+            openBlend(result);
+          }}
+          onRetry={startBlend}
+          onClose={() => setOverlayOpen(false)}
+        />
       ) : null}
     </View>
   );
@@ -266,11 +339,15 @@ export default function UserProfileScreen({
   const bottomInset = useBottomInset();
   const tv = useTvEnvironment();
   const query = useQuery(musicQueries.publicProfile(userId));
+  const profile = query.data;
+  if (profile !== undefined && profile.id !== userId) {
+    throw new Error(`Public profile ${profile.id} was returned for user ${userId}`);
+  }
 
   return (
     <TvFocusScope scope="user-profile">
       <UserProfileView
-        profile={query.data}
+        profile={profile}
         fallbackName={name}
         apiBase={apiBase}
         isPending={query.isPending}
@@ -281,7 +358,16 @@ export default function UserProfileScreen({
         onRefresh={() => void query.refetch()}
         onOpenPlaylist={onOpenPlaylist}
         onOpenArtist={onOpenArtist}
-        blendSection={<TasteBlendCard otherUserId={userId} onOpenPlaylist={onOpenPlaylist} />}
+        blendSection={
+          profile === undefined ? null : (
+            <TasteBlendCard
+              partner={profile}
+              partnerName={profileDisplayName(profile, name)}
+              apiBase={apiBase}
+              onOpenPlaylist={onOpenPlaylist}
+            />
+          )
+        }
       />
     </TvFocusScope>
   );
@@ -303,8 +389,17 @@ const styles = StyleSheet.create({
   },
   blendCard: {
     width: '100%',
-    gap: spacing.xs,
+    gap: spacing.sm,
     alignItems: 'center',
+  },
+  blendSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  blendSummaryText: {
+    flexShrink: 1,
+    gap: spacing.xxs,
   },
   section: { gap: layout.headerGap },
 });

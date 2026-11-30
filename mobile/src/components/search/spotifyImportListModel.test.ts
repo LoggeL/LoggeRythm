@@ -35,6 +35,8 @@ const playlist = (id: number): PlaylistSummary => ({
   is_collaborator: false,
   can_edit_tracks: true,
   collaborator_count: 0,
+  is_blend: false,
+  blend_members: [],
 });
 
 function result(): ResolveResult {

@@ -51,6 +51,8 @@ function playlist(id: number, name: string, tracks: Track[]): Playlist {
     can_edit_tracks: false,
     collaborators: [],
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     revision: 0,
     tracks,
   };
@@ -595,7 +597,13 @@ describe('offline manifest loudness compatibility', () => {
 
   it('retries an old snapshot with wire-shaped tracks and adds new downloads beside it', () => {
     const old = decodeOfflineManifest(legacyManifestJson(), scope);
-    const source = { id: 1, name: 'Legacy', tracks: [wireTrack('42', nulls), wireTrack('43', nulls)] };
+    const source = {
+      id: 1,
+      name: 'Legacy',
+      tracks: [wireTrack('42', nulls), wireTrack('43', nulls)],
+      is_blend: false,
+      blend_members: [],
+    };
 
     let manifest = beginPlaylistDownload(old, source, secondTime);
     manifest = attachDownloadedTrack(manifest, 1, source.tracks[1], 2_000, secondTime);
@@ -641,7 +649,13 @@ describe('offline manifest loudness compatibility', () => {
     )).toThrow('Individually downloaded track has unexpected fields');
     expect(() => beginPlaylistDownload(
       empty,
-      { id: 4, name: 'Unknown field', tracks: [{ ...source, token: 'x' } as Track] },
+      {
+        id: 4,
+        name: 'Unknown field',
+        tracks: [{ ...source, token: 'x' } as Track],
+        is_blend: false,
+        blend_members: [],
+      },
       firstTime,
     )).toThrow('Offline source track 0 has unexpected fields');
     expect(() => attachIndividualDownloadedTrack(
@@ -702,5 +716,110 @@ describe('offline manifest loudness compatibility', () => {
       display_name: 'Jule',
       avatar_url: null,
     });
+  });
+});
+
+describe('offline blend metadata', () => {
+  const owner = { id: 3, display_name: 'Jule', avatar_url: '/api/users/3/avatar?v=2' };
+  const partner = { id: 4, display_name: 'Mo', avatar_url: null };
+
+  function blendSource(): Playlist {
+    return {
+      ...playlist(11, 'Blend: Jule × Mo', [track('91')]),
+      owner_id: 3,
+      is_collaborative: true,
+      collaborator_count: 1,
+      is_blend: true,
+      blend_members: [owner, partner],
+    };
+  }
+
+  function settled(source: Playlist) {
+    let manifest = beginPlaylistDownload(createEmptyOfflineManifest(scope), source, firstTime);
+    manifest = attachDownloadedTrack(manifest, source.id, source.tracks[0], 4_000, firstTime);
+    return settlePlaylistDownload(manifest, source, firstTime);
+  }
+
+  it('persists and round-trips the blend flag with owner-first members', () => {
+    const manifest = settled(blendSource());
+    expect(manifest.playlists['11']).toMatchObject({
+      is_blend: true,
+      blend_members: [owner, partner],
+    });
+    const encoded = JSON.stringify(manifest);
+    const decoded = decodeOfflineManifest(encoded, scope);
+    expect(decoded).toEqual(manifest);
+    expect(JSON.stringify(decoded)).toBe(encoded);
+  });
+
+  it('decodes a manifest written before blends were flagged without inventing keys', () => {
+    const manifest = settled(blendSource());
+    const legacy = JSON.parse(JSON.stringify(manifest)) as Record<string, any>;
+    delete legacy.playlists['11'].is_blend;
+    delete legacy.playlists['11'].blend_members;
+    const raw = JSON.stringify(legacy);
+
+    const decoded = decodeOfflineManifest(raw, scope);
+
+    expect(JSON.stringify(decoded)).toBe(raw);
+    expect('is_blend' in decoded.playlists['11']).toBe(false);
+  });
+
+  it('rejects a persisted blend flag without its members and vice versa', () => {
+    const manifest = settled(blendSource());
+    for (const key of ['is_blend', 'blend_members'] as const) {
+      const broken = JSON.parse(JSON.stringify(manifest)) as Record<string, any>;
+      delete broken.playlists['11'][key];
+      expect(() => decodeOfflineManifest(JSON.stringify(broken), scope)).toThrow(
+        /must carry is_blend and blend_members together/,
+      );
+    }
+  });
+
+  it('rejects persisted blend members that contradict the flag or have the wrong shape', () => {
+    const manifest = settled(blendSource());
+    const cases: [unknown, unknown, RegExp][] = [
+      [false, [owner], /is not a blend but lists blend members/],
+      [true, [], /owner and at most one partner/],
+      [true, [owner, partner, { id: 5, display_name: null, avatar_url: null }], /owner and at most one partner/],
+      [true, 'nope', /blend members must be an array/],
+      [true, [{ id: 3, display_name: 'Jule' }], /avatar_url/],
+      ['yes', [owner], /blend flag/],
+      [true, [partner, owner], /blend member 0 must be the playlist owner 3/],
+      [true, [owner, owner], /blend member 1 must differ from the playlist owner/],
+    ];
+    for (const [isBlend, members, message] of cases) {
+      const broken = JSON.parse(JSON.stringify(manifest)) as Record<string, any>;
+      broken.playlists['11'].is_blend = isBlend;
+      broken.playlists['11'].blend_members = members;
+      expect(() => decodeOfflineManifest(JSON.stringify(broken), scope)).toThrow(message);
+    }
+  });
+
+  it('rejects a persisted blend without an owner id', () => {
+    const manifest = settled(blendSource());
+    const broken = JSON.parse(JSON.stringify(manifest)) as Record<string, any>;
+    delete broken.playlists['11'].owner_id;
+    expect(() => decodeOfflineManifest(JSON.stringify(broken), scope)).toThrow(
+      /blend has no owner id/,
+    );
+  });
+
+  it('rejects a download source whose blend members are not owner-first', () => {
+    const swapped = { ...blendSource(), blend_members: [partner, owner] };
+    expect(() =>
+      beginPlaylistDownload(createEmptyOfflineManifest(scope), swapped, firstTime),
+    ).toThrow(/blend member 0 must be the playlist owner 3/);
+  });
+
+  it('rejects a download source that carries only half of the blend metadata', () => {
+    const { blend_members: _omitted, ...halfSource } = blendSource();
+    expect(() =>
+      beginPlaylistDownload(
+        createEmptyOfflineManifest(scope),
+        halfSource as unknown as Playlist,
+        firstTime,
+      ),
+    ).toThrow(/must carry is_blend and blend_members together/);
   });
 });

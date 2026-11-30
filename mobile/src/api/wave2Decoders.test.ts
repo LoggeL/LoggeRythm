@@ -136,31 +136,55 @@ describe('Wave 2 API decoders', () => {
       event: 'updated',
     });
 
-    const blend = decodePlaylistBlendResult({
+    const alex = { id: 1, display_name: 'Alex', avatar_url: '/api/users/1/avatar?v=4' };
+    const sam = { id: 2, display_name: 'Sam', avatar_url: null };
+    const blendPayload = {
       match_percent: 84,
       shared_artists: ['Daft Punk'],
       shared_tracks_count: 12,
-      other_user: { id: 2, display_name: 'Sam', avatar_url: null },
+      other_user: sam,
       playlist: {
         id: 99,
-        name: 'Blend',
+        name: 'Blend: Alex × Sam',
         description: null,
         cover_url: null,
         is_public: false,
         is_owner: true,
         owner_id: 1,
         owner_name: 'Alex',
-        owner_avatar_url: null,
+        owner_avatar_url: '/api/users/1/avatar?v=4',
         is_collaborative: true,
         is_collaborator: false,
         can_edit_tracks: true,
-        collaborators: [],
-        collaborator_count: 0,
+        collaborators: [{
+          user_id: 2,
+          display_name: 'Sam',
+          avatar_url: null,
+          role: 'editor',
+          joined_at: '2026-11-30T12:00:00Z',
+        }],
+        collaborator_count: 1,
         revision: 1,
+        is_blend: true,
+        blend_members: [alex, sam],
         tracks: [],
       },
-    });
+    };
+    const blend = decodePlaylistBlendResult(blendPayload);
     expect(blend.match_percent).toBe(84);
+    expect(blend.playlist.blend_members).toEqual([alex, sam]);
+    expect(() => decodePlaylistBlendResult({
+      ...blendPayload,
+      playlist: { ...blendPayload.playlist, is_blend: false, blend_members: [] },
+    })).toThrow(/is_blend must be true/);
+    expect(() => decodePlaylistBlendResult({
+      ...blendPayload,
+      playlist: { ...blendPayload.playlist, blend_members: [alex] },
+    })).toThrow(/must be \[owner, other_user\]/);
+    expect(() => decodePlaylistBlendResult({
+      ...blendPayload,
+      other_user: { id: 3, display_name: 'Kim', avatar_url: null },
+    })).toThrow(/must be \[owner, other_user\]/);
   });
 
   it('decodes Party Jam 2.0 extensions, Insights, and Social Activity strictly', () => {

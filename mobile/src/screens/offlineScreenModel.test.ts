@@ -57,6 +57,8 @@ function playlist(id: number, tracks: Track[]): Playlist {
     can_edit_tracks: true,
     collaborators: [],
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     revision: 0,
     tracks,
   };

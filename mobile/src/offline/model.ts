@@ -1,5 +1,5 @@
-import type { Playlist, Track } from '../api/types';
-import { decodeTrack } from '../api/decoders';
+import type { Playlist, PlaylistCollaboratorUser, Track } from '../api/types';
+import { decodePlaylistCollaboratorUser, decodeTrack } from '../api/decoders';
 
 export const OFFLINE_MANIFEST_VERSION = 2 as const;
 
@@ -54,6 +54,12 @@ export interface OfflinePlaylistEntry {
   is_collaborator?: boolean;
   collaborator_count?: number;
   /**
+   * Blend metadata for the avatar cover. Absent on manifests written before
+   * blends were flagged; when present, both keys are present together.
+   */
+  is_blend?: boolean;
+  blend_members?: PlaylistCollaboratorUser[];
+  /**
    * The exact, ordered source IDs are the authoritative snapshot version.
    * Do not replace this array in place when the remote playlist changes.
    */
@@ -88,7 +94,9 @@ export interface OfflinePlaylistView extends OfflinePlaylistEntry {
   pendingTrackIds: string[];
 }
 
-type OfflinePlaylistSource = Pick<Playlist, 'id' | 'name' | 'tracks'>
+// Blend metadata is required on every new download source so snapshots written
+// by this app version always carry it; only legacy manifests may lack it.
+type OfflinePlaylistSource = Pick<Playlist, 'id' | 'name' | 'tracks' | 'is_blend' | 'blend_members'>
   & Partial<Pick<
     Playlist,
     | 'description'
@@ -339,7 +347,52 @@ const OPTIONAL_PLAYLIST_COLLAB_KEYS = [
   'is_collaborative',
   'is_collaborator',
   'collaborator_count',
+  'is_blend',
+  'blend_members',
 ] as const;
+
+/**
+ * Strictly decodes a blend flag + member list pair with the same invariants as
+ * the API decoder: members match the flag, the owner comes first and the
+ * partner is someone else.
+ */
+function decodeBlendSnapshot(
+  isBlendValue: unknown,
+  membersValue: unknown,
+  ownerId: number | null | undefined,
+  label: string,
+): { is_blend: boolean; blend_members: PlaylistCollaboratorUser[] } {
+  const isBlend = boolean(isBlendValue, `${label} blend flag`);
+  if (!Array.isArray(membersValue)) {
+    throw new Error(`${label} blend members must be an array`);
+  }
+  const members = membersValue.map((member, index) =>
+    decodePlaylistCollaboratorUser(member, `${label} blend member ${index}`));
+  if (!isBlend && members.length !== 0) {
+    throw new Error(`${label} is not a blend but lists blend members`);
+  }
+  if (isBlend && (members.length < 1 || members.length > 2)) {
+    throw new Error(`${label} blend must list the owner and at most one partner`);
+  }
+  if (isBlend) {
+    if (ownerId === undefined || ownerId === null) {
+      throw new Error(`${label} blend has no owner id`);
+    }
+    if (members[0].id !== ownerId) {
+      throw new Error(`${label} blend member 0 must be the playlist owner ${ownerId}`);
+    }
+    if (members.length === 2 && members[1].id === ownerId) {
+      throw new Error(`${label} blend member 1 must differ from the playlist owner`);
+    }
+  }
+  return { is_blend: isBlend, blend_members: members };
+}
+
+function assertBlendKeysPaired(hasFlag: boolean, hasMembers: boolean, label: string): void {
+  if (hasFlag !== hasMembers) {
+    throw new Error(`${label} must carry is_blend and blend_members together`);
+  }
+}
 
 function decodePlaylistEntry(key: string, value: unknown): OfflinePlaylistEntry {
   const record = object(value, `Offline playlist ${key}`);
@@ -461,6 +514,22 @@ function decodePlaylistEntry(key: string, value: unknown): OfflinePlaylistEntry 
     entry.collaborator_count = nonNegativeInteger(
       record.collaborator_count,
       `Offline playlist ${key} collaborator count`,
+    );
+  }
+  assertBlendKeysPaired(
+    'is_blend' in record,
+    'blend_members' in record,
+    `Offline playlist ${key}`,
+  );
+  if ('is_blend' in record) {
+    Object.assign(
+      entry,
+      decodeBlendSnapshot(
+        record.is_blend,
+        record.blend_members,
+        entry.owner_id,
+        `Offline playlist ${key}`,
+      ),
     );
   }
   return entry;
@@ -585,6 +654,23 @@ function playlistSnapshot(source: OfflinePlaylistSource): OfflinePlaylistEntry {
       'Offline playlist collaborator count',
     );
   }
+  // Runtime guard for untyped callers: a new snapshot must never be written
+  // without blend metadata, or it would browse as a legacy (non-blend) entry.
+  const sourceRecord = source as unknown as Record<string, unknown>;
+  if (sourceRecord.is_blend === undefined || sourceRecord.blend_members === undefined) {
+    throw new Error(
+      `Offline playlist source ${id} must carry is_blend and blend_members together`,
+    );
+  }
+  Object.assign(
+    snapshot,
+    decodeBlendSnapshot(
+      source.is_blend,
+      source.blend_members,
+      snapshot.owner_id,
+      'Offline playlist source',
+    ),
+  );
   return snapshot;
 }
 

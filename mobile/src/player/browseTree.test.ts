@@ -102,6 +102,8 @@ function offlinePlaylist(): Playlist {
     can_edit_tracks: true,
     collaborators: [],
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     revision: 0,
     tracks: [
       { ...track, title: 'First captured title', rank: 1 },

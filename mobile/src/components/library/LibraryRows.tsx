@@ -1,7 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ArtistSummary, PlaylistSummary } from '../../api/types';
-import { resolveServerUrl } from '../../api/url';
 import {
   libraryFollowArtistRoute,
   libraryTestIdSegment,
@@ -11,6 +10,7 @@ import {
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
+import { PlaylistArtwork } from '../PlaylistArtwork';
 import {
   AppText,
   Artwork,
@@ -107,10 +107,11 @@ export function LibraryPlaylistRow({
         onOpenPlaylist({ kind: 'playlist', playlistId: playlist.id, name: playlist.name })
       }
       artwork={
-        <Artwork
-          uri={playlist.cover_url === null ? null : resolveServerUrl(playlist.cover_url, apiBase)}
+        <PlaylistArtwork
+          playlist={playlist}
+          apiBase={apiBase}
           size={layout.artwork.md}
-          icon="playlist-music"
+          testID={`library-playlist-${playlist.id}-cover`}
         />
       }
       title={playlist.name}

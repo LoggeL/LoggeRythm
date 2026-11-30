@@ -24,6 +24,8 @@ const playlist = (id: number, overrides: Partial<PlaylistSummary> = {}): Playlis
   is_collaborator: false,
   can_edit_tracks: true,
   collaborator_count: 0,
+  is_blend: false,
+  blend_members: [],
   ...overrides,
 });
 

@@ -33,7 +33,7 @@ import {
 import { refreshBrowseTree, refreshOfflineBrowseTree } from '../player/browseTree';
 import { reportPlayerNotice } from '../player/notices';
 import { shareTrack } from '../share/outboundShare';
-import { spacing } from '../theme';
+import { layout, spacing } from '../theme';
 import { isTvMode, tvFocusRegistry } from '../tv';
 import {
   TrackActionRow,
@@ -45,7 +45,8 @@ import {
   useKeyboardHeight,
   type TrackActionRowProps,
 } from './TrackActionSheetParts';
-import { AppText, BottomSheet, ListSeparator } from './ui';
+import { AppText, BlendCover, BottomSheet, ListSeparator } from './ui';
+import { resolveBlendMembers } from './PlaylistArtwork';
 import { TrackActionsPlaylistPicker } from './TrackActionsPlaylistPicker';
 import { trackActionFailureMessage } from './trackActionFeedback';
 import {
@@ -674,6 +675,7 @@ export default function TrackActionsHost() {
                     && cachedDetail !== undefined
                     && cachedDetail.tracks.some((t) => t.id === request.track.id);
                   const selected = selectedPlaylistIds.includes(playlist.id);
+                  const blendMembers = resolveBlendMembers(playlist, getCurrentApiBase());
                   return (
                     <TrackActionsPlaylistRow
                       key={playlist.id}
@@ -681,6 +683,15 @@ export default function TrackActionsHost() {
                       name={playlist.name}
                       detail={detail}
                       collaborative={playlist.is_collaborative}
+                      artwork={
+                        blendMembers !== null ? (
+                          <BlendCover
+                            members={blendMembers}
+                            size={layout.artwork.sm}
+                            testID={`track-action-playlist-${playlist.id}-cover`}
+                          />
+                        ) : undefined
+                      }
                       alreadyAdded={alreadyAdded}
                       selected={selected}
                       onToggleSelect={() => togglePlaylistSelection(playlist.id)}

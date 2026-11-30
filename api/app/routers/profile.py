@@ -222,6 +222,11 @@ def purge_user_account(db: Session, user: User) -> None:
     db.execute(delete(PartyMember).where(PartyMember.user_id == user_id))
     db.execute(delete(PlaylistCollaborator).where(PlaylistCollaborator.user_id == user_id))
     db.execute(
+        update(Playlist)
+        .where(Playlist.blend_partner_user_id == user_id)
+        .values(blend_partner_user_id=None)
+    )
+    db.execute(
         update(PlaylistCollaborator)
         .where(PlaylistCollaborator.added_by_user_id == user_id)
         .values(added_by_user_id=None)

@@ -288,6 +288,8 @@ export function findCachedPlaylistSummary(
       is_collaborator: detail.is_collaborator,
       can_edit_tracks: detail.can_edit_tracks,
       collaborator_count: detail.collaborator_count,
+      is_blend: detail.is_blend,
+      blend_members: detail.blend_members.map((member) => ({ ...member })),
     };
   }
 

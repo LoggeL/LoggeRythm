@@ -502,6 +502,8 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       is_collaborator: false,
       can_edit_tracks: true,
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
     };
     mocks.findCachedPlaylistSummary.mockReturnValue(seeded);
     mocks.useQuery
@@ -550,6 +552,8 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
         can_edit_tracks: true,
         collaborators: [],
         collaborator_count: 0,
+        is_blend: false,
+        blend_members: [],
         revision: 0,
         tracks: [{ ...sampleTrack, playlist_entry_id: 9 }],
       },
@@ -626,6 +630,8 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       is_collaborator: false,
       can_edit_tracks: true,
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
     });
     mocks.useQuery
       .mockReturnValueOnce(queryResult({ isPending: false, isFetching: false, fetchStatus: 'idle' }))
@@ -661,6 +667,8 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
           can_edit_tracks: true,
           collaborators: [],
           collaborator_count: 0,
+          is_blend: false,
+          blend_members: [],
           revision: 0,
           tracks: [{ ...sampleTrack, playlist_entry_id: 9 }],
         },

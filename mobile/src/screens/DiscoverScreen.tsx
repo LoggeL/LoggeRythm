@@ -5,7 +5,6 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import type { AlbumSummary, Genre, Track } from '../api/types';
-import { resolveServerUrl } from '../api/url';
 import {
   CatalogAlbumCard,
   CatalogPlaylistCard,
@@ -302,11 +301,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
                   titleLines={1}
                   playlist={playlist}
                   own={own}
-                  coverUrl={
-                    playlist.cover_url === null
-                      ? null
-                      : resolveServerUrl(playlist.cover_url, apiBase)
-                  }
+                  apiBase={apiBase}
                   testID={`discover-playlist-${catalogTestIdSegment(playlist.id)}`}
                   onPress={() => onOpenPlaylist({ playlistId: playlist.id, name: playlist.name })}
                 />

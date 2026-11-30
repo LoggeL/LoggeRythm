@@ -52,6 +52,8 @@ const profile: PublicProfile = {
       is_collaborator: false,
       can_edit_tracks: false,
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
     },
   ],
   top_artists: [{ id: '27', name: 'Daft Punk', picture: '' }],

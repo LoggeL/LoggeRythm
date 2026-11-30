@@ -82,6 +82,8 @@ vi.mock('@tanstack/react-query', () => ({
         is_collaborator: false,
         can_edit_tracks: true,
         collaborator_count: 0,
+        is_blend: false,
+        blend_members: [],
       },
       {
         id: 11,
@@ -98,6 +100,8 @@ vi.mock('@tanstack/react-query', () => ({
         is_collaborator: true,
         can_edit_tracks: true,
         collaborator_count: 2,
+        is_blend: false,
+        blend_members: [],
       },
       {
         id: 12,
@@ -114,6 +118,8 @@ vi.mock('@tanstack/react-query', () => ({
         is_collaborator: true,
         can_edit_tracks: false,
         collaborator_count: 1,
+        is_blend: false,
+        blend_members: [],
       },
     ],
     isPending: false,

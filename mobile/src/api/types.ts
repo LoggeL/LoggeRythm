@@ -189,6 +189,9 @@ export interface PlaylistInvitationPlaylist {
   track_count: number;
   collaborator_count: number;
   owner: PlaylistCollaboratorUser;
+  /** Same blend metadata as PlaylistSummary, so invitees see the avatar cover. */
+  is_blend: boolean;
+  blend_members: PlaylistCollaboratorUser[];
 }
 
 /** A pending invitation addressed to the current account. */
@@ -222,6 +225,14 @@ export interface PlaylistSummary {
   is_collaborator: boolean;
   can_edit_tracks: boolean;
   collaborator_count: number;
+  /** True for playlists created via POST /api/playlists/blend/{other_user_id}. */
+  is_blend: boolean;
+  /**
+   * Blend: [owner, partner] (partner = earliest-joined collaborator);
+   * [owner] once the partner left; always [] for non-blends.
+   * avatar_url may be server-relative — resolve it like every other avatar.
+   */
+  blend_members: PlaylistCollaboratorUser[];
 }
 
 export interface Playlist {
@@ -240,6 +251,10 @@ export interface Playlist {
   collaborators: PlaylistCollaborator[];
   collaborator_count: number;
   revision: number;
+  /** See PlaylistSummary.is_blend. */
+  is_blend: boolean;
+  /** See PlaylistSummary.blend_members. */
+  blend_members: PlaylistCollaboratorUser[];
   tracks: Track[];
 }
 

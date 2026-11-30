@@ -4,6 +4,7 @@ import { queryKeys } from './queryKeys';
 import {
   hydrateAccountQueryCache,
   isPersistableQueryKey,
+  legacyQueryCacheStorageKeys,
   persistAccountQueryCache,
   queryCacheStorageKey,
 } from './queryPersistence';
@@ -66,5 +67,34 @@ describe('account-scoped query cache persistence', () => {
       .toBe(false);
     expect(isPersistableQueryKey(queryKeys.library.likes(scopeB), scopeA)).toBe(false);
     expect(isPersistableQueryKey(queryKeys.search.tracks(scopeA, 'daft'), scopeA)).toBe(false);
+  });
+
+  it('never hydrates a v1 snapshot written before playlists carried blend fields', async () => {
+    const [legacyKey] = legacyQueryCacheStorageKeys(scopeA);
+    expect(legacyKey).toBe(`lr.query-cache.v1:${encodeURIComponent(scopeA)}`);
+    expect(queryCacheStorageKey(scopeA)).not.toBe(legacyKey);
+    const store = new Map<string, string>([[
+      legacyKey,
+      JSON.stringify({
+        version: 1,
+        scope: scopeA,
+        entries: [{
+          queryKey: queryKeys.playlists.owned(scopeA),
+          // Pre-blend PlaylistSummary: no is_blend / blend_members.
+          data: [{ id: 10, name: 'Blend: A × B', owner_id: 1 }],
+          dataUpdatedAt: 1,
+        }],
+      }),
+    ]]);
+    const storage = {
+      getItem: async (key: string) => store.get(key) ?? null,
+      setItem: async (key: string, value: string) => { store.set(key, value); },
+      removeItem: async (key: string) => { store.delete(key); },
+    };
+
+    const reader = createMusicQueryClient();
+    expect(await hydrateAccountQueryCache(reader, storage, scopeA)).toBe(0);
+    expect(reader.getQueryData(queryKeys.playlists.owned(scopeA))).toBeUndefined();
+    expect(store.has(legacyKey)).toBe(false);
   });
 });

@@ -4,7 +4,6 @@ import { useIsFocused } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/error';
 import type { PlaylistIncomingInvitation } from '../../api/types';
-import { resolveServerUrl } from '../../api/url';
 import {
   invalidatePlaylistCaches,
   musicMutations,
@@ -15,7 +14,8 @@ import {
 import type { OwnedPlaylistRouteParams } from '../../screens/libraryModel';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { layout, spacing } from '../../theme';
-import { ActionButton, AppText, Artwork, ErrorState, SectionHeader, Surface } from '../ui';
+import { PlaylistArtwork } from '../PlaylistArtwork';
+import { ActionButton, AppText, ErrorState, SectionHeader, Surface } from '../ui';
 import { refreshAutoBrowse } from './autoBrowse';
 import { InlineNotice } from './InlineNotice';
 
@@ -71,10 +71,17 @@ function InvitationCard({
   return (
     <Surface testID={`library-invitation-${id}`} level="card" padded style={styles.card}>
       <View style={styles.identity}>
-        <Artwork
-          uri={playlist.cover_url === null ? null : resolveServerUrl(playlist.cover_url, apiBase)}
+        <PlaylistArtwork
+          playlist={{
+            id: playlist.playlist_id,
+            name: playlist.name,
+            cover_url: playlist.cover_url,
+            is_blend: playlist.is_blend,
+            blend_members: playlist.blend_members,
+          }}
+          apiBase={apiBase}
           size={layout.artwork.md}
-          icon="playlist-music"
+          testID={`library-invitation-${id}-cover`}
         />
         <View style={styles.copy}>
           <AppText testID={`library-invitation-${id}-name`} variant="bodyStrong" numberOfLines={1}>

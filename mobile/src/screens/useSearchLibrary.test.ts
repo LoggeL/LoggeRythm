@@ -92,6 +92,8 @@ const playlist = (
   can_edit_tracks: isOwner || isCollaborator,
   collaborators: [],
   collaborator_count: isCollaborator ? 1 : 0,
+  is_blend: false,
+  blend_members: [],
   revision: 0,
   tracks,
 });

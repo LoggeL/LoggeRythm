@@ -174,6 +174,8 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     ImportJob.__table__.c.target_playlist_id,
     ImportJob.__table__.c.create_playlist_name,
     ImportJob.__table__.c.created_playlist_id,
+    Playlist.__table__.c.is_blend,
+    Playlist.__table__.c.blend_partner_user_id,
 )
 _PORTABLE_COLUMN_BACKFILLS: dict[tuple[str, str], str] = {
     (
@@ -187,6 +189,44 @@ _PORTABLE_COLUMN_BACKFILLS: dict[tuple[str, str], str] = {
         ") "
         "WHERE added_by_user_id IS NULL"
     ),
+    # Blends created before ``is_blend`` existed are recognizable only by the
+    # shape ``create_blend_playlist`` gave them: a playlist named "Blend: A × B"
+    # that is collaborative or still has a collaborator (turning collaboration
+    # off keeps collaborators as read-only members). The SQL avoids ``%``:
+    # ``exec_driver_sql`` hands it to pyformat drivers (psycopg) verbatim, where
+    # a bare ``%`` is a placeholder. SUBSTR/REPLACE/EXISTS and the TRUE literal
+    # behave the same on SQLite and PostgreSQL.
+    ("playlists", "is_blend"): (
+        "UPDATE playlists SET is_blend = TRUE "
+        "WHERE SUBSTR(name, 1, 7) = 'Blend: ' "
+        "AND REPLACE(name, ' × ', '') <> name "
+        "AND ("
+        "is_collaborative = TRUE "
+        "OR EXISTS ("
+        "SELECT 1 FROM playlist_collaborators "
+        "WHERE playlist_collaborators.playlist_id = playlists.id"
+        ")"
+        ")"
+    ),
+    # Legacy blends did not record their partner: the earliest-joined
+    # collaborator at migration time is the best evidence of who it was. A
+    # legacy blend without collaborators keeps NULL and shows only the owner.
+    ("playlists", "blend_partner_user_id"): (
+        "UPDATE playlists SET blend_partner_user_id = ("
+        "SELECT playlist_collaborators.user_id FROM playlist_collaborators "
+        "WHERE playlist_collaborators.playlist_id = playlists.id "
+        "ORDER BY playlist_collaborators.joined_at, playlist_collaborators.id "
+        "LIMIT 1"
+        ") "
+        "WHERE is_blend = TRUE"
+    ),
+}
+# Backfills that read other tables. A database that predates such a table
+# cannot hold the rows the backfill looks for (blends were introduced after
+# collaborative playlists), so the backfill has nothing to do there.
+_PORTABLE_BACKFILL_SOURCE_TABLES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("playlists", "is_blend"): ("playlist_collaborators",),
+    ("playlists", "blend_partner_user_id"): ("playlist_collaborators",),
 }
 _PORTABLE_INDEX_MIGRATIONS = (
     *(
@@ -266,7 +306,12 @@ def _run_column_migrations(target_engine=None) -> None:
             )
             cols.add(column.name)
             backfill_sql = _PORTABLE_COLUMN_BACKFILLS.get((table, column.name))
-            if backfill_sql is not None:
+            source_tables = _PORTABLE_BACKFILL_SOURCE_TABLES.get(
+                (table, column.name), ()
+            )
+            if backfill_sql is not None and all(
+                columns(source) for source in source_tables
+            ):
                 conn.exec_driver_sql(backfill_sql)
 
         for index in _PORTABLE_INDEX_MIGRATIONS:

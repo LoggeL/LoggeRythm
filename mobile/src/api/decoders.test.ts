@@ -34,6 +34,7 @@ import {
   decodePlaylistOutgoingInvitation,
   decodePlaylistOutgoingInvitations,
   decodePlaylistSummaries,
+  decodePlaylistSummary,
   decodePublicProfile,
   decodeReleaseRadar,
   decodeResolveResult,
@@ -289,6 +290,8 @@ describe('API response decoders', () => {
       collaborators: [collaborator],
       collaborator_count: 1,
       revision: 4,
+      is_blend: false,
+      blend_members: [],
     };
     const playlist = decodePlaylist({
       ...baseDetail,
@@ -323,6 +326,77 @@ describe('API response decoders', () => {
     })).toThrow(/added_by/);
   });
 
+  it('strictly decodes blend flags and owner-first blend members on summaries and details', () => {
+    const owner = { id: 2, display_name: 'Jule', avatar_url: '/api/users/2/avatar?v=3' };
+    const partner = { id: 9, display_name: null, avatar_url: null };
+    const summary = {
+      id: 4,
+      name: 'Blend: Jule × Mo',
+      description: '72% Taste Match',
+      cover_url: null,
+      is_public: false,
+      track_count: 8,
+      owner_id: 2,
+      owner_name: 'Jule',
+      owner_avatar_url: '/api/users/2/avatar?v=3',
+      is_collaborative: true,
+      is_owner: true,
+      is_collaborator: false,
+      can_edit_tracks: true,
+      collaborator_count: 1,
+      is_blend: true,
+      blend_members: [owner, partner],
+    };
+    expect(decodePlaylistSummary(summary)).toEqual(summary);
+    // Partner left: only the owner remains.
+    expect(decodePlaylistSummary({ ...summary, blend_members: [owner] }).blend_members)
+      .toEqual([owner]);
+
+    const detail = {
+      ...summary,
+      track_count: undefined,
+      collaborators: [{
+        user_id: 9,
+        display_name: null,
+        avatar_url: null,
+        role: 'editor',
+        joined_at: '2026-11-24T09:00:00Z',
+      }],
+      revision: 1,
+      tracks: [],
+    };
+    const decodedDetail = decodePlaylist(detail);
+    expect(decodedDetail.is_blend).toBe(true);
+    expect(decodedDetail.blend_members).toEqual([owner, partner]);
+
+    // A server that predates the fields fails with the exact field path.
+    const { is_blend: _flag, ...withoutFlag } = summary;
+    expect(() => decodePlaylistSummary(withoutFlag)).toThrow(/PlaylistSummary\.is_blend/);
+    const { blend_members: _members, ...withoutMembers } = summary;
+    expect(() => decodePlaylistSummary(withoutMembers))
+      .toThrow(/PlaylistSummary\.blend_members/);
+    const { is_blend: _detailFlag, ...detailWithoutFlag } = detail;
+    expect(() => decodePlaylist(detailWithoutFlag)).toThrow(/Playlist\.is_blend/);
+
+    const invalid: [Record<string, unknown>, RegExp][] = [
+      [{ is_blend: 'true' }, /is_blend/],
+      [{ blend_members: null }, /blend_members/],
+      [{ is_blend: false }, /blend_members must be empty when is_blend is false/],
+      [{ blend_members: [] }, /owner and at most one partner/],
+      [{ blend_members: [owner, partner, { id: 11, display_name: null, avatar_url: null }] },
+        /owner and at most one partner/],
+      [{ blend_members: [partner, owner] }, /blend_members\[0\] must be the playlist owner 2/],
+      [{ blend_members: [owner, owner] }, /blend_members\[1\] must differ from the playlist owner/],
+      [{ owner_id: null }, /owner_id must be present for a blend/],
+      [{ blend_members: [owner, { id: 9, display_name: 'Mo' }] }, /blend_members\[1\]\.avatar_url/],
+    ];
+    for (const [patch, message] of invalid) {
+      expect(() => decodePlaylistSummary({ ...summary, ...patch })).toThrow(message);
+    }
+    expect(() => decodePlaylist({ ...detail, blend_members: [partner, owner] }))
+      .toThrow(/Playlist\.blend_members\[0\] must be the playlist owner/);
+  });
+
   it('strictly decodes collaborative playlist summaries, invites, previews, collaborators, and join results', () => {
     const summary = {
       id: 4,
@@ -339,6 +413,8 @@ describe('API response decoders', () => {
       is_collaborator: true,
       can_edit_tracks: true,
       collaborator_count: 2,
+      is_blend: false,
+      blend_members: [],
     };
     expect(decodePlaylistSummaries([summary])).toEqual([summary]);
     expect(() => decodePlaylistSummaries([{ ...summary, can_edit_tracks: undefined }]))
@@ -394,6 +470,8 @@ describe('API response decoders', () => {
         track_count: 14,
         collaborator_count: 3,
         owner,
+        is_blend: false,
+        blend_members: [],
       },
       invited_by: owner,
       created_at: '2026-11-25T10:00:00Z',
@@ -411,6 +489,21 @@ describe('API response decoders', () => {
         { ...incoming, playlist: { ...incoming.playlist, track_count: -1 } },
       ]),
     ).toThrow(/playlist\.track_count/);
+    const blendInvitation = {
+      ...incoming,
+      playlist: { ...incoming.playlist, is_blend: true, blend_members: [owner, jule] },
+    };
+    expect(decodePlaylistIncomingInvitations([blendInvitation])).toEqual([blendInvitation]);
+    expect(() =>
+      decodePlaylistIncomingInvitations([
+        { ...incoming, playlist: { ...incoming.playlist, is_blend: undefined } },
+      ]),
+    ).toThrow(/playlist\.is_blend must be a boolean/);
+    expect(() =>
+      decodePlaylistIncomingInvitations([
+        { ...blendInvitation, playlist: { ...blendInvitation.playlist, blend_members: [jule, owner] } },
+      ]),
+    ).toThrow(/playlist\.blend_members\[0\] must be the playlist owner 5/);
 
     const joined = {
       playlist_id: 51,
