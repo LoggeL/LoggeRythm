@@ -19,6 +19,8 @@ from .config import APP_ENV, CORS_ORIGINS, validate_runtime_config
 from .db.models import (
     ImportJob,
     Like,
+    OAuthExchangeCode,
+    OAuthState,
     PartySession,
     PartyTrack,
     Play,
@@ -164,6 +166,8 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
     User.__table__.c.sessions_valid_after,
+    OAuthState.__table__.c.link_user_id,
+    OAuthExchangeCode.__table__.c.google_sub,
     StoredLyrics.__table__.c.instrumental,
     ImportJob.__table__.c.target_playlist_id,
     ImportJob.__table__.c.create_playlist_name,

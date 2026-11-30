@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jose import jwk, jwt
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -308,10 +308,19 @@ class GoogleOAuthTests(unittest.TestCase):
                 db.scalar(select(User).where(User.email == "badinv@example.com"))
             )
 
-    def test_auto_links_existing_email_preserves_password_and_rejects_conflict(self) -> None:
+    def _google_callback(self, state: str, token: str):
+        get_p, post_p = self.mock_jwks_and_token()
+        with get_p, post_p:
+            return self.client.get(
+                "/api/auth/google/callback",
+                params={"code": token, "state": state},
+                follow_redirects=False,
+            )
+
+    def _add_password_user(self, email: str = "existing@example.com") -> int:
         with self.db_session() as db:
             existing = User(
-                email="existing@example.com",
+                email=email,
                 password_hash=auth_router.hash_password("secret-pw-123"),
                 display_name="Existing User",
                 is_admin=True,
@@ -319,61 +328,176 @@ class GoogleOAuthTests(unittest.TestCase):
             )
             db.add(existing)
             db.commit()
-            existing_id = existing.id
+            return existing.id
+
+    def _password_login(self, email: str = "existing@example.com") -> None:
+        res = self.client.post(
+            "/api/auth/login", json={"email": email, "password": "secret-pw-123"}
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def _start_web_link(self) -> tuple[str, str]:
+        res = self.client.get("/api/auth/google/link/start", follow_redirects=False)
+        self.assertEqual(res.status_code, 302, res.text)
+        query = parse_qs(urlparse(res.headers["location"]).query)
+        return query["state"][0], query["nonce"][0]
+
+    def test_google_sign_in_never_links_an_existing_account_by_email(self) -> None:
+        existing_id = self._add_password_user()
 
         state, nonce = self._start_web()
-        tok = self.sign_id_token(
-            sub="sub-linked",
-            email="EXISTING@Example.com",
-            name="Google Name",
-            nonce=nonce,
+        cb = self._google_callback(
+            state,
+            self.sign_id_token(sub="sub-squat", email="EXISTING@Example.com", nonce=nonce),
         )
-        get_p, post_p = self.mock_jwks_and_token()
-        with get_p, post_p:
-            cb = self.client.get(
-                "/api/auth/google/callback",
-                params={"code": tok, "state": state},
-                follow_redirects=False,
-            )
         self.assertEqual(cb.status_code, 303)
+        self.assertEqual(cb.headers["location"], "/login?oauth_error=google_link_required")
+        self.assertNotIn("sf_session", self.client.cookies)
+        with self.db_session() as db:
+            self.assertIsNone(db.get(User, existing_id).google_sub)
+            self.assertEqual(db.scalar(select(func.count()).select_from(User)), 1)
+
+    def test_signed_in_user_links_google_from_the_profile(self) -> None:
+        existing_id = self._add_password_user()
+
+        # Not signed in: the link flow sends the browser to the login page.
+        anonymous = self.client.get("/api/auth/google/link/start", follow_redirects=False)
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertEqual(anonymous.headers["location"], "/login?next=%2Faccount")
+
+        self._password_login()
+        session_before = self.client.cookies.get("sf_session")
+        state, nonce = self._start_web_link()
+        # The Google account may use another address than the LoggeRythm account.
+        cb = self._google_callback(
+            state, self.sign_id_token(sub="sub-linked", email="me@gmail.example", nonce=nonce)
+        )
+        self.assertEqual(cb.status_code, 303)
+        self.assertEqual(cb.headers["location"], "/account?google_linked=1")
+        self.assertEqual(self.client.cookies.get("sf_session"), session_before)
         me = self.client.get("/api/auth/me").json()
         self.assertEqual(me["id"], existing_id)
-        self.assertEqual(me["display_name"], "Existing User")
-        self.assertTrue(me["has_password"])
         self.assertTrue(me["google_linked"])
+        self.assertTrue(me["has_password"])
 
-        # Existing password login still works.
-        pw_login = self.client.post(
-            "/api/auth/login",
-            json={"email": "existing@example.com", "password": "secret-pw-123"},
-        )
-        self.assertEqual(pw_login.status_code, 200)
-
-        # Logging in with same google_sub under changed email still finds the account without consuming invites.
+        # From now on Google signs in to this account; the password still works.
+        self.client.cookies.clear()
         state2, nonce2 = self._start_web(origin="/register", invite="IGNORED_FOR_EXISTING")
-        tok2 = self.sign_id_token(sub="sub-linked", email="other@example.com", nonce=nonce2)
-        get_p, post_p = self.mock_jwks_and_token()
-        with get_p, post_p:
-            cb2 = self.client.get(
-                "/api/auth/google/callback",
-                params={"code": tok2, "state": state2},
-                follow_redirects=False,
-            )
-        self.assertEqual(cb2.status_code, 303)
+        cb2 = self._google_callback(
+            state2, self.sign_id_token(sub="sub-linked", email="other@example.com", nonce=nonce2)
+        )
         self.assertEqual(cb2.headers["location"], "/")
+        self.assertEqual(self.client.get("/api/auth/me").json()["id"], existing_id)
+        self.client.cookies.clear()
+        self._password_login()
 
-        # Different google_sub for the same email is rejected as conflict.
+        # Another Google account for the same email is a conflict at sign-in.
+        self.client.cookies.clear()
         state3, nonce3 = self._start_web()
-        tok3 = self.sign_id_token(sub="sub-intruder", email="existing@example.com", nonce=nonce3)
-        get_p, post_p = self.mock_jwks_and_token()
-        with get_p, post_p:
-            cb3 = self.client.get(
-                "/api/auth/google/callback",
-                params={"code": tok3, "state": state3},
-                follow_redirects=False,
-            )
-        self.assertEqual(cb3.status_code, 303)
+        cb3 = self._google_callback(
+            state3, self.sign_id_token(sub="sub-intruder", email="existing@example.com", nonce=nonce3)
+        )
         self.assertIn("oauth_error=google_account_conflict", cb3.headers["location"])
+
+    def test_link_rejects_used_google_accounts_and_foreign_sessions(self) -> None:
+        self._add_password_user("a@example.com")
+        self._add_password_user("b@example.com")
+        with self.db_session() as db:
+            db.execute(update(User).where(User.email == "b@example.com").values(google_sub="sub-b"))
+            db.commit()
+
+        self._password_login("a@example.com")
+        state, nonce = self._start_web_link()
+        taken = self._google_callback(
+            state, self.sign_id_token(sub="sub-b", email="b@gmail.example", nonce=nonce)
+        )
+        self.assertEqual(taken.headers["location"], "/account?oauth_error=google_account_in_use")
+
+        # The callback must come back to the session that started the link.
+        state2, nonce2 = self._start_web_link()
+        oauth_cookie = self.client.cookies.get("sf_oauth_state", path="/api/auth/google/callback")
+        self.client.cookies.clear()
+        self._password_login("b@example.com")
+        self.client.cookies.set("sf_oauth_state", oauth_cookie, path="/api/auth/google/callback")
+        foreign = self._google_callback(
+            state2, self.sign_id_token(sub="sub-a", email="a@gmail.example", nonce=nonce2)
+        )
+        self.assertEqual(foreign.headers["location"], "/account?oauth_error=invalid_state")
+        with self.db_session() as db:
+            self.assertIsNone(
+                db.scalar(select(User.google_sub).where(User.email == "a@example.com"))
+            )
+
+    def test_mobile_link_needs_the_signed_in_user_and_its_handoff_secret(self) -> None:
+        self.assertEqual(self.client.post("/api/auth/google/mobile/link/start").status_code, 401)
+        existing_id = self._add_password_user()
+        self._password_login()
+        started = self.client.post("/api/auth/google/mobile/link/start")
+        self.assertEqual(started.status_code, 200, started.text)
+        body = started.json()
+        query = parse_qs(urlparse(body["auth_url"]).query)
+        cb = self._google_callback(
+            query["state"][0],
+            self.sign_id_token(sub="sub-mobile-link", email="x@gmail.example", nonce=query["nonce"][0]),
+        )
+        self.assertTrue(cb.headers["location"].startswith("loggerythm://auth/google/callback?code="))
+        code = parse_qs(urlparse(cb.headers["location"]).query)["code"][0]
+        with self.db_session() as db:
+            self.assertIsNone(db.get(User, existing_id).google_sub)  # not before the exchange
+
+        # A link code never signs anyone in.
+        as_login = self.client.post(
+            "/api/auth/google/mobile/exchange",
+            json={"code": code, "handoff_secret": body["handoff_secret"]},
+        )
+        self.assertEqual(as_login.status_code, 400)
+        wrong_secret = self.client.post(
+            "/api/auth/google/mobile/link/exchange",
+            json={"code": code, "handoff_secret": "x" * 32},
+        )
+        self.assertEqual(wrong_secret.status_code, 400)
+        linked = self.client.post(
+            "/api/auth/google/mobile/link/exchange",
+            json={"code": code, "handoff_secret": body["handoff_secret"]},
+        )
+        self.assertEqual(linked.status_code, 200, linked.text)
+        self.assertTrue(linked.json()["google_linked"])
+        replay = self.client.post(
+            "/api/auth/google/mobile/link/exchange",
+            json={"code": code, "handoff_secret": body["handoff_secret"]},
+        )
+        self.assertEqual(replay.status_code, 400)
+
+        # Linking a second, different Google account is refused with 409.
+        started2 = self.client.post("/api/auth/google/mobile/link/start").json()
+        q2 = parse_qs(urlparse(started2["auth_url"]).query)
+        cb2 = self._google_callback(
+            q2["state"][0],
+            self.sign_id_token(sub="sub-other", email="y@gmail.example", nonce=q2["nonce"][0]),
+        )
+        code2 = parse_qs(urlparse(cb2.headers["location"]).query)["code"][0]
+        second = self.client.post(
+            "/api/auth/google/mobile/link/exchange",
+            json={"code": code2, "handoff_secret": started2["handoff_secret"]},
+        )
+        self.assertEqual(second.status_code, 409)
+        self.assertIn("anderen Google-Konto", second.json()["detail"])
+
+        # A sign-in code cannot be redeemed as a link.
+        self.client.cookies.clear()
+        login_start = self.client.post("/api/auth/google/mobile/start", json={"invite": None}).json()
+        q3 = parse_qs(urlparse(login_start["auth_url"]).query)
+        cb3 = self._google_callback(
+            q3["state"][0],
+            self.sign_id_token(sub="sub-mobile-link", email="x@gmail.example", nonce=q3["nonce"][0]),
+        )
+        login_code = parse_qs(urlparse(cb3.headers["location"]).query)["code"][0]
+        self._password_login()
+        as_link = self.client.post(
+            "/api/auth/google/mobile/link/exchange",
+            json={"code": login_code, "handoff_secret": login_start["handoff_secret"]},
+        )
+        self.assertEqual(as_link.status_code, 400)
 
     def test_id_token_validation_and_jwks_key_rotation(self) -> None:
         # Unverified email rejected.

@@ -7948,6 +7948,106 @@
         ]
       }
     },
+    "/api/auth/google/mobile/link/exchange": {
+      "post": {
+        "description": "Finish linking Google to the signed-in account from the app (no new session).",
+        "operationId": "google_mobile_link_exchange_api_auth_google_mobile_link_exchange_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleMobileExchangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "409": {
+            "description": "The Google account or this account is already linked elsewhere."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Google Mobile Link Exchange",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/google/mobile/link/start": {
+      "post": {
+        "description": "Begin linking Google to the signed-in account from the app's profile.",
+        "operationId": "google_mobile_link_start_api_auth_google_mobile_link_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleMobileStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "503": {
+            "description": "Google OAuth is not configured on this server."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Google Mobile Link Start",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/google/mobile/start": {
       "post": {
         "description": "Create a mobile Google OAuth flow and return the Google auth URL + handoff secret.",

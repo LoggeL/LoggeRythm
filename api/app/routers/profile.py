@@ -16,6 +16,7 @@ from ..db.models import (
     ImportJob,
     InviteCode,
     OAuthExchangeCode,
+    OAuthState,
     PartyMember,
     Passkey,
     PasskeyChallenge,
@@ -213,6 +214,7 @@ def purge_user_account(db: Session, user: User) -> None:
     )
     db.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id))
     db.execute(delete(OAuthExchangeCode).where(OAuthExchangeCode.user_id == user_id))
+    db.execute(delete(OAuthState).where(OAuthState.link_user_id == user_id))
     db.execute(delete(Passkey).where(Passkey.user_id == user_id))
     db.execute(delete(PasskeyChallenge).where(PasskeyChallenge.user_id == user_id))
     db.execute(delete(ImportJob).where(ImportJob.user_id == user_id))

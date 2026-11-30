@@ -508,6 +508,11 @@ class OAuthState(Base):
     next_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     origin_path: Mapped[str] = mapped_column(String(32), nullable=False, default="/login")
     invite_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Set when a signed-in user links Google from the profile: the flow then
+    # links this account instead of signing anyone in.
+    link_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -524,6 +529,8 @@ class OAuthExchangeCode(Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     verifier_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Link flow only: the Google account to link to ``user_id`` at exchange time.
+    google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

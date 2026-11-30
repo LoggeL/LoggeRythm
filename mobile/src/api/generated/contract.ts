@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "1da7a8a27997355060da31cf013e4af8f04c126c912d97f204e2344b0476ea7a" as const;
+export const GENERATED_OPENAPI_SHA256 = "fd8d8ed74a10158325bf808dd18be8e529f1b35ab03f21b98a27bdc471ed5227" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -2079,6 +2079,27 @@ export interface GeneratedApiOperations {
     };
     response: UserOutWire;
   };
+  "google_mobile_link_exchange_api_auth_google_mobile_link_exchange_post": {
+    request: {
+      body: GoogleMobileExchangeRequestWire;
+    };
+    responses: {
+      "200": UserOutWire;
+      "401": AuthErrorWire;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
+    };
+    response: UserOutWire;
+  };
+  "google_mobile_link_start_api_auth_google_mobile_link_start_post": {
+    request: Record<never, never>;
+    responses: {
+      "200": GoogleMobileStartOutWire;
+      "401": AuthErrorWire;
+      "503": undefined;
+    };
+    response: GoogleMobileStartOutWire;
+  };
   "google_mobile_start_api_auth_google_mobile_start_post": {
     request: {
       body: GoogleMobileStartRequestWire;
@@ -3643,6 +3664,20 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/auth/google/mobile/exchange",
     auth: "none",
     requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "google_mobile_link_exchange_api_auth_google_mobile_link_exchange_post": {
+    method: "POST",
+    path: "/api/auth/google/mobile/link/exchange",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "google_mobile_link_start_api_auth_google_mobile_link_start_post": {
+    method: "POST",
+    path: "/api/auth/google/mobile/link/start",
+    auth: "required",
+    requestMediaTypes: [],
     successStatuses: [200],
   },
   "google_mobile_start_api_auth_google_mobile_start_post": {

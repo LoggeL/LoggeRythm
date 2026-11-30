@@ -8,6 +8,7 @@ from urllib.parse import quote, urlencode
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..auth import (
@@ -18,6 +19,7 @@ from ..auth import (
     hash_password,
     revoke_sessions,
     set_session_cookie,
+    user_for_session,
     verify_password,
 )
 from ..config import COOKIE_SECURE
@@ -323,6 +325,12 @@ def reset_password(
 # --- Google OAuth 2.0 -----------------------------------------------------
 _OAUTH_STATE_COOKIE_PATH = "/api/auth/google/callback"
 _MOBILE_EXCHANGE_INVALID = "Der Google-Anmeldecode ist ungültig oder abgelaufen."
+# Profile page the browser link flow starts from and returns to.
+_LINK_ORIGIN = "/account"
+_LINK_ERROR_DETAIL = {
+    "google_account_in_use": "Dieses Google-Konto ist schon mit einem anderen Konto verknüpft.",
+    "google_already_linked": "Dein Konto ist schon mit einem anderen Google-Konto verknüpft.",
+}
 
 
 def _normalize_invite(raw: str | None) -> str | None:
@@ -391,12 +399,13 @@ def _resolve_or_create_google_user(
                 "google_account_conflict",
                 f"Email {identity.email!r} is already linked to a different Google account.",
             )
-        existing.google_sub = identity.sub
-        if not existing.display_name and identity.display_name:
-            existing.display_name = identity.display_name
-        db.commit()
-        db.refresh(existing)
-        return existing
+        # Never link by email: the account may have been created by someone
+        # who does not own the address (sign-up does not verify it). Sign-in
+        # methods are only added by a signed-in user, from the profile.
+        raise google_oauth.GoogleOAuthError(
+            "google_link_required",
+            f"An account for {identity.email!r} exists; sign in and link Google in the profile.",
+        )
 
     user_count = db.scalar(select(func.count()).select_from(User)) or 0
     is_first = user_count == 0
@@ -447,6 +456,31 @@ def _resolve_or_create_google_user(
             auth_mail.send_pending_registration_notice, admin_emails, user.email
         )
     return user
+
+
+def _link_google(db: Session, user: User, google_sub: str) -> None:
+    """Link a Google account to ``user`` (the signed-in owner) and commit."""
+    by_sub = db.scalar(select(User).where(User.google_sub == google_sub))
+    if by_sub is not None and by_sub.id != user.id:
+        raise google_oauth.GoogleOAuthError(
+            "google_account_in_use",
+            f"Google account {google_sub!r} is already linked to user {by_sub.id}.",
+        )
+    if user.google_sub is not None and user.google_sub != google_sub:
+        raise google_oauth.GoogleOAuthError(
+            "google_already_linked",
+            f"User {user.id} is already linked to a different Google account.",
+        )
+    user.google_sub = google_sub
+    try:
+        db.commit()
+    except IntegrityError as exc:  # another account linked the same sub meanwhile
+        db.rollback()
+        raise google_oauth.GoogleOAuthError(
+            "google_account_in_use",
+            f"Google account {google_sub!r} was linked to another user concurrently.",
+        ) from exc
+    db.refresh(user)
 
 
 @router.get("/providers", response_model=AuthProvidersOut)
@@ -518,6 +552,71 @@ def google_web_start(
     return resp
 
 
+@router.get("/google/link/start", include_in_schema=False)
+def google_web_link_start(
+    sf_session: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """Begin linking Google to the signed-in account (browser flow, from the profile)."""
+    user = user_for_session(db, sf_session)
+    if user is None:
+        resp = RedirectResponse("/login?next=%2Faccount", status_code=302)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    if not google_oauth.configured():
+        resp = RedirectResponse(
+            _web_error_url(_LINK_ORIGIN, "not_configured"), status_code=302
+        )
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    now = _utcnow_naive()
+    _purge_expired_oauth_rows(db, now)
+    state = secrets.token_urlsafe(32)
+    code_verifier = secrets.token_urlsafe(48)
+    nonce = secrets.token_urlsafe(32)
+    browser_token = secrets.token_urlsafe(32)
+    db.add(
+        OAuthState(
+            state_hash=google_oauth.hash_secret(state),
+            flow="web",
+            code_verifier=code_verifier,
+            nonce=nonce,
+            binding_hash=google_oauth.hash_secret(browser_token),
+            next_path=None,
+            origin_path=_LINK_ORIGIN,
+            invite_code=None,
+            link_user_id=user.id,
+            created_at=now,
+            expires_at=now + google_oauth.STATE_TTL,
+        )
+    )
+    db.commit()
+    auth_url = google_oauth.build_authorization_url(
+        state=state,
+        code_challenge=google_oauth.pkce_challenge(code_verifier),
+        nonce=nonce,
+    )
+    resp = RedirectResponse(auth_url, status_code=302)
+    resp.headers["Cache-Control"] = "no-store"
+    _set_oauth_state_cookie(resp, browser_token)
+    return resp
+
+
+@router.post(
+    "/google/mobile/link/start",
+    response_model=GoogleMobileStartOut,
+    responses={503: {"description": "Google OAuth is not configured on this server."}},
+)
+def google_mobile_link_start(
+    response: Response,
+    user: User = Depends(get_current_session_user),
+    db: Session = Depends(get_db),
+) -> GoogleMobileStartOut:
+    """Begin linking Google to the signed-in account from the app's profile."""
+    return _start_mobile_flow(db, response, invite=None, link_user_id=user.id)
+
+
 @router.post(
     "/google/mobile/start",
     response_model=GoogleMobileStartOut,
@@ -529,6 +628,12 @@ def google_mobile_start(
     db: Session = Depends(get_db),
 ) -> GoogleMobileStartOut:
     """Create a mobile Google OAuth flow and return the Google auth URL + handoff secret."""
+    return _start_mobile_flow(db, response, invite=body.invite, link_user_id=None)
+
+
+def _start_mobile_flow(
+    db: Session, response: Response, *, invite: str | None, link_user_id: int | None
+) -> GoogleMobileStartOut:
     if not google_oauth.configured():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -551,7 +656,8 @@ def google_mobile_start(
             binding_hash=google_oauth.hash_secret(handoff_secret),
             next_path=None,
             origin_path="/login",
-            invite_code=_normalize_invite(body.invite),
+            invite_code=_normalize_invite(invite),
+            link_user_id=link_user_id,
             created_at=now,
             expires_at=now + google_oauth.STATE_TTL,
         )
@@ -578,9 +684,10 @@ def google_callback(
     state: str | None = None,
     error: str | None = None,
     sf_oauth_state: str | None = Cookie(default=None),
+    sf_session: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Handle Google's redirect back for both web and mobile OAuth flows."""
+    """Handle Google's redirect back for the web and mobile sign-in and link flows."""
     now = _utcnow_naive()
     row: OAuthState | None = None
     if state:
@@ -637,6 +744,13 @@ def google_callback(
     ):
         return fail_redirect("invalid_state")
 
+    # A browser link must come back to the session that started it (and that
+    # session must not have been revoked meanwhile).
+    if row.flow == "web" and row.link_user_id is not None:
+        current = user_for_session(db, sf_session)
+        if current is None or current.id != row.link_user_id:
+            return fail_redirect("invalid_state")
+
     if error:
         return fail_redirect("access_denied" if error == "access_denied" else "google_auth_failed")
 
@@ -649,13 +763,30 @@ def google_callback(
     try:
         id_token = google_oauth.exchange_code_for_id_token(code, row.code_verifier)
         identity = google_oauth.verify_id_token(id_token, expected_nonce=row.nonce)
-        user = _resolve_or_create_google_user(
-            db, identity, row.invite_code, background_tasks
-        )
+        if row.link_user_id is not None:
+            link_user = db.get(User, row.link_user_id)
+            if link_user is None:
+                raise google_oauth.GoogleOAuthError(
+                    "invalid_state", f"Link flow {row.id} points to missing user {row.link_user_id}"
+                )
+            # The app links at exchange time, after proving the handoff secret.
+            if row.flow == "web":
+                _link_google(db, link_user, identity.sub)
+            user = link_user
+        else:
+            user = _resolve_or_create_google_user(
+                db, identity, row.invite_code, background_tasks
+            )
     except google_oauth.GoogleOAuthError as exc:
         print(f"Google OAuth callback failed [{exc.code}]: {exc}", flush=True)
         db.rollback()
         return fail_redirect(exc.code)
+
+    if row.flow == "web" and row.link_user_id is not None:
+        resp = RedirectResponse(f"{_LINK_ORIGIN}?google_linked=1", status_code=303)
+        resp.headers["Cache-Control"] = "no-store"
+        _clear_oauth_state_cookie(resp)
+        return resp
 
     if row.flow == "web":
         resp = RedirectResponse(row.next_path or "/", status_code=303)
@@ -671,6 +802,7 @@ def google_callback(
             code_hash=google_oauth.hash_secret(exchange_code),
             user_id=user.id,
             verifier_hash=row.binding_hash,
+            google_sub=identity.sub if row.link_user_id is not None else None,
             created_at=now,
             expires_at=now + google_oauth.MOBILE_EXCHANGE_TTL,
         )
@@ -689,6 +821,55 @@ def google_mobile_exchange(
     db: Session = Depends(get_db),
 ) -> UserOut:
     """Exchange a single-use mobile OAuth callback code + handoff secret for a session cookie."""
+    row = _claim_exchange_code(db, body, link=False)
+    user = db.get(User, row.user_id)
+    if user is None:
+        db.rollback()
+        raise RuntimeError(
+            f"OAuth exchange code {row.id} points to missing user {row.user_id}"
+        )
+    db.commit()
+    db.refresh(user)
+    set_session_cookie(response, create_token(user.id))
+    return _user_out(user)
+
+
+@router.post(
+    "/google/mobile/link/exchange",
+    response_model=UserOut,
+    responses={409: {"description": "The Google account or this account is already linked elsewhere."}},
+)
+def google_mobile_link_exchange(
+    body: GoogleMobileExchangeRequest,
+    user: User = Depends(get_current_session_user),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Finish linking Google to the signed-in account from the app (no new session)."""
+    row = _claim_exchange_code(db, body, link=True)
+    if row.user_id != user.id or row.google_sub is None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=_MOBILE_EXCHANGE_INVALID
+        )
+    db.commit()  # burn the code even if linking fails below
+    try:
+        _link_google(db, user, row.google_sub)
+    except google_oauth.GoogleOAuthError as exc:
+        detail = _LINK_ERROR_DETAIL.get(exc.code)
+        if detail is None:
+            raise
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+    return _user_out(user)
+
+
+def _claim_exchange_code(
+    db: Session, body: GoogleMobileExchangeRequest, *, link: bool
+) -> OAuthExchangeCode:
+    """Validate and mark a mobile exchange code used (caller commits).
+
+    Sign-in codes and link codes are not interchangeable: a link code carries
+    the Google account to link and never signs anyone in.
+    """
     row = db.scalar(
         select(OAuthExchangeCode).where(
             OAuthExchangeCode.code_hash == google_oauth.hash_secret(body.code)
@@ -697,6 +878,7 @@ def google_mobile_exchange(
     now = _utcnow_naive()
     if (
         row is None
+        or (row.google_sub is not None) != link
         or row.used_at is not None
         or _as_naive_utc(row.expires_at) <= now
         or not hmac.compare_digest(
@@ -720,13 +902,4 @@ def google_mobile_exchange(
             detail=_MOBILE_EXCHANGE_INVALID,
         )
 
-    user = db.get(User, row.user_id)
-    if user is None:
-        db.rollback()
-        raise RuntimeError(
-            f"OAuth exchange code {row.id} points to missing user {row.user_id}"
-        )
-    db.commit()
-    db.refresh(user)
-    set_session_cookie(response, create_token(user.id))
-    return _user_out(user)
+    return row
