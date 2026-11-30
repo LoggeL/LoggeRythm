@@ -11,14 +11,14 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jose import jwk, jwt
-from sqlalchemy import create_engine, func, select, update
+from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import config as cfg
 from app.auth import verify_password
-from app.db.models import InviteCode, OAuthExchangeCode, OAuthState, User
+from app.db.models import InviteCode, OAuthExchangeCode, OAuthState, PasswordResetToken, User
 from app.db.session import Base, get_db
 from app.main import _run_column_migrations
 from app.routers import admin as admin_router
@@ -427,6 +427,73 @@ class GoogleOAuthTests(unittest.TestCase):
             self.assertIsNone(
                 db.scalar(select(User.google_sub).where(User.email == "a@example.com"))
             )
+
+    def _reset_password(self, user_id: int, requested_at: datetime) -> None:
+        token = "reset-token-for-the-google-link-test"
+        with self.db_session() as db:
+            db.add(
+                PasswordResetToken(
+                    user_id=user_id,
+                    token_hash=auth_router._hash_reset_token(token),
+                    created_at=requested_at,
+                    expires_at=requested_at + timedelta(hours=1),
+                )
+            )
+            db.commit()
+        res = self.client.post(
+            "/api/auth/password/reset", json={"token": token, "password": "the owners password"}
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_password_reset_removes_a_profile_google_link_made_before_it(self) -> None:
+        squatted_id = self._add_password_user()
+        self._password_login()
+        state, nonce = self._start_web_link()
+        self._google_callback(
+            state, self.sign_id_token(sub="sub-squatter", email="squatter@gmail.example", nonce=nonce)
+        )
+        self.assertTrue(self.client.get("/api/auth/me").json()["google_linked"])
+
+        self.client.cookies.clear()
+        self._reset_password(squatted_id, auth_router._utcnow_naive())
+        me = self.client.get("/api/auth/me").json()
+        self.assertFalse(me["google_linked"])
+
+        # The squatter's Google account no longer signs in to the account.
+        self.client.cookies.clear()
+        state2, nonce2 = self._start_web()
+        cb = self._google_callback(
+            state2, self.sign_id_token(sub="sub-squatter", email="squatter@gmail.example", nonce=nonce2)
+        )
+        # It only reaches a separate new (pending) account for its own address.
+        self.assertEqual(cb.status_code, 303)
+        me_after = self.client.get("/api/auth/me").json()
+        self.assertNotEqual(me_after["id"], squatted_id)
+        self.assertEqual(me_after["email"], "squatter@gmail.example")
+
+    def test_password_reset_keeps_google_links_it_cannot_doubt(self) -> None:
+        # Linked after the reset was requested (by the owner), or a link
+        # without a date (account created by Google / former email match).
+        later_id = self._add_password_user("later@example.com")
+        legacy_id = self._add_password_user("legacy@example.com")
+        requested_at = auth_router._utcnow_naive()
+        with self.db_session() as db:
+            db.execute(
+                update(User)
+                .where(User.id == later_id)
+                .values(google_sub="sub-later", google_linked_at=requested_at + timedelta(seconds=5))
+            )
+            db.execute(update(User).where(User.id == legacy_id).values(google_sub="sub-legacy"))
+            db.commit()
+        self._reset_password(later_id, requested_at)
+        with self.db_session() as db:
+            db.execute(delete(PasswordResetToken))
+            db.commit()
+        self.client.cookies.clear()
+        self._reset_password(legacy_id, requested_at)
+        with self.db_session() as db:
+            self.assertEqual(db.get(User, later_id).google_sub, "sub-later")
+            self.assertEqual(db.get(User, legacy_id).google_sub, "sub-legacy")
 
     def test_mobile_link_needs_the_signed_in_user_and_its_handoff_secret(self) -> None:
         self.assertEqual(self.client.post("/api/auth/google/mobile/link/start").status_code, 401)

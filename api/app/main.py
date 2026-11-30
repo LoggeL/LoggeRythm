@@ -166,6 +166,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
     User.__table__.c.sessions_valid_after,
+    User.__table__.c.google_linked_at,
     OAuthState.__table__.c.link_user_id,
     OAuthExchangeCode.__table__.c.google_sub,
     StoredLyrics.__table__.c.instrumental,

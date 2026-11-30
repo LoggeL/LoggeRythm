@@ -299,11 +299,15 @@ def reset_password(
         raise RuntimeError(f"Password reset token {row.id} points to missing user {row.user_id}")
     user.password_hash = hash_password(body.password)
     # A reset proves control of the email address and recovers the account:
-    # every earlier session ends, and passkeys that existed when the link was
-    # requested are revoked. Otherwise someone who squatted the address with a
-    # passwordless sign-up would keep a working sign-in (or a session to add
-    # a new passkey with) after the real owner took the account over.
+    # every earlier session ends, and passkeys and a profile Google link that
+    # existed when the link was requested are revoked. Otherwise someone who
+    # squatted the address (sign-up does not verify it) would keep a working
+    # sign-in, or a session to add one with, after the owner took it over.
     revoke_sessions(user)
+    linked_at = user.google_linked_at
+    if linked_at is not None and _as_naive_utc(linked_at) <= _as_naive_utc(row.created_at):
+        user.google_sub = None
+        user.google_linked_at = None
     db.execute(
         delete(Passkey).where(
             Passkey.user_id == user.id,
@@ -471,7 +475,9 @@ def _link_google(db: Session, user: User, google_sub: str) -> None:
             "google_already_linked",
             f"User {user.id} is already linked to a different Google account.",
         )
-    user.google_sub = google_sub
+    if user.google_sub != google_sub:
+        user.google_sub = google_sub
+        user.google_linked_at = _utcnow_naive()
     try:
         db.commit()
     except IntegrityError as exc:  # another account linked the same sub meanwhile

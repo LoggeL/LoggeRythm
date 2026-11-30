@@ -118,6 +118,7 @@ export interface StringCatalog {
     googleLinkedState: string;
     googleLinkCancelled: string;
     googleLinkExpired: string;
+    googleLinkSignedOut: string;
     googleLinkFailed: string;
     googleAccountInUse: string;
     googleAlreadyLinked: string;
@@ -1442,6 +1443,8 @@ export const de: StringCatalog = {
     googleLinkCancelled: 'Die Verknüpfung mit Google wurde abgebrochen.',
     googleLinkExpired:
       'Die Google-Verknüpfung ist abgelaufen oder ungültig. Bitte versuche es erneut.',
+    googleLinkSignedOut:
+      'Du wurdest abgemeldet, bevor Google verknüpft werden konnte. Melde dich an und verknüpfe Google erneut in deinem Profil.',
     googleLinkFailed: 'Google konnte nicht verknüpft werden. Bitte versuche es erneut.',
     googleAccountInUse: 'Dieses Google-Konto ist schon mit einem anderen Konto verknüpft.',
     googleAlreadyLinked: 'Dein Konto ist schon mit einem anderen Google-Konto verknüpft.',
@@ -2769,6 +2772,7 @@ export const en: StringCatalog = {
     googleLinkedState: 'Your account is linked with Google. You can use it to sign in.',
     googleLinkCancelled: 'Linking with Google was cancelled.',
     googleLinkExpired: 'The Google link expired or is invalid. Please try again.',
+    googleLinkSignedOut: 'You were signed out before Google could be linked. Sign in and link Google again in your profile.',
     googleLinkFailed: 'Google could not be linked. Please try again.',
     googleAccountInUse: 'This Google account is already linked to another account.',
     googleAlreadyLinked: 'Your account is already linked to a different Google account.',

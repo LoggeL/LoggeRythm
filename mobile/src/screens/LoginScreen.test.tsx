@@ -655,7 +655,7 @@ describe('LoginScreen action feedback', () => {
     if (typeof cleanup === 'function') cleanup();
   });
 
-  it('leaves a profile link callback alone: no exchange, no error', async () => {
+  it('reports a profile link callback that arrives after sign-out instead of dropping it', async () => {
     const completeGoogleLogin = vi.fn(async () => undefined);
     mocks.useAuth.mockReturnValue({
       login: vi.fn(),
@@ -674,10 +674,16 @@ describe('LoginScreen action feedback', () => {
     await vi.waitFor(() =>
       expect(mocks.consumePendingGoogleOAuth).toHaveBeenCalledExactlyOnceWith('signin'),
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The session ended while the browser was open: the link cannot finish,
+    // so its state is dropped and the user is told instead of a silent no-op.
+    await vi.waitFor(() =>
+      expect(rendered.setError).toHaveBeenCalledWith(strings.auth.googleLinkSignedOut),
+    );
+    expect(mocks.clearPendingGoogleOAuth).toHaveBeenCalledOnce();
     expect(completeGoogleLogin).not.toHaveBeenCalled();
-    expect(rendered.setError).not.toHaveBeenCalled();
     expect(rendered.setBusy).not.toHaveBeenCalled();
+    const { isGoogleCallbackHandled } = await import('../auth/googleOAuth');
+    expect(isGoogleCallbackHandled('loggerythm://auth/google/callback?code=link-code-1234567890')).toBe(true);
 
     if (typeof cleanup === 'function') cleanup();
   });

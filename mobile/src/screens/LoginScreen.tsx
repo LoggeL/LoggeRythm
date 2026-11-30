@@ -101,8 +101,19 @@ export default function LoginScreen() {
         return;
       }
       if (!active) return;
-      // A profile link callback is not a sign-in: leave its state to the link flow.
-      if (claim.kind === 'other-purpose') return;
+      // A profile link callback reaching the sign-in screen means the session
+      // ended while the browser was open: the link cannot finish any more.
+      if (claim.kind === 'other-purpose') {
+        markGoogleCallbackHandled(url);
+        try {
+          await clearPendingGoogleOAuth();
+        } catch (cause) {
+          if (active) setError(presentError(cause, strings.auth.googleLinkSignedOut).message);
+          return;
+        }
+        if (active) setError(strings.auth.googleLinkSignedOut);
+        return;
+      }
       if (claim.kind !== 'none') markGoogleCallbackHandled(url);
       if (claim.kind !== 'claimed') {
         setError(strings.auth.googleSessionExpired);

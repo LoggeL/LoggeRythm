@@ -50,6 +50,11 @@ class User(Base):
     # Empty string "" serves as the explicit no-password sentinel for OAuth-only accounts.
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     google_sub: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Set when a signed-in user linked Google from the profile. Such a link
+    # may come from someone who never owned the email address, so a password
+    # reset (proof of the address) removes links made before it. Accounts
+    # created by Google, or linked by the former email match, have no date.
+    google_linked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Random WebAuthn user handle (base64url), assigned with the first passkey.
     webauthn_user_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Sessions (JWT iat) issued before this instant are revoked, e.g. by a password reset.

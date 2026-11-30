@@ -27,7 +27,9 @@ sign-up. A password reset therefore **ends every existing session**
 reset proves control of the address, and someone who signed up with another
 person's address must keep neither a working passkey nor a session to add a
 new one with after the owner recovers the account. Passkeys added after the
-link was requested stay; other devices have to sign in again. Live Connect
+link was requested stay; other devices have to sign in again. A Google
+account linked from the profile before the request is unlinked too
+(`users.google_linked_at`); accounts created by Google sign-in keep theirs. Live Connect
 WebSockets and unused Connect tickets of the account are closed as well.
 Read-only event streams (social, playlist, party SSE) opened before the reset
 are not cut; they authenticate again when they reconnect.
