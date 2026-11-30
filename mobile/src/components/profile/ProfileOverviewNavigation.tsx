@@ -37,110 +37,8 @@ export function profileAccountAppAttention(
   return 'none';
 }
 
-export interface ProfileQuickActionsProps {
-  onOpenInsights: () => void;
-  onOpenSleepTimer: () => void;
-  onOpenAudioEffects: () => void;
-  onOpenDevices: () => void;
-}
-
-interface QuickActionItem {
-  readonly testID: string;
-  readonly focusKey: string;
-  readonly icon: AppIconName;
-  readonly label: string;
-  readonly onPress: () => void;
-}
-
-/**
- * Compact 2x2 grid of high-frequency Profile actions (Insights, Sleep Timer,
- * Audio & Effects, Devices) so listeners reach them in one tap without digging
- * into settings pages.
- */
-export function ProfileQuickActions({
-  onOpenInsights,
-  onOpenSleepTimer,
-  onOpenAudioEffects,
-  onOpenDevices,
-}: ProfileQuickActionsProps) {
-  const tv = useTvEnvironment();
-  const copy = accountStrings.profile;
-  const rows: readonly (readonly QuickActionItem[])[] = [
-    [
-      {
-        testID: 'profile-open-insights',
-        focusKey: 'profile-open-insights',
-        icon: 'chart-areaspline',
-        label: copy.quickInsights,
-        onPress: onOpenInsights,
-      },
-      {
-        testID: 'profile-quick-sleep-timer',
-        focusKey: 'profile-quick-sleep-timer',
-        icon: 'timer-outline',
-        label: copy.quickSleepTimer,
-        onPress: onOpenSleepTimer,
-      },
-    ],
-    [
-      {
-        testID: 'profile-quick-audio-effects',
-        focusKey: 'profile-quick-audio-effects',
-        icon: 'equalizer',
-        label: copy.quickAudioEffects,
-        onPress: onOpenAudioEffects,
-      },
-      {
-        testID: 'profile-quick-devices',
-        focusKey: 'profile-quick-devices',
-        icon: 'speaker-wireless',
-        label: copy.quickDevices,
-        onPress: onOpenDevices,
-      },
-    ],
-  ];
-
-  const tileMinHeight = tv.isTv ? tv.minFocusTargetHeight : metrics.minimumTouchTarget;
-
-  return (
-    <View testID="profile-quick-actions" style={styles.section}>
-      <SectionHeader title={copy.quickAccessTitle} padded={false} />
-      <View style={styles.quickGrid}>
-        {rows.map((pair, rowIndex) => (
-          <View key={rowIndex} style={styles.quickRow}>
-            {pair.map((item) => (
-              <TvFocusable
-                key={item.testID}
-                testID={item.testID}
-                focusKey={item.focusKey}
-                ringRadius="card"
-                focusScale={1.02}
-                containerStyle={styles.quickTileSlot}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                android_ripple={{ color: colors.fillStrong, borderless: false }}
-                onPress={() => {
-                  triggerHaptic('tap');
-                  item.onPress();
-                }}
-                style={[styles.quickTile, { minHeight: tileMinHeight }]}
-              >
-                <View accessible={false} style={styles.quickIcon}>
-                  <AppIcon name={item.icon} size={20} color={colors.accentSoft} />
-                </View>
-                <AppText variant="label" numberOfLines={1} style={styles.quickLabel}>
-                  {item.label}
-                </AppText>
-              </TvFocusable>
-            ))}
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 export interface ProfileSettingsMenuProps {
+  onOpenInsights: () => void;
   onOpenPlaybackSettings: () => void;
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
@@ -163,10 +61,13 @@ interface SettingsMenuRow {
 const ROW_SEPARATOR_INSET = spacing.sm + layout.artwork.xs + spacing.sm;
 
 /**
- * Pure presentation of the grouped thematic settings list on Profile: one
- * Surface with three clear destinations and concise, non-duplicated summaries.
+ * Pure presentation of Profile's navigation: the Insights entry on its own,
+ * then one Surface with the three thematic settings pages and concise,
+ * non-duplicated summaries. Player tools (sleep timer, audio effects, devices)
+ * live in the player, not here.
  */
 export function ProfileSettingsMenuView({
+  onOpenInsights,
   onOpenPlaybackSettings,
   onOpenDevicesStorageSettings,
   onOpenAccountAppSettings,
@@ -174,6 +75,15 @@ export function ProfileSettingsMenuView({
 }: ProfileSettingsMenuViewProps) {
   const tv = useTvEnvironment();
   const copy = accountStrings.profile;
+  const insightsRow: SettingsMenuRow = {
+    testID: 'profile-open-insights',
+    focusKey: 'profile-open-insights',
+    icon: 'chart-areaspline',
+    title: copy.insightsTitle,
+    summary: copy.insightsSummary,
+    attention: 'none',
+    onPress: onOpenInsights,
+  };
   const rows: readonly SettingsMenuRow[] = [
     {
       testID: 'profile-nav-playback',
@@ -206,67 +116,76 @@ export function ProfileSettingsMenuView({
 
   const rowMinHeight = tv.isTv ? tv.minFocusTargetHeight : metrics.minimumTouchTarget;
 
-  return (
-    <View testID="profile-settings-section" style={styles.section}>
-      <SectionHeader title={copy.settingsSectionTitle} padded={false} />
-      <Surface testID="profile-settings-menu" style={styles.menuCard}>
-        {rows.map((row, index) => {
-          const attentionLabel =
-            row.attention === 'update-available'
-              ? copy.settingsAccountAppUpdateAvailable
-              : row.attention === 'notice'
-                ? copy.settingsAccountAppUpdateNotice
-                : null;
-          const accessibilityLabel = attentionLabel !== null
-            ? `${row.title}, ${attentionLabel}. ${row.summary}`
-            : `${row.title}. ${row.summary}`;
+  const renderRow = (row: SettingsMenuRow) => {
+    const attentionLabel =
+      row.attention === 'update-available'
+        ? copy.settingsAccountAppUpdateAvailable
+        : row.attention === 'notice'
+          ? copy.settingsAccountAppUpdateNotice
+          : null;
+    const accessibilityLabel = attentionLabel !== null
+      ? `${row.title}, ${attentionLabel}. ${row.summary}`
+      : `${row.title}. ${row.summary}`;
 
-          return (
+    return (
+      <TvFocusable
+        testID={row.testID}
+        focusKey={row.focusKey}
+        ringRadius="md"
+        focusScale={1.01}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityHint={copy.openSettings(row.title)}
+        android_ripple={{ color: colors.fillStrong, borderless: false }}
+        onPress={() => {
+          triggerHaptic('tap');
+          row.onPress();
+        }}
+        style={[styles.menuRow, { minHeight: rowMinHeight }]}
+      >
+        <View accessible={false} style={styles.rowGlyph}>
+          <AppIcon name={row.icon} size={20} color={colors.accentSoft} />
+        </View>
+        <View style={styles.rowCopy}>
+          <AppText variant="bodyStrong" numberOfLines={1}>
+            {row.title}
+          </AppText>
+          <AppText variant="callout" color="secondary" numberOfLines={2}>
+            {row.summary}
+          </AppText>
+        </View>
+        {row.attention !== 'none' ? (
+          <View
+            testID="profile-account-app-update-dot"
+            accessible={false}
+            importantForAccessibility="no"
+            style={[
+              styles.attentionDot,
+              row.attention === 'notice' ? styles.attentionDotNotice : null,
+            ]}
+          />
+        ) : null}
+        <AppIcon name="chevron-right" size={20} color={colors.textMuted} />
+      </TvFocusable>
+    );
+  };
+
+  return (
+    <View style={styles.sections}>
+      <Surface testID="profile-insights-entry" style={styles.menuCard}>
+        {renderRow(insightsRow)}
+      </Surface>
+      <View testID="profile-settings-section" style={styles.section}>
+        <SectionHeader title={copy.settingsSectionTitle} padded={false} />
+        <Surface testID="profile-settings-menu" style={styles.menuCard}>
+          {rows.map((row, index) => (
             <React.Fragment key={row.testID}>
               {index > 0 ? <ListSeparator inset={ROW_SEPARATOR_INSET} /> : null}
-              <TvFocusable
-                testID={row.testID}
-                focusKey={row.focusKey}
-                ringRadius="md"
-                focusScale={1.01}
-                accessibilityRole="button"
-                accessibilityLabel={accessibilityLabel}
-                accessibilityHint={copy.openSettings(row.title)}
-                android_ripple={{ color: colors.fillStrong, borderless: false }}
-                onPress={() => {
-                  triggerHaptic('tap');
-                  row.onPress();
-                }}
-                style={[styles.menuRow, { minHeight: rowMinHeight }]}
-              >
-                <View accessible={false} style={styles.rowGlyph}>
-                  <AppIcon name={row.icon} size={20} color={colors.accentSoft} />
-                </View>
-                <View style={styles.rowCopy}>
-                  <AppText variant="bodyStrong" numberOfLines={1}>
-                    {row.title}
-                  </AppText>
-                  <AppText variant="callout" color="secondary" numberOfLines={2}>
-                    {row.summary}
-                  </AppText>
-                </View>
-                {row.attention !== 'none' ? (
-                  <View
-                    testID="profile-account-app-update-dot"
-                    accessible={false}
-                    importantForAccessibility="no"
-                    style={[
-                      styles.attentionDot,
-                      row.attention === 'notice' ? styles.attentionDotNotice : null,
-                    ]}
-                  />
-                ) : null}
-                <AppIcon name="chevron-right" size={20} color={colors.textMuted} />
-              </TvFocusable>
+              {renderRow(row)}
             </React.Fragment>
-          );
-        })}
-      </Surface>
+          ))}
+        </Surface>
+      </View>
     </View>
   );
 }
@@ -286,39 +205,8 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing.xs,
   },
-  quickGrid: {
-    gap: spacing.xs,
-  },
-  quickRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  quickTileSlot: {
-    flex: 1,
-    minWidth: 0,
-  },
-  quickTile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  quickIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accentSubtle,
-  },
-  quickLabel: {
-    flex: 1,
-    minWidth: 0,
+  sections: {
+    gap: layout.stackGap,
   },
   menuCard: {
     padding: spacing.xxs,

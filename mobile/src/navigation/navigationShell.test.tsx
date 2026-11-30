@@ -2,7 +2,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TvShellHost } from '../navigation';
 import { computeTvEnvironment, type TvEnvironment } from '../tv/tvEnvironment';
-import { brandedRootOptions, buildSectionScreenOptions } from './headerChrome';
+import { buildSectionScreenOptions, tabRootOptions } from './headerChrome';
 import { HomeRoute, ProfileRoute } from './routes';
 import { renderHiddenTabBar } from './tabBar';
 
@@ -227,14 +227,13 @@ describe('navigation shell & TV rail integration', () => {
     mocks.hookSlots = [];
   });
 
-  it('leaves phones untouched in TvShellHost and keeps phone root headers intact', () => {
+  it('leaves phones untouched in TvShellHost and renders tab roots without a native header', () => {
     const child = React.createElement('RootStack', { testID: 'root-stack' });
     const phoneShell = TvShellHost({ activeRoute: 'HomeTab', children: child });
 
     expect(phoneShell.type).toBe(React.Fragment);
     expect(phoneShell.props.children).toBe(child);
-    expect(brandedRootOptions('Home', false).headerShown).toBe(true);
-    expect(brandedRootOptions('Home', true)).toEqual({ headerShown: false });
+    expect(tabRootOptions).toEqual({ headerShown: false });
     expect(renderHiddenTabBar()).toBeNull();
     expect(buildSectionScreenOptions(false).animation).toBe('slide_from_right');
     expect(buildSectionScreenOptions(true).animation).toBe('none');

@@ -709,6 +709,7 @@ export interface StringCatalog {
       playlist: string;
     };
     sortLabel: string;
+    sortSheetClose: string;
     sorts: {
       relevance: string;
       title: string;
@@ -2055,6 +2056,7 @@ export const de: StringCatalog = {
     metadataTitle: 'Zusätzliche Titeldetails',
     tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler', playlist: 'Playlists' },
     sortLabel: 'Sortierung',
+    sortSheetClose: 'Sortierung schließen',
     sorts: {
       relevance: 'Relevanz',
       title: 'Titel A–Z',
@@ -3307,6 +3309,7 @@ export const en: StringCatalog = {
     metadataTitle: 'Additional track details',
     tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists' },
     sortLabel: 'Sort',
+    sortSheetClose: 'Close sort',
     sorts: {
       relevance: 'Relevance', title: 'Title A–Z',
       durationAscending: 'Duration ascending', durationDescending: 'Duration descending',

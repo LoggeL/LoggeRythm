@@ -7,6 +7,7 @@ import { LibraryDownloadsList, LibraryLikedTrackRow } from './LibraryScreen';
 import { libraryStrings } from './libraryStrings';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../navigation/headerChrome', () => ({ TabRootProfileAction: 'TabRootProfileAction' }));
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
   ActivityIndicator: 'ActivityIndicator',

@@ -54,6 +54,7 @@ import {
 import { useHomeFeed } from './useHomeFeed';
 import { useHomePlayback } from './useHomePlayback';
 import { useReleaseRadarUnseen } from './useReleaseRadarUnseen';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 
 export type HomeScreenProps = HomeRouteCallbacks;
 export type {
@@ -643,25 +644,28 @@ export default function HomeScreen(props: HomeScreenProps) {
                   : [styles.header, { paddingHorizontal: tvPaddingHorizontal }]
               }
               action={
-                <Pressable
-                  testID="home-search-action"
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.navigation.search}
-                  focusable
-                  onFocus={() => {
-                    searchFocusController.setFocused(true);
-                    recordHomeFocus('home-search-action');
-                  }}
-                  onBlur={() => searchFocusController.setFocused(false)}
-                  onPress={onOpenSearch}
-                  style={({ pressed }) => [styles.searchAction, pressed ? styles.pressed : null]}
-                >
-                  <AppIcon name="magnify" color={colors.textPrimary} size={24} />
-                  <FocusRingOverlay
-                    controller={searchFocusController}
-                    borderRadius={radii.pill}
-                  />
-                </Pressable>
+                <>
+                  <Pressable
+                    testID="home-search-action"
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.navigation.search}
+                    focusable
+                    onFocus={() => {
+                      searchFocusController.setFocused(true);
+                      recordHomeFocus('home-search-action');
+                    }}
+                    onBlur={() => searchFocusController.setFocused(false)}
+                    onPress={onOpenSearch}
+                    style={({ pressed }) => [styles.searchAction, pressed ? styles.pressed : null]}
+                  >
+                    <AppIcon name="magnify" color={colors.textPrimary} size={24} />
+                    <FocusRingOverlay
+                      controller={searchFocusController}
+                      borderRadius={radii.pill}
+                    />
+                  </Pressable>
+                  <TabRootProfileAction />
+                </>
               }
             />
             <ScrollView

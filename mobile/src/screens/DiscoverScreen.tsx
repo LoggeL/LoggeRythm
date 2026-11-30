@@ -33,6 +33,7 @@ import {
 import { catalogFailureMessage } from './catalogFeedback';
 import { catalogStrings } from './catalogStrings';
 import { resolveDiscoverPlaylistsSection } from './discoverPlaylistsModel';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 
 export type DiscoverScreenProps = DiscoverRouteCallbacks;
 export type {
@@ -183,6 +184,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
           <ScreenHeader
             titleTestID="discover-title"
             title={catalogStrings.discover.title}
+            action={<TabRootProfileAction />}
             style={tv.isTv ? { paddingHorizontal: tv.contentPaddingHorizontal } : styles.gutter}
           />
           <ScrollView

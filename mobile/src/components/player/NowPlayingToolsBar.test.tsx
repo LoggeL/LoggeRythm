@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId } from '../../test/render';
+import { byTestId, queryByTestId } from '../../test/render';
 import { NowPlayingToolsBar } from './NowPlayingToolsBar';
 
 const mocks = vi.hoisted(() => ({
@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   setSleepSheetOpen: vi.fn(),
   timer: null as { type: 'time'; remainingSeconds: number; fadeOutSeconds: number } | { type: 'mediaItem'; index: number } | null,
   setTimer: vi.fn(),
-  shareTrack: vi.fn(async () => undefined),
   showTrackActions: vi.fn(),
   reportPlayerError: vi.fn(),
   hapticTrigger: vi.fn(),
@@ -48,9 +47,6 @@ vi.mock('../../player/setup', () => ({
 vi.mock('../../screens/profileSleepTimer', () => ({
   nativeSleepTimerGateway: { read: () => mocks.timer },
 }));
-vi.mock('../../share/outboundShare', () => ({
-  shareTrack: mocks.shareTrack,
-}));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../profile/SleepTimerPanel', () => ({ SleepTimerPanel: 'SleepTimerPanel' }));
 vi.mock('./NowPlayingAudioTools', () => ({ NowPlayingAudioTools: 'NowPlayingAudioTools' }));
@@ -83,16 +79,14 @@ describe('NowPlayingToolsBar', () => {
     vi.clearAllMocks();
   });
 
-  it('opens the sleep timer sheet, shares the track, and opens TrackActions overflow', async () => {
+  it('opens the sleep timer sheet and the TrackActions overflow, which holds Share', () => {
     const tree = NowPlayingToolsBar({ track });
     const sleepBtn = byTestId(tree, 'now-playing-sleep-timer');
     expect(sleepBtn.props.accessibilityLabel).toBe(strings.player.sleepTimer);
     (sleepBtn.props.onPress as () => void)();
     expect(mocks.setSleepSheetOpen).toHaveBeenCalledExactlyOnceWith(true);
 
-    const shareBtn = byTestId(tree, 'now-playing-share');
-    (shareBtn.props.onPress as () => void)();
-    await vi.waitFor(() => expect(mocks.shareTrack).toHaveBeenCalledExactlyOnceWith(track));
+    expect(queryByTestId(tree, 'now-playing-share')).toBeNull();
 
     const moreBtn = byTestId(tree, 'now-playing-more');
     (moreBtn.props.onPress as () => void)();

@@ -76,6 +76,7 @@ import {
 } from './searchModel';
 import { useSearchLibrary } from './useSearchLibrary';
 import { useSearchResults } from './useSearchResults';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 
 export type SearchScreenProps = SearchRouteCallbacks;
 export type {
@@ -435,6 +436,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
     <View style={styles.chrome}>
       <ScreenHeader
         title={strings.navigation.search}
+        action={<TabRootProfileAction />}
         style={
           tvPaddingHorizontal === undefined
             ? styles.gutter
@@ -464,17 +466,21 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           }}
         />
       ) : null}
-      <SpotifyImportToggle
-        expanded={importing}
-        onToggle={toggleImport}
-        marginHorizontal={
-          tvPaddingHorizontal === undefined
-            ? undefined
-            : tvPaddingHorizontal - spacing.sm
-        }
-        labelStyle={tvLabelStyle}
-        onFocus={() => recordSearchFocus('spotify-import-toggle')}
-      />
+      {/* Only on the empty search (or while importing): while results show,
+          the import entry would just be one more row above them. */}
+      {importing || browsing ? (
+        <SpotifyImportToggle
+          expanded={importing}
+          onToggle={toggleImport}
+          marginHorizontal={
+            tvPaddingHorizontal === undefined
+              ? undefined
+              : tvPaddingHorizontal - spacing.sm
+          }
+          labelStyle={tvLabelStyle}
+          onFocus={() => recordSearchFocus('spotify-import-toggle')}
+        />
+      ) : null}
       {!importing && inputIsSearchable ? (
         <SearchTabs
           tab={tab}

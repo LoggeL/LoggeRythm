@@ -1,30 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
 import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
-import { showDevicePicker } from '../components/connect/devicePicker';
-import { AudioEffectsSheet } from '../components/player/AudioEffectsSheet';
 import AdminHubPanel from '../components/profile/AdminHubPanel';
 import AndroidUpdateCard from '../components/profile/AndroidUpdateCard';
 import { ProfileBottomSafeSpacer } from '../components/profile/ProfileChrome';
-import {
-  ProfileQuickActions,
-  ProfileSettingsMenu,
-} from '../components/profile/ProfileOverviewNavigation';
-import {
-  ListeningStatsPanel,
-  ProfileIdentityCard,
-  SleepTimerPanel,
-} from '../components/profile/ProfileSections';
+import { ProfileSettingsMenu } from '../components/profile/ProfileOverviewNavigation';
+import { ProfileIdentityCard } from '../components/profile/ProfileSections';
 import { useAndroidUpdatePlacement } from '../components/profile/useAndroidUpdatePlacement';
-import { BottomSheet } from '../components/ui';
 import { getCurrentApiBase } from '../config';
-import { musicCacheScope, musicQueries } from '../data';
+import { musicCacheScope } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
-import { strings } from '../localization';
-import { wave2Strings } from '../localization/wave2Strings';
 import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { androidUpdateStore } from '../update/androidUpdateStore';
@@ -36,11 +23,6 @@ export interface ProfileScreenProps {
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
   onOpenInsights: () => void;
-}
-
-function errorOf(value: unknown): Error | null {
-  if (value === null || value === undefined) return null;
-  return value instanceof Error ? value : new Error(String(value));
 }
 
 function safeAvatarUri(value: string | null, apiBase: string): string | null {
@@ -100,8 +82,9 @@ export function ProfileBackgroundUpdateCheck() {
 
 /**
  * Concise Profile overview: account identity, conditional urgent update card,
- * one-tap quick actions, grouped navigation into three thematic settings pages
- * (Playback, Devices & Storage, Account & App), and personal listening stats.
+ * the Insights entry, and grouped navigation into three thematic settings
+ * pages (Playback, Devices & Storage, Account & App). Listening stats live in
+ * Insights; player tools (sleep timer, audio effects, devices) in the player.
  */
 export default function ProfileScreen({
   onOpenPlaybackSettings,
@@ -114,39 +97,10 @@ export default function ProfileScreen({
 
   const apiBase = getCurrentApiBase();
   const scope = musicCacheScope(apiBase, user.id);
-  const stats = useQuery(musicQueries.stats(scope));
-  // Hook order of these 2 useState cells is pinned by ProfileScreen.test.tsx.
-  const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
-  const [effectsSheetOpen, setEffectsSheetOpen] = useState(false);
   // Latched for this visit: urgent updates stay at top, regular version info lives in Account & App.
   const updatePlacement = useAndroidUpdatePlacement();
   const bottom = useBottomInset({ hasTabBar: false });
   const tv = useTvEnvironment();
-  const refreshing = stats.isFetching && !stats.isPending;
-
-  const openSleepTimer = () => {
-    if (tv.isTv) tvFocusRegistry.pushCheckpoint('profile-sleep-timer');
-    setSleepSheetOpen(true);
-  };
-
-  const closeSleepTimer = () => {
-    setSleepSheetOpen(false);
-    if (tv.isTv) tvFocusRegistry.popAndRestore();
-  };
-
-  const openAudioEffects = () => {
-    if (tv.isTv) tvFocusRegistry.pushCheckpoint('profile-audio-effects');
-    setEffectsSheetOpen(true);
-  };
-
-  const closeAudioEffects = () => {
-    setEffectsSheetOpen(false);
-    if (tv.isTv) tvFocusRegistry.popAndRestore();
-  };
-
-  const openDevices = () => {
-    showDevicePicker('devices');
-  };
 
   const avatarUri = safeAvatarUri(user.avatar_url, apiBase);
 
@@ -160,55 +114,15 @@ export default function ProfileScreen({
       compact
     />
   );
-  const quickActions = (
-    <ProfileQuickActions
-      onOpenInsights={onOpenInsights}
-      onOpenSleepTimer={openSleepTimer}
-      onOpenAudioEffects={openAudioEffects}
-      onOpenDevices={openDevices}
-    />
-  );
   const adminPanel = user.is_admin ? <AdminHubPanel scope={scope} apiBase={apiBase} currentUserId={user.id} /> : null;
   const settingsMenu = (
     <ProfileSettingsMenu
+      onOpenInsights={onOpenInsights}
       onOpenPlaybackSettings={onOpenPlaybackSettings}
       onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
       onOpenAccountAppSettings={onOpenAccountAppSettings}
     />
   );
-  const statsPanel = (
-    <ListeningStatsPanel
-      data={stats.data}
-      pending={stats.isPending}
-      fetching={stats.isFetching}
-      fetchStatus={stats.fetchStatus}
-      stale={stats.isStale}
-      error={errorOf(stats.error)}
-      onRefresh={() => void stats.refetch()}
-    />
-  );
-
-  const quickSheets = (
-    <>
-      <BottomSheet
-        testID="profile-quick-sleep-sheet"
-        visible={sleepSheetOpen}
-        onClose={closeSleepTimer}
-        closeLabel={strings.player.sleepTimerSheetClose}
-      >
-        {sleepSheetOpen ? <SleepTimerPanel /> : null}
-      </BottomSheet>
-      <BottomSheet
-        testID="profile-quick-audio-effects-sheet"
-        visible={effectsSheetOpen}
-        onClose={closeAudioEffects}
-        closeLabel={wave2Strings.audioEffects.closeButton}
-      >
-        {effectsSheetOpen ? <AudioEffectsSheet onClose={closeAudioEffects} /> : null}
-      </BottomSheet>
-    </>
-  );
-
   if (tv.isTv) {
     return (
       <TvFocusScope scope="profile">
@@ -230,16 +144,13 @@ export default function ProfileScreen({
             <View testID="profile-tv-columns" style={[styles.tvColumns, { gap: tv.gridGap }]}>
               <View style={styles.tvColumn}>
                 {identityCard}
-                {quickActions}
                 {settingsMenu}
               </View>
               <View style={styles.tvColumn}>
-                {statsPanel}
                 {adminPanel}
               </View>
             </View>
           </ScrollView>
-          {quickSheets}
         </View>
       </TvFocusScope>
     );
@@ -252,27 +163,14 @@ export default function ProfileScreen({
         testID="profile-scroll"
         style={styles.scroll}
         keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => void stats.refetch()}
-            accessibilityLabel={strings.profile.refreshStats}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.surfaceElevated}
-          />
-        }
         contentContainerStyle={[styles.content, { paddingBottom: bottom }]}
       >
         {urgentUpdateCard}
         {identityCard}
-        {quickActions}
         {settingsMenu}
-        {statsPanel}
         {adminPanel}
       </ScrollView>
       <ProfileBottomSafeSpacer />
-      {quickSheets}
     </View>
   );
 }

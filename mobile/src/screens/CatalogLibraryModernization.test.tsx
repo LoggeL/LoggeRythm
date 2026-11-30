@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('../navigation/headerChrome', () => ({ TabRootProfileAction: 'TabRootProfileAction' }));
 vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>();
   return {
