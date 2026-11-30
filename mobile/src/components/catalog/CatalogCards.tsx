@@ -215,6 +215,7 @@ export function CatalogPlaylistCard({
   coverUrl,
   testID,
   own = false,
+  titleLines = 2,
   onPress,
 }: {
   playlist: PlaylistSummary;
@@ -222,6 +223,7 @@ export function CatalogPlaylistCard({
   testID: string;
   /** The signed-in user's own playlist: the owner line reads "by you". */
   own?: boolean;
+  titleLines?: 1 | 2;
   onPress: () => void;
 }) {
   const ownerLine = own
@@ -251,7 +253,7 @@ export function CatalogPlaylistCard({
     >
       <Artwork uri={coverUrl} size={layout.artwork.lg} icon="playlist-music" />
       <View style={styles.playlistMeta}>
-        <AppText variant="bodyStrong" numberOfLines={2}>{playlist.name}</AppText>
+        <AppText variant="bodyStrong" numberOfLines={titleLines} ellipsizeMode="tail">{playlist.name}</AppText>
         {ownerLine !== null ? (
           <AppText variant="callout" color="secondary" numberOfLines={1}>
             {ownerLine}

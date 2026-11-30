@@ -264,11 +264,14 @@ describe('CatalogPlaylistCard', () => {
         owner_id: 2,
         owner_name: 'Sam',
       },
+      titleLines: 1,
       coverUrl: null,
       testID: 'discover-playlist-7',
       onPress: vi.fn(),
     });
 
+    expect(elements(card).find(({ props }) => props.children === 'Roadtrip')?.props)
+      .toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
     expect(texts(card)).toEqual([
       'Roadtrip',
       catalogStrings.discover.byOwner('Sam'),

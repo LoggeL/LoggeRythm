@@ -25,6 +25,7 @@ const imports = {
   "@/components/AlbumCard": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function AlbumCard({album}) { return createElement('p', null, album.title); }`),
   "@/components/ShelfCard": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function ShelfCard({shelf}) { return createElement('p', null, shelf.title); }`),
   "@/components/CoverPlaceholder": empty,
+  "@/components/cards.module.css": moduleUrl("export default { singleLineCaptions: 'single-line-captions' };"),
   // Shelves need a browser to measure; the stub keeps their content and loading marker.
   "@/components/browse/Shelf": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Shelf({label, children}) { return createElement('div', {'data-shelf': label}, children); } export const ShelfSkeleton = () => createElement('span', {'data-testid': 'loading'});`),
   "@/components/icons": moduleUrl("export const CompassIcon = () => null;"),
@@ -135,6 +136,18 @@ test("genres render as tiles linking to their pages and charts, releases and pla
   assert.match(html, /data-shelf="Playlists"/);
   assert.match(html, /href="\/playlist\/playlist"/);
   assert.match(html, /von Sam · 3 Titel/);
+});
+
+test("genre names wrap between words or after a separator and preserve the full name", () => {
+  fixture.results.genres = success([
+    { id: 1, name: "Filme/Videospiele" },
+    { id: 2, name: "Soul & Funk" },
+    { id: 3, name: "Rap / Hip-Hop" },
+  ]);
+  const html = screen();
+  assert.match(html, /title="Filme\/Videospiele"[^>]*><span[^>]*>Filme\/<\/span><wbr\s*\/?><span[^>]*>Videospiele<\/span>/);
+  assert.match(html, />Soul<\/span> <span[^>]*>&amp; Funk<\/span>/);
+  assert.match(html, />Rap<\/span> <span[^>]*>\/<\/span> <span[^>]*>Hip-<\/span><wbr\s*\/?><span[^>]*>Hop<\/span>/);
 });
 
 test("the playlists row lists the user's own playlists first, marked as theirs, then the community's", () => {

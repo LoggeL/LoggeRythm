@@ -299,6 +299,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
               keyExtractor={({ playlist }) => String(playlist.id)}
               renderItem={({ playlist, own }) => (
                 <CatalogPlaylistCard
+                  titleLines={1}
                   playlist={playlist}
                   own={own}
                   coverUrl={
@@ -328,6 +329,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
             onRetry={() => void genres.refetch()}
           >
             <GenreTileGrid
+              titleLines={1}
               testID="discover-genre-grid"
               genres={genreItems}
               tileTestID={(genre) => `discover-genre-${catalogTestIdSegment(genre.id)}`}

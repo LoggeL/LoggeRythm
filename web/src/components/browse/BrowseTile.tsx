@@ -36,7 +36,13 @@ export default function BrowseTile({
   const className = `group hover-lift relative block h-24 w-full overflow-hidden rounded-[var(--radius-card)] p-3.5 text-left sm:h-32 sm:p-4 ${TONES[tone % TONES.length]}`;
   const content = (
     <>
-      <span className="font-display relative z-10 block max-w-[75%] text-[17px] font-extrabold leading-none tracking-[-0.03em] [overflow-wrap:anywhere] sm:text-2xl">{title}</span>
+      <span title={title} className="font-display relative z-10 line-clamp-2 max-w-full text-[17px] font-extrabold leading-tight tracking-[-0.03em] sm:text-xl">
+        {title.split(/((?<!&)\s+|(?<=[/-])(?=\S))/u).map((part, index) => {
+          if (part === "") return <wbr key={index} />;
+          if (/^\s/u.test(part)) return part;
+          return <span key={index} className="inline-block max-w-full truncate align-bottom">{part}</span>;
+        })}
+      </span>
       {hint && <span className="relative z-10 mt-1 block max-w-[70%] text-xs leading-snug text-foreground/75">{hint}</span>}
       {image ? (
         // eslint-disable-next-line @next/next/no-img-element

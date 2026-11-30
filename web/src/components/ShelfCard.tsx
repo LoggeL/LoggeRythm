@@ -83,13 +83,13 @@ export default function ShelfCard({ shelf, index = 0, variant = "collection", hr
       </div>
       {href ? (
         <Morph name={morph.title} part="title">
-          <Link href={href} onClick={morph.arm} transitionTypes={morph.types} aria-label={linkLabel} className={`${styles.link} ${styles.title} block`}>{shelf.title}</Link>
+          <Link href={href} title={shelf.title} onClick={morph.arm} transitionTypes={morph.types} aria-label={linkLabel} className={`${styles.link} ${styles.title} block`}>{shelf.title}</Link>
         </Morph>
       ) : (
-        <button type="button" onClick={play} disabled={empty} aria-label={`${shelf.title} abspielen`} className={`${styles.link} ${styles.title} block w-full text-left`}>{shelf.title}</button>
+        <button type="button" title={shelf.title} onClick={play} disabled={empty} aria-label={`${shelf.title} abspielen`} className={`${styles.link} ${styles.title} block w-full text-left`}>{shelf.title}</button>
       )}
       <Morph name={metaTravels ? morph.meta : undefined} part="meta">
-        <p className={styles.subtitle}>{subtitle}</p>
+        <p className={styles.subtitle} title={subtitle}>{subtitle}</p>
       </Morph>
     </article>
   );
