@@ -19,7 +19,12 @@ try {
       status = searchFails ? 503 : 200;
       body = searchFails ? { detail: "Test: Suchdienst nicht erreichbar" } : url.pathname === "/api/search/artist" && url.searchParams.get("q") === "tab regression" ? [{ id: "123", name: "Test Artist", picture: null }] : [];
     } else if (url.pathname === "/api/me/settings") {
-      body = { crossfade_enabled: false, crossfade_duration_sec: 0 };
+      body = {
+        crossfade_enabled: false,
+        crossfade_duration_sec: 0,
+        share_listening_activity: false,
+        privacy: { share_listening_activity: false, diagnostics_transitions: false, diagnostics_audio_performance: false, diagnostics_include_tracks: false },
+      };
     } else if (url.pathname === "/api/cached-tracks") {
       body = { ids: [] };
     } else if (["/api/genres", "/api/me/likes", "/api/playlists", "/api/home/release-radar"].includes(url.pathname)) {

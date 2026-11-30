@@ -2,24 +2,27 @@
 
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { StatusIcon, UsersIcon, VisualizerIcon } from "@/components/icons";
+import { PhoneIcon, StatusIcon, UsersIcon, VisualizerIcon } from "@/components/icons";
 import { DiskIcon } from "./_admin/statusIcons";
 import { ADMIN_SECTIONS, parseAdminSection, type AdminSection } from "./_admin/sections";
 import UsageSection from "./_admin/UsageSection";
 import UsersAndInvitesSection from "./_admin/UsersAndInvitesSection";
 import StorageSection, { LikesDeduplicationSection } from "./_admin/StorageSection";
 import StatusSection from "./_admin/StatusSection";
+import DiagnosticsSection from "./_admin/DiagnosticsSection";
 
 const SECTION_ICONS: Record<AdminSection, ReactNode> = {
   usage: <VisualizerIcon width={15} height={15} />,
   users: <UsersIcon width={15} height={15} />,
   storage: <DiskIcon width={15} height={15} />,
   status: <StatusIcon width={15} height={15} />,
+  diagnostics: <PhoneIcon width={15} height={15} />,
 };
 
 /**
  * Unified "Verwaltung" hub (admins only): usage analytics, users & invites,
- * server cache storage, and live system status inside the Account page.
+ * server cache storage, live system status and Android client diagnostics
+ * inside the Account page.
  */
 export default function AdministrationTab() {
   const router = useRouter();
@@ -100,6 +103,7 @@ export default function AdministrationTab() {
           {section === "users" && <UsersAndInvitesSection />}
           {section === "storage" && <><StorageSection /><LikesDeduplicationSection /></>}
           {section === "status" && <StatusSection />}
+          {section === "diagnostics" && <DiagnosticsSection />}
         </div>
       </section>
     </div>

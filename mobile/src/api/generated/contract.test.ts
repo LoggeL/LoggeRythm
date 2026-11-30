@@ -16,7 +16,21 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(166);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(170);
+    expect(GENERATED_API_OPERATIONS.upload_events_api_diagnostics_events_post).toEqual({
+      method: 'POST',
+      path: '/api/diagnostics/events',
+      auth: 'required',
+      requestMediaTypes: ['application/json'],
+      successStatuses: [200],
+    });
+    expect(GENERATED_API_OPERATIONS.delete_own_events_api_diagnostics_events_delete).toEqual({
+      method: 'DELETE',
+      path: '/api/diagnostics/events',
+      auth: 'required',
+      requestMediaTypes: [],
+      successStatuses: [200],
+    });
     expect(GENERATED_API_OPERATIONS.download_track_api_tracks__deezer_id__download_get).toEqual({
       method: 'GET',
       path: '/api/tracks/{deezer_id}/download',

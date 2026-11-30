@@ -502,6 +502,7 @@ class ApiLifecycleTests(unittest.TestCase):
             patch.object(main.deezer_client, "init_session"),
             patch.object(main.storage, "reconcile"),
             patch.object(main.storage, "cleanup_old"),
+            patch.object(main.diagnostics_service, "prune_all_expired", return_value=0),
             patch.object(main.likes_dedup, "start") as likes_dedup_start,
             patch.object(main.likes_dedup, "stop") as likes_dedup_stop,
             patch("threading.Thread") as cleanup_daemon,

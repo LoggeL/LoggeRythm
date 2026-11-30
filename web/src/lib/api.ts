@@ -38,6 +38,7 @@ import type {
   ImportJobCreateOptions,
   PublicProfile,
   PlaybackSettings,
+  PlaybackSettingsUpdate,
   PlaylistDeduplicateResponse,
   PlaylistDuplicatesResponse,
   PlaylistSyncManifest,
@@ -326,11 +327,14 @@ export const api = {
   }) => req<User>(`/me`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteMe: () => req<void>(`/me`, { method: "DELETE" }),
   settings: () => req<PlaybackSettings>(`/me/settings`),
-  updateSettings: (patch: Partial<PlaybackSettings>) =>
+  updateSettings: (patch: PlaybackSettingsUpdate) =>
     req<PlaybackSettings>(`/me/settings`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
+  /** Delete every diagnostic event this account uploaded from the Android app. */
+  deleteMyDiagnostics: () =>
+    req<{ deleted: number }>(`/diagnostics/events`, { method: "DELETE" }),
 
   downloadTemplates: () => req<DownloadTemplateList>(`/me/download-templates`),
   createDownloadTemplate: (body: DownloadTemplateInput) =>
@@ -658,6 +662,19 @@ export const api = {
     req<unknown>(
       `/admin/usage/users/${encodeURIComponent(String(userId))}?range=${encodeURIComponent(range)}`,
     ),
+  /** Android client diagnostics per (kind, code); decode with `decodeAdminDiagnosticsOverview`. */
+  adminDiagnostics: (days: number) =>
+    req<unknown>(`/admin/diagnostics?days=${encodeURIComponent(String(days))}`),
+  /** Newest diagnostic events; decode with `decodeAdminDiagnosticEventsPage`. */
+  adminDiagnosticEvents: (query: { kind?: string; code?: string; limit?: number; before?: number | null }) => {
+    const params = new URLSearchParams();
+    if (query.kind) params.set("kind", query.kind);
+    if (query.code) params.set("code", query.code);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.before !== undefined && query.before !== null) params.set("before", String(query.before));
+    const suffix = params.toString();
+    return req<unknown>(`/admin/diagnostics/events${suffix ? `?${suffix}` : ""}`);
+  },
 
   // Admin storage overview + invites
   adminStorage: () => req<StorageInfo>(`/admin/storage`),
