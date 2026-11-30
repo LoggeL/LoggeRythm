@@ -151,5 +151,11 @@ export function SearchSortControls(props: SearchSortControlsProps) {
 const styles = StyleSheet.create({
   chips: { alignItems: 'center', gap: spacing.xs, paddingHorizontal: layout.pagePadding },
   sortRow: { flexDirection: 'row', paddingHorizontal: layout.pagePadding },
-  sortOptions: { alignItems: 'flex-start', gap: spacing.xs },
+  // The sheet's content inset is spacing.xs (for full-width rows); chips line
+  // up with the sheet title, which sits at spacing.lg.
+  sortOptions: {
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg - spacing.xs,
+  },
 });
