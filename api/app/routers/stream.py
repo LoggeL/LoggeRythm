@@ -30,8 +30,10 @@ from ..services import deezer_client as dc
 from ..services.download_templates import (
     TemplateRenderError,
     TemplateTrack,
+    needs_album_info,
     render_track_stem,
 )
+from ..services.track_album_info import load_album_info
 from .download_templates import resolve_patterns
 from .errors import to_http
 
@@ -463,6 +465,12 @@ async def download_track(
     except dc.DeezerClientError as exc:
         raise to_http(exc) from exc
     catalog_track = Track.model_validate(meta)
+    album_info = None
+    if needs_album_info(track_pattern):
+        try:
+            album_info = await run_in_threadpool(load_album_info, deezer_id, {})
+        except dc.DeezerClientError as exc:
+            raise to_http(exc) from exc
     try:
         stem = render_track_stem(
             track_pattern,
@@ -472,6 +480,7 @@ async def download_track(
                 artist=catalog_track.artist,
                 artists=tuple(ref.name for ref in catalog_track.artists),
                 album=catalog_track.album,
+                album_info=album_info,
             ),
         )
     except TemplateRenderError as exc:

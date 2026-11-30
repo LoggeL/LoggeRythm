@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
 import { DownloadIcon, EditIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { DOWNLOAD_TEMPLATES_KEY, useDownloadTemplates } from "@/hooks/useDownloadTemplates";
-import { previewFilename } from "@/lib/downloadTemplates";
+import { JELLYFIN_PRESET, previewFilename } from "@/lib/downloadTemplates";
 import type { DownloadPlaceholder, DownloadTemplate, DownloadTemplateInput, DownloadTemplateList } from "@/types";
 import { Badge, errorMessage, RowsSkeleton, SectionError, SettingsCard, Switch } from "./presentation";
 
@@ -108,8 +108,23 @@ function TemplateForm({
 
   const available = placeholders.filter((item) => focused === "playlist_pattern" || !item.playlist_only);
 
+  function applyJellyfinPreset() {
+    setDraft({
+      ...draft,
+      name: draft.name.trim() ? draft.name : JELLYFIN_PRESET.name,
+      track_pattern: JELLYFIN_PRESET.track_pattern,
+      playlist_pattern: JELLYFIN_PRESET.playlist_pattern,
+    });
+  }
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-hairline bg-white/[0.03] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+        <span>Für Jellyfin, Plex oder Navidrome: Künstler/Album-Ordner mit Cover und Tags.</span>
+        <button type="button" onClick={applyJellyfinPreset} className="action-secondary min-h-9 px-4 text-xs">
+          Jellyfin-Vorlage
+        </button>
+      </div>
       <div className="flex min-w-0 flex-col gap-1.5">
         <label htmlFor={nameId} className="text-sm font-semibold">
           Name
@@ -139,7 +154,7 @@ function TemplateForm({
         onChange={(playlist_pattern) => setDraft({ ...draft, playlist_pattern })}
         onFocus={() => setFocused("playlist_pattern")}
         inputRef={playlistRef}
-        hint="Dateiname jedes Songs im ZIP. Mit {index} bleiben gleiche Songs unterscheidbar."
+        hint="Pfad jedes Songs im ZIP; „/“ legt Ordner an, z. B. {album_artist}/{album}/{track_number} {title}. Mit {index} bleiben gleiche Songs unterscheidbar."
       />
       <div className="flex flex-col gap-2">
         <p className="text-xs text-muted">

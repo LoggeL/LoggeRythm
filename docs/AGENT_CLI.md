@@ -128,6 +128,13 @@ loggerythm request GET /api/playlists/12/export --query template_id=3 --output .
 Ergibt eine Vorlage für zwei Playlist-Einträge denselben Dateinamen, antwortet der
 Export mit 422, bevor Audio geladen wird.
 
+Im Playlist-Muster legt `/` Ordner im ZIP an. Die Platzhalter `{album_artist}`,
+`{track_number}`, `{disc_number}` und `{year}` laden die Albumdaten von Deezer. So
+entsteht das Künstler/Album-Layout für Jellyfin, Plex oder Navidrome:
+`{album_artist}/{album}/{disc_number}-{track_number} {title}`. Jeder Albumordner
+bekommt eine `cover.jpg`. FLAC-Dateien werden mit Titel, Künstler, Album,
+Album-Künstler, Track-, CD-Nummer und Jahr getaggt; MP3s haben diese Tags schon.
+
 Das Zielverzeichnis muss existieren. Downloads werden gestreamt, zuerst in eine
 temporäre Datei geschrieben und erst nach vollständigem Empfang übernommen.
 Fehlerantworten, leere oder abgebrochene Downloads werden nicht als fertige Dateien
