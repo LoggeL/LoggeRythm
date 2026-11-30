@@ -41,6 +41,7 @@ from .routers import (
     compatibility,
     connect,
     dj,
+    download_templates,
     follows,
     home,
     likes,
@@ -362,6 +363,7 @@ app.include_router(admin.router)
 app.include_router(party.router)
 app.include_router(connect.router)
 app.include_router(profile.router)
+app.include_router(download_templates.router)
 app.include_router(radio.router)
 app.include_router(social.router)
 app.include_router(stats.router)

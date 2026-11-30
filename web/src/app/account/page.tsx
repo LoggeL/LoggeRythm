@@ -6,20 +6,22 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/useAuth";
 import EmptyState from "@/components/ui/EmptyState";
-import { ClockIcon, LockIcon, StatusIcon, UserIcon, VisualizerIcon } from "@/components/icons";
+import { ClockIcon, DownloadIcon, LockIcon, StatusIcon, UserIcon, VisualizerIcon } from "@/components/icons";
 import ListeningStats from "@/components/profile/ListeningStats";
 import { handleGoogleLinkReturn, readGoogleLinkReturn } from "@/lib/googleAuth";
 import { toast } from "@/store/toast";
 import AdministrationTab from "./AdministrationTab";
+import DownloadsTab from "./DownloadsTab";
 import PlaybackTab from "./PlaybackTab";
 import ProfileHeader from "./ProfileHeader";
 import ProfileTab from "./ProfileTab";
 
-type AccountTab = "stats" | "playback" | "profile" | "admin";
+type AccountTab = "stats" | "playback" | "downloads" | "profile" | "admin";
 
 const TABS: { key: AccountTab; label: string; icon: ReactNode; adminOnly?: boolean }[] = [
   { key: "stats", label: "Hörprofil", icon: <VisualizerIcon width={16} height={16} /> },
   { key: "playback", label: "Wiedergabe", icon: <ClockIcon width={16} height={16} /> },
+  { key: "downloads", label: "Downloads", icon: <DownloadIcon width={16} height={16} /> },
   { key: "profile", label: "Profil", icon: <UserIcon width={16} height={16} /> },
   { key: "admin", label: "Verwaltung", icon: <StatusIcon width={16} height={16} />, adminOnly: true },
 ];
@@ -200,6 +202,7 @@ function AccountContent() {
             <>
               {tab === "stats" && <ListeningStats />}
               {tab === "playback" && <PlaybackTab />}
+              {tab === "downloads" && <DownloadsTab />}
               {tab === "profile" && (
                 <ProfileTab
                   me={me}

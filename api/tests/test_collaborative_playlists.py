@@ -733,7 +733,7 @@ class CollaborativePlaylistTests(unittest.TestCase):
                 return_value=(zip_path, "Export Collab.zip"),
             ) as build_mock:
                 resp = asyncio.run(
-                    playlists.export_playlist(pl.id, user=self.collab, db=self.db)
+                    playlists.export_playlist(pl.id, template_id=None, user=self.collab, db=self.db)
                 )
             self.assertEqual(resp.headers["X-Playlist-Track-Count"], "1")
             build_mock.assert_called_once()
@@ -743,7 +743,7 @@ class CollaborativePlaylistTests(unittest.TestCase):
             )
             with self.assertRaises(HTTPException) as denied:
                 asyncio.run(
-                    playlists.export_playlist(pl.id, user=self.outsider, db=self.db)
+                    playlists.export_playlist(pl.id, template_id=None, user=self.outsider, db=self.db)
                 )
             self.assertEqual(denied.exception.status_code, 404)
         finally:

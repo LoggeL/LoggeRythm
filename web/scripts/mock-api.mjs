@@ -134,6 +134,18 @@ const userById = (id) => MOCK_USERS.find((u) => Number(u.id) === Number(id)) ?? 
 const userRef = (user) => ({ id: user.id, display_name: user.display_name, avatar_url: user.avatar_url ?? null });
 let loggedIn = true;
 const settings = { crossfade_enabled: false, crossfade_duration_sec: 5 };
+// Download templates mirror the API's shape; pattern validation stays server-side.
+const downloadTemplates = [];
+let nextDownloadTemplateId = 1;
+const DOWNLOAD_PLACEHOLDERS = [
+  { name: "artist", description: "Hauptkünstler", playlist_only: false },
+  { name: "artists", description: "Alle Künstler, mit Komma getrennt", playlist_only: false },
+  { name: "title", description: "Songtitel", playlist_only: false },
+  { name: "album", description: "Albumtitel", playlist_only: false },
+  { name: "id", description: "Deezer-Track-ID", playlist_only: false },
+  { name: "index", description: "Position in der Playlist, mit führenden Nullen", playlist_only: true },
+  { name: "playlist", description: "Name der Playlist", playlist_only: true },
+];
 const likes = new Map(pick(1, 14, 5).map((track) => [track.id, track]));
 const follows = new Map(ARTISTS.slice(0, 5).map((artist) => [artist.id, artistSummary(artist)]));
 let nextPlaylistId = 10;
@@ -601,6 +613,32 @@ async function handle(req, res) {
   if (is("PATCH", "/me")) { Object.assign(me, await readJson(req)); delete me.password; return send(res, 200, me); }
   if (is("GET", "/me/settings")) return send(res, 200, settings);
   if (is("PATCH", "/me/settings")) return send(res, 200, Object.assign(settings, await readJson(req)));
+  if (is("GET", "/me/download-templates")) {
+    return send(res, 200, {
+      templates: [...downloadTemplates].sort((a, b) => a.name.localeCompare(b.name)),
+      builtin_track_pattern: "{artist} - {title}",
+      builtin_playlist_pattern: "{index} - {artist} - {title}",
+      placeholders: DOWNLOAD_PLACEHOLDERS,
+    });
+  }
+  if (is("POST", "/me/download-templates") || is("PATCH", "/me/download-templates/\\d+")) {
+    const body = await readJson(req);
+    const existing = seg[2] ? downloadTemplates.find((t) => t.id === Number(seg[2])) : null;
+    if (seg[2] && !existing) return fail(res, 404, "Download-Vorlage nicht gefunden.");
+    const name = (body.name ?? existing?.name ?? "").trim();
+    if (downloadTemplates.some((t) => t.name === name && t !== existing)) return fail(res, 409, `Es gibt bereits eine Download-Vorlage namens „${name}“.`);
+    if (body.is_default) downloadTemplates.forEach((t) => { t.is_default = false; });
+    const template = existing ?? { id: nextDownloadTemplateId++, is_default: false };
+    Object.assign(template, { ...body, name });
+    if (!existing) downloadTemplates.push(template);
+    return send(res, existing ? 200 : 201, template);
+  }
+  if (is("DELETE", "/me/download-templates/\\d+")) {
+    const index = downloadTemplates.findIndex((t) => t.id === Number(seg[2]));
+    if (index < 0) return fail(res, 404, "Download-Vorlage nicht gefunden.");
+    downloadTemplates.splice(index, 1);
+    return send(res, 204);
+  }
   if (is("PUT", "/me/avatar")) { me.avatar_url = cover("artist", "me"); return send(res, 200, me); }
 
   // Catalog
@@ -652,6 +690,9 @@ async function handle(req, res) {
       artists: Array.from({ length: 8 }, (_, i) => artistSummary(ARTISTS[(offset + i) % ARTISTS.length])) });
   }
   if (is("GET", "/new-releases")) return send(res, 200, ALBUMS.slice(0, 18).map(albumSummary));
+  if (is("GET", "/tracks/[^/]+/download")) {
+    return send(res, 200, "mock track", { "Content-Disposition": 'attachment; filename="track.txt"' });
+  }
   if (is("GET", "/tracks/[^/]+/stream")) {
     const track = trackById.get(seg[1]);
     if (!track) return fail(res, 404, "Titel nicht gefunden");

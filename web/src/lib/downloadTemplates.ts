@@ -1,0 +1,54 @@
+import type { DownloadTemplate } from "@/types";
+
+/** Sample song used for the live filename preview on the account page. */
+export const PREVIEW_VALUES: Readonly<Record<string, string>> = {
+  artist: "Daft Punk",
+  artists: "Daft Punk, Romanthony",
+  title: "One More Time",
+  album: "Discovery",
+  id: "3135553",
+  index: "01",
+  playlist: "Roadtrip",
+};
+
+const TOKEN = /\{([^{}]*)\}/g;
+const UNSAFE = /[<>:"/\\|?*\u0000-\u001f]/g;
+
+/**
+ * Approximate the server's rendering for a preview. The server stays the
+ * authority: it validates the pattern on save and names the actual files.
+ */
+export function previewFilename(pattern: string): string {
+  const stem = pattern
+    .trim()
+    .replace(TOKEN, (token, name: string) => (name in PREVIEW_VALUES ? PREVIEW_VALUES[name].replace(UNSAFE, "_") : token))
+    .replace(/\s+/g, " ")
+    .trim();
+  return stem ? `${stem}.mp3` : "";
+}
+
+export interface DownloadChoice {
+  label: string;
+  /** null = let the server pick the default (or built-in) template. */
+  templateId: number | null;
+}
+
+/**
+ * Menu entries for a download action: the default first (served without a
+ * template id), then every other named template.
+ */
+export function downloadChoices(base: string, templates: readonly DownloadTemplate[]): DownloadChoice[] {
+  if (templates.length === 0) return [{ label: base, templateId: null }];
+  const defaults = templates.filter((template) => template.is_default);
+  if (defaults.length > 1) {
+    throw new Error(`Mehr als eine Standard-Download-Vorlage: ${defaults.map((template) => template.name).join(", ")}.`);
+  }
+  const fallback = defaults[0];
+  const choices: DownloadChoice[] = [
+    { label: fallback ? `${base} – ${fallback.name}` : `${base} – Standard`, templateId: null },
+  ];
+  for (const template of templates) {
+    if (template.id !== fallback?.id) choices.push({ label: `${base} – ${template.name}`, templateId: template.id });
+  }
+  return choices;
+}

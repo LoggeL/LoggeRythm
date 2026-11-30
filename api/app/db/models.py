@@ -83,9 +83,31 @@ class User(Base):
     likes: Mapped[list["Like"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    download_templates: Mapped[list["DownloadTemplate"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
     follows: Mapped[list["FollowedArtist"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class DownloadTemplate(Base):
+    """Named filename patterns a user picks when downloading songs or playlists."""
+
+    __tablename__ = "download_templates"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_download_template_user_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    track_pattern: Mapped[str] = mapped_column(String(200), nullable=False)
+    playlist_pattern: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    user: Mapped["User"] = relationship(back_populates="download_templates")
 
 
 class Playlist(Base):

@@ -145,6 +145,19 @@ def get_agent_manifest(request: Request, response: Response) -> AgentManifest:
                 "stream_api_tracks__deezer_id__stream_get",
             ),
             capability(
+                "download_track_file",
+                "GET returns the complete MP3 as an attachment named by the user's download template (template_id query parameter, else the default template, else the built-in pattern).",
+                "download_track_api_tracks__deezer_id__download_get",
+            ),
+            capability(
+                "download_templates",
+                "List, create, update and delete named filename templates for song downloads and playlist ZIP entries; one template can be the default.",
+                "list_download_templates_api_me_download_templates_get",
+                "create_download_template_api_me_download_templates_post",
+                "update_download_template_api_me_download_templates__template_id__patch",
+                "delete_download_template_api_me_download_templates__template_id__delete",
+            ),
+            capability(
                 "preload_track",
                 "Materialize a track on the server without returning its audio bytes.",
                 "preload_track_api_tracks__deezer_id__preload_post",
@@ -156,7 +169,7 @@ def get_agent_manifest(request: Request, response: Response) -> AgentManifest:
             ),
             capability(
                 "export_playlist_zip",
-                "GET returns an application/zip archive of the playlist's ordered MP3 tracks.",
+                "GET returns an application/zip archive of the playlist's ordered MP3 tracks; entry names follow the download template (template_id query parameter, else the default template).",
                 "export_playlist_api_playlists__playlist_id__export_get",
             ),
             capability(
