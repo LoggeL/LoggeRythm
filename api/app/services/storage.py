@@ -7,8 +7,15 @@ evicts tracks not played within ``STORAGE_RETENTION_DAYS`` days, except tracks
 that any user has liked or put into a playlist.
 
 Correctness guarantees:
-- per-track lock -> no concurrent double-download of the same id
-- atomic rename (.part -> final) -> never serve a half-written file
+- one in-flight download per (id, quality) (``_downloads``), shared by every
+  caller
+- per-track lock -> quality variants, sidecar writes and eviction serialize
+- atomic rename (.part -> final) -> the stored file is never half-written
+
+A cache miss on ``open_stream`` does not wait for the whole download: the
+growing ``.part`` file is streamed while Deezer delivers it (``Download``).
+Its final size is known before the first audio byte, so clients still get an
+exact Content-Length and can seek.
 """
 import glob
 import json
@@ -16,7 +23,7 @@ import logging
 import math
 import os
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -501,6 +508,324 @@ def get_meta(deezer_id: str) -> dict | None:
     return meta
 
 
+class StreamInterrupted(RuntimeError):
+    """A download being streamed failed or restarted with different bytes."""
+
+
+class _Attempt:
+    """One CDN fetch of a track into the ``.part`` file.
+
+    ``fd`` is a read-only descriptor on the file's inode, taken when the
+    attempt started. It stays valid when the file is renamed to its final path
+    or removed after a failure. Readers duplicate it, so the download closes
+    its own copy as soon as the attempt ends.
+    """
+
+    __slots__ = ("fd", "total", "written", "media_type", "dead")
+
+    def __init__(self, fd: int, total: int, written: int, media_type: str) -> None:
+        self.fd: int | None = fd
+        self.total = total
+        self.written = written
+        self.media_type = media_type
+        self.dead = False
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+class Download:
+    """A track download in flight, readable while it grows.
+
+    The writer (``deezer.download_song``) reports each attempt; readers block
+    until the bytes they need are flushed. A retry truncates the same file
+    with possibly different audio (another format), so it kills the previous
+    attempt and every reader of it fails instead of mixing two encodings.
+    """
+
+    def __init__(self, deezer_id: str, quality: str) -> None:
+        self.deezer_id = deezer_id
+        self.quality = quality
+        self._cond = threading.Condition()
+        self._attempt: _Attempt | None = None
+        self._path: str | None = None
+        self._error: BaseException | None = None
+        # Request bookkeeping of listeners that joined while it downloaded.
+        self._deferred: list[dict] = []
+
+    # -- writer side (called from the downloading thread) --------------------
+
+    def begin_attempt(self) -> None:
+        with self._cond:
+            if self._attempt is not None:
+                self._attempt.dead = True
+                self._attempt.close()
+                self._attempt = None
+            self._cond.notify_all()
+
+    def started(self, path: str, total: int, written: int, fmt: str) -> None:
+        if not 0 <= written < total:
+            raise ValueError(
+                f"Download of track {self.deezer_id} reported {written} of {total} bytes"
+            )
+        media_type = "audio/flac" if fmt.upper() == "FLAC" else "audio/mpeg"
+        fd = os.open(path, os.O_RDONLY)
+        with self._cond:
+            if self._attempt is not None:
+                os.close(fd)
+                raise RuntimeError(
+                    f"Download of track {self.deezer_id} started twice without a new attempt"
+                )
+            self._attempt = _Attempt(fd, total, written, media_type)
+            self._cond.notify_all()
+
+    def wrote(self, written: int) -> None:
+        with self._cond:
+            attempt = self._attempt
+            if attempt is None:
+                raise RuntimeError(
+                    f"Download of track {self.deezer_id} wrote bytes before it started"
+                )
+            if not attempt.written <= written <= attempt.total:
+                raise ValueError(
+                    f"Download of track {self.deezer_id} reported {written} bytes after "
+                    f"{attempt.written} of {attempt.total}"
+                )
+            attempt.written = written
+            self._cond.notify_all()
+
+    def _finish(self, path: str) -> list[dict]:
+        """Publish the stored path; returns the deferred request bookkeeping."""
+        with self._cond:
+            attempt = self._attempt
+            if attempt is not None:
+                if attempt.written != attempt.total:
+                    raise RuntimeError(
+                        f"Download of track {self.deezer_id} finished with "
+                        f"{attempt.written} of {attempt.total} bytes"
+                    )
+                # Readers that have not opened it yet use the stored path.
+                attempt.close()
+            self._path = path
+            deferred, self._deferred = self._deferred, []
+            self._cond.notify_all()
+            return deferred
+
+    def _fail(self, exc: BaseException) -> None:
+        with self._cond:
+            self._error = exc
+            self._deferred = []
+            if self._attempt is not None:
+                self._attempt.dead = True
+                self._attempt.close()
+            self._cond.notify_all()
+
+    # -- reader side ---------------------------------------------------------
+
+    def defer_request(self, request: dict) -> bool:
+        """Record ``request`` once the track is stored. False if the download
+        already ended (the caller handles the stored file itself)."""
+        with self._cond:
+            if self._path is not None or self._error is not None:
+                return False
+            self._deferred.append(request)
+            return True
+
+    def wait_complete(self) -> str:
+        """Block until the track is stored; returns its path or re-raises."""
+        with self._cond:
+            while self._path is None and self._error is None:
+                self._cond.wait()
+            if self._error is not None:
+                raise self._error
+            return self._path
+
+    def wait_streamable(self) -> "str | StreamingTrack":
+        """Block until the bytes can be served: the stored path once complete,
+        otherwise the growing attempt as soon as its final size is known."""
+        with self._cond:
+            while True:
+                if self._error is not None:
+                    raise self._error
+                if self._path is not None:
+                    return self._path
+                attempt = self._attempt
+                if attempt is not None and not attempt.dead:
+                    return StreamingTrack(self, attempt)
+                self._cond.wait()
+
+    def _check_alive(self, attempt: _Attempt) -> None:
+        if not attempt.dead:
+            return
+        if self._error is not None:
+            raise StreamInterrupted(
+                f"Download of track {self.deezer_id} failed while streaming: {self._error}"
+            ) from self._error
+        raise StreamInterrupted(
+            f"Download of track {self.deezer_id} restarted while streaming; "
+            "the bytes already sent belong to the abandoned attempt"
+        )
+
+    def _open_reader(self, attempt: _Attempt):
+        """A private unbuffered handle on the attempt's bytes."""
+        with self._cond:
+            self._check_alive(attempt)
+            if attempt.fd is not None:
+                return os.fdopen(os.dup(attempt.fd), "rb", buffering=0)
+            if self._path is None:
+                raise RuntimeError(
+                    f"Download of track {self.deezer_id} closed a live attempt "
+                    "without storing it"
+                )
+            # Finished: the attempt's inode is the stored file now.
+            return open(self._path, "rb", buffering=0)
+
+
+class StreamingTrack:
+    """A reader's view of one download attempt with a known final size."""
+
+    def __init__(self, download: Download, attempt: _Attempt) -> None:
+        self._download = download
+        self._attempt = attempt
+
+    @property
+    def size(self) -> int:
+        return self._attempt.total
+
+    @property
+    def media_type(self) -> str:
+        return self._attempt.media_type
+
+    def iter_range(self, start: int, end: int, chunk: int) -> Iterator[bytes]:
+        """Yield bytes ``start..end`` (inclusive), waiting for each to arrive.
+
+        Raises ``StreamInterrupted`` if the attempt dies; bytes are only
+        yielded after confirming the attempt was alive when they were read.
+        """
+        download = self._download
+        attempt = self._attempt
+        if not 0 <= start <= end < attempt.total:
+            raise ValueError(
+                f"Range {start}-{end} outside track {download.deezer_id} "
+                f"({attempt.total} bytes)"
+            )
+        cond = download._cond
+        with download._open_reader(attempt) as reader:
+            fd = reader.fileno()
+            pos = start
+            while pos <= end:
+                with cond:
+                    while attempt.written <= pos and not attempt.dead:
+                        cond.wait()
+                    download._check_alive(attempt)
+                    stop = min(attempt.written, end + 1)
+                data = os.pread(fd, min(chunk, stop - pos), pos)
+                with cond:
+                    # A retry truncates the file only after marking this
+                    # attempt dead, so bytes read while alive are the right ones.
+                    download._check_alive(attempt)
+                if not data:
+                    raise StreamInterrupted(
+                        f"Track {download.deezer_id} ended at byte {pos} although "
+                        f"{attempt.written} were reported written"
+                    )
+                pos += len(data)
+                yield data
+
+
+_downloads_guard = threading.Lock()
+_downloads: dict[tuple[str, str], Download] = {}
+
+
+def _claim(deezer_id: str, quality: str) -> tuple[Download, bool]:
+    """The in-flight download for this id and quality, and whether the caller
+    owns it (and must run it) or joins someone else's."""
+    key = (deezer_id, quality)
+    with _downloads_guard:
+        download = _downloads.get(key)
+        if download is not None:
+            return download, False
+        download = Download(deezer_id, quality)
+        _downloads[key] = download
+        return download, True
+
+
+def _stored_path(
+    deezer_id: str,
+    quality: str,
+    *,
+    requested_by_user_id: int | None,
+    source: str | None,
+    record_cache_hit: bool,
+) -> str | None:
+    """The stored file with retention reset and the request recorded, or None
+    on a cache miss."""
+    final = path_for_quality(deezer_id, quality)
+    if not os.path.exists(final):
+        return None
+    with _lock_for(deezer_id):
+        # Cleanup uses the same lock, so it cannot evict this track between the
+        # existence check and the retention update.
+        if not os.path.exists(final):
+            return None
+        _touch_record(
+            deezer_id,
+            requested_by_user_id=requested_by_user_id,
+            request_source=source,
+            record_request=record_cache_hit,
+        )
+        return final
+
+
+def _run(download: Download, request: dict) -> str:
+    """Execute an owned download and publish its outcome to every waiter."""
+    key = (download.deezer_id, download.quality)
+    try:
+        try:
+            path = _materialize_locked(download, **request)
+            deferred = download._finish(path)
+        except BaseException as exc:
+            # Waiters block until one of _finish/_fail; never leave them hanging.
+            download._fail(exc)
+            raise
+    finally:
+        # After the outcome is published: later callers either find the
+        # stored file or start a fresh download after a failure.
+        with _downloads_guard:
+            if _downloads.get(key) is download:
+                del _downloads[key]
+    failures = []
+    for joined in deferred:
+        try:
+            if _stored_path(download.deezer_id, download.quality, **joined) is None:
+                raise FileNotFoundError(
+                    f"Track {download.deezer_id} ({download.quality}) was evicted "
+                    "right after its download finished"
+                )
+        except Exception as exc:  # noqa: BLE001 - collected and raised below
+            failures.append(exc)
+    if failures:
+        raise ExceptionGroup(
+            f"Track {download.deezer_id} is stored, but recording "
+            f"{len(failures)} joined request(s) failed",
+            failures,
+        )
+    return path
+
+
+def _run_in_background(download: Download, request: dict) -> None:
+    try:
+        _run(download, request)
+    except BaseException:  # noqa: BLE001 - logged here, raised to every waiter
+        logger.exception(
+            "Background download of track %s (%s) failed",
+            download.deezer_id,
+            download.quality,
+        )
+
+
 def materialize(
     deezer_id: str,
     *,
@@ -512,9 +837,76 @@ def materialize(
     """Download + decrypt the track if not already stored. Returns the file path.
 
     Blocking (network + decrypt) -> call via run_in_threadpool from async code.
+    Concurrent callers share one download and its outcome.
     """
     _validate_request_source(source)
     validate_quality(quality)
+    request = {
+        "requested_by_user_id": requested_by_user_id,
+        "source": source,
+        "record_cache_hit": record_cache_hit,
+    }
+    download, owner = _claim(deezer_id, quality)
+    if owner:
+        return _run(download, request)
+    download.wait_complete()
+    stored = _stored_path(deezer_id, quality, **request)
+    if stored is None:
+        raise FileNotFoundError(
+            f"Track {deezer_id} ({quality}) was evicted right after its download finished"
+        )
+    return stored
+
+
+def open_stream(
+    deezer_id: str,
+    *,
+    requested_by_user_id: int | None = None,
+    source: str | None = None,
+    record_cache_hit: bool = True,
+    quality: str = "high",
+) -> "str | StreamingTrack":
+    """The stored path, or, on a cache miss, the download as soon as its
+    first bytes can be streamed. The download continues in the background
+    (and is stored) even if the listener disconnects.
+
+    Blocking -> call via run_in_threadpool from async code.
+    """
+    _validate_request_source(source)
+    validate_quality(quality)
+    request = {
+        "requested_by_user_id": requested_by_user_id,
+        "source": source,
+        "record_cache_hit": record_cache_hit,
+    }
+    stored = _stored_path(deezer_id, quality, **request)
+    if stored is not None:
+        return stored
+    download, owner = _claim(deezer_id, quality)
+    if owner:
+        threading.Thread(
+            target=_run_in_background,
+            args=(download, request),
+            name=f"download-{deezer_id}-{quality}",
+            daemon=True,
+        ).start()
+    elif not download.defer_request(request):
+        # It ended between the cache check and the claim.
+        stored = _stored_path(deezer_id, quality, **request)
+        if stored is not None:
+            return stored
+    return download.wait_streamable()
+
+
+def _materialize_locked(
+    download: Download,
+    *,
+    requested_by_user_id: int | None,
+    source: str | None,
+    record_cache_hit: bool,
+) -> str:
+    deezer_id = download.deezer_id
+    quality = download.quality
     final = path_for_quality(deezer_id, quality)
     # Serialize all quality variants, sidecar updates, and cleanup_old eviction
     # on a single per-track lock so concurrent quality downloads cannot clobber
@@ -540,10 +932,13 @@ def materialize(
         tmp_meta = sidecar + ".part"
         try:
             if quality == "high":
-                deezer.download_song(song, tmp)
+                deezer.download_song(song, tmp, progress=download)
             else:
                 deezer.download_song(
-                    song, tmp, fmt_override=_QUALITY_TO_DEEZER_FORMAT[quality]
+                    song,
+                    tmp,
+                    fmt_override=_QUALITY_TO_DEEZER_FORMAT[quality],
+                    progress=download,
                 )
             size = os.path.getsize(tmp)
             if size == 0:

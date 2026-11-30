@@ -145,7 +145,7 @@ class StorageBackedTestCase(unittest.TestCase):
         # Let the track in flight finish before the temp dir disappears.
         executor.shutdown(wait=True)
 
-    def write_audio(self, _song: dict, path: str) -> None:
+    def write_audio(self, _song: dict, path: str, progress=None) -> None:
         Path(path).write_bytes(b"downloaded audio")
 
     def downloaded_ids(self) -> list[str]:
@@ -166,7 +166,7 @@ class StorageBackedTestCase(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def download(_song: dict, path: str) -> None:
+        def download(_song: dict, path: str, progress=None) -> None:
             entered.set()
             if not release.wait(timeout=5):
                 raise AssertionError("gated download was never released")
@@ -294,7 +294,7 @@ class RadarPreloaderTests(StorageBackedTestCase):
         self.assertEqual(self.downloaded_ids(), ["431"])
 
     def test_failed_preload_is_logged_summarized_and_paused(self) -> None:
-        def download(song: dict, path: str) -> None:
+        def download(song: dict, path: str, progress=None) -> None:
             if song["SNG_ID"] == "502":
                 Path(path).write_bytes(b"partial")
                 raise storage.deezer.DeezerApiException(

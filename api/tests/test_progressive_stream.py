@@ -1,0 +1,394 @@
+"""A requested track streams while the server is still downloading it.
+
+Regression: a cache miss on ``/api/tracks/{id}/stream`` downloaded and
+decrypted the whole file before sending the first byte, so requesting a song
+that was not on the server yet took as long as the full Deezer download.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app.auth import get_current_user
+from app.db.models import Like, PlaylistTrack, StoredTrack, TrackRequest
+from app.routers import stream
+from app.services import deezer, storage
+
+HEADER = b"ID3-header"
+AUDIO = bytes(range(256)) * 16  # 4096 bytes
+TAIL = b"T" * 128
+TRACK = HEADER + AUDIO + TAIL
+
+
+class GatedDownload:
+    """A fake ``deezer.download_song`` that publishes progress like the real
+    one and pauses after the first half of the audio until released."""
+
+    def __init__(
+        self,
+        attempts: list[bytes] | None = None,
+        fail_after_first: Exception | None = None,
+        fmt: str = "MP3_320",
+    ):
+        self.attempts = attempts or [TRACK]
+        self.fail_after_first = fail_after_first
+        self.fmt = fmt
+        self.half_written = threading.Event()
+        self.release = threading.Event()
+        self.calls = 0
+
+    def __call__(self, _song: dict, path: str, *, progress=None, **_options) -> str:
+        self.calls += 1
+        assert progress is not None, "storage must pass a progress sink"
+        for number, content in enumerate(self.attempts):
+            progress.begin_attempt()
+            with open(path, "w+b") as fo:
+                fo.write(content[: len(HEADER)])
+                fo.flush()
+                progress.started(path, len(content), len(HEADER), self.fmt)
+                half = len(content) // 2
+                fo.write(content[len(HEADER) : half])
+                fo.flush()
+                progress.wrote(half)
+                self.half_written.set()
+                if not self.release.wait(5):
+                    raise AssertionError("test never released the download")
+                if self.fail_after_first is not None:
+                    raise self.fail_after_first
+                if number < len(self.attempts) - 1:
+                    continue  # simulate a truncated attempt that gets retried
+                fo.write(content[half:])
+                fo.flush()
+                progress.wrote(len(content))
+        return self.fmt
+
+
+class StorageTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        engine = create_engine(
+            f"sqlite:///{self.directory.name}/stream-test.db",
+            connect_args={"check_same_thread": False},
+        )
+        self.addCleanup(engine.dispose)
+        for model in (StoredTrack, Like, PlaylistTrack, TrackRequest):
+            model.__table__.create(engine)
+        self.sessions = sessionmaker(bind=engine, expire_on_commit=False)
+        self.enterContext(patch.object(storage, "SessionLocal", self.sessions))
+        self.enterContext(patch.dict(os.environ, {"STORAGE_DIR": f"{self.directory.name}/audio"}))
+        self.enterContext(patch.object(storage.audio_analysis, "schedule_analysis"))
+        self.enterContext(
+            patch.object(
+                storage.deezer,
+                "get_song_infos_from_deezer_website",
+                return_value={"SNG_TITLE": "Song", "ART_NAME": "Artist", "DURATION": "1"},
+            )
+        )
+
+    def use_download(self, download):
+        self.enterContext(patch.object(storage.deezer, "download_song", side_effect=download))
+        # Cleanups are LIFO: release, then wait, then undo the patches, so no
+        # background download outlives this test's files and database.
+        self.addCleanup(self.join_downloads)
+        if isinstance(download, GatedDownload):
+            self.addCleanup(download.release.set)
+        return download
+
+    def join_downloads(self, name: str = "download-") -> None:
+        for thread in threading.enumerate():
+            if thread.name.startswith(name):
+                thread.join(5)
+                self.assertFalse(thread.is_alive(), f"{thread.name} never finished")
+
+    def wait_until_done(self, track_id: str) -> None:
+        self.join_downloads(f"download-{track_id}-")
+
+    def requests(self) -> list[tuple]:
+        with self.sessions() as db:
+            rows = db.scalars(select(TrackRequest).order_by(TrackRequest.id)).all()
+            return [(r.user_id, r.deezer_id, r.source, r.materialized) for r in rows]
+
+
+class OpenStreamTests(StorageTestCase):
+    def test_cache_miss_streams_bytes_before_the_download_finishes(self) -> None:
+        download = self.use_download(GatedDownload())
+
+        track = storage.open_stream("301", requested_by_user_id=7, source="stream")
+
+        self.assertIsInstance(track, storage.StreamingTrack)
+        self.assertEqual(track.size, len(TRACK))
+        self.assertEqual(track.media_type, "audio/mpeg")
+        self.assertTrue(download.half_written.wait(5))
+        chunks = track.iter_range(0, len(TRACK) - 1, 1024)
+        first = next(chunks)
+        self.assertFalse(storage.is_ready("301"), "first bytes must arrive before the file is stored")
+        self.assertEqual(first, TRACK[:1024])
+
+        download.release.set()
+        self.assertEqual(first + b"".join(chunks), TRACK)
+        self.wait_until_done("301")
+        self.assertEqual(Path(storage.path_for("301")).read_bytes(), TRACK)
+        with self.sessions() as db:
+            self.assertEqual(db.get(StoredTrack, "301").size_bytes, len(TRACK))
+        self.assertEqual(self.requests(), [(7, "301", "stream", True)])
+
+    def test_quality_tiers_are_separate_downloads(self) -> None:
+        download = self.use_download(GatedDownload(fmt="FLAC"))
+        track = storage.open_stream("307", quality="lossless")
+        self.assertEqual(track.media_type, "audio/flac")
+        download.release.set()
+        self.wait_until_done("307")
+        self.assertTrue(storage.is_ready("307", "lossless"))
+        self.assertFalse(storage.is_ready("307", "high"))
+
+    def test_listeners_and_preloads_share_one_download(self) -> None:
+        download = self.use_download(GatedDownload())
+        first = storage.open_stream("302", requested_by_user_id=1, source="stream")
+        second = storage.open_stream("302", requested_by_user_id=2, source="stream")
+        preload_result: list[str] = []
+        preload = threading.Thread(
+            target=lambda: preload_result.append(
+                storage.materialize("302", requested_by_user_id=3, source="preload")
+            )
+        )
+        preload.start()
+
+        download.release.set()
+        self.assertEqual(b"".join(first.iter_range(0, len(TRACK) - 1, 999)), TRACK)
+        self.assertEqual(b"".join(second.iter_range(100, 200, 7)), TRACK[100:201])
+        preload.join(5)
+        self.wait_until_done("302")
+        self.assertEqual(preload_result, [storage.path_for("302")])
+        self.assertEqual(download.calls, 1)
+        # The owner materialized it; the joined listener and preload are hits.
+        self.assertCountEqual(
+            self.requests(),
+            [
+                (1, "302", "stream", True),
+                (2, "302", "stream", False),
+                (3, "302", "preload", False),
+            ],
+        )
+
+    def test_stored_track_is_served_from_disk_and_touched(self) -> None:
+        self.use_download(GatedDownload()).release.set()
+        stored = storage.materialize("303")
+        with patch.object(storage.deezer, "download_song", side_effect=AssertionError("re-download")):
+            self.assertEqual(storage.open_stream("303"), stored)
+
+    def test_restarted_attempt_interrupts_readers_of_the_abandoned_bytes(self) -> None:
+        retry = TRACK[:-1] + b"X"
+        download = self.use_download(GatedDownload(attempts=[TRACK, retry]))
+        track = storage.open_stream("304")
+        self.assertTrue(download.half_written.wait(5))
+        chunks = track.iter_range(0, len(TRACK) - 1, 1024)
+        self.assertEqual(next(chunks), TRACK[:1024])
+
+        download.release.set()
+        with self.assertRaisesRegex(storage.StreamInterrupted, "restarted while streaming"):
+            b"".join(chunks)
+        self.wait_until_done("304")
+        self.assertEqual(Path(storage.path_for("304")).read_bytes(), retry)
+
+    def test_failed_download_interrupts_readers_and_is_logged(self) -> None:
+        failure = deezer.DeezerApiException("CDN dropped the connection")
+        download = self.use_download(GatedDownload(fail_after_first=failure))
+        track = storage.open_stream("305")
+        self.assertTrue(download.half_written.wait(5))
+        chunks = track.iter_range(0, len(TRACK) - 1, 1024)
+        self.assertEqual(next(chunks), TRACK[:1024])
+
+        with self.assertLogs(storage.logger, "ERROR") as logs:
+            download.release.set()
+            with self.assertRaisesRegex(storage.StreamInterrupted, "CDN dropped the connection"):
+                b"".join(chunks)
+            self.wait_until_done("305")
+        self.assertIn("Background download of track 305 (high) failed", logs.output[0])
+        self.assertFalse(storage.is_ready("305"))
+        self.assertFalse(Path(storage.path_for("305") + ".part").exists())
+        self.assertEqual(self.requests(), [])
+
+    def test_failure_before_any_byte_is_raised_to_the_listener(self) -> None:
+        def unavailable(_song, _path, **_options):
+            raise deezer.Deezer404Exception("withdrawn")
+
+        self.use_download(unavailable)
+        with self.assertLogs(storage.logger, "ERROR"):
+            with self.assertRaisesRegex(deezer.Deezer404Exception, "withdrawn"):
+                storage.open_stream("306")
+            self.wait_until_done("306")
+
+
+class StreamEndpointTests(StorageTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        app = FastAPI()
+        app.include_router(stream.router)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=1, preferred_quality=None
+        )
+        self.client = TestClient(app)
+
+    def test_cache_miss_answers_with_exact_length_while_downloading(self) -> None:
+        download = self.use_download(GatedDownload())
+        download.release.set()
+        response = self.client.get("/api/tracks/311/stream")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-length"], str(len(TRACK)))
+        self.assertEqual(response.headers["accept-ranges"], "bytes")
+        self.assertEqual(response.headers["x-audio-quality"], "high")
+        self.assertEqual(response.content, TRACK)
+
+    def test_range_on_a_growing_track_is_206_with_total_size(self) -> None:
+        download = self.use_download(GatedDownload())
+        response_holder: list = []
+        request = threading.Thread(
+            target=lambda: response_holder.append(
+                self.client.get("/api/tracks/312/stream", headers={"Range": "bytes=10-"})
+            )
+        )
+        request.start()
+        self.assertTrue(download.half_written.wait(5))
+        download.release.set()
+        request.join(5)
+        response = response_holder[0]
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response.headers["content-range"], f"bytes 10-{len(TRACK) - 1}/{len(TRACK)}")
+        self.assertEqual(response.headers["content-type"], "audio/mpeg")
+        self.assertNotIn("etag", response.headers)
+        self.assertEqual(response.content, TRACK[10:])
+
+    def test_range_beyond_the_track_is_416_on_a_growing_track(self) -> None:
+        download = self.use_download(GatedDownload())
+        response = self.client.get(
+            "/api/tracks/313/stream", headers={"Range": f"bytes={len(TRACK)}-"}
+        )
+        download.release.set()
+        self.assertEqual(response.status_code, 416)
+        self.assertEqual(response.headers["content-range"], f"bytes */{len(TRACK)}")
+
+    def test_withdrawn_track_is_404(self) -> None:
+        def unavailable(_song, _path, **_options):
+            raise deezer.Deezer404Exception("withdrawn")
+
+        self.use_download(unavailable)
+        with self.assertLogs(storage.logger, "ERROR"):
+            response = self.client.get("/api/tracks/314/stream")
+            self.wait_until_done("314")
+        self.assertEqual(response.status_code, 404)
+
+
+class FakeCdnResponse:
+    def __init__(self, body: bytes, headers: dict[str, str]):
+        self.body = body
+        self.headers = headers
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def iter_content(self, size: int):
+        for i in range(0, len(self.body), size):
+            yield self.body[i : i + size]
+
+
+class Recorder:
+    def __init__(self, path: str):
+        self.path = path
+        self.events: list[tuple] = []
+
+    def begin_attempt(self) -> None:
+        self.events.append(("begin",))
+
+    def started(self, path: str, total: int, written: int, fmt: str) -> None:
+        # The header must already be readable through another handle.
+        self.events.append(("started", total, written, fmt, os.path.getsize(path)))
+
+    def wrote(self, written: int) -> None:
+        self.events.append(("wrote", written, os.path.getsize(self.path)))
+
+
+class FetchToFileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = f"{directory.name}/track.part"
+        self.session = MagicMock()
+        self.enterContext(patch.object(deezer, "session", self.session))
+        self.enterContext(
+            patch.object(deezer, "writeid3v2", lambda fo, _song, **_kw: fo.write(HEADER))
+        )
+        self.song = {"SNG_ID": "1", "SNG_TITLE": "Song", "FILESIZE_MP3_320": "0"}
+        self.key = deezer.calcbfkey("1")
+
+    def fetch(self, body: bytes, headers: dict[str, str], progress=None, fmt="MP3_320") -> None:
+        self.session.get.return_value = FakeCdnResponse(body, headers)
+        deezer._fetch_to_file(
+            "https://cdn.test/a", self.key, self.song, fmt, self.path, progress=progress
+        )
+
+    def test_reports_exact_final_size_before_audio_and_flushed_progress(self) -> None:
+        body = os.urandom(200 * 1024)
+        recorder = Recorder(self.path)
+        self.fetch(body, {"Content-Length": str(len(body))}, recorder)
+
+        total = len(HEADER) + len(body) + 128
+        self.assertEqual(recorder.events[0], ("begin",))
+        self.assertEqual(
+            recorder.events[1], ("started", total, len(HEADER), "MP3_320", len(HEADER))
+        )
+        wrote = [event for event in recorder.events if event[0] == "wrote"]
+        self.assertGreater(len(wrote), 2)
+        for _, written, on_disk in wrote:
+            self.assertGreaterEqual(on_disk, written)
+        self.assertEqual(wrote[-1][1], total)
+        self.assertEqual(os.path.getsize(self.path), total)
+        self.assertEqual(
+            self.session.get.call_args.kwargs["headers"], {"Accept-Encoding": "identity"}
+        )
+
+    def test_flac_has_no_tags_so_the_size_is_the_cdn_length(self) -> None:
+        body = os.urandom(10 * 1024)
+        recorder = Recorder(self.path)
+        self.fetch(body, {"Content-Length": str(len(body))}, recorder, fmt="FLAC")
+        self.assertEqual(recorder.events[1], ("started", len(body), 0, "FLAC", 0))
+        self.assertEqual(os.path.getsize(self.path), len(body))
+
+    def test_short_body_is_a_retryable_truncation(self) -> None:
+        body = os.urandom(8192)
+        with self.assertRaisesRegex(deezer.TruncatedDownload, "CDN announced 9000"):
+            self.fetch(body, {"Content-Length": "9000"})
+
+    def test_missing_content_length_fails_loudly(self) -> None:
+        with self.assertRaisesRegex(deezer.DeezerApiException, "no Content-Length"):
+            self.fetch(os.urandom(8192), {})
+
+    def test_encoded_body_fails_loudly(self) -> None:
+        with self.assertRaisesRegex(deezer.DeezerApiException, "Content-Encoding 'gzip'"):
+            self.fetch(os.urandom(8192), {"Content-Length": "8192", "Content-Encoding": "gzip"})
+
+    def test_short_announced_size_is_rejected_before_writing(self) -> None:
+        self.song["FILESIZE_MP3_320"] = "100000"
+        with self.assertRaisesRegex(deezer.TruncatedDownload, "CDN offers 8192"):
+            self.fetch(os.urandom(8192), {"Content-Length": "8192"})
+        self.assertFalse(os.path.exists(self.path))
+
+
+if __name__ == "__main__":
+    unittest.main()

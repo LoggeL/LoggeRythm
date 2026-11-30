@@ -602,7 +602,7 @@ class AdminUsageTests(unittest.TestCase):
                 "DURATION": "180",
             }
 
-        def fake_download(_song: dict, path: str) -> None:
+        def fake_download(_song: dict, path: str, progress=None) -> None:
             Path(path).write_bytes(b"0123456789" * 100)  # 1000 bytes
 
         with (

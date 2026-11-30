@@ -125,6 +125,9 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         }
 
         class _DummyHttpStream:
+            def __init__(self, size: int) -> None:
+                self.headers = {"Content-Length": str(size)}
+
             def __enter__(self):
                 return self
 
@@ -135,20 +138,23 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
                 return None
 
         class _DummySession:
+            def __init__(self, size: int) -> None:
+                self.size = size
+
             def get(self, *_args, **_kwargs):
-                return _DummyHttpStream()
+                return _DummyHttpStream(self.size)
 
         mp3_out = self.tmp_path / "out.mp3"
         mp3_body = b"\xff\xfb" + b"\x00" * 5000
 
-        def fake_decrypt_mp3(_resp, _key, fo) -> int:
+        def fake_decrypt_mp3(_resp, _key, fo, _on_progress=None) -> int:
             fo.write(mp3_body)
             return len(mp3_body)
 
         with (
             patch.object(deezer, "sound_format", "MP3_320"),
             patch.object(deezer, "get_song_url", return_value="https://cdn.example/a"),
-            patch.object(deezer, "session", _DummySession()),
+            patch.object(deezer, "session", _DummySession(len(mp3_body))),
             patch.object(deezer, "decryptfile", side_effect=fake_decrypt_mp3),
             patch.object(deezer, "downloadpicture") as mock_cover,
         ):
@@ -163,13 +169,13 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         flac_out = self.tmp_path / "out.flac"
         flac_bytes = b"fLaC" + b"\x00\x00\x00\x22" + b"\x11" * 5000
 
-        def fake_decrypt_flac(_resp, _key, fo) -> int:
+        def fake_decrypt_flac(_resp, _key, fo, _on_progress=None) -> int:
             fo.write(flac_bytes)
             return len(flac_bytes)
 
         with (
             patch.object(deezer, "get_song_url", return_value="https://cdn.example/f"),
-            patch.object(deezer, "session", _DummySession()),
+            patch.object(deezer, "session", _DummySession(len(flac_bytes))),
             patch.object(deezer, "decryptfile", side_effect=fake_decrypt_flac),
             patch.object(deezer, "writeid3v2") as mock_v2,
             patch.object(deezer, "writeid3v1_1") as mock_v1,

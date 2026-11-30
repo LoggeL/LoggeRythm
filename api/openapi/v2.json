@@ -15322,7 +15322,7 @@
     },
     "/api/tracks/{deezer_id}/stream": {
       "get": {
-        "description": "Materializes and returns audio bytes (audio/mpeg or audio/flac), with a 206 response for a valid single Range request and ETag/Cache-Control headers. Supports optional quality tiers (lossless, high, saver).",
+        "description": "Materializes and returns audio bytes (audio/mpeg or audio/flac), with a 206 response for a valid single Range request and ETag/Cache-Control headers. Supports optional quality tiers (lossless, high, saver). A cache miss streams while the server downloads; the full size is known up front, and the ETag is only sent once the file is stored.",
         "operationId": "stream_api_tracks__deezer_id__stream_get",
         "parameters": [
           {
