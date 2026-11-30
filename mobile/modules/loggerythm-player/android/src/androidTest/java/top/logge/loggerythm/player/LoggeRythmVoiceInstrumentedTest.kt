@@ -131,6 +131,35 @@ class LoggeRythmVoiceInstrumentedTest {
   }
 
   @Test
+  fun carOpensOneLazyPlaylistAndKeepsItsTracksAcrossAnIndexUpdate() {
+    connectPlatformBrowser()
+    bindPersistenceOnMain()
+    val id = "catalog:playlist:7"
+    val index = BrowseTreeSpec(container(LoggeRythmPlayerRuntime.BROWSE_ROOT_ID, "Music",
+      listOf(container("library:playlists", "Playlists", listOf(container(id, "Night Drive", emptyList()))))),
+      BrowseCatalogSession(binding, VOICE_COOKIE))
+    installPolicyAndTreeOnMain(index)
+    assertTrue(recordedApiPaths.isEmpty())
+
+    val done = CountDownLatch(1)
+    val result = AtomicReference<List<String>>()
+    onLooper {
+      requireNotNull(browser).subscribe(id, Bundle(), object : MediaBrowser.SubscriptionCallback() {
+        override fun onChildrenLoaded(parentId: String?, children: List<MediaBrowser.MediaItem>?, options: Bundle?) {
+          result.set(children?.mapNotNull { it.mediaId })
+          done.countDown()
+        }
+        override fun onError(parentId: String?, options: Bundle?) { done.countDown() }
+      })
+    }
+    assertTrue(done.await(DEVICE_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+    assertEquals(listOf("playlist:7:0:9001", "playlist:7:1:9001"), result.get())
+    instrumentation.runOnMainSync { LoggeRythmPlayerRuntime.installBrowseIndex(index) }
+    assertEquals(2, LoggeRythmPlayerRuntime.playableBrowseChildren(id)?.mediaItems?.size)
+    assertEquals(listOf("/api/playlists/7"), recordedApiPaths.toList())
+  }
+
+  @Test
   fun androidAutoLiveSearchStructuredVoiceAndFailLoudErrorsWorkEndToEnd() {
     val connected = connectPlatformBrowser()
     bindPersistenceOnMain()
@@ -195,7 +224,7 @@ class LoggeRythmVoiceInstrumentedTest {
         currentTitle == "Digital Love"
     }
     assertTrue(recordedApiPaths.any { it.startsWith("/api/search?q=Discovery+Daft+Punk&type=album") })
-    assertTrue(recordedApiPaths.contains("/api/albums/302127"))
+    assertTrue(recordedApiPaths.contains("/api/albums/302127?summary=true"))
     awaitJournalIdle()
 
     // 4. Fail-loud car errors: 500 -> SEARCH_NETWORK_ERROR, 401 -> SIGNED_OUT, [] -> SEARCH_NO_MATCH.
@@ -439,7 +468,11 @@ class LoggeRythmVoiceInstrumentedTest {
             .put(catalogTrackJson("302127", "Discovery", "Daft Punk", "Discovery", albumId = "302127"))
           jsonResponse(req, 200, albums.toString())
         }
-        pathWithQuery == "/api/albums/302127" -> {
+        pathWithQuery == "/api/playlists/7" -> {
+          val song = catalogTrackJson("9001", "Digital Love", "Daft Punk", "Discovery")
+          jsonResponse(req, 200, JSONObject().put("name", "Night Drive").put("tracks", JSONArray().put(song).put(song)).toString())
+        }
+        pathWithQuery == "/api/albums/302127?summary=true" -> {
           val detail = JSONObject()
             .put("id", "302127")
             .put("title", "Discovery")

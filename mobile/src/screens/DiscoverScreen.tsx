@@ -1,3 +1,5 @@
+import { strings } from '../localization';
+import { useReleasesSnapshot } from './useCatalogSnapshot';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
@@ -59,7 +61,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
   useTvFocusReturn({ scope: 'discover', active: isFocused, enabled: tv.isTv });
   const charts = useQuery(musicQueries.charts());
   const genres = useQuery(musicQueries.genres());
-  const releases = useQuery(musicQueries.newReleases());
+  const releases = useReleasesSnapshot();
   const ownPlaylists = useQuery(musicQueries.playlists(scope));
   const communityPlaylists = useQuery(musicQueries.publicPlaylists(scope));
   const playlistsModel = useMemo(
@@ -249,6 +251,10 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
             id="new-releases"
             onLayout={({ nativeEvent }) => { sectionOffsets.current['new-releases'] = nativeEvent.layout.y; }}
             title={catalogStrings.discover.newReleases}
+            subtitle={[
+              releases.updatedAt && strings.home.lastUpdated(new Date(releases.updatedAt).toLocaleString()),
+              releases.isFetching && releases.total ? `${releases.completed}/${releases.total}` : null,
+            ].filter(Boolean).join(' · ') || undefined}
             skeleton="rail"
             hasData={releases.data !== undefined}
             empty={(releases.data?.length ?? 0) === 0}

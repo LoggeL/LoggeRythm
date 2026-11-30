@@ -56,7 +56,7 @@ vi.mock('../config', () => ({
 vi.mock('../data', () => ({
   musicCacheScope: () => 'https://music.example.test::user:7',
   musicQueries: {
-    homeMixes: () => ({ queryKey: ['home', 'mixes'] }),
+    shelfItems: () => ({ queryKey: ['home', 'mixes'] }),
     personalMixes: () => ({ queryKey: ['home', 'personal-mixes'] }),
   },
 }));

@@ -9,11 +9,15 @@ from ..auth import get_current_user
 from ..db.models import User
 from ..schemas.track import (
     AlbumDetail,
+    AlbumGenre,
     AlbumSummary,
     ArtistDetail,
+    ArtistProfile,
+    DeezerPlaylistDetail,
     ArtistSummary,
     Genre,
     GenreDetail,
+    GenreChart,
     PlaylistSearchResult,
     Track,
 )
@@ -137,18 +141,42 @@ async def new_releases() -> list[dict]:
         raise to_http(e)
 
 
-@router.get("/genres/{genre_id}", response_model=GenreDetail)
-async def genre(genre_id: str) -> dict:
+@router.get("/genres/{genre_id}/profile", response_model=Genre)
+async def genre_profile(genre_id: str):
     try:
-        return await run_in_threadpool(dc.genre_detail, genre_id)
+        return await run_in_threadpool(dc.genre_profile, genre_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/genres/{genre_id}/chart", response_model=GenreChart)
+async def genre_chart(genre_id: str):
+    try:
+        return await run_in_threadpool(dc.genre_chart, genre_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/albums/{album_id}/genres", response_model=list[AlbumGenre])
+async def album_genres(album_id: str):
+    try:
+        return await run_in_threadpool(dc.album_genres, album_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/genres/{genre_id}", response_model=GenreDetail)
+async def genre(genre_id: str, summary: bool = False) -> dict:
+    try:
+        return await run_in_threadpool(dc.genre_detail, genre_id, enrich=not summary)
     except dc.DeezerClientError as e:
         raise to_http(e)
 
 
 @router.get("/albums/{album_id}", response_model=AlbumDetail)
-async def album(album_id: str) -> dict:
+async def album(album_id: str, summary: bool = False) -> dict:
     try:
-        return await run_in_threadpool(dc.album_detail, album_id)
+        return await run_in_threadpool(dc.album_detail, album_id, enrich=not summary)
     except dc.DeezerClientError as e:
         raise to_http(e)
 
@@ -159,6 +187,38 @@ async def artist(artist_id: str) -> dict:
         return await run_in_threadpool(dc.artist_detail, artist_id)
     except dc.DeezerClientError as e:
         raise to_http(e)
+
+
+@router.get("/artists/{artist_id}/profile", response_model=ArtistProfile)
+async def artist_profile(artist_id: str) -> dict:
+    try:
+        return await run_in_threadpool(dc.artist_profile, artist_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/artists/{artist_id}/top", response_model=list[Track])
+async def artist_top(artist_id: str) -> list[dict]:
+    try:
+        return await run_in_threadpool(dc.artist_top, artist_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/artists/{artist_id}/albums", response_model=list[AlbumSummary])
+async def artist_discography(artist_id: str) -> list[dict]:
+    try:
+        return await run_in_threadpool(dc.artist_discography, artist_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
+
+
+@router.get("/artists/{artist_id}/related", response_model=list[ArtistSummary])
+async def related_artists(artist_id: str) -> list[dict]:
+    try:
+        return await run_in_threadpool(dc.related_artists, artist_id)
+    except dc.DeezerClientError as e:
+        raise to_http(e) from e
 
 
 class ArtistAbout(BaseModel):
@@ -178,9 +238,9 @@ async def artist_about(name: str = Query(default="")) -> dict:
     return info if info is not None else {}
 
 
-@router.get("/deezer-playlist/{playlist_id}")
-async def deezer_playlist(playlist_id: str) -> dict:
+@router.get("/deezer-playlist/{playlist_id}", response_model=DeezerPlaylistDetail)
+async def deezer_playlist(playlist_id: str, summary: bool = False) -> dict:
     try:
-        return await run_in_threadpool(dc.playlist_detail, playlist_id)
+        return await run_in_threadpool(dc.playlist_detail, playlist_id, enrich=not summary)
     except dc.DeezerClientError as e:
         raise to_http(e)

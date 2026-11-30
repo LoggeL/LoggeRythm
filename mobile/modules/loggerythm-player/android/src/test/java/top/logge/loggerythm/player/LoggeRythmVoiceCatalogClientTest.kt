@@ -15,6 +15,22 @@ import org.junit.Test
 
 class LoggeRythmVoiceCatalogClientTest {
   @Test
+  fun openingOnePlaylistFolderFetchesOneDetailAndKeepsDuplicateOccurrences() {
+    withTlsServer { server, origin, client ->
+      val session = BrowseCatalogSession(LoggeRythmPersistedSessionBinding(accountScope = "user:7", origin = origin), "sf_session=test")
+      val song = trackJson("3135556", "Example", "Artist", "Album")
+      val body = JSONObject().put("name", "Night Drive").put("tracks", JSONArray().put(song).put(song))
+      server.enqueue(MockResponse().setBody(body.toString()))
+      val items = client.browseFolder(session, "catalog:playlist:7")
+      assertEquals(listOf("playlist:7:0:3135556", "playlist:7:1:3135556"), items.map { it.id })
+      assertEquals("/api/playlists/7", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+      assertEquals(1, server.requestCount)
+      server.enqueue(MockResponse().setResponseCode(503))
+      assertThrows(LoggeRythmVoiceException::class.java) { client.browseFolder(session, "catalog:mood:chill") }
+    }
+  }
+
+  @Test
   fun searchTracksForBrowseSendsCookieDeduplicatesAndBuildsPhoneCompatibleExtras() {
     withTlsServer { server, origin, client ->
       val body = JSONArray()
@@ -176,7 +192,7 @@ class LoggeRythmVoiceCatalogClientTest {
       )
 
       assertEquals("/api/search?q=Discovery+Daft+Punk&type=album", server.takeRequest(1, TimeUnit.SECONDS)?.path)
-      assertEquals("/api/albums/302127", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+      assertEquals("/api/albums/302127?summary=true", server.takeRequest(1, TimeUnit.SECONDS)?.path)
       assertEquals("Discovery", selection.matchedTitle)
       assertEquals(1, selection.startIndex)
       assertEquals(2, selection.items.size)
@@ -195,12 +211,7 @@ class LoggeRythmVoiceCatalogClientTest {
       )
       server.enqueue(
         MockResponse().setResponseCode(200).setBody(
-          JSONObject()
-            .put("id", "27")
-            .put("name", "Daft Punk")
-            .put("top", JSONArray().put(trackJson(id = "3135553", title = "One More Time", artist = "Daft Punk", album = "Discovery")))
-            .put("albums", JSONArray())
-            .toString(),
+          JSONArray().put(trackJson(id = "3135553", title = "One More Time", artist = "Daft Punk", album = "Discovery")).toString(),
         ),
       )
 
@@ -223,16 +234,8 @@ class LoggeRythmVoiceCatalogClientTest {
           JSONArray().put(JSONObject().put("id", "28").put("name", "Justice")).toString(),
         ),
       )
-      server.enqueue(
-        MockResponse().setResponseCode(200).setBody(
-          JSONObject()
-            .put("id", "28")
-            .put("name", "Justice")
-            .put("top", JSONArray())
-            .put("albums", JSONArray().put(JSONObject().put("id", "9001").put("title", "Cross")))
-            .toString(),
-        ),
-      )
+      server.enqueue(MockResponse().setBody("[]"))
+      server.enqueue(MockResponse().setBody(JSONArray().put(JSONObject().put("id", "9001").put("title", "Cross")).toString()))
       server.enqueue(
         MockResponse().setResponseCode(200).setBody(
           JSONObject()
@@ -323,7 +326,7 @@ class LoggeRythmVoiceCatalogClientTest {
       )
       assertEquals("/api/playlists", server.takeRequest(1, TimeUnit.SECONDS)?.path)
       assertEquals("/api/search/playlist?q=Synthwave", server.takeRequest(1, TimeUnit.SECONDS)?.path)
-      assertEquals("/api/deezer-playlist/908622995", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+      assertEquals("/api/deezer-playlist/908622995?summary=true", server.takeRequest(1, TimeUnit.SECONDS)?.path)
       assertEquals("Synthwave Classics", catalog.matchedTitle)
       assertEquals("Nightcall", catalog.items.single().title)
       assertTrue(LoggeRythmCarLibraryState.hasPhoneTrackMetadata(catalog.items.single().extrasJson))

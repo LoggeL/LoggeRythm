@@ -73,7 +73,7 @@ class InviteInfo(BaseModel):
 
 class DeezerStatus(BaseModel):
     arl_configured: bool
-    arl_ok: bool
+    arl_ok: bool | None
     quality: str
 
 
@@ -261,10 +261,16 @@ def deduplicate_likes(
     )
 
 
+@router.get("/status/deezer", response_model=bool)
+def deezer_login_status(_admin: User = Depends(require_admin)) -> bool:
+    return bool(cfg.DEEZER_ARL) and deezer_client.health()
+
+
 @router.get("/status", response_model=StatusInfo)
 def system_status(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    check_deezer: bool = True,
 ) -> StatusInfo:
     """Aggregate health/diagnostics for admins: Deezer auth, storage, users, …"""
 
@@ -274,7 +280,7 @@ def system_status(
     # Deezer: report configured + live login health. The health probe hits the
     # network; it runs in FastAPI's threadpool since this route is sync.
     arl_configured = bool(cfg.DEEZER_ARL)
-    arl_ok = deezer_client.health() if arl_configured else False
+    arl_ok = deezer_login_status(_admin) if check_deezer else (None if arl_configured else False)
 
     os.makedirs(STORAGE_DIR, exist_ok=True)
     usage = shutil.disk_usage(STORAGE_DIR)

@@ -192,13 +192,14 @@ class Genre(BaseModel):
     picture: str = ""
 
 
-class GenreDetail(BaseModel):
-    id: str
-    name: str = ""
-    picture: str = ""
+class GenreChart(BaseModel):
     tracks: list["Track"] = Field(default_factory=list)
     albums: list["AlbumSummary"] = Field(default_factory=list)
     artists: list["ArtistSummary"] = Field(default_factory=list)
+
+
+class GenreDetail(Genre, GenreChart):
+    pass
 
 
 class AlbumGenre(BaseModel):
@@ -222,12 +223,19 @@ class AlbumDetail(BaseModel):
     tracks: list[Track] = Field(default_factory=list)
 
 
-class ArtistDetail(BaseModel):
+class DeezerPlaylistDetail(BaseModel):
     id: str
-    name: str = ""
-    picture: str = ""
+    name: str
+    cover: str
+    tracks: list[Track]
+
+
+class ArtistProfile(ArtistSummary):
     fans: int = 0
     albums_count: int = 0
+
+
+class ArtistDetail(ArtistProfile):
     top: list[Track] = Field(default_factory=list)
     albums: list[AlbumSummary] = Field(default_factory=list)
     related: list[ArtistSummary] = Field(default_factory=list)

@@ -152,10 +152,10 @@ export function createArtistFollowMutationOptions({
       updateCachedFollowState(queryClient, scope, artist, nextFollowing);
       safelyNotifySuccess(onMutationSuccess);
 
+      void refreshLibraryAutoBrowse(refreshAutoBrowse, onAutoBrowseError);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
         queryClient.invalidateQueries({ queryKey: queryKeys.home.personalized(scope) }),
-        refreshLibraryAutoBrowse(refreshAutoBrowse, onAutoBrowseError),
       ]);
     },
     onError: (error) => safelyNotifyError(onMutationError, error),

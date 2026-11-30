@@ -65,7 +65,7 @@ export default function MixScreen(props: MixScreenProps) {
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
   const queryOptions: UseQueryOptions<HomeShelf[], Error> = PERSONAL_MIX_KEYS.has(mixKey)
     ? (musicQueries.personalMixes(scope) as UseQueryOptions<HomeShelf[], Error>)
-    : (musicQueries.homeMixes(scope) as UseQueryOptions<HomeShelf[], Error>);
+    : (musicQueries.shelfItems(scope, mixKey.startsWith('byl-') ? 'because' : 'mixes', mixKey) as UseQueryOptions<HomeShelf[], Error>);
   const mixes = useQuery({
     ...queryOptions,
     enabled: validRoute,

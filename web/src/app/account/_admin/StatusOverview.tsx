@@ -24,7 +24,9 @@ export function StatusBody({ status }: { status: SystemStatus }) {
   const environmentIsProduction = status.system.app_env === "production" || status.system.app_env === "prod";
   const cookiesAreCritical = environmentIsProduction && !status.system.cookie_secure;
   const systemNeedsCheck = !status.system.jwt_secure || cookiesAreCritical;
-  const deezerLabel = status.deezer.arl_ok ? "Angemeldet" : status.deezer.arl_configured ? "ARL ungültig" : "Kein ARL";
+  const unverified = status.deezer.arl_ok === null;
+  const deezerTone = unverified ? "neutral" : status.deezer.arl_ok ? "ok" : "critical";
+  const deezerLabel = unverified ? "Prüfung ausstehend" : status.deezer.arl_ok ? "Angemeldet" : status.deezer.arl_configured ? "ARL ungültig" : "Kein ARL";
   const diskUsage = `${formatBytes(status.storage.disk_used)} von ${formatBytes(status.storage.disk_total)} belegt`;
   const integrationsConfigured =
     Number(status.integrations.spotify_configured) +
@@ -33,7 +35,7 @@ export function StatusBody({ status }: { status: SystemStatus }) {
     Number(status.integrations.google_oauth_configured);
 
   const faults: Fault[] = [];
-  if (!status.deezer.arl_ok) {
+  if (status.deezer.arl_ok === false) {
     faults.push({
       target: "status-deezer",
       area: "Deezer",
@@ -67,13 +69,13 @@ export function StatusBody({ status }: { status: SystemStatus }) {
           <span aria-hidden="true" className="text-subtle">
             /
           </span>
-          <span>{healthy ? "OK" : "Gestört"}</span>
+          <span>{healthy && unverified ? "Prüfung ausstehend" : healthy ? "OK" : "Gestört"}</span>
         </p>
         <h2
           id="system-overview-title"
           className={`mt-3 text-[clamp(2rem,5.4vw,3.75rem)] font-extrabold leading-[0.98] tracking-[-0.045em] [overflow-wrap:anywhere] [text-wrap:balance] ${healthy ? "" : "text-danger"}`}
         >
-          {healthy ? "Alle Kernsysteme laufen" : faults.length === 1 ? "1 Störung braucht deine Aufmerksamkeit" : `${faults.length} Störungen brauchen deine Aufmerksamkeit`}
+          {healthy && unverified ? "Deezer-Anmeldung noch ungeprüft" : healthy ? "Alle Kernsysteme laufen" : faults.length === 1 ? "1 Störung braucht deine Aufmerksamkeit" : `${faults.length} Störungen brauchen deine Aufmerksamkeit`}
         </h2>
 
         {!healthy && (
@@ -96,7 +98,7 @@ export function StatusBody({ status }: { status: SystemStatus }) {
         )}
 
         <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
-          <Signal label="Deezer" value={deezerLabel} tone={status.deezer.arl_ok ? "ok" : "critical"} />
+          <Signal label="Deezer" value={deezerLabel} tone={deezerTone} />
           <Signal label="Speicher" value={`${diskShown} % belegt`} tone={diskTone} />
           <Signal label="JWT-Secret" value={status.system.jwt_secure ? "Sicher" : "Standardwert"} tone={status.system.jwt_secure ? "ok" : "critical"} />
           <Signal label="Umgebung" value={status.system.app_env} tone={environmentIsProduction ? "ok" : "neutral"} />
@@ -109,16 +111,16 @@ export function StatusBody({ status }: { status: SystemStatus }) {
           index="01"
           title="Deezer-Authentifizierung"
           Icon={KeyIcon}
-          summary={<Pill tone={status.deezer.arl_ok ? "ok" : "critical"}>{status.deezer.arl_ok ? "Angemeldet" : status.deezer.arl_configured ? "ARL ungültig oder abgelaufen" : "Kein ARL gesetzt"}</Pill>}
+          summary={<Pill tone={deezerTone}>{deezerLabel}</Pill>}
         >
           <Row label="ARL-Token konfiguriert">
             <Pill tone={status.deezer.arl_configured ? "ok" : "critical"}>{status.deezer.arl_configured ? "Ja" : "Nein"}</Pill>
           </Row>
           <Row label="Login funktioniert">
-            <Pill tone={status.deezer.arl_ok ? "ok" : "critical"}>{status.deezer.arl_ok ? "Ja" : "Nein"}</Pill>
+            <Pill tone={deezerTone}>{unverified ? "Ausstehend" : status.deezer.arl_ok ? "Ja" : "Nein"}</Pill>
           </Row>
           <Row label="Audioqualität">{status.deezer.quality}</Row>
-          {!status.deezer.arl_ok && (
+          {status.deezer.arl_ok === false && (
             <p className="error-panel mt-2">
               Die Deezer-Anmeldung ist fehlgeschlagen, vollständige Titel können nicht geladen werden. Setze ein gültiges <code className="font-mono text-xs">DEEZER_ARL</code> in der
               API-Konfiguration und starte den Dienst neu.

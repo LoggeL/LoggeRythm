@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { LyricsVariant } from '../../api/endpoints';
@@ -61,6 +61,7 @@ export interface LyricsPanelViewProps {
   onUserScrollStart?: () => void;
   onSyncToCurrent?: () => void;
   variant?: LyricsVariant;
+  showingStandardForAi?: boolean;
   onToggleVariant?: () => void;
   onShareLine?: (index: number) => void;
   shareError?: string | null;
@@ -202,6 +203,7 @@ export function LyricsPanelView({
   onUserScrollStart,
   onSyncToCurrent,
   variant = 'default',
+  showingStandardForAi = false,
   onToggleVariant,
   onShareLine,
   shareError = null,
@@ -215,6 +217,7 @@ export function LyricsPanelView({
     isStale,
     fetchStatus,
   });
+  const refreshLabel = showingStandardForAi ? strings.player.lyrics.aiPending : strings.player.lyrics.refreshing;
   const lines = response?.lines ?? EMPTY_LINES;
   const isSynced = response?.synced === true;
   const isInstrumental = response?.instrumental === true;
@@ -461,21 +464,21 @@ export function LyricsPanelView({
         <AppText
           testID="lyrics-refreshing"
           accessibilityRole="progressbar"
-          accessibilityLabel={strings.player.lyrics.refreshing}
+          accessibilityLabel={refreshLabel}
           accessibilityLiveRegion="polite"
           variant="caption"
           color="secondary"
           align="center"
           style={styles.status}
         >
-          {strings.player.lyrics.refreshing}
+          {refreshLabel}
         </AppText>
       ) : null}
 
       {visual.notice === 'cached-refresh-error' ? (
         <CachedNotice
           testID="lyrics-cached-error"
-          message={strings.player.lyrics.cachedRefreshFailed}
+          message={showingStandardForAi ? strings.player.lyrics.aiFailed : strings.player.lyrics.cachedRefreshFailed}
           retryBusy={isFetching}
           onRetry={onRetry}
         />
@@ -504,7 +507,12 @@ export function LyricsPanelView({
         </AppText>
       ) : null}
 
-      {visual.notice === 'stale' ? (
+      {showingStandardForAi && !isPending && !isFetching && !error && fetchStatus !== 'paused' ? (
+        <AppText accessibilityLiveRegion="polite" variant="caption" color="secondary" style={styles.status}>
+          {strings.player.lyrics.aiUnavailable}
+        </AppText>
+      ) : null}
+      {visual.notice === 'stale' && !showingStandardForAi ? (
         <AppText
           testID="lyrics-stale"
           accessibilityLiveRegion="polite"
@@ -531,15 +539,19 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
   const [shareError, setShareError] = useState<string | null>(null);
   const variant: LyricsVariant =
     variantState.trackId === track.id ? variantState.variant : 'default';
-  const query = useQuery(
-    musicQueries.lyrics(track.artist, track.title, track.id, variant, {
-      album: track.album,
-      durationSec: track.duration_sec,
-    }),
-  );
+  const lookup = { album: track.album, durationSec: track.duration_sec };
+  const standard = useQuery(musicQueries.lyrics(track.artist, track.title, track.id, 'default', lookup));
+  const ai = useQuery({
+    ...musicQueries.lyrics(track.artist, track.title, track.id, 'ai', lookup),
+    enabled: variant === 'ai',
+  });
+  const query = variant === 'ai' ? ai : standard;
+  const showingStandardForAi = variant === 'ai' && !!standard.data?.lines?.length &&
+    !ai.data?.lines?.length && !ai.data?.instrumental;
+  const response = showingStandardForAi ? standard.data : query.data;
   const reducedMotion = useReducedMotion();
-  const isSynced = query.data?.synced === true;
-  const lines = useMemo(() => query.data?.lines ?? EMPTY_LINES, [query.data?.lines]);
+  const isSynced = response?.synced === true;
+  const lines = response?.lines ?? EMPTY_LINES;
   const activeIndex = isSynced ? activeLyricIndex(lines, position) : -1;
   const listRef = useRef<FlatList<LyricsLine>>(null);
   const previousFollow = useRef<LyricsFollowIdentity | null>(null);
@@ -629,7 +641,8 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
 
   return (
     <MemoLyricsPanelView
-      response={query.data}
+      response={response}
+      showingStandardForAi={showingStandardForAi}
       error={query.error}
       isPending={query.isPending}
       isFetching={query.isFetching}

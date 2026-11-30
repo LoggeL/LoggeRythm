@@ -155,7 +155,12 @@ internal data class BrowseNodeSpec(
       "groupTitle=<redacted>)"
 }
 
-internal data class BrowseTreeSpec(val root: BrowseNodeSpec) {
+internal data class BrowseCatalogSession(val binding: LoggeRythmPersistedSessionBinding, val cookie: String) {
+  override fun toString(): String = "BrowseCatalogSession(<redacted>)"
+}
+
+internal data class BrowseTreeSpec(val root: BrowseNodeSpec, val catalog: BrowseCatalogSession? = null,
+                                  val invalidate: String? = null) {
   override fun toString(): String = "BrowseTreeSpec(root=<redacted>)"
 }
 
@@ -340,13 +345,27 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
 
   fun parseBrowseTree(treeJson: String): BrowseTreeSpec {
     val value = parseObject(treeJson)
-    requireExactKeys(value, setOf("root"), setOf("root"))
+    requireExactKeys(value, setOf("root", "catalog", "invalidate"), setOf("root"))
+    val catalog = if (value.has("catalog")) {
+      val auth = requiredObject(value, "catalog")
+      requireExactKeys(auth, setOf("accountScope", "origin", "headers"), setOf("accountScope", "origin", "headers"))
+      val binding = LoggeRythmPersistedSessionBinding(
+        requiredString(auth, "accountScope", MAX_ACCOUNT_SCOPE_LENGTH),
+        requiredString(auth, "origin", MAX_ORIGIN_LENGTH),
+      )
+      LoggeRythmPersistedSessionBindingPolicy.requireValid(binding)
+      BrowseCatalogSession(binding, optionalHeaders(auth) ?: fail("browse-session-cookie-missing"))
+    } else null
     val rootValue = requiredObject(value, "root")
     val seen = mutableSetOf<String>()
     val nodeCount = intArrayOf(0)
     val root = parseBrowseNode(rootValue, 0, seen, nodeCount)
     if (root.playable) fail("browse-root-playable")
-    return BrowseTreeSpec(root)
+    val invalidate = if (value.has("invalidate")) value.getString("invalidate") else null
+    if (invalidate != null && invalidate !in setOf("catalog:", "catalog:playlist:", "catalog:radar")) {
+      fail("browse-invalidation-invalid")
+    }
+    return BrowseTreeSpec(root, catalog, invalidate)
   }
 
   fun parseLikedTrackIds(trackIdsJson: String?): Set<String>? {
@@ -704,7 +723,7 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
   companion object {
     internal const val MAX_BROWSE_DEPTH = 8
     internal const val MAX_BROWSE_NODES = 5_000
-    private const val MAX_BROWSE_CHILDREN = 1_000
+    const val MAX_BROWSE_CHILDREN = 1_000
     private const val MAX_COOKIE_LENGTH = 4_096
     private const val MAX_EXTRAS_ARRAY_LENGTH = 256
     private const val MAX_EXTRAS_DEPTH = 6

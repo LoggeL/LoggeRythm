@@ -358,6 +358,26 @@ internal object LoggeRythmPlayerRuntime {
     LoggeRythmCacheServiceBridge.queueChanged(revision)
   }
 
+  /** Keep an opened folder across independent index updates for the same authenticated library. */
+  fun installBrowseIndex(index: BrowseTreeSpec): RuntimeBrowseTree {
+    val previous = persistedBrowseTree()
+    if (index.catalog == null || previous?.catalog != index.catalog) {
+      return installBrowseTree(index.copy(invalidate = null))
+    }
+    fun downloads(root: BrowseNodeSpec) = root.children.find { it.id == "library:downloads" }
+    if (downloads(previous.root) != downloads(index.root)) return installBrowseTree(index.copy(invalidate = null))
+    val oldFolders = previous.root.children.flatMap { it.children }.associateBy { it.id }
+    val categories = index.root.children.map { category ->
+      category.copy(children = category.children.map { folder ->
+        val old = oldFolders[folder.id]
+        if (folder.id.startsWith("catalog:") && old != null &&
+            index.invalidate?.let(folder.id::startsWith) != true &&
+            old.copy(children = emptyList()) == folder) old else folder
+      })
+    }
+    return installBrowseTree(index.copy(root = index.root.copy(children = categories), invalidate = null))
+  }
+
   @OptIn(UnstableApi::class)
   fun installBrowseTree(spec: BrowseTreeSpec): RuntimeBrowseTree {
     if (spec.root.id != BROWSE_ROOT_ID) {
@@ -365,12 +385,17 @@ internal object LoggeRythmPlayerRuntime {
     }
     val (installed, change) = synchronized(lock) {
       val binding = sessionBinding ?: throw PlayerProtocolException("player-session-unbound")
+      if (spec.catalog != null && spec.catalog.binding != binding) {
+        throw PlayerProtocolException("browse-catalog-binding-mismatch")
+      }
       val revision = generation.incrementAndGet()
       val cookies = mutableListOf<Pair<String, String?>>()
       val nodes = linkedMapOf<String, RuntimeBrowseNode>()
       val parents = linkedMapOf<String, String>()
 
       fun visit(node: BrowseNodeSpec, parentId: String?) {
+        if (nodes.size >= LoggeRythmPlayerProtocol.MAX_BROWSE_NODES) throw PlayerProtocolException("browse-node-limit-exceeded")
+        if (nodes.containsKey(node.id)) throw PlayerProtocolException("browse-id-duplicate")
         val source = if (node.playable) {
           PlayerItemSpec(
             id = node.id,
@@ -493,7 +518,8 @@ internal object LoggeRythmPlayerRuntime {
    */
   fun sessionCookieForCurrentOrigin(): Pair<String, String>? = synchronized(lock) {
     val binding = sessionBinding ?: return@synchronized null
-    val cookie = cookieVault.sessionCookieForOrigin(binding.origin) ?: return@synchronized null
+    val cookie = browseTreeSpec?.catalog?.takeIf { it.binding == binding }?.cookie
+      ?: cookieVault.sessionCookieForOrigin(binding.origin) ?: return@synchronized null
     binding.origin to cookie
   }
 

@@ -5,6 +5,7 @@ import type {
   AdminUser,
   Album,
   AlbumSummary,
+  CatalogState,
   Artist,
   ArtistAbout,
   ArtistSummary,
@@ -221,6 +222,9 @@ export const api = {
   homeMixes: () => req<HomeShelf[]>(`/home/mixes`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
   homePersonalMixes: () => req<HomeShelf[]>(`/home/personal-mixes`),
   becauseYouListened: () => req<HomeShelf[]>(`/home/because-you-listened`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
+  sectionKeys: (group: string) => req<string[]>(`/home/sections/${group}`),
+  sectionItems: (group: string, key: string) =>
+    req<HomeShelf[]>(`/home/sections/${group}/items?key=${encodeURIComponent(key)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
   homeChartsCollections: () => req<HomeShelf[]>(`/home/charts-collections`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
   /** Every track carries `radar_reason`: the watched artist that put it in the radar. */
   releaseRadar: async (refresh = false): Promise<RadarTrack[]> => {
@@ -240,13 +244,22 @@ export const api = {
   homeMood: (tag: string) =>
     req<Track[]>(`/home/mood/${encodeURIComponent(tag)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
   genres: () => req<Genre[]>(`/genres`),
-  genre: (id: string) => req<GenreDetail>(`/genres/${encodeURIComponent(id)}`),
+  genreProfile: (id: string) => req<Genre>(`/genres/${encodeURIComponent(id)}/profile`),
+  genreChart: (id: string) => req<Pick<GenreDetail, "albums" | "artists" | "tracks">>(`/genres/${encodeURIComponent(id)}/chart`),
+  albumGenres: (id: string) => req<Album["genres"]>(`/albums/${encodeURIComponent(id)}/genres`),
+  genre: (id: string) => req<GenreDetail>(`/genres/${encodeURIComponent(id)}?summary=true`),
+  radarState: (refresh = false) => req<CatalogState<RadarTrack>>(`/home/release-radar/state?refresh=${refresh}`),
+  releasesState: (refresh = false) => req<CatalogState<AlbumSummary>>(`/home/new-releases/state?refresh=${refresh}`),
   newReleases: () => req<AlbumSummary[]>(`/new-releases`),
   track: (id: string, signal?: AbortSignal) =>
     req<Track>(`/tracks/${encodeURIComponent(id)}`, { signal }),
   trackAudioMeta: (id: string) =>
     req<unknown>(`/tracks/${encodeURIComponent(id)}/audio-meta`, { timeoutMs: 60_000 }),
-  album: (id: string) => req<Album>(`/albums/${encodeURIComponent(id)}`),
+  album: (id: string) => req<Album>(`/albums/${encodeURIComponent(id)}?summary=true`),
+  artistProfile: (id: string) => req<Omit<Artist, "top" | "albums" | "related">>(`/artists/${encodeURIComponent(id)}/profile`),
+  artistTop: (id: string) => req<Track[]>(`/artists/${encodeURIComponent(id)}/top`),
+  artistAlbums: (id: string) => req<AlbumSummary[]>(`/artists/${encodeURIComponent(id)}/albums`),
+  artistRelated: (id: string) => req<ArtistSummary[]>(`/artists/${encodeURIComponent(id)}/related`),
   artist: (id: string) => req<Artist>(`/artists/${encodeURIComponent(id)}`),
   artistAbout: (name: string) =>
     req<ArtistAbout>(`/artist-about?name=${encodeURIComponent(name)}`),
@@ -503,7 +516,7 @@ export const api = {
 
   // Deezer playlist (public) → playable tracks
   deezerPlaylist: (id: string) =>
-    req<DeezerPlaylistDetail>(`/deezer-playlist/${encodeURIComponent(id)}`),
+    req<DeezerPlaylistDetail>(`/deezer-playlist/${encodeURIComponent(id)}?summary=true`),
 
   // Song radio (seed track → similar tracks) & multi-seed radio (playlists/liked)
   radio: (deezerId: string) =>
@@ -594,7 +607,8 @@ export const api = {
     }),
 
   // Admin system status / health & usage
-  adminStatus: () => req<SystemStatus>(`/admin/status`),
+  adminStatus: () => req<SystemStatus>("/admin/status?check_deezer=false"),
+  adminDeezerStatus: () => req<boolean>("/admin/status/deezer"),
   adminUsage: (range: AdminUsageRange = "all") =>
     req<unknown>(`/admin/usage?range=${encodeURIComponent(range)}`),
   adminUsageUser: (userId: string | number, range: AdminUsageRange = "all") =>
@@ -638,7 +652,7 @@ export const api = {
       body: JSON.stringify({ nickname }),
     }),
   partyUpdateSettings: (code: string, patch: PartySettingsUpdate) =>
-    req<PartyState>(`/party/${encodeURIComponent(code)}/settings`, {
+    req<PartyState>(`/party/${encodeURIComponent(code)}/settings?defer_auto_dj=true`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
@@ -651,7 +665,7 @@ export const api = {
       },
     ),
   partyRemoveTrack: (code: string, itemId: number) =>
-    req<void>(`/party/${encodeURIComponent(code)}/tracks/${itemId}`, {
+    req<void>(`/party/${encodeURIComponent(code)}/tracks/${itemId}?defer_auto_dj=true`, {
       method: "DELETE",
     }),
   partyReorder: (code: string, ids: number[]) =>
@@ -660,7 +674,7 @@ export const api = {
       body: JSON.stringify({ ids }),
     }),
   partySetCurrent: (code: string, index: number) =>
-    req<void>(`/party/${encodeURIComponent(code)}/current`, {
+    req<void>(`/party/${encodeURIComponent(code)}/current?defer_auto_dj=true`, {
       method: "PATCH",
       body: JSON.stringify({ index }),
     }),
@@ -691,9 +705,9 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ member_key: memberKey }),
     }),
-  partyAutoDjFill: (code: string, count = 5) =>
+  partyAutoDjFill: (code: string, count = 5, seedItemId?: number) =>
     req<PartyState>(
-      `/party/${encodeURIComponent(code)}/auto-dj/fill?count=${encodeURIComponent(String(count))}`,
+      `/party/${encodeURIComponent(code)}/auto-dj/fill?count=${encodeURIComponent(String(count))}${seedItemId === undefined ? "" : `&seed_item_id=${encodeURIComponent(String(seedItemId))}`}`,
       { method: "POST", timeoutMs: DISCOVERY_TIMEOUT_MS },
     ),
   partyReact: (code: string, emoji: string) =>
@@ -702,7 +716,7 @@ export const api = {
       body: JSON.stringify({ emoji }),
     }),
   partyVoteSkip: (code: string) =>
-    req<PartyVoteSkipResult>(`/party/${encodeURIComponent(code)}/vote-skip`, {
+    req<PartyVoteSkipResult>(`/party/${encodeURIComponent(code)}/vote-skip?defer_auto_dj=true`, {
       method: "POST",
     }),
 

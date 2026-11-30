@@ -65,8 +65,8 @@ import {
   isCurrentSearchQuery,
   isSearchableQuery,
   normalizeSearchInput,
-  orderedPlaylistTrackIds,
   pickSearchTopResult,
+  playSearchPlaylist,
   scheduleSearchDebounce,
   searchInputReducer,
   type SearchRouteCallbacks,
@@ -109,6 +109,8 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const [tab, setTab] = useState<SearchTab>('all');
   const [sort, setSort] = useState<SearchSort>('relevance');
   const [actionError, setActionError] = useState<string | null>(null);
+  const playlistRequest = useRef(0);
+
   const [startingPlaylist, setStartingPlaylist] = useState<string | null>(null);
   const [manualImporting, setManualImporting] = useState(false);
 
@@ -331,6 +333,8 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   // section would be surprising.
   const playWithRadio = useCallback(
     (track: Track) => {
+      playlistRequest.current += 1;
+      setStartingPlaylist(null);
       Keyboard.dismiss();
       rememberCurrentQuery();
       setActionError(null);
@@ -367,27 +371,22 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
     [library.matches, playWithRadio],
   );
 
+  useEffect(() => () => {
+    playlistRequest.current += 1;
+    setStartingPlaylist(null);
+  }, [isFocused, accountScope]);
+
   const startDeezerPlaylist = useCallback(
     async (playlistId: string) => {
+      const request = ++playlistRequest.current;
       setStartingPlaylist(playlistId);
       setActionError(null);
       rememberCurrentQuery();
       try {
-        const playlist = await queryClient.fetchQuery(musicQueries.deezerPlaylist(playlistId));
-        if (playlist.tracks.length === 0) throw new Error(strings.search.noResults);
-        const fullTracks = await Promise.all(
-          orderedPlaylistTrackIds(playlist.tracks).map((id) =>
-            queryClient.fetchQuery(musicQueries.track(id)),
-          ),
-        );
-        await playTracks(fullTracks, 0, {
-          context: {
-            type: 'collection',
-            id: `deezer-playlist:${playlistId}`,
-            label: playlist.name,
-          },
-        });
+        await playSearchPlaylist(playlistId, (id) => queryClient.fetchQuery(musicQueries.deezerPlaylist(id)),
+          playTracks, () => request === playlistRequest.current);
       } catch (error: unknown) {
+        if (request !== playlistRequest.current) return;
         console.error('Search playlist playback failed', error);
         const detail = formatSearchErrorDetail(error);
         setActionError(
@@ -396,7 +395,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             : strings.search.playlistLoadFailed,
         );
       } finally {
-        setStartingPlaylist(null);
+        if (request === playlistRequest.current) setStartingPlaylist(null);
       }
     },
     [queryClient, rememberCurrentQuery],

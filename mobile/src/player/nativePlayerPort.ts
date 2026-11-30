@@ -8,6 +8,7 @@ import {
   type BackgroundEvent,
   type BackgroundEventHandler,
   type BrowseCategory,
+  type BrowseCatalogSession,
   type BrowseItem,
   type CommandRejectedEvent,
   type EventPayloadByEvent,
@@ -1208,13 +1209,13 @@ export class NativeBackedPlayerPort implements PlayerPort {
     }), { enabled });
   }
 
-  setBrowseTree(categories: readonly BrowseCategory[]): Promise<void> {
+  setBrowseTree(categories: readonly BrowseCategory[], catalog?: BrowseCatalogSession, invalidate?: string): Promise<void> {
     validateBrowseTree(categories);
     this.rememberBrowseSources(categories);
     const nativeTree = mapBrowseTreeToNative(categories);
     return this.scheduleAwaitable(
       'setBrowseTree',
-      () => this.dependencies.nativeModule.setBrowseTree(safeJson(nativeTree)),
+      () => this.dependencies.nativeModule.setBrowseTree(safeJson(catalog ? { ...nativeTree, catalog, invalidate } : nativeTree)),
       () => undefined,
       false,
     );

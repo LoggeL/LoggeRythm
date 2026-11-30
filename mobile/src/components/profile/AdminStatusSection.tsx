@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminStatus } from '../../api/types';
-import { musicQueries } from '../../data';
+import { musicQueries, musicRepository } from '../../data';
 import { resolveRemoteVisualState, type RemoteFetchStatus } from '../../data/remoteState';
 import { strings } from '../../localization';
 import { colors, layout, radii, spacing } from '../../theme';
@@ -180,7 +180,9 @@ export function AdminStatusSectionView({
               badge={
                 !data.deezer.arl_configured
                   ? { label: copy.missing, tone: 'danger' }
-                  : data.deezer.arl_ok
+                  : data.deezer.arl_ok === null
+                    ? { label: strings.admin.loading, tone: 'neutral' }
+                    : data.deezer.arl_ok
                     ? { label: copy.ok, tone: 'success' }
                     : { label: copy.error, tone: 'danger' }
               }
@@ -296,15 +298,20 @@ export interface AdminStatusSectionProps {
 
 export function AdminStatusSection({ scope, onNavigateTab }: AdminStatusSectionProps) {
   const statusQuery = useQuery(musicQueries.adminStatus(scope));
+  const probe = useQuery({
+    queryKey: [...musicQueries.adminStatus(scope).queryKey, 'deezer'],
+    queryFn: ({ signal }) => musicRepository.getAdminDeezerStatus(signal),
+  });
+  const status = statusQuery.data;
   return (
     <AdminStatusSectionView
-      data={statusQuery.data}
+      data={status && { ...status, deezer: { ...status.deezer, arl_ok: probe.data ?? status.deezer.arl_ok } }}
       pending={statusQuery.isPending}
       fetching={statusQuery.isFetching}
       fetchStatus={statusQuery.fetchStatus}
       stale={statusQuery.isStale}
-      error={statusQuery.error}
-      onRefresh={() => void statusQuery.refetch()}
+      error={statusQuery.error ?? probe.error}
+      onRefresh={() => { void statusQuery.refetch(); void probe.refetch(); }}
       onNavigateTab={onNavigateTab}
     />
   );

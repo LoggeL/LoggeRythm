@@ -16,7 +16,7 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(139);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(151);
     expect(GENERATED_API_OPERATIONS.download_track_api_tracks__deezer_id__download_get).toEqual({
       method: 'GET',
       path: '/api/tracks/{deezer_id}/download',

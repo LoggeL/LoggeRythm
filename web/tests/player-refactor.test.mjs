@@ -150,10 +150,11 @@ test("choosing a track or clearing the queue cancels pending radio ownership", a
   const clearedRequest = deferred();
   api.radio.mock.mockImplementation(() => clearedRequest.promise);
   const clearedPending = startTrackRadio(track(4));
+  assert.deepEqual(ids(), ["4"]);
   state().clearQueue();
   clearedRequest.resolve([track(5)]);
   await clearedPending;
-  assert.deepEqual(ids(), ["2"]);
+  assert.deepEqual(ids(), ["4"]);
   assert.equal(state().radioActive, false);
 });
 
@@ -174,10 +175,11 @@ test("choosing another queued entry cancels a pending radio start", async (t) =>
   const request = deferred();
   t.mock.method(api, "radio", () => request.promise);
   const pending = startTrackRadio(track(3));
+  state().appendToQueue([track(2)]);
   state().jumpTo(1);
   request.resolve([track(4)]);
   await pending;
-  assert.deepEqual(ids(), ["1", "2"]);
+  assert.deepEqual(ids(), ["3", "2"]);
   assert.equal(state().index, 1);
   assert.equal(state().radioActive, false);
 });

@@ -326,7 +326,7 @@ export default function TrackLikeButton({
       queryClient,
       scope,
       track,
-      refreshAutoBrowse: refreshBrowseTree,
+      refreshAutoBrowse: () => refreshBrowseTree('likes'),
       onMutationError: () => {
         clearCelebration();
         notifyFailure(strings.player.likeFailed);

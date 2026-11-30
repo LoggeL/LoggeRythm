@@ -2,6 +2,15 @@
 export type DeezerId = string;
 export type PlaylistEntryId = number;
 
+export interface CatalogState<T> {
+  state: "loading" | "ready" | "failed";
+  completed: number;
+  total: number;
+  updated_at: string | null;
+  items: T[] | null;
+  error: string | null;
+}
+
 export interface ArtistRef {
   id: string | number;
   name: string;
@@ -242,9 +251,12 @@ export interface ArtistSummary {
   picture: string;
 }
 
-export interface ArtistDetail extends ArtistSummary {
+export interface ArtistProfile extends ArtistSummary {
   fans: number;
   albums_count: number;
+}
+
+export interface ArtistDetail extends ArtistProfile {
   top: Track[];
   albums: AlbumSummary[];
   related: ArtistSummary[];
@@ -273,11 +285,13 @@ export interface Genre {
   picture: string;
 }
 
-export interface GenreDetail extends Genre {
+export interface GenreChart {
   tracks: Track[];
   albums: AlbumSummary[];
   artists: ArtistSummary[];
 }
+
+export type GenreDetail = Genre & GenreChart;
 
 export interface HomeShelf {
   key: string;
@@ -670,14 +684,11 @@ export interface ImportJobDetail extends ImportJobStatus {
   result: ResolveResult | null;
 }
 
-/** The unmodeled Deezer-playlist route omits Track.release_date. */
-export type DeezerPlaylistTrack = Omit<Track, 'release_date'>;
-
 export interface DeezerPlaylistDetail {
   id: DeezerId;
   name: string;
   cover: string;
-  tracks: DeezerPlaylistTrack[];
+  tracks: Track[];
 }
 
 export interface LyricsWord {
@@ -1035,7 +1046,7 @@ export interface AdminInvite {
 export interface AdminStatus {
   deezer: {
     arl_configured: boolean;
-    arl_ok: boolean;
+    arl_ok: boolean | null;
     quality: string;
   };
   storage: {

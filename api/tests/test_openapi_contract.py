@@ -237,9 +237,11 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 142)
-        self.assertEqual(len(schema["paths"]), 126)
-        self.assertEqual(len(operation_ids), 139)
+        self.assertEqual(len(schemas), 147)
+        self.assertEqual(len(schema["paths"]), 138)
+        self.assertEqual(len(operation_ids), 151)
+        for suffix in ("profile", "top", "albums", "related"):
+            self.assertIn(f"/api/artists/{{artist_id}}/{suffix}", schema["paths"])
         self.assertIn("/api/admin/likes/deduplicate", schema["paths"])
         self.assertIn("/api/admin/usage", schema["paths"])
         self.assertIn("/api/admin/usage/users/{user_id}", schema["paths"])

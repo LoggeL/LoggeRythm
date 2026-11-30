@@ -49,6 +49,9 @@ const stubs = {
     `import {createElement} from ${JSON.stringify(reactUrl)}; export default function ShelfCard({shelf, statusBadge}) {return createElement('p', null, shelf.title, statusBadge ? ' [' + statusBadge + ']' : '');}`,
   ),
 };
+stubs["@/hooks/useHomeShelves"] = moduleUrl(
+  `import {useQuery} from ${JSON.stringify(stubs["@tanstack/react-query"])}; export const useHomeShelves = (g, owner) => useQuery({queryKey:[g === 'mixes' ? 'home-mixes' : 'because-you-listened', owner],enabled:!!owner});`,
+);
 // The shared primitives and the history hook are the real implementations.
 await compileInto(stubs, [
   ["@/hooks/useRecentTracks", "src/hooks/useRecentTracks.ts"],

@@ -63,7 +63,7 @@ test("a list that repeats a playlist is rejected instead of quietly thinned out"
   assert.throws(() => mergeDiscoverPlaylists([], [playlist(6), playlist("6")]), /Community-Playlists enthalten die Playlist 6 mehrfach/);
 });
 
-test("the row has data only once both lists have loaded", () => {
+test("available playlists appear while the other source is loading", () => {
   const ready = discoverPlaylistsQuery(loaded([playlist(1)]), loaded([playlist(2)]));
   assert.deepEqual(ready.data.map((entry) => entry.playlist.id), [1, 2]);
   assert.deepEqual([ready.isLoading, ready.isError, ready.error, ready.isFetching], [false, false, null, false]);
@@ -72,23 +72,23 @@ test("the row has data only once both lists have loaded", () => {
     discoverPlaylistsQuery(source({ isLoading: true, isFetching: true }), loaded([playlist(2)])),
     discoverPlaylistsQuery(loaded([playlist(1)]), source({ isLoading: true, isFetching: true })),
   ]) {
-    assert.equal(pending.data, undefined);
-    assert.equal(pending.isLoading, true);
+    assert.equal(pending.data.length, 1);
+    assert.equal(pending.isLoading, false);
     assert.equal(pending.isFetching, true);
     assert.equal(pending.isError, false);
   }
 });
 
-test("a failure of either list is the row's failure and hides the other half", () => {
+test("a failure names its source and leaves the successful playlists usable", () => {
   const ownFailed = discoverPlaylistsQuery(failed("Playlists: HTTP 500"), loaded([playlist(2)]));
   assert.equal(ownFailed.isError, true);
   assert.equal(ownFailed.error.message, "Playlists: HTTP 500");
-  assert.equal(ownFailed.data, undefined);
+  assert.deepEqual(ownFailed.data.map(({playlist}) => playlist.id), [2]);
 
   const communityFailed = discoverPlaylistsQuery(loaded([playlist(1)]), failed("Public: HTTP 503"));
   assert.equal(communityFailed.isError, true);
   assert.equal(communityFailed.error.message, "Public: HTTP 503");
-  assert.equal(communityFailed.data, undefined);
+  assert.deepEqual(communityFailed.data.map(({playlist}) => playlist.id), [1]);
 });
 
 test("two failures are both named", () => {

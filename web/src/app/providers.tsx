@@ -13,7 +13,13 @@ import {
 } from "@/lib/queryPersistence";
 import { shouldRetryQuery } from "@/lib/rateLimit";
 
-const STALE_TIME_BY_ROOT: Record<string, number> = {
+const STALE_TIME_BY_ROOT: Record<(typeof PERSISTED_QUERY_ROOTS)[number], number> = {
+  "home-shelf": 60 * 60_000,
+  "home-shelf-index": 60 * 60_000,
+  "chart-shelf": 60 * 60_000,
+  "chart-index": 60 * 60_000,
+  "new-releases-state": 60 * 60_000,
+  "home-personal-mixes": 15 * 60_000,
   "home-mixes": 60 * 60 * 1000,
   "because-you-listened": 60 * 60 * 1000,
   "home-collections": 15 * 60 * 1000,

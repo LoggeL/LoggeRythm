@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { useHomeShelves } from "@/hooks/useHomeShelves";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -38,21 +40,26 @@ export default function HomePage() {
   const playQueue = usePlayerStore((state) => state.playQueue);
   const recent = useRecentTracks();
   const userId = me ? String(me.id) : null;
-  const mixes = useQuery<HomeShelf[]>({
-    queryKey: ["home-mixes", userId],
-    queryFn: () => api.homeMixes(),
-    enabled: userId !== null,
-  });
+  const mixes = useHomeShelves("mixes", userId);
   const personalMixes = useQuery<HomeShelf[]>({
     queryKey: ["home-personal-mixes", userId],
     queryFn: () => api.homePersonalMixes(),
     enabled: userId !== null,
   });
-  const becauseYouListened = useQuery<HomeShelf[]>({
-    queryKey: ["because-you-listened", userId],
-    queryFn: () => api.becauseYouListened(),
-    enabled: userId !== null,
-  });
+  const discoveryArea = useRef<HTMLDivElement>(null);
+  const [nearDiscovery, setNearDiscovery] = useState(false);
+  useEffect(() => {
+    if (!discoveryArea.current || nearDiscovery) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearDiscovery(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "400px" });
+    observer.observe(discoveryArea.current);
+    return () => observer.disconnect();
+  }, [nearDiscovery]);
+  const becauseYouListened = useHomeShelves("because", userId, nearDiscovery);
   const radar = useReleaseRadar(me);
   const radarTracks = radar.data ?? EMPTY_TRACKS;
   const { unseenCount } = useReleaseRadarSeen(me?.id, radarTracks);
@@ -181,40 +188,42 @@ export default function HomePage() {
         </section>
       )}
 
-      {me && (becauseYouListened.isLoading || becauseYouListened.isError || (becauseYouListened.data?.length ?? 0) > 0) && (
-        <section aria-labelledby="listened-heading" aria-busy={becauseYouListened.isLoading}>
-          <SectionHeader id="listened-heading" title="Weil du es gern hörst" href="/radio" linkLabel="Deine Radios" />
-          <QueryState query={becauseYouListened} label="Empfehlungen zu deiner Musik" skeleton={<ShelfSkeleton />} empty={null}>
-            {(shelves) => (
-              <Shelf label="Weil du es gern hörst">
-                {shelves.map((shelf, index) => (
-                  <ShelfCard key={shelf.key} href={mixHref(shelf)} shelf={shelf} index={index + 1} />
-                ))}
-              </Shelf>
-            )}
-          </QueryState>
-        </section>
-      )}
+      <div ref={discoveryArea} className="flex flex-col gap-9 md:gap-11">
+        {me && (becauseYouListened.isLoading || becauseYouListened.isError || (becauseYouListened.data?.length ?? 0) > 0) && (
+          <section aria-labelledby="listened-heading" aria-busy={becauseYouListened.isLoading}>
+            <SectionHeader id="listened-heading" title="Weil du es gern hörst" href="/radio" linkLabel="Deine Radios" />
+            <QueryState query={becauseYouListened} label="Empfehlungen zu deiner Musik" skeleton={<ShelfSkeleton />} empty={null}>
+              {(shelves) => (
+                <Shelf label="Weil du es gern hörst">
+                  {shelves.map((shelf, index) => (
+                    <ShelfCard key={shelf.key} href={mixHref(shelf)} shelf={shelf} index={index + 1} />
+                  ))}
+                </Shelf>
+              )}
+            </QueryState>
+          </section>
+        )}
 
-      <section aria-labelledby="more-heading">
-        <SectionHeader id="more-heading" title="Lust auf etwas Neues?" />
-        <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
-          <BrowseTile
-            href="/genre"
-            title="Entdecken"
-            hint="Charts, neue Veröffentlichungen, Genres und Playlists."
-            icon={<CompassIcon width={88} height={88} />}
-            tone={3}
-          />
-          <BrowseTile
-            href="/radio"
-            title="Radio"
-            hint="Deine Radios oder Musik für Fokus, Chill, Workout und Party."
-            icon={<RadioIcon width={88} height={88} />}
-            tone={4}
-          />
-        </div>
-      </section>
+        <section aria-labelledby="more-heading">
+          <SectionHeader id="more-heading" title="Lust auf etwas Neues?" />
+          <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
+            <BrowseTile
+              href="/genre"
+              title="Entdecken"
+              hint="Charts, neue Veröffentlichungen, Genres und Playlists."
+              icon={<CompassIcon width={88} height={88} />}
+              tone={3}
+            />
+            <BrowseTile
+              href="/radio"
+              title="Radio"
+              hint="Deine Radios oder Musik für Fokus, Chill, Workout und Party."
+              icon={<RadioIcon width={88} height={88} />}
+              tone={4}
+            />
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

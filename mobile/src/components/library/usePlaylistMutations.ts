@@ -48,10 +48,8 @@ export function usePlaylistMutations(
       if (snapshot !== undefined) restorePlaylistCache(queryClient, scope, id, snapshot);
     },
     onSuccess: async (_result: unknown, { id }: Variables) => {
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope, id),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, scope, id);
     },
     onSettled: async (_result: unknown, error: unknown, { id }: Variables) => {
       if (error !== null) await invalidatePlaylistCaches(queryClient, scope, id);
@@ -87,10 +85,8 @@ export function usePlaylistMutations(
     ...musicMutations.deletePlaylist(scope),
     onSuccess: async (_result, id) => {
       removeDeletedPlaylistFromCache(queryClient, scope, id);
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, scope);
       onDeleted();
     },
   });
@@ -98,10 +94,8 @@ export function usePlaylistMutations(
     ...musicMutations.leavePlaylist(scope),
     onSuccess: async (_result, id) => {
       removeDeletedPlaylistFromCache(queryClient, scope, id);
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, scope);
       onDeleted();
     },
   });

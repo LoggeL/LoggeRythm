@@ -118,8 +118,8 @@ function AlbumView({ album }: { album: Album }) {
           </>
         }
       />
-      <CollectionTracks count={tracks.length} showAlbum={false}>
-        {tracks.length === 0 ? (
+      <CollectionTracks key={album.id} count={tracks.length} showAlbum={false}>
+        {(visible) => tracks.length === 0 ? (
           <EmptyState
             title="Dieses Album enthält keine Titel"
             action={
@@ -131,8 +131,8 @@ function AlbumView({ album }: { album: Album }) {
             }
           />
         ) : (
-          tracks.map((track, index) => (
-            <TrackRow key={track.id} track={track} index={index} showAlbum={false} showCover={false} onPlay={() => playQueue(tracks, index, album.title)} />
+          tracks.slice(0, visible).map((track, index) => (
+            <TrackRow key={`${track.id}:${index}`} track={track} index={index} showAlbum={false} showCover={false} onPlay={() => playQueue(tracks, index, album.title)} />
           ))
         )}
       </CollectionTracks>

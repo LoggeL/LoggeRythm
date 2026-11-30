@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useCatalogSnapshot } from "@/hooks/useCatalogSnapshot";
+import { useHomeShelves } from "@/hooks/useHomeShelves";
 import { api } from "@/lib/api";
 import { playlistPath } from "@/lib/slugs";
 import { usePlaylists } from "@/hooks/useLibrary";
@@ -14,7 +16,7 @@ import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
 import { CompassIcon } from "@/components/icons";
-import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary } from "@/types";
+import type { Genre, PlaylistSummary } from "@/types";
 import { discoverPlaylistsQuery } from "./discoverPlaylists";
 
 const GENRE_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 2xl:grid-cols-6";
@@ -30,11 +32,10 @@ function GenreGridSkeleton() {
 }
 
 export default function DiscoverPage() {
-  const collections = useQuery<HomeShelf[]>({ queryKey: ["home-collections"], queryFn: () => api.homeChartsCollections() });
+  const collections = useHomeShelves("charts", null);
   const genres = useQuery<Genre[]>({ queryKey: ["genres"], queryFn: () => api.genres() });
-  const releases = useQuery<AlbumSummary[]>({ queryKey: ["new-releases"], queryFn: () => api.newReleases() });
+  const releases = useCatalogSnapshot(["new-releases-state"], api.releasesState);
   const community = useQuery<PlaylistSummary[]>({ queryKey: ["public-playlists"], queryFn: () => api.publicPlaylists() });
-  // Own and community playlists share one row, so the row needs both lists.
   const playlists = discoverPlaylistsQuery(usePlaylists(), community);
 
   return (
@@ -97,6 +98,12 @@ export default function DiscoverPage() {
 
       <section id="new-releases" aria-labelledby="releases-title" aria-busy={releases.isLoading} className="scroll-mt-20">
         <SectionHeader id="releases-title" title="Neue Veröffentlichungen" />
+        {(releases.updatedAt || releases.running) && (
+          <p role="status" className="label-mono mb-2">
+            {releases.updatedAt && `Stand ${new Date(releases.updatedAt).toLocaleString("de-DE")}`}
+            {releases.running && `${releases.updatedAt ? " · " : ""}Wird aktualisiert${releases.total ? ` (${releases.completed}/${releases.total})` : "…"}`}
+          </p>
+        )}
         <QueryState
           query={releases}
           label="Neue Veröffentlichungen"

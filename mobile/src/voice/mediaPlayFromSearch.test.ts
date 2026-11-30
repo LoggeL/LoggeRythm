@@ -2,9 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type {
   AlbumDetail,
-  ArtistDetail,
   DeezerPlaylistDetail,
-  GenreDetail,
+  GenreChart,
   Playlist,
   Track,
 } from '../api/types';
@@ -107,10 +106,7 @@ function createDeps() {
     })),
     getCharts: vi.fn(async () => []),
     getGenres: vi.fn(async () => []),
-    getGenre: vi.fn(async (): Promise<GenreDetail> => ({
-      id: '1',
-      name: 'Rock',
-      picture: '',
+    getGenreChart: vi.fn(async (): Promise<GenreChart> => ({
       tracks: [],
       albums: [],
       artists: [],
@@ -129,16 +125,7 @@ function createDeps() {
       nb_tracks: 0,
       tracks: [],
     })),
-    getArtist: vi.fn(async (): Promise<ArtistDetail> => ({
-      id: 'ar1',
-      name: 'Artist',
-      picture: '',
-      fans: 0,
-      albums_count: 0,
-      top: [],
-      albums: [],
-      related: [],
-    })),
+    getArtistTop: vi.fn(async (): Promise<Track[]> => []),
     getDeezerPlaylist: vi.fn(async (): Promise<DeezerPlaylistDetail> => ({
       id: 'dp1',
       name: 'Public Playlist',
@@ -337,6 +324,7 @@ describe('executeMediaPlayFromSearch', () => {
           album: 'OutRun',
           album_id: '6',
           cover: '',
+          release_date: '',
           duration_sec: 258,
           preview_url: null,
           rank: 1,
@@ -405,16 +393,7 @@ describe('executeMediaPlayFromSearch', () => {
     vi.mocked(artistDeps.repository.searchArtists).mockResolvedValue([
       { id: '27', name: 'Daft Punk', picture: '' },
     ]);
-    vi.mocked(artistDeps.repository.getArtist).mockResolvedValue({
-      id: '27',
-      name: 'Daft Punk',
-      picture: '',
-      fans: 1000,
-      albums_count: 5,
-      top: [topTrack],
-      albums: [],
-      related: [],
-    });
+    vi.mocked(artistDeps.repository.getArtistTop).mockResolvedValue([topTrack]);
 
     const artistOutcome = await executeMediaPlayFromSearch(
       makeRequest({
@@ -431,10 +410,7 @@ describe('executeMediaPlayFromSearch', () => {
     vi.mocked(genreDeps.repository.getGenres).mockResolvedValue([
       { id: '129', name: 'Jazz', picture: '' },
     ]);
-    vi.mocked(genreDeps.repository.getGenre).mockResolvedValue({
-      id: '129',
-      name: 'Jazz',
-      picture: '',
+    vi.mocked(genreDeps.repository.getGenreChart).mockResolvedValue({
       tracks: [jazzTrack],
       albums: [],
       artists: [],

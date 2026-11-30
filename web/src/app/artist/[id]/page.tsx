@@ -17,7 +17,8 @@ import { PlayCollectionButton, ShuffleCollectionButton } from "@/app/playlist/_c
 import { formatCompact } from "@/lib/format";
 import { useMe } from "@/hooks/useAuth";
 import { useLikes } from "@/hooks/useLibrary";
-import type { Artist } from "@/types";
+import QueryError from "@/components/ui/QueryError";
+import { useMorphSeed } from "@/components/motion/Morph";
 import ArtistHero, { ArtistEyebrowPlaceholder, ArtistNamePlaceholder, ArtistPortraitPlaceholder, type ArtistFigure } from "./ArtistHero";
 import { FollowButton, FollowErrors } from "./FollowButton";
 import LikedByArtist from "./LikedByArtist";
@@ -27,20 +28,7 @@ const POPULAR_LIMIT = 10;
 
 export default function ArtistPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const artist = useQuery<Artist>({
-    queryKey: ["artist", id],
-    queryFn: () => api.artist(id),
-    enabled: !!id,
-  });
-  // Request the likes alongside the artist, so the liked block is usually
-  // known when the page first renders instead of pushing the sections down.
-  useLikes(!!useMe().data);
-
-  return (
-    <CollectionPageState query={artist} label="Die Künstlerdaten" missing="Künstler nicht gefunden" skeleton={<ArtistSkeleton />}>
-      {(data) => <ArtistView artist={data} />}
-    </CollectionPageState>
-  );
+  return <ArtistView key={id} id={id} />;
 }
 
 /** Loading placeholder with the geometry of `ArtistHero` and the track table below it. */
@@ -64,10 +52,6 @@ function ArtistSkeleton() {
           </div>
         </div>
       </div>
-      <div className="section-heading">
-        <div className="skeleton h-7 w-28 rounded" />
-      </div>
-      <RowListSkeleton count={POPULAR_LIMIT} />
     </div>
   );
 }
@@ -78,16 +62,23 @@ function Count({ children }: { children: string }) {
 
 type DiscographySort = "newest" | "oldest" | "title";
 
-function ArtistView({ artist }: { artist: Artist }) {
+function ArtistView({ id }: { id: string }) {
+  const profile = useQuery({ queryKey: ["artist", id, "profile"], queryFn: () => api.artistProfile(id) });
+  const top = useQuery({ queryKey: ["artist", id, "top"], queryFn: () => api.artistTop(id) });
+  const discography = useQuery({ queryKey: ["artist", id, "albums"], queryFn: () => api.artistAlbums(id) });
+  const similar = useQuery({ queryKey: ["artist", id, "related"], queryFn: () => api.artistRelated(id) });
+  useLikes(!!useMe().data);
+  const seed = useMorphSeed();
+  const identity = profile.data ?? (seed?.title ? { id, name: seed.title, picture: seed.cover ?? "" } : undefined);
+  const name = identity?.name;
   const [discographySort, setDiscographySort] = useState<DiscographySort>("newest");
   const [showAllAlbums, setShowAllAlbums] = useState(false);
-  const tracks = artist.top ?? [];
-  const albums = useMemo(() => artist.albums ?? [], [artist.albums]);
-  const related = artist.related ?? [];
-  const fans = artist.fans ?? 0;
+  const tracks = top.data ?? [];
+  const related = similar.data ?? [];
+  const fans = profile.data?.fans ?? 0;
   const popular = tracks.slice(0, POPULAR_LIMIT);
   const sortedAlbums = useMemo(() => {
-    const list = [...albums];
+    const list = [...(discography.data ?? [])];
     if (discographySort === "title") {
       return list.sort((a, b) => a.title.localeCompare(b.title, "de"));
     }
@@ -95,14 +86,15 @@ function ArtistView({ artist }: { artist: Artist }) {
       return list.sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
     }
     return list.sort((a, b) => (b.release_date || "").localeCompare(a.release_date || ""));
-  }, [albums, discographySort]);
+  }, [discography.data, discographySort]);
   const figures: ArtistFigure[] = [];
   if (fans > 0) figures.push({ value: formatCompact(fans), label: "Fans" });
-  if (artist.albums_count) figures.push({ value: String(artist.albums_count), label: "Releases" });
+  if (profile.data?.albums_count) figures.push({ value: String(profile.data.albums_count), label: "Releases" });
 
   return (
     <>
-      <ArtistHero
+      <CollectionPageState query={{ ...profile, data: identity, isLoading: !identity && profile.isLoading }} label="Die Künstlerdaten" missing="Künstler nicht gefunden" skeleton={<ArtistSkeleton />}>
+        {(artist) => <ArtistHero
         name={artist.name}
         picture={artist.picture}
         figures={figures}
@@ -113,22 +105,27 @@ function ArtistView({ artist }: { artist: Artist }) {
             <FollowButton artist={{ id: artist.id, name: artist.name, picture: artist.picture }} />
           </>
         }
-      />
+        />}
+      </CollectionPageState>
       <FollowErrors />
 
       <div className="flex flex-col gap-9 md:gap-11">
-        <LikedByArtist key={String(artist.id)} artistId={artist.id} artistName={artist.name} />
+        {name && <LikedByArtist artistId={id} artistName={name} />}
 
+        <QueryError label="Die Top-Titel" query={top} />
+        {top.isPending && !top.isError && <RowListSkeleton count={POPULAR_LIMIT} />}
         {popular.length > 0 && (
           <section aria-labelledby="artist-popular">
             <SectionHeader id="artist-popular" title="Beliebt" action={<Count>{`Top ${popular.length}`}</Count>} />
-            <PopularTrackTable tracks={popular} context={artist.name} showPlays />
+            <PopularTrackTable tracks={popular} context={name ?? "Beliebt"} showPlays />
           </section>
         )}
 
-        <ArtistSongSearch artistId={String(artist.id)} artistName={artist.name} />
+        {name && <ArtistSongSearch artistId={id} artistName={name} />}
 
-        {albums.length > 0 && (
+        <QueryError label="Die Alben" query={discography} />
+        {discography.isPending && <div role="status" aria-label="Diskografie wird geladen" className="skeleton h-28 rounded" />}
+        {sortedAlbums.length > 0 && (
           <section aria-labelledby="artist-discography">
             <SectionHeader
               id="artist-discography"
@@ -145,14 +142,14 @@ function ArtistView({ artist }: { artist: Artist }) {
                     <option value="oldest">Älteste zuerst</option>
                     <option value="title">Titel A–Z</option>
                   </select>
-                  {albums.length > 6 && (
+                  {sortedAlbums.length > 6 && (
                     <button
                       type="button"
                       onClick={() => setShowAllAlbums((v) => !v)}
                       aria-expanded={showAllAlbums}
                       className="filter-chip min-h-8 px-3 text-xs"
                     >
-                      {showAllAlbums ? "Kompakt" : `Alle ${albums.length} anzeigen`}
+                      {showAllAlbums ? "Kompakt" : `Alle ${sortedAlbums.length} anzeigen`}
                     </button>
                   )}
                 </div>
@@ -165,7 +162,7 @@ function ArtistView({ artist }: { artist: Artist }) {
                 ))}
               </div>
             ) : (
-              <Shelf label={`Diskografie von ${artist.name}`}>
+              <Shelf label={`Diskografie${name ? ` von ${name}` : ""}`}>
                 {sortedAlbums.map((album) => (
                   <AlbumCard key={String(album.id)} album={album} />
                 ))}
@@ -174,10 +171,12 @@ function ArtistView({ artist }: { artist: Artist }) {
           </section>
         )}
 
+        <QueryError label="Ähnliche Künstler" query={similar} />
+        {similar.isPending && <div role="status" aria-label="Ähnliche Künstler werden geladen" className="skeleton h-28 rounded" />}
         {related.length > 0 && (
           <section aria-labelledby="artist-related">
             <SectionHeader id="artist-related" title="Ähnliche Künstler" />
-            <Shelf label={`Ähnliche Künstler wie ${artist.name}`}>
+            <Shelf label={`Ähnliche Künstler${name ? ` wie ${name}` : ""}`}>
               {related.map((other) => (
                 <ArtistCard key={String(other.id)} artist={other} />
               ))}
@@ -185,7 +184,7 @@ function ArtistView({ artist }: { artist: Artist }) {
           </section>
         )}
 
-        <ArtistAbout name={artist.name} picture={artist.picture} albumsCount={artist.albums_count} />
+        {name && <ArtistAbout name={name} albumsCount={profile.data?.albums_count} />}
       </div>
     </>
   );

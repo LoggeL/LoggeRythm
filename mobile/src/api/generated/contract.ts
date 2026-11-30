@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "96cbe0ab7a2d0b85bc16099fc73531b3aea2ad676275bbf3b93bc397dde1bd63" as const;
+export const GENERATED_OPENAPI_SHA256 = "a183c577540217592f6187eff78da05cbad4770fc066afa14f97b843799a1fe8" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -242,6 +242,13 @@ export interface ArtistDetailWire {
   related?: ArtistSummaryWire[];
   top?: TrackWire[];
 }
+export interface ArtistProfileWire {
+  albums_count?: number;
+  fans?: number;
+  id: string;
+  name?: string;
+  picture?: string;
+}
 export interface ArtistRefWire {
   id?: string | number;
   name?: string;
@@ -276,6 +283,22 @@ export interface CachedCheckRequestWire {
 export interface CachedCheckResponseWire {
   cached?: Record<string, boolean>;
   sizes?: Record<string, number>;
+}
+export interface CatalogState_AlbumSummary_Wire {
+  completed: number;
+  error: string | null;
+  items: AlbumSummaryWire[] | null;
+  state: "loading" | "ready" | "failed";
+  total: number;
+  updated_at: string | null;
+}
+export interface CatalogState_RadarTrack_Wire {
+  completed: number;
+  error: string | null;
+  items: RadarTrackWire[] | null;
+  state: "loading" | "ready" | "failed";
+  total: number;
+  updated_at: string | null;
 }
 export interface ConnectDeviceOutWire {
   capabilities?: DeviceCapabilitiesWire;
@@ -327,9 +350,15 @@ export interface ContentStatusWire {
 export interface CurrentUpdateWire {
   index: number;
 }
+export interface DeezerPlaylistDetailWire {
+  cover: string;
+  id: string;
+  name: string;
+  tracks: TrackWire[];
+}
 export interface DeezerStatusWire {
   arl_configured: boolean;
-  arl_ok: boolean;
+  arl_ok: boolean | null;
   quality: string;
 }
 export interface DeviceCapabilitiesWire {
@@ -380,6 +409,11 @@ export interface GenreWire {
   id: string;
   name?: string;
   picture?: string;
+}
+export interface GenreChartWire {
+  albums?: AlbumSummaryWire[];
+  artists?: ArtistSummaryWire[];
+  tracks?: TrackWire[];
 }
 export interface GenreDetailWire {
   albums?: AlbumSummaryWire[];
@@ -1168,6 +1202,7 @@ export interface GeneratedApiSchemas {
   "ApiCompatibility": ApiCompatibilityWire;
   "ArtistAbout": ArtistAboutWire;
   "ArtistDetail": ArtistDetailWire;
+  "ArtistProfile": ArtistProfileWire;
   "ArtistRef": ArtistRefWire;
   "ArtistSummary": ArtistSummaryWire;
   "AuthError": AuthErrorWire;
@@ -1178,18 +1213,22 @@ export interface GeneratedApiSchemas {
   "Body_set_cover_api_playlists__playlist_id__cover_put": Body_set_cover_api_playlists__playlist_id__cover_putWire;
   "CachedCheckRequest": CachedCheckRequestWire;
   "CachedCheckResponse": CachedCheckResponseWire;
+  "CatalogState_AlbumSummary_": CatalogState_AlbumSummary_Wire;
+  "CatalogState_RadarTrack_": CatalogState_RadarTrack_Wire;
   "ConnectDeviceOut": ConnectDeviceOutWire;
   "ConnectPlaybackState": ConnectPlaybackStateWire;
   "ConnectStateOut": ConnectStateOutWire;
   "ConnectTicketOut": ConnectTicketOutWire;
   "ContentStatus": ContentStatusWire;
   "CurrentUpdate": CurrentUpdateWire;
+  "DeezerPlaylistDetail": DeezerPlaylistDetailWire;
   "DeezerStatus": DeezerStatusWire;
   "DeviceCapabilities": DeviceCapabilitiesWire;
   "DjTransition": DjTransitionWire;
   "DjTransitionClip": DjTransitionClipWire;
   "FriendActivityItem": FriendActivityItemWire;
   "Genre": GenreWire;
+  "GenreChart": GenreChartWire;
   "GenreDetail": GenreDetailWire;
   "GoogleMobileExchangeRequest": GoogleMobileExchangeRequestWire;
   "GoogleMobileStartOut": GoogleMobileStartOutWire;
@@ -1403,12 +1442,27 @@ export interface GeneratedApiOperations {
       path: {
         album_id: string;
       };
+      query?: {
+        summary?: boolean;
+      };
     };
     responses: {
       "200": AlbumDetailWire;
       "422": HTTPValidationErrorWire;
     };
     response: AlbumDetailWire;
+  };
+  "album_genres_api_albums__album_id__genres_get": {
+    request: {
+      path: {
+        album_id: string;
+      };
+    };
+    responses: {
+      "200": AlbumGenreWire[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: AlbumGenreWire[];
   };
   "approve_user_api_admin_users__user_id__approve_put": {
     request: {
@@ -1448,6 +1502,42 @@ export interface GeneratedApiOperations {
     };
     response: ArtistDetailWire;
   };
+  "artist_discography_api_artists__artist_id__albums_get": {
+    request: {
+      path: {
+        artist_id: string;
+      };
+    };
+    responses: {
+      "200": AlbumSummaryWire[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: AlbumSummaryWire[];
+  };
+  "artist_profile_api_artists__artist_id__profile_get": {
+    request: {
+      path: {
+        artist_id: string;
+      };
+    };
+    responses: {
+      "200": ArtistProfileWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: ArtistProfileWire;
+  };
+  "artist_top_api_artists__artist_id__top_get": {
+    request: {
+      path: {
+        artist_id: string;
+      };
+    };
+    responses: {
+      "200": TrackWire[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: TrackWire[];
+  };
   "auth_providers_api_auth_providers_get": {
     request: Record<never, never>;
     responses: {
@@ -1457,6 +1547,9 @@ export interface GeneratedApiOperations {
   };
   "because_you_listened_api_home_because_you_listened_get": {
     request: {
+      query?: {
+        key?: string | null;
+      };
       cookie?: {
         sf_session?: string | null;
       };
@@ -1595,17 +1688,29 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistDeduplicateResultWire;
   };
+  "deezer_login_status_api_admin_status_deezer_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": boolean;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: boolean;
+  };
   "deezer_playlist_api_deezer_playlist__playlist_id__get": {
     request: {
       path: {
         playlist_id: string;
       };
+      query?: {
+        summary?: boolean;
+      };
     };
     responses: {
-      "200": Record<string, unknown>;
+      "200": DeezerPlaylistDetailWire;
       "422": HTTPValidationErrorWire;
     };
-    response: Record<string, unknown>;
+    response: DeezerPlaylistDetailWire;
   };
   "delete_import_job_api_resolve_jobs__job_id__delete": {
     request: {
@@ -1707,6 +1812,7 @@ export interface GeneratedApiOperations {
       };
       query?: {
         count?: number;
+        seed_item_id?: number | null;
       };
     };
     responses: {
@@ -1763,12 +1869,39 @@ export interface GeneratedApiOperations {
       path: {
         genre_id: string;
       };
+      query?: {
+        summary?: boolean;
+      };
     };
     responses: {
       "200": GenreDetailWire;
       "422": HTTPValidationErrorWire;
     };
     response: GenreDetailWire;
+  };
+  "genre_chart_api_genres__genre_id__chart_get": {
+    request: {
+      path: {
+        genre_id: string;
+      };
+    };
+    responses: {
+      "200": GenreChartWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: GenreChartWire;
+  };
+  "genre_profile_api_genres__genre_id__profile_get": {
+    request: {
+      path: {
+        genre_id: string;
+      };
+    };
+    responses: {
+      "200": GenreWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: GenreWire;
   };
   "genres_api_genres_get": {
     request: Record<never, never>;
@@ -2433,6 +2566,20 @@ export interface GeneratedApiOperations {
     };
     response: PublicProfileWire;
   };
+  "radar_state_api_home_release_radar_state_get": {
+    request: {
+      query?: {
+        refresh?: boolean;
+      };
+    };
+    responses: {
+      "200": CatalogState_RadarTrack_Wire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: CatalogState_RadarTrack_Wire;
+  };
   "radio_api_radio__deezer_id__get": {
     request: {
       path: {
@@ -2485,6 +2632,18 @@ export interface GeneratedApiOperations {
     };
     response: UserOutWire;
   };
+  "related_artists_api_artists__artist_id__related_get": {
+    request: {
+      path: {
+        artist_id: string;
+      };
+    };
+    responses: {
+      "200": ArtistSummaryWire[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: ArtistSummaryWire[];
+  };
   "release_radar_api_home_release_radar_get": {
     request: {
       query?: {
@@ -2499,6 +2658,18 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: RadarTrackWire[];
+  };
+  "releases_state_api_home_new_releases_state_get": {
+    request: {
+      query?: {
+        refresh?: boolean;
+      };
+    };
+    responses: {
+      "200": CatalogState_AlbumSummary_Wire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: CatalogState_AlbumSummary_Wire;
   };
   "remove_collaborator_api_playlists__playlist_id__collaborators__user_id__delete": {
     request: {
@@ -2549,6 +2720,9 @@ export interface GeneratedApiOperations {
       path: {
         code: string;
         item_id: number;
+      };
+      query?: {
+        defer_auto_dj?: boolean;
       };
     };
     responses: {
@@ -2710,6 +2884,39 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistSearchResultWire[];
   };
+  "section_items_api_home_sections__group__items_get": {
+    request: {
+      path: {
+        group: "charts" | "mixes" | "because";
+      };
+      query: {
+        key: string;
+      };
+      cookie?: {
+        sf_session?: string | null;
+      };
+    };
+    responses: {
+      "200": ShelfWire[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: ShelfWire[];
+  };
+  "section_keys_api_home_sections__group__get": {
+    request: {
+      path: {
+        group: "charts" | "mixes" | "because";
+      };
+      cookie?: {
+        sf_session?: string | null;
+      };
+    };
+    responses: {
+      "200": string[];
+      "422": HTTPValidationErrorWire;
+    };
+    response: string[];
+  };
   "seeded_radio_api_radio_seed_post": {
     request: {
       cookie?: {
@@ -2781,6 +2988,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         code: string;
+      };
+      query?: {
+        defer_auto_dj?: boolean;
       };
       body: CurrentUpdateWire;
     };
@@ -2882,11 +3092,16 @@ export interface GeneratedApiOperations {
     response: Blob;
   };
   "system_status_api_admin_status_get": {
-    request: Record<never, never>;
+    request: {
+      query?: {
+        check_deezer?: boolean;
+      };
+    };
     responses: {
       "200": StatusInfoWire;
       "401": AuthErrorWire;
       "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
     };
     response: StatusInfoWire;
   };
@@ -2986,6 +3201,9 @@ export interface GeneratedApiOperations {
       path: {
         code: string;
       };
+      query?: {
+        defer_auto_dj?: boolean;
+      };
       body: PartySettingsUpdateWire;
     };
     responses: {
@@ -3027,6 +3245,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         code: string;
+      };
+      query?: {
+        defer_auto_dj?: boolean;
       };
     };
     responses: {
@@ -3139,6 +3360,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "album_genres_api_albums__album_id__genres_get": {
+    method: "GET",
+    path: "/api/albums/{album_id}/genres",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "approve_user_api_admin_users__user_id__approve_put": {
     method: "PUT",
     path: "/api/admin/users/{user_id}/approve",
@@ -3156,6 +3384,27 @@ export const GENERATED_API_OPERATIONS = {
   "artist_api_artists__artist_id__get": {
     method: "GET",
     path: "/api/artists/{artist_id}",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "artist_discography_api_artists__artist_id__albums_get": {
+    method: "GET",
+    path: "/api/artists/{artist_id}/albums",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "artist_profile_api_artists__artist_id__profile_get": {
+    method: "GET",
+    path: "/api/artists/{artist_id}/profile",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "artist_top_api_artists__artist_id__top_get": {
+    method: "GET",
+    path: "/api/artists/{artist_id}/top",
     auth: "none",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -3258,6 +3507,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "deezer_login_status_api_admin_status_deezer_get": {
+    method: "GET",
+    path: "/api/admin/status/deezer",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "deezer_playlist_api_deezer_playlist__playlist_id__get": {
     method: "GET",
     path: "/api/deezer-playlist/{playlist_id}",
@@ -3345,6 +3601,20 @@ export const GENERATED_API_OPERATIONS = {
   "genre_api_genres__genre_id__get": {
     method: "GET",
     path: "/api/genres/{genre_id}",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "genre_chart_api_genres__genre_id__chart_get": {
+    method: "GET",
+    path: "/api/genres/{genre_id}/chart",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "genre_profile_api_genres__genre_id__profile_get": {
+    method: "GET",
+    path: "/api/genres/{genre_id}/profile",
     auth: "none",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -3734,6 +4004,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "radar_state_api_home_release_radar_state_get": {
+    method: "GET",
+    path: "/api/home/release-radar/state",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "radio_api_radio__deezer_id__get": {
     method: "GET",
     path: "/api/radio/{deezer_id}",
@@ -3762,10 +4039,24 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
+  "related_artists_api_artists__artist_id__related_get": {
+    method: "GET",
+    path: "/api/artists/{artist_id}/related",
+    auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "release_radar_api_home_release_radar_get": {
     method: "GET",
     path: "/api/home/release-radar",
     auth: "optional",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "releases_state_api_home_new_releases_state_get": {
+    method: "GET",
+    path: "/api/home/new-releases/state",
+    auth: "none",
     requestMediaTypes: [],
     successStatuses: [200],
   },
@@ -3871,6 +4162,20 @@ export const GENERATED_API_OPERATIONS = {
     method: "GET",
     path: "/api/search/playlist",
     auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "section_items_api_home_sections__group__items_get": {
+    method: "GET",
+    path: "/api/home/sections/{group}/items",
+    auth: "optional",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "section_keys_api_home_sections__group__get": {
+    method: "GET",
+    path: "/api/home/sections/{group}",
+    auth: "optional",
     requestMediaTypes: [],
     successStatuses: [200],
   },

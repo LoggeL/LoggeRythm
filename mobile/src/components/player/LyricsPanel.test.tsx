@@ -110,6 +110,18 @@ describe('LyricsPanelView', () => {
     expect(textContent(rendered)).not.toContain('stack trace');
   });
 
+  it('keeps standard lyrics usable and identifies the pending, failed or empty AI result', () => {
+    const props = { response: response(), showingStandardForAi: true, variant: 'ai' as const };
+    const pending = view({ ...props, isPending: true, fetchStatus: 'fetching' });
+    expect(byTestId(pending, 'lyrics-list')).not.toBeNull();
+    expect(textContent(pending)).toContain(strings.player.lyrics.aiPending);
+    const failed = view({ ...props, isPending: false, isFetching: false, error: new Error('Unavailable') });
+    expect(byTestId(failed, 'lyrics-list')).not.toBeNull();
+    expect(textContent(failed)).toContain(strings.player.lyrics.aiFailed);
+    const empty = view({ ...props, isFetching: false, isPending: false });
+    expect(textContent(empty)).toContain(strings.player.lyrics.aiUnavailable);
+  });
+
   it('marks the active line and seeks once to the exact server timestamp', () => {
     const onSeek = vi.fn();
     const rendered = view({

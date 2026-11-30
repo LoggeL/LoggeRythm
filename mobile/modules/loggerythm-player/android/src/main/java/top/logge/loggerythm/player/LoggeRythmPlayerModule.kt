@@ -423,7 +423,7 @@ class LoggeRythmPlayerModule(
         if (!LoggeRythmPersistedServiceBridge.isReady()) {
           throw LoggeRythmPersistedPlayerException("player-session-not-ready")
         }
-        val installed = LoggeRythmPlayerRuntime.installBrowseTree(tree)
+        val installed = LoggeRythmPlayerRuntime.installBrowseIndex(tree)
         LoggeRythmPersistedServiceBridge.onBrowseTreeInstalled { result ->
           result.fold(
             onSuccess = {

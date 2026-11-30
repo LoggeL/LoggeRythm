@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ArtistDetail, Track } from '../api/types';
+import type { Track } from '../api/types';
 import { ArtistFooter } from '../components/catalog/ArtistFooter';
 import { ArtistHero } from '../components/catalog/ArtistHero';
 import { ArtistLikedTracksHeader } from '../components/catalog/ArtistLikedTracksHeader';
@@ -17,25 +17,22 @@ import {
 } from '../components/catalog/CatalogStates';
 import {
   catalogQueryFlags,
-  settledCatalogQueryFlags,
 } from '../components/catalog/catalogQueryState';
 import { showTrackActions } from '../components/trackActions';
-import { EmptyState, TrackRowSkeleton } from '../components/ui';
+import { EmptyState } from '../components/ui';
 import { useAuth } from '../auth/AuthContext';
 import { getCurrentApiBase } from '../config';
 import { findCachedArtistSummary, musicCacheScope, musicQueries, musicRepository } from '../data';
-import { resolveRemoteVisualState } from '../data/remoteState';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { playTracks } from '../player/controller';
 import { shareArtist } from '../share/outboundShare';
-import { colors, layout, spacing } from '../theme';
+import { colors, layout } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { artistLikedSectionVisible } from './artistTrackListModel';
 import {
   artistHasContent,
   artistLikedTracks,
   artistPopularTracks,
-  artistSummary,
   artistTrackPlaybackContextId,
   assertArtistScreenContract,
   requireCatalogId,
@@ -64,13 +61,16 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'artist', active: isFocused, enabled: tv.isTv });
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
-  const artist = useQuery(musicQueries.artist(artistId));
+  const artist = useQuery(musicQueries.artistProfile(artistId));
+  const top = useQuery(musicQueries.artistTop(artistId));
+  const albums = useQuery(musicQueries.artistAlbums(artistId));
+  const related = useQuery(musicQueries.artistRelated(artistId));
   const seededArtist = useMemo(
     () => findCachedArtistSummary(queryClient, artistId, scope),
     [artistId, queryClient, scope],
   );
   const routeName = props.name?.trim() ?? '';
-  const artistName = artist.data?.name.trim() ?? '';
+  const artistName = artist.data?.name.trim() ?? seededArtist?.name ?? routeName;
   const aboutEnabled = artistName.length > 0;
   const about = useQuery({
     ...musicQueries.artistAbout(artistName || '__artist_pending__'),
@@ -86,7 +86,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
             name: seededArtist?.name ?? routeName,
             picture: seededArtist?.picture ?? '',
           }
-        : artistSummary(artist.data),
+        : artist.data,
     onResult: setRuntimeError,
   });
   const songSearch = useArtistSongSearch(scope, artistId, artistName);
@@ -96,19 +96,19 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   const [likedExpanded, setLikedExpanded] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [busyTag, setBusyTag] = useState<string | null>(null);
-  const artistLoadedName = artist.data?.name;
+  const artistLoadedName = artistName;
   const likedTracks = useMemo(
     // The name is needed for likes saved before performer ids were stored;
     // until the artist has loaded, the page shows its gate, not this block.
-    () => (likes.data === undefined || artistLoadedName === undefined
+    () => (likes.data === undefined || !artistLoadedName
       ? []
       : artistLikedTracks(likes.data, artistId, artistLoadedName)),
     [likes.data, artistId, artistLoadedName],
   );
 
   const popularTracks = useMemo(
-    () => artistPopularTracks(artist.data?.top ?? EMPTY_TRACKS),
-    [artist.data?.top],
+    () => artistPopularTracks(top.data ?? EMPTY_TRACKS),
+    [top.data],
   );
   const trackPlayRequest = useMemo(
     () => popularTracks.map(({ id, artist: trackArtist, title }) => ({
@@ -136,7 +136,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   const refresh = useCallback(() => {
     setManualRefreshing(true);
     void Promise.allSettled([
-      artist.refetch(),
+      artist.refetch(), top.refetch(), albums.refetch(), related.refetch(),
       follow.state.refetch(),
       likes.refetch(),
       ...(aboutEnabled ? [about.refetch()] : []),
@@ -146,7 +146,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   }, [
     about,
     aboutEnabled,
-    artist,
+    artist, top, albums, related,
     follow.state,
     hasPopularTracks,
     likes,
@@ -181,104 +181,36 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     }
   }, [busyTag, setRuntimeError]);
 
-  const initialVisual = resolveRemoteVisualState({
-    hasData: artist.data !== undefined,
-    empty: false,
-    pending: artist.isPending,
-    fetching: artist.isFetching,
-    stale: artist.isStale,
-    fetchStatus: artist.fetchStatus,
-    error: artist.error,
-  });
-  const seededInitialLoading =
-    artist.data === undefined
-    && initialVisual.body === 'loading'
-    && (seededArtist !== null || routeName.length > 0);
-
-  if (artist.data === undefined && !seededInitialLoading) {
-    return (
-      <CatalogPageGate
-        id="artist"
-        variant="artist"
-        hasData={false}
-        {...catalogQueryFlags(artist)}
-        loadingLabel={catalogStrings.artist.loading}
-        onRetry={() => void artist.refetch()}
-      />
-    );
-  }
-
-  if (seededInitialLoading) {
-    const seededDetail: ArtistDetail = {
-      id: artistId,
-      name: seededArtist?.name ?? routeName,
-      picture: seededArtist?.picture ?? '',
-      fans: 0,
-      albums_count: 0,
-      top: [],
-      albums: [],
-      related: [],
-    };
-    return (
-      <TvFocusScope scope="artist">
-        <View
-          testID="artist-screen"
-          style={[
-            styles.container,
-            tv.isTv ? [styles.tvSplit, { gap: tv.gridGap }] : styles.seededLoading,
-          ]}
-        >
-          <View
-            style={
-              tv.isTv
-                ? { width: Math.round(tv.contentWidth * tv.splitPrimaryRatio) }
-                : undefined
-            }
-          >
-            <ArtistHero
-              artist={seededDetail}
-              followState={follow.state}
-              following={follow.following}
-              followUpdating={follow.updating}
-              onToggleFollow={follow.toggle}
-              onPlay={() => undefined}
-              onShuffle={() => undefined}
-            />
-          </View>
-          <View style={tv.isTv ? styles.tvTracksPane : undefined}>
-            <TrackRowSkeleton
-              testID="artist-loading"
-              accessibilityLabel={catalogStrings.artist.loading}
-              count={5}
-            />
-          </View>
-        </View>
-      </TvFocusScope>
-    );
-  }
-
-  const detail = artist.data;
-  if (detail === undefined) {
-    throw new Error(`ArtistScreen reached loaded render without detail for artist ${String(artistId)}`);
-  }
+  const tracks = top.data ?? [];
+  const contextLabel = artistName || catalogStrings.artist.topTracks;
+  const detail = {
+    id: artistId,
+    name: artistName,
+    picture: artist.data?.picture ?? seededArtist?.picture ?? '',
+    fans: artist.data?.fans ?? 0,
+    albums_count: artist.data?.albums_count ?? 0,
+    top: tracks,
+    albums: albums.data ?? [],
+    related: related.data ?? [],
+  };
   const playArtistAll = () =>
     play(detail.top, 0, {
       type: 'artist',
       id: artistTrackPlaybackContextId(artistId, 'popular'),
-      label: detail.name,
+      label: contextLabel,
     });
   const shuffleArtistAll = () =>
     shuffle(detail.top, {
       type: 'artist',
       id: artistTrackPlaybackContextId(artistId, 'popular'),
-      label: detail.name,
+      label: contextLabel,
     });
   const playArtistRow = (tracks: Track[], index: number, contextId: string) =>
-    playRow(tracks, index, { type: 'artist', id: contextId, label: detail.name });
+    playRow(tracks, index, { type: 'artist', id: contextId, label: contextLabel });
 
   const heroBlock = (
     <View style={styles.listHeader}>
-      <ArtistHero
+      {artistName ? <ArtistHero
         artist={detail}
         followState={follow.state}
         following={follow.following}
@@ -292,16 +224,17 @@ export default function ArtistScreen(props: ArtistScreenProps) {
             setRuntimeError(catalogStrings.common.shareFailed);
           });
         }}
-      />
+      /> : <CatalogPageGate id="artist" variant="artist" hasData={false} {...catalogQueryFlags(artist)}
+        loadingLabel={catalogStrings.artist.loading} onRetry={() => void artist.refetch()} />}
       <CatalogRuntimeError id="artist" message={runtimeError} />
-      <CatalogContentStatus
+      {artistName ? <CatalogContentStatus
         id="artist"
         hasData
         {...catalogQueryFlags(artist)}
         refreshIndicator={false}
         onRetry={() => void artist.refetch()}
-      />
-      {!artistHasContent(detail) ? (
+      /> : null}
+      {top.data && albums.data && related.data && !artistHasContent(detail) ? (
         <EmptyState
           testID="artist-empty"
           icon="account-music-outline"
@@ -335,14 +268,16 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         <CatalogSection
           id="artist-top-tracks"
           title={catalogStrings.artist.topTracks}
-          hasData
+          hasData={top.data !== undefined}
           empty={popularTracks.length === 0}
           emptyIcon="music-off"
-          {...(hasPopularTracks ? catalogQueryFlags(trackPlays) : settledCatalogQueryFlags)}
-          onRetry={() => void trackPlays.refetch()}
+          {...catalogQueryFlags(top)}
+          onRetry={() => void top.refetch()}
           skeleton="rows"
         >
-          <View testID="artist-track-list" />
+          <View testID="artist-track-list">
+              {trackPlays.error ? <CatalogContentStatus id="artist-plays" hasData {...catalogQueryFlags(trackPlays)} onRetry={() => void trackPlays.refetch()} /> : null}
+            </View>
         </CatalogSection>
       }
       searchHeader={
@@ -358,8 +293,8 @@ export default function ArtistScreen(props: ArtistScreenProps) {
       }
       footer={
         <ArtistFooter
-          albums={detail.albums}
-          related={detail.related}
+          albums={albums}
+          related={related}
           about={about}
           aboutEnabled={aboutEnabled}
           cardSize={tv.isTv ? tv.cardSize : undefined}
@@ -441,7 +376,6 @@ export default function ArtistScreen(props: ArtistScreenProps) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   listHeader: { gap: layout.stackGap },
-  seededLoading: { paddingTop: spacing.md, gap: layout.sectionGap },
   tvSplit: { flexDirection: 'row', alignItems: 'stretch' },
   tvTracksPane: { flex: 1, minWidth: 0 },
 });

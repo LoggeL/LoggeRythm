@@ -1193,6 +1193,14 @@ class LoggeRythmMediaLibraryService :
 
       val mediaId = requested.mediaId
       if (mediaId != MediaItem.DEFAULT_MEDIA_ID) {
+        if (mediaId.startsWith("catalog:")) {
+          return Futures.transform(loadBrowseFolder(mediaId), {
+            requireQueueReplacementAdmitted()
+            val selection = LoggeRythmPlayerRuntime.playableBrowseChildren(mediaId)
+              ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.NOTHING_TO_PLAY)
+            validatedCarSelection(selection)
+          }, MoreExecutors.directExecutor())
+        }
         val localBrowse = LoggeRythmPlayerRuntime.playableBrowseSiblings(mediaId)
           ?: LoggeRythmPlayerRuntime.playableBrowseChildren(mediaId)
         if (localBrowse != null) {
@@ -1277,6 +1285,64 @@ class LoggeRythmMediaLibraryService :
     val selection = LoggeRythmPlayerRuntime.playableBrowseChildren(target.mediaId)
       ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.MEDIA_ITEM_UNAVAILABLE)
     return validatedCarSelection(selection)
+  }
+
+  // Media3 calls this on the service looper, including service-only cold restores.
+  // Each client awaits the same folder request. Native session changes invalidate it.
+  private val folderLoads = mutableMapOf<String, Pair<BrowseNodeSpec, ListenableFuture<Unit>>>()
+  private val loadedFolders = mutableMapOf<String, BrowseNodeSpec>()
+
+  private fun loadBrowseFolder(id: String): ListenableFuture<Unit> {
+    val initial = LoggeRythmPlayerRuntime.persistedBrowseTree()
+    val catalog = initial?.catalog ?: return Futures.immediateFuture(Unit)
+    fun find(node: BrowseNodeSpec): BrowseNodeSpec? =
+      if (node.id == id) node else node.children.firstNotNullOfOrNull(::find)
+    val parent = find(initial.root) ?: return Futures.immediateFailedFuture(
+      LoggeRythmCarRequestException(LoggeRythmCarError.LIST_UNAVAILABLE))
+    if (loadedFolders[id] === parent) return Futures.immediateFuture(Unit)
+    folderLoads[id]?.takeIf { it.first === parent }?.let { return it.second }
+    val future = SettableFuture.create<Unit>()
+    folderLoads[id] = parent to future
+    val client = voiceCatalogClient()
+    voiceSearchExecutor.execute {
+      val response = runCatching { client.browseFolder(catalog, id) }
+      mainHandler.post {
+        if (folderLoads[id]?.second === future) folderLoads.remove(id)
+        try {
+          val current = LoggeRythmPlayerRuntime.persistedBrowseTree()
+          if (serviceDestroyed || current?.catalog != catalog || find(current.root) !== parent) {
+            throw LoggeRythmCarRequestException(LoggeRythmCarError.LIST_UNAVAILABLE)
+          }
+          val children = response.getOrThrow()
+          if (children.size > LoggeRythmPlayerProtocol.MAX_BROWSE_CHILDREN) {
+            throw PlayerProtocolException("browse-children-limit-exceeded")
+          }
+          val downloads = current.root.children.find { it.id == "library:downloads" }?.children
+            .orEmpty().flatMap { it.children }.filter { it.url?.startsWith("file://") == true }
+            .associateBy { it.id.substringAfterLast(':') }
+          val replacement = parent.copy(children = children.map { child ->
+            val local = downloads[child.id.substringAfterLast(':')]
+            if (local == null) child else child.copy(url = local.url, cookie = null,
+              extrasJson = org.json.JSONObject(child.extrasJson).put("explicitDownload", true).toString())
+          })
+          fun replace(node: BrowseNodeSpec): BrowseNodeSpec {
+            if (node === parent) return replacement
+            val updated = node.children.map(::replace)
+            return if (updated.indices.any { updated[it] !== node.children[it] }) node.copy(children = updated) else node
+          }
+          val next = current.copy(root = replace(current.root))
+          LoggeRythmPlayerRuntime.installBrowseTree(next)
+          loadedFolders.entries.removeAll { (key, value) -> current.root.children.none { category ->
+            category.children.any { it.id == key && it === value }
+          } }
+          loadedFolders[id] = replacement
+          future.set(Unit)
+        } catch (error: Exception) {
+          future.setException(mapVoiceErrorToCarException(error, parent.title))
+        }
+      }
+    }
+    return future
   }
 
   private fun voiceCatalogClient(): LoggeRythmVoiceCatalogClient =
@@ -2351,11 +2417,11 @@ class LoggeRythmMediaLibraryService :
       if (page < 0 || pageSize <= 0) {
         return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
       }
-      return afterServiceOnlyRestore {
+      fun children(): LibraryResult<ImmutableList<MediaItem>> {
         val tree = LoggeRythmPlayerRuntime.browseTree()
         val unavailable = if (parentId == tree.rootId) rootUnavailable() else null
         val parent = tree.nodes[parentId]?.takeIf { it.source == null }
-        when {
+        return when {
           unavailable != null -> failLibraryRequest(session, browser, unavailable)
           // A stale subscription or a list removed by a newer tree publication.
           parent == null -> failLibraryRequest(session, browser, LoggeRythmCarError.LIST_UNAVAILABLE)
@@ -2370,6 +2436,13 @@ class LoggeRythmMediaLibraryService :
           }
         }
       }
+      val ready = afterServiceOnlyRestore { Unit }
+      if (!parentId.startsWith("catalog:")) return Futures.transform(ready, { children() }, MoreExecutors.directExecutor())
+      val loaded = Futures.transformAsync(ready, { loadBrowseFolder(parentId) }, MoreExecutors.directExecutor())
+      val result = Futures.transform(loaded, { children() }, MoreExecutors.directExecutor())
+      return Futures.catching(result, Exception::class.java, { error ->
+        failLibraryRequest(session, browser, mapVoiceErrorToCarException(error, parentId).error)
+      }, MoreExecutors.directExecutor())
     }
 
     override fun onSearch(

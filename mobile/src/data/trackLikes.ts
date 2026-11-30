@@ -143,9 +143,9 @@ export function createTrackLikeMutationOptions({
     },
     onSuccess: async (nextLiked) => {
       safelyNotify(onMutationSuccess, nextLiked);
+      void refreshLibraryAutoBrowse(refreshAutoBrowse, onAutoBrowseError);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: likesKey, exact: true }),
-        refreshLibraryAutoBrowse(refreshAutoBrowse, onAutoBrowseError),
       ]);
     },
     onSettled: async (_result, error) => {

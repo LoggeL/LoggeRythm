@@ -1,3 +1,6 @@
+import { useRadarSnapshot, useReleasesSnapshot } from './useCatalogSnapshot';
+import { releaseRadarTracks } from '../data/releaseRadar';
+import { useHomeShelves } from './useHomeShelves';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { HomeSectionState } from '../components/home/HomeSection';
@@ -43,31 +46,32 @@ export function homeFeedSection<T>(query: HomeFeedQuery<T>): HomeFeedSection<T> 
  * The inactive side stays disabled, so switching moods never fetches the
  * whole feed and pull-to-refresh only refetches what is on screen.
  */
-export function useHomeFeed(scope: string, moodTag: string | null) {
+export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery = true) {
   const top = moodTag === null;
+  const discover = top && nearDiscovery;
   // The spinner belongs to a pull the user made. Background refetches (the
   // stats are invalidated after every recorded play) must not drop it into
   // the page on their own; each section reports its own refresh state.
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const stats = useQuery({ ...musicQueries.stats(scope), enabled: top });
-  const mixes = useQuery({ ...musicQueries.homeMixes(scope), enabled: top });
-  const radar = useQuery({ ...musicQueries.releaseRadar(scope), enabled: top });
-  const because = useQuery({ ...musicQueries.becauseYouListened(scope), enabled: top });
-  const collections = useQuery({ ...musicQueries.homeChartCollections(), enabled: top });
-  const charts = useQuery({ ...musicQueries.charts(), enabled: top });
-  const releases = useQuery({ ...musicQueries.newReleases(), enabled: top });
-  const publicPlaylists = useQuery({ ...musicQueries.publicPlaylists(scope), enabled: top });
-  const genres = useQuery({ ...musicQueries.genres(), enabled: top });
+  const mixes = useHomeShelves(scope, 'mixes', top);
+  const radar = useRadarSnapshot(scope, top);
+  const because = useHomeShelves(scope, 'because', discover);
+  const collections = useHomeShelves(scope, 'charts', discover);
+  const charts = useQuery({ ...musicQueries.charts(), enabled: discover });
+  const releases = useReleasesSnapshot(discover);
+  const publicPlaylists = useQuery({ ...musicQueries.publicPlaylists(scope), enabled: discover });
+  const genres = useQuery({ ...musicQueries.genres(), enabled: discover });
   const mood = useQuery({ ...musicQueries.mood(moodTag ?? 'inactive'), enabled: !top });
 
   const active = top
-    ? [stats, mixes, radar, because, collections, charts, releases, publicPlaylists, genres]
+    ? [stats, mixes, radar, ...(discover ? [because, collections, charts, releases, publicPlaylists, genres] : [])]
     : [mood];
 
   return {
     stats: homeFeedSection(stats),
     mixes: homeFeedSection(mixes),
-    radar: homeFeedSection(radar),
+    radar: homeFeedSection({ ...radar, data: radar.data && releaseRadarTracks(radar.data) }),
     because: homeFeedSection(because),
     collections: homeFeedSection(collections),
     charts: homeFeedSection(charts),

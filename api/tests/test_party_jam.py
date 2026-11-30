@@ -581,6 +581,29 @@ class PartyJamTests(unittest.TestCase):
         self.assertTrue(frames[1]["is_host"])
         self.assertEqual(frames[1]["host_name"], "Member User")
 
+    def test_deferred_auto_dj_rechecks_the_queue_after_fetching(self) -> None:
+        state = self._create_jam()
+        actor = PartyActor(user=self.host)
+        with patch.object(party.radio_router, "_radio") as radio:
+            ready = party.update_party_settings(state.code, party.PartySettingsUpdate(auto_dj=True),
+                                                self.host, self.db, defer_auto_dj=True)
+            radio.assert_not_called()
+            self.assertTrue(ready.auto_dj)
+            seed = ready.tracks[ready.current_index].id
+
+            def switch_tracks(_):
+                party.set_current(state.code, party.CurrentUpdate(index=1), actor, self.db, defer_auto_dj=True)
+                return [{"id": "501", "title": "Pick", "artist": "DJ"}]
+
+            radio.side_effect = switch_tracks
+            result = party.fill_party_auto_dj(state.code, 5, actor, self.db, seed_item_id=seed)
+            self.assertEqual([song.deezer_id for song in result.tracks], ["100", "200"])
+            self.assertEqual(result.current_index, 1)
+            radio.side_effect = None
+            radio.return_value = [{"id": "502", "title": "Next", "artist": "DJ"}]
+            result = party.fill_party_auto_dj(state.code, 5, actor, self.db, seed_item_id=result.tracks[1].id)
+            self.assertEqual([song.deezer_id for song in result.tracks], ["100", "200", "502"])
+
     def test_auto_dj_refills_queue_when_running_low_and_dedupes_existing(self) -> None:
         state = self._create_jam()
         radio_picks = [

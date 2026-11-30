@@ -3,6 +3,7 @@
 import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { shelfOptions } from "@/hooks/useHomeShelves";
 import { api } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
 import { usePlayerStore } from "@/store/player";
@@ -26,12 +27,12 @@ const PERSONAL_MIX_KEYS = new Set(["on-repeat", "forgotten-favorites", "unheard-
 
 function mixSource(key: string, userId: string | null) {
   if (key.startsWith(BECAUSE_YOU_LISTENED_PREFIX)) {
-    return { queryKey: ["because-you-listened", userId], queryFn: () => api.becauseYouListened(), label: "Empfehlungen zu deiner Musik" };
+    return { ...shelfOptions("because", key, userId), label: "Empfehlungen zu deiner Musik" };
   }
   if (PERSONAL_MIX_KEYS.has(key)) {
     return { queryKey: ["home-personal-mixes", userId], queryFn: () => api.homePersonalMixes(), label: "Aus deinem Hörverlauf" };
   }
-  return { queryKey: ["home-mixes", userId], queryFn: () => api.homeMixes(), label: "Deine Mixe" };
+  return { ...shelfOptions("mixes", key, userId), label: "Deine Mixe" };
 }
 
 export default function MixPage({ params }: { params: Promise<{ key: string }> }) {
@@ -42,8 +43,7 @@ export default function MixPage({ params }: { params: Promise<{ key: string }> }
   const userId = me ? String(me.id) : null;
   const source = mixSource(key, userId);
   const mixes = useQuery<HomeShelf[]>({
-    queryKey: source.queryKey,
-    queryFn: source.queryFn,
+    ...source,
     enabled: userId !== null,
   });
 

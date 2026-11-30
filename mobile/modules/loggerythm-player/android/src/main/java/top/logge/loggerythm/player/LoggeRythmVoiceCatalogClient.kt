@@ -131,6 +131,10 @@ internal data class LoggeRythmVoiceCatalogTrack(
 internal class LoggeRythmVoiceCatalogClient(
   private val httpClient: OkHttpClient = defaultHttpClient(),
 ) {
+  private val recommendationHttpClient by lazy {
+    httpClient.newBuilder().readTimeout(90, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
+  }
+
   fun searchTracksForBrowse(
     origin: String,
     cookie: String,
@@ -147,6 +151,40 @@ internal class LoggeRythmVoiceCatalogClient(
     val deduplicated = deduplicateTracksById(tracks).take(limit.coerceAtMost(MAX_BROWSE_SEARCH_RESULTS))
     return deduplicated.mapIndexed { index, track ->
       toPlayerItemSpec(track, origin, cookie, mediaIdPrefix, index)
+    }
+  }
+
+  /** Only folder IDs published in the account's car menu reach this method. */
+  fun browseFolder(session: BrowseCatalogSession, parentId: String): List<BrowseNodeSpec> {
+    val origin = session.binding.origin
+    val cookie = session.cookie
+    requireOriginAndCookie(origin, cookie)
+    val tracks = when {
+      parentId.startsWith("catalog:playlist:") -> {
+        val id = parentId.removePrefix("catalog:playlist:").toLongOrNull()
+          ?: throw invalidPayload("invalid-playlist-folder")
+        fetchOwnPlaylistDetail(origin, cookie, id).tracks
+      }
+      parentId == "catalog:radar" -> fetchTrackArray(origin, cookie, "/api/home/release-radar")
+      parentId.startsWith("catalog:mood:") -> fetchTrackArray(origin, cookie,
+        "/api/home/mood/${urlEncode(parentId.removePrefix("catalog:mood:"))}")
+      parentId.startsWith("catalog:mix:") -> {
+        val key = parentId.removePrefix("catalog:mix:")
+        val shelves = executeJsonArray(origin, cookie, "/api/home/sections/mixes/items?key=${urlEncode(key)}")
+        if (shelves.length() == 0) emptyList() else {
+          val shelf = shelves.getJSONObject(0)
+          if (shelves.length() != 1 || shelf.getString("key") != key) throw invalidPayload("mix-folder-mismatch")
+          val items = shelf.getJSONArray("tracks")
+          List(items.length()) { decodeTrack(items.getJSONObject(it), allowMissingReleaseDate = false) }
+        }
+      }
+      else -> throw invalidPayload("unknown-catalog-folder")
+    }
+    return tracks.mapIndexed { index, track ->
+      val item = toPlayerItemSpec(track, origin, cookie, parentId.removePrefix("catalog:"), index,
+        radio = parentId.startsWith("catalog:mood:"))
+      BrowseNodeSpec(item.id, item.title ?: track.title, null, item.artist, item.album, item.artworkUrl,
+        item.durationMs, true, item.url, item.cookie, emptyList(), item.extrasJson, mediaType = "music")
     }
   }
 
@@ -339,28 +377,29 @@ internal class LoggeRythmVoiceCatalogClient(
     val artists = fetchArtistSummaries(origin, cookie, artistTerm)
     val best = bestRanked(artists, artistTerm) { it.name } ?: artists.firstOrNull()
     if (best != null) {
-      val detail = fetchArtistDetail(origin, cookie, best.id)
-      val topTracks = deduplicateTracksById(detail.top).take(MAX_VOICE_QUEUE_ITEMS)
+      val top = fetchTrackArray(origin, cookie, "/api/artists/${urlEncode(best.id)}/top")
+      val topTracks = deduplicateTracksById(top).take(MAX_VOICE_QUEUE_ITEMS)
       if (topTracks.isNotEmpty()) {
         return selectionOf(
-          matchedTitle = detail.name.ifBlank { best.name },
+          matchedTitle = best.name,
           tracks = topTracks,
           origin = origin,
           cookie = cookie,
-          mediaIdPrefix = "$mediaIdPrefix:art:${detail.id}",
+          mediaIdPrefix = "$mediaIdPrefix:art:${best.id}",
         )
       }
-      val firstAlbum = detail.firstAlbumId
+      val albums = executeJsonArray(origin, cookie, "/api/artists/${urlEncode(best.id)}/albums")
+      val firstAlbum = if (albums.length() > 0) requireDeezerId(albums.getJSONObject(0), "id") else null
       if (firstAlbum != null) {
         val albumDetail = fetchAlbumDetail(origin, cookie, firstAlbum)
         val albumTracks = albumDetail.tracks.take(MAX_VOICE_QUEUE_ITEMS)
         if (albumTracks.isNotEmpty()) {
           return selectionOf(
-            matchedTitle = detail.name.ifBlank { best.name },
+            matchedTitle = best.name,
             tracks = albumTracks,
             origin = origin,
             cookie = cookie,
-            mediaIdPrefix = "$mediaIdPrefix:art:${detail.id}",
+            mediaIdPrefix = "$mediaIdPrefix:art:${best.id}",
           )
         }
       }
@@ -424,15 +463,15 @@ internal class LoggeRythmVoiceCatalogClient(
     val artists = fetchArtistSummaries(origin, cookie, query)
     val bestArtist = bestRanked(artists, query) { it.name } ?: artists.firstOrNull()
     if (bestArtist != null) {
-      val detail = fetchArtistDetail(origin, cookie, bestArtist.id)
-      val topTracks = deduplicateTracksById(detail.top).take(MAX_VOICE_QUEUE_ITEMS)
+      val top = fetchTrackArray(origin, cookie, "/api/artists/${urlEncode(bestArtist.id)}/top")
+      val topTracks = deduplicateTracksById(top).take(MAX_VOICE_QUEUE_ITEMS)
       if (topTracks.isNotEmpty()) {
         return selectionOf(
-          matchedTitle = detail.name.ifBlank { bestArtist.name },
+          matchedTitle = bestArtist.name,
           tracks = topTracks,
           origin = origin,
           cookie = cookie,
-          mediaIdPrefix = "$mediaIdPrefix:art:${detail.id}",
+          mediaIdPrefix = "$mediaIdPrefix:art:${bestArtist.id}",
         )
       }
     }
@@ -494,7 +533,7 @@ internal class LoggeRythmVoiceCatalogClient(
     cookie: String,
     albumId: String,
   ): AlbumDetailData {
-    val obj = executeJsonObject(origin, cookie, "/api/albums/${urlEncode(albumId)}")
+    val obj = executeJsonObject(origin, cookie, "/api/albums/${urlEncode(albumId)}?summary=true")
     val id = requireDeezerId(obj, "id")
     val title = requireString(obj, "title")
     val rawTracks = obj.optJSONArray("tracks") ?: throw invalidPayload("album-tracks-missing")
@@ -519,28 +558,6 @@ internal class LoggeRythmVoiceCatalogClient(
         name = requireString(obj, "name"),
       )
     }
-  }
-
-  private fun fetchArtistDetail(
-    origin: String,
-    cookie: String,
-    artistId: String,
-  ): ArtistDetailData {
-    val obj = executeJsonObject(origin, cookie, "/api/artists/${urlEncode(artistId)}")
-    val id = requireDeezerId(obj, "id")
-    val name = requireString(obj, "name")
-    val rawTop = obj.optJSONArray("top") ?: throw invalidPayload("artist-top-missing")
-    val top = List(rawTop.length()) { index ->
-      val item = rawTop.optJSONObject(index) ?: throw invalidPayload("artist-top-item-not-object")
-      decodeTrack(item, allowMissingReleaseDate = false)
-    }
-    val rawAlbums = obj.optJSONArray("albums")
-    val firstAlbumId = if (rawAlbums != null && rawAlbums.length() > 0) {
-      rawAlbums.optJSONObject(0)?.optString("id")?.takeIf(DEEZER_ID_PATTERN::matches)
-    } else {
-      null
-    }
-    return ArtistDetailData(id = id, name = name, top = top, firstAlbumId = firstAlbumId)
   }
 
   private fun fetchOwnPlaylistSummaries(
@@ -593,7 +610,7 @@ internal class LoggeRythmVoiceCatalogClient(
     cookie: String,
     playlistId: String,
   ): PlaylistDetailData {
-    val obj = executeJsonObject(origin, cookie, "/api/deezer-playlist/${urlEncode(playlistId)}")
+    val obj = executeJsonObject(origin, cookie, "/api/deezer-playlist/${urlEncode(playlistId)}?summary=true")
     val id = requireDeezerId(obj, "id")
     val name = requireString(obj, "name")
     val rawTracks = obj.optJSONArray("tracks")
@@ -633,7 +650,8 @@ internal class LoggeRythmVoiceCatalogClient(
       .get()
       .build()
     try {
-      httpClient.newCall(request).execute().use { response ->
+      val client = if (path.startsWith("/api/home/")) recommendationHttpClient else httpClient
+      client.newCall(request).execute().use { response ->
         val code = response.code
         when {
           code == 401 || code == 403 -> throw LoggeRythmVoiceException(
@@ -915,12 +933,6 @@ internal class LoggeRythmVoiceCatalogClient(
     val tracks: List<LoggeRythmVoiceCatalogTrack>,
   )
   private data class ArtistSummaryData(val id: String, val name: String)
-  private data class ArtistDetailData(
-    val id: String,
-    val name: String,
-    val top: List<LoggeRythmVoiceCatalogTrack>,
-    val firstAlbumId: String?,
-  )
   private data class OwnPlaylistSummary(val id: Long, val name: String)
   private data class CatalogPlaylistSummary(val id: String, val title: String)
   private data class PlaylistDetailData(

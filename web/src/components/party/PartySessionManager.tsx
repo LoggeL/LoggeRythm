@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
 import { openPartyStream } from "@/lib/partySocket";
 import {
@@ -64,6 +65,26 @@ export default function PartySessionManager() {
   const restoredForUser = useRef<string | null>(null);
   const wasMemberRef = useRef<boolean>(false);
   const prevDetachedRef = useRef<boolean>(false);
+
+  const autoDjRequest = useRef<string | null>(null);
+  const { mutate: refill } = useMutation({
+    mutationKey: ["party-auto-dj", code],
+    mutationFn: ({ code, seed }: { code: string; seed: number }) => api.partyAutoDjFill(code, 5, seed),
+    onError: (error, request) => {
+      if (usePartyStore.getState().code === request.code) toast.error(partyFailureMessage("Auto-DJ konnte keine Titel nachladen", error));
+    },
+  });
+  useEffect(() => {
+    const seed = party?.tracks[party.current_index] ?? party?.tracks.at(-1);
+    if (!active || !code || !party?.is_host || !party.auto_dj || !seed || party.tracks.length - 1 - party.current_index > 2) {
+      autoDjRequest.current = null;
+      return;
+    }
+    const key = `${code}:${seed.id}:${party.tracks.at(-1)!.id}:${party.tracks.length}`;
+    if (autoDjRequest.current === key) return;
+    autoDjRequest.current = key;
+    refill({ code, seed: seed.id });
+  }, [active, code, party, refill]);
 
   // Restore any active Jam for the signed-in user once per account session.
   useEffect(() => {

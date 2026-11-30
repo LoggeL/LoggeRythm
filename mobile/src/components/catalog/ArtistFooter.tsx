@@ -8,7 +8,6 @@ import type {
 import { catalogTestIdSegment, type AlbumRouteParams, type ArtistRouteParams } from '../../screens/catalogModel';
 import { catalogStrings } from '../../screens/catalogStrings';
 import { layout } from '../../theme';
-import { SectionHeader } from '../ui';
 import { ArtistAbout, artistAboutHasContent } from './ArtistAbout';
 import { CatalogAlbumCard, CatalogArtistCard, HorizontalCatalogRail } from './CatalogCards';
 import { CatalogSection } from './CatalogStates';
@@ -18,9 +17,11 @@ import {
   type CatalogQueryFlags,
 } from './catalogQueryState';
 
+type ShelfQuery<T> = CatalogQueryFlags & { data: readonly T[] | undefined; refetch: () => unknown };
+
 export interface ArtistFooterProps {
-  albums: readonly AlbumSummary[];
-  related: readonly ArtistSummary[];
+  albums: ShelfQuery<AlbumSummary>;
+  related: ShelfQuery<ArtistSummary>;
   /** The about query. It only runs once the artist name is known (`aboutEnabled`). */
   about: CatalogQueryFlags & { data: ArtistAboutData | undefined; refetch: () => unknown };
   aboutEnabled: boolean;
@@ -31,25 +32,6 @@ export interface ArtistFooterProps {
   busyTag?: string | null;
   /** Optional 10-foot card size for Android TV. */
   cardSize?: number;
-}
-
-interface ShelfProps {
-  id: string;
-  title: string;
-  children: React.ReactNode;
-}
-
-/**
- * A titled rail whose items came with the artist payload: it has no remote
- * state of its own, so it is simply absent when the payload has no items.
- */
-function ArtistShelf({ id, title, children }: ShelfProps) {
-  return (
-    <View testID={`catalog-section-${id}`} style={styles.shelf}>
-      <SectionHeader title={title} />
-      {children}
-    </View>
-  );
 }
 
 /** Everything below the Artist page's track rows: discography, related artists, about. */
@@ -66,11 +48,12 @@ export function ArtistFooter({
 }: ArtistFooterProps) {
   return (
     <View style={styles.footer}>
-      {albums.length > 0 ? (
-        <ArtistShelf id="artist-albums" title={catalogStrings.artist.albums}>
+      {(albums.data?.length !== 0 || albums.error) ? (
+        <CatalogSection id="artist-albums" title={catalogStrings.artist.albums} hasData={albums.data !== undefined}
+          empty={albums.data?.length === 0} {...catalogQueryFlags(albums)} onRetry={() => void albums.refetch()}>
           <HorizontalCatalogRail
             id="artist-albums"
-            data={albums}
+            data={albums.data ?? []}
             keyExtractor={(album) => album.id}
             renderItem={(album) => (
               <CatalogAlbumCard
@@ -81,14 +64,15 @@ export function ArtistFooter({
               />
             )}
           />
-        </ArtistShelf>
+        </CatalogSection>
       ) : null}
 
-      {related.length > 0 ? (
-        <ArtistShelf id="artist-related" title={catalogStrings.artist.relatedArtists}>
+      {(related.data?.length !== 0 || related.error) ? (
+        <CatalogSection id="artist-related" title={catalogStrings.artist.relatedArtists} hasData={related.data !== undefined}
+          empty={related.data?.length === 0} {...catalogQueryFlags(related)} onRetry={() => void related.refetch()}>
           <HorizontalCatalogRail
             id="artist-related"
-            data={related}
+            data={related.data ?? []}
             keyExtractor={(artist) => artist.id}
             renderItem={(artist) => (
               <CatalogArtistCard
@@ -99,7 +83,7 @@ export function ArtistFooter({
               />
             )}
           />
-        </ArtistShelf>
+        </CatalogSection>
       ) : null}
 
       <CatalogSection
@@ -123,5 +107,4 @@ export function ArtistFooter({
 
 const styles = StyleSheet.create({
   footer: { gap: layout.sectionGap, paddingTop: layout.sectionGap },
-  shelf: { gap: layout.headerGap },
 });

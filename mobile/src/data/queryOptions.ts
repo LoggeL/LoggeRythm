@@ -9,7 +9,7 @@ import type {
   StatsInsightsRange,
   TrackPlayQuery,
 } from '../api/types';
-import type { LyricsLookupOptions } from '../api/endpoints';
+import type { LyricsLookupOptions, ShelfGroup } from '../api/endpoints';
 import { readOfflineLyrics, saveOfflineLyrics } from '../offline/lyricsCache';
 import { getOfflineSnapshot, trackIsExplicitlyDownloaded } from '../offline/registry';
 
@@ -127,6 +127,30 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         queryFn: ({ signal }) => repository.getGenres(signal),
       });
     },
+    genreProfile(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.genre(id), 'profile'] as const,
+        queryFn: ({ signal }) => repository.getGenreProfile(id, signal),
+      });
+    },
+    genreChart(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.genre(id), 'chart'] as const,
+        queryFn: ({ signal }) => repository.getGenreChart(id, signal),
+      });
+    },
+    shelfKeys(scope: QueryScope, group: ShelfGroup) {
+      return queryOptions({
+        queryKey: [...(group === 'charts' ? queryKeys.home.root() : queryKeys.home.personalized(scope)), 'shelf-keys', group] as const,
+        queryFn: ({ signal }) => repository.getShelfKeys(group, signal),
+      });
+    },
+    shelfItems(scope: QueryScope, group: ShelfGroup, key: string) {
+      return queryOptions({
+        queryKey: [...(group === 'charts' ? queryKeys.home.root() : queryKeys.home.personalized(scope)), 'shelf', group, key] as const,
+        queryFn: ({ signal }) => repository.getShelfItems(group, key, signal),
+      });
+    },
     genre(id: DeezerId) {
       return queryOptions({
         queryKey: queryKeys.catalog.genre(id),
@@ -162,6 +186,30 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       return queryOptions({
         queryKey: queryKeys.catalog.album(id),
         queryFn: ({ signal }) => repository.getAlbum(id, signal),
+      });
+    },
+    artistProfile(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.artist(id), 'profile'] as const,
+        queryFn: ({ signal }) => repository.getArtistProfile(id, signal),
+      });
+    },
+    artistTop(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.artist(id), 'top'] as const,
+        queryFn: ({ signal }) => repository.getArtistTop(id, signal),
+      });
+    },
+    artistAlbums(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.artist(id), 'albums'] as const,
+        queryFn: ({ signal }) => repository.getArtistAlbums(id, signal),
+      });
+    },
+    artistRelated(id: DeezerId) {
+      return queryOptions({
+        queryKey: [...queryKeys.catalog.artist(id), 'related'] as const,
+        queryFn: ({ signal }) => repository.getArtistRelated(id, signal),
       });
     },
     artist(id: DeezerId) {

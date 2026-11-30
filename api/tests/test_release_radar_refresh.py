@@ -77,7 +77,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         }
         with (
             patch.object(dc, "_public_get", return_value=album),
-            patch.object(dc, "normalize_public_tracks", side_effect=lambda tracks: tracks) as normalize,
+            patch.object(dc, "normalize_public_tracks", side_effect=lambda tracks, **kwargs: tracks) as normalize,
         ):
             limited = dc.album_detail("album", track_limit=2)
             full = dc.album_detail("album")
@@ -186,7 +186,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
             patch.object(home, "_artist_new_tracks", side_effect=artist_tracks),
         ):
             with self.assertRaises(HTTPException) as caught:
-                home.release_radar(user=object(), db=object())
+                home.release_radar(user=SimpleNamespace(id=7), db=object())
 
         self.assertEqual(caught.exception.status_code, 429)
         self.assertIn("Quota limit exceeded", caught.exception.detail)

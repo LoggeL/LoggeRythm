@@ -9,19 +9,21 @@ blocking DB session with blocking network calls.
 from __future__ import annotations
 
 import random
+from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user_optional
+from ..auth import get_current_user, get_current_user_optional
 from ..db.models import FollowedArtist, Like, Play, Playlist, PlaylistTrack, StoredTrack, User
 from ..db.session import get_db
-from ..schemas.track import RadarTrack, Track, load_artists
+from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
+from ..services.catalog_snapshot import CatalogSnapshots
 from ..services import deezer_client as dc
 from ..services import radar_preload, recommend
 from ..services.discovery import DiscoveryError, run_jobs
@@ -85,7 +87,9 @@ def _chart_tracks(genre_id: int) -> list[dict]:
             raise dc.DeezerClientError(
                 f"Chart {genre_id} has a non-object track at index {index}"
             )
-    return dc.dedupe_public_tracks(dc.normalize_public_tracks(tracks))
+    return dc.dedupe_public_tracks(
+        dc.normalize_public_tracks(tracks, enrich_missing_details=False), fetch_record_types=False,
+    )
 
 
 def _dedupe(tracks: list[dict]) -> list[dict]:
@@ -307,6 +311,11 @@ def release_radar(
     if user is None:
         return []
     artists = _radar_artists(db, user)
+    return _assemble_radar(user.id, artists, refresh)
+
+
+def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
+                    progressed: Callable[[], None] | None = None) -> list[dict]:
     if not artists:
         return []
 
@@ -326,6 +335,9 @@ def release_radar(
                 produced[index] = fut.result()
             except dc.DeezerClientError as e:
                 failures.append((artists[index].artist_id, e))
+            finally:
+                if progressed is not None:
+                    progressed()
 
     if failures:
         details = "; ".join(
@@ -364,15 +376,46 @@ def release_radar(
         per_artist[key] = per_artist.get(key, 0) + 1
         out.append(t)
     radar = out[:100]
-    if user.id is None:
+    if user_id is None:
         raise RuntimeError(
             "Release Radar preload requires a persisted user, but user.id is None"
         )
     # Warm the server cache for the newest releases. This only queues work for
     # a background worker and returns; download failures are reported by that
     # worker (services/radar_preload.py), never through this response.
-    radar_preload.schedule(radar, user_id=user.id)
+    radar_preload.schedule(radar, user_id=user_id)
     return radar
+
+
+T = TypeVar("T")
+
+
+class CatalogState(BaseModel, Generic[T]):
+    state: Literal["loading", "ready", "failed"]
+    completed: int
+    total: int
+    items: list[T] | None
+    updated_at: datetime | None
+    error: str | None
+
+
+_snapshots = CatalogSnapshots()
+
+
+@router.get("/release-radar/state", response_model=CatalogState[RadarTrack])
+def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    artists = _radar_artists(db, user)
+    user_id = user.id
+    return _snapshots.read(("radar", user_id), (date.today(), tuple(artists)), len(artists),
+                           lambda progress: _assemble_radar(user_id, artists, refresh, progress), refresh=refresh)
+
+
+@router.get("/new-releases/state", response_model=CatalogState[AlbumSummary])
+def releases_state(refresh: bool = False):
+    return _snapshots.read("new-releases", date.today(), dc.new_release_source_count(),
+                           lambda progress: dc.new_releases(refresh=refresh, progressed=progress),
+                           refresh=refresh)
 
 
 @router.get("/charts-collections", response_model=list[Shelf])
@@ -435,6 +478,7 @@ def mood(tag: str) -> list[dict]:
 def because_you_listened(
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
+    key: str | None = None,
 ) -> list[Shelf]:
     """Per-artist recommendation rails seeded from the user's most-played artists.
 
@@ -449,6 +493,9 @@ def because_you_listened(
     # Read seeds on the request thread before provider work starts. SQLAlchemy
     # sessions must not be passed to these concurrent jobs.
     artists = _user_top_artists(db, user, limit=3)
+
+    if key is not None:
+        artists = [artist for artist in artists if _because_key(artist) == key]
 
     def artist_tracks(artist: str) -> list[dict]:
         names = recommend.similar_artists(artist, 8)
@@ -467,7 +514,7 @@ def because_you_listened(
             continue
         shelves.append(
             Shelf(
-                key=f"byl-{artist.lower().replace(' ', '-')}",
+                key=_because_key(artist),
                 title=f"Weil du {artist} gehört hast",
                 subtitle="Ähnliche Künstler:innen, die dir gefallen könnten",
                 cover=_cover_of(tracks),
@@ -520,9 +567,9 @@ def _chill_draw_seed(user: User | None, day: date) -> str:
     return f"home-mix:chill:{day.isoformat()}:{listener}"
 
 
-def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
-    seeds = _user_seed_tracks(db, user)[:3] if user is not None else []
-    artists = _user_top_artists(db, user)[:2] if user is not None else []
+def _build_mixes(user: User | None, db: Session, key: str | None = None) -> list[Shelf]:
+    seeds = _user_seed_tracks(db, user)[:3] if user is not None and key in (None, "weekly") else []
+    artists = _user_top_artists(db, user)[:2] if user is not None and key in (None, "discover") else []
     # Server-local date, like the release radar. Read here on the request
     # thread, where the user object belongs, not inside a provider job.
     chill_seed = _chill_draw_seed(user, date.today())
@@ -530,9 +577,10 @@ def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
         f"seed-{index}": lambda title=title, artist=artist: recommend.similar_tracks(artist, title, 12)
         for index, (title, artist) in enumerate(seeds)
     }
-    jobs["chill"] = lambda: recommend.tag_track_draw(
-        _MOODS["chill"], _CHILL_MIX_SIZE, seed=chill_seed,
-    )
+    if key in (None, "chill"):
+        jobs["chill"] = lambda: recommend.tag_track_draw(
+            _MOODS["chill"], _CHILL_MIX_SIZE, seed=chill_seed,
+        )
     jobs.update({
         f"artist-{index}": lambda artist=artist: recommend.similar_artists(artist, 8)
         for index, artist in enumerate(artists)
@@ -558,7 +606,7 @@ def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
             )
 
     # 2) Entspannt am Abend — chill mood, a new draw per listener and day.
-    chill = results["chill"]
+    chill = results.get("chill")
     if chill:
         shelves.append(
             Shelf(
@@ -575,7 +623,7 @@ def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
     if user is not None:
         names = [name for index in range(len(artists)) for name in results[f"artist-{index}"]]
         discover = _dedupe(recommend.resolve_queries(names, 24))
-    if not discover:
+    if not discover and key in (None, "discover"):
         discover = recommend.tag_top_tracks(_MOODS["party"], 24)
     if discover:
         shelves.append(
@@ -589,7 +637,7 @@ def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
         )
 
     # Fallback: never return an empty home — seed from the global chart.
-    if not shelves:
+    if not shelves and key in (None, "top"):
         top = _chart_tracks(0)
         if top:
             shelves.append(
@@ -603,6 +651,50 @@ def _build_mixes(user: User | None, db: Session) -> list[Shelf]:
             )
 
     return shelves
+
+
+ShelfGroup = Literal["charts", "mixes", "because"]
+_section_cache = SingleFlightTtlCache[tuple, list[Shelf]](
+    ttl_seconds=3600, max_entries=1024, max_inflight=16,
+)
+
+
+def _because_key(artist: str) -> str:
+    return f"byl-{artist.lower().replace(' ', '-')}"
+
+
+@router.get("/sections/{group}", response_model=list[str])
+def section_keys(group: ShelfGroup, user: User | None = Depends(get_current_user_optional),
+                 db: Session = Depends(get_db)) -> list[str]:
+    if group == "charts":
+        return [chart["key"] for chart in _CHART_COLLECTIONS]
+    if group == "mixes":
+        return ["weekly", "chill", "discover"] if user else ["chill", "discover"]
+    return [_because_key(a) for a in _user_top_artists(db, user, limit=3)] if user else []
+
+
+@router.get("/sections/{group}/items", response_model=list[Shelf])
+def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_current_user_optional),
+                  db: Session = Depends(get_db)) -> list[Shelf]:
+    def load() -> list[Shelf]:
+        if group == "charts":
+            chart = next((item for item in _CHART_COLLECTIONS if item["key"] == key), None)
+            if chart is None:
+                raise HTTPException(404, f"Unknown chart {key}")
+            tracks = _chart_tracks(chart["id"])[:50]
+            return [Shelf(key=key, title=chart["title"], subtitle=chart["subtitle"],
+                          cover=_cover_of(tracks), tracks=tracks)] if tracks else []
+        if group == "because":
+            return because_you_listened(user, db, key)
+        if key not in ("weekly", "chill", "discover", "top"):
+            return []
+        return _build_mixes(user, db, key)
+
+    owner = user.id if user and group != "charts" else None
+    try:
+        return _section_cache.get((owner, group, key, date.today()), load)
+    except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
+        raise to_http(error) from error
 
 
 @router.get("/personal-mixes", response_model=list[Shelf])

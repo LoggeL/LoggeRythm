@@ -7,7 +7,7 @@ import { subscribeAudioSpectrum } from "@/lib/audioSpectrum";
 import { classifyFeatures, createGenreListener } from "@/lib/genreListener";
 import {
   advanceDecision, initialDecision, metadataScene,
-  type GenreRef, type MetadataState, type SceneDecision, type SceneKey, type ScenePreference,
+  type MetadataState, type SceneDecision, type SceneKey, type ScenePreference,
 } from "@/lib/visualizerScenes";
 import type { Track } from "@/types";
 
@@ -21,14 +21,6 @@ export interface VisualizerSceneChoice {
   /** The automatic choice for this track (shown even when the user picked one by hand). */
   decision: SceneDecision;
   manual: boolean;
-}
-
-async function fetchAlbumGenres(albumId: string): Promise<GenreRef[]> {
-  const album = await api.album(albumId);
-  if (!Array.isArray(album.genres)) {
-    throw new Error(`Album ${albumId} kam ohne Genre-Liste von der API.`);
-  }
-  return album.genres;
 }
 
 /**
@@ -47,7 +39,7 @@ export function useVisualizerScene({ track, preference, listening }: {
   const albumId = track?.album_id !== undefined && track.album_id !== "" ? String(track.album_id) : null;
   const genres = useQuery({
     queryKey: ["album-genres", albumId],
-    queryFn: () => fetchAlbumGenres(albumId!),
+    queryFn: () => api.albumGenres(albumId!),
     enabled: albumId !== null,
     staleTime: GENRES_STALE_MS,
   });

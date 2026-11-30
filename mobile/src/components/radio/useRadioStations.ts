@@ -1,27 +1,18 @@
 import { useMemo, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Track } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { getCurrentApiBase } from '../../config';
 import { musicCacheScope, musicQueries } from '../../data';
-import type { RemoteFetchStatus } from '../../data/remoteState';
+import { recentPlayTrack } from '../../screens/libraryModel';
 import { strings } from '../../localization';
 import { playTracks, startRadio } from '../../player/controller';
 import {
   RADIO_MOODS,
   orderedUniqueRadioTracks,
-  personalStationIds,
   radioContentState,
 } from '../../screens/radioModel';
-
-function combinedFetchStatus(
-  queries: readonly { fetchStatus: RemoteFetchStatus }[],
-): RemoteFetchStatus {
-  if (queries.some((query) => query.fetchStatus === 'paused')) return 'paused';
-  if (queries.some((query) => query.fetchStatus === 'fetching')) return 'fetching';
-  return 'idle';
-}
 
 /** Queue-context ids of the three station kinds; they double as the "starting" keys. */
 export const radioStationKey = {
@@ -47,32 +38,18 @@ export function useRadioStations() {
 
   const stats = useQuery(musicQueries.stats(scope));
   const genres = useQuery(musicQueries.genres());
-  const personalIds = useMemo(() => personalStationIds(stats.data?.recent ?? []), [stats.data?.recent]);
-  const personalTracks = useQueries({
-    queries: personalIds.map((id) => musicQueries.track(id)),
-  });
-  const moodTracks = useQueries({
-    queries: RADIO_MOODS.map((mood) => musicQueries.mood(mood.tag)),
-  });
-
-  const personal = personalIds.flatMap((id, index) => {
-    const track = personalTracks[index]?.data;
-    return track === undefined ? [] : [{ id, track }];
-  });
-  const personalQueries = [stats, ...personalTracks];
-  const personalError = stats.error
-    ?? personalTracks.find((query) => query.error !== null)?.error
-    ?? null;
-  const personalHasData = stats.data !== undefined
-    && (personalIds.length === 0 || personal.length > 0);
+  const personal = useMemo(() =>
+    orderedUniqueRadioTracks((stats.data?.recent ?? []).map(recentPlayTrack))
+      .slice(0, 12).map((track) => ({ id: track.id, track })),
+  [stats.data?.recent]);
   const personalState = radioContentState({
-    hasData: personalHasData,
-    empty: personalHasData && personal.length === 0,
-    pending: personalQueries.some((query) => query.isPending),
-    fetching: personalQueries.some((query) => query.isFetching),
-    stale: personalQueries.some((query) => query.isStale),
-    fetchStatus: combinedFetchStatus(personalQueries),
-    error: personalError,
+    hasData: stats.data !== undefined,
+    empty: stats.data !== undefined && personal.length === 0,
+    pending: stats.isPending,
+    fetching: stats.isFetching,
+    stale: stats.isStale,
+    fetchStatus: stats.fetchStatus,
+    error: stats.error,
   });
   const genreState = radioContentState({
     hasData: genres.data !== undefined,
@@ -83,28 +60,6 @@ export function useRadioStations() {
     fetchStatus: genres.fetchStatus,
     error: genres.error,
   });
-  const moods = RADIO_MOODS.map((mood, index) => {
-    const query = moodTracks[index];
-    const tracks = orderedUniqueRadioTracks(query.data ?? []);
-    return {
-      tag: mood.tag,
-      tracks,
-      cover: tracks.find((track) => track.cover)?.cover ?? '',
-      busy: query.isFetching,
-      retry: () => void query.refetch(),
-      state: radioContentState({
-        hasData: query.data !== undefined,
-        empty: query.data !== undefined && tracks.length === 0,
-        pending: query.isPending,
-        fetching: query.isFetching,
-        stale: query.isStale,
-        fetchStatus: query.fetchStatus,
-        error: query.error,
-      }),
-    };
-  });
-  const everyQuery = [stats, genres, ...personalTracks, ...moodTracks];
-
   const runStation = async (key: string, title: string, action: () => Promise<void>) => {
     if (startingKey !== null) return;
     setStartingKey(key);
@@ -116,7 +71,7 @@ export function useRadioStations() {
       setStartError(
         error instanceof Error && error.message === strings.radio.stationEmpty
           ? `${strings.radio.startFailed(title)}: ${strings.radio.stationEmpty}`
-          : strings.radio.startFailed(title),
+          : `${strings.radio.startFailed(title)}: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
       setStartingKey(null);
@@ -135,17 +90,17 @@ export function useRadioStations() {
     refreshing: manualRefreshing,
     refresh: () => {
       setManualRefreshing(true);
-      void Promise.allSettled(everyQuery.map((query) => query.refetch())).finally(() =>
+      void Promise.allSettled([stats, genres].map((query) => query.refetch())).finally(() =>
         setManualRefreshing(false),
       );
     },
     personal,
     personalState,
-    personalBusy: personalQueries.some((query) => query.isFetching),
+    personalBusy: stats.isFetching,
     retryPersonal: () => {
-      void Promise.allSettled(personalQueries.map((query) => query.refetch()));
+      void stats.refetch();
     },
-    moods,
+    moods: RADIO_MOODS,
     genres: genres.data ?? [],
     genreState,
     genresBusy: genres.isFetching,
@@ -155,14 +110,16 @@ export function useRadioStations() {
     startMood: (tag: (typeof RADIO_MOODS)[number]['tag']) => {
       const key = radioStationKey.mood(tag);
       const title = strings.radio.moods[tag].title;
-      const tracks = moods.find((mood) => mood.tag === tag)?.tracks ?? [];
-      void runStation(key, title, () => playStation(key, title, tracks));
+      void runStation(key, title, async () => {
+        const tracks = await queryClient.fetchQuery(musicQueries.mood(tag));
+        await playStation(key, title, orderedUniqueRadioTracks(tracks));
+      });
     },
     startGenre: (id: string, name: string) => {
       const key = radioStationKey.genre(id);
       const title = strings.radio.genreRadio(name);
       void runStation(key, title, async () => {
-        const detail = await queryClient.fetchQuery(musicQueries.genre(id));
+        const detail = await queryClient.fetchQuery(musicQueries.genreChart(id));
         await playStation(key, title, orderedUniqueRadioTracks(detail.tracks));
       });
     },

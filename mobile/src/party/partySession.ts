@@ -40,11 +40,13 @@ export interface PartySessionSnapshot {
   controlOnly: boolean;
   /** The last failed player sync or host broadcast; cleared by the next success. */
   playbackError: string | null;
+  autoDj?: { error: string | null } | null;
   /** Loud terminal notice when the host ends the Jam or removes this participant. */
   endedNotice: string | null;
 }
 
 export interface PartySessionRepository {
+  fillPartyAutoDj?(code: string, count: number, seedItemId: number): Promise<PartyState>;
   getActiveParty?(): Promise<PartyState | null>;
   joinParty(code: string): Promise<PartyState>;
   getParty(code: string): Promise<PartyState>;
@@ -119,6 +121,7 @@ interface Engine {
   lastIntent: boolean | null;
   lastAppliedPlaybackRevision: number;
   forceApplyRemotePlayback: boolean;
+  autoDjRequest?: string | null;
   knownStoredIds: Set<string>;
   exiting: boolean;
   stopped: boolean;
@@ -619,6 +622,28 @@ export class PartySession {
       controlOnly: party.is_host ? false : this.state.controlOnly,
     });
     this.scheduleSync(engine);
+    this.refillAutoDj(engine, party);
+  }
+
+  private refillAutoDj(engine: Engine, party: PartyState): void {
+    const seed = party.tracks[party.current_index] ?? party.tracks.at(-1);
+    if (!party.is_host || !party.auto_dj || !seed || party.tracks.length - 1 - party.current_index > 2) {
+      engine.autoDjRequest = null;
+      if (this.state.autoDj) this.publish({ ...this.state, autoDj: null });
+      return;
+    }
+    const request = `${seed.id}:${party.tracks.at(-1)!.id}:${party.tracks.length}`;
+    if (engine.autoDjRequest === request) return;
+    engine.autoDjRequest = request;
+    this.publish({ ...this.state, autoDj: { error: null } });
+    const fill = this.deps.repository.fillPartyAutoDj;
+    if (!fill) throw new Error('Party repository cannot load Auto-DJ recommendations');
+    const finish = (error: string | null) => {
+      if (this.engine === engine && engine.autoDjRequest === request) {
+        this.publish({ ...this.state, autoDj: error ? { error } : null });
+      }
+    };
+    void fill(engine.code, 5, seed.id).then(() => finish(null), (error) => finish(partyErrorDetail(error)));
   }
 
   private target(party: PartyState, forceRemotePlayback: boolean): PartyQueueTarget {

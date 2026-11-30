@@ -3,7 +3,6 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { trackArtistLabel } from '../api/trackArtists';
 import {
-  RadioQueryStation,
   RadioSection,
   RadioStationCard,
 } from '../components/radio/RadioCards';
@@ -124,20 +123,16 @@ export default function RadioScreen() {
                 const key = radioStationKey.mood(mood.tag);
                 const state = stationState(key);
                 return (
-                  <RadioQueryStation
+                  <RadioStationCard
                     key={mood.tag}
                     testID={`radio-mood-${mood.tag}`}
                     title={copy.title}
-                    cover={mood.cover}
-                    state={mood.state}
-                    queryBusy={mood.busy}
-                    stationBusy={state.busy}
+                    variant="mood"
+                    cover=""
+                    busy={state.busy}
                     blocked={state.blocked}
                     onAir={onAir?.id === key}
                     onAirPlaying={onAirPlaying}
-                    loadingText={strings.radio.moodLoading(copy.title)}
-                    emptyText={strings.radio.stationEmpty}
-                    onRetry={mood.retry}
                     onPress={() => radio.startMood(mood.tag)}
                   />
                 );
