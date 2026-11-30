@@ -75,6 +75,12 @@
   line-clamp: 2;
 }
 
+.singleLineCaptions .subtitle {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The whole tile is one link target; the play button floats above it. */
 .link::after {
   position: absolute;

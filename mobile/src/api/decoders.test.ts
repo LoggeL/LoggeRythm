@@ -517,9 +517,10 @@ describe('API response decoders', () => {
       id: '99',
       name: 'Public mix',
       cover: '',
-      tracks: [{ ...track, release_date: undefined }],
+      tracks: [{ ...track, release_date: '2020-11-30' }, track],
     });
-    expect('release_date' in imported.tracks[0]).toBe(false);
+    expect(imported.tracks.map((item) => item.release_date)).toEqual(['2020-11-30', track.release_date]);
+    expect(imported.tracks.map((item) => item.id)).toEqual([String(track.id), String(track.id)]);
     expect(() =>
       decodeResolveResult({
         type: 'podcast',

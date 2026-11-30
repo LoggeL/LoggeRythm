@@ -273,11 +273,18 @@ def blowfishDecrypt(data, key):
     return c.decrypt(data)
 
 
-def decryptfile(fh, key, fo):
+# Blocks between progress reports: 32 x 2048 bytes = 64 KiB of audio.
+_PROGRESS_BLOCKS = 32
+
+
+def decryptfile(fh, key, fo, on_progress=None):
     """
     Decrypt data from file <fh>, and write to file <fo>.
     decrypt using blowfish with <key>.
     Only every third 2048 byte block is encrypted.
+
+    ``on_progress(audio_bytes)`` is called every 64 KiB after the written
+    bytes have been flushed to the OS, so other file handles can read them.
     """
     blockSize = 2048
     i = 0
@@ -296,6 +303,9 @@ def decryptfile(fh, key, fo):
         fo.write(data)
         written += len(data)
         i += 1
+        if on_progress is not None and i % _PROGRESS_BLOCKS == 0:
+            fo.flush()
+            on_progress(written)
 
     return written
 
@@ -587,6 +597,37 @@ def _candidate_formats(song: dict, preferred_format: str | None = None) -> list[
     return available or [target]
 
 
+# writeid3v1_1 always appends a fixed 128-byte ID3v1 tag.
+_ID3V1_SIZE = 128
+
+
+def _cdn_audio_size(response, fmt: str) -> int:
+    """Exact encrypted (= decrypted) audio size from the CDN response.
+
+    The stripe cipher keeps the length, so this plus the ID3 tags is the final
+    file size, known before the first audio byte. Streaming a track while it
+    downloads depends on it, so a missing or encoded length is an error.
+    """
+    encoding = response.headers.get("Content-Encoding", "identity")
+    if encoding.lower() != "identity":
+        raise DeezerApiException(
+            f"CDN sent {fmt} audio with Content-Encoding {encoding!r}; "
+            "expected the raw stream"
+        )
+    raw = response.headers.get("Content-Length")
+    if raw is None:
+        raise DeezerApiException(f"CDN response for {fmt} audio has no Content-Length")
+    try:
+        size = int(raw)
+    except ValueError as exc:
+        raise DeezerApiException(
+            f"CDN response for {fmt} audio has an invalid Content-Length {raw!r}"
+        ) from exc
+    if size <= 0:
+        raise DeezerApiException(f"CDN response for {fmt} audio has Content-Length {size}")
+    return size
+
+
 def _fetch_to_file(
     url: str,
     key: bytes,
@@ -595,6 +636,7 @@ def _fetch_to_file(
     output_file: str,
     *,
     embed_cover: bool = False,
+    progress=None,
 ) -> None:
     """Stream + decrypt one CDN URL to disk, then verify it isn't truncated.
 
@@ -603,24 +645,56 @@ def _fetch_to_file(
 
     Raises ``TruncatedDownload`` (retryable) on a short body so a CDN glitch
     doesn't get cached as a corrupt, unplayable file.
+
+    ``progress`` (optional) is told about every attempt so readers can stream
+    the growing file: ``begin_attempt()`` before ``output_file`` is truncated,
+    ``started(path, total_bytes, written_bytes, fmt)`` once the final size is
+    known, then ``wrote(written_bytes)`` as audio is flushed.
     """
     is_flac = fmt.upper() == "FLAC"
-    with session.get(url, stream=True, timeout=REQUEST_TIMEOUT) as response:
+    if progress is not None:
+        progress.begin_attempt()
+    with session.get(
+        url,
+        stream=True,
+        timeout=REQUEST_TIMEOUT,
+        # The byte count must match Content-Length; no transparent gzip.
+        headers={"Accept-Encoding": "identity"},
+    ) as response:
         response.raise_for_status()
+        audio_size = _cdn_audio_size(response, fmt)
+        expected = int(song.get(f"FILESIZE_{fmt}", 0) or song.get("FILESIZE", 0) or 0)
+        if expected > 0 and audio_size < expected * 0.9:
+            raise TruncatedDownload(
+                f"CDN offers {audio_size} audio bytes, expected ~{expected} ({fmt})"
+            )
+        if expected == 0 and audio_size < 4096:
+            raise TruncatedDownload(f"CDN offers only {audio_size} audio bytes ({fmt})")
+
         with open(output_file, "w+b") as fo:
             if not is_flac:
                 writeid3v2(fo, song, embed_cover=embed_cover)
-            audio_bytes = decryptfile(response, key, fo)
+            header_size = fo.tell()
+            total = header_size + audio_size + (0 if is_flac else _ID3V1_SIZE)
+            on_progress = None
+            if progress is not None:
+                fo.flush()
+                progress.started(output_file, total, header_size, fmt)
+                on_progress = lambda audio: progress.wrote(header_size + audio)  # noqa: E731
+            audio_bytes = decryptfile(response, key, fo, on_progress)
+            if audio_bytes != audio_size:
+                raise TruncatedDownload(
+                    f"got {audio_bytes} audio bytes, CDN announced {audio_size} ({fmt})"
+                )
             if not is_flac:
                 writeid3v1_1(fo, song)
-
-    expected = int(song.get(f"FILESIZE_{fmt}", 0) or song.get("FILESIZE", 0) or 0)
-    if expected > 0 and audio_bytes < expected * 0.9:
-        raise TruncatedDownload(
-            f"got {audio_bytes} audio bytes, expected ~{expected} ({fmt})"
-        )
-    if expected == 0 and audio_bytes < 4096:
-        raise TruncatedDownload(f"only {audio_bytes} audio bytes written ({fmt})")
+            if fo.tell() != total:
+                raise DeezerApiException(
+                    f"wrote {fo.tell()} bytes for {fmt} audio, expected {total}"
+                )
+            if progress is not None:
+                fo.flush()
+                progress.wrote(total)
 
 
 def download_song(
@@ -629,8 +703,12 @@ def download_song(
     *,
     fmt_override: str | None = None,
     embed_cover: bool = False,
+    progress=None,
 ) -> str:
     """Download + decrypt a Deezer track to ``output_file`` and return the format used.
+
+    ``progress`` receives the per-attempt callbacks of ``_fetch_to_file`` so
+    the growing file can be streamed before the download finishes.
 
     Resilient to transient failures: retries network/CDN hiccups with backoff,
     falls back across the qualities the track offers, and finally tries Deezer's
@@ -665,7 +743,13 @@ def download_song(
             try:
                 _retry_transient(
                     lambda: _fetch_to_file(
-                        url, key, cand, fmt, output_file, embed_cover=embed_cover
+                        url,
+                        key,
+                        cand,
+                        fmt,
+                        output_file,
+                        embed_cover=embed_cover,
+                        progress=progress,
                     )
                 )
             except Exception as e:  # noqa: BLE001 — recorded and surfaced below

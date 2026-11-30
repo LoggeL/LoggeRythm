@@ -34,12 +34,12 @@ export default function AlbumCard({ album, onPlayed }: { album: AlbumSummary; /*
         <CardPlayButton label={`${album.title} abspielen`} load={load} onPlayed={onPlayed} />
       </div>
       <Morph name={morph.title} part="title">
-        <Link href={href} onClick={morph.arm} transitionTypes={morph.types} className={`${styles.link} ${styles.title} block`}>
+        <Link href={href} title={album.title} onClick={morph.arm} transitionTypes={morph.types} className={`${styles.link} ${styles.title} block`}>
           {album.title}
         </Link>
       </Morph>
       <Morph name={morph.meta} part="meta">
-        <p className={styles.subtitle}>{subtitle}</p>
+        <p className={styles.subtitle} title={subtitle}>{subtitle}</p>
       </Morph>
     </article>
   );

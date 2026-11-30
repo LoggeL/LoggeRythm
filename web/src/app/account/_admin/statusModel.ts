@@ -49,7 +49,7 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
   const system = requireRecord(root.system, "system");
 
   requireBoolean(deezer.arl_configured, "deezer.arl_configured");
-  requireBoolean(deezer.arl_ok, "deezer.arl_ok");
+  if (deezer.arl_ok !== null) requireBoolean(deezer.arl_ok, "deezer.arl_ok");
   requireText(deezer.quality, "deezer.quality");
 
   for (const field of [
@@ -132,6 +132,12 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
   requireText(system.database, "system.database");
   requireBoolean(system.jwt_secure, "system.jwt_secure");
   requireBoolean(system.cookie_secure, "system.cookie_secure");
+}
+
+export async function fetchDeezerStatus(): Promise<boolean> {
+  const value = await api.adminDeezerStatus();
+  requireBoolean(value, "deezer.arl_ok");
+  return value;
 }
 
 export async function fetchSystemStatus(): Promise<SystemStatus> {

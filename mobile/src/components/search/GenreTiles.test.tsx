@@ -82,12 +82,14 @@ describe('genre browse tiles', () => {
       tileTestID: ({ id }) => `discover-genre-${id}`,
       tileAccessibilityLabel: ({ name }) => `Open ${name}`,
       onOpenGenre,
+      titleLines: 1,
     });
     const rows = byTestId(rendered, 'grid').props.children as { props: { children: unknown[] } }[];
 
     expect(rows).toHaveLength(2);
     expect(rows[1].props.children[1]).not.toBeNull();
     expect(byTestId(rendered, 'discover-genre-3').props.accessibilityLabel).toBe('Open Genre 3');
+    expect(byType(rendered, 'Text')[0].props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail' });
     (byTestId(rendered, 'discover-genre-2').props.onPress as () => void)();
     expect(onOpenGenre).toHaveBeenCalledWith(genres[1]);
   });

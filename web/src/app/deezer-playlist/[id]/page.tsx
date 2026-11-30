@@ -53,8 +53,8 @@ function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
           </>
         }
       />
-      <CollectionTracks count={tracks.length}>
-        {tracks.length === 0 ? (
+      <CollectionTracks key={playlist.id} count={tracks.length}>
+        {(visible) => tracks.length === 0 ? (
           <EmptyState
             title="Diese Playlist enthält keine Titel"
             action={
@@ -64,7 +64,7 @@ function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
             }
           />
         ) : (
-          tracks.map((track, index) => <TrackRow key={track.id} track={track} index={index} onPlay={() => playQueue(tracks, index, playlist.name)} />)
+          tracks.slice(0, visible).map((track, index) => <TrackRow key={`${track.id}:${index}`} track={track} index={index} onPlay={() => playQueue(tracks, index, playlist.name)} />)
         )}
       </CollectionTracks>
     </>

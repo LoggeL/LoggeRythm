@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +70,38 @@ function bufferContains(buffer, marker) {
 
 function markerMatches(buffer) {
   return FORBIDDEN_MARKERS.filter((marker) => bufferContains(buffer, marker));
+}
+
+const HERMES_MAGIC = Buffer.from('c61fbc03c103191f', 'hex');
+
+export function hermesCompilerPath() {
+  const executable = {
+    darwin: 'osx-bin/hermesc',
+    linux: 'linux64-bin/hermesc',
+    win32: 'win64-bin/hermesc.exe',
+  }[process.platform];
+  if (!executable) throw new Error(`Unsupported platform for Hermes bytecode inspection: ${process.platform}`);
+  const manifest = createRequire(import.meta.url).resolve('hermes-compiler/package.json');
+  return path.join(path.dirname(manifest), 'hermesc', executable);
+}
+
+function apkMarkerMatches(file, buffer) {
+  const candidates = markerMatches(buffer);
+  if (!candidates.length || !buffer.subarray(0, HERMES_MAGIC.length).equals(HERMES_MAGIC)) {
+    return candidates;
+  }
+  // Hermes packs unrelated strings back to back. Its disassembler lists each
+  // string separately and writes non-printable strings as escaped bytes.
+  const dump = execFileSync(hermesCompilerPath(), ['-b', '-dump-bytecode', file], {
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (!dump.includes('Global String Table:')) throw new Error(`Missing Hermes string table in ${file}`);
+  return candidates.filter((marker) => dump.includes(marker) || ['utf8', 'utf16le'].some((encoding) => {
+    const bytes = Buffer.from(marker, encoding);
+    const escaped = Array.from(bytes, (byte) => '\\x' + byte.toString(16).toUpperCase().padStart(2, '0')).join('');
+    return dump.includes(escaped);
+  }));
 }
 
 export function scanSourceTree(mobileRoot) {
@@ -168,7 +201,7 @@ export function scanExtractedApk(extractedRoot) {
     const nameMatches = FORBIDDEN_MARKERS.filter((marker) => relative.includes(marker));
     for (const marker of nameMatches) findings.push(`${relative}: path contains ${marker}`);
     const buffer = fs.readFileSync(file);
-    for (const marker of markerMatches(buffer)) {
+    for (const marker of apkMarkerMatches(file, buffer)) {
       findings.push(`${relative}: content contains ${marker}`);
     }
     hasOwnedService ||= bufferContains(

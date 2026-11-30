@@ -47,7 +47,7 @@ const imports = {
   "@/lib/api": moduleUrl(`export const api = {
     genres: () => globalThis.__radioRouteFixture.api.genres(),
     homeMood: (tag) => globalThis.__radioRouteFixture.api.homeMood(tag),
-    genre: (id) => globalThis.__radioRouteFixture.api.genre(id),
+    genreChart: (id) => globalThis.__radioRouteFixture.api.genre(id),
   };`),
   "@/lib/radio": moduleUrl(`
     export function startTrackRadio(track) {

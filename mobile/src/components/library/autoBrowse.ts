@@ -15,7 +15,7 @@ export function reportAutoBrowseRefreshFailure(): void {
 
 /** Republishes the Android Auto library after a remote library change. */
 export function refreshAutoBrowse(): Promise<void> {
-  return refreshLibraryAutoBrowse(refreshBrowseTree, reportAutoBrowseRefreshFailure);
+  return refreshLibraryAutoBrowse(() => refreshBrowseTree('playlists'), reportAutoBrowseRefreshFailure);
 }
 
 /** Republishes only the verified local Android Auto state after an offline commit. */

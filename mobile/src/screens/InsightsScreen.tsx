@@ -261,7 +261,7 @@ export function InsightsScreenView({
               testID="insights-wrapped-launch"
               level="raised"
               accessibilityLabel={wrappedCopy.launchTitle}
-              disabled={wrapped === undefined}
+              disabled={wrappedPending && wrapped === undefined}
               onPress={onOpenWrapped}
               style={styles.wrappedHeroCard}
             >
@@ -435,10 +435,9 @@ export default function InsightsScreen({ onOpenArtist, onOpenAlbum }: InsightsSc
   const [wrappedOpen, setWrappedOpen] = useState(false);
 
   const query = useQuery(musicQueries.statsInsights(scope, range));
-  const wrappedQuery = useQuery(musicQueries.statsWrapped(scope, range));
+  const wrappedQuery = useQuery({ ...musicQueries.statsWrapped(scope, range), enabled: wrappedOpen });
 
   const handleOpenWrapped = () => {
-    if (wrappedQuery.data === undefined) return;
     haptics.trigger('tap');
     setWrappedOpen(true);
   };
@@ -463,7 +462,7 @@ export default function InsightsScreen({ onOpenArtist, onOpenAlbum }: InsightsSc
         range={range}
         insights={query.data}
         wrapped={wrappedQuery.data}
-        wrappedPending={wrappedQuery.isPending}
+        wrappedPending={wrappedQuery.isFetching}
         wrappedError={wrappedQuery.isError}
         isPending={query.isPending}
         isError={query.isError}
@@ -471,11 +470,12 @@ export default function InsightsScreen({ onOpenArtist, onOpenAlbum }: InsightsSc
         bottomInset={bottomInset}
         onSelectRange={(next) => {
           haptics.trigger('tap');
+          setWrappedOpen(false);
           setRange(next);
         }}
         onRefresh={() => {
           void query.refetch();
-          void wrappedQuery.refetch();
+          if (wrappedOpen) void wrappedQuery.refetch();
         }}
         onOpenWrapped={handleOpenWrapped}
         onRetryWrapped={() => void wrappedQuery.refetch()}

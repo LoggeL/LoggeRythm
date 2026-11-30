@@ -1138,7 +1138,7 @@ def search_playlists(query: str) -> list[dict]:
 def charts() -> list[dict]:
     data = _public_get("/chart")
     tracks = (data.get("tracks") or {}).get("data") or []
-    return dedupe_public_tracks(normalize_public_tracks(tracks))
+    return dedupe_public_tracks(normalize_public_tracks(tracks, enrich_missing_details=False), fetch_record_types=False)
 
 
 def genres() -> list[dict]:
@@ -1268,9 +1268,21 @@ def _album_release_date(album_id: str) -> date:
     return _album_release_date_flights.get(album_id, load)
 
 
-def _load_new_releases() -> list[dict]:
+def _load_new_releases(progressed=None) -> list[dict]:
+    def read_source(source):
+        result = _editorial_selection(source)
+        if progressed:
+            progressed()
+        return result
+
+    def read_date(album_id):
+        result = _album_release_date(album_id)
+        if progressed:
+            progressed()
+        return result
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        selections = list(pool.map(_editorial_selection, _NEW_RELEASES_SOURCES))
+        selections = list(pool.map(read_source, _NEW_RELEASES_SOURCES))
     picks: dict[str, dict] = {}
     for selection in selections:
         for album_id, item in selection:
@@ -1285,8 +1297,10 @@ def _load_new_releases() -> list[dict]:
             f"({sources}); the feed may have been retired"
         )
 
+    if progressed:
+        progressed(completed=0, additional=len(picks))
     with ThreadPoolExecutor(max_workers=4) as pool:
-        released = list(pool.map(_album_release_date, picks))
+        released = list(pool.map(read_date, picks))
     oldest = date.today() - timedelta(days=_NEW_RELEASES_MAX_AGE_DAYS)
     recent = [
         (released_on, item)
@@ -1307,7 +1321,11 @@ def _load_new_releases() -> list[dict]:
     ]
 
 
-def new_releases() -> list[dict]:
+def new_release_source_count() -> int:
+    return len(_NEW_RELEASES_SOURCES)
+
+
+def new_releases(*, refresh: bool = False, progressed=None) -> list[dict]:
     """Up to 24 staff-picked albums of the last 90 days, newest first.
 
     Merges the leading picks of several editorial selections, drops duplicate
@@ -1315,29 +1333,31 @@ def new_releases() -> list[dict]:
     without a valid date, and a merge without any recent release all raise
     instead of producing an empty section.
     """
-    return deepcopy(_new_releases_flights.get("editorial-selections", _load_new_releases))
+    return deepcopy(_new_releases_flights.get("editorial-selections", lambda: _load_new_releases(progressed), refresh=refresh))
 
 
-def genre_detail(genre_id: str) -> dict:
+def genre_profile(genre_id: str) -> dict:
     info = _public_get(f"/genre/{genre_id}")
-    try:
-        chart = _public_get(f"/chart/{genre_id}")
-    except DeezerClientError:
-        chart = {}
-    tracks = (chart.get("tracks") or {}).get("data") or []
-    albums = (chart.get("albums") or {}).get("data") or []
-    artists = (chart.get("artists") or {}).get("data") or []
+    if not info.get("name") or info.get("id") is None:
+        raise DeezerClientError(f"Deezer genre {genre_id} has no id or name")
+    return {"id": str(info["id"]), "name": info["name"],
+            "picture": info.get("picture_medium") or info.get("picture_big") or info.get("picture") or ""}
+
+
+def genre_chart(genre_id: str, *, enrich: bool = False) -> dict:
+    path = f"/chart/{genre_id}"
+    chart = _public_get(path)
+    tracks, albums, artists = (_catalog_items(chart.get(key), f"{path}/{key}")
+                              for key in ("tracks", "albums", "artists"))
     return {
-        "id": str(info.get("id", genre_id)),
-        "name": info.get("name", "") or "",
-        "picture": info.get("picture_medium")
-        or info.get("picture_big")
-        or info.get("picture", "")
-        or "",
-        "tracks": dedupe_public_tracks(normalize_public_tracks(tracks)),
+        "tracks": dedupe_public_tracks(normalize_public_tracks(tracks, enrich_missing_details=enrich), fetch_record_types=enrich),
         "albums": [normalize_album_summary(a) for a in albums],
         "artists": [normalize_artist_summary(a) for a in artists],
     }
+
+
+def genre_detail(genre_id: str, *, enrich: bool = True) -> dict:
+    return {**genre_profile(genre_id), **genre_chart(genre_id, enrich=enrich)}
 
 
 # Per-artist release lists change rarely; cache them in-process for 24h so
@@ -1371,8 +1391,8 @@ def artist_albums(artist_id: str, *, refresh: bool = False) -> list[dict]:
 
 
 def related_artists(artist_id: str) -> list[dict]:
-    data = _public_get(f"/artist/{artist_id}/related?limit=12")
-    items = data.get("data") or []
+    path = f"/artist/{artist_id}/related?limit=12"
+    items = _catalog_items(_public_get(path), path)
     return [normalize_artist_summary(a) for a in items]
 
 
@@ -1419,6 +1439,10 @@ def match_track(title: str, artist: str, isrc: str = "") -> dict | None:
     return results[0] if results else None
 
 
+def album_genres(album_id: str) -> list[dict]:
+    return _album_genres(_public_get(f"/album/{album_id}"), album_id)
+
+
 def _album_genres(data: dict, album_id: str) -> list[dict]:
     """Genres from a public /album object, validated: Deezer always sends a
     ``genres`` object (``{"data": []}`` when the album has none)."""
@@ -1437,7 +1461,7 @@ def _album_genres(data: dict, album_id: str) -> list[dict]:
     return parsed
 
 
-def album_detail(album_id: str, *, track_limit: int | None = None) -> dict:
+def album_detail(album_id: str, *, track_limit: int | None = None, enrich: bool = True) -> dict:
     if track_limit is not None and track_limit < 1:
         raise ValueError("Album track_limit must be positive")
     data = _public_get(f"/album/{album_id}")
@@ -1458,7 +1482,7 @@ def album_detail(album_id: str, *, track_limit: int | None = None) -> dict:
         t["album"].setdefault("title", data.get("title"))
         t["album"].setdefault("cover_medium", data.get("cover_medium"))
         norm_tracks.append(t)
-    norm_tracks = normalize_public_tracks(norm_tracks)
+    norm_tracks = normalize_public_tracks(norm_tracks, enrich_missing_details=enrich)
     return {
         "id": str(data.get("id", album_id)),
         "title": data.get("title", "") or "",
@@ -1472,9 +1496,26 @@ def album_detail(album_id: str, *, track_limit: int | None = None) -> dict:
     }
 
 
-def playlist_detail(playlist_id: str) -> dict:
+def playlist_detail(playlist_id: str, *, enrich: bool = True) -> dict:
     data = _public_get(f"/playlist/{playlist_id}")
-    tracks = (data.get("tracks") or {}).get("data") or []
+    track_path = f"/playlist/{playlist_id}/tracks"
+    tracks = list(_catalog_items(data.get("tracks"), track_path))
+    # Deezer embeds at most 400 entries and can omit the continuation link.
+    # Use the advertised size and preserve repeated tracks at page boundaries.
+    total = data.get("nb_tracks", len(tracks))
+    if type(total) is not int or total < len(tracks):
+        raise DeezerClientError(f"Deezer playlist {playlist_id} has an invalid track count")
+    checksum = data["tracks"].get("checksum")
+    while len(tracks) < total:
+        path = f"{track_path}?index={len(tracks)}&limit=400"
+        page = _public_get(path)
+        more = _catalog_items(page, path)
+        changed = page.get("total", total) != total or (checksum and page.get("checksum") != checksum)
+        if changed or not more or len(tracks) + len(more) > total:
+            raise DeezerClientError(
+                f"Deezer playlist {playlist_id} changed or returned an incomplete page at track {len(tracks)}"
+            )
+        tracks.extend(more)
     return {
         "id": str(data.get("id", playlist_id)),
         "name": data.get("title", "") or "",
@@ -1482,33 +1523,47 @@ def playlist_detail(playlist_id: str) -> dict:
         or data.get("picture_big")
         or data.get("picture", "")
         or "",
-        "tracks": normalize_public_tracks(tracks),
+        "tracks": normalize_public_tracks(tracks, enrich_missing_details=enrich),
     }
 
 
-def artist_detail(artist_id: str) -> dict:
+def _catalog_items(section: dict, path: str) -> list[dict]:
+    items = section.get("data") if isinstance(section, dict) else None
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise DeezerClientError(f"Deezer {path} has no valid data list")
+    return items
+
+
+def artist_profile(artist_id: str) -> dict:
     data = _public_get(f"/artist/{artist_id}")
-    top_data = _public_get(f"/artist/{artist_id}/top?limit=25")
-    tracks = top_data.get("data") or []
-    try:
-        albums_data = _public_get(f"/artist/{artist_id}/albums?limit=24")
-        albums = [normalize_album_summary(a) for a in (albums_data.get("data") or [])]
-    except DeezerClientError:
-        albums = []
-    try:
-        related = related_artists(artist_id)
-    except DeezerClientError:
-        related = []
+    if not data.get("id") or not data.get("name"):
+        raise DeezerClientError(f"Deezer artist {artist_id} has no id or name")
     return {
-        "id": str(data.get("id", artist_id)),
-        "name": data.get("name", "") or "",
-        "picture": data.get("picture_medium")
-        or data.get("picture_big")
-        or data.get("picture", "")
-        or "",
+        **normalize_artist_summary(data),
         "fans": data.get("nb_fan", 0) or 0,
         "albums_count": data.get("nb_album", 0) or 0,
-        "top": dedupe_public_tracks(normalize_public_tracks(tracks, require_isrc=True)),
-        "albums": albums,
-        "related": related,
+    }
+
+
+def artist_top(artist_id: str, *, enrich: bool = False) -> list[dict]:
+    path = f"/artist/{artist_id}/top?limit=25"
+    tracks = normalize_public_tracks(
+        _catalog_items(_public_get(path), path),
+        require_isrc=enrich,
+        enrich_missing_details=enrich,
+    )
+    return dedupe_public_tracks(tracks, fetch_record_types=enrich)
+
+
+def artist_discography(artist_id: str) -> list[dict]:
+    path = f"/artist/{artist_id}/albums?limit=24"
+    return [normalize_album_summary(a) for a in _catalog_items(_public_get(path), path)]
+
+
+def artist_detail(artist_id: str) -> dict:
+    return {
+        **artist_profile(artist_id),
+        "top": artist_top(artist_id, enrich=True),
+        "albums": artist_discography(artist_id),
+        "related": related_artists(artist_id),
     }

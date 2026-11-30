@@ -146,6 +146,8 @@ function rejectWhenAborted(signal?: AbortSignal): Promise<never> {
 }
 
 describe('Android Auto browse-tree publication', () => {
+  const published = () => mocks.setBrowseTree.mock.calls.at(-1)![0] as import('./player').BrowseCategory[];
+  const category = (id: string) => published().find((row) => row.mediaId === id);
   afterEach(() => clearPlayerNotice());
   beforeEach(async () => {
     await clearBrowseTree();
@@ -156,39 +158,28 @@ describe('Android Auto browse-tree publication', () => {
       trackUris: {},
       availableDiskBytes: 1_000_000,
     });
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.connectivityStatus = 'unknown';
     mocks.getApiBase.mockResolvedValue('https://music.example.test');
     mocks.authenticatedHeadersFor.mockResolvedValue({ Cookie: 'sf_session=test' });
     mocks.getLikes.mockResolvedValue([]);
     mocks.getPlaylists.mockResolvedValue([]);
     mocks.getPlaylist.mockRejectedValue(new Error('getPlaylist should not be called'));
-    mocks.getStats.mockResolvedValue(null);
+    mocks.getStats.mockResolvedValue({ recent: [] });
     mocks.getHomeMixes.mockResolvedValue([]);
     mocks.getReleaseRadar.mockResolvedValue([]);
     mocks.getMood.mockResolvedValue([]);
   });
 
-  it('publishes uploaded playlist and track covers as absolute native URLs', async () => {
-    const playlist = {
-      ...offlinePlaylist(),
-      cover_url: '/api/playlists/7/cover?v=123',
-      tracks: [{ ...track, cover: '/api/tracks/3135556/cover' }],
-    };
-    mocks.getLikes.mockResolvedValueOnce([track]);
-    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: playlist.name }]);
-    mocks.getPlaylist.mockResolvedValueOnce(playlist);
-    mocks.setBrowseTree.mockImplementationOnce(async (categories) => {
-      const tree = mapBrowseTreeToNative(categories);
-      const nativePlaylist = tree.root.children?.[1]?.children?.[0];
-      expect(nativePlaylist?.artworkUrl).toBe('https://music.example.test/api/playlists/7/cover?v=123');
-      expect(nativePlaylist?.children?.[0]?.artworkUrl)
-        .toBe('https://music.example.test/api/tracks/3135556/cover');
-      expect(nativePlaylist?.children?.[0]?.extras?.track).toEqual(playlist.tracks[0]);
+  it('publishes absolute playlist and track covers without fetching a playlist detail', async () => {
+    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Night Drive', cover_url: '/api/playlists/7/cover?v=123' }]);
+    mocks.getLikes.mockResolvedValueOnce([{ ...track, cover: '/api/tracks/3135556/cover' }]);
+    await refreshBrowseTree();
+    expect(category('library:playlists')?.items[0]).toMatchObject({
+      mediaId: 'catalog:playlist:7', children: [], artworkUrl: 'https://music.example.test/api/playlists/7/cover?v=123',
     });
-
-    await expect(refreshBrowseTree()).resolves.toBeUndefined();
-    expect(mocks.setBrowseTree).toHaveBeenCalledOnce();
+    expect(category('library:liked')?.items[0].artworkUrl).toBe('https://music.example.test/api/tracks/3135556/cover');
+    expect(mocks.getPlaylist).not.toHaveBeenCalled();
   });
 
   it('resolves downloaded playlist covers from the persisted account without auth or network', () => {
@@ -330,23 +321,23 @@ describe('Android Auto browse-tree publication', () => {
 
     const categories = mocks.setBrowseTree.mock.calls.at(-1)?.[0];
     expect(categories.map(({ mediaId }: { mediaId: string }) => mediaId)).toEqual([
-      'library:liked',
+      'library:home', 'library:liked', 'library:radio',
       'library:downloads',
     ]);
-    expect(categories[0].items[0]).toMatchObject({
+    expect(categories[1].items[0]).toMatchObject({
       url: { uri: `${offlineDirectory}${track.id}.mp3` },
       mimeType: 'audio/mpeg',
       extras: { radio: false, track, explicitDownload: true },
     });
-    expect(categories[0].items[1]).toMatchObject({
+    expect(categories[1].items[1]).toMatchObject({
       url: {
         uri: `https://music.example.test/api/tracks/${remoteOnlyTrack.id}/stream`,
         headers: { Cookie: 'sf_session=test' },
       },
       extras: { radio: false, track: remoteOnlyTrack },
     });
-    expect(categories[0].items[1].extras.explicitDownload).toBeUndefined();
-    expect(categories[1].items[0].children[0].extras.explicitDownload).toBe(true);
+    expect(categories[1].items[1].extras.explicitDownload).toBeUndefined();
+    expect(categories[3].items[0].children[0].extras.explicitDownload).toBe(true);
   });
 
   it('refreshes local Downloads without repeating auth or remote repository reads', async () => {
@@ -369,7 +360,7 @@ describe('Android Auto browse-tree publication', () => {
     expect(mocks.getPlaylists).toHaveBeenCalledTimes(calls.playlists);
     expect(mocks.setBrowseTree.mock.calls.at(-1)?.[0].map(
       ({ mediaId }: { mediaId: string }) => mediaId,
-    )).toEqual(['library:liked', 'library:downloads']);
+    )).toEqual(['library:home', 'library:liked', 'library:radio', 'library:downloads']);
   });
 
   it('publishes local fallback nodes but still reports an unknown-connectivity remote failure', async () => {
@@ -378,9 +369,8 @@ describe('Android Auto browse-tree publication', () => {
 
     await expect(publishBrowseTree()).rejects.toThrow('likes endpoint unavailable');
 
-    expect(mocks.setBrowseTree).toHaveBeenCalledExactlyOnceWith([
-      expect.objectContaining({ mediaId: 'library:downloads' }),
-    ]);
+    expect(category('library:downloads')).toBeDefined();
+    expect(category('library:liked')).toBeUndefined();
   });
 
   it('rejects a directly cancelled publication with an explicit cancellation type', async () => {
@@ -406,7 +396,7 @@ describe('Android Auto browse-tree publication', () => {
     const replacement = refreshBrowseTree();
 
     await expect(Promise.all([superseded, replacement])).resolves.toEqual([undefined, undefined]);
-    expect(mocks.setBrowseTree).toHaveBeenCalledTimes(1);
+    expect(category('library:radio')).toBeDefined();
   });
 
   it('cancels an old-account publication before deleting the native tree', async () => {
@@ -418,57 +408,48 @@ describe('Android Auto browse-tree publication', () => {
     await clearBrowseTree();
 
     await expect(publishing).resolves.toBeUndefined();
-    expect(mocks.setBrowseTree).toHaveBeenCalledExactlyOnceWith([]);
+    expect(mocks.setBrowseTree).toHaveBeenLastCalledWith([]);
   });
 
   it('still rejects real publication failures', async () => {
     mocks.getLikes.mockRejectedValueOnce(new Error('likes endpoint unavailable'));
 
     await expect(refreshBrowseTree()).rejects.toThrow('likes endpoint unavailable');
-    expect(mocks.setBrowseTree).not.toHaveBeenCalled();
+    expect(category('library:radio')).toBeDefined();
   });
 
-  it('publishes healthy playlists and likes while explicitly reporting an unavailable playlist', async () => {
-    mocks.getLikes.mockResolvedValueOnce([track]);
-    mocks.getPlaylists.mockResolvedValueOnce([
-      { id: 7, name: 'Available' }, { id: 8, name: 'Unavailable' },
-    ]);
-    mocks.getPlaylist.mockImplementation(async (id: number) => {
-      if (id === 8) throw new Error('HTTP 503');
-      return { ...offlinePlaylist(), name: 'Available', tracks: [track] };
-    });
-    await expect(publishBrowseTree()).rejects.toThrow('Unavailable (8): HTTP 503');
-    expect(mocks.setBrowseTree).toHaveBeenLastCalledWith([
-      expect.objectContaining({ mediaId: 'library:liked' }),
-      expect.objectContaining({
-        mediaId: 'library:playlists',
-        items: [expect.objectContaining({ mediaId: 'playlist:7' })],
-      }),
-    ]);
+  it('publishes playlist names before likes arrive and requests no individual playlists', async () => {
+    let deliver!: (rows: Track[]) => void;
+    mocks.getLikes.mockImplementationOnce(() => new Promise<Track[]>((resolve) => { deliver = resolve; }));
+    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Available' }, { id: 8, name: 'Second' }]);
+    const pending = publishBrowseTree();
+    await vi.waitFor(() => expect(category('library:playlists')?.items).toHaveLength(2));
+    expect(category('library:liked')).toBeUndefined();
+    expect(mocks.getPlaylist).not.toHaveBeenCalled();
+    deliver([track]);
+    await pending;
+    expect(category('library:liked')?.items).toHaveLength(1);
   });
 
-  it('retains a failed same-account playlist but removes playlists deleted from the index', async () => {
-    mocks.getPlaylists.mockResolvedValueOnce([
-      { id: 7, name: 'Retained' }, { id: 8, name: 'Deleted' },
-    ]);
-    mocks.getPlaylist.mockImplementation(async (id: number) => ({
-      ...offlinePlaylist(), id, tracks: [track],
-    }));
-    await publishBrowseTree();
+  it('retains the last successful index on error and removes deleted playlists after a retry', async () => {
+    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Retained' }, { id: 8, name: 'Deleted' }]);
+    await refreshBrowseTree();
+    mocks.getPlaylists.mockRejectedValueOnce(new Error('index unavailable'));
+    await expect(refreshBrowseTree('playlists')).rejects.toThrow('index unavailable');
+    expect(category('library:playlists')?.items).toHaveLength(2);
     mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Retained' }]);
-    mocks.getPlaylist.mockRejectedValueOnce(new Error('network unavailable'));
-    await expect(publishBrowseTree()).rejects.toThrow('network unavailable');
-    expect(mocks.setBrowseTree.mock.calls.at(-1)?.[0][0].items.map(
-      ({ mediaId }: { mediaId: string }) => mediaId,
-    )).toEqual(['playlist:7']);
+    await refreshBrowseTree('playlists');
+    expect(category('library:playlists')?.items.map((item) => item.mediaId)).toEqual(['catalog:playlist:7']);
+    expect(mocks.getLikes).toHaveBeenCalledTimes(1);
+    expect(mocks.getStats).toHaveBeenCalledTimes(1);
   });
 
   it('never treats a missing account scope as permission to retain a previous tree', async () => {
-    resetOfflineSnapshot();
-    mocks.getLikes.mockResolvedValueOnce([track]);
     await publishBrowseTree();
+    resetOfflineSnapshot();
+    await expect(publishBrowseTree()).rejects.toThrow('active library account');
     await refreshOfflineBrowseTree();
-    expect(mocks.setBrowseTree).toHaveBeenLastCalledWith([]);
+    expect(published()).toEqual([]);
   });
 
   it('does not announce successful publication before native acknowledgement', async () => {
@@ -496,9 +477,7 @@ describe('Android Auto browse-tree publication', () => {
     const offlineRefresh = refreshOfflineBrowseTree();
     acknowledge();
     await Promise.all([publishing, offlineRefresh]);
-    expect(mocks.setBrowseTree).toHaveBeenLastCalledWith([
-      expect.objectContaining({ mediaId: 'library:liked' }),
-    ]);
+    expect(category('library:liked')?.items).toHaveLength(1);
   });
 
   it('reports native publication failure instead of caching it as a usable remote tree', async () => {
@@ -506,7 +485,7 @@ describe('Android Auto browse-tree publication', () => {
     mocks.setBrowseTree.mockRejectedValueOnce(new Error('native browse rejected'));
     await expect(publishBrowseTree()).rejects.toThrow('native browse rejected');
     await refreshOfflineBrowseTree();
-    expect(mocks.setBrowseTree).toHaveBeenLastCalledWith([]);
+    expect(published()).toEqual([]);
   });
 
   it('encodes stream path segments before publishing native browse items', async () => {
@@ -514,60 +493,20 @@ describe('Android Auto browse-tree publication', () => {
 
     await publishBrowseTree();
 
-    const categories = mocks.setBrowseTree.mock.calls.at(-1)?.[0];
-    expect(categories?.[0]?.items?.[0]?.url).toEqual({
+    expect(category('library:liked')?.items[0].url).toEqual({
       uri: 'https://music.example.test/api/tracks/12%2F..%2Fprivate%3Fx%3D1%23fragment/stream',
       headers: { Cookie: 'sf_session=test' },
     });
   });
 
-  it('publishes German-default Android Auto category names', async () => {
+  it('publishes German category names and keeps playlists browsable before their tracks load', async () => {
     mocks.getLikes.mockResolvedValueOnce([track]);
     mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Night Drive' }]);
-    mocks.getPlaylist.mockResolvedValueOnce({
-      id: 7,
-      name: 'Night Drive',
-      description: null,
-      is_public: false,
-      is_owner: true,
-      tracks: [track],
-    });
-
     await publishBrowseTree();
-
-    const categories = mocks.setBrowseTree.mock.calls.at(-1)?.[0];
-    expect(categories?.map((category: { title: string }) => category.title)).toEqual([
-      strings.player.autoLikedSongs,
-      strings.player.autoPlaylists,
-    ]);
-    expect(categories?.[0]).toMatchObject({
-      mediaId: 'library:liked',
-      items: [
-        {
-          mediaId: `liked:0:${track.id}`,
-          title: track.title,
-          artist: 'Artist, Guest',
-          extras: { radio: false, track },
-        },
-      ],
-    });
-    expect(categories?.[1]).toMatchObject({
-      mediaId: 'library:playlists',
-      items: [
-        {
-          mediaId: 'playlist:7',
-          title: 'Night Drive',
-          children: [
-            {
-              mediaId: `playlist:7:0:${track.id}`,
-              title: track.title,
-              artist: 'Artist, Guest',
-              extras: { radio: false, track },
-            },
-          ],
-        },
-      ],
-    });
+    expect(published().map((row) => row.title)).toEqual([strings.player.autoHome, strings.player.autoLikedSongs,
+      strings.player.autoPlaylists, strings.player.autoRadio]);
+    expect(category('library:liked')?.items[0]).toMatchObject({ artist: 'Artist, Guest', extras: { track } });
+    expect(category('library:playlists')?.items[0]).toMatchObject({ mediaId: 'catalog:playlist:7', title: 'Night Drive', children: [] });
   });
 
   it('forwards one publication cancellation signal through every repository read', async () => {
@@ -586,7 +525,8 @@ describe('Android Auto browse-tree publication', () => {
 
     expect(mocks.getLikes).toHaveBeenCalledWith(controller.signal);
     expect(mocks.getPlaylists).toHaveBeenCalledWith(controller.signal);
-    expect(mocks.getPlaylist).toHaveBeenCalledWith(7, controller.signal);
+    expect(mocks.getStats).toHaveBeenCalledWith(controller.signal);
+    expect(mocks.getPlaylist).not.toHaveBeenCalled();
   });
 
   it('publishes individual downloaded songs inside library:downloads -> download-songs:all', () => {
@@ -636,71 +576,29 @@ describe('Android Auto browse-tree publication', () => {
     });
   });
 
-  it('publishes Auto 2.0 library:home and library:radio categories with grid hints when data is present', async () => {
-    mocks.getStats.mockResolvedValueOnce({
-      recent: [{ ...track, played_at: offlineTime }],
-      periods: [],
-    });
-    mocks.getHomeMixes.mockResolvedValueOnce([
-      { key: 'mix-1', title: 'Daily Mix 1', subtitle: 'For you', tracks: [track] },
-    ]);
-    mocks.getReleaseRadar.mockResolvedValueOnce([
-      { track, reason: { kind: 'followed', artist_name: 'Artist' }, release_date: '2026-11-20' },
-    ]);
-    mocks.getMood.mockImplementation(async (tag: string) => (tag === 'chill' ? [track] : []));
-
+  it('publishes recent songs and the native authenticated folder index without loading radio, radar or mixes', async () => {
+    mocks.getStats.mockResolvedValueOnce({ recent: [{ ...track, played_at: offlineTime }] });
     await publishBrowseTree();
-
-    const categories = mocks.setBrowseTree.mock.calls.at(-1)?.[0];
-    expect(categories?.map((c: { mediaId: string }) => c.mediaId)).toEqual([
-      'library:home',
-      'library:radio',
+    const native = mapBrowseTreeToNative(published());
+    expect(native.root.children?.[0]).toMatchObject({ id: 'library:home', contentStyleBrowsable: 'grid' });
+    expect(category('library:home')?.items.map((item) => item.mediaId)).toEqual([
+      'home:recent', 'catalog:mix:weekly', 'catalog:mix:chill', 'catalog:mix:discover', 'catalog:radar',
     ]);
-    expect(categories?.[0]).toMatchObject({
-      mediaId: 'library:home',
-      contentStyle: 'grid',
-      contentStyleBrowsable: 'grid',
-      mediaType: 'folder_mixed',
-      items: [
-        { mediaId: 'home:recent', mediaType: 'playlist' },
-        { mediaId: 'home:mix:0', title: 'Daily Mix 1', mediaType: 'playlist' },
-        { mediaId: 'home:radar', mediaType: 'playlist' },
-      ],
-    });
-    expect(categories?.[1]).toMatchObject({
-      mediaId: 'library:radio',
-      contentStyle: 'grid',
-      contentStyleBrowsable: 'grid',
-      mediaType: 'folder_radio_stations',
-      items: [
-        { mediaId: 'radio:mood:chill', mediaType: 'radio_station' },
-      ],
-    });
-    const nativeTree = mapBrowseTreeToNative(categories);
-    expect(nativeTree.root.children?.[0]).toMatchObject({
-      id: 'library:home',
-      contentStyleBrowsable: 'grid',
-      contentStylePlayable: 'list',
-      mediaType: 'folder_mixed',
-    });
-    expect(nativeTree.root.children?.[1]?.children?.[0]).toMatchObject({
-      id: 'radio:mood:chill',
-      mediaType: 'radio_station',
-    });
+    expect(category('library:radio')?.items).toHaveLength(4);
+    expect(native.root.children?.[1]?.children?.[0]).toMatchObject({ id: 'catalog:mood:chill', mediaType: 'radio_station' });
+    expect(mocks.setBrowseTree.mock.calls.at(-1)?.[1]).toMatchObject({ origin: 'https://music.example.test', accountScope: 'user:7' });
+    for (const fetch of [mocks.getPlaylist, mocks.getHomeMixes, mocks.getReleaseRadar, mocks.getMood]) {
+      expect(fetch).not.toHaveBeenCalled();
+    }
   });
 
-  it('reports rejected Auto 2.0 optional reads loudly while still publishing healthy categories', async () => {
+  it('reports independent index failures while keeping healthy categories', async () => {
     mocks.getLikes.mockResolvedValueOnce([track]);
-    mocks.getHomeMixes.mockRejectedValueOnce(new Error('mixes timeout'));
-    mocks.getMood.mockImplementation(async (tag: string) => {
-      if (tag === 'party') throw new Error('mood service 503');
-      return [];
-    });
-
-    await expect(publishBrowseTree()).rejects.toThrow(
-      /Personal mixes: Error: mixes timeout.*Mood radio \(party\): Error: mood service 503/,
-    );
-    const categories = mocks.setBrowseTree.mock.calls.at(-1)?.[0];
-    expect(categories?.map((c: { mediaId: string }) => c.mediaId)).toEqual(['library:liked']);
+    mocks.getPlaylists.mockRejectedValueOnce(new Error('playlists timeout'));
+    mocks.getStats.mockRejectedValueOnce(new Error('stats HTTP 503'));
+    const message = await publishBrowseTree().then(() => '', (error: Error) => error.message);
+    expect(message).toContain('playlists timeout');
+    expect(message).toContain('stats HTTP 503');
+    expect(category('library:liked')?.items).toHaveLength(1);
   });
 });

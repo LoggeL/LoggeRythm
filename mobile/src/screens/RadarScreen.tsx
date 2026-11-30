@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
+import { useRadarSnapshot } from './useCatalogSnapshot';
 import type { ReleaseRadarEntry } from '../api/types';
 import { CatalogHeroArtwork, CatalogTrackRow } from '../components/catalog/CatalogCards';
 import { CatalogCollectionPage } from '../components/catalog/CatalogCollectionPage';
@@ -19,7 +19,6 @@ import { getCurrentApiBase } from '../config';
 import {
   markReleaseRadarTracksSeen,
   musicCacheScope,
-  musicQueries,
   readReleaseRadarSeenTrackIds,
   releaseRadarTrackIds,
   releaseRadarTracks,
@@ -95,7 +94,7 @@ export default function RadarScreen(props: RadarScreenProps) {
   const bottomInset = useBottomInset();
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'radar', active: isFocused, enabled: tv.isTv });
-  const radar = useQuery(musicQueries.releaseRadarEntries(scope));
+  const radar = useRadarSnapshot(scope);
   const entries = radar.data ?? EMPTY_ENTRIES;
   // Playback, the queue and the seen-state work on the plain tracks, as before.
   const tracks = useMemo(() => releaseRadarTracks(entries), [entries]);
@@ -115,7 +114,7 @@ export default function RadarScreen(props: RadarScreenProps) {
         id="release-radar"
         hasData={false}
         {...catalogQueryFlags(radar)}
-        loadingLabel={strings.home.sectionLoading(strings.home.releaseRadar)}
+        loadingLabel={`${strings.home.sectionLoading(strings.home.releaseRadar)}${radar.total ? ` (${radar.completed}/${radar.total})` : ''}`}
         onRetry={refetch}
       />
     );
@@ -152,6 +151,8 @@ export default function RadarScreen(props: RadarScreenProps) {
           >
             <AppText variant="callout" color="secondary" numberOfLines={3}>
               {strings.home.radarRule}
+              {radar.updatedAt ? ` · ${new Date(radar.updatedAt).toLocaleString()}` : ''}
+              {radar.isFetching && radar.total ? ` (${radar.completed}/${radar.total})` : ''}
             </AppText>
             <AppText variant="caption" color="muted">
               {newTrackIds.size > 0

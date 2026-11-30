@@ -1,7 +1,9 @@
-import type { ArtistSummary, DeezerId, DeezerPlaylistTrack, Track } from '../api/types';
+import type { ArtistSummary, DeezerId, DeezerPlaylistDetail, Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
 import type { AlbumCard } from '../domain/catalog';
-import type { AppLocale } from '../localization';
+import { strings, type AppLocale } from '../localization';
+import type { playTracks } from '../player/controller';
+
 export const SEARCH_TABS = ['all', 'track', 'album', 'artist', 'playlist'] as const;
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
@@ -20,6 +22,21 @@ export interface SearchRouteCallbacks {
 }
 
 export const SEARCH_DEBOUNCE_MS = 280;
+
+/** An external playlist already contains the ordered, playable track occurrences. */
+export async function playSearchPlaylist(
+  id: string,
+  load: (id: string) => Promise<DeezerPlaylistDetail>,
+  play: typeof playTracks,
+  isCurrent: () => boolean,
+): Promise<void> {
+  const playlist = await load(id);
+  if (!isCurrent()) return;
+  if (playlist.tracks.length === 0) throw new Error(strings.search.noResults);
+  await play(playlist.tracks, 0, {
+    context: { type: 'collection', id: `deezer-playlist:${id}`, label: playlist.name },
+  });
+}
 
 export function normalizeSearchInput(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
@@ -191,17 +208,6 @@ export function pickSearchTopResult({
   const leadingAlbum = albums[0];
   if (leadingAlbum !== undefined) return { kind: 'album', album: leadingAlbum };
   return null;
-}
-
-/** Preserve external playlist order and duplicates before strict full-track resolution. */
-export function orderedPlaylistTrackIds(
-  tracks: readonly Pick<DeezerPlaylistTrack, 'id'>[],
-): DeezerId[] {
-  return tracks.map((track, index) => {
-    const id = String(track.id).trim();
-    if (id.length === 0) throw new Error(`External playlist track ${index} has no id`);
-    return id;
-  });
 }
 
 /** Format an API/player duration without implying that a zero value is known. */

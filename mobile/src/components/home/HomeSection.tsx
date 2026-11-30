@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   resolveRemoteVisualState,
   type RemoteFetchStatus,
@@ -36,6 +36,7 @@ export interface HomeSectionSkeletonProps {
 }
 
 export interface HomeSectionProps extends HomeSectionState {
+  onLayout?: (event: LayoutChangeEvent) => void;
   id: string;
   title: string;
   subtitle?: string;
@@ -89,6 +90,7 @@ function railSkeleton(
  */
 export function HomeSection({
   id,
+  onLayout,
   title,
   subtitle,
   hasData,
@@ -181,7 +183,7 @@ export function HomeSection({
   };
 
   return (
-    <View testID={`home-section-${id}`} style={styles.section}>
+    <View testID={`home-section-${id}`} style={styles.section} onLayout={onLayout}>
       <SectionHeader title={title} subtitle={subtitle} trailing={marker} style={headerStyle} />
       {visual.body === 'loading'
         ? skeleton !== undefined

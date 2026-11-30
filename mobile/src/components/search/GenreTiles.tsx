@@ -44,6 +44,7 @@ interface GenreTileProps extends TvFocusProps {
   onPress: () => void;
   tileHeight?: number;
   titleStyle?: TextStyle;
+  titleLines?: 1 | 2;
 }
 
 /** A tinted browse tile: genre name top-left, its picture tilted into the corner. */
@@ -55,6 +56,7 @@ export function GenreTile({
   onPress,
   tileHeight = TILE_HEIGHT,
   titleStyle,
+  titleLines = 2,
   focusable,
   hasTVPreferredFocus,
   onFocus,
@@ -80,10 +82,15 @@ export function GenreTile({
         { backgroundColor: genreTileTint(index) },
       ]}
     >
-      <AppText variant="bodyStrong" numberOfLines={2} style={[styles.tileLabel, titleStyle]}>
+      <Artwork uri={genre.picture} size={TILE_ARTWORK} radius="sm" style={styles.tileArtwork} />
+      <AppText
+        variant="bodyStrong"
+        numberOfLines={titleLines}
+        ellipsizeMode="tail"
+        style={[titleLines === 2 && styles.tileLabel, titleStyle]}
+      >
         {genre.name}
       </AppText>
-      <Artwork uri={genre.picture} size={TILE_ARTWORK} radius="sm" style={styles.tileArtwork} />
     </PressableScale>
   );
 }
@@ -100,6 +107,7 @@ interface GenreTileGridProps {
   paddingHorizontal?: number;
   gap?: number;
   titleStyle?: TextStyle;
+  titleLines?: 1 | 2;
   onTileFocus?: (focusKey: string) => void;
 }
 
@@ -115,6 +123,7 @@ export function GenreTileGrid({
   paddingHorizontal,
   gap,
   titleStyle,
+  titleLines,
   onTileFocus,
 }: GenreTileGridProps) {
   const gridStyle =
@@ -141,6 +150,7 @@ export function GenreTileGrid({
                 accessibilityLabel={tileAccessibilityLabel(genre)}
                 tileHeight={tileHeight}
                 titleStyle={titleStyle}
+                titleLines={titleLines}
                 onFocus={onTileFocus ? () => onTileFocus(tileId) : undefined}
                 onPress={() => onOpenGenre(genre)}
               />

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useCatalogSnapshot } from "@/hooks/useCatalogSnapshot";
+import { useHomeShelves } from "@/hooks/useHomeShelves";
 import { api } from "@/lib/api";
 import { playlistPath } from "@/lib/slugs";
 import { usePlaylists } from "@/hooks/useLibrary";
@@ -9,15 +11,16 @@ import AlbumCard from "@/components/AlbumCard";
 import ShelfCard from "@/components/ShelfCard";
 import Shelf, { ShelfSkeleton } from "@/components/browse/Shelf";
 import BrowseTile from "@/components/browse/BrowseTile";
+import cardStyles from "@/components/cards.module.css";
 import QueryState from "@/components/browse/QueryState";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
 import { CompassIcon } from "@/components/icons";
-import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary } from "@/types";
+import type { Genre, PlaylistSummary } from "@/types";
 import { discoverPlaylistsQuery } from "./discoverPlaylists";
 
-const GENRE_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 2xl:grid-cols-6";
+const GENRE_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] sm:gap-3";
 
 function GenreGridSkeleton() {
   return (
@@ -30,15 +33,14 @@ function GenreGridSkeleton() {
 }
 
 export default function DiscoverPage() {
-  const collections = useQuery<HomeShelf[]>({ queryKey: ["home-collections"], queryFn: () => api.homeChartsCollections() });
+  const collections = useHomeShelves("charts", null);
   const genres = useQuery<Genre[]>({ queryKey: ["genres"], queryFn: () => api.genres() });
-  const releases = useQuery<AlbumSummary[]>({ queryKey: ["new-releases"], queryFn: () => api.newReleases() });
+  const releases = useCatalogSnapshot(["new-releases-state"], api.releasesState);
   const community = useQuery<PlaylistSummary[]>({ queryKey: ["public-playlists"], queryFn: () => api.publicPlaylists() });
-  // Own and community playlists share one row, so the row needs both lists.
   const playlists = discoverPlaylistsQuery(usePlaylists(), community);
 
   return (
-    <div className="flex flex-col gap-9 md:gap-11">
+    <div className={`flex flex-col gap-9 md:gap-11 ${cardStyles.singleLineCaptions}`}>
       <header>
         <h1 className="page-title">Entdecken</h1>
         <nav aria-label="Bereiche auf dieser Seite" className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:px-0">
@@ -97,6 +99,12 @@ export default function DiscoverPage() {
 
       <section id="new-releases" aria-labelledby="releases-title" aria-busy={releases.isLoading} className="scroll-mt-20">
         <SectionHeader id="releases-title" title="Neue Veröffentlichungen" />
+        {(releases.updatedAt || releases.running) && (
+          <p role="status" className="label-mono mb-2">
+            {releases.updatedAt && `Stand ${new Date(releases.updatedAt).toLocaleString("de-DE")}`}
+            {releases.running && `${releases.updatedAt ? " · " : ""}Wird aktualisiert${releases.total ? ` (${releases.completed}/${releases.total})` : "…"}`}
+          </p>
+        )}
         <QueryState
           query={releases}
           label="Neue Veröffentlichungen"
@@ -132,7 +140,7 @@ export default function DiscoverPage() {
           {(entries) => (
             <Shelf label="Playlists">
               {entries.map(({ playlist, own }) => (
-                <Link key={String(playlist.id)} href={playlistPath(playlist)} className="music-card group block min-w-0 p-1.5 sm:p-2">
+                <Link key={String(playlist.id)} href={playlistPath(playlist)} title={playlist.name} className="music-card group block min-w-0 p-1.5 sm:p-2">
                   <div className="mb-3 aspect-square overflow-hidden rounded-art bg-panel shadow-[0_10px_26px_rgb(0_0_0/0.4),0_0_0_1px_rgb(244_240_230/0.05)] transition-transform duration-[250ms] ease-out group-hover:-translate-y-1 group-focus-visible:-translate-y-1 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0">
                     <Cover src={playlist.cover_url} className="h-full w-full" />
                   </div>

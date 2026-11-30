@@ -1314,6 +1314,39 @@
         "title": "ArtistDetail",
         "type": "object"
       },
+      "ArtistProfile": {
+        "properties": {
+          "albums_count": {
+            "default": 0,
+            "title": "Albums Count",
+            "type": "integer"
+          },
+          "fans": {
+            "default": 0,
+            "title": "Fans",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "picture": {
+            "default": "",
+            "title": "Picture",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ArtistProfile",
+        "type": "object"
+      },
       "ArtistRef": {
         "description": "A single performer on a track (a track can have several).",
         "properties": {
@@ -1492,6 +1525,142 @@
           }
         },
         "title": "CachedCheckResponse",
+        "type": "object"
+      },
+      "CatalogState_AlbumSummary_": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AlbumSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "state": {
+            "enum": [
+              "loading",
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "state",
+          "completed",
+          "total",
+          "items",
+          "updated_at",
+          "error"
+        ],
+        "title": "CatalogState[AlbumSummary]",
+        "type": "object"
+      },
+      "CatalogState_RadarTrack_": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RadarTrack"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "state": {
+            "enum": [
+              "loading",
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "state",
+          "completed",
+          "total",
+          "items",
+          "updated_at",
+          "error"
+        ],
+        "title": "CatalogState[RadarTrack]",
         "type": "object"
       },
       "ConnectDeviceOut": {
@@ -1778,6 +1947,37 @@
         "title": "CurrentUpdate",
         "type": "object"
       },
+      "DeezerPlaylistDetail": {
+        "properties": {
+          "cover": {
+            "title": "Cover",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "cover",
+          "tracks"
+        ],
+        "title": "DeezerPlaylistDetail",
+        "type": "object"
+      },
       "DeezerStatus": {
         "properties": {
           "arl_configured": {
@@ -1785,8 +1985,15 @@
             "type": "boolean"
           },
           "arl_ok": {
-            "title": "Arl Ok",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arl Ok"
           },
           "quality": {
             "title": "Quality",
@@ -2128,6 +2335,33 @@
           "id"
         ],
         "title": "Genre",
+        "type": "object"
+      },
+      "GenreChart": {
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumSummary"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ArtistSummary"
+            },
+            "title": "Artists",
+            "type": "array"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "title": "GenreChart",
         "type": "object"
       },
       "GenreDetail": {
@@ -7291,12 +7525,81 @@
       "get": {
         "description": "Aggregate health/diagnostics for admins: Deezer auth, storage, users, …",
         "operationId": "system_status_api_admin_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "check_deezer",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Check Deezer",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StatusInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "System Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/status/deezer": {
+      "get": {
+        "operationId": "deezer_login_status_api_admin_status_deezer_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Deezer Login Status Api Admin Status Deezer Get",
+                  "type": "boolean"
                 }
               }
             },
@@ -7328,7 +7631,7 @@
             "sf_session": []
           }
         ],
-        "summary": "System Status",
+        "summary": "Deezer Login Status",
         "tags": [
           "admin"
         ]
@@ -7790,6 +8093,16 @@
               "title": "Album Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7815,6 +8128,52 @@
           }
         },
         "summary": "Album",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/albums/{album_id}/genres": {
+      "get": {
+        "operationId": "album_genres_api_albums__album_id__genres_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlbumGenre"
+                  },
+                  "title": "Response Album Genres Api Albums  Album Id  Genres Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Album Genres",
         "tags": [
           "browse"
         ]
@@ -7901,6 +8260,186 @@
           }
         },
         "summary": "Artist",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/artists/{artist_id}/albums": {
+      "get": {
+        "operationId": "artist_discography_api_artists__artist_id__albums_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artist_id",
+            "required": true,
+            "schema": {
+              "title": "Artist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlbumSummary"
+                  },
+                  "title": "Response Artist Discography Api Artists  Artist Id  Albums Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artist Discography",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/artists/{artist_id}/profile": {
+      "get": {
+        "operationId": "artist_profile_api_artists__artist_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artist_id",
+            "required": true,
+            "schema": {
+              "title": "Artist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artist Profile",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/artists/{artist_id}/related": {
+      "get": {
+        "operationId": "related_artists_api_artists__artist_id__related_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artist_id",
+            "required": true,
+            "schema": {
+              "title": "Artist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ArtistSummary"
+                  },
+                  "title": "Response Related Artists Api Artists  Artist Id  Related Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Related Artists",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/artists/{artist_id}/top": {
+      "get": {
+        "operationId": "artist_top_api_artists__artist_id__top_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artist_id",
+            "required": true,
+            "schema": {
+              "title": "Artist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Track"
+                  },
+                  "title": "Response Artist Top Api Artists  Artist Id  Top Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Artist Top",
         "tags": [
           "browse"
         ]
@@ -9100,6 +9639,16 @@
               "title": "Playlist Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -9107,9 +9656,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Deezer Playlist Api Deezer Playlist  Playlist Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DeezerPlaylistDetail"
                 }
               }
             },
@@ -9383,6 +9930,16 @@
               "title": "Genre Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -9408,6 +9965,90 @@
           }
         },
         "summary": "Genre",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/genres/{genre_id}/chart": {
+      "get": {
+        "operationId": "genre_chart_api_genres__genre_id__chart_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "genre_id",
+            "required": true,
+            "schema": {
+              "title": "Genre Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenreChart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Genre Chart",
+        "tags": [
+          "browse"
+        ]
+      }
+    },
+    "/api/genres/{genre_id}/profile": {
+      "get": {
+        "operationId": "genre_profile_api_genres__genre_id__profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "genre_id",
+            "required": true,
+            "schema": {
+              "title": "Genre Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Genre"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Genre Profile",
         "tags": [
           "browse"
         ]
@@ -9441,6 +10082,22 @@
         "description": "Per-artist recommendation rails seeded from the user's most-played artists.\n\nReturns up to 3 shelves (\"Weil du <Artist> gehört hast\"), each a seed artist\nplus recommended playable Deezer tracks. If the user is signed out or has no\nplays/follows to seed from, returns an empty list (explicit) — the frontend\nsimply won't render the section.",
         "operationId": "because_you_listened_api_home_because_you_listened_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Key"
+            }
+          },
           {
             "in": "cookie",
             "name": "sf_session",
@@ -9614,6 +10271,49 @@
         ]
       }
     },
+    "/api/home/new-releases/state": {
+      "get": {
+        "operationId": "releases_state_api_home_new_releases_state_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogState_AlbumSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Releases State",
+        "tags": [
+          "home"
+        ]
+      }
+    },
     "/api/home/personal-mixes": {
       "get": {
         "description": "Zero-latency SQL personal mixes built purely from local history (no external API calls).\n\nProduces up to three shelves:\n- ``on-repeat``: most-played tracks over the last 30 days\n- ``forgotten-favorites``: liked or heavily played >90d ago with 0 plays in the last 60d\n- ``unheard-cuts``: tracks by followed artists in the local library/cache never played yet",
@@ -9727,6 +10427,217 @@
           }
         },
         "summary": "Release Radar",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/home/release-radar/state": {
+      "get": {
+        "operationId": "radar_state_api_home_release_radar_state_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogState_RadarTrack_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Radar State",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/home/sections/{group}": {
+      "get": {
+        "operationId": "section_keys_api_home_sections__group__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "enum": [
+                "charts",
+                "mixes",
+                "because"
+              ],
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sf_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sf Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Section Keys Api Home Sections  Group  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Section Keys",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/home/sections/{group}/items": {
+      "get": {
+        "operationId": "section_items_api_home_sections__group__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "enum": [
+                "charts",
+                "mixes",
+                "because"
+              ],
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sf_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sf Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Shelf"
+                  },
+                  "title": "Response Section Items Api Home Sections  Group  Items Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Section Items",
         "tags": [
           "home"
         ]
@@ -11532,6 +12443,22 @@
               "title": "Count",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "seed_item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed Item Id"
+            }
           }
         ],
         "responses": {
@@ -11672,6 +12599,16 @@
             "schema": {
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "defer_auto_dj",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Defer Auto Dj",
+              "type": "boolean"
             }
           }
         ],
@@ -12395,6 +13332,16 @@
               "title": "Code",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "defer_auto_dj",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Defer Auto Dj",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -12642,6 +13589,16 @@
               "title": "Item Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "defer_auto_dj",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Defer Auto Dj",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -12705,6 +13662,16 @@
             "schema": {
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "defer_auto_dj",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Defer Auto Dj",
+              "type": "boolean"
             }
           }
         ],
@@ -16037,7 +17004,7 @@
     },
     "/api/tracks/{deezer_id}/stream": {
       "get": {
-        "description": "Materializes and returns audio bytes (audio/mpeg or audio/flac), with a 206 response for a valid single Range request and ETag/Cache-Control headers. Supports optional quality tiers (lossless, high, saver).",
+        "description": "Materializes and returns audio bytes (audio/mpeg or audio/flac), with a 206 response for a valid single Range request and ETag/Cache-Control headers. Supports optional quality tiers (lossless, high, saver). A cache miss streams while the server downloads; the full size is known up front, and the ETag is only sent once the file is stored.",
         "operationId": "stream_api_tracks__deezer_id__stream_get",
         "parameters": [
           {

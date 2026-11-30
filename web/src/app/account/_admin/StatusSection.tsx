@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { SystemStatus } from "@/types";
 import { RefreshIcon } from "./statusIcons";
-import { fetchSystemStatus } from "./statusModel";
+import { fetchSystemStatus, fetchDeezerStatus } from "./statusModel";
 import { StatusBody } from "./StatusOverview";
 
 const timeFormatter = new Intl.DateTimeFormat("de-DE", {
@@ -43,6 +43,8 @@ export default function StatusSection() {
     queryFn: fetchSystemStatus,
   });
 
+  const probe = useQuery({ queryKey: ["admin-status", "deezer"], queryFn: fetchDeezerStatus });
+  const refresh = () => { void refetch(); void probe.refetch(); };
   const updatedAt =
     status && dataUpdatedAt > 0 ? timeFormatter.format(new Date(dataUpdatedAt)) : null;
 
@@ -67,7 +69,7 @@ export default function StatusSection() {
           </p>
           <button
             type="button"
-            onClick={() => void refetch()}
+            onClick={refresh}
             disabled={isFetching}
             className="action-secondary min-h-10 px-3.5 text-xs"
           >
@@ -95,7 +97,7 @@ export default function StatusSection() {
           </div>
           <button
             type="button"
-            onClick={() => void refetch()}
+            onClick={refresh}
             disabled={isFetching}
             className="action-secondary"
           >
@@ -104,7 +106,8 @@ export default function StatusSection() {
         </div>
       )}
 
-      {status && <StatusBody status={status} />}
+      {probe.error && <div role="alert" className="error-panel">Deezer-Prüfung fehlgeschlagen. {probe.error.message}</div>}
+      {status && <StatusBody status={{ ...status, deezer: { ...status.deezer, arl_ok: probe.data ?? status.deezer.arl_ok } }} />}
     </div>
   );
 }

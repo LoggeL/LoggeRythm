@@ -1,7 +1,7 @@
-import Player, { type BrowseCategory, type BrowseItem } from './player';
+import Player, { type BrowseCategory, type BrowseItem, type BrowseCatalogSession } from './player';
 import { authenticatedHeadersFor } from '../api/client';
 import { resolveServerUrl } from '../api/url';
-import type { Playlist, Track } from '../api/types';
+import type { Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
@@ -19,10 +19,10 @@ import {
   type OfflineRuntimeSnapshot,
 } from '../offline/registry';
 
-const PLAYLIST_FETCH_CONCURRENCY = 4;
+type BrowseChange = 'all' | 'likes' | 'playlists' | 'radar';
 let publicationRevision = 0;
 let activeController: AbortController | null = null;
-let lastRemoteTree: { scope: string | null; categories: BrowseCategory[] } | null = null;
+let lastRemoteTree: { scope: string | null; categories: BrowseCategory[]; catalog: BrowseCatalogSession } | null = null;
 let publicationTail: Promise<void> = Promise.resolve();
 
 function retainedRemoteForScope(scope: string | null): BrowseCategory[] {
@@ -223,33 +223,8 @@ function offlineCategoryForScope(scope: string | null): BrowseCategory | null {
   );
 }
 
-async function loadPlaylists(
-  summaries: Awaited<ReturnType<typeof musicRepository.getPlaylists>>,
-  signal: AbortSignal | undefined,
-  revision: number,
-): Promise<{ playlists: Playlist[]; failures: string[] }> {
-  const playlists: Playlist[] = [];
-  const failures: string[] = [];
-  for (let offset = 0; offset < summaries.length; offset += PLAYLIST_FETCH_CONCURRENCY) {
-    assertCurrent(revision, signal);
-    const batch = summaries.slice(offset, offset + PLAYLIST_FETCH_CONCURRENCY);
-    const results = await Promise.allSettled(
-      batch.map((summary) => musicRepository.getPlaylist(summary.id, signal)),
-    );
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled') playlists.push(result.value);
-      else {
-        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
-        failures.push(`${batch[index].name} (${batch[index].id}): ${reason}`);
-      }
-    });
-  }
-  assertCurrent(revision, signal);
-  return { playlists, failures };
-}
-
-/** Publish an account-scoped, uniquely identified Android Auto / CarPlay tree. */
-export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
+/** Only the index is fetched on the phone. Media3 loads a remote folder when opened. */
+export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChange = 'all'): Promise<void> {
   const revision = ++publicationRevision;
   const publicationScope = getOfflineSnapshot().scope;
   const failures: string[] = [];
@@ -257,9 +232,6 @@ export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
     assertCurrent(revision, signal);
     const initialDownloads = offlineCategoryForScope(publicationScope);
     if (getConnectivitySnapshot().status === 'offline') {
-      // Known-offline startup must not wait for auth or issue doomed repository
-      // requests. Remote entries are deliberately omitted because their URLs are
-      // not verified local downloads and would not be playable in this state.
       await commitPublication(async () => {
         assertCurrent(revision, signal);
         await Player.setBrowseTree(initialDownloads === null ? [] : [initialDownloads]);
@@ -268,24 +240,41 @@ export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
     }
     const base = await getApiBase();
     const streamHeaders = await authenticatedHeadersFor(base);
-    const [likesResult, summariesResult] = await Promise.allSettled([
-      musicRepository.getLikes(signal),
-      musicRepository.getPlaylists(signal),
-    ]);
     assertCurrent(revision, signal);
+    if (!publicationScope?.startsWith(`${base}::user:`)) {
+      throw new Error('Android Auto requires the active library account at the configured origin');
+    }
+    const catalog = { origin: base, accountScope: publicationScope.slice(base.length + 2), headers: streamHeaders };
     const retained = retainedRemoteForScope(publicationScope);
-    const likes = likesResult.status === 'fulfilled' ? likesResult.value : null;
-    if (likesResult.status === 'rejected') {
-      failures.push(`Liked songs: ${String(likesResult.reason)}`);
-    }
-    if (summariesResult.status === 'rejected') {
-      failures.push(`Playlists: ${String(summariesResult.reason)}`);
-    }
-    const loaded = summariesResult.status === 'fulfilled'
-      ? await loadPlaylists(summariesResult.value, signal, revision)
-      : null;
-    if (loaded !== null) failures.push(...loaded.failures);
-
+    if (retained.length === 0) change = 'all';
+    const categories = new Map(retained.map((category) => [category.mediaId, category]));
+    const folder = (mediaId: string, title: string): BrowseItem => ({ mediaId, title, mediaType: 'playlist', children: [] });
+    const previousRecent = categories.get('library:home')?.items.find((item) => item.mediaId === 'home:recent');
+    const homeItems = [
+      ...(previousRecent ? [previousRecent] : []),
+      folder('catalog:mix:weekly', strings.player.autoWeekly),
+      folder('catalog:mix:chill', strings.player.autoChill),
+      folder('catalog:mix:discover', strings.player.autoDiscover),
+      folder('catalog:radar', strings.player.autoReleaseRadar),
+    ];
+    categories.set('library:home', { mediaId: 'library:home', title: strings.player.autoHome,
+      contentStyle: 'grid', mediaType: 'folder_mixed', items: homeItems });
+    categories.set('library:radio', { mediaId: 'library:radio', title: strings.player.autoRadio,
+      contentStyle: 'grid', mediaType: 'folder_radio_stations',
+      items: (['chill', 'focus', 'workout', 'party'] as const).map((tag) => ({
+        ...folder(`catalog:mood:${tag}`, strings.radio.moods[tag].title), mediaType: 'radio_station',
+      })) });
+    let invalidate = { all: 'catalog:', likes: undefined, playlists: 'catalog:playlist:', radar: 'catalog:radar' }[change];
+    const commit = () => commitPublication(async () => {
+      assertCurrent(revision, signal);
+      const downloads = offlineCategoryForScope(publicationScope);
+      const remote = ['library:home', 'library:liked', 'library:playlists', 'library:radio']
+        .flatMap((id) => categories.has(id) ? [categories.get(id)!] : []);
+      await Player.setBrowseTree(downloads ? [...remote, downloads] : remote, catalog, invalidate);
+      invalidate = undefined;
+      assertCurrent(revision, signal);
+      lastRemoteTree = { scope: publicationScope, categories: remote, catalog };
+    });
     const toItem = (track: Track, mediaId: string): BrowseItem => {
       const offlineUri =
         publicationScope !== null && getOfflineSnapshot().scope === publicationScope
@@ -325,198 +314,51 @@ export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
       };
     };
 
-    const categories: BrowseCategory[] = [];
-
-    // Android Auto 2.0 Home category (Recent + Personal Mixes + Release Radar)
-    const homeItems: BrowseItem[] = [];
-    const optionalReads = await Promise.allSettled([
-      typeof musicRepository.getStats === 'function'
-        ? musicRepository.getStats(signal)
-        : Promise.resolve(null),
-      typeof musicRepository.getHomeMixes === 'function'
-        ? musicRepository.getHomeMixes(signal)
-        : Promise.resolve(null),
-      typeof musicRepository.getReleaseRadar === 'function'
-        ? musicRepository.getReleaseRadar(signal)
-        : Promise.resolve(null),
-    ]);
-    assertCurrent(revision, signal);
-    const statsResult = optionalReads[0];
-    if (statsResult.status === 'rejected') {
-      failures.push(`Recent plays: ${String(statsResult.reason)}`);
-    } else if (statsResult.value && statsResult.value.recent.length > 0) {
-      const recentChildren = statsResult.value.recent.map((play, index) =>
-        toItem(
-          {
-            ...play,
-            preview_url: null,
-            rank: 0,
-            release_date: '',
-          },
-          `recent:${index}:${play.id}`,
-        ),
-      );
-      homeItems.push({
-        mediaId: 'home:recent',
-        title: strings.player.autoRecent,
-        artworkUrl: recentChildren[0]?.artworkUrl,
-        mediaType: 'playlist',
-        children: recentChildren,
-      });
-    }
-    const mixesResult = optionalReads[1];
-    if (mixesResult.status === 'rejected') {
-      failures.push(`Personal mixes: ${String(mixesResult.reason)}`);
-    } else if (Array.isArray(mixesResult.value)) {
-      mixesResult.value.forEach((shelf, shelfIndex) => {
-        if (shelf.tracks.length === 0) return;
-        const children = shelf.tracks.map((track, trackIndex) =>
-          toItem(track, `mix:${shelfIndex}:${trackIndex}:${track.id}`),
-        );
-        homeItems.push({
-          mediaId: `home:mix:${shelfIndex}`,
-          title: shelf.title,
-          artist: shelf.subtitle,
-          artworkUrl: children[0]?.artworkUrl,
-          mediaType: 'playlist',
-          children,
-        });
-      });
-    }
-    const radarResult = optionalReads[2];
-    if (radarResult.status === 'rejected') {
-      failures.push(`Release radar: ${String(radarResult.reason)}`);
-    } else if (Array.isArray(radarResult.value) && radarResult.value.length > 0) {
-      const radarChildren = radarResult.value.map((entry, index) =>
-        toItem(entry.track, `radar:${index}:${entry.track.id}`),
-      );
-      homeItems.push({
-        mediaId: 'home:radar',
-        title: strings.player.autoReleaseRadar,
-        artworkUrl: radarChildren[0]?.artworkUrl,
-        mediaType: 'playlist',
-        children: radarChildren,
-      });
-    }
-    if (homeItems.length > 0) {
-      categories.push({
-        mediaId: 'library:home',
-        title: strings.player.autoHome,
-        contentStyle: 'grid',
-        contentStyleBrowsable: 'grid',
-        contentStylePlayable: 'list',
-        mediaType: 'folder_mixed',
-        items: homeItems,
-      });
-    }
-
-    if (likes !== null && likes.length > 0) {
-      categories.push({
-        mediaId: 'library:liked',
-        title: strings.player.autoLikedSongs,
-        contentStyle: 'list',
-        contentStylePlayable: 'list',
-        mediaType: 'playlist',
-        items: likes.map((track, index) => toItem(track, `liked:${index}:${track.id}`)),
-      });
-    } else if (likes === null) {
-      const previous = retained.find(({ mediaId }) => mediaId === 'library:liked');
-      if (previous) categories.push(previous);
-    }
-    if (loaded !== null && summariesResult.status === 'fulfilled') {
-      const previous = retained.find(({ mediaId }) => mediaId === 'library:playlists');
-      const byId = new Map(loaded.playlists.map((playlist) => [playlist.id, playlist]));
-      const items = summariesResult.value.flatMap((summary): BrowseItem[] => {
-        const playlist = byId.get(summary.id);
-        if (playlist === undefined) {
-          const existing = previous?.items.find(({ mediaId }) => mediaId === `playlist:${summary.id}`);
-          // Only retain a failed playlist while it is still in this account's
-          // current index. Every such failure is reported after publication.
-          return existing === undefined ? [] : [existing];
-        }
-        return [{
-          mediaId: `playlist:${playlist.id}`,
-          title: playlist.name,
-          artworkUrl: browseArtworkUrl(playlist.cover_url, base),
-          mediaType: 'playlist',
-          children: playlist.tracks.map((track, index) =>
-            toItem(track, `playlist:${playlist.id}:${index}:${track.id}`),
-          ),
-        }];
-      });
-      if (items.length > 0) categories.push({
-        mediaId: 'library:playlists',
-        title: strings.player.autoPlaylists,
-        contentStyle: 'grid',
-        contentStyleBrowsable: 'grid',
-        contentStylePlayable: 'list',
-        mediaType: 'folder_playlists',
-        items,
-      });
-    } else if (loaded === null) {
-      const previous = retained.find(({ mediaId }) => mediaId === 'library:playlists');
-      if (previous) categories.push(previous);
-    }
-
-    // Android Auto 2.0 Radio category (Mood Radio stations)
-    if (typeof musicRepository.getMood === 'function') {
-      const moods = [
-        { tag: 'chill', title: strings.radio.moods.chill.title },
-        { tag: 'focus', title: strings.radio.moods.focus.title },
-        { tag: 'workout', title: strings.radio.moods.workout.title },
-        { tag: 'party', title: strings.radio.moods.party.title },
-      ] as const;
-      const moodResults = await Promise.allSettled(
-        moods.map(({ tag }) => musicRepository.getMood(tag, signal)),
-      );
-      assertCurrent(revision, signal);
-      const radioItems: BrowseItem[] = [];
-      moodResults.forEach((result, index) => {
-        const mood = moods[index];
-        if (result.status === 'rejected') {
-          failures.push(`Mood radio (${mood.tag}): ${String(result.reason)}`);
-          return;
-        }
-        if (result.value.length === 0) return;
-        const children = result.value.map((track, trackIndex) =>
-          toItem(track, `radio:mood:${mood.tag}:${trackIndex}:${track.id}`),
-        );
-        radioItems.push({
-          mediaId: `radio:mood:${mood.tag}`,
-          title: mood.title,
-          artworkUrl: children[0]?.artworkUrl,
-          mediaType: 'radio_station',
-          children,
-        });
-      });
-      if (radioItems.length > 0) {
-        categories.push({
-          mediaId: 'library:radio',
-          title: strings.player.autoRadio,
-          contentStyle: 'grid',
-          contentStyleBrowsable: 'grid',
-          contentStylePlayable: 'list',
-          mediaType: 'folder_radio_stations',
-          items: radioItems,
-        });
+    await commit();
+    const update = async (label: string, load: () => Promise<void>) => {
+      try {
+        await load();
+      } catch (error) {
+        assertCurrent(revision, signal);
+        failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+        return;
       }
-    }
-
-    assertCurrent(revision, signal);
-    const downloads = offlineCategoryForScope(publicationScope);
-    const remoteCategories = [...categories];
-    if (downloads !== null) categories.push(downloads);
-    // A broken playlist must not make all healthy categories unavailable in the
-    // car. Publish the usable same-account subset atomically, then report every
-    // source failure. Never overwrite a cold-restored tree with an empty failure.
-    if (categories.length > 0 || failures.length === 0) {
-      await commitPublication(async () => {
-        assertCurrent(revision, signal);
-        await Player.setBrowseTree(categories);
-        assertCurrent(revision, signal);
-        lastRemoteTree = publicationScope === null
-          ? null : { scope: publicationScope, categories: remoteCategories };
+      await commit();
+    };
+    const pending: Promise<void>[] = [];
+    if (change === 'all' || change === 'likes') pending.push(update('Liked songs', async () => {
+      const likes = await musicRepository.getLikes(signal);
+      if (!likes.length) categories.delete('library:liked');
+      else categories.set('library:liked', {
+        mediaId: 'library:liked', title: strings.player.autoLikedSongs, mediaType: 'playlist', contentStyle: 'list',
+        items: likes.map((track, i) => toItem(track, `liked:${i}:${track.id}`)),
       });
+    }));
+    if (change === 'all' || change === 'playlists') pending.push(update('Playlists', async () => {
+      const summaries = await musicRepository.getPlaylists(signal);
+      if (!summaries.length) categories.delete('library:playlists');
+      else categories.set('library:playlists', {
+        mediaId: 'library:playlists', title: strings.player.autoPlaylists, mediaType: 'folder_playlists', contentStyle: 'grid',
+        items: summaries.map((playlist) => ({
+          ...folder(`catalog:playlist:${playlist.id}`, playlist.name),
+          artworkUrl: browseArtworkUrl(playlist.cover_url, base),
+        })),
+      });
+    }));
+    if (change === 'all') pending.push(update('Recent plays', async () => {
+      const stats = await musicRepository.getStats(signal);
+      const children = stats.recent.map((play, i) =>
+        toItem({ ...play, preview_url: null, rank: 0, release_date: '' }, `recent:${i}:${play.id}`));
+      const items = homeItems.filter((item) => item.mediaId !== 'home:recent');
+      if (children.length) items.unshift({
+        mediaId: 'home:recent', title: strings.player.autoRecent, mediaType: 'playlist',
+        artworkUrl: children[0].artworkUrl, children,
+      });
+      categories.set('library:home', { ...categories.get('library:home')!, items });
+    }));
+    const outcomes = await Promise.allSettled(pending);
+    for (const result of outcomes) {
+      if (result.status === 'rejected') throw result.reason;
     }
   } catch (error) {
     if (signal?.aborted || revision !== publicationRevision) {
@@ -528,7 +370,7 @@ export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
       await commitPublication(async () => {
         assertCurrent(revision, signal);
         const retainedRemote = retainedRemoteForScope(publicationScope);
-        await Player.setBrowseTree([...retainedRemote, downloads]);
+        await Player.setBrowseTree([...retainedRemote, downloads], lastRemoteTree?.scope === publicationScope ? lastRemoteTree?.catalog : undefined);
       });
     }
     throw error;
@@ -538,12 +380,13 @@ export async function publishBrowseTree(signal?: AbortSignal): Promise<void> {
   }
 }
 
-export async function refreshBrowseTree(): Promise<void> {
+export async function refreshBrowseTree(change: BrowseChange = 'all'): Promise<void> {
+  if (activeController) change = 'all';
   activeController?.abort();
   const controller = new AbortController();
   activeController = controller;
   try {
-    await publishBrowseTree(controller.signal);
+    await publishBrowseTree(controller.signal, change);
     if (controller.signal.aborted) return;
     const notice = getPlayerNotice();
     if (notice?.dedupeKey === 'auto-library-refresh') clearPlayerNotice(notice.id);
@@ -562,9 +405,10 @@ export async function refreshOfflineBrowseTree(): Promise<void> {
   const scope = getOfflineSnapshot().scope;
   await commitPublication(async () => {
     const downloads = offlineCategoryForScope(scope);
-    const retainedRemote = retainedRemoteForScope(scope);
+    const retainedRemote = getConnectivitySnapshot().status === 'offline' ? [] : retainedRemoteForScope(scope);
     await Player.setBrowseTree(
       downloads === null ? retainedRemote : [...retainedRemote, downloads],
+      retainedRemote.length > 0 && scope !== null && lastRemoteTree?.scope === scope ? lastRemoteTree.catalog : undefined,
     );
   });
 }

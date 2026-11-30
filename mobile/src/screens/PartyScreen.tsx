@@ -460,6 +460,8 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
           onAction={() => partySession().rejoinPlayback()}
         />
       ) : null}
+      {session.autoDj ? <PartyNotice testID="party-auto-dj-status" tone={session.autoDj.error ? 'danger' : 'info'}
+        message={session.autoDj.error ? `Auto-DJ: ${session.autoDj.error}` : wave2Strings.party2.autoDjLoading} /> : null}
       {session.playbackError !== null ? (
         <PartyNotice testID="party-playback-error" tone="danger" message={session.playbackError} />
       ) : null}

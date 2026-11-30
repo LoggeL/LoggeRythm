@@ -35,6 +35,19 @@ vi.mock('@tanstack/react-query', () => ({
     };
   },
 }));
+vi.mock('./useCatalogSnapshot', async () => {
+  const { useQuery } = await import('@tanstack/react-query');
+  return {
+    useRadarSnapshot: (_scope: string, enabled: boolean) => useQuery({ queryKey: ['releaseRadar'], enabled }),
+    useReleasesSnapshot: (enabled: boolean) => useQuery({ queryKey: ['newReleases'], enabled }),
+  };
+});
+vi.mock('./useHomeShelves', async () => {
+  const { useQuery } = await import('@tanstack/react-query');
+  const names = { mixes: 'homeMixes', because: 'becauseYouListened', charts: 'homeChartCollections' };
+  return { useHomeShelves: (_scope: string, group: keyof typeof names, enabled: boolean) =>
+    useQuery({ queryKey: [names[group]], enabled }) };
+});
 vi.mock('../data', () => {
   const query = (name: string) => (...args: unknown[]) => ({ queryKey: [name, ...args.map(String)] });
   return {
@@ -134,6 +147,13 @@ describe('useHomeFeed', () => {
 
     feed.refresh();
     expect(refetched()).toEqual(DISCOVERY);
+  });
+
+  it('leaves offscreen discovery sources idle while the first rows load', () => {
+    const feed = useHomeFeed('origin::user:7', null, false);
+    expect(enabledQueries()).toEqual(['stats', 'homeMixes', 'releaseRadar']);
+    feed.refresh();
+    expect(refetched()).toEqual(['stats', 'homeMixes', 'releaseRadar']);
   });
 
   it('spins for a pull-to-refresh until every source has settled', async () => {

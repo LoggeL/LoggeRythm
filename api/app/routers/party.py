@@ -655,6 +655,11 @@ def _maybe_refill_auto_dj(
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as exc:
         raise to_http(exc) from exc
 
+    return _append_auto_dj_candidates(db, session, ordered, candidates, count)
+
+
+def _append_auto_dj_candidates(db: Session, session: PartySession, ordered: list[PartyTrack],
+                               candidates: list[dict], count: int) -> int:
     existing_ids = {t.deezer_id for t in ordered}
     next_pos = max((t.position for t in ordered), default=-1) + 1
     added = 0
@@ -811,6 +816,7 @@ def update_party_settings(
     body: PartySettingsUpdate,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    defer_auto_dj: bool = False,
 ) -> PartyState:
     if body.name is None and body.guests_can_control is None and body.auto_dj is None:
         raise HTTPException(
@@ -826,7 +832,7 @@ def update_party_settings(
         session.guests_can_control = body.guests_can_control
     if body.auto_dj is not None:
         session.auto_dj = body.auto_dj
-        if body.auto_dj:
+        if body.auto_dj and not defer_auto_dj:
             _maybe_refill_auto_dj(db, session)
     _touch_session(db, session)
     return _commit_state_for(db, session, host)
@@ -969,10 +975,40 @@ def fill_party_auto_dj(
     count: int = Query(default=5, ge=1, le=20),
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
+    seed_item_id: int | None = None,
 ) -> PartyState:
     session = _get_session(db, code)
     _require_participant(session, actor)
     _require_control(session, actor)
+    if seed_item_id is not None:
+        # Compare queue entries (including repeated songs) and ownership on both
+        # sides of the network wait. Playback clock updates can proceed meanwhile.
+        def capture():
+            rows = _ordered_tracks(session)
+            seed = _current_track(session, rows) or (rows[-1] if rows else None)
+            remaining = len(rows) - 1 - session.current_index
+            if not session.auto_dj or seed is None or seed.id != seed_item_id or remaining > 2:
+                return None
+            return (session.host_id, session.current_index, tuple(row.id for row in rows)), seed.deezer_id
+
+        before = capture()
+        if before is None:
+            return PartyState(**{**_state_dict(db, session), **_viewer_fields(session.host_id, actor)})
+        db.rollback()
+        try:
+            candidates = radio_router._radio(before[1])
+        except (dc.DeezerClientError, LastfmError, DiscoveryError) as exc:
+            raise to_http(exc) from exc
+        session = _get_session(db, code)
+        _require_participant(session, actor)
+        _require_control(session, actor)
+        if capture() != before:
+            return PartyState(**{**_state_dict(db, session), **_viewer_fields(session.host_id, actor)})
+        added = _append_auto_dj_candidates(db, session, _ordered_tracks(session), candidates, count)
+        if added:
+            _touch_session(db, session)
+            return _commit_state_for(db, session, actor)
+        return PartyState(**{**_state_dict(db, session), **_viewer_fields(session.host_id, actor)})
     if not _ordered_tracks(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1028,6 +1064,7 @@ def vote_skip_party_track(
     code: str,
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
+    defer_auto_dj: bool = False,
 ) -> PartyVoteSkipOut:
     session = _get_session(db, code)
     _require_participant(session, actor)
@@ -1061,7 +1098,7 @@ def vote_skip_party_track(
         session.playback_updated_at = _utcnow()
         session.playback_changed_by = actor.key
         session.playback_revision = (session.playback_revision or 0) + 1
-        if session.auto_dj and session.current_index >= 0:
+        if session.auto_dj and session.current_index >= 0 and not defer_auto_dj:
             _maybe_refill_auto_dj(db, session)
         returned_votes: list[str] = []
     else:
@@ -1256,6 +1293,7 @@ def remove_track(
     item_id: int,
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
+    defer_auto_dj: bool = False,
 ) -> Response:
     """The host removes any track; participants remove own (or any upcoming when guests_can_control)."""
     session = _get_session(db, code)
@@ -1290,7 +1328,7 @@ def remove_track(
         session.playback_revision = (session.playback_revision or 0) + 1
         if not remaining:
             session.is_playing = False
-        elif session.auto_dj:
+        elif session.auto_dj and not defer_auto_dj:
             db.flush()
             db.expire(session, ["tracks"])
             _maybe_refill_auto_dj(db, session)
@@ -1338,6 +1376,7 @@ def set_current(
     body: CurrentUpdate,
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
+    defer_auto_dj: bool = False,
 ) -> Response:
     session = _get_session(db, code)
     _require_control(session, actor)
@@ -1357,7 +1396,7 @@ def set_current(
     session.playback_updated_at = _utcnow()
     session.playback_changed_by = actor.key
     session.playback_revision = (session.playback_revision or 0) + 1
-    if session.auto_dj and body.index >= 0:
+    if session.auto_dj and body.index >= 0 and not defer_auto_dj:
         _maybe_refill_auto_dj(db, session)
     _touch_session(db, session)
     _commit_state(db, session)

@@ -19,9 +19,9 @@ import {
   CatalogSection,
 } from '../components/catalog/CatalogStates';
 import { showTrackActions } from '../components/trackActions';
-import { AppText, EmptyState, PlayButton, TrackRowSkeleton } from '../components/ui';
+import { AppText, EmptyState, PlayButton } from '../components/ui';
 import { findCachedGenre, musicQueries } from '../data';
-import { resolveRemoteVisualState } from '../data/remoteState';
+import { catalogQueryFlags } from '../components/catalog/catalogQueryState';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { playTrackRow, playTracks } from '../player/controller';
 import { colors, layout, spacing } from '../theme';
@@ -29,7 +29,6 @@ import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
   assertGenreScreenContract,
   catalogTestIdSegment,
-  genreHasContent,
   playbackSelection,
   requireCatalogId,
   trackContextKey,
@@ -60,7 +59,8 @@ export default function GenreScreen(props: GenreScreenProps) {
   const bottomInset = useBottomInset();
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'genre', active: isFocused, enabled: tv.isTv });
-  const genre = useQuery(musicQueries.genre(genreId));
+  const genre = useQuery(musicQueries.genreProfile(genreId));
+  const chart = useQuery(musicQueries.genreChart(genreId));
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
@@ -73,43 +73,12 @@ export default function GenreScreen(props: GenreScreenProps) {
   const refetch = useCallback(() => void genre.refetch(), [genre]);
   const pullToRefresh = useCallback(() => {
     setManualRefreshing(true);
-    void genre.refetch().finally(() => setManualRefreshing(false));
-  }, [genre]);
+    void Promise.all([genre.refetch(), chart.refetch()]).finally(() => setManualRefreshing(false));
+  }, [genre, chart]);
 
-  const initialVisual = resolveRemoteVisualState({
-    hasData: genre.data !== undefined,
-    empty: false,
-    pending: genre.isPending,
-    fetching: genre.isFetching,
-    stale: genre.isStale,
-    fetchStatus: genre.fetchStatus,
-    error: genre.error,
-  });
-  const seededInitialLoading =
-    genre.data === undefined
-    && initialVisual.body === 'loading'
-    && (seededGenre !== null || routeName.length > 0);
-
-  if (genre.data === undefined && !seededInitialLoading) {
-    return (
-      <CatalogPageGate
-        id="genre"
-        variant="compact"
-        hasData={false}
-        isPending={genre.isPending}
-        isFetching={genre.isFetching}
-        isStale={genre.isStale}
-        fetchStatus={genre.fetchStatus}
-        error={genre.error}
-        loadingLabel={catalogStrings.genre.loading}
-        onRetry={refetch}
-      />
-    );
-  }
-
-  const detail = genre.data;
-  const genreName = detail?.name ?? seededGenre?.name ?? routeName;
-  const genrePicture = detail?.picture ?? seededGenre?.picture ?? '';
+  const genreName = genre.data?.name ?? seededGenre?.name ?? routeName;
+  const genrePicture = genre.data?.picture ?? seededGenre?.picture ?? '';
+  const detail = chart.data;
   const tracks = detail?.tracks ?? EMPTY_TRACKS;
 
   const startGenrePlayback = (index: number, mode: 'context' | 'row') => {
@@ -124,7 +93,7 @@ export default function GenreScreen(props: GenreScreenProps) {
     setRuntimeError(null);
     const runner = mode === 'row' ? playTrackRow : playTracks;
     void runner(selected.tracks, selected.startIndex, {
-      context: { type: 'genre', id: genreId, label: detail.name },
+      context: { type: 'genre', id: genreId, label: genreName || catalogStrings.genre.popularTracks },
     }).catch((error) =>
       setRuntimeError(catalogFailureMessage('playback', error)),
     );
@@ -132,7 +101,7 @@ export default function GenreScreen(props: GenreScreenProps) {
 
   const heroBlock = (
     <View style={styles.heroBlock}>
-      <CatalogDetailHero
+      {genreName ? <CatalogDetailHero
         artwork={<CatalogHeroArtwork uri={genrePicture} compact={!tv.isTv} />}
         actions={
           <PlayButton
@@ -162,9 +131,10 @@ export default function GenreScreen(props: GenreScreenProps) {
             {catalogStrings.common.tracks(detail.tracks.length)}
           </AppText>
         ) : null}
-      </CatalogDetailHero>
+      </CatalogDetailHero> : <CatalogPageGate id="genre" variant="compact" hasData={false} {...catalogQueryFlags(genre)}
+        loadingLabel={catalogStrings.genre.loading} onRetry={refetch} />}
       <CatalogRuntimeError id="genre" message={runtimeError} />
-      {detail !== undefined ? (
+      {genreName ? (
         <CatalogContentStatus
           id="genre"
           hasData
@@ -177,7 +147,7 @@ export default function GenreScreen(props: GenreScreenProps) {
           onRetry={refetch}
         />
       ) : null}
-      {detail !== undefined && !genreHasContent(detail) ? (
+      {detail !== undefined && !(detail.tracks.length || detail.albums.length || detail.artists.length) ? (
         <EmptyState
           testID="genre-empty"
           icon="music-off"
@@ -187,17 +157,18 @@ export default function GenreScreen(props: GenreScreenProps) {
     </View>
   );
 
-  const trackHeading = detail !== undefined ? (
+  const trackHeading = (
     <CatalogSection
       id="genre-tracks"
       title={catalogStrings.genre.popularTracks}
-      empty={detail.tracks.length === 0}
-      onRetry={() => undefined}
-      {...settledSectionState}
+      empty={detail?.tracks.length === 0}
+      hasData={detail !== undefined}
+      onRetry={() => void chart.refetch()}
+      {...catalogQueryFlags(chart)}
     >
       <View testID="genre-track-list" />
     </CatalogSection>
-  ) : null;
+  );
 
   const footerContent = detail !== undefined ? (
     <View style={styles.footerContent}>
@@ -265,15 +236,6 @@ export default function GenreScreen(props: GenreScreenProps) {
         )
       }
       footer={footerContent}
-      empty={
-        seededInitialLoading ? (
-          <TrackRowSkeleton
-            testID="genre-loading"
-            accessibilityLabel={catalogStrings.genre.loading}
-            count={5}
-          />
-        ) : null
-      }
       renderTrack={(track, index) => (
         <CatalogTrackRow
           track={track}

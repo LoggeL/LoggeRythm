@@ -477,6 +477,7 @@ export function CatalogQueryBoundary({
 }
 
 interface CatalogSectionProps extends CatalogQueryVisualState, CatalogBoundaryOptions {
+  subtitle?: string;
   id: string;
   title: string;
   empty: boolean;
@@ -495,6 +496,7 @@ interface CatalogSectionProps extends CatalogQueryVisualState, CatalogBoundaryOp
 export function CatalogSection({
   id,
   title,
+  subtitle,
   emptyLabel = catalogStrings.common.sectionEmpty(title),
   skeleton = 'rail',
   padded = true,
@@ -511,6 +513,7 @@ export function CatalogSection({
     <View testID={sectionId} style={styles.section} onLayout={onLayout}>
       <SectionHeader
         title={title}
+        subtitle={subtitle}
         padded={padded}
         trailing={
           refreshing ? (

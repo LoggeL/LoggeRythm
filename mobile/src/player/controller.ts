@@ -559,12 +559,7 @@ export async function playTrackRow(
 
 /** Start endless radio seeded from a track. */
 export async function startRadio(seed: Track): Promise<void> {
-  const similar = await musicRepository.getRadio(seed.id);
-  const queue = [
-    seed,
-    ...uniqueTracksNotInQueue(similar, new Set([seed.id]), similar.length),
-  ];
-  await playTracks(queue, 0, { radio: true, context: trackRadioContext(seed) });
+  await playTrackWithRadio(seed, false);
 }
 
 /**
@@ -600,11 +595,12 @@ function trackRadioContext(seed: Track): QueueContext {
  */
 export async function playTrackWithRadio(
   seed: Track,
+  toggleCurrent = true,
 ): Promise<'toggled-current' | 'started-radio'> {
   const connect = activeConnectRouter();
   if (connect?.isControllingRemote() === true) {
     const remoteTrack = activeRemoteTrack(connect.remotePlayback());
-    if (remoteTrack?.id === seed.id) {
+    if (toggleCurrent && remoteTrack?.id === seed.id) {
       await connect.sendCommand('toggle', {});
       return 'toggled-current';
     }
@@ -635,7 +631,7 @@ export async function playTrackWithRadio(
 
   const activeItem = Player.getActiveMediaItem();
   const activeTrack = activeItem === null ? null : mediaItemToTrack(activeItem);
-  if (activeTrack?.id === seed.id) {
+  if (toggleCurrent && activeTrack?.id === seed.id) {
     togglePlay();
     return 'toggled-current';
   }

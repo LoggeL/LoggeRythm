@@ -310,8 +310,8 @@ describe('ArtistLikedTracksHeader', () => {
 describe('ArtistFooter', () => {
   function footer(overrides: Partial<Parameters<typeof ArtistFooter>[0]> = {}) {
     return ArtistFooter({
-      albums: artist.albums,
-      related: artist.related,
+      albums: { ...settled, data: artist.albums },
+      related: { ...settled, data: artist.related },
       about: { ...settled, data: { bio: 'Bio', listeners: 10, playcount: 20, tags: ['house'] } },
       aboutEnabled: true,
       onOpenAlbum: vi.fn(),
@@ -342,7 +342,7 @@ describe('ArtistFooter', () => {
   });
 
   it('omits shelves the artist payload has no items for', () => {
-    const rendered = footer({ albums: [], related: [] });
+    const rendered = footer({ albums: { ...settled, data: [] }, related: { ...settled, data: [] } });
 
     expect(queryByTestId(rendered, 'catalog-section-artist-albums')).toBeNull();
     expect(queryByTestId(rendered, 'catalog-section-artist-related')).toBeNull();

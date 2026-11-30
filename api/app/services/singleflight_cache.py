@@ -66,8 +66,10 @@ class SingleFlightTtlCache(Generic[K, V]):
                 del self.cache[oldest_key]
             self.cache[key] = (now, value)
 
-    def get(self, key: K, loader: Callable[[], V]) -> V:
+    def get(self, key: K, loader: Callable[[], V], *, refresh: bool = False) -> V:
         with self._capacity:
+            if refresh:
+                self.cache.pop(key, None)
             while True:
                 hit = self.cache.get(key)
                 if hit is not None:

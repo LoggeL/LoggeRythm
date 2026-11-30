@@ -2,13 +2,11 @@ import { ApiError } from '../api/client';
 import { trackArtistLabel } from '../api/trackArtists';
 import type {
   AlbumDetail,
-  ArtistDetail,
   ArtistSummary,
   DeezerId,
   DeezerPlaylistDetail,
-  DeezerPlaylistTrack,
   Genre,
-  GenreDetail,
+  GenreChart,
   Playlist,
   PlaylistSearchResult,
   PlaylistSummary,
@@ -29,13 +27,13 @@ export interface VoiceSearchRepository {
   getStats(): Promise<UserStats>;
   getCharts(): Promise<Track[]>;
   getGenres(): Promise<Genre[]>;
-  getGenre(id: DeezerId): Promise<GenreDetail>;
+  getGenreChart(id: DeezerId): Promise<GenreChart>;
   searchTracks(query: string): Promise<Track[]>;
   searchAlbums(query: string): Promise<AlbumCard[]>;
   searchArtists(query: string): Promise<ArtistSummary[]>;
   searchPlaylists(query: string): Promise<PlaylistSearchResult[]>;
   getAlbum(id: DeezerId): Promise<AlbumDetail>;
-  getArtist(id: DeezerId): Promise<ArtistDetail>;
+  getArtistTop(id: DeezerId): Promise<Track[]>;
   getDeezerPlaylist(id: DeezerId): Promise<DeezerPlaylistDetail>;
 }
 
@@ -135,13 +133,6 @@ function recentPlayToTrack(entry: RecentPlay): Track {
     duration_sec: entry.duration_sec,
     preview_url: null,
     rank: 0,
-    release_date: '',
-  };
-}
-
-function deezerPlaylistTrackToTrack(entry: DeezerPlaylistTrack): Track {
-  return {
-    ...entry,
     release_date: '',
   };
 }
@@ -321,7 +312,7 @@ async function resolvePlaylistRequest(
 
     for (const candidate of ranked.slice(0, 3)) {
       const detail = await deps.repository.getDeezerPlaylist(candidate.item.id);
-      const tracks = detail.tracks.map(deezerPlaylistTrackToTrack);
+      const tracks = detail.tracks;
       if (tracks.length === 0) continue;
       await deps.player.playTracks(tracks, 0, {
         context: {
@@ -421,21 +412,21 @@ async function resolveArtistRequest(
     .sort((left, right) => right.score - left.score || left.index - right.index);
 
   for (const candidate of ranked.slice(0, 3)) {
-    const detail = await deps.repository.getArtist(candidate.artist.id);
-    if (detail.top.length === 0) continue;
-    await deps.player.playTracks(detail.top, 0, {
+    const tracks = await deps.repository.getArtistTop(candidate.artist.id);
+    if (tracks.length === 0) continue;
+    await deps.player.playTracks(tracks, 0, {
       context: {
         type: 'artist',
-        id: detail.id,
-        label: detail.name,
+        id: candidate.artist.id,
+        label: candidate.artist.name,
       },
     });
-    finishPlayback(deps, strings.voice.startedPlayback(detail.name));
+    finishPlayback(deps, strings.voice.startedPlayback(candidate.artist.name));
     return {
       outcome: {
         kind: 'played-artist',
-        name: detail.name,
-        trackCount: detail.top.length,
+        name: candidate.artist.name,
+        trackCount: tracks.length,
       },
       errors,
     };
@@ -466,21 +457,21 @@ async function resolveGenreRequest(
     .sort((left, right) => right.score - left.score || left.index - right.index);
 
   for (const candidate of ranked.slice(0, 2)) {
-    const detail = await deps.repository.getGenre(candidate.genre.id);
-    if (detail.tracks.length === 0) continue;
-    await deps.player.playTracks(detail.tracks, 0, {
+    const { tracks } = await deps.repository.getGenreChart(candidate.genre.id);
+    if (tracks.length === 0) continue;
+    await deps.player.playTracks(tracks, 0, {
       context: {
         type: 'genre',
-        id: detail.id,
-        label: detail.name,
+        id: candidate.genre.id,
+        label: candidate.genre.name,
       },
     });
-    finishPlayback(deps, strings.voice.startedPlayback(detail.name));
+    finishPlayback(deps, strings.voice.startedPlayback(candidate.genre.name));
     return {
       outcome: {
         kind: 'played-genre',
-        name: detail.name,
-        trackCount: detail.tracks.length,
+        name: candidate.genre.name,
+        trackCount: tracks.length,
       },
       errors,
     };

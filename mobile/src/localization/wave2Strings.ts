@@ -85,6 +85,7 @@ export interface Wave2Strings {
     transferHostConfirm: string;
     transferHostFailed: (detail: string) => string;
     autoDjLabel: string;
+    autoDjLoading: string;
     autoDjHint: string;
     fillAutoDj: string;
     fillingAutoDj: string;
@@ -434,6 +435,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       transferHostConfirm: 'Übergeben',
       transferHostFailed: (detail) => `Host-Übergabe fehlgeschlagen: ${detail}`,
       autoDjLabel: 'Auto-DJ',
+      autoDjLoading: 'Auto-DJ sucht passende Titel …',
       autoDjHint: 'Füllt die Jam-Warteschlange automatisch mit passenden Titeln auf.',
       fillAutoDj: 'Queue auffüllen',
       fillingAutoDj: 'Wird aufgefüllt …',
@@ -800,6 +802,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       transferHostConfirm: 'Transfer',
       transferHostFailed: (detail) => `Host transfer failed: ${detail}`,
       autoDjLabel: 'Auto-DJ',
+      autoDjLoading: 'Auto-DJ is finding matching tracks…',
       autoDjHint: 'Automatically keeps the Jam queue topped up with matching tracks.',
       fillAutoDj: 'Fill queue',
       fillingAutoDj: 'Filling…',

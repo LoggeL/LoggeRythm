@@ -28,7 +28,7 @@ export function useArtistFollow({ scope, artist, onResult }: UseArtistFollowInpu
       queryClient,
       scope,
       artist,
-      refreshAutoBrowse: refreshBrowseTree,
+      refreshAutoBrowse: () => refreshBrowseTree('radar'),
       onMutationSuccess: () => onResult(null),
       onMutationError: (error) => onResult(catalogFailureMessage('artist-follow', error)),
       onAutoBrowseError: () => {

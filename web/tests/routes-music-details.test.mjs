@@ -130,6 +130,7 @@ const imports = {
   "@tanstack/react-query": moduleUrl(
     `export const useQuery = () => globalThis.__musicDetailsFixture.mixes;`,
   ),
+  "@/hooks/useHomeShelves": moduleUrl("export const shelfOptions = (group, key, owner) => ({queryKey: [group, owner, key]});"),
   "@/hooks/useAuth": moduleUrl(
     `export const useMe = () => globalThis.__musicDetailsFixture.account;`,
   ),

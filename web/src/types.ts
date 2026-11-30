@@ -1,3 +1,12 @@
+export interface CatalogState<T> {
+  state: "loading" | "ready" | "failed";
+  completed: number;
+  total: number;
+  updated_at: string | null;
+  items: T[] | null;
+  error: string | null;
+}
+
 export interface ArtistRef {
   id: string | number;
   name: string;
@@ -723,7 +732,7 @@ export interface InviteInfo {
 export interface SystemStatus {
   deezer: {
     arl_configured: boolean;
-    arl_ok: boolean;
+    arl_ok: boolean | null;
     quality: string;
   };
   storage: {

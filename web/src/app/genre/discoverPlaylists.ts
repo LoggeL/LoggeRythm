@@ -45,11 +45,6 @@ export function mergeDiscoverPlaylists(own: readonly PlaylistSummary[], communit
   ];
 }
 
-/**
- * One query state for the row's two sources. The row only has data once both
- * lists have loaded, and a failure of either one is the row's failure, so a
- * partial row is never shown as if it were complete.
- */
 export function discoverPlaylistsQuery(own: PlaylistsSource, community: PlaylistsSource): PlaylistsSource<DiscoverPlaylist[]> {
   const sources = [
     { label: "Eigene Playlists", query: own },
@@ -59,8 +54,11 @@ export function discoverPlaylistsQuery(own: PlaylistsSource, community: Playlist
   for (const { label, query } of failed) {
     if (!query.error) throw new Error(`${label} melden einen Fehler ohne Ursache.`);
   }
+  const rows = mergeDiscoverPlaylists(own.data ?? [], community.data ?? []);
+  const complete = own.data !== undefined && community.data !== undefined;
+  const hasRows = rows.length > 0 || complete;
   return {
-    data: own.data === undefined || community.data === undefined ? undefined : mergeDiscoverPlaylists(own.data, community.data),
+    data: hasRows ? rows : undefined,
     error:
       failed.length === 0
         ? null
@@ -68,7 +66,7 @@ export function discoverPlaylistsQuery(own: PlaylistsSource, community: Playlist
           ? failed[0].query.error
           : new Error(failed.map(({ label, query }) => `${label}: ${query.error?.message}`).join(" · ")),
     isError: failed.length > 0,
-    isLoading: own.isLoading || community.isLoading,
+    isLoading: !hasRows && (own.isLoading || community.isLoading),
     isFetching: own.isFetching || community.isFetching,
     refetch: () => Promise.all((failed.length > 0 ? failed : sources).map(({ query }) => query.refetch())),
   };

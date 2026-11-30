@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { useMe } from "@/hooks/useAuth";
-import { RADAR_TITLE, useRefreshReleaseRadar, useReleaseRadar, useReleaseRadarSeen } from "@/hooks/useReleaseRadar";
+import { RADAR_TITLE, useReleaseRadar, useReleaseRadarSeen } from "@/hooks/useReleaseRadar";
 import { usePlayerStore } from "@/store/player";
 import { RADAR_RULE, radarReasonLabel } from "@/lib/radarReason";
 import type { RadarReason } from "@/types";
@@ -42,7 +42,6 @@ export default function RadarPage() {
   const me = account.data;
   const playQueue = usePlayerStore((s) => s.playQueue);
   const radar = useReleaseRadar(me);
-  const refreshRadar = useRefreshReleaseRadar(me);
 
   const tracks = radar.data ?? [];
   const cover = tracks.find((t) => t.cover)?.cover;
@@ -75,29 +74,24 @@ export default function RadarPage() {
             )}
             <button
               type="button"
-              onClick={() => refreshRadar.mutate()}
-              disabled={!me || refreshRadar.isPending}
-              aria-busy={refreshRadar.isPending}
+              onClick={() => radar.refresh()}
+              disabled={!me || radar.running}
+              aria-busy={radar.running}
               aria-label="Release Radar aktualisieren"
               title="Release Radar aktualisieren"
               className="action-icon h-11 w-11"
             >
-              <RefreshIcon aria-hidden="true" width={22} height={22} className={refreshRadar.isPending ? "animate-spin" : undefined} />
+              <RefreshIcon aria-hidden="true" width={22} height={22} className={radar.running ? "animate-spin" : undefined} />
             </button>
-            {(refreshRadar.isPending || refreshRadar.isSuccess) && (
-              <span role="status" className={`label-mono normal-case tracking-[0.04em] ${refreshRadar.isPending ? "" : "text-success"}`}>
-                {refreshRadar.isPending ? "Release Radar wird aktualisiert…" : "Release Radar wurde aktualisiert."}
+            {(radar.running || radar.updatedAt) && (
+              <span role="status" className={`label-mono normal-case tracking-[0.04em] ${radar.running ? "" : "text-success"}`}>
+                {radar.running ? `Release Radar wird aktualisiert (${radar.completed ?? 0}/${radar.total ?? "…"})` : `Stand ${new Date(radar.updatedAt!).toLocaleString("de-DE")}`}
               </span>
             )}
           </>
         }
       />
 
-      {refreshRadar.error && (
-        <p role="alert" className="error-panel mb-4">
-          Release Radar konnte nicht aktualisiert werden.{tracks.length > 0 && " Die zuletzt geladenen Songs bleiben sichtbar."} {refreshRadar.error.message}
-        </p>
-      )}
       <QueryError label="Die Titel im Release Radar" query={radar} className="mb-4" />
       <QueryError label="Deine Kontodaten" query={account} className="mb-4" />
 

@@ -1,6 +1,6 @@
 import { useIsFocused } from '@react-navigation/native';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary, Track } from '../api/types';
 import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
@@ -132,7 +132,17 @@ export default function HomeScreen(props: HomeScreenProps) {
     [tv.isTv],
   );
 
-  const feed = useHomeFeed(scope, activeMood.tag);
+  const [nearDiscovery, setNearDiscovery] = useState(false);
+  const viewport = useRef({ height: 0, scrollY: 0, sectionY: Number.POSITIVE_INFINITY });
+  const checkDiscoveryPosition = useCallback(() => {
+    const { height, scrollY, sectionY } = viewport.current;
+    if (height > 0 && sectionY <= scrollY + height * 1.5) setNearDiscovery(true);
+  }, []);
+  const onDiscoveryLayout = useCallback((event: LayoutChangeEvent) => {
+    viewport.current.sectionY = event.nativeEvent.layout.y;
+    checkDiscoveryPosition();
+  }, [checkDiscoveryPosition]);
+  const feed = useHomeFeed(scope, activeMood.tag, nearDiscovery);
   const recent = feed.stats.data?.recent ?? EMPTY_RECENT;
   const radarTracks = feed.radar.data ?? EMPTY_TRACKS;
   const radarUnseen = useReleaseRadarUnseen(scope, radarTracks);
@@ -386,6 +396,7 @@ export default function HomeScreen(props: HomeScreenProps) {
 
       <HomeSection
         id="because-you-listened"
+        onLayout={onDiscoveryLayout}
         title={strings.home.becauseYouListened}
         {...feed.because.state}
         skeletonVariant="card"
@@ -606,6 +617,15 @@ export default function HomeScreen(props: HomeScreenProps) {
       <View testID="home-screen" style={styles.container}>
         <ScrollView
           testID="home-scroll"
+          onLayout={({ nativeEvent }) => {
+            viewport.current.height = nativeEvent.layout.height;
+            checkDiscoveryPosition();
+          }}
+          onScroll={nearDiscovery ? undefined : ({ nativeEvent }) => {
+            viewport.current.scrollY = nativeEvent.contentOffset.y;
+            checkDiscoveryPosition();
+          }}
+          scrollEventThrottle={100}
           refreshControl={
             <RefreshControl
               refreshing={feed.refreshing}

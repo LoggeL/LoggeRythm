@@ -13,6 +13,11 @@ const QUERY_CACHE_STORAGE_KEY = "loggerhythm:query-cache";
 const PERSIST_THROTTLE_MS = 1_000;
 
 export const PERSISTED_QUERY_ROOTS = [
+  "home-shelf",
+  "home-shelf-index",
+  "chart-shelf",
+  "chart-index",
+  "new-releases-state",
   "home-mixes",
   "home-personal-mixes",
   "because-you-listened",
@@ -30,6 +35,8 @@ export const PERSISTED_QUERY_ROOTS = [
 
 const PERSISTED_QUERY_ROOT_SET = new Set<string>(PERSISTED_QUERY_ROOTS);
 const USER_SCOPED_QUERY_ROOTS = new Set<string>([
+  "home-shelf",
+  "home-shelf-index",
   "home-mixes",
   "home-personal-mixes",
   "because-you-listened",

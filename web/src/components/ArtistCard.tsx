@@ -19,8 +19,8 @@ export default function ArtistCard({ artist, onPlayed }: { artist: ArtistSummary
   const morph = useMorphSource(href, { title: artist.name, cover: artist.picture, subtitle: "Künstler" });
 
   async function load() {
-    const full = await queryClient.fetchQuery({ queryKey: ["artist", id], queryFn: () => api.artist(id), staleTime: FIVE_MINUTES });
-    return { tracks: full.top, context: full.name };
+    const tracks = await queryClient.fetchQuery({ queryKey: ["artist", id, "top"], queryFn: () => api.artistTop(id), staleTime: FIVE_MINUTES });
+    return { tracks, context: artist.name };
   }
 
   return (

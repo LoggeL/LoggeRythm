@@ -17,12 +17,15 @@ const imports = {
     if (!response) throw new Error('Unconfigured query: ' + options.queryKey[0]);
     return response;
   }`),
+  "@/hooks/useHomeShelves": moduleUrl("export const useHomeShelves = () => globalThis.__discoverRouteFixture.results['home-collections'];"),
+  "@/hooks/useCatalogSnapshot": moduleUrl("export const useCatalogSnapshot = () => globalThis.__discoverRouteFixture.results['new-releases'];"),
   "@/lib/api": moduleUrl("export const api = {};"),
   "@/lib/slugs": moduleUrl("export const playlistPath = (playlist) => '/playlist/' + playlist.id;"),
   "@/hooks/useLibrary": moduleUrl("export const usePlaylists = () => globalThis.__discoverRouteFixture.results.playlists;"),
   "@/components/AlbumCard": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function AlbumCard({album}) { return createElement('p', null, album.title); }`),
   "@/components/ShelfCard": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function ShelfCard({shelf}) { return createElement('p', null, shelf.title); }`),
   "@/components/CoverPlaceholder": empty,
+  "@/components/cards.module.css": moduleUrl("export default { singleLineCaptions: 'single-line-captions' };"),
   // Shelves need a browser to measure; the stub keeps their content and loading marker.
   "@/components/browse/Shelf": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Shelf({label, children}) { return createElement('div', {'data-shelf': label}, children); } export const ShelfSkeleton = () => createElement('span', {'data-testid': 'loading'});`),
   "@/components/icons": moduleUrl("export const CompassIcon = () => null;"),
@@ -90,16 +93,15 @@ test("a Discover refresh error reports its cause and retains cached releases", (
 });
 
 for (const query of ["public-playlists", "playlists"]) {
-  test(`the playlists row keeps loading until ${query} has answered`, () => {
+  test(`the playlists row is usable before ${query} has answered`, () => {
     fixture.results[query] = { ...success(undefined), isLoading: true, isFetching: true };
     fixture.results[query === "playlists" ? "public-playlists" : "playlists"] = success([{ id: 4, name: "Schon geladen", track_count: 2 }]);
     const html = screen();
     const section = html.match(/<section id="playlists"[\s\S]*?<\/section>/)?.[0];
     assert.ok(section);
-    assert.match(section, /aria-busy="true"/);
-    assert.match(section, /data-testid="loading"/);
+    assert.doesNotMatch(section, /data-testid="loading"/);
     assert.doesNotMatch(section, /Hier gibt es noch keine Playlists/);
-    assert.doesNotMatch(section, /Schon geladen/);
+    assert.match(section, /Schon geladen/);
   });
 
   test(`a failed ${query} request is never shown as a complete playlists row`, () => {
@@ -109,9 +111,9 @@ for (const query of ["public-playlists", "playlists"]) {
     const section = html.match(/<section id="playlists"[\s\S]*?<\/section>/)?.[0];
     assert.ok(section);
     assert.match(section, /role="alert"/);
-    assert.ok(section.includes(`Playlists konnten nicht geladen werden: ${query}: HTTP 503`));
-    assert.doesNotMatch(section, /Schon geladen/);
-    assert.doesNotMatch(section, /data-shelf/);
+    assert.ok(section.includes(`${query}: HTTP 503`));
+    assert.match(section, /Schon geladen/);
+    assert.match(section, /data-shelf/);
   });
 }
 
@@ -134,6 +136,18 @@ test("genres render as tiles linking to their pages and charts, releases and pla
   assert.match(html, /data-shelf="Playlists"/);
   assert.match(html, /href="\/playlist\/playlist"/);
   assert.match(html, /von Sam · 3 Titel/);
+});
+
+test("genre names wrap between words or after a separator and preserve the full name", () => {
+  fixture.results.genres = success([
+    { id: 1, name: "Filme/Videospiele" },
+    { id: 2, name: "Soul & Funk" },
+    { id: 3, name: "Rap / Hip-Hop" },
+  ]);
+  const html = screen();
+  assert.match(html, /title="Filme\/Videospiele"[^>]*><span[^>]*>Filme\/<\/span><wbr\s*\/?><span[^>]*>Videospiele<\/span>/);
+  assert.match(html, />Soul<\/span> <span[^>]*>&amp; Funk<\/span>/);
+  assert.match(html, />Rap<\/span> <span[^>]*>\/<\/span> <span[^>]*>Hip-<\/span><wbr\s*\/?><span[^>]*>Hop<\/span>/);
 });
 
 test("the playlists row lists the user's own playlists first, marked as theirs, then the community's", () => {

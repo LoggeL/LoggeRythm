@@ -144,7 +144,7 @@ describe('API endpoint URL construction', () => {
 
   it.each([
     ['track metadata', () => getTrack('12/../admin?x=1#fragment'), '/api/tracks/12%2F..%2Fadmin%3Fx%3D1%23fragment'],
-    ['album metadata', () => getAlbum('12/../admin?x=1#fragment'), '/api/albums/12%2F..%2Fadmin%3Fx%3D1%23fragment'],
+    ['album metadata', () => getAlbum('12/../admin?x=1#fragment'), '/api/albums/12%2F..%2Fadmin%3Fx%3D1%23fragment?summary=true'],
     ['radio', () => getRadio('12/../admin?x=1#fragment'), '/api/radio/12%2F..%2Fadmin%3Fx%3D1%23fragment'],
     ['unlike', () => unlikeTrack('12/../admin?x=1#fragment'), '/api/me/likes/12%2F..%2Fadmin%3Fx%3D1%23fragment'],
   ])('encodes the dynamic path segment for %s', (_label, request, expectedPath) => {
@@ -543,7 +543,7 @@ describe('web-parity endpoint contracts', () => {
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       2,
-      '/api/deezer-playlist/12%2F..%2F34',
+      '/api/deezer-playlist/12%2F..%2F34?summary=true',
       expect.objectContaining({ decode: expect.any(Function) }),
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
@@ -605,14 +605,14 @@ describe('web-parity endpoint contracts', () => {
       method: 'POST',
       body: { id: '12' },
     });
-    expect(mocks.apiRequest).toHaveBeenNthCalledWith(4, '/api/party/AB%2FC%3F/tracks/9', {
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(4, '/api/party/AB%2FC%3F/tracks/9?defer_auto_dj=true', {
       method: 'DELETE',
     });
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(5, '/api/party/AB%2FC%3F/tracks/order', {
       method: 'PATCH',
       body: { ids: [9, 4] },
     });
-    expect(mocks.apiRequest).toHaveBeenNthCalledWith(6, '/api/party/AB%2FC%3F/current', {
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(6, '/api/party/AB%2FC%3F/current?defer_auto_dj=true', {
       method: 'PATCH',
       body: { index: 1 },
     });
@@ -642,7 +642,7 @@ describe('web-parity endpoint contracts', () => {
       method: 'POST',
       body: { id: '12' },
     });
-    expect(mocks.apiRequest).toHaveBeenNthCalledWith(3, '/api/party/AB%2FC%3F/settings', {
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(3, '/api/party/AB%2FC%3F/settings?defer_auto_dj=true', {
       method: 'PATCH',
       body: { name: 'Friday Jam', guests_can_control: true },
       decode: expect.any(Function),

@@ -1,6 +1,11 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
+
 import { TrackListHeader } from "@/components/TrackList";
 import styles from "./collection.module.css";
+
+const PAGE_SIZE = 40;
 
 /**
  * The track list of a collection page: an optional heading with the count and
@@ -23,8 +28,9 @@ export default function CollectionTracks({
   reorderable?: boolean;
   /** Heading of the note column, when the rows carry a `note` (see TrackRow). */
   noteLabel?: string;
-  children: ReactNode;
+  children: ReactNode | ((count: number) => ReactNode);
 }) {
+  const [visible, setVisible] = useState(PAGE_SIZE);
   return (
     <section className={styles.tracks} data-notes={noteLabel !== undefined} aria-label={title ?? "Titel"}>
       {title && (
@@ -34,7 +40,12 @@ export default function CollectionTracks({
         </div>
       )}
       {count > 0 && <TrackListHeader showAlbum={showAlbum} reorderable={reorderable} noteLabel={noteLabel} />}
-      {children}
+      {typeof children === "function" ? children(visible) : children}
+      {typeof children === "function" && visible < count && (
+        <button type="button" className="action-secondary mt-4" onClick={() => setVisible(visible + PAGE_SIZE)}>
+          Weitere {Math.min(PAGE_SIZE, count - visible)} Titel anzeigen
+        </button>
+      )}
     </section>
   );
 }

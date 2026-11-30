@@ -6,6 +6,7 @@ import {
   decodeAdminInviteResult,
   decodeAdminInvites,
   decodeAdminStatus,
+  decodeAdminDeezerStatus,
   decodeAdminStorageInfo,
   decodeAdminUsageOverview,
   decodeAdminUsers,
@@ -14,6 +15,7 @@ import {
   decodeAlbumSummaries,
   decodeArtistAbout,
   decodeArtistDetail,
+  decodeArtistProfile,
   decodeArtistSummaries,
   decodeAuthProviders,
   decodeBatchPreloadResponse,
@@ -23,6 +25,10 @@ import {
   decodeConnectTicket,
   decodeDeezerPlaylistDetail,
   decodeGenreDetail,
+  decodeGenreChart,
+  decodeCatalogState,
+  decodeGenreItem,
+  decodeShelfKeys,
   decodeGenres,
   decodeHomeShelves,
   decodeLyricsResponse,
@@ -78,6 +84,7 @@ import type {
   AlbumSummary,
   ArtistAbout,
   ArtistDetail,
+  ArtistProfile,
   ArtistSummary,
   AudioQualityTier,
   AuthProviders,
@@ -89,6 +96,7 @@ import type {
   DeezerId,
   Genre,
   GenreDetail,
+  GenreChart,
   GoogleMobileStartResponse,
   HomeShelf,
   LyricsResponse,
@@ -490,10 +498,41 @@ export function getGenres(signal?: AbortSignal): Promise<Genre[]> {
   return apiRequest<Genre[]>('/api/genres', { signal, decode: decodeGenres });
 }
 
+export function getGenreProfile(id: DeezerId, signal?: AbortSignal): Promise<Genre> {
+  return apiRequest(`/api/genres/${pathSegment(id)}/profile`, { signal, decode: decodeGenreItem });
+}
+
+export function getGenreChart(id: DeezerId, signal?: AbortSignal): Promise<GenreChart> {
+  return apiRequest(`/api/genres/${pathSegment(id)}/chart`, { signal, decode: decodeGenreChart });
+}
+
+export type ShelfGroup = 'charts' | 'mixes' | 'because';
+
+export function getShelfKeys(group: ShelfGroup, signal?: AbortSignal): Promise<string[]> {
+  return apiRequest(`/api/home/sections/${group}`, { signal, decode: decodeShelfKeys });
+}
+
+export function getShelfItems(group: ShelfGroup, key: string, signal?: AbortSignal): Promise<HomeShelf[]> {
+  return apiRequest(`/api/home/sections/${group}/items?key=${encodeURIComponent(key)}`,
+    { signal, decode: decodeHomeShelves, timeoutMs: DISCOVERY_TIMEOUT_MS });
+}
+
 export function getGenre(genreId: DeezerId, signal?: AbortSignal): Promise<GenreDetail> {
-  return apiRequest<GenreDetail>(`/api/genres/${pathSegment(genreId)}`, {
+  return apiRequest<GenreDetail>(`/api/genres/${pathSegment(genreId)}?summary=true`, {
     signal,
     decode: decodeGenreDetail,
+  });
+}
+
+export function getReleasesState(refresh: boolean, signal?: AbortSignal) {
+  return apiRequest(`/api/home/new-releases/state?refresh=${refresh}`, {
+    signal, decode: (value) => decodeCatalogState(value, decodeAlbumSummaries),
+  });
+}
+
+export function getRadarState(refresh: boolean, signal?: AbortSignal) {
+  return apiRequest(`/api/home/release-radar/state?refresh=${refresh}`, {
+    signal, decode: (value) => decodeCatalogState(value, decodeReleaseRadar),
   });
 }
 
@@ -534,7 +573,7 @@ export function preloadTracksBatch(
 }
 
 export function getAlbum(albumId: DeezerId, signal?: AbortSignal): Promise<AlbumDetail> {
-  return apiRequest<AlbumDetail>(`/api/albums/${pathSegment(albumId)}`, {
+  return apiRequest<AlbumDetail>(`/api/albums/${pathSegment(albumId)}?summary=true`, {
     signal,
     decode: decodeAlbum,
   });
@@ -545,6 +584,22 @@ export function getArtist(artistId: DeezerId, signal?: AbortSignal): Promise<Art
     signal,
     decode: decodeArtistDetail,
   });
+}
+
+export function getArtistProfile(id: DeezerId, signal?: AbortSignal): Promise<ArtistProfile> {
+  return apiRequest(`/api/artists/${pathSegment(id)}/profile`, { signal, decode: decodeArtistProfile });
+}
+
+export function getArtistTop(id: DeezerId, signal?: AbortSignal): Promise<Track[]> {
+  return apiRequest(`/api/artists/${pathSegment(id)}/top`, { signal, decode: decodeTrackList });
+}
+
+export function getArtistAlbums(id: DeezerId, signal?: AbortSignal): Promise<AlbumSummary[]> {
+  return apiRequest(`/api/artists/${pathSegment(id)}/albums`, { signal, decode: decodeAlbumSummaries });
+}
+
+export function getArtistRelated(id: DeezerId, signal?: AbortSignal): Promise<ArtistSummary[]> {
+  return apiRequest(`/api/artists/${pathSegment(id)}/related`, { signal, decode: decodeArtistSummaries });
 }
 
 export function getArtistAbout(name: string, signal?: AbortSignal): Promise<ArtistAbout> {
@@ -633,7 +688,7 @@ export function getDeezerPlaylist(
   signal?: AbortSignal,
 ): Promise<DeezerPlaylistDetail> {
   return apiRequest<DeezerPlaylistDetail>(
-    `/api/deezer-playlist/${pathSegment(playlistId)}`,
+    `/api/deezer-playlist/${pathSegment(playlistId)}?summary=true`,
     { signal, decode: decodeDeezerPlaylistDetail },
   );
 }
@@ -1190,7 +1245,7 @@ export function partyAddTrack(
 
 export function partyRemoveTrack(code: string, itemId: number): Promise<void> {
   return apiRequest<void>(
-    `/api/party/${pathSegment(code)}/tracks/${pathSegment(itemId)}`,
+    `/api/party/${pathSegment(code)}/tracks/${pathSegment(itemId)}?defer_auto_dj=true`,
     { method: 'DELETE' },
   );
 }
@@ -1203,7 +1258,7 @@ export function partyReorder(code: string, ids: number[]): Promise<void> {
 }
 
 export function partySetCurrent(code: string, index: number): Promise<void> {
-  return apiRequest<void>(`/api/party/${pathSegment(code)}/current`, {
+  return apiRequest<void>(`/api/party/${pathSegment(code)}/current?defer_auto_dj=true`, {
     method: 'PATCH',
     body: { index },
   });
@@ -1220,7 +1275,7 @@ export function partyUpdateSettings(
   code: string,
   patch: PartySettingsUpdateRequest,
 ): Promise<PartyState> {
-  return apiRequest<PartyState>(`/api/party/${pathSegment(code)}/settings`, {
+  return apiRequest<PartyState>(`/api/party/${pathSegment(code)}/settings?defer_auto_dj=true`, {
     method: 'PATCH',
     body: patch,
     decode: decodePartyState,
@@ -1278,9 +1333,9 @@ export function transferPartyHost(code: string, memberKey: string): Promise<Part
   });
 }
 
-export function fillPartyAutoDj(code: string, count = 5): Promise<PartyState> {
+export function fillPartyAutoDj(code: string, count = 5, seedItemId?: number): Promise<PartyState> {
   return apiRequest<PartyState>(
-    `/api/party/${pathSegment(code)}/auto-dj/fill?count=${encodeURIComponent(String(count))}`,
+    `/api/party/${pathSegment(code)}/auto-dj/fill?count=${encodeURIComponent(String(count))}${seedItemId === undefined ? "" : `&seed_item_id=${encodeURIComponent(String(seedItemId))}`}`,
     {
       method: 'POST',
       decode: decodePartyState,
@@ -1297,7 +1352,7 @@ export function reactInParty(code: string, emoji: string): Promise<PartyReaction
 }
 
 export function voteSkipPartyTrack(code: string): Promise<PartyVoteSkipResult> {
-  return apiRequest<PartyVoteSkipResult>(`/api/party/${pathSegment(code)}/vote-skip`, {
+  return apiRequest<PartyVoteSkipResult>(`/api/party/${pathSegment(code)}/vote-skip?defer_auto_dj=true`, {
     method: 'POST',
     decode: decodePartyVoteSkipResult,
   });
@@ -1331,8 +1386,12 @@ export function deleteAdminUser(userId: number): Promise<void> {
   return apiRequest<void>(`/api/admin/users/${pathSegment(userId)}`, { method: 'DELETE' });
 }
 
+export function getAdminDeezerStatus(signal?: AbortSignal): Promise<boolean> {
+  return apiRequest('/api/admin/status/deezer', { signal, decode: decodeAdminDeezerStatus });
+}
+
 export function getAdminStatus(signal?: AbortSignal): Promise<AdminStatus> {
-  return apiRequest<AdminStatus>('/api/admin/status', { signal, decode: decodeAdminStatus });
+  return apiRequest<AdminStatus>('/api/admin/status?check_deezer=false', { signal, decode: decodeAdminStatus });
 }
 
 export function getAdminStorage(signal?: AbortSignal): Promise<AdminStorageInfo> {

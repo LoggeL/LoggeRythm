@@ -57,7 +57,7 @@ class StorageIntegrityTests(unittest.TestCase):
         with self.sessions() as db:
             return db.get(StoredTrack, track_id)
 
-    def download(self, _song: dict, path: str) -> None:
+    def download(self, _song: dict, path: str, progress=None) -> None:
         Path(path).write_bytes(b"downloaded audio")
 
     def test_materialize_publishes_complete_audio_metadata_and_retention_once(self) -> None:
@@ -78,7 +78,7 @@ class StorageIntegrityTests(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
 
-        def download(song: dict, path: str) -> None:
+        def download(song: dict, path: str, progress=None) -> None:
             entered.set()
             self.assertTrue(release.wait(3))
             self.download(song, path)
@@ -98,7 +98,7 @@ class StorageIntegrityTests(unittest.TestCase):
         mocked.assert_called_once()
 
     def test_failed_download_removes_partial_and_never_records_ready_track(self) -> None:
-        def fail(_song: dict, path: str) -> None:
+        def fail(_song: dict, path: str, progress=None) -> None:
             Path(path).write_bytes(b"incomplete")
             raise RuntimeError("upstream disconnected")
 
@@ -126,7 +126,7 @@ class StorageIntegrityTests(unittest.TestCase):
         self.assertIsNone(self.row("104"))
 
     def test_cancelled_download_removes_partial_audio(self) -> None:
-        def cancel(_song: dict, path: str) -> None:
+        def cancel(_song: dict, path: str, progress=None) -> None:
             Path(path).write_bytes(b"incomplete")
             raise KeyboardInterrupt("download cancelled")
 
@@ -142,7 +142,7 @@ class StorageIntegrityTests(unittest.TestCase):
 
     def test_empty_download_and_invalid_duration_do_not_publish_audio(self) -> None:
         for track_id, song, downloader, message in (
-            ("105", self.song, lambda _song, path: Path(path).touch(), "empty audio for track 105"),
+            ("105", self.song, lambda _song, path, progress=None: Path(path).touch(), "empty audio for track 105"),
             ("106", {**self.song, "DURATION": "invalid"}, self.download, "invalid literal"),
         ):
             with (

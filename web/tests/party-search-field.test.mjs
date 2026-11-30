@@ -235,6 +235,7 @@ const pageUrl = await compile(party("page.tsx"), {
   react: reactStub,
   "react/jsx-runtime": jsxRuntime,
   "next/navigation": moduleUrl("export function useRouter() { return {push() {}}; }"),
+  "@tanstack/react-query": moduleUrl("export const useIsMutating = () => 0;"),
   "@/components/ConfirmDialog": nullStub,
   "@/components/Modal": nullStub,
   "@/components/party/PartyScreenKiosk": moduleUrl("export const PARTY_REACTION_EMOJIS = ['🔥']; export default function PartyScreenKiosk() { return null; }"),

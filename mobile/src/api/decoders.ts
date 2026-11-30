@@ -8,6 +8,7 @@ import type {
   AdminRequestSourceStat,
   AdminStatEntry,
   AdminStatus,
+  CatalogState,
   AdminStorageInfo,
   AdminStorageItem,
   AdminTrackRequestSource,
@@ -24,6 +25,7 @@ import type {
   AlbumSummary,
   ArtistAbout,
   ArtistDetail,
+  ArtistProfile,
   ArtistRef,
   ArtistSummary,
   AudioQualityTier,
@@ -41,10 +43,10 @@ import type {
   ConnectState,
   ConnectTicket,
   DeezerPlaylistDetail,
-  DeezerPlaylistTrack,
   FriendActivityItem,
   Genre,
   GenreDetail,
+  GenreChart,
   GoogleMobileStartResponse,
   HomeShelf,
   ImportJobDetail,
@@ -626,12 +628,19 @@ export function decodeArtistSummaries(value: unknown): ArtistSummary[] {
   return array(value, 'ArtistSummary[]', decodeArtistSummaryItem);
 }
 
-export function decodeArtistDetail(value: unknown): ArtistDetail {
-  const source = object(value, 'ArtistDetail');
+export function decodeArtistProfile(value: unknown): ArtistProfile {
+  const source = object(value, 'ArtistProfile');
   return {
     ...decodeArtistSummaryItem(source, 'ArtistDetail'),
     fans: nonNegativeInteger(source.fans, 'ArtistDetail.fans'),
     albums_count: nonNegativeInteger(source.albums_count, 'ArtistDetail.albums_count'),
+  };
+}
+
+export function decodeArtistDetail(value: unknown): ArtistDetail {
+  const source = object(value, 'ArtistDetail');
+  return {
+    ...decodeArtistProfile(source),
     top: array(source.top, 'ArtistDetail.top', decodeTrack),
     albums: array(source.albums, 'ArtistDetail.albums', decodeAlbumSummaryItem),
     related: array(source.related, 'ArtistDetail.related', decodeArtistSummaryItem),
@@ -662,7 +671,7 @@ export function decodePlaylistSearchResults(value: unknown): PlaylistSearchResul
   return array(value, 'PlaylistSearchResult[]', decodePlaylistSearchResultItem);
 }
 
-function decodeGenreItem(value: unknown, path: string): Genre {
+export function decodeGenreItem(value: unknown, path = 'Genre'): Genre {
   const source = object(value, path);
   return {
     id: deezerStringId(source.id, `${path}.id`),
@@ -679,10 +688,37 @@ export function decodeGenreDetail(value: unknown): GenreDetail {
   const source = object(value, 'GenreDetail');
   return {
     ...decodeGenreItem(source, 'GenreDetail'),
+    ...decodeGenreChart(source),
+  };
+}
+
+export function decodeGenreChart(value: unknown): GenreChart {
+  const source = object(value, 'GenreChart');
+  return {
     tracks: array(source.tracks, 'GenreDetail.tracks', decodeTrack),
     albums: array(source.albums, 'GenreDetail.albums', decodeAlbumSummaryItem),
     artists: array(source.artists, 'GenreDetail.artists', decodeArtistSummaryItem),
   };
+}
+
+export function decodeCatalogState<T>(value: unknown, decodeItems: (items: unknown) => T[]): CatalogState<T> {
+  const source = object(value, 'CatalogState');
+  const state = source.state;
+  if (state !== 'loading' && state !== 'ready' && state !== 'failed') throw new Error('Invalid catalog state');
+  const items = source.items === null ? null : decodeItems(source.items);
+  const error = nullableString(source.error, 'CatalogState.error');
+  if ((state === 'ready' && items === null) || (state === 'failed' && !error)) {
+    throw new Error(`Incomplete catalog response for state ${state}`);
+  }
+  return { state, items, error,
+    completed: nonNegativeInteger(source.completed, 'CatalogState.completed'),
+    total: nonNegativeInteger(source.total, 'CatalogState.total'),
+    updated_at: nullableString(source.updated_at, 'CatalogState.updated_at'),
+  };
+}
+
+export function decodeShelfKeys(value: unknown): string[] {
+  return array(value, 'ShelfKeys', string);
 }
 
 function decodeHomeShelfItem(value: unknown, path: string): HomeShelf {
@@ -845,23 +881,6 @@ export function decodeImportJobDetail(value: unknown): ImportJobDetail {
   return { ...job, result };
 }
 
-function decodeDeezerPlaylistTrack(value: unknown, path: string): DeezerPlaylistTrack {
-  const source = object(value, path);
-  return {
-    id: deezerStringId(source.id, `${path}.id`),
-    title: string(source.title, `${path}.title`),
-    artist: string(source.artist, `${path}.artist`),
-    artist_id: deezerReferenceId(source.artist_id, `${path}.artist_id`),
-    artists: array(source.artists, `${path}.artists`, decodeArtist),
-    album: string(source.album, `${path}.album`),
-    album_id: deezerReferenceId(source.album_id, `${path}.album_id`),
-    cover: string(source.cover, `${path}.cover`),
-    duration_sec: number(source.duration_sec, `${path}.duration_sec`),
-    preview_url: nullableString(source.preview_url, `${path}.preview_url`),
-    rank: number(source.rank, `${path}.rank`),
-  };
-}
-
 export function decodeDeezerPlaylistDetail(value: unknown): DeezerPlaylistDetail {
   const source = object(value, 'DeezerPlaylistDetail');
   return {
@@ -871,7 +890,7 @@ export function decodeDeezerPlaylistDetail(value: unknown): DeezerPlaylistDetail
     tracks: array(
       source.tracks,
       'DeezerPlaylistDetail.tracks',
-      decodeDeezerPlaylistTrack,
+      decodeTrack,
     ),
   };
 }
@@ -1334,6 +1353,10 @@ function decodeStatusCounts(
   );
 }
 
+export function decodeAdminDeezerStatus(value: unknown): boolean {
+  return boolean(value, 'AdminStatus.deezer.arl_ok');
+}
+
 export function decodeAdminStatus(value: unknown): AdminStatus {
   const source = object(value, 'AdminStatus');
   const deezer = object(source.deezer, 'AdminStatus.deezer');
@@ -1345,7 +1368,7 @@ export function decodeAdminStatus(value: unknown): AdminStatus {
   return {
     deezer: {
       arl_configured: boolean(deezer.arl_configured, 'AdminStatus.deezer.arl_configured'),
-      arl_ok: boolean(deezer.arl_ok, 'AdminStatus.deezer.arl_ok'),
+      arl_ok: nullable(deezer.arl_ok, 'AdminStatus.deezer.arl_ok', boolean),
       quality: string(deezer.quality, 'AdminStatus.deezer.quality'),
     },
     storage: decodeStorageCounters(storage, 'AdminStatus.storage'),

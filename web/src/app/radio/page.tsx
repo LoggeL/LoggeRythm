@@ -228,7 +228,7 @@ export default function RadioPage() {
                   aria-pressed={live}
                   onClick={() => {
                     void startStation(`genre:${genre.id}`, `${genre.name}-Radio`, async (session) => {
-                      const detail = await api.genre(String(genre.id));
+                      const detail = await api.genreChart(String(genre.id));
                       playFetchedStation(detail?.tracks, `${genre.name}-Radio`, session);
                     });
                   }}

@@ -12,6 +12,7 @@ import type {
   AlbumSummary,
   ArtistAbout,
   ArtistDetail,
+  ArtistProfile,
   ArtistSummary,
   BatchPreloadResponse,
   CachedTrackIds,
@@ -104,11 +105,19 @@ export interface HomeRepository {
 export interface CatalogRepository {
   getCharts(signal?: AbortSignal): Promise<Track[]>;
   getGenres(signal?: AbortSignal): Promise<Genre[]>;
+  getGenreProfile: typeof api.getGenreProfile;
+  getGenreChart: typeof api.getGenreChart;
+  getShelfKeys: typeof api.getShelfKeys;
+  getShelfItems: typeof api.getShelfItems;
   getGenre(id: DeezerId, signal?: AbortSignal): Promise<GenreDetail>;
   getNewReleases(signal?: AbortSignal): Promise<AlbumSummary[]>;
   getTrack(id: DeezerId, signal?: AbortSignal): Promise<Track>;
   getTrackAudioMeta?(id: DeezerId, signal?: AbortSignal): Promise<TrackAudioMeta>;
   getAlbum(id: DeezerId, signal?: AbortSignal): Promise<AlbumDetail>;
+  getArtistProfile(id: DeezerId, signal?: AbortSignal): Promise<ArtistProfile>;
+  getArtistTop(id: DeezerId, signal?: AbortSignal): Promise<Track[]>;
+  getArtistAlbums(id: DeezerId, signal?: AbortSignal): Promise<AlbumSummary[]>;
+  getArtistRelated(id: DeezerId, signal?: AbortSignal): Promise<ArtistSummary[]>;
   getArtist(id: DeezerId, signal?: AbortSignal): Promise<ArtistDetail>;
   getArtistAbout(name: string, signal?: AbortSignal): Promise<ArtistAbout>;
   getLyrics(
@@ -236,7 +245,7 @@ export interface PartyRepository {
   leaveParty(code: string): Promise<void>;
   savePartyAsPlaylist?(code: string, request?: PartySavePlaylistRequest): Promise<PlaylistSummary>;
   transferPartyHost?(code: string, memberKey: string): Promise<PartyState>;
-  fillPartyAutoDj?(code: string, count?: number): Promise<PartyState>;
+  fillPartyAutoDj?(code: string, count?: number, seedItemId?: number): Promise<PartyState>;
   reactInParty?(code: string, emoji: string): Promise<PartyReaction>;
   voteSkipPartyTrack?(code: string): Promise<PartyVoteSkipResult>;
 }
@@ -250,6 +259,7 @@ export interface AdminRepository {
   getAdminUsers(signal?: AbortSignal): Promise<AdminUser[]>;
   approveAdminUser(userId: number): Promise<void>;
   deleteAdminUser(userId: number): Promise<void>;
+  getAdminDeezerStatus(signal?: AbortSignal): Promise<boolean>;
   getAdminStatus(signal?: AbortSignal): Promise<AdminStatus>;
   getAdminStorage(signal?: AbortSignal): Promise<AdminStorageInfo>;
   cleanupAdminStorage(): Promise<StorageCleanupResult>;
@@ -310,11 +320,19 @@ export const musicRepository: MusicRepository = {
   getReleaseRadar: api.getReleaseRadar,
   getMood: api.getMood,
   getGenres: api.getGenres,
+  getGenreProfile: api.getGenreProfile,
+  getGenreChart: api.getGenreChart,
+  getShelfKeys: api.getShelfKeys,
+  getShelfItems: api.getShelfItems,
   getGenre: api.getGenre,
   getNewReleases: api.getNewReleases,
   getTrack: api.getTrack,
   getTrackAudioMeta: api.getTrackAudioMeta,
   getAlbum: api.getAlbum,
+  getArtistProfile: api.getArtistProfile,
+  getArtistTop: api.getArtistTop,
+  getArtistAlbums: api.getArtistAlbums,
+  getArtistRelated: api.getArtistRelated,
   getArtist: api.getArtist,
   getArtistAbout: api.getArtistAbout,
   getRadio: api.getRadio,
@@ -403,6 +421,7 @@ export const musicRepository: MusicRepository = {
   approveAdminUser: api.approveAdminUser,
   deleteAdminUser: api.deleteAdminUser,
   getAdminStatus: api.getAdminStatus,
+  getAdminDeezerStatus: api.getAdminDeezerStatus,
   getAdminStorage: api.getAdminStorage,
   cleanupAdminStorage: api.cleanupAdminStorage,
   getAdminInvites: api.getAdminInvites,

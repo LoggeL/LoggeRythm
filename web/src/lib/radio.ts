@@ -10,20 +10,29 @@ import { toast } from "@/store/toast";
  * silently.
  */
 export async function startTrackRadio(track: Track): Promise<void> {
-  // Reserve the user's intent before starting async discovery. A later radio
-  // start, explicit playback, clear, or party join invalidates this session.
-  usePlayerStore.getState().setRadioActive(false);
-  const requestSession = usePlayerStore.getState().radioSession;
+  const store = usePlayerStore.getState();
+  const remote = Boolean(store.remoteBridge || store.partyBridge);
+  if (remote) store.setRadioActive(false);
+  else store.playQueue([track], 0, `Radio – ${track.title}`);
+  const session = usePlayerStore.getState().radioSession;
   try {
     const tracks = await api.radio(String(track.id));
-    const store = usePlayerStore.getState();
-    if (store.radioSession !== requestSession) return;
-    store.playQueue([track, ...tracks], 0, `Radio – ${track.title}`);
-    store.setRadioActive(true);
+    const current = usePlayerStore.getState();
+    if (current.radioSession !== session) return;
+    const seen = new Set((remote ? [track] : current.queue).map((item) => String(item.id)));
+    const fresh = tracks.filter((item) => {
+      const id = String(item.id);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (remote) current.playQueue([track, ...fresh], 0, `Radio – ${track.title}`);
+    else current.appendToQueue(fresh);
+    current.setRadioActive(true);
     toast.info("Radio gestartet…");
   } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
-    const error = new Error(`Radio konnte nicht gestartet werden: ${detail}`, { cause });
+    if (usePlayerStore.getState().radioSession !== session) return;
+    const error = new Error(`Ähnliche Titel konnten nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     toast.error(error.message);
     throw error;
   }

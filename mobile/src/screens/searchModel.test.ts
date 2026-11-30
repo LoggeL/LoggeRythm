@@ -7,8 +7,8 @@ import {
   isCurrentSearchQuery,
   isSearchableQuery,
   normalizeSearchInput,
-  orderedPlaylistTrackIds,
   pickSearchTopResult,
+  playSearchPlaylist,
   resultLimit,
   searchPopularityPercent,
   searchTrackCredit,
@@ -142,10 +142,26 @@ describe('search model', () => {
     expect(resultLimit('album', 'album')).toBeUndefined();
   });
 
-  it('preserves external playlist order and duplicates for strict resolution', () => {
-    expect(orderedPlaylistTrackIds([{ id: '2' }, { id: '1' }, { id: '2' }])).toEqual([
-      '2', '1', '2',
-    ]);
+  it('starts the playlist from a single detail read with original ordering, duplicates and credits', async () => {
+    const first = track('2', 'First', 180);
+    const tracks = [first, track('1', 'Second', 190), first];
+    const load = vi.fn(async () => ({ id: '4', name: 'Repeat', cover: '', tracks }));
+    const play = vi.fn<typeof import('../player/controller').playTracks>(async () => undefined);
+    await playSearchPlaylist('4', load, play, () => true);
+    expect(load).toHaveBeenCalledExactlyOnceWith('4');
+    expect(play).toHaveBeenCalledExactlyOnceWith(tracks, 0, {
+      context: { type: 'collection', id: 'deezer-playlist:4', label: 'Repeat' },
+    });
+    expect(play.mock.calls[0][0]).toBe(tracks);
+  });
+
+  it('ignores a superseded playlist response and reports a failed or empty current playlist', async () => {
+    const play = vi.fn(async () => undefined);
+    const load = async () => ({ id: '4', name: 'Waiting', cover: '', tracks: [] });
+    await playSearchPlaylist('4', load, play, () => false);
+    await expect(playSearchPlaylist('4', load, play, () => true)).rejects.toThrow();
+    await expect(playSearchPlaylist('4', () => Promise.reject(new Error('HTTP 503')), play, () => true)).rejects.toThrow('HTTP 503');
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('fails loudly without every navigation callback', () => {

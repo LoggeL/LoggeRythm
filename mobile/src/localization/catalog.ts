@@ -240,6 +240,7 @@ export interface StringCatalog {
     newReleases: string;
     communityPlaylists: string;
     genres: string;
+    lastUpdated: (date: string) => string;
     sectionLoading: (title: string) => string;
     sectionEmpty: (title: string) => string;
     sectionLoadFailed: string;
@@ -542,6 +543,9 @@ export interface StringCatalog {
     autoHome: string;
     autoRadio: string;
     autoDownloadedSongs: string;
+    autoWeekly: string;
+    autoChill: string;
+    autoDiscover: string;
     autoRecent: string;
     autoReleaseRadar: string;
     autoDownloadedProgress: (downloaded: number, total: number) => string;
@@ -628,6 +632,9 @@ export interface StringCatalog {
       lineSeekHint: string;
       standardVariant: string;
       aiVariant: string;
+      aiPending: string;
+      aiFailed: string;
+      aiUnavailable: string;
       switchToAi: string;
       switchToStandard: string;
       shareQuote: string;
@@ -1558,6 +1565,7 @@ export const de: StringCatalog = {
     newReleases: 'Neue Veröffentlichungen',
     communityPlaylists: 'Playlists der Community',
     genres: 'Genres',
+    lastUpdated: (date) => `Stand ${date}`,
     sectionLoading: (title) => `${title} wird geladen…`,
     sectionEmpty: (title) => `Für „${title}“ sind gerade keine Inhalte verfügbar.`,
     sectionLoadFailed: 'Inhalte konnten nicht geladen werden. Versuche es erneut.',
@@ -1867,6 +1875,9 @@ export const de: StringCatalog = {
     autoHome: 'Start',
     autoRadio: 'Radio',
     autoDownloadedSongs: 'Heruntergeladene Titel',
+    autoWeekly: 'Dein Mix der Woche',
+    autoChill: 'Entspannt am Abend',
+    autoDiscover: 'Entdecke Neues',
     autoRecent: 'Zuletzt gehört',
     autoReleaseRadar: 'Release Radar',
     autoDownloadedProgress: (downloaded, total) =>
@@ -1967,6 +1978,9 @@ export const de: StringCatalog = {
       lineSeekHint: 'Springt zu dieser Stelle im Titel',
       standardVariant: 'Standard',
       aiVariant: 'KI-Text',
+      aiPending: 'KI-Text wird geladen. Der Standardtext bleibt sichtbar.',
+      aiFailed: 'Der KI-Text konnte nicht geladen werden. Du siehst den Standardtext.',
+      aiUnavailable: 'Für diesen Titel ist kein KI-Text verfügbar. Du siehst den Standardtext.',
       switchToAi: 'KI-transkribierten Songtext laden',
       switchToStandard: 'Standard-Songtext laden',
       shareQuote: 'Textzeile als Zitat teilen',
@@ -2862,6 +2876,7 @@ export const en: StringCatalog = {
     },
     becauseYouListened: 'Because you listened', chartCollections: 'Chart collections', charts: 'Charts',
     newReleases: 'New releases', communityPlaylists: 'Community playlists', genres: 'Genres',
+    lastUpdated: (date) => `Updated ${date}`,
     sectionLoading: (title) => `Loading ${title}…`,
     sectionEmpty: (title) => `There is nothing available for “${title}” right now.`,
     sectionLoadFailed: 'Content could not be loaded. Try again.',
@@ -3135,6 +3150,9 @@ export const en: StringCatalog = {
     autoHome: 'Home',
     autoRadio: 'Radio',
     autoDownloadedSongs: 'Downloaded Songs',
+    autoWeekly: 'Your weekly mix',
+    autoChill: 'Evening chill',
+    autoDiscover: 'Discover music',
     autoRecent: 'Recently Played',
     autoReleaseRadar: 'Release Radar',
     autoDownloadedProgress: (downloaded, total) => `${downloaded} of ${total} tracks downloaded`,
@@ -3227,6 +3245,9 @@ export const en: StringCatalog = {
       lineSeekHint: 'Seeks to this point in the track',
       standardVariant: 'Standard',
       aiVariant: 'AI Lyrics',
+      aiPending: 'Loading AI lyrics. Standard lyrics remain visible.',
+      aiFailed: 'AI lyrics could not be loaded. Showing standard lyrics.',
+      aiUnavailable: 'AI lyrics are unavailable for this track. Showing standard lyrics.',
       switchToAi: 'Load AI-transcribed lyrics',
       switchToStandard: 'Load standard lyrics',
       shareQuote: 'Share lyric quote',

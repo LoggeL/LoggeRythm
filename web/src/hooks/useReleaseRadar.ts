@@ -5,18 +5,17 @@ import {
   useMemo,
   useSyncExternalStore,
 } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCatalogSnapshot } from "./useCatalogSnapshot";
 import { api } from "@/lib/api";
 import {
   countUnseenRadarTracks,
   mergeSeenRadarTrackIds,
   radarTrackIds,
 } from "@/lib/releaseRadar";
-import type { RadarTrack, Track, User } from "@/types";
+import type { Track, User } from "@/types";
 
 export const RADAR_TITLE = "Dein Release Radar";
 
-const RADAR_STALE_TIME = 60 * 60 * 1000;
 const EMPTY_SEEN_IDS: readonly string[] = Object.freeze([]);
 const seenSnapshotCache = new Map<
   string,
@@ -84,40 +83,11 @@ function writeSeenTrackIds(key: string, ids: readonly string[]) {
 }
 
 export function releaseRadarQueryKey(userId: User["id"] | undefined) {
-  return ["release-radar", userId === undefined ? null : String(userId)] as const;
+  return ["release-radar", userId === undefined ? null : String(userId), "state"] as const;
 }
 
 export function useReleaseRadar(user: User | null | undefined) {
-  return useQuery<RadarTrack[]>({
-    queryKey: releaseRadarQueryKey(user?.id),
-    queryFn: () => api.releaseRadar(),
-    enabled: user !== null && user !== undefined,
-    staleTime: RADAR_STALE_TIME,
-    refetchOnWindowFocus: true,
-  });
-}
-
-export function useRefreshReleaseRadar(user: User | null | undefined) {
-  const queryClient = useQueryClient();
-
-  return useMutation<RadarTrack[], Error>({
-    mutationFn: () => {
-      if (user === null || user === undefined) {
-        throw new Error(
-          "Release Radar kann nur mit einem angemeldeten Konto aktualisiert werden.",
-        );
-      }
-      return api.releaseRadar(true);
-    },
-    onSuccess: (tracks) => {
-      if (user === null || user === undefined) {
-        throw new Error(
-          "Release Radar wurde ohne angemeldetes Konto aktualisiert.",
-        );
-      }
-      queryClient.setQueryData(releaseRadarQueryKey(user.id), tracks);
-    },
-  });
+  return useCatalogSnapshot(releaseRadarQueryKey(user?.id), api.radarState, !!user);
 }
 
 export function useReleaseRadarSeen(

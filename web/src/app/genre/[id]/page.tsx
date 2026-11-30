@@ -16,34 +16,27 @@ import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionPageState from "@/app/playlist/_components/CollectionPageState";
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { PlayCollectionButton, ShuffleCollectionButton } from "@/app/playlist/_components/CollectionActions";
-import type { GenreDetail } from "@/types";
+import QueryError from "@/components/ui/QueryError";
+import { RowListSkeleton } from "@/components/Skeleton";
 
 const TOP_TRACK_LIMIT = 10;
 
 export default function GenrePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const genre = useQuery<GenreDetail>({
-    queryKey: ["genre", id],
-    queryFn: () => api.genre(id),
-    enabled: !!id,
-  });
-
-  return (
-    <CollectionPageState query={genre} label="Die Genredaten" missing="Genre nicht gefunden">
-      {(data) => <GenreView genre={data} />}
-    </CollectionPageState>
-  );
+  return <GenreView key={id} id={id} />;
 }
 
 function Count({ value }: { value: number }) {
   return <span className="label-mono shrink-0 tabular-nums">{value}</span>;
 }
 
-function GenreView({ genre }: { genre: GenreDetail }) {
+function GenreView({ id }: { id: string }) {
+  const profile = useQuery({ queryKey: ["genre", id, "profile"], queryFn: () => api.genreProfile(id) });
+  const chart = useQuery({ queryKey: ["genre", id, "chart"], queryFn: () => api.genreChart(id) });
   const playQueue = usePlayerStore((state) => state.playQueue);
-  const tracks = genre.tracks ?? [];
-  const albums = genre.albums ?? [];
-  const artists = genre.artists ?? [];
+  const tracks = chart.data?.tracks ?? [];
+  const albums = chart.data?.albums ?? [];
+  const artists = chart.data?.artists ?? [];
   const topTracks = tracks.slice(0, TOP_TRACK_LIMIT);
   const metadata = [tracks.length > 0 ? `${tracks.length} Top-Titel` : "", artists.length > 0 ? `${artists.length} Künstler` : "", albums.length > 0 ? `${albums.length} Alben` : ""]
     .filter(Boolean)
@@ -52,7 +45,8 @@ function GenreView({ genre }: { genre: GenreDetail }) {
 
   return (
     <>
-      <CollectionHero
+      <CollectionPageState query={profile} label="Die Genredaten" missing="Genre nicht gefunden" skeleton={<div className="skeleton h-32 rounded" />}>
+        {(genre) => <CollectionHero
         eyebrow="Genre"
         title={genre.name}
         coverUrl={genre.picture}
@@ -66,9 +60,12 @@ function GenreView({ genre }: { genre: GenreDetail }) {
             </>
           )
         }
-      />
+        />}
+      </CollectionPageState>
 
-      {empty && (
+      <QueryError query={chart} label="Die Genre-Charts" />
+      {chart.isPending && <RowListSkeleton />}
+      {chart.data && empty && (
         <EmptyState
           title="Für dieses Genre gibt es gerade nichts zu hören"
           action={
@@ -85,7 +82,7 @@ function GenreView({ genre }: { genre: GenreDetail }) {
         {topTracks.length > 0 && (
           <CollectionTracks count={topTracks.length} title="Top-Titel">
             {topTracks.map((track, index) => (
-              <TrackRow key={track.id} track={track} index={index} onPlay={() => playQueue(tracks, index, genre.name)} />
+              <TrackRow key={track.id} track={track} index={index} onPlay={() => playQueue(tracks, index, profile.data?.name ?? "Genre")} />
             ))}
           </CollectionTracks>
         )}
@@ -93,7 +90,7 @@ function GenreView({ genre }: { genre: GenreDetail }) {
         {artists.length > 0 && (
           <section aria-labelledby="genre-artists">
             <SectionHeader id="genre-artists" title="Künstler" action={<Count value={artists.length} />} />
-            <Shelf label={`Künstler aus ${genre.name}`}>
+            <Shelf label="Künstler">
               {artists.map((artist) => (
                 <ArtistCard key={String(artist.id)} artist={artist} />
               ))}
@@ -104,7 +101,7 @@ function GenreView({ genre }: { genre: GenreDetail }) {
         {albums.length > 0 && (
           <section aria-labelledby="genre-albums">
             <SectionHeader id="genre-albums" title="Alben" action={<Count value={albums.length} />} />
-            <Shelf label={`Alben aus ${genre.name}`}>
+            <Shelf label="Alben">
               {albums.map((album) => (
                 <AlbumCard key={String(album.id)} album={album} />
               ))}

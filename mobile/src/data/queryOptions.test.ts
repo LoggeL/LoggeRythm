@@ -65,6 +65,54 @@ const canonicalFollowInput = ['3', '1', '3'];
  */
 const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
   {
+    factory: 'genreChart', repositoryMethod: 'getGenreChart',
+    option: (queries) => queries.genreChart('7'),
+    expectedKey: ['music', 'catalog', 'genres', '7', 'chart'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'genreProfile', repositoryMethod: 'getGenreProfile',
+    option: (queries) => queries.genreProfile('7'),
+    expectedKey: ['music', 'catalog', 'genres', '7', 'profile'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'artistProfile', repositoryMethod: 'getArtistProfile',
+    option: (queries) => queries.artistProfile('7'),
+    expectedKey: ['music', 'catalog', 'artist', '7', 'profile'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'artistTop', repositoryMethod: 'getArtistTop',
+    option: (queries) => queries.artistTop('7'),
+    expectedKey: ['music', 'catalog', 'artist', '7', 'top'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'artistAlbums', repositoryMethod: 'getArtistAlbums',
+    option: (queries) => queries.artistAlbums('7'),
+    expectedKey: ['music', 'catalog', 'artist', '7', 'albums'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'artistRelated', repositoryMethod: 'getArtistRelated',
+    option: (queries) => queries.artistRelated('7'),
+    expectedKey: ['music', 'catalog', 'artist', '7', 'related'],
+    expectedArguments: (signal) => ['7', signal],
+  },
+  {
+    factory: 'shelfKeys', repositoryMethod: 'getShelfKeys',
+    option: (queries) => queries.shelfKeys('account-a', 'charts'),
+    expectedKey: ['music', 'home', 'shelf-keys', 'charts'],
+    expectedArguments: (signal) => ['charts', signal],
+  },
+  {
+    factory: 'shelfItems', repositoryMethod: 'getShelfItems',
+    option: (queries) => queries.shelfItems('account-a', 'mixes', 'chill'),
+    expectedKey: ['music', 'home', 'scope', 'account-a', 'shelf', 'mixes', 'chill'],
+    expectedArguments: (signal) => ['mixes', 'chill', signal],
+  },
+  {
     factory: 'searchTracks', repositoryMethod: 'searchTracks',
     option: (queries) => queries.searchTracks('  account-a  ', '  Kraftwerk  '),
     expectedKey: ['music', 'search', 'scope', 'account-a', 'track', 'Kraftwerk'],

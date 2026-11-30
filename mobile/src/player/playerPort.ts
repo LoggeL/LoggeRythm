@@ -387,6 +387,10 @@ export type PlayerOperationName =
   | 'clearPersistedQueue'
   | 'clearCache';
 
+export interface BrowseCatalogSession extends PlayerSessionBinding {
+  headers: Readonly<Record<string, string>>;
+}
+
 export interface PlayerPort {
   setupPlayer(options: PlayerConfig): Promise<void>;
   registerBackgroundEventHandler(factory: () => BackgroundEventHandler): void;
@@ -450,7 +454,7 @@ export interface PlayerPort {
   setRepeatMode(mode: RepeatMode): void;
   setShuffleEnabled(enabled: boolean): void;
   setAutoRadioEnabled(enabled: boolean): void;
-  setBrowseTree(categories: readonly BrowseCategory[]): Promise<void>;
+  setBrowseTree(categories: readonly BrowseCategory[], catalog?: BrowseCatalogSession, invalidate?: string): Promise<void>;
   sleepAfterTime(seconds: number, options?: { fadeOutSeconds?: number }): void;
   sleepAfterMediaItemAtIndex(index?: number): void;
   cancelSleepTimer(): void;

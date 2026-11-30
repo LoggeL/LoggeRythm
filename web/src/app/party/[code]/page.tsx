@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState, type FormEvent } from "react";
+import { useIsMutating } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useMe } from "@/hooks/useAuth";
 import { usePlayerStore } from "@/store/player";
@@ -32,6 +33,7 @@ export default function PartyPage({ params }: { params: Promise<{ code: string }
 function MemberParty({ code }: { code: string }) {
   const router = useRouter();
   const session = usePartySession(code);
+  const filling = useIsMutating({ mutationKey: ["party-auto-dj", code] }) > 0;
   const buffering = usePlayerStore((s) => s.isBuffering);
   const search = usePartySearch();
   const share = useShareLink(code);
@@ -465,7 +467,7 @@ function MemberParty({ code }: { code: string }) {
               className="action-secondary min-h-9 gap-1.5 px-3 text-xs"
             >
               <SparklesIcon width={14} height={14} className={autoDj ? "text-accent" : undefined} />
-              Auto-DJ auffüllen
+              {filling ? "Auto-DJ sucht Titel …" : "Auto-DJ auffüllen"}
             </button>
           )}
           {isHost && (

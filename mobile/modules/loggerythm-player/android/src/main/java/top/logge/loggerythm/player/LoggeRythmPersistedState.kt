@@ -306,6 +306,9 @@ internal class LoggeRythmPersistedStateCodec(
     validateCookieOrigins(parsedQueue, state.sessionBinding.origin)
     validateQueueCookieVault(parsedQueue)
     val parsedBrowseTree = normalizeBrowseTree(state.browseTree)
+    if (parsedBrowseTree?.catalog?.let { it.binding != state.sessionBinding } == true) {
+      fail("browse-catalog-binding-mismatch")
+    }
     validateBrowseCookieOrigins(parsedBrowseTree, state.sessionBinding.origin)
     validateContextShuffle(parsedQueue, state.contextShuffle)
     validateSleep(parsedQueue, state.activeIndex, state.sleep)
@@ -320,7 +323,7 @@ internal class LoggeRythmPersistedStateCodec(
 
   private fun normalizeBrowseTree(value: BrowseTreeSpec?): BrowseTreeSpec? {
     if (value == null) return null
-    val encoded = JSONObject().put("root", browseNodeJson(value.root)).toString()
+    val encoded = browseTreeJson(value).toString()
     val parsed = try {
       playerProtocol.parseBrowseTree(encoded)
     } catch (error: PlayerProtocolException) {
@@ -593,6 +596,7 @@ internal class LoggeRythmPersistedStateCodec(
       LoggeRythmPlaybackEventJournal.persistedUtf8Bytes(state.playbackEventJournal).toLong(),
     )
     state.browseTree?.let { tree ->
+      tree.catalog?.let { add(jsonStringBytes(it.cookie) + jsonStringBytes(it.binding.origin) + jsonStringBytes(it.binding.accountScope) + 128L) }
       val pending = ArrayDeque<Pair<BrowseNodeSpec, Int>>()
       pending.add(tree.root to 0)
       var nodeCount = 0
@@ -779,7 +783,13 @@ internal class LoggeRythmPersistedStateCodec(
   private fun browseTreeJson(value: BrowseTreeSpec?): Any = if (value == null) {
     JSONObject.NULL
   } else {
-    JSONObject().put("root", browseNodeJson(value.root))
+    JSONObject().put("root", browseNodeJson(value.root)).also { tree ->
+      value.catalog?.let { session ->
+        tree.put("catalog", JSONObject().put("origin", session.binding.origin)
+          .put("accountScope", session.binding.accountScope)
+          .put("headers", JSONObject().put("Cookie", session.cookie)))
+      }
+    }
   }
 
   private fun browseNodeJson(node: BrowseNodeSpec): JSONObject = JSONObject().also { value ->

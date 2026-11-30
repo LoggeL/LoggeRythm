@@ -326,6 +326,7 @@ vi.mock('../offline/useTrackCollectionOffline', () => ({
     removeAll: vi.fn(),
   }),
 }));
+vi.mock('./useCatalogSnapshot', () => ({ useReleasesSnapshot: () => mocks.useQuery({ queryKey: ['newReleases'] }) }));
 vi.mock('../data', () => ({
   findCachedAlbumSummary: mocks.findCachedAlbumSummary,
   findCachedArtistSummary: mocks.findCachedArtistSummary,
@@ -339,6 +340,12 @@ vi.mock('../data', () => ({
   musicQueries: {
     album: (id: string) => ({ queryKey: ['album', id] }),
     artist: (id: string) => ({ queryKey: ['artist', id] }),
+    artistProfile: (id: string) => ({ queryKey: ['artistProfile', id] }),
+    artistTop: (id: string) => ({ queryKey: ['artistTop', id] }),
+    artistAlbums: (id: string) => ({ queryKey: ['artistAlbums', id] }),
+    artistRelated: (id: string) => ({ queryKey: ['artistRelated', id] }),
+    genreProfile: (id: string) => ({ queryKey: ['genreProfile', id] }),
+    genreChart: (id: string) => ({ queryKey: ['genreChart', id] }),
     artistAbout: (name: string) => ({ queryKey: ['artistAbout', name] }),
     trackPlayCounts: () => ({ queryKey: ['trackPlayCounts'] }),
     genre: (id: string) => ({ queryKey: ['genre', id] }),
@@ -852,19 +859,17 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       picture: 'https://img.example.test/artist.jpg',
     };
     mocks.findCachedArtistSummary.mockReturnValue(cachedArtist);
-    mocks.useQuery
-      .mockReturnValueOnce(queryResult())
-      .mockReturnValueOnce(queryResult({ isPending: false, isFetching: false, fetchStatus: 'idle' }))
-      .mockReturnValueOnce(queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' }))
-      .mockReturnValueOnce(queryResult({ isPending: false, isFetching: false, fetchStatus: 'idle' }));
+    mocks.useQuery.mockReturnValue(queryResult());
 
     const loadingTree = ArtistScreen({
       artistId: '7',
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
     });
-    expect(byTestId(loadingTree, 'artist-title').props.children).toBe('Solstice');
-    expect(byTestId(loadingTree, 'artist-loading').type).toBe('TrackRowSkeleton');
+    const phoneList = byTestId(loadingTree, 'artist-screen').props.children as React.ReactElement<Record<string, React.ReactNode>>;
+    expect(byTestId(phoneList.props.header, 'artist-title').props.children).toBe('Solstice');
+    const popularHeader = phoneList.props.popularHeader as React.ReactElement<{ hasData: boolean }>;
+    expect(popularHeader.props.hasData).toBe(false);
 
     // TV split pane when loaded — uses bottomInset and avoids double TV overscan.
     resetState();
@@ -884,11 +889,10 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       albums: [],
       related: [],
     };
-    mocks.useQuery
-      .mockReturnValueOnce(queryResult({ data: detail, isPending: false, isFetching: false, fetchStatus: 'idle' }))
-      .mockReturnValueOnce(queryResult({ isPending: false, isFetching: false, fetchStatus: 'idle' }))
-      .mockReturnValueOnce(queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' }))
-      .mockReturnValueOnce(queryResult({ data: {}, isPending: false, isFetching: false, fetchStatus: 'idle' }));
+    const loaded = (data: unknown) => queryResult({ data, isPending: false, isFetching: false, fetchStatus: 'idle' });
+    mocks.useQuery.mockReturnValueOnce(loaded(detail)).mockReturnValueOnce(loaded(detail.top))
+      .mockReturnValueOnce(queryResult()).mockReturnValueOnce(queryResult({ error: new Error('related HTTP 503') }))
+      .mockReturnValueOnce(queryResult()).mockReturnValueOnce(loaded([])).mockReturnValueOnce(loaded({}));
 
     const tvTree = ArtistScreen({
       artistId: '7',
@@ -902,6 +906,8 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     expect((tracksPane.props.children as React.ReactElement<Record<string, unknown>>).props.contentPaddingBottom)
       .toBeUndefined();
     expect(byTestId(tvTree, 'artist-shuffle')).toBeDefined();
+    const props = (tracksPane.props.children as React.ReactElement<{ popularTracks: Track[] }>).props;
+    expect(props.popularTracks).toEqual([sampleTrack]);
   });
 
   it('seeds GenreScreen compact hero instantly from cacheSeed and preserves bottomInset on TV', () => {
@@ -911,7 +917,7 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       picture: 'https://img.example.test/pop.jpg',
     };
     mocks.findCachedGenre.mockReturnValue(cachedGenre);
-    mocks.useQuery.mockReturnValueOnce(queryResult());
+    mocks.useQuery.mockReturnValue(queryResult());
 
     const tree = GenreScreen({
       genreId: '132',
@@ -920,7 +926,8 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     });
     const list = byTestId(tree, 'genre-screen').props.children as React.ReactElement<Record<string, unknown>>;
     expect(byTestId(list.props.header as React.ReactNode, 'genre-title').props.children).toBe('Pop');
-    expect((list.props.empty as React.ReactElement<{ testID: string }>).props.testID).toBe('genre-loading');
+    const parts = (list.props.header as React.ReactElement<{ children: React.ReactElement[] }>).props.children;
+    expect(parts[1].props).toMatchObject({ id: 'genre-tracks', hasData: false, isPending: true });
 
     // TV split uses bottomInset and delegates CatalogTrackList inset to useBottomInset.
     resetState();
@@ -930,7 +937,7 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       contentWidth: 700,
       overscan: { top: 27, right: 48, bottom: 27, left: 48 },
     };
-    mocks.useQuery.mockReturnValueOnce(queryResult());
+    mocks.useQuery.mockReturnValue(queryResult());
     const tvTree = GenreScreen({
       genreId: '132',
       onOpenAlbum: vi.fn(),
