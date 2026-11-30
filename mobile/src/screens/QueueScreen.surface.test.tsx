@@ -4,6 +4,7 @@ import { elements, queryByTestId as byTestId } from '../test/render';
 import QueueScreen, {
   QueueSurface,
   QueueSurfaceGlobalFeedback,
+  QueueHistoryToggle,
   QueueSurfaceHeader,
   queueSurfacePadding,
 } from './QueueScreen';
@@ -178,6 +179,37 @@ describe('Queue surface standalone and embedded contracts', () => {
     });
     (close?.props.onPress as () => void)();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('folds played tracks behind one quiet, expandable heading', () => {
+    const onToggle = vi.fn();
+    const collapsed = QueueHistoryToggle({
+      testID: 'queue-section-history',
+      title: strings.queue.historySection,
+      count: 12,
+      expanded: false,
+      onToggle,
+    });
+
+    expect(collapsed.props).toMatchObject({
+      testID: 'queue-section-history',
+      accessibilityRole: 'button',
+      accessibilityLabel: `${strings.queue.historySection}, ${strings.common.trackCount(12)}`,
+      accessibilityState: { expanded: false },
+    });
+    expect(elements(collapsed).some((element) => element.props.name === 'chevron-down')).toBe(true);
+    (collapsed.props.onPress as () => void)();
+    expect(onToggle).toHaveBeenCalledOnce();
+
+    const expanded = QueueHistoryToggle({
+      testID: 'queue-section-history',
+      title: strings.queue.historySection,
+      count: 12,
+      expanded: true,
+      onToggle,
+    });
+    expect(expanded.props.accessibilityState).toEqual({ expanded: true });
+    expect(elements(expanded).some((element) => element.props.name === 'chevron-up')).toBe(true);
   });
 
   it('keeps the title/count but removes the duplicate close affordance when embedded', () => {

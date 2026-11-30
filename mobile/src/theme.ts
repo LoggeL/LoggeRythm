@@ -116,6 +116,8 @@ export type TypographyVariant = keyof typeof typography;
 export const opacity = {
   pressed: 0.72,
   disabled: 0.4,
+  /** Already-played rows: readable, but quieter than what comes next. */
+  played: 0.6,
 } as const;
 
 /**
