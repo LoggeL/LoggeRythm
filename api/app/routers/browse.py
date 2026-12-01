@@ -22,7 +22,7 @@ from ..schemas.track import (
     Track,
 )
 from ..services import deezer_client as dc
-from ..services import lastfm
+from ..services import deezer_discovery, lastfm
 from ..services.discovery import DiscoveryError
 from ..services.lastfm_client import LastfmError
 from .errors import to_http
@@ -232,8 +232,8 @@ class ArtistAbout(BaseModel):
 async def artist_about(name: str = Query(default="")) -> dict:
     """Last.fm artist biography + stats for the "About" section (lazy-loaded)."""
     try:
-        info = await run_in_threadpool(lastfm.artist_info, name)
-    except (LastfmError, DiscoveryError) as error:
+        info = await run_in_threadpool(deezer_discovery.artist_about, name)
+    except (dc.DeezerClientError, DiscoveryError) as error:
         raise to_http(error) from error
     return info if info is not None else {}
 

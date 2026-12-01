@@ -18,7 +18,30 @@ from app.db.models import Play, Playlist, PlaylistCollaborator, User
 from app.db.session import Base, get_db
 from app.main import _PORTABLE_COLUMN_BACKFILLS, _run_column_migrations, app
 from app.routers import playlists as playlists_router
-from app.services import connect_hub, recommend
+from app.services import connect_hub
+from app.services import deezer_client as dc
+
+
+def _bridge_track(sng_id: str, artist_id: str, artist: str, title: str) -> dict:
+    """A Track-mix entry exactly as ``dc.track_mix`` returns it (normalized gw song)."""
+    return dc.normalize_gw_song(
+        {
+            "SNG_ID": sng_id,
+            "SNG_TITLE": title,
+            "ART_ID": artist_id,
+            "ART_NAME": artist,
+            "ARTISTS": [
+                {"ART_ID": artist_id, "ART_NAME": artist, "ROLE_ID": "0", "ARTISTS_SONGS_ORDER": "1"}
+            ],
+            "ALB_ID": f"7{sng_id}",
+            "ALB_TITLE": f"{title} (Album)",
+            "ALB_PICTURE": "d779ba5bc3bb32475a78909d97cf8964",
+            "DURATION": "231",
+            "RANK": "512000",
+            "ISRC": f"FR0NT07{sng_id.zfill(5)}",
+            "GAIN": "-7.8",
+        }
+    )
 
 
 class BlendMembersTests(unittest.TestCase):
@@ -92,12 +115,71 @@ class BlendMembersTests(unittest.TestCase):
         return {"id": user.id, "display_name": user.display_name, "avatar_url": user.avatar_url}
 
     def _create_blend(self) -> dict:
-        with patch.object(recommend, "LASTFM_API_KEY", ""):
+        # The blend is short and shares track "1", so it asks Deezer's Track mix
+        # for bridges; these tests are about membership, so the mix is empty.
+        with patch.object(playlists_router.dc, "track_mix", return_value=[]) as mix:
             resp = self.client.post(
                 f"/api/playlists/blend/{self.bob.id}", headers=self.headers[self.alice.id]
             )
         self.assertEqual(resp.status_code, 201, resp.text)
+        mix.assert_called_once_with("1")
         return resp.json()["playlist"]
+
+    def test_short_blend_appends_track_mix_bridges_of_the_shared_track(self) -> None:
+        bridges = [
+            # Already in the blend (Alice's unique cut): deduplicated, not repeated.
+            _bridge_track("2", "28", "Justice", "Alice Cut"),
+            _bridge_track("3135556", "27", "Daft Punk", "Harder, Better, Faster, Stronger"),
+            _bridge_track("1152226", "6404", "Justice", "D.A.N.C.E."),
+        ] + [
+            _bridge_track(str(9000 + idx), "1000", "Mixer", f"Mix Pick {idx}")
+            for idx in range(12)
+        ]
+        with patch.object(playlists_router.dc, "track_mix", return_value=bridges) as mix:
+            resp = self.client.post(
+                f"/api/playlists/blend/{self.bob.id}", headers=self.headers[self.alice.id]
+            )
+        self.assertEqual(resp.status_code, 201, resp.text)
+        mix.assert_called_once_with("1")
+        tracks = resp.json()["playlist"]["tracks"]
+        # Own picks first (shared, then interleaved uniques), then at most ten
+        # bridges from the mix, minus the one already in the blend.
+        expected_bridge_ids = [t["id"] for t in bridges[1:10]]
+        self.assertEqual([t["id"] for t in tracks], ["1", "2", "3", *expected_bridge_ids])
+        bridge = tracks[3]
+        self.assertEqual(bridge["title"], "Harder, Better, Faster, Stronger")
+        self.assertEqual(bridge["artist"], "Daft Punk")
+        self.assertEqual(bridge["album_id"], "73135556")
+        self.assertIn("d779ba5bc3bb32475a78909d97cf8964", bridge["cover"])
+        self.assertEqual(bridge["duration_sec"], 231)
+
+    def test_track_mix_failure_fails_the_blend_loudly(self) -> None:
+        with patch.object(
+            playlists_router.dc,
+            "track_mix",
+            side_effect=dc.DeezerClientError("Track mix for 1: gw song.getSearchTrackMix failed"),
+        ):
+            resp = self.client.post(
+                f"/api/playlists/blend/{self.bob.id}", headers=self.headers[self.alice.id]
+            )
+        self.assertEqual(resp.status_code, 500, resp.text)
+        self.assertIn("Track mix for 1", resp.json()["detail"])
+        # No half-built blend without its bridges is left behind.
+        with self.SessionFactory() as db:
+            self.assertEqual(db.scalars(select(Playlist)).all(), [])
+
+    def test_blend_without_shared_tracks_asks_for_no_bridges(self) -> None:
+        with self.SessionFactory() as db:
+            db.add(Play(user_id=self.carol.id, deezer_id="4", title="Carol Cut", artist="Air", artist_id="30", duration_sec=180))
+            db.commit()
+        with patch.object(playlists_router.dc, "track_mix") as mix:
+            resp = self.client.post(
+                f"/api/playlists/blend/{self.carol.id}", headers=self.headers[self.alice.id]
+            )
+        self.assertEqual(resp.status_code, 201, resp.text)
+        mix.assert_not_called()
+        # Only the listeners' own picks; no bridge tracks were invented.
+        self.assertCountEqual([t["id"] for t in resp.json()["playlist"]["tracks"]], ["1", "2", "4"])
 
     def _summary(self, viewer: User, playlist_id: int) -> dict:
         resp = self.client.get("/api/playlists", headers=self.headers[viewer.id])

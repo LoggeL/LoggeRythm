@@ -25,7 +25,7 @@ from ..db.models import Play, User
 from ..db.session import get_db
 from ..schemas.track import Track
 from ..services import deezer_client as dc
-from ..services import recommend
+from ..services import deezer_discovery, recommend
 from ..services.discovery import DiscoveryError
 from ..services.lastfm_client import LastfmError
 from ..services.track_identity import (
@@ -259,7 +259,7 @@ def _seeded_radio(
             pool.append(t)
 
     if mood_tag and mood_tag.strip():
-        _add_filtered(recommend.tag_top_tracks([mood_tag.strip()], limit))
+        _add_filtered(deezer_discovery.mood_tracks([mood_tag.strip()], limit))
 
     seed_metas: list[tuple[str, dict]] = []
     for tid in track_ids[:5]:
