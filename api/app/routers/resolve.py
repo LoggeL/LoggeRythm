@@ -22,6 +22,7 @@ from ..schemas.resolve import (
 from ..schemas.track import Track
 from ..services import import_jobs, spotify
 from ..services.spotify_import import resolve_link
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["resolve"])
 
@@ -33,7 +34,7 @@ def _spotify_http_error(e: spotify.SpotifyError) -> HTTPException:
         return HTTPException(status_code=400, detail=str(e))
     if isinstance(e, spotify.SpotifyNotFound):
         return HTTPException(status_code=404, detail=str(e))
-    return HTTPException(status_code=502, detail=str(e))
+    return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail=str(e))
 
 
 def _result_model(data: dict) -> ResolveResult:

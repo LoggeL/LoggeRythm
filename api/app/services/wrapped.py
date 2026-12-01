@@ -40,6 +40,7 @@ from ..schemas.wrapped import (
     WrappedUser,
 )
 from ..uploads import MAX_IMAGE_UPLOAD_BYTES, _looks_like_image
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 INSIGHTS_RANGE_DAYS: dict[InsightsRange, int | None] = {
     "7d": 7,
@@ -937,7 +938,7 @@ def _local_image_media_type(file_path: str, data: bytes) -> str:
     if guessed and guessed.startswith("image/"):
         return guessed
     raise HTTPException(
-        status_code=502,
+        status_code=UPSTREAM_FAILURE_STATUS,
         detail="Lokale Bilddatei hat kein gültiges Bildformat.",
     )
 
@@ -947,17 +948,17 @@ def _read_local_image_file(file_path: str) -> tuple[bytes, str]:
         raise HTTPException(status_code=404, detail="Lokale Bilddatei nicht gefunden.")
     size = os.path.getsize(file_path)
     if size <= 0:
-        raise HTTPException(status_code=502, detail="Lokale Bilddatei ist leer.")
+        raise HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail="Lokale Bilddatei ist leer.")
     if size > MAX_IMAGE_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=502,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail="Lokale Bilddatei überschreitet das Limit von 5 MB.",
         )
     with open(file_path, "rb") as fh:
         data = fh.read(MAX_IMAGE_UPLOAD_BYTES + 1)
     if len(data) > MAX_IMAGE_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=502,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail="Lokale Bilddatei überschreitet das Limit von 5 MB.",
         )
     media_type = _local_image_media_type(file_path, data)
@@ -1038,21 +1039,21 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
         resp = requests.get(raw_url, timeout=_ARTWORK_FETCH_TIMEOUT_SEC, stream=True)
     except requests.RequestException as exc:
         raise HTTPException(
-            status_code=502,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail=f"Artwork konnte nicht vom Upstream geladen werden: {exc}",
         ) from exc
 
     try:
         if resp.status_code >= 400:
             raise HTTPException(
-                status_code=502,
+                status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Artwork-Upstream antwortete mit HTTP {resp.status_code}.",
             )
         raw_ct = resp.headers.get("Content-Type", "")
         media_type = raw_ct.split(";", 1)[0].strip().lower()
         if not media_type.startswith("image/"):
             raise HTTPException(
-                status_code=502,
+                status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Upstream lieferte keinen gültigen Bild-Content-Type ({raw_ct!r}).",
             )
         raw_len = resp.headers.get("Content-Length")
@@ -1061,12 +1062,12 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
                 content_len = int(raw_len)
             except ValueError as exc:
                 raise HTTPException(
-                    status_code=502,
+                    status_code=UPSTREAM_FAILURE_STATUS,
                     detail=f"Ungültiger Content-Length-Header vom Upstream: {raw_len!r}",
                 ) from exc
             if content_len > MAX_IMAGE_UPLOAD_BYTES:
                 raise HTTPException(
-                    status_code=502,
+                    status_code=UPSTREAM_FAILURE_STATUS,
                     detail="Artwork überschreitet die maximale Dateigröße von 5 MB.",
                 )
 
@@ -1079,20 +1080,20 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
                 total += len(chunk)
                 if total > MAX_IMAGE_UPLOAD_BYTES:
                     raise HTTPException(
-                        status_code=502,
+                        status_code=UPSTREAM_FAILURE_STATUS,
                         detail="Artwork überschreitet die maximale Dateigröße von 5 MB.",
                     )
                 chunks.append(chunk)
         except requests.RequestException as exc:
             raise HTTPException(
-                status_code=502,
+                status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Artwork-Stream wurde unterbrochen: {exc}",
             ) from exc
 
         data = b"".join(chunks)
         if not data:
             raise HTTPException(
-                status_code=502,
+                status_code=UPSTREAM_FAILURE_STATUS,
                 detail="Artwork-Upstream lieferte eine leere Antwort.",
             )
         return data, media_type

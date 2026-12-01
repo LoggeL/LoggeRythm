@@ -72,7 +72,7 @@ class DeezerHealthRouteTests(unittest.TestCase):
             with self.subTest(cause=type(cause).__name__):
                 with patch.object(dc, "health", side_effect=cause):
                     response = self.client.get("/api/health/deezer")
-                self.assertEqual(response.status_code, 502)
+                self.assertEqual(response.status_code, 500)
                 self.assertIn(str(cause), response.json()["detail"])
                 self.assertEqual(response.headers["content-type"], "application/json")
 

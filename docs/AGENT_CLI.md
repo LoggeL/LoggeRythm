@@ -183,7 +183,12 @@ nur bei einem entsprechenden Auftrag aufrufen.
 
 401 bedeutet fehlende oder abgelaufene Anmeldung, 403 fehlende Freigabe oder
 Berechtigung. 404 bezeichnet eine nicht verfügbare Ressource, 409 einen Konflikt,
-422 ungültige Eingaben, 429 ein Upstream-Limit und 502 einen Upstream-Fehler.
+422 ungültige Eingaben und 429 ein Upstream-Limit. 500 meldet einen Fehler auf
+Serverseite, etwa einen ausgefallenen Upstream (Deezer, Last.fm, Spotify, Groq)
+oder ein nicht erreichbares Gerät; `detail` nennt die genaue Ursache. 503 heißt,
+dass die Funktion auf diesem Server nicht konfiguriert oder gerade ausgelastet
+ist. 502 und 504 schickt die API selbst nie: Kommen sie trotzdem an, war der
+API-Prozess hinter Cloudflare bzw. dem Web-Proxy nicht erreichbar.
 Schreiboperationen nach einem Timeout nicht blind wiederholen: zuerst den
 Serverzustand prüfen, da die Änderung bereits angekommen sein kann.
 

@@ -79,6 +79,7 @@ from ..services.track_identity import (
 from ..uploads import image_extension, save_image_upload
 from .download_templates import resolve_patterns
 from .errors import to_http
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 _PLAYLIST_SSE_HEARTBEAT_SEC = 20.0
@@ -1436,7 +1437,7 @@ async def export_playlist(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PlaylistExportError as exc:
         raise HTTPException(
-            status_code=502,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail=f"Playlist export failed: {exc}",
         ) from exc
 

@@ -10144,7 +10144,7 @@
             },
             "description": "Validation Error"
           },
-          "502": {
+          "500": {
             "description": "The mail provider rejected or could not accept the mail."
           },
           "503": {
@@ -13240,7 +13240,7 @@
             },
             "description": "Validation Error"
           },
-          "502": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {

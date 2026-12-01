@@ -10,6 +10,7 @@ from ..db.models import User
 from ..schemas.dj import DjTransition
 from ..services.dj import service
 from .stream import AudioQuality, _range_response, effective_stream_quality
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api/dj", tags=["dj"])
 
@@ -54,7 +55,7 @@ async def get_transition(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except service.DjTransitionError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail=str(exc)) from exc
     return DjTransition(**result)
 
 

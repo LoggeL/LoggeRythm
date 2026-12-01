@@ -167,7 +167,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
                     db=object(),  # type: ignore[arg-type]
                 )
 
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
         self.assertIn(
             "Release Radar failed for 1 of 2 artists: artist 42: upstream unavailable",
             caught.exception.detail,

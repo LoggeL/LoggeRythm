@@ -115,7 +115,7 @@ class PasswordResetTests(unittest.TestCase):
         self.sent.side_effect = mail.MailDeliveryError("Resend rejected the mail with HTTP 403")
         with self.assertRaises(HTTPException) as ctx:
             self.forgot()
-        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertEqual(ctx.exception.status_code, 500)
         self.assertIn("HTTP 403", ctx.exception.detail)
         self.assertEqual(self.tokens(), [])
 

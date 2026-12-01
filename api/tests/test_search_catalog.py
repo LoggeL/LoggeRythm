@@ -318,7 +318,7 @@ class CatalogSearchHttpTests(unittest.TestCase):
             with self.subTest(path=path):
                 with patch.object(dc, "_public_get", return_value={"data": None}):
                     response = self.client.get(path, params={**params, "q": "needle"})
-                self.assertEqual(response.status_code, 502)
+                self.assertEqual(response.status_code, 500)
                 self.assertIn("Deezer error", response.json()["detail"])
                 self.assertIn("data", response.json()["detail"])
 
