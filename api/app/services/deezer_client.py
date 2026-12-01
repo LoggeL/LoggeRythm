@@ -252,6 +252,97 @@ def normalize_public_track(t: dict) -> dict:
     }
 
 
+def _gw_text(song: dict, field: str, context: str) -> str:
+    value = song.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise DeezerClientError(f"{context}: gw song has no valid {field}")
+    return value.strip()
+
+
+def _gw_artist_refs(song: dict, context: str) -> list[dict]:
+    """Main artists (role 0) in credit order, then featured ones (role 5)."""
+    raw = song.get("ARTISTS")
+    if not isinstance(raw, list) or not raw:
+        raise DeezerClientError(f"{context}: gw song has no ARTISTS list")
+
+    def order(artist: dict) -> tuple[int, int]:
+        role = 0 if str(artist.get("ROLE_ID")) == "0" else 1
+        try:
+            position = int(artist.get("ARTISTS_SONGS_ORDER") or 0)
+        except (TypeError, ValueError):
+            position = 0
+        return role, position
+
+    refs: list[dict] = []
+    seen: set[str] = set()
+    for index, artist in enumerate(sorted(raw, key=order)):
+        if not isinstance(artist, dict):
+            raise DeezerClientError(f"{context}: gw song ARTISTS[{index}] is not an object")
+        name = _gw_text(artist, "ART_NAME", f"{context} ARTISTS[{index}]")
+        artist_id = _gw_text(artist, "ART_ID", f"{context} ARTISTS[{index}]")
+        if artist_id in seen:
+            continue
+        seen.add(artist_id)
+        refs.append({"id": artist_id, "name": name})
+    return refs
+
+
+def _gw_preview(song: dict) -> str | None:
+    for media in song.get("MEDIA") or []:
+        if isinstance(media, dict) and media.get("TYPE") == "preview" and media.get("HREF"):
+            return str(media["HREF"])
+    return None
+
+
+def normalize_gw_song(song: dict) -> dict:
+    """Map a private gw-light song object (``SNG_ID``/``ART_NAME``/...) to Track.
+
+    Identity fields are required; a song without them is a broken upstream
+    payload, not a track to show with blanks.
+    """
+    context = f"Deezer gw song {song.get('SNG_ID')!r}"
+    song_id = _gw_text(song, "SNG_ID", context)
+    title = _gw_text(song, "SNG_TITLE", context)
+    version = song.get("VERSION")
+    if isinstance(version, str) and version.strip():
+        # The public API's ``title`` carries the version ("… (2007 Remaster)").
+        title = f"{title} {version.strip()}"
+    try:
+        duration = int(song.get("DURATION") or 0)
+        rank = int(song.get("RANK") or 0)
+    except (TypeError, ValueError) as exc:
+        raise DeezerClientError(f"{context}: gw song has a non-numeric DURATION/RANK") from exc
+    return {
+        "id": song_id,
+        "title": title,
+        "artist": _gw_text(song, "ART_NAME", context),
+        "artist_id": _gw_text(song, "ART_ID", context),
+        "artists": _gw_artist_refs(song, context),
+        "album": str(song.get("ALB_TITLE") or ""),
+        "album_id": str(song.get("ALB_ID") or ""),
+        "cover": _cover_from_picture(song.get("ALB_PICTURE")),
+        "duration_sec": duration,
+        "preview_url": _gw_preview(song),
+        "rank": rank,
+        "release_date": str(song.get("DIGITAL_RELEASE_DATE") or song.get("PHYSICAL_RELEASE_DATE") or ""),
+        "isrc": normalize_isrc(song.get("ISRC")),
+        **_loudness_fields(song),
+        **_extra_track_fields(song),
+    }
+
+
+def track_mix(deezer_id: str) -> list[dict]:
+    """Deezer's "Track mix" for a song, normalized; the seed itself is dropped."""
+    try:
+        songs = deezer.get_search_track_mix(deezer_id)
+    except deezer.Deezer403Exception as e:
+        raise AuthExpired(f"Track mix for {deezer_id}: {e}") from e
+    except deezer.DeezerApiException as e:
+        raise DeezerClientError(f"Track mix for {deezer_id}: {e}") from e
+    tracks = [normalize_gw_song(song) for song in songs]
+    return [t for t in tracks if t["id"] != str(deezer_id)]
+
+
 def normalize_artist_summary(a: dict) -> dict:
     """Map a public Deezer API artist object to the ArtistSummary shape."""
     return {

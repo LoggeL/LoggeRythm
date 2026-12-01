@@ -391,6 +391,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(failure_type=type(failure)):
                 with (
                     patch.object(radio, "_seed_meta", return_value=seed),
+                    patch.object(radio, "_track_mix", return_value=[]),
                     patch.object(recommend, "LASTFM_API_KEY", "test-key"),
                     patch.object(lastfm_client.requests, "get", return_value=_response(payload)),
                     patch.object(dc, "search_tracks_public", side_effect=failure),
@@ -406,6 +407,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
         seed = {"title": "Seed", "artist": {"id": 1}, "album": {"id": 1}}
         with (
             patch.object(radio, "_seed_meta", return_value=seed),
+            patch.object(radio, "_track_mix", return_value=[]),
             patch.object(recommend, "LASTFM_API_KEY", "test-key"),
             patch.object(lastfm_client.requests, "get") as request,
         ):

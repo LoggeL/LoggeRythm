@@ -262,6 +262,7 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         ]
         with (
             patch.object(radio_router, "_seed_meta", side_effect=fake_seed_meta),
+            patch.object(radio_router, "_track_mix", return_value=[]),
             patch.object(radio_router, "_lastfm_similar", return_value=fake_candidates),
             patch.object(radio_router, "_deezer_mix", return_value=[]),
             patch.object(radio_router, "_genre_charts", return_value=[]),
