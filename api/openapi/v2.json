@@ -4778,6 +4778,13 @@
       },
       "PlaylistDetail": {
         "properties": {
+          "blend_members": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistCollaboratorUser"
+            },
+            "title": "Blend Members",
+            "type": "array"
+          },
           "can_edit_tracks": {
             "default": false,
             "title": "Can Edit Tracks",
@@ -4820,6 +4827,11 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_blend": {
+            "default": false,
+            "title": "Is Blend",
+            "type": "boolean"
           },
           "is_collaborative": {
             "default": false,
@@ -5032,6 +5044,13 @@
       "PlaylistInvitationPlaylist": {
         "description": "What an invitee sees of a playlist before accepting.",
         "properties": {
+          "blend_members": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistCollaboratorUser"
+            },
+            "title": "Blend Members",
+            "type": "array"
+          },
           "collaborator_count": {
             "default": 0,
             "title": "Collaborator Count",
@@ -5059,6 +5078,10 @@
             ],
             "title": "Description"
           },
+          "is_blend": {
+            "title": "Is Blend",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5079,7 +5102,9 @@
         "required": [
           "playlist_id",
           "name",
-          "owner"
+          "owner",
+          "is_blend",
+          "blend_members"
         ],
         "title": "PlaylistInvitationPlaylist",
         "type": "object"
@@ -5220,6 +5245,13 @@
       },
       "PlaylistSummary": {
         "properties": {
+          "blend_members": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistCollaboratorUser"
+            },
+            "title": "Blend Members",
+            "type": "array"
+          },
           "can_edit_tracks": {
             "default": false,
             "title": "Can Edit Tracks",
@@ -5255,6 +5287,11 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "is_blend": {
+            "default": false,
+            "title": "Is Blend",
+            "type": "boolean"
           },
           "is_collaborative": {
             "default": false,

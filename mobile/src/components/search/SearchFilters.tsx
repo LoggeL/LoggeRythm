@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { strings } from '../../localization';
 import {
@@ -7,9 +7,8 @@ import {
   type SearchSort,
   type SearchTab,
 } from '../../screens/searchModel';
-import { colors, layout, spacing } from '../../theme';
-import AppIcon from '../AppIcon';
-import { AppText, FilterChip } from '../ui';
+import { layout, spacing } from '../../theme';
+import { BottomSheet, FilterChip } from '../ui';
 
 interface SearchTabsProps {
   tab: SearchTab;
@@ -75,47 +74,88 @@ interface SearchSortControlsProps {
   onChipFocus?: (focusKey: string) => void;
 }
 
-/** Track ordering; one row, the label scrolls with the chips. */
-export function SearchSortControls({
+export interface SearchSortViewProps extends SearchSortControlsProps {
+  sheetOpen: boolean;
+  onOpenSheet: () => void;
+  onCloseSheet: () => void;
+}
+
+/**
+ * Track ordering as one chip naming the active sort; the four choices live in
+ * a sheet, so the search chrome keeps a single control for a rarely used option.
+ */
+export function SearchSortView({
   sort,
   onSelect,
   paddingHorizontal,
   onChipFocus,
-}: SearchSortControlsProps) {
-  const containerStyle =
+  sheetOpen,
+  onOpenSheet,
+  onCloseSheet,
+}: SearchSortViewProps) {
+  const rowStyle =
     paddingHorizontal === undefined
-      ? styles.chips
-      : [styles.chips, { paddingHorizontal }];
+      ? styles.sortRow
+      : [styles.sortRow, { paddingHorizontal }];
   return (
-    <ScrollView
-      testID="search-sort-controls"
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={containerStyle}
-    >
-      <View style={styles.sortHeading}>
-        <AppIcon name="sort" color={colors.textMuted} size={16} />
-        <AppText variant="caption" color="muted">{strings.search.sortLabel}</AppText>
-      </View>
-      {SEARCH_SORTS.map((candidate) => {
-        const chipTestId = `search-sort-${candidate}`;
-        return (
-          <FilterChip
-            key={candidate}
-            testID={chipTestId}
-            label={searchSortLabel(candidate)}
-            selected={candidate === sort}
-            onFocus={onChipFocus ? () => onChipFocus(chipTestId) : undefined}
-            onPress={() => onSelect(candidate)}
-          />
-        );
-      })}
-    </ScrollView>
+    <View testID="search-sort-controls" style={rowStyle}>
+      <FilterChip
+        testID="search-sort-open"
+        icon="sort"
+        label={searchSortLabel(sort)}
+        selected={sort !== 'relevance'}
+        accessibilityLabel={`${strings.search.sortLabel}: ${searchSortLabel(sort)}`}
+        onFocus={onChipFocus ? () => onChipFocus('search-sort-open') : undefined}
+        onPress={onOpenSheet}
+      />
+      <BottomSheet
+        testID="search-sort-sheet"
+        visible={sheetOpen}
+        title={strings.search.sortLabel}
+        closeLabel={strings.search.sortSheetClose}
+        onClose={onCloseSheet}
+      >
+        <View accessibilityRole="radiogroup" style={styles.sortOptions}>
+          {SEARCH_SORTS.map((candidate) => (
+            <FilterChip
+              key={candidate}
+              testID={`search-sort-${candidate}`}
+              accessibilityRole="radio"
+              label={searchSortLabel(candidate)}
+              selected={candidate === sort}
+              onPress={() => {
+                onSelect(candidate);
+                onCloseSheet();
+              }}
+            />
+          ))}
+        </View>
+      </BottomSheet>
+    </View>
+  );
+}
+
+/** Stateful wrapper owning the sort sheet's visibility. */
+export function SearchSortControls(props: SearchSortControlsProps) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  return (
+    <SearchSortView
+      {...props}
+      sheetOpen={sheetOpen}
+      onOpenSheet={() => setSheetOpen(true)}
+      onCloseSheet={() => setSheetOpen(false)}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   chips: { alignItems: 'center', gap: spacing.xs, paddingHorizontal: layout.pagePadding },
-  sortHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+  sortRow: { flexDirection: 'row', paddingHorizontal: layout.pagePadding },
+  // The sheet's content inset is spacing.xs (for full-width rows); chips line
+  // up with the sheet title, which sits at spacing.lg.
+  sortOptions: {
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg - spacing.xs,
+  },
 });

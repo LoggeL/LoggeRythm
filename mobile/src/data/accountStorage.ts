@@ -14,7 +14,9 @@ import {
   waitForOfflineLyricsWrites,
 } from '../offline/lyricsCache';
 import {
+  LEGACY_QUERY_CACHE_PREFIXES,
   QUERY_CACHE_PREFIX,
+  legacyQueryCacheStorageKeys,
   queryCacheStorageKey,
   waitForQueryCacheWrites,
 } from './queryPersistence';
@@ -45,6 +47,7 @@ export function accountScopedStorageKeys(accountScope: string): readonly string[
     navigationStateStorageKey(accountScope),
     queryCacheStorageKey(accountScope),
     offlineLyricsStorageKey(accountScope),
+    ...legacyQueryCacheStorageKeys(accountScope),
   ];
 }
 
@@ -70,6 +73,7 @@ export async function clearAccountScopedStorage(
           key.startsWith(RELEASE_RADAR_SEEN_PREFIX) ||
           key.startsWith(NAVIGATION_STATE_PREFIX) ||
           key.startsWith(QUERY_CACHE_PREFIX) ||
+          LEGACY_QUERY_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
           key.startsWith(OFFLINE_LYRICS_PREFIX),
       )
     : accountScopedStorageKeys(accountScope);

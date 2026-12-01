@@ -42,6 +42,7 @@ LoggeRythm is a self-hosted, private Spotify-style music app. It pairs a FastAPI
 - **Profiles & avatars** — public user profiles with uploadable avatars.
 - **Storage management** — cached tracks are kept on disk with a configurable retention window (default 30 days) and automatically evicted.
 - **Admin** — user listing, approval, and deletion; storage inspection and manual cleanup; invite-code creation and listing.
+- **Client diagnostics** — opt-in privacy settings per account; the Android app uploads transition and mixer diagnostics only with consent, and admins query them under Verwaltung → Diagnose. See [docs/CLIENT_DIAGNOSTICS.md](docs/CLIENT_DIAGNOSTICS.md).
 
 ## Agenten und CLI
 

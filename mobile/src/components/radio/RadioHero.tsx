@@ -5,6 +5,7 @@ import { accountStrings } from '../../screens/accountStrings';
 import { colors, layout, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { AppText, ScreenHeader } from '../ui';
+import { TabRootProfileAction } from '../../navigation/headerChrome';
 
 export interface RadioHeroProps {
   /** The radio queue that is currently loaded, if any. `label` may be unknown. */
@@ -26,7 +27,7 @@ export function RadioHero({ onAir }: RadioHeroProps) {
       <View accessible={false} style={styles.glyph}>
         <AppIcon name="radio" color={colors.onAccent} size={30} />
       </View>
-      <ScreenHeader title={strings.radio.title} />
+      <ScreenHeader title={strings.radio.title} action={<TabRootProfileAction />} />
       {onAir !== null ? (
         <View
           testID="radio-on-air"

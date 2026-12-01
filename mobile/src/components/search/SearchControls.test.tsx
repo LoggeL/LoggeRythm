@@ -3,7 +3,7 @@ import { strings } from '../../localization';
 import { SEARCH_SORTS, SEARCH_TABS } from '../../screens/searchModel';
 import { byTestId, flatStyle, queryByTestId } from '../../test/render';
 import { SearchBar } from './SearchBar';
-import { SearchSortControls, SearchTabs, searchSortLabel } from './SearchFilters';
+import { SearchSortView, SearchTabs, searchSortLabel } from './SearchFilters';
 import { SpotifyImportToggle } from './SpotifyImportToggle';
 
 vi.mock('react-native', () => ({
@@ -16,6 +16,10 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../ui', async (original) => ({
+  ...(await original<typeof import('../ui')>()),
+  BottomSheet: 'BottomSheet',
+}));
 
 describe('SearchBar', () => {
   it('is a labelled pill input that submits as a search', () => {
@@ -70,21 +74,38 @@ describe('search filters', () => {
     expect(onSelect).toHaveBeenCalledWith('artist');
   });
 
-  it('labels every sort and reports the active one', () => {
+  it('shows one chip for the active sort and offers every sort in a sheet', () => {
     const onSelect = vi.fn();
-    const rendered = SearchSortControls({ sort: 'dur-asc', onSelect });
+    const onCloseSheet = vi.fn();
+    const onOpenSheet = vi.fn();
+    const rendered = SearchSortView({
+      sort: 'dur-asc',
+      onSelect,
+      sheetOpen: true,
+      onOpenSheet,
+      onCloseSheet,
+    });
 
     expect(rendered.props.testID).toBe('search-sort-controls');
+    const chip = byTestId(rendered, 'search-sort-open');
+    expect(chip.props.accessibilityState).toEqual({ selected: true, disabled: false });
+    expect(chip.props.accessibilityLabel).toBe(`${strings.search.sortLabel}: ${searchSortLabel('dur-asc')}`);
+    (chip.props.onPress as () => void)();
+    expect(onOpenSheet).toHaveBeenCalledOnce();
+
+    expect(byTestId(rendered, 'search-sort-sheet').props.visible).toBe(true);
     for (const sort of SEARCH_SORTS) {
       expect(byTestId(rendered, `search-sort-${sort}`).props).toMatchObject({
-        accessibilityRole: 'button',
+        accessibilityRole: 'radio',
         accessibilityLabel: searchSortLabel(sort),
-        accessibilityState: { selected: sort === 'dur-asc', disabled: false },
+        accessibilityState: { checked: sort === 'dur-asc', disabled: false },
       });
     }
-    expect(searchSortLabel('dur-desc')).toBe(strings.search.sorts.durationDescending);
+
     (byTestId(rendered, 'search-sort-title').props.onPress as () => void)();
     expect(onSelect).toHaveBeenCalledWith('title');
+    expect(onCloseSheet).toHaveBeenCalledOnce();
+    expect(searchSortLabel('dur-desc')).toBe(strings.search.sorts.durationDescending);
   });
 });
 

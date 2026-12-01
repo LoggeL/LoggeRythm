@@ -10,7 +10,6 @@ import {
   nativeSleepTimerGateway,
   type ProfileSleepTimerState,
 } from '../../screens/profileSleepTimer';
-import { shareTrack } from '../../share/outboundShare';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { SleepTimerPanel } from '../profile/SleepTimerPanel';
@@ -30,8 +29,8 @@ function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
 
 /**
  * Secondary utility row on Now Playing: quick Sleep Timer sheet with live
- * remaining badge, Audio Craft & Visualizer tools, outbound track Share, and
- * the full TrackActions overflow.
+ * remaining badge, Audio Craft & Visualizer tools, and the full TrackActions
+ * overflow (which also holds Share).
  */
 export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
   const haptics = useHaptics();
@@ -60,13 +59,6 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
   }, [sleepSheetOpen]);
 
   const timerBadge = compactTimerLabel(timer);
-
-  const handleShare = () => {
-    haptics.trigger('tap');
-    void shareTrack(track).catch((cause: unknown) => {
-      reportPlayerError(strings.player.shareFailed, cause);
-    });
-  };
 
   const handleMore = () => {
     haptics.trigger('tap');
@@ -114,16 +106,6 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
         </Pressable>
 
         <NowPlayingAudioTools track={track} />
-
-        <IconButton
-          testID="now-playing-share"
-          icon="share-variant"
-          variant="tonal"
-          haptic="tap"
-          focusable
-          accessibilityLabel={strings.player.shareTrack}
-          onPress={handleShare}
-        />
 
         <IconButton
           testID="now-playing-more"

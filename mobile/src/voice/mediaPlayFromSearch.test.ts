@@ -92,6 +92,8 @@ function createDeps() {
       can_edit_tracks: true,
       collaborators: [],
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
       revision: 0,
       tracks: [],
     })),
@@ -266,6 +268,8 @@ describe('executeMediaPlayFromSearch', () => {
         is_collaborator: false,
         can_edit_tracks: true,
         collaborator_count: 0,
+        is_blend: false,
+        blend_members: [],
       },
     ]);
     vi.mocked(repository.getPlaylist).mockResolvedValue({
@@ -283,6 +287,8 @@ describe('executeMediaPlayFromSearch', () => {
       can_edit_tracks: true,
       collaborators: [],
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
       revision: 0,
       tracks: [track],
     });
@@ -512,6 +518,8 @@ describe('executeMediaPlayFromSearch', () => {
         is_collaborator: false,
         can_edit_tracks: true,
         collaborator_count: 0,
+        is_blend: false,
+        blend_members: [],
       },
     ]);
     vi.mocked(repository.getPlaylist).mockResolvedValue({
@@ -529,6 +537,8 @@ describe('executeMediaPlayFromSearch', () => {
       can_edit_tracks: true,
       collaborators: [],
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
       revision: 0,
       tracks: [song],
     });

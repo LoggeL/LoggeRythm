@@ -466,6 +466,7 @@ function decodePlaylistInvitationPlaylist(
   path: string,
 ): PlaylistInvitationPlaylist {
   const source = object(value, path);
+  const owner = decodePlaylistCollaboratorUser(source.owner, `${path}.owner`);
   return {
     playlist_id: positiveInteger(source.playlist_id, `${path}.playlist_id`),
     name: string(source.name, `${path}.name`),
@@ -476,7 +477,8 @@ function decodePlaylistInvitationPlaylist(
       source.collaborator_count,
       `${path}.collaborator_count`,
     ),
-    owner: decodePlaylistCollaboratorUser(source.owner, `${path}.owner`),
+    owner,
+    ...decodeBlendFields(source, path, owner.id),
   };
 }
 
@@ -508,8 +510,48 @@ export function decodePlaylistJoinResult(value: unknown): PlaylistJoinResult {
   };
 }
 
+/**
+ * Blend flag + members are additive v2 response fields that every current
+ * server always sends. They are decoded as required: a server that predates
+ * them fails the decode with the exact field path instead of silently losing
+ * the blend cover. The members' shape is checked against the flag so a
+ * malformed blend can never render as a half-empty collage.
+ */
+function decodeBlendFields(
+  source: JsonObject,
+  path: string,
+  ownerId: number | null,
+): { is_blend: boolean; blend_members: PlaylistCollaboratorUser[] } {
+  const isBlend = boolean(source.is_blend, `${path}.is_blend`);
+  const members = array(
+    source.blend_members,
+    `${path}.blend_members`,
+    decodePlaylistCollaboratorUser,
+  );
+  if (!isBlend) {
+    if (members.length !== 0) {
+      throw new Error(`${path}.blend_members must be empty when is_blend is false`);
+    }
+    return { is_blend: false, blend_members: members };
+  }
+  if (members.length < 1 || members.length > 2) {
+    throw new Error(`${path}.blend_members must list the owner and at most one partner`);
+  }
+  if (ownerId === null) {
+    throw new Error(`${path}.owner_id must be present for a blend`);
+  }
+  if (members[0].id !== ownerId) {
+    throw new Error(`${path}.blend_members[0] must be the playlist owner ${ownerId}`);
+  }
+  if (members.length === 2 && members[1].id === ownerId) {
+    throw new Error(`${path}.blend_members[1] must differ from the playlist owner`);
+  }
+  return { is_blend: true, blend_members: members };
+}
+
 function decodePlaylistSummaryItem(value: unknown, path: string): PlaylistSummary {
   const source = object(value, path);
+  const ownerId = nullable(source.owner_id, `${path}.owner_id`, nonNegativeInteger);
   return {
     id: nonNegativeInteger(source.id, `${path}.id`),
     name: string(source.name, `${path}.name`),
@@ -517,7 +559,7 @@ function decodePlaylistSummaryItem(value: unknown, path: string): PlaylistSummar
     cover_url: nullableString(source.cover_url, `${path}.cover_url`),
     is_public: boolean(source.is_public, `${path}.is_public`),
     track_count: nonNegativeInteger(source.track_count, `${path}.track_count`),
-    owner_id: nullable(source.owner_id, `${path}.owner_id`, nonNegativeInteger),
+    owner_id: ownerId,
     owner_name: nullableString(source.owner_name, `${path}.owner_name`),
     owner_avatar_url: nullableString(source.owner_avatar_url, `${path}.owner_avatar_url`),
     is_collaborative: boolean(source.is_collaborative, `${path}.is_collaborative`),
@@ -528,6 +570,7 @@ function decodePlaylistSummaryItem(value: unknown, path: string): PlaylistSummar
       source.collaborator_count,
       `${path}.collaborator_count`,
     ),
+    ...decodeBlendFields(source, path, ownerId),
   };
 }
 
@@ -569,6 +612,7 @@ export function decodePlaylist(value: unknown): Playlist {
   if (collaboratorCount !== collaborators.length) {
     throw new Error('Playlist.collaborator_count must match Playlist.collaborators length');
   }
+  const ownerId = nullable(source.owner_id, 'Playlist.owner_id', nonNegativeInteger);
   return {
     id: nonNegativeInteger(source.id, 'Playlist.id'),
     name: string(source.name, 'Playlist.name'),
@@ -576,7 +620,7 @@ export function decodePlaylist(value: unknown): Playlist {
     cover_url: nullableString(source.cover_url, 'Playlist.cover_url'),
     is_public: boolean(source.is_public, 'Playlist.is_public'),
     is_owner: boolean(source.is_owner, 'Playlist.is_owner'),
-    owner_id: nullable(source.owner_id, 'Playlist.owner_id', nonNegativeInteger),
+    owner_id: ownerId,
     owner_name: nullableString(source.owner_name, 'Playlist.owner_name'),
     owner_avatar_url: nullableString(source.owner_avatar_url, 'Playlist.owner_avatar_url'),
     is_collaborative: boolean(source.is_collaborative, 'Playlist.is_collaborative'),
@@ -585,6 +629,7 @@ export function decodePlaylist(value: unknown): Playlist {
     collaborators,
     collaborator_count: collaboratorCount,
     revision: nonNegativeInteger(source.revision, 'Playlist.revision'),
+    ...decodeBlendFields(source, 'Playlist', ownerId),
     tracks,
   };
 }
@@ -2072,18 +2117,29 @@ export function decodePlaylistDeduplicateResult(value: unknown): PlaylistDedupli
 
 export function decodePlaylistBlendResult(value: unknown): PlaylistBlendResult {
   const source = object(value, 'PlaylistBlendResult');
+  const playlist = decodePlaylist(source.playlist);
+  const otherUser = decodePlaylistCollaboratorUser(
+    source.other_user,
+    'PlaylistBlendResult.other_user',
+  );
+  // A freshly created blend always has both members: [creator, other_user].
+  if (!playlist.is_blend) {
+    throw new Error('PlaylistBlendResult.playlist.is_blend must be true');
+  }
+  if (playlist.blend_members.length !== 2 || playlist.blend_members[1].id !== otherUser.id) {
+    throw new Error(
+      'PlaylistBlendResult.playlist.blend_members must be [owner, other_user]',
+    );
+  }
   return {
-    playlist: decodePlaylist(source.playlist),
+    playlist,
     match_percent: nonNegativeNumber(source.match_percent, 'PlaylistBlendResult.match_percent'),
     shared_artists: array(source.shared_artists, 'PlaylistBlendResult.shared_artists', string),
     shared_tracks_count: nonNegativeInteger(
       source.shared_tracks_count,
       'PlaylistBlendResult.shared_tracks_count',
     ),
-    other_user: decodePlaylistCollaboratorUser(
-      source.other_user,
-      'PlaylistBlendResult.other_user',
-    ),
+    other_user: otherUser,
   };
 }
 

@@ -133,7 +133,64 @@ const MOCK_USERS = [
 const userById = (id) => MOCK_USERS.find((u) => Number(u.id) === Number(id)) ?? null;
 const userRef = (user) => ({ id: user.id, display_name: user.display_name, avatar_url: user.avatar_url ?? null });
 let loggedIn = true;
-const settings = { crossfade_enabled: false, crossfade_duration_sec: 5 };
+const settings = {
+  crossfade_enabled: false,
+  crossfade_duration_sec: 5,
+  share_listening_activity: false,
+  dj_transitions_enabled: false,
+  privacy: {
+    share_listening_activity: false,
+    diagnostics_transitions: false,
+    diagnostics_audio_performance: false,
+    diagnostics_include_tracks: false,
+  },
+};
+// Mirrors the API: privacy patches merge field by field, null = unchanged, and
+// the top-level share_listening_activity is the same value as privacy's.
+function patchSettings(body) {
+  const { privacy, ...rest } = body;
+  for (const [key, value] of Object.entries(rest)) if (value !== null && value !== undefined) settings[key] = value;
+  if (privacy) {
+    for (const [key, value] of Object.entries(privacy)) {
+      if (!(key in settings.privacy)) throw new Error(`mock-api: unknown privacy field ${key}`);
+      if (value !== null && value !== undefined) settings.privacy[key] = value;
+    }
+    if (privacy.share_listening_activity != null) settings.share_listening_activity = privacy.share_listening_activity;
+  }
+  settings.privacy.share_listening_activity = settings.share_listening_activity;
+  return settings;
+}
+// Admin "Diagnose" fixtures: consented Android diagnostics.
+const MOCK_DIAGNOSTIC_EVENTS = (() => {
+  const now = Date.now();
+  const specs = [
+    ["smart", "alignment-failed", { reason: "no_beat_grid", offset_ms: 312 }, 2, "Pixel 8", "1.0.36"],
+    ["dj", "declined-tempo-mismatch", { from_bpm: 128, to_bpm: 92 }, 3, "Galaxy S23", "1.0.36"],
+    ["mixer", "underrun-burst", { count: 7, window_ms: 2000 }, 2, "Pixel 8", "1.0.35"],
+    ["mixer", "clipping", { peak_db: 1.4 }, 5, "Pixel 6a", "1.0.36"],
+  ];
+  const events = [];
+  let id = 1;
+  for (let round = 0; round < 6; round += 1) {
+    for (const [kind, code, detail, userId, device, version] of specs) {
+      const receivedMs = now - (round * 7 + id) * 3_600_000;
+      events.push({
+        id,
+        event_id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+        user_id: userId,
+        user_display_name: userById(userId)?.display_name ?? null,
+        kind, code, detail,
+        from_track_id: kind === "mixer" ? null : "3135556",
+        to_track_id: kind === "mixer" ? null : "916424",
+        app_version: version, device_model: device, android_sdk: 34,
+        created_at_ms: receivedMs - 5_000,
+        received_at: new Date(receivedMs).toISOString(),
+      });
+      id += 1;
+    }
+  }
+  return events.sort((a, b) => b.id - a.id);
+})();
 // Download templates mirror the API's shape; pattern validation stays server-side.
 const downloadTemplates = [];
 let nextDownloadTemplateId = 1;
@@ -616,7 +673,8 @@ async function handle(req, res) {
 
   if (is("PATCH", "/me")) { Object.assign(me, await readJson(req)); delete me.password; return send(res, 200, me); }
   if (is("GET", "/me/settings")) return send(res, 200, settings);
-  if (is("PATCH", "/me/settings")) return send(res, 200, Object.assign(settings, await readJson(req)));
+  if (is("PATCH", "/me/settings")) return send(res, 200, patchSettings(await readJson(req)));
+  if (is("DELETE", "/diagnostics/events")) return send(res, 200, { deleted: 0 });
   if (is("GET", "/me/download-templates")) {
     return send(res, 200, {
       templates: [...downloadTemplates].sort((a, b) => a.name.localeCompare(b.name)),
@@ -1259,6 +1317,44 @@ async function handle(req, res) {
       content: { playlists: playlists.size, likes: likes.size, follows: follows.size, plays: 1284, stored_lyrics: 96, parties: parties.size, invites_total: 2, invites_used: 1 },
       integrations: { spotify_configured: true, lastfm_configured: false, mail_configured: true },
       system: { app_env: "mock", database: "memory", jwt_secure: false, cookie_secure: false } });
+  }
+  if (is("GET", "/admin/diagnostics")) {
+    if (!me.is_admin) return fail(res, 403, "Nur für Administratoren");
+    const days = Number(url.searchParams.get("days") ?? "7");
+    if (!Number.isInteger(days) || days < 1 || days > 90) return fail(res, 422, `days must be between 1 and 90, got ${days}`);
+    const sinceMs = Date.now() - days * 86_400_000;
+    const buckets = new Map();
+    for (const event of MOCK_DIAGNOSTIC_EVENTS) {
+      if (Date.parse(event.received_at) < sinceMs) continue;
+      const key = `${event.kind}\u0000${event.code}`;
+      const bucket = buckets.get(key) ?? { kind: event.kind, code: event.code, count: 0, users: new Set(), devices: new Set(), first: Infinity, last: -Infinity, versions: new Map() };
+      bucket.count += 1;
+      bucket.users.add(event.user_id);
+      bucket.devices.add(`${event.user_id}\u0000${event.device_model}`);
+      bucket.first = Math.min(bucket.first, Date.parse(event.received_at));
+      bucket.last = Math.max(bucket.last, Date.parse(event.received_at));
+      bucket.versions.set(event.app_version, (bucket.versions.get(event.app_version) ?? 0) + 1);
+      buckets.set(key, bucket);
+    }
+    const codes = [...buckets.values()].map((b) => ({
+      kind: b.kind, code: b.code, count: b.count, users: b.users.size, devices: b.devices.size,
+      first_seen: new Date(b.first).toISOString(), last_seen: new Date(b.last).toISOString(),
+      top_app_versions: [...b.versions.entries()].sort((x, y) => y[1] - x[1] || y[0].localeCompare(x[0])).slice(0, 3).map(([app_version, count]) => ({ app_version, count })),
+    })).sort((x, y) => y.count - x.count || x.kind.localeCompare(y.kind) || x.code.localeCompare(y.code));
+    return send(res, 200, { days, retention_days: 90, since: new Date(sinceMs).toISOString(), total_events: codes.reduce((n, c) => n + c.count, 0), codes });
+  }
+  if (is("GET", "/admin/diagnostics/events")) {
+    if (!me.is_admin) return fail(res, 403, "Nur für Administratoren");
+    const kind = url.searchParams.get("kind");
+    const code = url.searchParams.get("code");
+    const limit = Number(url.searchParams.get("limit") ?? "50");
+    const before = url.searchParams.get("before");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) return fail(res, 422, `limit must be between 1 and 200, got ${limit}`);
+    const matching = MOCK_DIAGNOSTIC_EVENTS.filter((e) => (!kind || e.kind === kind) && (!code || e.code === code) && (before === null || e.id < Number(before)))
+      // the real endpoint pages newest first (id descending)
+      .sort((a, b) => b.id - a.id);
+    const page = matching.slice(0, limit);
+    return send(res, 200, { events: page, next_before: matching.length > limit ? page[page.length - 1].id : null });
   }
   if (is("GET", "/admin/usage") || is("GET", "/admin/usage/users/[^/]+")) {
     if (!me.is_admin) return fail(res, 403, "Nur für Administratoren");

@@ -2,7 +2,6 @@ import { useIsFocused } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary, Track } from '../api/types';
-import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
 import AppIcon from '../components/AppIcon';
 import { CatalogPlaylistCard } from '../components/catalog/CatalogCards';
@@ -55,6 +54,7 @@ import {
 import { useHomeFeed } from './useHomeFeed';
 import { useHomePlayback } from './useHomePlayback';
 import { useReleaseRadarUnseen } from './useReleaseRadarUnseen';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 
 export type HomeScreenProps = HomeRouteCallbacks;
 export type {
@@ -527,11 +527,7 @@ export default function HomeScreen(props: HomeScreenProps) {
           renderItem={(playlist) => (
             <CatalogPlaylistCard
               playlist={playlist}
-              coverUrl={
-                playlist.cover_url === null
-                  ? null
-                  : resolveServerUrl(playlist.cover_url, apiBase)
-              }
+              apiBase={apiBase}
               testID={`home-community-playlist-${testIdSegment(playlist.id)}`}
               onPress={() => openPlaylistRoute(playlist)}
             />
@@ -648,25 +644,28 @@ export default function HomeScreen(props: HomeScreenProps) {
                   : [styles.header, { paddingHorizontal: tvPaddingHorizontal }]
               }
               action={
-                <Pressable
-                  testID="home-search-action"
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.navigation.search}
-                  focusable
-                  onFocus={() => {
-                    searchFocusController.setFocused(true);
-                    recordHomeFocus('home-search-action');
-                  }}
-                  onBlur={() => searchFocusController.setFocused(false)}
-                  onPress={onOpenSearch}
-                  style={({ pressed }) => [styles.searchAction, pressed ? styles.pressed : null]}
-                >
-                  <AppIcon name="magnify" color={colors.textPrimary} size={24} />
-                  <FocusRingOverlay
-                    controller={searchFocusController}
-                    borderRadius={radii.pill}
-                  />
-                </Pressable>
+                <>
+                  <Pressable
+                    testID="home-search-action"
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.navigation.search}
+                    focusable
+                    onFocus={() => {
+                      searchFocusController.setFocused(true);
+                      recordHomeFocus('home-search-action');
+                    }}
+                    onBlur={() => searchFocusController.setFocused(false)}
+                    onPress={onOpenSearch}
+                    style={({ pressed }) => [styles.searchAction, pressed ? styles.pressed : null]}
+                  >
+                    <AppIcon name="magnify" color={colors.textPrimary} size={24} />
+                    <FocusRingOverlay
+                      controller={searchFocusController}
+                      borderRadius={radii.pill}
+                    />
+                  </Pressable>
+                  <TabRootProfileAction />
+                </>
               }
             />
             <ScrollView

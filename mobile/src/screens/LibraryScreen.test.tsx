@@ -7,6 +7,7 @@ import { LibraryDownloadsList, LibraryLikedTrackRow } from './LibraryScreen';
 import { libraryStrings } from './libraryStrings';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../navigation/headerChrome', () => ({ TabRootProfileAction: 'TabRootProfileAction' }));
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
   ActivityIndicator: 'ActivityIndicator',
@@ -130,6 +131,8 @@ const offlinePlaylists: OfflinePlaylistBrowseSummary[] = [
     is_collaborator: false,
     can_edit_tracks: false,
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     track_count: 2,
     offline: {
       status: 'complete',
@@ -159,6 +162,8 @@ const offlinePlaylists: OfflinePlaylistBrowseSummary[] = [
     is_collaborator: false,
     can_edit_tracks: false,
     collaborator_count: 0,
+    is_blend: false,
+    blend_members: [],
     track_count: 3,
     offline: {
       status: 'partial',

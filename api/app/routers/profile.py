@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ from ..schemas.auth import UserOut
 from ..schemas.playlist import PlaylistSummary
 from ..schemas.track import ArtistSummary
 from ..services import connect_hub, party_bus, playlist_bus, social_bus
+from ..services import diagnostics as diagnostics_service
 from ..uploads import image_extension, save_image_upload
 from .playlists import build_playlist_summaries
 
@@ -60,12 +61,52 @@ class MeUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
+class PrivacySettings(BaseModel):
+    """Account-level privacy choices. Every field is opt-in (default off)."""
+
+    share_listening_activity: bool = Field(
+        default=False,
+        description="Show friends the current track (same value as the top-level "
+        "`share_listening_activity`, which stays for older clients).",
+    )
+    diagnostics_transitions: bool = Field(
+        default=False,
+        description="Allow uploading transition diagnostics (kinds `smart`, `dj`).",
+    )
+    diagnostics_audio_performance: bool = Field(
+        default=False,
+        description="Allow uploading mixer performance diagnostics (kind `mixer`: "
+        "underruns, clipping).",
+    )
+    diagnostics_include_tracks: bool = Field(
+        default=False,
+        description="Allow `from_track_id`/`to_track_id` in uploaded diagnostics.",
+    )
+
+
+class PrivacySettingsUpdate(BaseModel):
+    """Partial privacy update; omitted or null fields stay unchanged.
+
+    Turning a diagnostics category off deletes the account's stored events of
+    that category; turning `diagnostics_include_tracks` off removes the track
+    ids from stored events.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    share_listening_activity: bool | None = None
+    diagnostics_transitions: bool | None = None
+    diagnostics_audio_performance: bool | None = None
+    diagnostics_include_tracks: bool | None = None
+
+
 class PlaybackSettings(BaseModel):
     crossfade_enabled: bool
     crossfade_duration_sec: int
     preferred_quality: Literal["lossless", "high", "saver"] = "high"
     share_listening_activity: bool = False
     dj_transitions_enabled: bool = False
+    privacy: PrivacySettings
 
 
 class PlaybackSettingsUpdate(BaseModel):
@@ -74,6 +115,7 @@ class PlaybackSettingsUpdate(BaseModel):
     preferred_quality: Literal["lossless", "high", "saver"] | None = None
     share_listening_activity: bool | None = None
     dj_transitions_enabled: bool | None = None
+    privacy: PrivacySettingsUpdate | None = None
 
 
 def _user_out(u: User) -> UserOut:
@@ -101,6 +143,12 @@ def _playback_settings(user: User) -> PlaybackSettings:
         preferred_quality=quality,  # type: ignore[arg-type]
         share_listening_activity=bool(user.share_listening_activity),
         dj_transitions_enabled=bool(user.dj_transitions_enabled),
+        privacy=PrivacySettings(
+            share_listening_activity=bool(user.share_listening_activity),
+            diagnostics_transitions=bool(user.privacy_diagnostics_transitions),
+            diagnostics_audio_performance=bool(user.privacy_diagnostics_audio_performance),
+            diagnostics_include_tracks=bool(user.privacy_diagnostics_include_tracks),
+        ),
     )
 
 
@@ -187,6 +235,11 @@ def purge_user_account(db: Session, user: User) -> None:
     from . import party as party_router
 
     user_id = user.id
+    # Lock the user row before deleting dependent rows, so a diagnostics upload
+    # in flight either commits first (and its rows are deleted below) or waits
+    # and then finds the account gone (no-op on SQLite, see
+    # diagnostics_service.lock_user_consents).
+    diagnostics_service.lock_user_consents(db, user_id)
     owned_playlists = list(
         db.scalars(select(Playlist).where(Playlist.user_id == user_id)).all()
     )
@@ -206,6 +259,7 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    diagnostics_service.delete_user_events(db, user_id)
     db.execute(delete(TrackRequest).where(TrackRequest.user_id == user_id))
     db.execute(
         update(StoredTrack)
@@ -221,6 +275,11 @@ def purge_user_account(db: Session, user: User) -> None:
     db.execute(delete(UserPlaybackState).where(UserPlaybackState.user_id == user_id))
     db.execute(delete(PartyMember).where(PartyMember.user_id == user_id))
     db.execute(delete(PlaylistCollaborator).where(PlaylistCollaborator.user_id == user_id))
+    db.execute(
+        update(Playlist)
+        .where(Playlist.blend_partner_user_id == user_id)
+        .values(blend_partner_user_id=None)
+    )
     db.execute(
         update(PlaylistCollaborator)
         .where(PlaylistCollaborator.added_by_user_id == user_id)
@@ -280,6 +339,18 @@ def update_settings(
     db: Session = Depends(get_db),
 ) -> PlaybackSettings:
     activity_changed = False
+    privacy = body.privacy
+    share = body.share_listening_activity
+    if privacy is not None and privacy.share_listening_activity is not None:
+        if share is not None and share != privacy.share_listening_activity:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "share_listening_activity and privacy.share_listening_activity "
+                    "disagree; send one of them, or both with the same value."
+                ),
+            )
+        share = privacy.share_listening_activity
     if body.crossfade_duration_sec is not None:
         if body.crossfade_duration_sec < 0 or body.crossfade_duration_sec > 12:
             raise HTTPException(
@@ -291,17 +362,53 @@ def update_settings(
         user.crossfade_enabled = body.crossfade_enabled
     if body.preferred_quality is not None:
         user.preferred_quality = body.preferred_quality
-    if body.share_listening_activity is not None:
-        if bool(user.share_listening_activity) != body.share_listening_activity:
+    if share is not None:
+        if bool(user.share_listening_activity) != share:
             activity_changed = True
-        user.share_listening_activity = body.share_listening_activity
+        user.share_listening_activity = share
     if body.dj_transitions_enabled is not None:
         user.dj_transitions_enabled = body.dj_transitions_enabled
+    if privacy is not None:
+        _apply_diagnostics_privacy(db, user, privacy)
     db.commit()
     db.refresh(user)
     if activity_changed:
         social_bus.notify()
     return _playback_settings(user)
+
+
+def _apply_diagnostics_privacy(
+    db: Session, user: User, privacy: PrivacySettingsUpdate
+) -> None:
+    """Store diagnostics consent; revoking it deletes the affected data now.
+
+    Runs in the settings request's transaction, so the consent flag and the
+    deletion of already uploaded events commit together. The user row is
+    locked first (a no-op on SQLite, whose write lock already serializes this
+    with uploads) so an upload in flight either commits before the deletion
+    below sees its rows, or re-reads the revoked consent and is refused.
+    """
+    diagnostics_service.lock_user_consents(db, user.id)
+    if privacy.diagnostics_transitions is not None:
+        user.privacy_diagnostics_transitions = privacy.diagnostics_transitions
+        if not privacy.diagnostics_transitions:
+            diagnostics_service.delete_user_events(
+                db,
+                user.id,
+                diagnostics_service.SETTING_KINDS["diagnostics_transitions"],
+            )
+    if privacy.diagnostics_audio_performance is not None:
+        user.privacy_diagnostics_audio_performance = privacy.diagnostics_audio_performance
+        if not privacy.diagnostics_audio_performance:
+            diagnostics_service.delete_user_events(
+                db,
+                user.id,
+                diagnostics_service.SETTING_KINDS["diagnostics_audio_performance"],
+            )
+    if privacy.diagnostics_include_tracks is not None:
+        user.privacy_diagnostics_include_tracks = privacy.diagnostics_include_tracks
+        if not privacy.diagnostics_include_tracks:
+            diagnostics_service.strip_user_track_ids(db, user.id)
 
 
 @router.get("/users/{user_id}/avatar")

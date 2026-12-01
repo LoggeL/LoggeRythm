@@ -42,8 +42,7 @@ import {
   effectiveSkipToIndex,
   effectiveToggleShuffle,
 } from '../connect/effectivePlayback';
-import { partyErrorDetail } from '../party/partyErrors';
-import { startPartyFromQueue, usePartySession } from '../party/partyRuntime';
+import { usePartySession } from '../party/partyRuntime';
 import { useTrackPresentationResolver } from '../components/player/TrackPresentationProvider';
 import { musicQueries } from '../data';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -214,6 +213,45 @@ export function QueueSurfaceGlobalFeedback({
       ) : null}
       <PlayerNoticeBanner />
     </>
+  );
+}
+
+/**
+ * Heading of the played tracks: one quiet line that folds them away. It never
+ * competes with the current track for attention.
+ */
+export function QueueHistoryToggle({
+  testID,
+  title,
+  count,
+  expanded,
+  onToggle,
+}: {
+  testID: string;
+  title: string;
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const countLabel = strings.common.trackCount(count);
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${countLabel}`}
+      accessibilityState={{ expanded }}
+      onPress={onToggle}
+      style={({ pressed }) => [styles.historyToggle, pressed ? styles.pressed : null]}
+    >
+      <AppText variant="caption" color="muted" numberOfLines={1} style={styles.historyTitle}>
+        {`${title} · ${countLabel}`}
+      </AppText>
+      <AppIcon
+        name={expanded ? 'chevron-up' : 'chevron-down'}
+        color={colors.textMuted}
+        size={18}
+      />
+    </Pressable>
   );
 }
 
@@ -407,8 +445,6 @@ export function QueueSurface({
     connectState.isControllingRemote && connectState.state !== null
       ? connectState.state.playback
       : null;
-  const [startingParty, setStartingParty] = useState(false);
-  const [partyStartError, setPartyStartError] = useState<string | null>(null);
   const playerError = usePlayerError();
   const { presentationFor } = useTrackPresentationResolver();
   const { queue: localQueue, status: snapshotStatus, shuffle: localShuffle, setShuffle, refresh: refreshQueue } =
@@ -451,6 +487,7 @@ export function QueueSurface({
     droppedOrder !== null && droppedOrder.snapshot === queue.rows ? droppedOrder.rows : queue.rows;
   /** The row whose move-up/move-down buttons are revealed. */
   const [moveControlsFor, setMoveControlsFor] = useState<string | null>(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const metadataEnabled = snapshotStatus.hasSnapshot && rows.length > 0;
   const cachedTracksQuery = useQuery({
     ...musicQueries.cachedTrackIds(),
@@ -463,15 +500,18 @@ export function QueueSurface({
     [queue.activeIndex, rows],
   );
   const locale = getActiveLocale();
+  // Played tracks stay folded behind their heading until asked for, so the
+  // queue opens on what is playing and what comes next.
   const sections: QueueUiSection[] = useMemo(
     () =>
       presentation.sections.map((section) => ({
         ...section,
+        data: section.kind === 'history' && !historyExpanded ? [] : section.data,
         title: sectionTitle(section.kind, section.data),
       })),
     // `locale` ensures memoized section titles refresh when active language switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [presentation.sections, locale],
+    [presentation.sections, historyExpanded, locale],
   );
   const snapshotVisual = resolveQueueSnapshotVisualState({
     hasSnapshot: snapshotStatus.hasSnapshot,
@@ -653,13 +693,27 @@ export function QueueSurface({
   ]);
 
   const renderItem = useCallback(
-    ({ item: { row, nativeIndex } }: SectionListRenderItemInfo<IndexedQueueRow<QueueSnapshotRow>, QueueUiSection>) =>
-      renderRow(row, nativeIndex, false),
+    ({ item: { row, nativeIndex }, section }: SectionListRenderItemInfo<IndexedQueueRow<QueueSnapshotRow>, QueueUiSection>) =>
+      section.kind === 'history' ? (
+        <View style={styles.historyRow}>{renderRow(row, nativeIndex, false)}</View>
+      ) : (
+        renderRow(row, nativeIndex, false)
+      ),
     [renderRow],
   );
 
+  const historyCount = presentation.historyCount;
+  const toggleHistory = useCallback(() => setHistoryExpanded((current) => !current), []);
   const renderSectionHeader = useCallback(
-    ({ section }: { section: QueueUiSection }) => (
+    ({ section }: { section: QueueUiSection }) => section.kind === 'history' ? (
+      <QueueHistoryToggle
+        testID={`queue-section-${section.kind}`}
+        title={section.title}
+        count={historyCount}
+        expanded={historyExpanded}
+        onToggle={toggleHistory}
+      />
+    ) : (
       <View testID={`queue-section-${section.kind}`} style={styles.sectionHeader}>
         <AppText
           accessibilityRole="header"
@@ -675,7 +729,7 @@ export function QueueSurface({
         </AppText>
       </View>
     ),
-    [],
+    [historyCount, historyExpanded, toggleHistory],
   );
 
   const draggedIndex =
@@ -812,38 +866,6 @@ export function QueueSurface({
           actionLabel={strings.party.openParty}
           onAction={() => onOpenParty(bannerParty.code)}
         />
-      ) : (
-        <View style={styles.tools}>
-          <QueueTool
-            testID="queue-start-party"
-            icon="account-group-outline"
-            label={startingParty ? strings.party.startingParty : strings.party.startParty}
-            accessibilityLabel={strings.party.startParty}
-            busy={startingParty}
-            disabled={startingParty || mutationPending}
-            onPress={() => {
-              setStartingParty(true);
-              setPartyStartError(null);
-              startPartyFromQueue().then(
-                (party) => onOpenParty(party.code),
-                (error: unknown) =>
-                  setPartyStartError(strings.party.startPartyFailed(partyErrorDetail(error))),
-              ).finally(() => setStartingParty(false));
-            }}
-          />
-          <QueueTool
-            testID="queue-join-party"
-            icon="key-variant"
-            label={strings.connect.joinJam}
-            accessibilityLabel={strings.connect.joinJam}
-            busy={false}
-            disabled={startingParty || mutationPending}
-            onPress={() => showDevicePicker('jam')}
-          />
-        </View>
-      )}
-      {partyStartError !== null ? (
-        <PartyNotice testID="queue-party-start-error" tone="danger" message={partyStartError} />
       ) : null}
 
       <QueueSurfaceGlobalFeedback embedded={embedded} playerError={playerError} />
@@ -1054,6 +1076,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   sectionTitle: { flex: 1 },
+  historyToggle: {
+    minHeight: metrics.minimumTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  historyTitle: { flex: 1 },
+  historyRow: { opacity: opacity.played },
   tailWrap: { paddingTop: spacing.lg, gap: spacing.xs },
   tail: {
     flexDirection: 'row',

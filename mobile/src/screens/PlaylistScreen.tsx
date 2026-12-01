@@ -12,6 +12,7 @@ import { PlaylistDeleteSheet } from '../components/library/PlaylistDeleteSheet';
 import { PlaylistDuplicatesSheet } from '../components/library/PlaylistDuplicatesSheet';
 import { PlaylistEditSheet, usePlaylistEditForm } from '../components/library/PlaylistEditSheet';
 import { PlaylistHero } from '../components/library/PlaylistHero';
+import { resolveBlendMembers } from '../components/PlaylistArtwork';
 import {
   PlaylistFilterSortBar,
   filterAndSortPlaylistTracks,
@@ -436,6 +437,11 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     rawCoverUrl === null || rawCoverUrl === undefined
       ? null
       : resolveServerUrl(rawCoverUrl, apiBase);
+  const artworkSource = detail ?? seededSummary ?? null;
+  const blendMembers =
+    props.kind === 'playlist' && artworkSource !== null
+      ? resolveBlendMembers(artworkSource, apiBase)
+      : null;
   const ownerName = detail?.owner_name ?? seededSummary?.owner_name ?? null;
   const description = detail?.description ?? seededSummary?.description ?? null;
   const trackCount = detail !== undefined || props.kind === 'liked'
@@ -500,6 +506,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
       <PlaylistHero
         title={title}
         coverUrl={coverUrl}
+        blendMembers={blendMembers}
         liked={props.kind === 'liked'}
         ownerName={ownerName}
         onOpenOwner={

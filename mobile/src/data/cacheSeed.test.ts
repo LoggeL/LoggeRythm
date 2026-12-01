@@ -191,6 +191,8 @@ describe('cacheSeed', () => {
       is_collaborator: false,
       can_edit_tracks: true,
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
     };
     const community: PlaylistSummary = {
       id: 44,
@@ -207,6 +209,8 @@ describe('cacheSeed', () => {
       is_collaborator: false,
       can_edit_tracks: false,
       collaborator_count: 0,
+      is_blend: false,
+      blend_members: [],
     };
     client.setQueryData(queryKeys.playlists.owned('scope-a'), [owned]);
     client.setQueryData(queryKeys.playlists.public('scope-a'), [community]);
@@ -241,6 +245,11 @@ describe('cacheSeed', () => {
       ],
       collaborator_count: 1,
       revision: 3,
+      is_blend: true,
+      blend_members: [
+        { id: 1, display_name: 'Alex', avatar_url: '/api/users/1/avatar' },
+        { id: 2, display_name: 'Sam', avatar_url: null },
+      ],
       tracks: [sampleTrack()],
     };
     client.setQueryData(queryKeys.playlists.detail('scope-a', 12), detail);
@@ -259,6 +268,11 @@ describe('cacheSeed', () => {
       is_collaborator: false,
       can_edit_tracks: true,
       collaborator_count: 1,
+      is_blend: true,
+      blend_members: [
+        { id: 1, display_name: 'Alex', avatar_url: '/api/users/1/avatar' },
+        { id: 2, display_name: 'Sam', avatar_url: null },
+      ],
     });
   });
 

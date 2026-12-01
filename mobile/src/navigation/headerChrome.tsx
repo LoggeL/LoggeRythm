@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { DarkTheme, type Theme } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { tryResolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
 import { presentError } from '../auth/presentationError';
-import BrandLockup from '../components/BrandLockup';
 import {
   createFocusRingController,
   FocusRingOverlay,
@@ -15,6 +15,7 @@ import { strings } from '../localization';
 import { stackTransitionOptions } from '../navigationPolicy';
 import { colors, metrics, opacity, radii, spacing, typography } from '../theme';
 import { androidUpdateAttention, useAndroidUpdateSnapshot } from '../update/androidUpdateStore';
+import { useTvEnvironment } from '../tv';
 import { rootNavigation } from './rootNavigation';
 
 /** React Navigation chrome (container background, headers) from the theme tokens. */
@@ -54,7 +55,7 @@ export function buildSectionScreenOptions(
 }
 
 /**
- * Round avatar in every stack header; opens the Profile modal route. While an
+ * Round avatar at the end of each tab root's title row; opens the Profile modal route. While an
  * Android update waits in the profile (an offered update, or a final install
  * failure not yet seen), an accent dot marks the avatar and the button label
  * says which of the two it is.
@@ -126,6 +127,15 @@ export function ProfileButton() {
   );
 }
 
+/**
+ * Trailing Profile entry of a tab root's title row. Android TV renders none:
+ * its navigation rail already carries Profile.
+ */
+export function TabRootProfileAction() {
+  const tv = useTvEnvironment();
+  return tv.isTv ? null : <ProfileButton />;
+}
+
 /** Header action of the Profile route. A failed sign-out is reported, never swallowed. */
 export function LogoutButton() {
   const { logout } = useAuth();
@@ -167,35 +177,28 @@ export function LogoutButton() {
   );
 }
 
-/** Brand lockup shown instead of a text title on the five tab roots. */
-export function RootHeaderTitle({ title }: { title: string }) {
-  return (
-    <BrandLockup
-      compact
-      horizontal
-      accessibilityRole="header"
-      accessibilityLabel={`${strings.common.appName}, ${title}`}
-    />
-  );
-}
+/**
+ * Tab roots carry no native stack header: their in-content `ScreenHeader`
+ * is the one title row and holds the `ProfileButton` itself. On Android TV
+ * `TvNavigationRail` presents the brand lockup and Profile entry instead.
+ */
+export const tabRootOptions: NativeStackNavigationOptions = { headerShown: false };
 
 /**
- * Header options of a tab root: brand lockup on the left and profile on the
- * right on phones; hidden on Android TV where `TvNavigationRail` already
- * presents the brand lockup and Profile entry persistently on the left edge.
+ * Frame of a tab root without a native header: pads the status-bar inset that
+ * the header used to absorb. TV has no status bar and keeps its own padding.
  */
-export function brandedRootOptions(
-  title: string,
-  isTv = false,
-): NativeStackNavigationOptions {
-  if (isTv) {
-    return { headerShown: false };
-  }
-  return {
-    headerShown: true,
-    headerTitle: () => <RootHeaderTitle title={title} />,
-    headerRight: () => <ProfileButton />,
-  };
+export function TabRootFrame({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const tv = useTvEnvironment();
+  return (
+    <View
+      testID="tab-root-frame"
+      style={[styles.tabRootFrame, { paddingTop: tv.isTv ? 0 : insets.top }]}
+    >
+      {children}
+    </View>
+  );
 }
 
 const AVATAR_SIZE = metrics.headerAvatar;
@@ -203,6 +206,7 @@ const AVATAR_SIZE = metrics.headerAvatar;
 const DOT_INSET = (metrics.minimumTouchTarget - metrics.headerAvatar) / 2;
 
 const styles = StyleSheet.create({
+  tabRootFrame: { flex: 1, backgroundColor: colors.background },
   profileButton: {
     width: metrics.minimumTouchTarget,
     height: metrics.minimumTouchTarget,

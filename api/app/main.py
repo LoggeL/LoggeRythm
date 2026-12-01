@@ -40,6 +40,7 @@ from .routers import (
     browse,
     compatibility,
     connect,
+    diagnostics,
     dj,
     download_templates,
     follows,
@@ -57,6 +58,7 @@ from .routers import (
     stream,
 )
 from .services import deezer_client, import_jobs, likes_dedup, radar_preload, storage
+from .services import diagnostics as diagnostics_service
 
 app = FastAPI(title="LoggeRythm API", version=API_VERSION)
 
@@ -164,6 +166,9 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.share_listening_activity,
     User.__table__.c.preferred_quality,
     User.__table__.c.dj_transitions_enabled,
+    User.__table__.c.privacy_diagnostics_transitions,
+    User.__table__.c.privacy_diagnostics_audio_performance,
+    User.__table__.c.privacy_diagnostics_include_tracks,
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
     User.__table__.c.sessions_valid_after,
@@ -174,6 +179,8 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     ImportJob.__table__.c.target_playlist_id,
     ImportJob.__table__.c.create_playlist_name,
     ImportJob.__table__.c.created_playlist_id,
+    Playlist.__table__.c.is_blend,
+    Playlist.__table__.c.blend_partner_user_id,
 )
 _PORTABLE_COLUMN_BACKFILLS: dict[tuple[str, str], str] = {
     (
@@ -187,6 +194,44 @@ _PORTABLE_COLUMN_BACKFILLS: dict[tuple[str, str], str] = {
         ") "
         "WHERE added_by_user_id IS NULL"
     ),
+    # Blends created before ``is_blend`` existed are recognizable only by the
+    # shape ``create_blend_playlist`` gave them: a playlist named "Blend: A × B"
+    # that is collaborative or still has a collaborator (turning collaboration
+    # off keeps collaborators as read-only members). The SQL avoids ``%``:
+    # ``exec_driver_sql`` hands it to pyformat drivers (psycopg) verbatim, where
+    # a bare ``%`` is a placeholder. SUBSTR/REPLACE/EXISTS and the TRUE literal
+    # behave the same on SQLite and PostgreSQL.
+    ("playlists", "is_blend"): (
+        "UPDATE playlists SET is_blend = TRUE "
+        "WHERE SUBSTR(name, 1, 7) = 'Blend: ' "
+        "AND REPLACE(name, ' × ', '') <> name "
+        "AND ("
+        "is_collaborative = TRUE "
+        "OR EXISTS ("
+        "SELECT 1 FROM playlist_collaborators "
+        "WHERE playlist_collaborators.playlist_id = playlists.id"
+        ")"
+        ")"
+    ),
+    # Legacy blends did not record their partner: the earliest-joined
+    # collaborator at migration time is the best evidence of who it was. A
+    # legacy blend without collaborators keeps NULL and shows only the owner.
+    ("playlists", "blend_partner_user_id"): (
+        "UPDATE playlists SET blend_partner_user_id = ("
+        "SELECT playlist_collaborators.user_id FROM playlist_collaborators "
+        "WHERE playlist_collaborators.playlist_id = playlists.id "
+        "ORDER BY playlist_collaborators.joined_at, playlist_collaborators.id "
+        "LIMIT 1"
+        ") "
+        "WHERE is_blend = TRUE"
+    ),
+}
+# Backfills that read other tables. A database that predates such a table
+# cannot hold the rows the backfill looks for (blends were introduced after
+# collaborative playlists), so the backfill has nothing to do there.
+_PORTABLE_BACKFILL_SOURCE_TABLES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("playlists", "is_blend"): ("playlist_collaborators",),
+    ("playlists", "blend_partner_user_id"): ("playlist_collaborators",),
 }
 _PORTABLE_INDEX_MIGRATIONS = (
     *(
@@ -266,7 +311,12 @@ def _run_column_migrations(target_engine=None) -> None:
             )
             cols.add(column.name)
             backfill_sql = _PORTABLE_COLUMN_BACKFILLS.get((table, column.name))
-            if backfill_sql is not None:
+            source_tables = _PORTABLE_BACKFILL_SOURCE_TABLES.get(
+                (table, column.name), ()
+            )
+            if backfill_sql is not None and all(
+                columns(source) for source in source_tables
+            ):
                 conn.exec_driver_sql(backfill_sql)
 
         for index in _PORTABLE_INDEX_MIGRATIONS:
@@ -292,7 +342,8 @@ def _bootstrap_admin() -> None:
 
 
 def _cleanup_loop() -> None:
-    """Daemon: evict tracks past the retention window every few hours.
+    """Daemon: every few hours, evict tracks past the retention window and
+    delete client diagnostics past their 90-day retention.
 
     A failure stops the daemon (no silent retry loop). The failure is recorded
     so ``/api/admin/status`` reports that automatic cleanup is down until the
@@ -304,16 +355,20 @@ def _cleanup_loop() -> None:
         time.sleep(6 * 3600)
         try:
             result = storage.cleanup_old()
+            pruned = diagnostics_service.prune_all_expired()
         except BaseException as exc:
             storage.record_cleanup_daemon_failure(exc)
             print(
-                "Storage cleanup daemon STOPPED: automatic eviction is disabled "
-                f"until restart. Cause: {type(exc).__name__}: {exc}",
+                "Storage cleanup daemon STOPPED: automatic eviction of tracks and "
+                "expired diagnostics is disabled until restart. "
+                f"Cause: {type(exc).__name__}: {exc}",
                 flush=True,
             )
             raise
         if result.get("removed"):
             print(f"Storage cleanup: removed {result['removed']} stale tracks.")
+        if pruned:
+            print(f"Diagnostics retention: removed {pruned} expired events.")
 
 
 @app.on_event("startup")
@@ -328,6 +383,9 @@ def _startup() -> None:
     deezer_client.init_session()
     storage.reconcile()  # backfill DB rows for pre-existing files
     storage.cleanup_old()  # evict stale tracks on boot
+    pruned = diagnostics_service.prune_all_expired()  # then every 6 h in _cleanup_loop
+    if pruned:
+        print(f"Diagnostics retention: removed {pruned} expired events.")
     threading.Thread(target=_cleanup_loop, daemon=True).start()
     radar_preload.start()  # background worker that pre-caches new radar tracks
     likes_dedup.start()  # background worker that backfills ISRCs and merges duplicate likes
@@ -369,6 +427,7 @@ app.include_router(social.router)
 app.include_router(stats.router)
 app.include_router(home.router)
 app.include_router(dj.router)
+app.include_router(diagnostics.router)
 
 # Install after every router so the dependency walk sees the complete API.
 install_auth_openapi(app)

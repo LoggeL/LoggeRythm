@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/error';
 import type { PlaylistIncomingInvitation } from '../../api/types';
 import { libraryStrings } from '../../screens/libraryStrings';
+import { BlendCover } from '../ui';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
 import {
   invitationResponseErrorMessage,
@@ -51,6 +52,8 @@ function invitation(
       track_count: 14,
       collaborator_count: 2,
       owner,
+      is_blend: false,
+      blend_members: [],
     },
     invited_by: owner,
     created_at: '2026-11-25T10:00:00Z',
@@ -109,6 +112,40 @@ describe('LibraryInvitationsContent', () => {
     expect(textContent(decline)).toContain(libraryStrings.library.declineInvitation);
     (decline.props.onPress as () => void)();
     expect(props.onDecline).toHaveBeenCalledExactlyOnceWith(props.invitations?.[1]);
+  });
+
+  /** Expands function components until a cover primitive (Artwork or BlendCover). */
+  function covers(tree: unknown): { type: string; props: Record<string, unknown> }[] {
+    return (function collect(node: unknown): { type: string; props: Record<string, unknown> }[] {
+      if (node === null || typeof node !== 'object') return [];
+      if (Array.isArray(node)) return node.flatMap(collect);
+      const element = node as { type: unknown; props: Record<string, unknown> };
+      if (element.type === BlendCover) return [{ type: 'BlendCover', props: element.props }];
+      if (element.type === 'Artwork') return [{ type: 'Artwork', props: element.props }];
+      if (typeof element.type === 'function') {
+        return collect((element.type as (p: unknown) => unknown)(element.props));
+      }
+      return collect(element.props.children);
+    })(tree);
+  }
+
+  it('draws the members\' avatar cover for an invitation to a blend', () => {
+    const partner = { id: 6, display_name: 'Jule', avatar_url: '/api/users/6/avatar?v=3' };
+    const blend = invitation(3);
+    blend.playlist = {
+      ...blend.playlist,
+      name: 'Blend: Tariq × Jule',
+      is_blend: true,
+      blend_members: [owner, partner],
+    };
+    const [cover, ...rest] = covers(render({ invitations: [blend] }).tree);
+    expect(rest).toEqual([]);
+    expect(cover.type).toBe('BlendCover');
+    expect(cover.props.testID).toBe('library-invitation-3-cover');
+    expect(cover.props.members).toEqual([
+      owner,
+      { ...partner, avatar_url: 'https://music.test/api/users/6/avatar?v=3' },
+    ]);
   });
 
   it('resolves the cover against the API base', () => {

@@ -60,6 +60,7 @@ import {
   accountOfflinePlaylistSummaries,
 } from './offlineScreenModel';
 import { playlistFailureMessage } from './playlistFeedback';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 
 export {
   LibraryDownloadsList,
@@ -595,13 +596,16 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                 title={libraryStrings.library.title}
                 style={styles.gutter}
                 action={
-                  <IconButton
-                    testID="library-create-playlist"
-                    icon="plus"
-                    variant="filled"
-                    accessibilityLabel={libraryStrings.library.createPlaylist}
-                    onPress={openCreateSheet}
-                  />
+                  <>
+                    <IconButton
+                      testID="library-create-playlist"
+                      icon="plus"
+                      variant="filled"
+                      accessibilityLabel={libraryStrings.library.createPlaylist}
+                      onPress={openCreateSheet}
+                    />
+                    <TabRootProfileAction />
+                  </>
                 }
               />
               <LibraryInvitations

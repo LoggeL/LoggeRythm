@@ -153,6 +153,18 @@ export interface UserStats {
   top_artists_month: StatEntry[];
 }
 
+/** Account-level privacy choices; every field is opt-in (default off). */
+export interface PrivacySettings {
+  /** Same value as the top-level `PlaybackSettings.share_listening_activity`. */
+  share_listening_activity: boolean;
+  /** Android may upload transition diagnostics (Smart crossfade, DJ). */
+  diagnostics_transitions: boolean;
+  /** Android may upload mixer performance diagnostics (underruns, clipping). */
+  diagnostics_audio_performance: boolean;
+  /** Uploaded diagnostics may name the tracks involved. */
+  diagnostics_include_tracks: boolean;
+}
+
 export interface PlaybackSettings {
   crossfade_enabled: boolean;
   crossfade_duration_sec: number;
@@ -160,6 +172,58 @@ export interface PlaybackSettings {
   share_listening_activity?: boolean;
   /** Beat-matched DJ transitions; only the Android player implements them. */
   dj_transitions_enabled?: boolean;
+  privacy: PrivacySettings;
+}
+
+/** PATCH /me/settings body: omitted fields stay unchanged. */
+export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy">> & {
+  privacy?: Partial<PrivacySettings>;
+};
+
+export type DiagnosticKind = "smart" | "dj" | "mixer";
+
+export interface DiagnosticCodeSummary {
+  kind: DiagnosticKind;
+  code: string;
+  count: number;
+  users: number;
+  /** Distinct (user, device model) pairs. */
+  devices: number;
+  first_seen: string;
+  last_seen: string;
+  top_app_versions: { app_version: string; count: number }[];
+}
+
+export interface AdminDiagnosticsOverview {
+  days: number;
+  retention_days: number;
+  since: string;
+  total_events: number;
+  codes: DiagnosticCodeSummary[];
+}
+
+export type DiagnosticDetailValue = string | number | boolean;
+
+export interface AdminDiagnosticEvent {
+  id: number;
+  event_id: string;
+  user_id: number;
+  user_display_name: string | null;
+  kind: DiagnosticKind;
+  code: string;
+  detail: Record<string, DiagnosticDetailValue>;
+  from_track_id: string | null;
+  to_track_id: string | null;
+  app_version: string;
+  device_model: string;
+  android_sdk: number;
+  created_at_ms: number;
+  received_at: string;
+}
+
+export interface AdminDiagnosticEventsPage {
+  events: AdminDiagnosticEvent[];
+  next_before: number | null;
 }
 
 export type TrackTransitionKind = "crossfade" | "smart-crossfade";
@@ -459,6 +523,10 @@ export interface PlaylistInvitationPlaylist {
   track_count: number;
   collaborator_count: number;
   owner: PlaylistCollaboratorUser;
+  /** See PlaylistSummary.is_blend. */
+  is_blend?: boolean;
+  /** See PlaylistSummary.blend_members. */
+  blend_members?: PlaylistCollaboratorUser[];
 }
 
 /** A pending invitation addressed to the current account. */
@@ -499,6 +567,10 @@ export interface PlaylistSummary {
   is_collaborator?: boolean;
   can_edit_tracks?: boolean;
   collaborator_count?: number;
+  /** True for playlists created via POST /api/playlists/blend/{other_user_id}. */
+  is_blend?: boolean;
+  /** Blend: [owner, partner]; [owner] once the partner left; [] for non-blends. */
+  blend_members?: PlaylistCollaboratorUser[];
 }
 
 export interface Playlist {
@@ -517,6 +589,10 @@ export interface Playlist {
   collaborators?: PlaylistCollaborator[];
   collaborator_count?: number;
   revision?: number;
+  /** See PlaylistSummary.is_blend. */
+  is_blend?: boolean;
+  /** See PlaylistSummary.blend_members. */
+  blend_members?: PlaylistCollaboratorUser[];
   tracks: PlaylistTrack[];
 }
 

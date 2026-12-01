@@ -37,6 +37,8 @@ const playlist: PlaylistSummary = {
   is_collaborator: false,
   can_edit_tracks: true,
   collaborator_count: 0,
+  is_blend: false,
+  blend_members: [],
 };
 
 describe('LibraryPlaylistRow', () => {
@@ -110,6 +112,31 @@ describe('LibraryPlaylistRow', () => {
       `${libraryStrings.library.sharedBy('Jule')} · ${libraryStrings.common.tracks(12)} · Evening`,
       libraryStrings.library.collaborative,
     ]);
+  });
+
+  it('draws a blend from both members’ profile pictures instead of the track cover', () => {
+    const row = LibraryPlaylistRow({
+      playlist: {
+        ...playlist,
+        id: 11,
+        name: 'Blend: Logge × Jule',
+        is_collaborative: true,
+        collaborator_count: 1,
+        is_blend: true,
+        blend_members: [
+          { id: 1, display_name: 'Logge', avatar_url: '/api/users/1/avatar?v=3' },
+          { id: 2, display_name: 'Jule', avatar_url: null },
+        ],
+      },
+      apiBase: 'https://music.test',
+      onOpenPlaylist: vi.fn(),
+    });
+
+    expect(byType(row, 'Image').map((image) => image.props.source)).toEqual([
+      { uri: 'https://music.test/api/users/1/avatar?v=3' },
+    ]);
+    expect(byTestId(row, 'library-playlist-11-cover-member-1-initials')).toBeDefined();
+    expect(textContent(row)).toContain('J');
   });
 });
 

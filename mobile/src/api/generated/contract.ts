@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "63e834b8a8294f663a04137370195f93b55d06dd48edb841a0f5564bce36a274" as const;
+export const GENERATED_OPENAPI_SHA256 = "58d994320ddb4a91687714f7197e6b4cdc6a2ed90583a12a75142c2d0290e421" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -812,12 +812,14 @@ export interface PlaylistDeduplicateResultWire {
   revision: number;
 }
 export interface PlaylistDetailWire {
+  blend_members?: PlaylistCollaboratorUserWire[];
   can_edit_tracks?: boolean;
   collaborator_count?: number;
   collaborators?: PlaylistCollaboratorOutWire[];
   cover_url?: string | null;
   description?: string | null;
   id: number;
+  is_blend?: boolean;
   is_collaborative?: boolean;
   is_collaborator?: boolean;
   is_owner?: boolean;
@@ -854,9 +856,11 @@ export interface PlaylistInvitationCreateWire {
   user_id: number;
 }
 export interface PlaylistInvitationPlaylistWire {
+  blend_members: PlaylistCollaboratorUserWire[];
   collaborator_count?: number;
   cover_url?: string | null;
   description?: string | null;
+  is_blend: boolean;
   name: string;
   owner: PlaylistCollaboratorUserWire;
   playlist_id: number;
@@ -888,11 +892,13 @@ export interface PlaylistSearchResultWire {
   track_count?: number;
 }
 export interface PlaylistSummaryWire {
+  blend_members?: PlaylistCollaboratorUserWire[];
   can_edit_tracks?: boolean;
   collaborator_count?: number;
   cover_url?: string | null;
   description?: string | null;
   id: number;
+  is_blend?: boolean;
   is_collaborative?: boolean;
   is_collaborator?: boolean;
   is_owner?: boolean;

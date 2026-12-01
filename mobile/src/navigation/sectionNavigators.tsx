@@ -2,15 +2,15 @@ import React, { useMemo } from 'react';
 import {
   createNativeStackNavigator,
   type NativeStackNavigationOptions,
+  type NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
-import { useTvEnvironment } from '../tv';
 import {
-  ProfileButton,
-  brandedRootOptions,
+  TabRootFrame,
   buildSectionScreenOptions,
+  tabRootOptions,
 } from './headerChrome';
 import {
   AlbumRoute,
@@ -28,74 +28,69 @@ import {
 } from './routes';
 import type { SectionStackParams } from './types';
 
+type SectionRootProps<Name extends keyof SectionStackParams> = NativeStackScreenProps<SectionStackParams, Name>;
+
 const SectionStack = createNativeStackNavigator<SectionStackParams>();
 
 type SectionRootName = 'Home' | 'Search' | 'Discover' | 'Radio' | 'Library';
 
-const profileHeader = () => <ProfileButton />;
-
-function createDetailOptionBuilders(isTv: boolean) {
-  const headerRight = isTv ? undefined : profileHeader;
+/** Detail screens show back + title only; Profile lives on the tab roots. */
+function createDetailOptionBuilders() {
   return {
     mix: ({ route }: { route: { params: SectionStackParams['Mix'] } }): NativeStackNavigationOptions => ({
       title: route.params.title || strings.home.mixes,
-      headerRight,
     }),
     radar: {
       title: strings.home.releaseRadar,
-      headerRight,
     } satisfies NativeStackNavigationOptions,
     album: ({ route }: { route: { params: SectionStackParams['Album'] } }): NativeStackNavigationOptions => ({
       title: route.params.title || strings.navigation.album,
-      headerRight,
     }),
     genre: ({ route }: { route: { params: SectionStackParams['Genre'] } }): NativeStackNavigationOptions => ({
       title: route.params.name || strings.navigation.genre,
-      headerRight,
     }),
     artist: ({ route }: { route: { params: SectionStackParams['Artist'] } }): NativeStackNavigationOptions => ({
       title: route.params.name || strings.navigation.artist,
-      headerRight,
     }),
     playlist: ({ route }: { route: { params?: SectionStackParams['Playlist'] } }): NativeStackNavigationOptions => ({
       title: route.params?.name || strings.navigation.playlists,
-      headerRight,
     }),
     userProfile: ({ route }: { route: { params?: SectionStackParams['UserProfile'] } }): NativeStackNavigationOptions => ({
       title: route.params?.name || strings.profile.publicProfileTitle,
-      headerRight,
     }),
   };
 }
 
 /**
- * One factory for the five tab stacks: the tab's root screen with the branded
- * header, followed by the shared detail routes. Options are memoized per
- * locale, reduced-motion, and TV mode so detail screens avoid unnecessary
- * option-object churn on re-renders.
+ * One factory for the five tab stacks: the tab's root screen without a native
+ * header (its in-content title row is the only one), followed by the shared
+ * detail routes. Detail options are memoized per locale and reduced-motion so
+ * detail screens avoid unnecessary option-object churn on re-renders.
  */
-function createSectionNavigator(
-  initialRouteName: SectionRootName,
-  title: () => string,
-  rootScreen: (options: NativeStackNavigationOptions) => React.ReactElement,
+function createSectionNavigator<Name extends SectionRootName>(
+  initialRouteName: Name,
+  RootComponent: React.ComponentType<SectionRootProps<Name>>,
 ) {
+  function FramedRoot(props: SectionRootProps<Name>) {
+    return (
+      <TabRootFrame>
+        <RootComponent {...props} />
+      </TabRootFrame>
+    );
+  }
+  FramedRoot.displayName = `${initialRouteName}Root`;
+
   function SectionNavigator() {
     const localeRevision = useLocaleRevision();
     const reducedMotion = useReducedMotion();
-    const tv = useTvEnvironment();
     const screenOptions = useMemo(
       () => buildSectionScreenOptions(reducedMotion),
       [reducedMotion],
     );
-    const rootOptions = useMemo(
-      () => brandedRootOptions(title(), tv.isTv),
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- title() reads strings for active locale
-      [localeRevision, tv.isTv],
-    );
     const detailOptions = useMemo(
-      () => createDetailOptionBuilders(tv.isTv),
+      () => createDetailOptionBuilders(),
       // eslint-disable-next-line react-hooks/exhaustive-deps -- localized fallback titles track localeRevision
-      [localeRevision, tv.isTv],
+      [localeRevision],
     );
 
     return (
@@ -103,7 +98,11 @@ function createSectionNavigator(
         initialRouteName={initialRouteName}
         screenOptions={screenOptions}
       >
-        {rootScreen(rootOptions)}
+        <SectionStack.Screen
+          name={initialRouteName}
+          component={FramedRoot as React.ComponentType<object>}
+          options={tabRootOptions}
+        />
         <SectionStack.Screen
           name="Mix"
           component={MixRoute}
@@ -146,32 +145,8 @@ function createSectionNavigator(
   return SectionNavigator;
 }
 
-export const HomeNavigator = createSectionNavigator(
-  'Home',
-  () => strings.navigation.home,
-  (options) => <SectionStack.Screen name="Home" component={HomeRoute} options={options} />,
-);
-
-export const SearchNavigator = createSectionNavigator(
-  'Search',
-  () => strings.navigation.search,
-  (options) => <SectionStack.Screen name="Search" component={SearchRoute} options={options} />,
-);
-
-export const DiscoverNavigator = createSectionNavigator(
-  'Discover',
-  () => strings.navigation.discover,
-  (options) => <SectionStack.Screen name="Discover" component={DiscoverRoute} options={options} />,
-);
-
-export const RadioNavigator = createSectionNavigator(
-  'Radio',
-  () => strings.navigation.radio,
-  (options) => <SectionStack.Screen name="Radio" component={RadioRoute} options={options} />,
-);
-
-export const LibraryNavigator = createSectionNavigator(
-  'Library',
-  () => strings.navigation.library,
-  (options) => <SectionStack.Screen name="Library" component={LibraryRoute} options={options} />,
-);
+export const HomeNavigator = createSectionNavigator('Home', HomeRoute);
+export const SearchNavigator = createSectionNavigator('Search', SearchRoute);
+export const DiscoverNavigator = createSectionNavigator('Discover', DiscoverRoute);
+export const RadioNavigator = createSectionNavigator('Radio', RadioRoute);
+export const LibraryNavigator = createSectionNavigator('Library', LibraryRoute);

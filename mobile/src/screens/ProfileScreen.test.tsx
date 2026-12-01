@@ -152,15 +152,7 @@ function byType(node: React.ReactNode, type: unknown): React.ReactElement<Elemen
   return found;
 }
 
-function renderOverview(
-  sleepSheetOpen = false,
-  effectsSheetOpen = false,
-) {
-  const setSleepSheetOpen = vi.fn();
-  const setEffectsSheetOpen = vi.fn();
-  mocks.useState
-    .mockReturnValueOnce([sleepSheetOpen, setSleepSheetOpen])
-    .mockReturnValueOnce([effectsSheetOpen, setEffectsSheetOpen]);
+function renderOverview() {
   const callbacks = {
     onOpenPlaybackSettings: vi.fn(),
     onOpenDevicesStorageSettings: vi.fn(),
@@ -170,8 +162,6 @@ function renderOverview(
   return {
     tree: ProfileScreen(callbacks),
     callbacks,
-    setSleepSheetOpen,
-    setEffectsSheetOpen,
   };
 }
 
@@ -234,15 +224,14 @@ describe('ProfileScreen overview', () => {
     );
   });
 
-  it('renders a concise overview without duplicating the native header or embedding detail settings panels', () => {
+  it('renders a concise overview: identity and one menu, no player tools or stats', () => {
     const { tree, callbacks } = renderOverview();
 
     expect(scrollOrder(tree)).toEqual([
       'ProfileIdentityCard',
-      'ProfileQuickActions',
       'ProfileSettingsMenu',
-      'ListeningStatsPanel',
     ]);
+    expect(elements(tree).some((el) => el.type === 'BottomSheet')).toBe(false);
     expect(elements(tree).some((el) => el.type === ProfileBackgroundUpdateCheck)).toBe(true);
     expect(elements(tree).some((el) => el.type === ProfileUrgentUpdateCard)).toBe(false);
     expect(byType(tree, 'ProfileIdentityCard').props.compact).toBe(true);
@@ -251,11 +240,7 @@ describe('ProfileScreen overview', () => {
     expect(menu.props.onOpenPlaybackSettings).toBe(callbacks.onOpenPlaybackSettings);
     expect(menu.props.onOpenDevicesStorageSettings).toBe(callbacks.onOpenDevicesStorageSettings);
     expect(menu.props.onOpenAccountAppSettings).toBe(callbacks.onOpenAccountAppSettings);
-
-    const quick = byType(tree, 'ProfileQuickActions');
-    expect(quick.props.onOpenInsights).toBe(callbacks.onOpenInsights);
-    (quick.props.onOpenDevices as () => void)();
-    expect(mocks.showDevicePicker).toHaveBeenCalledExactlyOnceWith('devices');
+    expect(menu.props.onOpenInsights).toBe(callbacks.onOpenInsights);
   });
 
   it('surfaces the urgent Android update card at the top slot when an update needs attention', () => {
@@ -266,9 +251,7 @@ describe('ProfileScreen overview', () => {
     expect(scrollOrder(tree)).toEqual([
       'ProfileUrgentUpdateCard',
       'ProfileIdentityCard',
-      'ProfileQuickActions',
       'ProfileSettingsMenu',
-      'ListeningStatsPanel',
     ]);
     expect(elements(tree).some((el) => el.type === ProfileBackgroundUpdateCheck)).toBe(false);
   });
@@ -279,50 +262,11 @@ describe('ProfileScreen overview', () => {
       mocks.tvEnv.isTv = isTv;
       for (const isAdmin of [false, true]) {
         mocks.useAuth.mockReturnValue({ ...auth, user: { ...auth.user, is_admin: isAdmin } });
-        const panel = elements(renderOverview(false, false).tree).find((el) => el.type === 'AdminHubPanel');
+        const panel = elements(renderOverview().tree).find((el) => el.type === 'AdminHubPanel');
         expect(Boolean(panel)).toBe(isAdmin);
         if (panel) expect(panel.props.currentUserId).toBe(auth.user.id);
       }
     }
-  });
-
-  it('opens and closes quick Sleep Timer and Audio Effects sheets and tracks TV checkpoints', () => {
-    mocks.tvEnv = {
-      isTv: true,
-      overscan: { top: 27, right: 48, bottom: 27, left: 48 },
-      contentPaddingHorizontal: 28,
-      gridGap: 16,
-    };
-
-    const closed = renderOverview(false, false);
-    const quick = byType(closed.tree, 'ProfileQuickActions');
-    (quick.props.onOpenSleepTimer as () => void)();
-    expect(mocks.pushCheckpoint).toHaveBeenCalledWith('profile-sleep-timer');
-    expect(closed.setSleepSheetOpen).toHaveBeenCalledWith(true);
-
-    (quick.props.onOpenAudioEffects as () => void)();
-    expect(mocks.pushCheckpoint).toHaveBeenCalledWith('profile-audio-effects');
-    expect(closed.setEffectsSheetOpen).toHaveBeenCalledWith(true);
-
-    expect(elements(byTestId(closed.tree, 'profile-quick-sleep-sheet')).some((el) => el.type === 'SleepTimerPanel'))
-      .toBe(false);
-    expect(elements(byTestId(closed.tree, 'profile-quick-audio-effects-sheet')).some((el) => el.type === 'AudioEffectsSheet'))
-      .toBe(false);
-
-    mocks.useState.mockReset();
-    const open = renderOverview(true, true);
-    const sleepSheet = byTestId(open.tree, 'profile-quick-sleep-sheet');
-    const effectsSheet = byTestId(open.tree, 'profile-quick-audio-effects-sheet');
-    expect(elements(sleepSheet).some((el) => el.type === 'SleepTimerPanel')).toBe(true);
-    expect(elements(effectsSheet).some((el) => el.type === 'AudioEffectsSheet')).toBe(true);
-
-    (sleepSheet.props.onClose as () => void)();
-    expect(open.setSleepSheetOpen).toHaveBeenCalledWith(false);
-    expect(mocks.popAndRestore).toHaveBeenCalledTimes(1);
-
-    (effectsSheet.props.onClose as () => void)();
-    expect(open.setEffectsSheetOpen).toHaveBeenCalledWith(false);
-    expect(mocks.popAndRestore).toHaveBeenCalledTimes(2);
   });
 
   it('guards the bottom Android gesture bar with ProfileBottomSafeSpacer and renders a 2-column TV layout without double overscan', () => {

@@ -400,21 +400,8 @@ export default function NowPlayingScreen({ navigation }: Props) {
           </AppText>
         ) : null}
       </View>
-      {/* Only with a track: in the loading and empty states there is no tab
-          body to switch, so the button would only toggle its own highlight. */}
-      {!isTvSplit && body === 'content' ? (
-        <IconButton
-          testID="now-playing-open-queue"
-          icon="playlist-music-outline"
-          selected={tab === 'queue'}
-          haptic="tap"
-          focusable
-          accessibilityLabel={strings.queue.title}
-          onPress={() => setTab('queue')}
-        />
-      ) : (
-        <View style={styles.topBarSpacer} />
-      )}
+      {/* The queue is a Now Playing tab; the spacer keeps the context label centred. */}
+      <View style={styles.topBarSpacer} />
     </View>
   );
 
@@ -527,35 +514,30 @@ export default function NowPlayingScreen({ navigation }: Props) {
           {deviceCount > 1 && !isRemote ? `${deviceLabel} (${deviceCount})` : deviceLabel}
         </AppText>
       </Pressable>
-      <Pressable
-        testID="now-playing-jam"
-        accessibilityRole="button"
-        accessibilityLabel={activeParty !== null ? strings.party.openParty : strings.connect.startJam}
-        focusable
-        onPress={() => {
-          haptics.trigger('tap');
-          if (activeParty !== null) openParty(activeParty.code);
-          else showDevicePicker('jam');
-        }}
-        style={({ pressed }) => [
-          styles.connectPill,
-          activeParty !== null ? styles.connectPillActive : null,
-          pressed ? styles.pressed : null,
-        ]}
-      >
-        <AppIcon
-          name="account-group-outline"
-          size={18}
-          color={activeParty !== null ? colors.accentSoft : colors.textSecondary}
-        />
-        <AppText
-          variant="caption"
-          color={activeParty !== null ? 'accent' : 'secondary'}
-          numberOfLines={1}
+      {/* Starting or joining a Jam lives in the device picker; this pill only
+          appears while a Jam runs, as the way back into it. */}
+      {activeParty !== null ? (
+        <Pressable
+          testID="now-playing-jam"
+          accessibilityRole="button"
+          accessibilityLabel={strings.party.openParty}
+          focusable
+          onPress={() => {
+            haptics.trigger('tap');
+            openParty(activeParty.code);
+          }}
+          style={({ pressed }) => [
+            styles.connectPill,
+            styles.connectPillActive,
+            pressed ? styles.pressed : null,
+          ]}
         >
-          {activeParty !== null ? partyDisplayName(activeParty) : strings.connect.startJam}
-        </AppText>
-      </Pressable>
+          <AppIcon name="account-group-outline" size={18} color={colors.accentSoft} />
+          <AppText variant="caption" color="accent" numberOfLines={1}>
+            {partyDisplayName(activeParty)}
+          </AppText>
+        </Pressable>
+      ) : null}
     </View>
   );
 

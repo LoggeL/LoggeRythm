@@ -5,7 +5,6 @@ import { byTestId, elements, queryByTestId, textContent } from '../../test/rende
 import type { AndroidUpdateSnapshot } from '../../update/androidUpdateStore';
 import {
   profileAccountAppAttention,
-  ProfileQuickActions,
   ProfileSettingsMenuView,
 } from './ProfileOverviewNavigation';
 
@@ -81,52 +80,9 @@ describe('ProfileOverviewNavigation', () => {
     activateLocale('de');
   });
 
-  it('wires all four quick actions with TV focus keys and localized DE/EN labels', () => {
+  it('renders the Insights entry and the three thematic settings rows with localized DE/EN copy', () => {
     const callbacks = {
       onOpenInsights: vi.fn(),
-      onOpenSleepTimer: vi.fn(),
-      onOpenAudioEffects: vi.fn(),
-      onOpenDevices: vi.fn(),
-    };
-
-    const deTree = ProfileQuickActions(callbacks);
-    expect(textContent(deTree)).toEqual([
-      'Schnellzugriff',
-      'Hör-Insights',
-      'Sleep-Timer',
-      'Klang & Effekte',
-      'Geräte',
-    ]);
-
-    (byTestId(deTree, 'profile-open-insights').props.onPress as () => void)();
-    (byTestId(deTree, 'profile-quick-sleep-timer').props.onPress as () => void)();
-    (byTestId(deTree, 'profile-quick-audio-effects').props.onPress as () => void)();
-    (byTestId(deTree, 'profile-quick-devices').props.onPress as () => void)();
-
-    expect(callbacks.onOpenInsights).toHaveBeenCalledOnce();
-    expect(callbacks.onOpenSleepTimer).toHaveBeenCalledOnce();
-    expect(callbacks.onOpenAudioEffects).toHaveBeenCalledOnce();
-    expect(callbacks.onOpenDevices).toHaveBeenCalledOnce();
-    expect(mocks.triggerHaptic).toHaveBeenCalledTimes(4);
-
-    expect(byTestId(deTree, 'profile-open-insights').props.focusKey).toBe('profile-open-insights');
-    expect(byTestId(deTree, 'profile-quick-sleep-timer').props.focusKey).toBe('profile-quick-sleep-timer');
-    expect(byTestId(deTree, 'profile-quick-audio-effects').props.focusKey).toBe('profile-quick-audio-effects');
-    expect(byTestId(deTree, 'profile-quick-devices').props.focusKey).toBe('profile-quick-devices');
-
-    activateLocale('en');
-    const enTree = ProfileQuickActions(callbacks);
-    expect(textContent(enTree)).toEqual([
-      'Quick access',
-      'Insights',
-      'Sleep timer',
-      'Audio & effects',
-      'Devices',
-    ]);
-  });
-
-  it('renders the three thematic settings rows with unique summaries and localized DE/EN copy', () => {
-    const callbacks = {
       onOpenPlaybackSettings: vi.fn(),
       onOpenDevicesStorageSettings: vi.fn(),
       onOpenAccountAppSettings: vi.fn(),
@@ -138,6 +94,8 @@ describe('ProfileOverviewNavigation', () => {
       const copy = accountStrings.profile;
 
       expect(textContent(tree)).toEqual([
+        copy.insightsTitle,
+        copy.insightsSummary,
         copy.settingsSectionTitle,
         copy.settingsPlaybackTitle,
         copy.settingsPlaybackSummary,
@@ -165,14 +123,17 @@ describe('ProfileOverviewNavigation', () => {
       .filter((el) => el.type === 'TvFocusable')
       .map((el) => el.props.focusKey);
     expect(focusKeys).toEqual([
+      'profile-open-insights',
       'profile-nav-playback',
       'profile-nav-devices-storage',
       'profile-nav-account-app',
     ]);
 
+    (byTestId(tvTree, 'profile-open-insights').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-playback').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-devices-storage').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-account-app').props.onPress as () => void)();
+    expect(callbacks.onOpenInsights).toHaveBeenCalledOnce();
     expect(callbacks.onOpenPlaybackSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenDevicesStorageSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenAccountAppSettings).toHaveBeenCalledOnce();

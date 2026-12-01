@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import unittest
+import uuid
 from unittest.mock import patch
 
 from fastapi import HTTPException, Response
@@ -7,6 +8,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    DiagnosticEvent,
     FollowedArtist,
     InviteCode,
     Like,
@@ -79,6 +81,18 @@ class AccountDeletionTests(unittest.TestCase):
                 Like(user_id=deleted.id, deezer_id="102", title="Liked track"),
                 FollowedArtist(user_id=deleted.id, artist_id="103", name="Followed"),
                 Play(user_id=deleted.id, deezer_id="104", title="Played track"),
+                DiagnosticEvent(
+                    user_id=deleted.id,
+                    event_id=uuid.uuid4(),
+                    created_at_ms=1_790_000_000_000,
+                    kind="smart",
+                    code="alignment-failed",
+                    detail_json="{}",
+                    app_version="1.0.36",
+                    device_model="Pixel 8",
+                    android_sdk=35,
+                    received_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                ),
                 TrackRequest(
                     user_id=deleted.id,
                     deezer_id="104",
@@ -172,6 +186,7 @@ class AccountDeletionTests(unittest.TestCase):
         self.assertEqual(self.count(Like), 0)
         self.assertEqual(self.count(FollowedArtist), 0)
         self.assertEqual(self.count(Play), 0)
+        self.assertEqual(self.count(DiagnosticEvent), 0)
         self.assertEqual(self.count(TrackRequest), 0)
         surviving_stored = self.db.get(StoredTrack, "104")
         self.assertIsNotNone(surviving_stored)

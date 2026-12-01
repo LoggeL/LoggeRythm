@@ -4,6 +4,7 @@ import { accountStrings } from '../../screens/accountStrings';
 import { byTestId, byType, queryByTestId, textContent } from '../../test/render';
 import { RadioHero } from './RadioHero';
 
+vi.mock('../../navigation/headerChrome', () => ({ TabRootProfileAction: 'TabRootProfileAction' }));
 vi.mock('react-native', () => ({
   StyleSheet: { create: <T,>(styles: T): T => styles },
   Text: 'Text',

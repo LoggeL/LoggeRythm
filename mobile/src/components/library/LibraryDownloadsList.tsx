@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
-import { resolveServerUrl } from '../../api/url';
 import type { OfflinePlaylistBrowseSummary } from '../../offline/browse';
 import {
   libraryTestIdSegment,
@@ -13,8 +12,9 @@ import { libraryStrings } from '../../screens/libraryStrings';
 import type { AccountOfflineAvailability } from '../../screens/offlineScreenModel';
 import { colors, layout, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
+import { PlaylistArtwork } from '../PlaylistArtwork';
 import StandardTrackRow from '../track/StandardTrackRow';
-import { AppText, Artwork, EmptyState, TrackRowSkeleton } from '../ui';
+import { AppText, EmptyState, TrackRowSkeleton } from '../ui';
 import { InlineNotice } from './InlineNotice';
 import { LibraryRow } from './LibraryRows';
 
@@ -95,12 +95,11 @@ export function LibraryDownloadsList({
               name: playlist.name,
             })}
             artwork={
-              <Artwork
-                uri={playlist.cover_url === null
-                  ? null
-                  : resolveServerUrl(playlist.cover_url, apiBase)}
+              <PlaylistArtwork
+                playlist={playlist}
+                apiBase={apiBase}
                 size={layout.artwork.md}
-                icon="playlist-music"
+                testID={`library-download-${playlist.id}-cover`}
               />
             }
             title={playlist.name}

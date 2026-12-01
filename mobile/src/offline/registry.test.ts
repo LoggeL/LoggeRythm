@@ -30,7 +30,7 @@ const track: Track = {
 };
 
 function manifest() {
-  const playlist = { id: 5, name: 'Offline', tracks: [track] };
+  const playlist = { id: 5, name: 'Offline', tracks: [track], is_blend: false, blend_members: [] };
   let value = beginPlaylistDownload(createEmptyOfflineManifest(scope), playlist, timestamp);
   value = attachDownloadedTrack(value, playlist.id, track, 4_200, timestamp);
   return settlePlaylistDownload(value, playlist, timestamp);

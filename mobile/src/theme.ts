@@ -50,6 +50,23 @@ export const colors = {
 
 export type ColorToken = keyof typeof colors;
 
+/**
+ * Per-person hues on Blend covers and the Blend creation animation, tuned to
+ * glow on the ink background. Index 0 is the brand lime; the rest stay
+ * distinct from it and from each other. A member's hue is picked by user id,
+ * so the palette order is part of the contract (same person, same colour).
+ */
+export const blendPalette = [
+  '#d6ff4b', // lime (brand)
+  '#ff8a65', // coral
+  '#a78bfa', // violet
+  '#4fd8eb', // cyan
+  '#ff79c6', // pink
+  '#ffc857', // amber
+  '#5fe0a8', // mint
+  '#6ea8ff', // sky
+] as const;
+
 export const spacing = {
   xxs: 4,
   xs: 8,
@@ -116,6 +133,8 @@ export type TypographyVariant = keyof typeof typography;
 export const opacity = {
   pressed: 0.72,
   disabled: 0.4,
+  /** Already-played rows: readable, but quieter than what comes next. */
+  played: 0.6,
 } as const;
 
 /**

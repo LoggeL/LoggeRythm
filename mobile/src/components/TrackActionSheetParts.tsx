@@ -157,6 +157,8 @@ export interface TrackActionsPlaylistRowProps extends TvFocusProps {
   name: string;
   detail: string;
   collaborative?: boolean;
+  /** Replaces the placeholder glyph, e.g. a blend's member cover. */
+  artwork?: React.ReactNode;
   alreadyAdded?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -172,6 +174,7 @@ export function TrackActionsPlaylistRow({
   name,
   detail,
   collaborative = false,
+  artwork,
   alreadyAdded = false,
   selected = false,
   onToggleSelect,
@@ -213,11 +216,13 @@ export function TrackActionsPlaylistRow({
         disabled && !busy ? styles.disabled : null,
       ]}
     >
-      <Artwork
-        uri={null}
-        size={layout.artwork.sm}
-        icon={collaborative ? 'account-multiple-outline' : 'playlist-music'}
-      />
+      {artwork ?? (
+        <Artwork
+          uri={null}
+          size={layout.artwork.sm}
+          icon={collaborative ? 'account-multiple-outline' : 'playlist-music'}
+        />
+      )}
       <View style={styles.headerCopy}>
         <AppText variant="bodyStrong" numberOfLines={1}>{name}</AppText>
         <AppText variant="callout" color="secondary" numberOfLines={1}>{detail}</AppText>
