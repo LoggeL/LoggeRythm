@@ -322,7 +322,7 @@ class DjApiTests(unittest.TestCase):
         service._failures["analysis:111:high"] = (10**12, "DjWorkerError: worker exited 1")
         with patch.object(service.time, "monotonic", return_value=10**12 + 1):
             r = self.client.get("/api/dj/transition", params=self._query(), headers=self.headers)
-        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.status_code, 500)
         self.assertIn("worker exited 1", r.json()["detail"])
 
     def test_unsuitable_pair_is_a_ready_crossfade_with_reason(self) -> None:
@@ -392,7 +392,7 @@ class DjApiTests(unittest.TestCase):
         _flac, meta = service.clip_paths(clip_id)
         Path(meta).write_text(json.dumps({"render_version": 2}))
         r = self.client.get("/api/dj/transition", params=self._query(), headers=self.headers)
-        self.assertEqual(r.status_code, 502)
+        self.assertEqual(r.status_code, 500)
         self.assertIn("no audio file", r.json()["detail"])
 
     def test_omitted_quality_resolves_like_the_stream_endpoint(self) -> None:

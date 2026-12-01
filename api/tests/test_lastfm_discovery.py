@@ -411,7 +411,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(HTTPException) as caught:
                 await radio.radio("11")
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("requires artist and title", caught.exception.detail)
         request.assert_not_called()
 
@@ -434,7 +434,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(lastfm, "plays_for", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
                         await browse.track_plays(body, object())
-                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Play count provider unavailable", caught.exception.detail)
                 self.assertIs(caught.exception.__cause__, failure)
 
@@ -445,7 +445,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(lastfm, "artist_info", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
                         await browse.artist_about("Artist")
-                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Artist metadata provider unavailable", caught.exception.detail)
                 self.assertIs(caught.exception.__cause__, failure)
 
@@ -456,7 +456,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(radio, "_radio", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
                         await radio.radio("11")
-                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Radio discovery provider unavailable", caught.exception.detail)
 
 

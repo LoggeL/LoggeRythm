@@ -49,6 +49,7 @@ from ..schemas.connect import (
 )
 from ..schemas.track import Track
 from . import social_bus, storage
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 logger = logging.getLogger(__name__)
 
@@ -1045,7 +1046,7 @@ class ConnectHub:
             await send_json(target, activate_payload)
         except Exception as exc:  # noqa: BLE001
             raise ConnectRestError(
-                502,
+                UPSTREAM_FAILURE_STATUS,
                 "device_unreachable",
                 f"Could not deliver transfer to device {target.name!r}: {exc}",
             ) from exc
@@ -1056,7 +1057,7 @@ class ConnectHub:
             room = self._rooms.get(user_id)
             if room is None or room.devices.get(target.device_id) is not target:
                 raise ConnectRestError(
-                    502,
+                    UPSTREAM_FAILURE_STATUS,
                     "device_unreachable",
                     f"Device {target.name!r} disconnected or reconnected during transfer",
                 )
@@ -1173,7 +1174,7 @@ class ConnectHub:
                 if room is not None:
                     room.pending_commands.pop(command_id, None)
             raise ConnectRestError(
-                502,
+                UPSTREAM_FAILURE_STATUS,
                 "device_unreachable",
                 f"Could not deliver command {action!r} to device {target.name!r}: {exc}",
             ) from exc
@@ -1186,7 +1187,7 @@ class ConnectHub:
                 if room is not None:
                     room.pending_commands.pop(command_id, None)
             raise ConnectRestError(
-                504,
+                UPSTREAM_FAILURE_STATUS,
                 "command_timeout",
                 f"Device {target.name!r} did not acknowledge command {action!r} within {timeout_sec}s",
             ) from exc

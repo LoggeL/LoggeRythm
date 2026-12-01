@@ -90,7 +90,7 @@ class MaterializeStatusTest(unittest.TestCase):
         with patch.object(stream.storage, "materialize", side_effect=deezer.DeezerApiException("boom")):
             with self.assertRaises(HTTPException) as caught:
                 asyncio.run(stream._materialize_track("8260"))
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
 
 
 if __name__ == "__main__":

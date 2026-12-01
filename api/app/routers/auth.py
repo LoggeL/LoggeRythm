@@ -45,6 +45,7 @@ from ..schemas.auth import (
     UserOut,
 )
 from ..services import auth_mail, connect_hub, google_oauth, mail, passkeys
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -218,7 +219,7 @@ def _as_naive_utc(value: datetime) -> datetime:
     "/password/forgot",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
-        502: {"description": "The mail provider rejected or could not accept the mail."},
+        UPSTREAM_FAILURE_STATUS: {"description": "The mail provider rejected or could not accept the mail."},
         503: {"description": "Mail is not configured on this server."},
     },
 )
@@ -263,7 +264,7 @@ def forgot_password(body: PasswordForgotRequest, db: Session = Depends(get_db)) 
     except mail.MailDeliveryError as exc:
         db.rollback()
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail=f"Die Mail konnte nicht verschickt werden: {exc}",
         ) from exc
     db.commit()

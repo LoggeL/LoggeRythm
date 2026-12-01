@@ -57,7 +57,7 @@ class ChartCollectionsTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as caught:
                 home.charts_collections()
 
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("2 of 5 charts", caught.exception.detail)
         self.assertIn("chart 132: upstream 132 unavailable", caught.exception.detail)
         self.assertIn("chart 152: upstream 152 unavailable", caught.exception.detail)
@@ -350,7 +350,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
                 home.because_you_listened(SimpleNamespace(id=7), object())
 
         self.assertCountEqual(calls, ["A", "B", "C"])
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("2 of 3", caught.exception.detail)
         self.assertIn("A: A Last.fm unavailable", caught.exception.detail)
         self.assertIn("C: C Last.fm unavailable", caught.exception.detail)
@@ -367,7 +367,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             user = SimpleNamespace(id=7)
             with self.assertRaises(HTTPException) as caught:
                 home.mixes(user, object())
-            self.assertEqual(caught.exception.status_code, 502)
+            self.assertEqual(caught.exception.status_code, 500)
             self.assertIn("Configured Last.fm failed", caught.exception.detail)
             self.assertFalse(cache.cache)
             self.assertFalse(cache.inflight)

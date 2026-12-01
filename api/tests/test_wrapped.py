@@ -685,7 +685,7 @@ class WrappedApiAndSvgTests(unittest.TestCase):
             stream=True,
         )
 
-        # Upstream failures -> 502 Bad Gateway
+        # Upstream failures -> 500 (Cloudflare masks 502 bodies)
         with patch(
             "app.services.wrapped.requests.get",
             side_effect=requests.Timeout("timed out"),
@@ -695,7 +695,7 @@ class WrappedApiAndSvgTests(unittest.TestCase):
                 params={"url": "https://cdn.example/cover1.jpg"},
                 headers=self.user_headers,
             )
-        self.assertEqual(r_timeout.status_code, 502)
+        self.assertEqual(r_timeout.status_code, 500)
 
         mock_html = MagicMock()
         mock_html.status_code = 200
@@ -706,7 +706,7 @@ class WrappedApiAndSvgTests(unittest.TestCase):
                 params={"url": "https://cdn.example/cover1.jpg"},
                 headers=self.user_headers,
             )
-        self.assertEqual(r_ct.status_code, 502)
+        self.assertEqual(r_ct.status_code, 500)
 
         mock_huge = MagicMock()
         mock_huge.status_code = 200
@@ -720,7 +720,7 @@ class WrappedApiAndSvgTests(unittest.TestCase):
                 params={"url": "https://cdn.example/cover1.jpg"},
                 headers=self.user_headers,
             )
-        self.assertEqual(r_huge.status_code, 502)
+        self.assertEqual(r_huge.status_code, 500)
 
     def test_svg_card_rendering_409_on_empty_and_xml_escaping(self) -> None:
         # Empty plays -> 409 Conflict

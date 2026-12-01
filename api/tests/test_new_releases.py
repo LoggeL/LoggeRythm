@@ -282,7 +282,7 @@ class NewReleasesHttpTests(unittest.TestCase):
         deezer = _Deezer({}, {})
         with patch.object(dc, "_public_get", side_effect=deezer.get):
             response = self.client.get("/api/new-releases")
-        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.status_code, 500)
         self.assertIn("/editorial/0/selection", response.json()["detail"])
 
 

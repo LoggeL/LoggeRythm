@@ -383,7 +383,7 @@ class ChillMixShelfTests(ProviderFakesTestCase):
             self.lastfm.tags = {"chill": {"tracks": {"track": None}}, "relax": 200}
             with self.assertRaises(HTTPException) as caught:
                 home.mixes(user, object())
-            self.assertEqual(caught.exception.status_code, 502)
+            self.assertEqual(caught.exception.status_code, 500)
             self.assertIn("chill: Tag 'chill'", caught.exception.detail)
             self.assertIn("tracks.track", caught.exception.detail)
             self.assertFalse(cache.cache)

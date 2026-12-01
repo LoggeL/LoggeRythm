@@ -14,6 +14,7 @@ from ..auth import get_current_user
 from ..db.models import StoredLyrics, User
 from ..db.session import get_db
 from ..services import groq, storage
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
 
@@ -200,7 +201,7 @@ def _should_persist_lyrics(result: dict) -> bool:
     )
 
 
-def _transcribe_or_502(
+def _transcribe_or_fail(
     deezer_id: str,
     *,
     user_id: int | None = None,
@@ -213,8 +214,8 @@ def _transcribe_or_502(
             f"{type(exc).__name__}: {exc}"
         )
         raise HTTPException(
-            status_code=502,
-            detail="Groq lyrics transcription failed. Check the server logs.",
+            status_code=UPSTREAM_FAILURE_STATUS,
+            detail=f"Groq lyrics transcription failed: {type(exc).__name__}: {exc}",
         ) from exc
 
 
@@ -255,7 +256,7 @@ def _ai_variant(
             "(GROQ_API_KEY missing).",
         )
 
-    lines = _transcribe_or_502(deezer_id, user_id=user_id)
+    lines = _transcribe_or_fail(deezer_id, user_id=user_id)
     lines_json = json.dumps(lines, ensure_ascii=False)
     if row is None or row.ai_generated:
         # No provider lyrics stored (or a legacy AI row needing refresh): the
@@ -335,7 +336,7 @@ def lyrics(
         and not result.get("instrumental")
         and groq.configured()
     ):
-        lines = _transcribe_or_502(deezer_id, user_id=user.id)
+        lines = _transcribe_or_fail(deezer_id, user_id=user.id)
         result = {
             "lines": lines,
             "synced": False,

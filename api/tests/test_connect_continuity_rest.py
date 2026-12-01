@@ -240,13 +240,13 @@ class ConnectContinuityAndRestTests(unittest.TestCase):
             self.assertTrue(rest_result["body"]["ok"])
             self.assertEqual(rest_result["body"]["target_device_id"], "web-1")
 
-            # Unacknowledged command times out loudly with 504
+            # Unacknowledged command times out loudly with 500 (Cloudflare masks 504)
             timeout_resp = self.client.post(
                 "/api/connect/command",
                 json={"action": "pause", "payload": {}, "timeout_sec": 0.5},
                 headers=self.headers,
             )
-            self.assertEqual(timeout_resp.status_code, 504)
+            self.assertEqual(timeout_resp.status_code, 500)
             ws_web.receive_json()  # drain timed-out forwarded command
 
     def test_rest_transfer_swaps_active_device_and_preloads_current_plus_next(self) -> None:

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "58d994320ddb4a91687714f7197e6b4cdc6a2ed90583a12a75142c2d0290e421" as const;
+export const GENERATED_OPENAPI_SHA256 = "81c77d7b1e4d6f2843a71bd22353d7a5e478933f6c7ae884923e053170491aed" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -2110,7 +2110,7 @@ export interface GeneratedApiOperations {
     responses: {
       "204": undefined;
       "422": HTTPValidationErrorWire;
-      "502": undefined;
+      "500": undefined;
       "503": undefined;
     };
     response: undefined;
@@ -2379,7 +2379,7 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
       "404": { detail: string; };
       "422": HTTPValidationErrorWire;
-      "502": { detail: string; };
+      "500": { detail: string; };
     };
     response: Blob;
   };
