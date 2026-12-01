@@ -230,22 +230,22 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
         reads: list[str] = []
         started: list[str] = []
         started_lock = threading.Lock()
-        all_started = threading.Barrier(7)
-        seeds = [("One", "A"), ("Two", "B"), ("Three", "C")]
+        # weekly + chill + two artist rails, plus the observer below.
+        all_started = threading.Barrier(5)
 
-        def seed_tracks(actual_db: object, actual_user: object) -> list[tuple[str, str]]:
+        def seed_tracks(actual_db: object, actual_user: object) -> list[str]:
             self.assertEqual(threading.get_ident(), caller_thread)
             self.assertIs(actual_db, db)
             self.assertIs(actual_user, user)
             reads.append("tracks")
-            return seeds
+            return ["101", "102", "103", "104"]
 
-        def top_artists(actual_db: object, actual_user: object) -> list[str]:
+        def top_artists(actual_db: object, actual_user: object) -> list[tuple[str, str]]:
             self.assertEqual(threading.get_ident(), caller_thread)
             self.assertIs(actual_db, db)
             self.assertIs(actual_user, user)
             reads.append("artists")
-            return ["A", "B"]
+            return [("A", "1"), ("B", "2"), ("C", "3")]
 
         def provider_started(name: str) -> None:
             self.assertNotEqual(threading.get_ident(), caller_thread)
@@ -254,31 +254,32 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
                 started.append(name)
             all_started.wait(timeout=3)
 
-        def similar_tracks(artist: str, title: str, limit: int) -> list[dict]:
-            self.assertEqual(limit, 12)
-            provider_started(f"seed-{artist}")
-            return [{"id": f"weekly-{title}"}, {"id": "weekly-shared"}]
+        def track_mix_pool(deezer_ids: list[str]) -> list[dict]:
+            self.assertEqual(deezer_ids, ["101", "102", "103"])
+            provider_started("weekly")
+            return [
+                {"id": "weekly-101"}, {"id": "weekly-shared"},
+                {"id": "weekly-shared"}, {"id": "weekly-102"},
+            ]
 
-        def chill_draw(tags: list[str], limit: int, *, seed: str) -> list[dict]:
+        def chill_draw(tags: list[str], limit: int, *, seed: str | None = None) -> list[dict]:
             self.assertEqual(tags, home._MOODS["chill"])
             self.assertEqual(limit, 30)
             self.assertRegex(seed, r"^home-mix:chill:\d{4}-\d{2}-\d{2}:user:7$")
             provider_started("chill")
             return [{"id": "chill"}]
 
-        def similar_artists(artist: str, limit: int) -> list[str]:
-            self.assertEqual(limit, 8)
-            provider_started(f"artist-{artist}")
-            return ["Shared", f"Similar {artist}"]
+        def related(artist_id: str) -> list[dict]:
+            provider_started(f"artist-{artist_id}")
+            return [{"id": "discovery-shared"}, {"id": f"discovery-{artist_id}"}]
 
         with (
             patch.object(home, "_user_seed_tracks", side_effect=seed_tracks),
             patch.object(home, "_user_top_artists", side_effect=top_artists),
-            patch.object(home.recommend, "similar_tracks", side_effect=similar_tracks),
-            patch.object(home.recommend, "tag_track_draw", side_effect=chill_draw),
-            patch.object(home.recommend, "tag_top_tracks") as top_tracks,
-            patch.object(home.recommend, "similar_artists", side_effect=similar_artists),
-            patch.object(home.recommend, "resolve_queries", return_value=[{"id": "discovery-shared"}, {"id": "discovery-shared"}, {"id": "discovery-new"}]) as resolve,
+            patch.object(home.deezer_discovery, "track_mix_pool", side_effect=track_mix_pool),
+            patch.object(home.deezer_discovery, "mood_tracks", side_effect=chill_draw) as mood,
+            patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
+            patch.object(home, "_chart_tracks") as chart,
             patch.object(home.random, "shuffle"),
             ThreadPoolExecutor(max_workers=1) as observer,
         ):
@@ -286,89 +287,102 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             shelves = home._build_mixes(user, db)
             rendezvous.result(timeout=3)
 
-        self.assertCountEqual(started, ["seed-A", "seed-B", "seed-C", "chill", "artist-A", "artist-B"])
+        self.assertCountEqual(started, ["weekly", "chill", "artist-1", "artist-2"])
         self.assertEqual([shelf.key for shelf in shelves], ["weekly", "chill", "discover"])
-        self.assertEqual([track.id for track in shelves[0].tracks], ["weekly-One", "weekly-shared", "weekly-Two", "weekly-Three"])
-        self.assertEqual([track.id for track in shelves[2].tracks], ["discovery-shared", "discovery-new"])
-        resolve.assert_called_once_with(["Shared", "Similar A", "Shared", "Similar B"], 24)
-        top_tracks.assert_not_called()
+        self.assertEqual(
+            [track.id for track in shelves[0].tracks],
+            ["weekly-101", "weekly-shared", "weekly-102"],
+        )
+        self.assertEqual([track.id for track in shelves[1].tracks], ["chill"])
+        self.assertEqual(
+            [track.id for track in shelves[2].tracks],
+            ["discovery-shared", "discovery-1", "discovery-2"],
+        )
+        # Personal discovery succeeded, so neither the party fallback nor the chart runs.
+        mood.assert_called_once()
+        chart.assert_not_called()
 
     def test_artist_rails_load_concurrently_and_keep_source_order_after_empty_result(self) -> None:
-        artists = ["A", "B", "C"]
+        artists = [("A", "1"), ("B", "2"), ("C", "3")]
         started = threading.Barrier(4)
-        releases = {artist: threading.Event() for artist in artists}
-        finished = {artist: threading.Event() for artist in artists}
+        releases = {artist_id: threading.Event() for _name, artist_id in artists}
+        finished = {artist_id: threading.Event() for _name, artist_id in artists}
 
-        def similar_artists(artist: str, limit: int) -> list[str]:
-            self.assertEqual(limit, 8)
+        def related(artist_id: str) -> list[dict]:
             started.wait(timeout=3)
-            self.assertTrue(releases[artist].wait(3))
-            finished[artist].set()
-            return [] if artist == "B" else [f"Similar {artist}"]
-
-        def resolve(names: list[str], limit: int) -> list[dict]:
-            self.assertEqual(limit, 24)
-            return [{"id": names[0]}, {"id": names[0]}]
+            self.assertTrue(releases[artist_id].wait(3))
+            finished[artist_id].set()
+            if artist_id == "2":
+                return []
+            return [{"id": f"Similar {artist_id}"}, {"id": f"Similar {artist_id}"}]
 
         with (
             patch.object(home, "_user_top_artists", return_value=artists),
-            patch.object(home.recommend, "similar_artists", side_effect=similar_artists),
-            patch.object(home.recommend, "resolve_queries", side_effect=resolve),
+            patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
             ThreadPoolExecutor(max_workers=1) as caller,
         ):
             pending = caller.submit(home.because_you_listened, SimpleNamespace(id=7), object())
             try:
-                started.wait(timeout=3)
-                for artist in reversed(artists):
-                    releases[artist].set()
-                    self.assertTrue(finished[artist].wait(3))
+                started.wait(timeout=3)  # All three rails are in flight at once.
+                for _name, artist_id in reversed(artists):
+                    releases[artist_id].set()
+                    self.assertTrue(finished[artist_id].wait(3))
             finally:
                 for event in releases.values():
                     event.set()
             shelves = pending.result(timeout=3)
 
         self.assertEqual([shelf.key for shelf in shelves], ["byl-a", "byl-c"])
-        self.assertEqual([[track.id for track in shelf.tracks] for shelf in shelves], [["Similar A"], ["Similar C"]])
+        self.assertEqual(
+            [shelf.title for shelf in shelves],
+            ["Weil du A gehört hast", "Weil du C gehört hast"],
+        )
+        self.assertEqual(
+            [[track.id for track in shelf.tracks] for shelf in shelves],
+            [["Similar 1"], ["Similar 3"]],
+        )
 
     def test_artist_rails_report_every_failed_provider_and_return_no_partial_shelves(self) -> None:
         calls: list[str] = []
         calls_lock = threading.Lock()
 
-        def similar_artists(artist: str, _limit: int) -> list[str]:
+        def related(artist_id: str) -> list[dict]:
             with calls_lock:
-                calls.append(artist)
-            if artist in ("A", "C"):
-                raise home.LastfmError(f"{artist} Last.fm unavailable")
-            return ["Similar B"]
+                calls.append(artist_id)
+            if artist_id in ("1", "3"):
+                raise dc.DeezerClientError(f"artist {artist_id} related unavailable")
+            return [{"id": "partial-track"}]
 
         with (
-            patch.object(home, "_user_top_artists", return_value=["A", "B", "C"]),
-            patch.object(home.recommend, "similar_artists", side_effect=similar_artists),
-            patch.object(home.recommend, "resolve_queries", return_value=[{"id": "partial-track"}]),
+            patch.object(home, "_user_top_artists", return_value=[("A", "1"), ("B", "2"), ("C", "3")]),
+            patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
         ):
             with self.assertRaises(HTTPException) as caught:
                 home.because_you_listened(SimpleNamespace(id=7), object())
 
-        self.assertCountEqual(calls, ["A", "B", "C"])
+        self.assertCountEqual(calls, ["1", "2", "3"])
         self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("2 of 3", caught.exception.detail)
-        self.assertIn("A: A Last.fm unavailable", caught.exception.detail)
-        self.assertIn("C: C Last.fm unavailable", caught.exception.detail)
+        self.assertIn("A: artist 1 related unavailable", caught.exception.detail)
+        self.assertIn("C: artist 3 related unavailable", caught.exception.detail)
 
-    def test_failed_configured_mix_is_not_cached_and_next_call_retries(self) -> None:
+    def test_failed_mix_is_not_cached_and_next_call_retries(self) -> None:
         cache = singleflight_cache.SingleFlightTtlCache[str, list[home.Shelf]](
             ttl_seconds=3600, max_entries=4, max_inflight=2,
         )
         success = [home.Shelf(key="weekly", title="Mix", tracks=[])]
         with (
             patch.object(home, "_mixes_cache", cache),
-            patch.object(home, "_build_mixes", side_effect=[home.LastfmError("Configured Last.fm failed"), success]) as build,
+            patch.object(
+                home, "_build_mixes",
+                side_effect=[dc.DeezerClientError("Deezer track mix failed"), success],
+            ) as build,
         ):
             user = SimpleNamespace(id=7)
             with self.assertRaises(HTTPException) as caught:
                 home.mixes(user, object())
             self.assertEqual(caught.exception.status_code, 500)
-            self.assertIn("Configured Last.fm failed", caught.exception.detail)
+            self.assertIn("Deezer track mix failed", caught.exception.detail)
             self.assertFalse(cache.cache)
             self.assertFalse(cache.inflight)
             self.assertEqual(home.mixes(user, object()), success)
@@ -379,25 +393,32 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
         with (
             patch.object(home, "_user_seed_tracks") as seeds,
             patch.object(home, "_user_top_artists") as artists,
-            patch.object(home.recommend, "tag_top_tracks", return_value=[]),
-            patch.object(home.recommend, "tag_track_draw", return_value=[]) as chill_draw,
-            patch.object(home, "_chart_tracks", return_value=[]),
+            patch.object(home.deezer_discovery, "track_mix_pool") as weekly,
+            patch.object(home.deezer_discovery, "related_artists_tracks") as related,
+            patch.object(home.deezer_discovery, "mood_tracks", return_value=[]) as mood,
+            patch.object(home, "_chart_tracks", return_value=[]) as chart,
         ):
             self.assertEqual(home.because_you_listened(None, object()), [])
             self.assertEqual(home._build_mixes(None, object()), [])
         seeds.assert_not_called()
         artists.assert_not_called()
-        chill_draw.assert_called_once()
+        weekly.assert_not_called()
+        related.assert_not_called()
+        # Chill draw (shared anon seed) plus the party fallback for "Entdecke Neues".
+        self.assertEqual(len(mood.call_args_list), 2)
+        chill_call, party_call = mood.call_args_list
+        self.assertEqual(chill_call.args, (home._MOODS["chill"], 30))
+        self.assertRegex(chill_call.kwargs["seed"], r"^home-mix:chill:\d{4}-\d{2}-\d{2}:anon$")
+        self.assertEqual(party_call.args, (home._MOODS["party"], 24))
+        chart.assert_called_once_with(0)
 
     def test_no_artist_history_is_empty_without_provider_calls(self) -> None:
         with (
             patch.object(home, "_user_top_artists", return_value=[]),
-            patch.object(home.recommend, "similar_artists") as similar,
-            patch.object(home.recommend, "resolve_queries") as resolve,
+            patch.object(home.deezer_discovery, "related_artists_tracks") as related,
         ):
             self.assertEqual(home.because_you_listened(SimpleNamespace(id=7), object()), [])
-        similar.assert_not_called()
-        resolve.assert_not_called()
+        related.assert_not_called()
 
 
 if __name__ == "__main__":

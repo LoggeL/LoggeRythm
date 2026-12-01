@@ -343,6 +343,43 @@ def track_mix(deezer_id: str) -> list[dict]:
     return [t for t in tracks if t["id"] != str(deezer_id)]
 
 
+def playlist_songs(playlist_id: str, limit: int = 100) -> list[dict]:
+    """A playlist's tracks via the gw playlist page, normalized (no enrichment calls)."""
+    try:
+        songs = deezer.get_playlist_songs(playlist_id, nb=limit)
+    except deezer.Deezer403Exception as e:
+        raise AuthExpired(f"Playlist {playlist_id}: {e}") from e
+    except deezer.DeezerApiException as e:
+        raise DeezerClientError(f"Playlist {playlist_id}: {e}") from e
+    tracks: list[dict] = []
+    for song in songs:
+        playable = _gw_streamable_version(song, f"Playlist {playlist_id} song {song.get('SNG_ID')!r}")
+        if playable is not None:
+            tracks.append(normalize_gw_song(playable))
+    return tracks
+
+
+def _gw_can_stream(song: dict, context: str) -> bool:
+    rights = song.get("RIGHTS")
+    if not isinstance(rights, dict):
+        raise DeezerClientError(f"{context}: gw song has no RIGHTS object")
+    return bool(rights.get("STREAM_ADS_AVAILABLE") or rights.get("STREAM_SUB_AVAILABLE"))
+
+
+def _gw_streamable_version(song: dict, context: str) -> dict | None:
+    """The song itself, Deezer's replacement version (``FALLBACK``), or None.
+
+    Editorial playlists keep entries whose original release was withdrawn;
+    Deezer's own apps play the FALLBACK release in their place.
+    """
+    if _gw_can_stream(song, context):
+        return song
+    fallback = song.get("FALLBACK")
+    if isinstance(fallback, dict) and _gw_can_stream(fallback, f"{context} FALLBACK"):
+        return fallback
+    return None
+
+
 def normalize_artist_summary(a: dict) -> dict:
     """Map a public Deezer API artist object to the ArtistSummary shape."""
     return {

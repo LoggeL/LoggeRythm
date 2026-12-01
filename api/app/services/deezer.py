@@ -1053,6 +1053,36 @@ def get_search_track_mix(sng_id: str) -> list[dict]:
     return data
 
 
+def get_artist_page(art_id: str, lang: str = "de") -> dict:
+    """The Deezer web app's artist page (``DATA``, ``BIO``, ``RELATED_ARTISTS``, ...)."""
+    results = _gw_call("deezer.pageArtist", {"art_id": str(art_id), "lang": lang, "tab": 0})
+    if not isinstance(results.get("DATA"), dict):
+        raise DeezerApiException(f"deezer.pageArtist for {art_id} returned no DATA object")
+    return results
+
+
+def get_playlist_songs(playlist_id: str, nb: int = 100, lang: str = "de") -> list[dict]:
+    """Songs of a playlist from the web app's playlist page, as raw gw objects.
+
+    Unlike the public ``/playlist/{id}/tracks`` these carry ``ARTISTS`` inline,
+    so normalizing them costs no per-track detail request.
+    """
+    results = _gw_call(
+        "deezer.pagePlaylist",
+        {"playlist_id": str(playlist_id), "start": 0, "nb": nb, "tab": 0, "header": True, "lang": lang},
+    )
+    songs = results.get("SONGS")
+    data = songs.get("data") if isinstance(songs, dict) else None
+    if not isinstance(data, list):
+        raise DeezerApiException(f"deezer.pagePlaylist for {playlist_id} returned no SONGS.data list")
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise DeezerApiException(
+                f"deezer.pagePlaylist for {playlist_id} returned a non-object song at {index}"
+            )
+    return data
+
+
 def get_deezer_favorites(user_id: str) -> Optional[Sequence[int]]:
     if not user_id.isnumeric():
         raise Exception(f"User id '{user_id}' must be numeric")

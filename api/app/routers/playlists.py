@@ -59,9 +59,8 @@ from ..schemas.playlist import (
 )
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
-from ..services import playlist_bus, recommend, storage
+from ..services import playlist_bus, storage
 from ..services.discovery import DiscoveryError
-from ..services.lastfm_client import LastfmError
 from ..services.playlist_export import (
     PlaylistExportError,
     PlaylistExportTrack,
@@ -883,13 +882,14 @@ def create_blend_playlist(
         if len(blended) >= 40:
             break
 
-    # Optional Last.fm bridge tracks when the blend is still short and shared artists exist.
-    if len(blended) < 20 and shared_tracks and recommend.LASTFM_API_KEY:
+    # Bridge tracks from Deezer's Track mix when the blend is still short and
+    # both listeners share a song.
+    if len(blended) < 20 and shared_tracks:
         seed = shared_tracks[0]
-        if seed["artist"] and seed["title"]:
+        if seed["deezer_id"]:
             try:
-                bridges = recommend.similar_tracks(seed["artist"], seed["title"], 10)
-            except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
+                bridges = dc.track_mix(seed["deezer_id"])[:10]
+            except (dc.DeezerClientError, DiscoveryError) as error:
                 raise to_http(error) from error
             for track_dict in bridges:
                 desc = TrackDescriptor(
