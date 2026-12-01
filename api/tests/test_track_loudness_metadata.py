@@ -277,7 +277,8 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
                 )
                 db.commit()
 
-                # Like with inline gain
+                # A like's inline gain from the client is ignored: the server
+                # takes the stored_tracks values (clients may hold pre-fix GAIN).
                 with (
                     patch.object(dc, "track_isrc", return_value=""),
                     patch.object(dc, "_full_public_artist_refs", return_value=[]),
@@ -290,7 +291,7 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
                     )
                 liked = likes_router.list_likes(user=user, db=db)
                 self.assertEqual(len(liked), 1)
-                self.assertEqual(liked[0].loudness_gain_db, -6.0)
+                self.assertEqual(liked[0].loudness_gain_db, -6.2)
                 self.assertEqual(liked[0].loudness_lufs, -7.8)
                 self.assertEqual(liked[0].loudness_peak, 0.98)
                 self.assertEqual(liked[0].bpm, 130.0)

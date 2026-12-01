@@ -340,7 +340,12 @@ def _row_from_disk(deezer_id: str, when: datetime) -> StoredTrack | None:
     audio_format = "flac" if media_type_for_path(final) == "audio/flac" else "mp3"
     gain_db = _optional_float(meta.get("loudness_gain_db"))
     lufs = _optional_float(meta.get("loudness_lufs"))
-    if gain_db is not None and lufs is None:
+    if lufs is not None:
+        # One rule for every source: the gain follows the integrated loudness.
+        # Re-downloads before 2026-11-30 could leave a measured LUFS next to
+        # Deezer's raw GAIN in the gain field.
+        gain_db = gain_db_for_lufs(lufs)
+    elif gain_db is not None:
         # Sidecars written before 2026-11-30 stored Deezer's GAIN — which is
         # integrated loudness, not a gain — under loudness_gain_db. Every
         # writer since stores both fields together.

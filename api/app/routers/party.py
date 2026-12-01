@@ -71,6 +71,7 @@ from ..services import deezer_client as dc
 from ..services import party_bus, party_preload, storage
 from ..services.discovery import DiscoveryError
 from ..services.lastfm_client import LastfmError
+from ..services.loudness import with_server_loudness
 from . import playlists as playlists_router
 from . import radio as radio_router
 from .errors import to_http
@@ -221,6 +222,7 @@ def _leave_other_parties(
 
 
 def _party_track_row(
+    db: Session,
     session_code: str,
     track: Track,
     position: int,
@@ -229,6 +231,7 @@ def _party_track_row(
     added_by_name: str | None = None,
     added_by_member: str | None = None,
 ) -> PartyTrack:
+    track = with_server_loudness(db, track)
     return PartyTrack(
         session_code=session_code,
         deezer_id=track.id,
@@ -671,6 +674,7 @@ def _append_auto_dj_candidates(db: Session, session: PartySession, ordered: list
         track = Track.model_validate(item)
         db.add(
             _party_track_row(
+                db,
                 session.code,
                 track,
                 next_pos,
@@ -733,7 +737,7 @@ def create_party(
     db.add(session)
     db.flush()
     db.add_all(
-        _party_track_row(session.code, track, position, host)
+        _party_track_row(db, session.code, track, position, host)
         for position, track in enumerate(body.tracks)
     )
     other_departures = _leave_other_parties(db, user, keep_code=session.code)
@@ -1267,7 +1271,7 @@ def add_track(
         )
         for idx, existing in enumerate(tracks):
             existing.position = idx if idx < target_pos else idx + 1
-        db.add(_party_track_row(session.code, track, target_pos, actor))
+        db.add(_party_track_row(db, session.code, track, target_pos, actor))
     else:
         next_pos = db.scalar(
             select(func.coalesce(func.max(PartyTrack.position), -1)).where(
@@ -1276,6 +1280,7 @@ def add_track(
         )
         db.add(
             _party_track_row(
+                db,
                 session.code,
                 track,
                 (next_pos if next_pos is not None else -1) + 1,

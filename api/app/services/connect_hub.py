@@ -49,6 +49,7 @@ from ..schemas.connect import (
 )
 from ..schemas.track import Track
 from . import social_bus, storage
+from .loudness import with_server_loudness
 from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 logger = logging.getLogger(__name__)
@@ -176,7 +177,9 @@ def _load_persisted_playback_state(
             return None
         raw_queue = json.loads(row.queue_json or "[]")
         raw_origins = json.loads(row.origins_json or "[]")
-        queue = [Track.model_validate(item) for item in raw_queue]
+        # Queues saved before the GAIN fix carry raw Deezer loudness as a
+        # gain; restore every track with the loudness the server knows.
+        queue = [with_server_loudness(db, Track.model_validate(item)) for item in raw_queue]
         origins = (
             [o if o in ("manual", "context") else "context" for o in raw_origins]
             if len(raw_origins) == len(queue)

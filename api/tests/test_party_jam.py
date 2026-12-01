@@ -496,7 +496,9 @@ class PartyJamTests(unittest.TestCase):
             .order_by(PlaylistTrack.position)
         ).all()
         self.assertEqual([t.deezer_id for t in saved_tracks], ["100", "200", "300"])
-        self.assertEqual(saved_tracks[2].loudness_gain_db, -4.2)
+        # A client-sent gain is never stored (it may predate the GAIN fix);
+        # without a stored_tracks row the server knows none yet.
+        self.assertIsNone(saved_tracks[2].loudness_gain_db)
 
         collab = party.save_party_as_playlist(
             state.code,
