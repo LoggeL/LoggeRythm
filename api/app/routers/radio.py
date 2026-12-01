@@ -1,9 +1,10 @@
 """Song-radio endpoint: a "track mix" of similar songs.
 
-Primary similarity source is Last.fm (track.getSimilar) — its collaborative
-data gives genuinely similar songs across artists; each is resolved to a
-playable Deezer track. Falls back to Deezer's own artist radio + related
-artists' top tracks, then to the seed album's genre charts, then to charts.
+Primary similarity source is Deezer's own "Track mix" (gw
+``song.getSearchTrackMix``): the song radio of the Deezer apps, already
+playable and with full metadata. Last.fm (track.getSimilar) follows when it is
+configured. Then Deezer's artist radio + related artists' top tracks, the seed
+album's genre charts, and finally charts.
 
 Each tier only runs when the previous ones failed to deliver enough tracks by
 *other* artists: for a long-tail artist Last.fm knows nothing, and Deezer's
@@ -61,6 +62,11 @@ def _seed_meta(deezer_id: str) -> dict:
             f"Deezer track {deezer_id} returned an invalid metadata payload"
         )
     return track
+
+
+def _track_mix(deezer_id: str) -> list[dict]:
+    """Deezer's song-seeded recommender — the primary similarity source."""
+    return dc.track_mix(deezer_id)
 
 
 def _lastfm_similar(artist: str, title: str) -> list[dict]:
@@ -199,15 +205,18 @@ def _radio(deezer_id: str) -> list[dict]:
     seen: set[str] = {str(deezer_id)}
     seed_desc = descriptor_from_mapping(seed)
 
-    # 1) External similarity (Last.fm) → Deezer-playable.
-    _merge(pool, _lastfm_similar(artist, title), seen, seed_desc)
-    # 2) Deezer's own mix — artist radio + related artists.
+    # 1) Deezer's song-seeded Track mix.
+    _merge(pool, _track_mix(deezer_id), seen, seed_desc)
+    # 2) External similarity (Last.fm, when configured) → Deezer-playable.
+    if _other_artist_slots(pool, artist_id) < _MIN_OTHER_ARTIST_SLOTS:
+        _merge(pool, _lastfm_similar(artist, title), seen, seed_desc)
+    # 3) Artist radio + related artists.
     if _other_artist_slots(pool, artist_id) < _MIN_OTHER_ARTIST_SLOTS:
         _merge(pool, _deezer_mix(deezer_id, artist_id), seen, seed_desc)
-    # 3) Genre charts of the seed album.
+    # 4) Genre charts of the seed album.
     if _other_artist_slots(pool, artist_id) < _MIN_OTHER_ARTIST_SLOTS:
         _merge(pool, _genre_charts(album_id), seen, seed_desc)
-    # 4) Last resort: global charts.
+    # 5) Last resort: global charts.
     if _other_artist_slots(pool, artist_id) < _MIN_OTHER_ARTIST_SLOTS:
         _merge(pool, dc.charts(), seen, seed_desc)
     pool = dc.dedupe_public_tracks(pool)
@@ -258,12 +267,16 @@ def _seeded_radio(
         seed_descs.append(descriptor_from_mapping(seed))
         seed_metas.append((tid, seed))
 
-    for tid, seed in seed_metas:
-        seed_artist = seed.get("artist") or {}
-        artist_name = str(seed_artist.get("name") or "")
-        title = str(seed.get("title") or "")
-        if artist_name and title:
-            _add_filtered(_lastfm_similar(artist_name, title))
+    for tid, _seed in seed_metas:
+        _add_filtered(_track_mix(tid))
+
+    if len(pool) < _MIN_OTHER_ARTIST_SLOTS:
+        for tid, seed in seed_metas:
+            seed_artist = seed.get("artist") or {}
+            artist_name = str(seed_artist.get("name") or "")
+            title = str(seed.get("title") or "")
+            if artist_name and title:
+                _add_filtered(_lastfm_similar(artist_name, title))
 
     if len(pool) < _MIN_OTHER_ARTIST_SLOTS:
         for tid, seed in seed_metas:

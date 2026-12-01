@@ -612,6 +612,7 @@ class DiscoveryDedupeTests(unittest.TestCase):
 
         with (
             patch.object(radio, "_seed_meta", return_value=seed),
+            patch.object(radio, "_track_mix", return_value=[]),
             patch.object(radio, "_lastfm_similar", return_value=[album_copy_of_seed, dup_single, dup_album, *extras]),
             patch.object(dc, "album_record_type", side_effect=types.__getitem__),
         ):
