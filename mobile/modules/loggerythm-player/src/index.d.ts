@@ -96,6 +96,27 @@ export interface CrossfadeConfig {
   durationSec: number;
 }
 
+/** The account's diagnostics opt-ins as the native outbox applies (and persists) them. */
+export interface DiagnosticsConsentState {
+  /** Kinds smart and dj. */
+  transitions: boolean;
+  /** Kind mixer. */
+  audioPerformance: boolean;
+  /** Track ids in events. */
+  includeTracks: boolean;
+}
+
+/**
+ * One outbox batch, events already in the server's upload shape (snake_case keys). `token` is
+ * null exactly when there is nothing to upload; otherwise it acknowledges this batch only.
+ */
+export interface DiagnosticsOutboxBatch {
+  token: string | null;
+  events: unknown[];
+}
+
+export type DiagnosticsUploadRunOutcome = 'done' | 'retry';
+
 export interface AudioOutputSwitcherResult {
   opened: boolean;
   method:
@@ -231,6 +252,19 @@ export interface LoggeRythmPlayerNativeSpec {
   setCrossfadeConfig(enabled: boolean, durationSec: number): Promise<CrossfadeConfig>;
   getDjTransitionsEnabled(): Promise<boolean>;
   setDjTransitionsEnabled(enabled: boolean): Promise<boolean>;
+  getDiagnosticsConsent(): Promise<DiagnosticsConsentState>;
+  setDiagnosticsConsent(
+    transitions: boolean,
+    audioPerformance: boolean,
+    includeTracks: boolean,
+  ): Promise<DiagnosticsConsentState>;
+  readDiagnosticsOutbox(maxEvents: number): Promise<DiagnosticsOutboxBatch>;
+  /** Resolves with the number of uploaded events the batch held; a stale token rejects. */
+  acknowledgeDiagnosticsOutbox(token: string): Promise<number>;
+  clearDiagnosticsOutbox(): Promise<boolean>;
+  /** Hands the outbox to WorkManager (KEEP, network constraint, backoff). */
+  enqueueDiagnosticsUpload(): Promise<boolean>;
+  finishDiagnosticsUploadRun(runId: string, outcome: DiagnosticsUploadRunOutcome): Promise<boolean>;
   openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult>;
   getAudioOutputDevices(): Promise<AudioOutputDevice[]>;
   getDeviceVolume(): Promise<DeviceVolumeState>;

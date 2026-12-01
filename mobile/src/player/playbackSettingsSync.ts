@@ -1,6 +1,11 @@
 import type { PlaybackSettings } from '../api/types';
 import { musicQueryClient, musicQueries } from '../data';
 import {
+  allowsAnyDiagnostics,
+  diagnosticsConsentFromSettings,
+  NO_DIAGNOSTICS_CONSENT,
+} from '../diagnostics/diagnosticsConsent';
+import {
   resetAudioQualityPreference,
   setAudioQualityPreference,
 } from './qualityPreference';
@@ -16,23 +21,103 @@ async function loadNativeAudioCraft(): Promise<typeof import('./nativeAudioCraft
   }
 }
 
+async function loadDiagnosticsRuntime(): Promise<typeof import('../diagnostics/diagnosticsRuntime')> {
+  try {
+    return await import('../diagnostics/diagnosticsRuntime');
+  } catch (error) {
+    throw new Error(
+      `Failed to load the diagnostics uploader for playback settings sync: ${(error as Error).message}`,
+    );
+  }
+}
+
+type NativeAudioCraft = typeof import('./nativeAudioCraft');
+
+function reportSkipped(what: string): void {
+  console.error(
+    `[LoggeRythm] Not applying ${what}: the account signed out or changed before they arrived`,
+  );
+}
+
+async function pushDiagnosticsConsent(craft: NativeAudioCraft, settings: PlaybackSettings): Promise<void> {
+  // without `privacy` the server cannot take diagnostics: all off (purges the outbox)
+  const consent = diagnosticsConsentFromSettings(settings);
+  await craft.setDiagnosticsConsent(consent);
+  if (allowsAnyDiagnostics(consent)) {
+    (await loadDiagnosticsRuntime()).requestDiagnosticsUpload('settings-sync');
+  }
+}
+
 /**
- * Push account-level playback preferences (stream quality tier, native crossfade and
- * DJ transitions) into the in-memory quality store and the native Media3 engines.
+ * Push only the account's diagnostics consent to native (the profile's privacy toggles await it,
+ * so a save reports success only once the device applies it). With any consent on, an upload pass
+ * follows. [isStillCurrent] false: the account left meanwhile and nothing is applied.
  */
-export async function syncNativePlaybackSettings(settings: PlaybackSettings): Promise<void> {
+export async function applyNativeDiagnosticsConsent(
+  settings: PlaybackSettings,
+  isStillCurrent: () => boolean = () => true,
+): Promise<void> {
+  const craft = await loadNativeAudioCraft();
+  if (craft === null || !craft.isNativeMethodAvailable('setDiagnosticsConsent')) return;
+  if (!isStillCurrent()) {
+    reportSkipped('the diagnostics consent');
+    return;
+  }
+  await pushDiagnosticsConsent(craft, settings);
+}
+
+/**
+ * Push account-level playback preferences (stream quality tier, native crossfade,
+ * DJ transitions and the diagnostics consent) into the in-memory quality store and the
+ * native Media3 engines. With any diagnostics consent on, an upload pass follows.
+ *
+ * The diagnostics consent, crossfade and DJ transitions are applied independently: a failure of
+ * one (a diagnostics fault, a missing media service) never keeps the others from being applied.
+ * Every failure is rethrown together, each part named. [isStillCurrent] false (the account signed
+ * out or changed while the settings were on their way): nothing is applied.
+ */
+export async function syncNativePlaybackSettings(
+  settings: PlaybackSettings,
+  isStillCurrent: () => boolean = () => true,
+): Promise<void> {
+  if (!isStillCurrent()) {
+    reportSkipped('the account playback settings');
+    return;
+  }
   if (settings.preferred_quality !== undefined) {
     setAudioQualityPreference(settings.preferred_quality);
   }
   const craft = await loadNativeAudioCraft();
-  if (craft !== null && craft.isNativeMethodAvailable('setCrossfadeConfig')) {
-    await craft.setCrossfadeConfig(
-      settings.crossfade_enabled,
-      settings.crossfade_duration_sec,
-    );
+  if (craft === null) return;
+  if (!isStillCurrent()) {
+    reportSkipped('the account playback settings');
+    return;
   }
-  if (craft !== null && craft.isNativeMethodAvailable('setDjTransitionsEnabled')) {
-    await craft.setDjTransitionsEnabled(settings.dj_transitions_enabled === true);
+  const parts: { name: string; run: () => Promise<unknown> }[] = [];
+  if (craft.isNativeMethodAvailable('setDiagnosticsConsent')) {
+    parts.push({ name: 'diagnostics consent', run: () => pushDiagnosticsConsent(craft, settings) });
+  }
+  if (craft.isNativeMethodAvailable('setCrossfadeConfig')) {
+    parts.push({
+      name: 'crossfade',
+      run: () => craft.setCrossfadeConfig(settings.crossfade_enabled, settings.crossfade_duration_sec),
+    });
+  }
+  if (craft.isNativeMethodAvailable('setDjTransitionsEnabled')) {
+    parts.push({
+      name: 'DJ transitions',
+      run: () => craft.setDjTransitionsEnabled(settings.dj_transitions_enabled === true),
+    });
+  }
+  // Promise.resolve().then: a part that throws synchronously still lets the others run
+  const results = await Promise.allSettled(parts.map((part) => Promise.resolve().then(part.run)));
+  const failures = results.flatMap((result, index) =>
+    result.status === 'rejected'
+      ? [`${parts[index]!.name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`]
+      : [],
+  );
+  if (failures.length > 0) {
+    throw new Error(`Failed to apply native playback settings (${failures.join('; ')})`);
   }
 }
 
@@ -42,7 +127,8 @@ export async function syncNativePlaybackSettings(settings: PlaybackSettings): Pr
  */
 export function resetNativePlaybackSettings(): void {
   resetAudioQualityPreference();
-  void loadNativeAudioCraft()
+  const craftLoad = loadNativeAudioCraft();
+  void craftLoad
     .then((craft) => {
       if (craft !== null && craft.isNativeMethodAvailable('setCrossfadeConfig')) {
         return craft.setCrossfadeConfig(false, 0);
@@ -59,6 +145,18 @@ export function resetNativePlaybackSettings(): void {
     .catch((cause: unknown) => {
       console.error('[LoggeRythm] Failed to reset native crossfade config on sign-out:', cause);
     });
+  // Separate chain: the diagnostics reset does not need the media service and must not depend on
+  // the crossfade reset succeeding. All off is persisted natively and purges this account's outbox.
+  void craftLoad
+    .then((craft) => {
+      if (craft !== null && craft.isNativeMethodAvailable('setDiagnosticsConsent')) {
+        return craft.setDiagnosticsConsent({ ...NO_DIAGNOSTICS_CONSENT });
+      }
+      return undefined;
+    })
+    .catch((cause: unknown) => {
+      console.error('[LoggeRythm] Failed to reset the native diagnostics consent on sign-out:', cause);
+    });
 }
 
 /**
@@ -74,5 +172,5 @@ export async function hydrateAccountPlaybackSettings(
     musicQueries.playbackSettings(accountScope),
   );
   if (!isStillCurrent()) return;
-  await syncNativePlaybackSettings(settings);
+  await syncNativePlaybackSettings(settings, isStillCurrent);
 }

@@ -3,18 +3,19 @@ package top.logge.loggerythm.player
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import kotlin.math.PI
-import kotlin.math.cos
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.roundToLong
-import kotlin.math.sin
 import org.json.JSONObject
 
 internal data class LoggeRythmCrossfadeConfig(
@@ -82,19 +83,6 @@ internal data class LoggeRythmCrossfadePlan(
   val incomingStartPositionMs: Long,
 )
 
-/** Equal-power crossfade curve maintaining constant perceived loudness across the overlap. */
-internal object LoggeRythmCrossfadeCurve {
-  fun outgoingGain(progress: Double): Float {
-    val clamped = progress.coerceIn(0.0, 1.0)
-    return cos(clamped * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
-  }
-
-  fun incomingGain(progress: Double): Float {
-    val clamped = progress.coerceIn(0.0, 1.0)
-    return sin(clamped * (PI / 2.0)).toFloat().coerceIn(0f, 1f)
-  }
-}
-
 /** Pure, JVM-testable crossfade trigger planner supporting optional intro/outro cue points. */
 internal object LoggeRythmCrossfadePlanner {
   const val PREPARE_LEAD_MS = 1_500L
@@ -114,9 +102,27 @@ internal object LoggeRythmCrossfadePlanner {
     if (!config.enabled || !hasNextItem || isSleepFading) return null
     if (repeatMode == Player.REPEAT_MODE_ONE) return null
     val speed = playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1.0f
-    val requestedWallFadeMs = config.durationMs
-    if (requestedWallFadeMs <= 0L) return null
+    if (config.durationMs <= 0L) return null
     if (outgoingDurationMs < MIN_TRACK_DURATION_MS) return null
+
+    val incomingStartPositionMs = when (val intro = incomingCuePoints.introEndMs) {
+      null -> 0L
+      else -> {
+        val maxIntro = if (incomingDurationMs != null && incomingDurationMs > 0L) {
+          (incomingDurationMs / 3L).coerceAtMost(MAX_INTRO_SKIP_MS)
+        } else {
+          MAX_INTRO_SKIP_MS
+        }
+        intro.coerceIn(0L, maxIntro)
+      }
+    }
+    // B (on the deck, at speed 1) must outlast the fade plus the handoff that follows it
+    val requestedWallFadeMs = if (incomingDurationMs != null && incomingDurationMs > 0L) {
+      config.durationMs.coerceAtMost(incomingDurationMs - incomingStartPositionMs - INCOMING_TAIL_MS)
+    } else {
+      config.durationMs
+    }
+    if (requestedWallFadeMs < 250L) return null
 
     // Convert the wall-clock fade and handoff lead to media time at the current speed.
     val requestedMediaFadeMs = (requestedWallFadeMs * speed.toDouble()).roundToLong()
@@ -142,18 +148,6 @@ internal object LoggeRythmCrossfadePlanner {
     val mediaLeadMs = (PREPARE_LEAD_MS * speed.toDouble()).roundToLong()
     val prepareAtMs = (startAtMs - mediaLeadMs).coerceAtLeast(0L)
 
-    val incomingStartPositionMs = when (val intro = incomingCuePoints.introEndMs) {
-      null -> 0L
-      else -> {
-        val maxIntro = if (incomingDurationMs != null && incomingDurationMs > 0L) {
-          (incomingDurationMs / 3L).coerceAtMost(MAX_INTRO_SKIP_MS)
-        } else {
-          MAX_INTRO_SKIP_MS
-        }
-        intro.coerceIn(0L, maxIntro)
-      }
-    }
-
     return LoggeRythmCrossfadePlan(
       prepareAtMs = prepareAtMs,
       startAtMs = startAtMs,
@@ -164,15 +158,144 @@ internal object LoggeRythmCrossfadePlanner {
 
   private const val MAX_INTRO_SKIP_MS = 30_000L
   private const val HANDOFF_LEAD_MS = 200L
+  /** What B must still have after the fade: the self-seek, alignment and splice (or the cut). */
+  const val INCOMING_TAIL_MS = 6_000L
+}
+
+
+/** The Smart handoff's own seeks of the primary, matched by (index, position) so they never abort it. */
+internal class LoggeRythmSelfSeekTracker {
+  private var expected: Pair<Int, Long>? = null
+  private var adjustingIndex: Int? = null
+
+  fun expect(index: Int, positionMs: Long) {
+    expected = index to positionMs
+    adjustingIndex = null
+  }
+
+  /** True when this discontinuity is our seek (or Media3's adjustment of it); consumes the seek. */
+  fun consume(reason: Int, newIndex: Int, newPositionMs: Long): Boolean = when (reason) {
+    Player.DISCONTINUITY_REASON_SEEK -> {
+      val seek = expected
+      if (seek != null && seek.first == newIndex && seek.second == newPositionMs) {
+        expected = null
+        adjustingIndex = newIndex
+        true
+      } else {
+        false
+      }
+    }
+    Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> adjustingIndex != null && adjustingIndex == newIndex
+    else -> false
+  }
+
+  fun clear() {
+    expected = null
+    adjustingIndex = null
+  }
 }
 
 /**
- * Dual-player Media3 crossfade controller.
+ * Focus ducking reaches only the primary's channel (Media3 multiplies its AudioOutput volume; the
+ * deck has no focus). The duck factor is the primary channel's base gain over the player volume;
+ * it is taken only from a reading seen twice in a row, so the short lag between a player.volume
+ * change and its arrival at the channel (loudness at the item change) is never mirrored.
+ */
+internal class LoggeRythmDuckMirror {
+  private var last: Pair<Float, Float>? = null
+
+  var factor = 1f
+    private set
+
+  fun reset(playerVolume: Float, channelGain: Float) {
+    last = playerVolume to channelGain
+    factor = ratio(playerVolume, channelGain) ?: 1f
+  }
+
+  /** The new factor when a stable reading changed it, else null. */
+  fun observe(playerVolume: Float, channelGain: Float): Float? {
+    val reading = playerVolume to channelGain
+    val stable = reading == last
+    last = reading
+    if (!stable) return null
+    val next = ratio(playerVolume, channelGain) ?: return null
+    if (next == factor) return null
+    factor = next
+    return next
+  }
+
+  private fun ratio(playerVolume: Float, channelGain: Float): Float? =
+    if (playerVolume > 0f) (channelGain / playerVolume).coerceIn(0f, 1f) else null
+}
+
+/** Which primary-player events end a running Smart transition, and how. */
+internal object LoggeRythmSmartEventPolicy {
+  data class Batch(
+    /** The queue, repeat or shuffle mode changed so that A -> B is no longer the transition. */
+    val queueMoved: Boolean,
+    val mediaItemTransition: Boolean,
+    val discontinuity: Boolean,
+    /** Every discontinuity of the batch was the transition's own (self-seek, or A ending on its own). */
+    val discontinuitiesExpected: Boolean,
+    /** A discontinuity nobody asked for (an auto transition that is not A -> B, an internal one). */
+    val unexpectedDiscontinuityIsFailure: Boolean,
+    /** Speed or pitch changed (or silence skipping toggled): the fade's media mapping no longer holds. */
+    val playbackParametersChanged: Boolean,
+    val playWhenReady: Boolean,
+    val playbackState: Int,
+    val isPlaying: Boolean,
+    val suppressed: Boolean,
+  )
+
+  /** [isFailure]: not a user action; recorded in the diagnostics like every Smart failure. */
+  data class Abort(val reason: String, val kind: LoggeRythmSmartHandoff.AbortKind, val isFailure: Boolean)
+
+  /** [fading]: before the self-seek, when a rebuffer of A and a speed change also end it. */
+  fun abortFor(fading: Boolean, batch: Batch): Abort? = when {
+    batch.queueMoved -> Abort("queue-changed", JUMP, isFailure = false)
+    batch.discontinuity && !batch.discontinuitiesExpected ->
+      if (batch.unexpectedDiscontinuityIsFailure) {
+        Abort("unexpected-discontinuity", JUMP, isFailure = true)
+      } else {
+        Abort("position-discontinuity", JUMP, isFailure = false)
+      }
+    batch.mediaItemTransition && !(batch.discontinuity && batch.discontinuitiesExpected) ->
+      Abort("media-item-changed", JUMP, isFailure = false)
+    !batch.playWhenReady -> Abort("paused", PAUSE, isFailure = false)
+    batch.playbackState == Player.STATE_IDLE || batch.playbackState == Player.STATE_ENDED ->
+      Abort("playback-stopped", JUMP, isFailure = true)
+    batch.suppressed -> Abort("playback-suppressed", PAUSE, isFailure = true)
+    fading && batch.playbackParametersChanged -> Abort("playback-parameters-changed", JUMP, isFailure = false)
+    // after the self-seek the primary buffers B by design while the deck keeps playing it
+    fading && !batch.isPlaying -> Abort("not-playing", JUMP, isFailure = true)
+    else -> null
+  }
+
+  fun abortReason(fading: Boolean, batch: Batch): String? = abortFor(fading, batch)?.reason
+
+  /** User seeks, skips and removals are user actions; anything else nobody asked for is a failure. */
+  fun isFailureDiscontinuity(reason: Int): Boolean =
+    reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION || reason == Player.DISCONTINUITY_REASON_INTERNAL
+
+  private val JUMP = LoggeRythmSmartHandoff.AbortKind.JUMP
+  private val PAUSE = LoggeRythmSmartHandoff.AbortKind.PAUSE
+}
+
+/**
+ * Smart crossfade through the service mixer.
  *
- * Uses a lazily-created secondary [ExoPlayer] deck to pre-roll and equal-power fade in the next
- * queue item while the primary [ExoPlayer] fades out, then hands off seamlessly back to the
- * primary player so the `MediaLibrarySession` timeline, Android Auto, and encrypted persistence
- * stay completely uninterrupted.
+ * A lazily-created deck [ExoPlayer] plays the next queue item on its own mixer channel. The mixer
+ * holds it until the primary reaches the planned start frame, runs a per-frame equal-power fade
+ * (no player.volume writes), and after the fade the primary self-seeks into B ~200 ms behind the
+ * deck. [LoggeRythmSmartHandoff] aligns the two channels on their PCM and splices deck -> primary
+ * sample-continuously; then the deck stops. The primary stays the session player throughout, so
+ * the MediaSession timeline, Android Auto and persistence see one ordinary seek into B. Every
+ * failure (including aborts that no user caused) is recorded in [LoggeRythmTransitionDiagnostics]
+ * (kind smart) once per transition and ends in a cut, so playback always continues; nothing is
+ * shown to the user.
+ *
+ * Not handled yet: the session's per-track LoudnessEnhancer boost still switches from A's to B's
+ * at the self-seek (a level step in B when the two boosts differ), as before the mixer.
  */
 @UnstableApi
 internal class LoggeRythmDualPlayerCrossfadeController(
@@ -180,31 +303,58 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private val primaryPlayer: ExoPlayer,
   private val playerCache: LoggeRythmPlayerCache,
   private val audioAttributes: AudioAttributes,
+  /** The primary's mixer channel; [primaryPlayer] was built with its renderers factory. */
+  private val primaryAudio: LoggeRythmMixerPlayerAudio,
+  private val mixerCore: LoggeRythmMixerCore,
+  /** A fresh mixer channel (and renderers factory) for each deck ExoPlayer. */
+  private val newDeckAudio: () -> LoggeRythmMixerPlayerAudio,
+  /** The mixer's session (= the primary's), so the session effects cover the deck too. */
+  private val audioSessionId: Int,
+  private val diagnostics: LoggeRythmTransitionDiagnostics,
+  private val mixerStats: () -> Map<String, Long>,
+  private val trackIdForMediaId: (String) -> String?,
   private val isSleepFading: () -> Boolean,
+  /** True while a "sleep after this track" timer targets the current item: no crossfade into B. */
+  private val sleepsAfterCurrentItem: () -> Boolean,
   private val loudnessScaleForMediaId: (String?) -> Float,
-  private val restorePrimaryLoudness: () -> Unit,
   /** True while a DJ transition owns the current A -> B transition. */
   private val isTransitionClaimed: () -> Boolean = { false },
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val alignExecutor: ExecutorService =
+    Executors.newSingleThreadExecutor { task -> Thread(task, "LoggeRythmSmartAlign") }
   private var config = LoggeRythmCrossfadeConfig()
   private var secondaryPlayer: ExoPlayer? = null
+  private var deckAudio: LoggeRythmMixerPlayerAudio? = null
+  /** (source, target) media ids whose transition failed; it stays a regular one while A plays. */
+  private var failedTransition: Pair<String, String>? = null
   private var preparedTargetIndex: Int = C.INDEX_UNSET
   private var preparedTargetMediaId: String? = null
-  private var activeFade: ActiveFade? = null
+  private var transition: Transition? = null
+  private var generation = 0
   private var monitorScheduled = false
   private var released = false
+  private val selfSeeks = LoggeRythmSelfSeekTracker()
+  private val duckMirror = LoggeRythmDuckMirror()
+  private var unexpectedDiscontinuity = false
+  private var unexpectedDiscontinuityIsFailure = false
 
-  private data class ActiveFade(
+  private enum class Stage { FADING, HANDOFF, FINISHING }
+
+  private class Transition(
+    val generation: Int,
     val sourceIndex: Int,
     val sourceMediaId: String,
     val targetIndex: Int,
     val targetMediaId: String,
-    val startedAtElapsedMs: Long,
-    val durationMs: Long,
-    val outgoingBaseVolume: Float,
-    val incomingBaseVolume: Float,
-  )
+    val incomingBase: Float,
+    val handoff: LoggeRythmSmartHandoff,
+  ) {
+    var stage = Stage.FADING
+    var deadline: Runnable? = null
+  }
+
+  private val primaryLane = laneOf(primaryAudio)
 
   private val monitorRunnable = object : Runnable {
     override fun run() {
@@ -221,41 +371,86 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       newPosition: Player.PositionInfo,
       reason: Int,
     ) {
-      val fade = activeFade ?: return
-      val deck = secondaryPlayer ?: return
-      if (
+      val t = transition ?: return
+      val ours = when {
+        selfSeeks.consume(reason, newPosition.mediaItemIndex, newPosition.positionMs) -> true
         reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
-        oldPosition.mediaItemIndex == fade.sourceIndex &&
-        oldPosition.mediaItem?.mediaId == fade.sourceMediaId &&
-        newPosition.mediaItemIndex == fade.targetIndex &&
-        newPosition.mediaItem?.mediaId == fade.targetMediaId &&
-        !isSleepFading()
-      ) {
-        // The outgoing item ended before the monitor could hand off. Keep the incoming
-        // deck's progress before onEvents clears the fade for the item change.
-        completeHandoff(fade, deck)
+          t.stage == Stage.FADING &&
+          oldPosition.mediaItemIndex == t.sourceIndex &&
+          oldPosition.mediaItem?.mediaId == t.sourceMediaId &&
+          newPosition.mediaItemIndex == t.targetIndex &&
+          newPosition.mediaItem?.mediaId == t.targetMediaId &&
+          !isSleepFading() -> {
+          // A ended before the fade did (the mixer already muted B-from-0 at A's stream boundary)
+          beginHandoff(t, outgoingEnded = true)
+          true
+        }
+        else -> false
+      }
+      if (!ours) {
+        unexpectedDiscontinuity = true
+        if (LoggeRythmSmartEventPolicy.isFailureDiscontinuity(reason)) unexpectedDiscontinuityIsFailure = true
       }
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
       if (released) return
-      if (
+      val unexpected = unexpectedDiscontinuity
+      val unexpectedFailure = unexpectedDiscontinuityIsFailure
+      unexpectedDiscontinuity = false
+      unexpectedDiscontinuityIsFailure = false
+      val t = transition
+      if (t != null) {
+        val queueEvent = events.containsAny(
+          Player.EVENT_TIMELINE_CHANGED,
+          Player.EVENT_REPEAT_MODE_CHANGED,
+          Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+        )
+        val abort = LoggeRythmSmartEventPolicy.abortFor(
+          fading = t.stage == Stage.FADING,
+          batch = LoggeRythmSmartEventPolicy.Batch(
+            // a source update or an append after B leaves the transition alone
+            queueMoved = queueEvent && !pairIntact(t),
+            mediaItemTransition = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION),
+            discontinuity = events.contains(Player.EVENT_POSITION_DISCONTINUITY),
+            discontinuitiesExpected = !unexpected,
+            unexpectedDiscontinuityIsFailure = unexpectedFailure,
+            playbackParametersChanged = events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED),
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
+            isPlaying = player.isPlaying,
+            suppressed = player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+          ),
+        )
+        if (abort != null) abortTransition(abort.reason, abort.kind, abort.isFailure)
+      } else if (
         events.contains(Player.EVENT_TIMELINE_CHANGED) ||
         events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
-        events.contains(Player.EVENT_POSITION_DISCONTINUITY)
+        events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+        (
+          (
+            events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+              events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+              events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+            ) && !player.isPlaying
+          )
       ) {
-        abortCrossfade(restoreVolume = true)
-      }
-      if (
-        events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
-        events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
-        events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
-      ) {
-        if (!player.isPlaying) {
-          abortCrossfade(restoreVolume = true)
-        }
+        releasePreparedDeck()
       }
       scheduleMonitorIfNeeded()
+    }
+  }
+
+  private val deckListener = object : Player.Listener {
+    override fun onPlayerError(error: PlaybackException) {
+      onDeckError(error)
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState != Player.STATE_ENDED) return
+      val t = transition ?: return
+      if (t.stage == Stage.FINISHING) return // the cut is moving away from the deck already
+      failTransition(t, t.handoff.failExternally("smart-deck-ended", "the deck reached the end of B during the transition"))
     }
   }
 
@@ -268,7 +463,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   fun setConfig(next: LoggeRythmCrossfadeConfig) {
     config = next
     if (!next.enabled) {
-      abortCrossfade(restoreVolume = true)
+      abortTransition("disabled")
       releaseSecondaryPlayer()
       stopMonitor()
     } else {
@@ -276,37 +471,49 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     }
   }
 
-  fun isCrossfadeActive(): Boolean = activeFade != null
+  fun isCrossfadeActive(): Boolean = transition != null
 
   fun release() {
     if (released) return
-    released = true
     stopMonitor()
     primaryPlayer.removeListener(primaryListener)
-    abortCrossfade(restoreVolume = false)
+    abortTransition("released")
+    released = true
     releaseSecondaryPlayer()
+    alignExecutor.shutdown()
   }
 
+  // ---- planning (100 ms monitor) --------------------------------------------------------------
+
   private fun tick() {
-    if (!config.enabled || !primaryPlayer.isPlaying || isSleepFading()) {
-      abortCrossfade(restoreVolume = true)
+    val t = transition
+    if (t != null) {
+      when {
+        t.stage == Stage.FINISHING -> Unit // the cut runs on its own deadline
+        isSleepFading() -> abortTransition("sleep-fade")
+        t.stage == Stage.FADING && sleepsAfterCurrentItem() -> abortTransition("sleep-after-track")
+        t.stage == Stage.FADING && !primaryPlayer.isPlaying -> abortTransition("not-playing", isFailure = true)
+        t.stage == Stage.FADING &&
+          (primaryPlayer.playbackParameters != PlaybackParameters.DEFAULT || primaryPlayer.skipSilenceEnabled) ->
+          // skip silence has no player event; the fade's speed-1 mapping no longer holds
+          abortTransition("playback-parameters-changed")
+        else -> mirrorDucking(t)
+      }
       return
     }
-    val currentFade = activeFade
-    if (currentFade != null) {
-      advanceFade(currentFade)
-      return
-    }
-    if (isTransitionClaimed()) {
-      if (preparedTargetIndex != C.INDEX_UNSET) abortCrossfade(restoreVolume = false)
+    if (!config.enabled || !primaryPlayer.isPlaying || isSleepFading() || sleepsAfterCurrentItem() || isTransitionClaimed()) {
+      releasePreparedDeck()
       return
     }
 
     val currentItem = primaryPlayer.currentMediaItem ?: return
+    failedTransition?.let { if (it.first != currentItem.mediaId) failedTransition = null }
     val nextIndex = primaryPlayer.nextMediaItemIndex
     val hasNext = nextIndex != C.INDEX_UNSET && nextIndex in 0 until primaryPlayer.mediaItemCount
     if (!hasNext) return
     val nextItem = primaryPlayer.getMediaItemAt(nextIndex)
+    val pair = currentItem.mediaId to nextItem.mediaId
+    if (failedTransition == pair) return
     val durationMs = primaryPlayer.duration
     if (durationMs == C.TIME_UNSET || durationMs <= 0L) return
 
@@ -329,16 +536,29 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     ) ?: return
 
     val positionMs = primaryPlayer.currentPosition.coerceAtLeast(0L)
-    if (positionMs >= plan.prepareAtMs && (preparedTargetIndex != nextIndex || preparedTargetMediaId != nextItem.mediaId)) {
+    if (positionMs < plan.prepareAtMs) return
+    val params = primaryPlayer.playbackParameters
+    if (params != PlaybackParameters.DEFAULT || primaryPlayer.skipSilenceEnabled) {
+      // the deck -> primary handoff is only bit-exact at speed 1 without silence skipping
+      declineTransition(
+        pair,
+        LoggeRythmSmartHandoff.Failure(
+          "smart-speed-unsupported",
+          "Smart crossfade needs speed 1, pitch 1 and no silence skipping ($params, skipSilence ${primaryPlayer.skipSilenceEnabled})",
+          mapOf(
+            "speed_milli" to (params.speed * 1000).roundToLong(),
+            "pitch_milli" to (params.pitch * 1000).roundToLong(),
+            "skip_silence" to primaryPlayer.skipSilenceEnabled,
+          ),
+        ),
+      )
+      return
+    }
+    if (preparedTargetIndex != nextIndex || preparedTargetMediaId != nextItem.mediaId) {
       prepareSecondary(nextIndex, nextItem, plan.incomingStartPositionMs)
     }
-    if (positionMs >= plan.startAtMs) {
-      startFade(
-        sourceMediaId = currentItem.mediaId,
-        targetIndex = nextIndex,
-        targetItem = nextItem,
-        plan = plan,
-      )
+    if (positionMs >= plan.startAtMs - ARM_LEAD_MS) {
+      arm(primaryPlayer.currentMediaItemIndex, currentItem, nextIndex, nextItem, plan, durationMs, positionMs)
     }
   }
 
@@ -346,120 +566,487 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     val deck = ensureSecondaryPlayer()
     deck.stop()
     deck.clearMediaItems()
-    deck.playbackParameters = primaryPlayer.playbackParameters
-    deck.volume = 0f
+    deck.playbackParameters = PlaybackParameters.DEFAULT
     deck.setMediaItem(nextItem, startPositionMs)
     deck.prepare()
     preparedTargetIndex = nextIndex
     preparedTargetMediaId = nextItem.mediaId
   }
 
-  private fun startFade(
-    sourceMediaId: String,
-    targetIndex: Int,
-    targetItem: MediaItem,
+  /** Schedules B's exact entry and the fade in the mixer, then starts the (held) deck. */
+  private fun arm(
+    sourceIndex: Int,
+    currentItem: MediaItem,
+    nextIndex: Int,
+    nextItem: MediaItem,
     plan: LoggeRythmCrossfadePlan,
+    durationMs: Long,
+    positionMs: Long,
   ) {
+    val pair = currentItem.mediaId to nextItem.mediaId
     val deck = ensureSecondaryPlayer()
-    if (preparedTargetIndex != targetIndex || preparedTargetMediaId != targetItem.mediaId) {
-      prepareSecondary(targetIndex, targetItem, plan.incomingStartPositionMs)
+    if (deck.playbackState != Player.STATE_READY) {
+      if (positionMs >= plan.startAtMs + DECK_READY_GRACE_MS) {
+        declineTransition(
+          pair,
+          LoggeRythmSmartHandoff.Failure(
+            "smart-deck-not-ready",
+            "the deck was not ready ${positionMs - plan.startAtMs} ms after the planned start",
+            mapOf("deck_state" to deck.playbackState, "late_ms" to positionMs - plan.startAtMs),
+          ),
+        )
+      }
+      return
     }
-    deck.playbackParameters = primaryPlayer.playbackParameters
-    deck.volume = 0f
+    val deckDurationMs = deck.duration
+    if (deckDurationMs != C.TIME_UNSET &&
+      deckDurationMs - deck.currentPosition < plan.fadeDurationMs + LoggeRythmCrossfadePlanner.INCOMING_TAIL_MS
+    ) {
+      // B's metadata had no (or a wrong) duration: B would end during the fade or the handoff
+      declineTransition(
+        pair,
+        LoggeRythmSmartHandoff.Failure(
+          "smart-incoming-too-short",
+          "B has ${deckDurationMs - deck.currentPosition} ms left, the fade needs ${plan.fadeDurationMs} ms plus the handoff",
+          mapOf(
+            "incoming_remaining_ms" to deckDurationMs - deck.currentPosition,
+            "fade_ms" to plan.fadeDurationMs,
+            "metadata_duration_ms" to nextItem.mediaMetadata.durationMs,
+          ),
+        ),
+      )
+      return
+    }
+    if (primaryPlayer.audioSessionId != audioSessionId) {
+      declineTransition(
+        pair,
+        LoggeRythmSmartHandoff.Failure(
+          "smart-session-changed",
+          "the primary plays on session ${primaryPlayer.audioSessionId}, the mixer on $audioSessionId",
+          mapOf("player_session" to primaryPlayer.audioSessionId, "mixer_session" to audioSessionId),
+        ),
+      )
+      return
+    }
+    val audio = checkNotNull(deckAudio) { "Smart deck exists without its mixer channel" }
+    val handoff = LoggeRythmSmartHandoff(mixerCore, primaryLane, laneOf(audio))
+    val gen = ++generation
+    val entry = try {
+      handoff.scheduleEntry(
+        startAtMediaUs = plan.startAtMs * 1_000L,
+        outgoingEndMediaUs = durationMs * 1_000L,
+        fadeMs = plan.fadeDurationMs,
+        onEntryFrame = { post(gen) { transition?.let(::onEntryReached) } },
+        onFadeEnd = { post(gen) { transition?.let { beginHandoff(it, outgoingEnded = false) } } },
+      )
+    } catch (failed: LoggeRythmMixerFailedException) {
+      handoff.abort(LoggeRythmSmartHandoff.AbortKind.JUMP)
+      handoff.close()
+      declineTransition(pair, LoggeRythmSmartHandoff.Failure("smart-mixer-failed", failed.message ?: "mixer failed", emptyMap()))
+      return
+    }
+    if (entry is LoggeRythmSmartHandoff.Entry.Declined) {
+      declineTransition(pair, entry.failure)
+      return
+    }
+    entry as LoggeRythmSmartHandoff.Entry.Scheduled
+    val incomingBase = loudnessScaleForMediaId(nextItem.mediaId).coerceIn(0f, 1f)
+    duckMirror.reset(primaryPlayer.volume, primaryAudio.channelProvider.channel.baseGainTarget())
+    // the deck's base gain is B's loudness scale (ducked like the primary); the fade is the mixer's
+    deck.volume = (incomingBase * duckMirror.factor).coerceIn(0f, 1f)
     deck.play()
-    activeFade = ActiveFade(
-      sourceIndex = primaryPlayer.currentMediaItemIndex,
-      sourceMediaId = sourceMediaId,
-      targetIndex = targetIndex,
-      targetMediaId = targetItem.mediaId,
-      startedAtElapsedMs = SystemClock.elapsedRealtime(),
-      durationMs = plan.fadeDurationMs,
-      outgoingBaseVolume = primaryPlayer.volume.coerceIn(0f, 1f),
-      incomingBaseVolume = loudnessScaleForMediaId(targetItem.mediaId).coerceIn(0f, 1f),
+    transition = Transition(gen, sourceIndex, currentItem.mediaId, nextIndex, nextItem.mediaId, incomingBase, handoff)
+    Log.i(
+      TAG,
+      "Smart crossfade ${currentItem.mediaId} -> ${nextItem.mediaId}: fade over mixer frames " +
+        "${entry.startFrame}..${entry.endFrame} at ${entry.sampleRate} Hz",
     )
   }
 
-  private fun advanceFade(fade: ActiveFade) {
-    val deck = secondaryPlayer
-    if (
-      deck == null ||
-      primaryPlayer.currentMediaItemIndex != fade.sourceIndex ||
-      primaryPlayer.currentMediaItem?.mediaId != fade.sourceMediaId
-    ) {
-      abortCrossfade(restoreVolume = true)
+  /** A -> B is still the transition the primary is in (index, media id, next item, repeat mode). */
+  private fun pairIntact(t: Transition): Boolean {
+    val current = primaryPlayer.currentMediaItemIndex
+    val currentId = primaryPlayer.currentMediaItem?.mediaId
+    val targetHolds = t.targetIndex in 0 until primaryPlayer.mediaItemCount &&
+      primaryPlayer.getMediaItemAt(t.targetIndex).mediaId == t.targetMediaId
+    return when (t.stage) {
+      Stage.FADING ->
+        current == t.sourceIndex && currentId == t.sourceMediaId && targetHolds &&
+          primaryPlayer.nextMediaItemIndex == t.targetIndex && primaryPlayer.repeatMode != Player.REPEAT_MODE_ONE
+      Stage.HANDOFF, Stage.FINISHING -> current == t.targetIndex && currentId == t.targetMediaId
+    }
+  }
+
+  // ---- mixer-driven fade and handoff ----------------------------------------------------------
+
+  private fun onEntryReached(t: Transition) {
+    if (t.stage == Stage.FINISHING) return
+    t.handoff.checkEntry()?.let { failTransition(t, it) }
+  }
+
+  /** Fade end (or A ended first): the primary is inaudible now; seek it into B behind the deck. */
+  private fun beginHandoff(t: Transition, outgoingEnded: Boolean) {
+    if (t.stage != Stage.FADING) return
+    val deck = checkNotNull(secondaryPlayer) { "Smart handoff without a deck" }
+    if (primaryPlayer.audioSessionId != audioSessionId) {
+      failTransition(
+        t,
+        t.handoff.failExternally(
+          "smart-session-changed",
+          "the primary moved to session ${primaryPlayer.audioSessionId}, the mixer is on $audioSessionId",
+          "player_session" to primaryPlayer.audioSessionId,
+          "mixer_session" to audioSessionId,
+        ),
+      )
       return
     }
-    val elapsedMs = (SystemClock.elapsedRealtime() - fade.startedAtElapsedMs).coerceAtLeast(0L)
-    val progress = (elapsedMs.toDouble() / fade.durationMs.toDouble()).coerceIn(0.0, 1.0)
-    primaryPlayer.volume = (fade.outgoingBaseVolume * LoggeRythmCrossfadeCurve.outgoingGain(progress))
-      .coerceIn(0f, 1f)
-    deck.volume = (fade.incomingBaseVolume * LoggeRythmCrossfadeCurve.incomingGain(progress))
-      .coerceIn(0f, 1f)
-
-    if (progress >= 1.0) {
-      completeHandoff(fade, deck)
+    if (outgoingEnded) t.handoff.mutePrimaryNow()
+    if (!outgoingEnded && !pairIntact(t)) {
+      // onEvents ends user changes first; reaching this means a change it did not see
+      failTransition(t, t.handoff.failExternally("smart-target-moved", "A -> B is no longer the next transition at the fade end"))
+      return
     }
-  }
-
-  private fun completeHandoff(fade: ActiveFade, deck: ExoPlayer) {
-    val handoffPositionMs = deck.currentPosition.coerceAtLeast(0L)
-    activeFade = null
-    preparedTargetIndex = C.INDEX_UNSET
-    preparedTargetMediaId = null
     if (
-      fade.targetIndex in 0 until primaryPlayer.mediaItemCount &&
-      primaryPlayer.getMediaItemAt(fade.targetIndex).mediaId == fade.targetMediaId
+      t.targetIndex !in 0 until primaryPlayer.mediaItemCount ||
+      primaryPlayer.getMediaItemAt(t.targetIndex).mediaId != t.targetMediaId
     ) {
-      if (
-        primaryPlayer.currentMediaItemIndex != fade.targetIndex ||
-        primaryPlayer.currentPosition < handoffPositionMs
-      ) {
-        primaryPlayer.seekTo(fade.targetIndex, handoffPositionMs)
-      }
-      primaryPlayer.volume = fade.incomingBaseVolume
-    } else {
-      restorePrimaryLoudness()
+      failTransition(t, t.handoff.failExternally("smart-target-moved", "B is no longer at queue index ${t.targetIndex}"))
+      return
     }
-    deck.pause()
-    deck.stop()
-    deck.clearMediaItems()
+    val seekMs = (deck.currentPosition - SEEK_BEHIND_DECK_MS).coerceAtLeast(0L)
+    t.handoff.beginHandoff()
+    t.stage = Stage.HANDOFF
+    t.deadline = Runnable { onDeadline(t) }.also { mainHandler.postDelayed(it, HANDOFF_TIMEOUT_MS) }
+    selfSeeks.expect(t.targetIndex, seekMs)
+    primaryPlayer.seekTo(t.targetIndex, seekMs)
+    scheduleStep(t) { onStep(t) }
   }
 
-  private fun abortCrossfade(restoreVolume: Boolean) {
-    val wasActive = activeFade != null
-    activeFade = null
-    preparedTargetIndex = C.INDEX_UNSET
-    preparedTargetMediaId = null
+  /**
+   * Runs [block] on the main thread once about [STEP_MS] more audio was mixed. The frame is read
+   * and scheduled in separate lock sections, so a frame the mixer already passed fires at once.
+   */
+  private fun scheduleStep(t: Transition, block: () -> Unit) {
+    mixerGuarded(t) {
+      val frame = mixerCore.nextMixerFrame() + t.handoff.sampleRate.toLong() * STEP_MS / 1000L
+      mixerCore.scheduleCallbackAtOrAfter(frame) { post(t.generation) { block() } }
+    }
+  }
+
+  /** A failed mixer (internal invariant) ends the transition with a recorded cut, never a crash. */
+  private inline fun mixerGuarded(t: Transition, block: () -> Unit) {
+    try {
+      block()
+    } catch (failed: LoggeRythmMixerFailedException) {
+      if (t.stage == Stage.FINISHING) {
+        endWithForcedCut(t, "mixer-failed")
+      } else {
+        failTransition(t, t.handoff.failExternally("smart-mixer-failed", failed.message ?: "mixer failed"))
+      }
+    }
+  }
+
+  private fun onStep(t: Transition) {
+    if (t.stage != Stage.HANDOFF) return
+    mixerGuarded(t) { handleStep(t, t.handoff.step()) }
+  }
+
+  private fun handleStep(t: Transition, step: LoggeRythmSmartHandoff.Step) {
+    if (t.stage != Stage.HANDOFF) return
+    when (step) {
+      LoggeRythmSmartHandoff.Step.Wait -> scheduleStep(t) { onStep(t) }
+      is LoggeRythmSmartHandoff.Step.Measure -> {
+        val snapshot = step.snapshot
+        alignExecutor.execute {
+          val result = try {
+            LoggeRythmSmartHandoff.measure(snapshot)
+          } catch (error: Exception) {
+            Log.e(TAG, "Smart alignment measurement failed", error)
+            post(t.generation) {
+              failTransition(
+                t,
+                t.handoff.failExternally(
+                  "smart-align-error",
+                  error.message ?: error.javaClass.name,
+                  "error" to error.javaClass.simpleName.take(80),
+                ),
+              )
+            }
+            return@execute
+          }
+          post(t.generation) {
+            if (t.stage == Stage.HANDOFF) mixerGuarded(t) { handleStep(t, t.handoff.onMeasured(snapshot, result)) }
+          }
+        }
+      }
+      is LoggeRythmSmartHandoff.Step.Splicing ->
+        mixerGuarded(t) { mixerCore.scheduleCallbackAtOrAfter(step.endFrame) { post(t.generation) { onStep(t) } } }
+      is LoggeRythmSmartHandoff.Step.Done -> finishTransition(t, step.detail)
+      is LoggeRythmSmartHandoff.Step.Failed -> failTransition(t, step.failure)
+    }
+  }
+
+  private fun onDeadline(t: Transition) {
+    if (transition !== t) return
+    when (t.stage) {
+      Stage.HANDOFF -> failTransition(t, t.handoff.timeoutFailure())
+      Stage.FINISHING -> endWithForcedCut(t, "cut-timeout")
+      Stage.FADING -> Unit
+    }
+  }
+
+  private fun finishTransition(t: Transition, detail: Map<String, Any?>) {
+    endTransition(t)
+    Log.i(TAG, "Smart handoff ${t.sourceMediaId} -> ${t.targetMediaId} spliced sample-continuous: $detail")
+  }
+
+  /**
+   * A failure is recorded once and never left silent. Before the self-seek the fade is undone (A
+   * continues, B comes through the regular transition); after it the sound moves to the primary at
+   * B (aligned on the media mapping when possible, else the old-style cut) and the deck stops.
+   */
+  private fun failTransition(t: Transition, failure: LoggeRythmSmartHandoff.Failure) {
+    if (transition !== t || t.stage == Stage.FINISHING) return
+    record(t.sourceMediaId, t.targetMediaId, failure, t.stage.name.lowercase())
+    failedTransition = t.sourceMediaId to t.targetMediaId
+    if (t.stage == Stage.FADING) {
+      t.handoff.abort(LoggeRythmSmartHandoff.AbortKind.JUMP)
+      endTransition(t)
+      return
+    }
+    cutToPrimary(t)
+  }
+
+  /** After the self-seek: move the sound from the deck to the primary (FINISHING), bounded in time. */
+  private fun cutToPrimary(t: Transition) {
+    t.deadline?.let(mainHandler::removeCallbacks)
+    t.stage = Stage.FINISHING
+    t.deadline = Runnable { onDeadline(t) }.also { mainHandler.postDelayed(it, CUT_TIMEOUT_MS) }
+    handleCut(t, t.handoff.fallbackCut { post(t.generation) { onCutEnd(t) } })
+  }
+
+  private fun handleCut(t: Transition, cut: LoggeRythmSmartHandoff.Cut) {
+    when (cut) {
+      is LoggeRythmSmartHandoff.Cut.Scheduled -> Unit // onCutEnd fires at its end frame
+      LoggeRythmSmartHandoff.Cut.Waiting -> scheduleStep(t) { pollCut(t) }
+      is LoggeRythmSmartHandoff.Cut.Unmuted -> {
+        recordUnalignedCut(t, cut.why)
+        endTransition(t)
+      }
+    }
+  }
+
+  private fun pollCut(t: Transition) {
+    if (transition !== t || t.stage != Stage.FINISHING) return
+    handleCut(t, t.handoff.cutStep { post(t.generation) { onCutEnd(t) } })
+  }
+
+  private fun endWithForcedCut(t: Transition, why: String) {
+    t.handoff.forceCut(why)
+    recordUnalignedCut(t, why)
+    endTransition(t)
+  }
+
+  /** B jumps here (the primary sits ~200 ms+ behind the deck): an audible failure of its own. */
+  private fun recordUnalignedCut(t: Transition, why: String) {
+    record(
+      t.sourceMediaId,
+      t.targetMediaId,
+      LoggeRythmSmartHandoff.Failure(
+        "smart-cut-unaligned",
+        "the primary was unmuted without aligning it to the deck ($why)",
+        t.handoff.summary() + ("why" to why),
+      ),
+      "finishing",
+    )
+  }
+
+  private fun onCutEnd(t: Transition) {
+    if (transition !== t) return
+    t.handoff.finishCut()?.let { failureCode ->
+      record(
+        t.sourceMediaId,
+        t.targetMediaId,
+        LoggeRythmSmartHandoff.Failure(
+          "smart-fallback-ramp-failed",
+          "the fallback ramp to the primary failed ($failureCode); primary unmuted directly",
+          mapOf("mixer_failure" to failureCode),
+        ),
+        "finishing",
+      )
+    }
+    endTransition(t)
+  }
+
+  private fun endTransition(t: Transition) {
+    t.deadline?.let(mainHandler::removeCallbacks)
+    t.deadline = null
+    t.handoff.close()
+    if (transition === t) transition = null
+    selfSeeks.clear()
+    stopDeck()
+  }
+
+  /**
+   * Ends a running transition for [reason]. User actions just end it; [isFailure] reasons (A
+   * rebuffered, the primary stopped or lost focus, a discontinuity nobody asked for) are recorded
+   * first. A sleep fade after the self-seek finishes with the cut instead of jumping B back.
+   */
+  private fun abortTransition(
+    reason: String,
+    kind: LoggeRythmSmartHandoff.AbortKind = LoggeRythmSmartHandoff.AbortKind.JUMP,
+    isFailure: Boolean = false,
+  ) {
+    val t = transition
+    if (t == null) {
+      releasePreparedDeck()
+      return
+    }
+    val stage = t.stage.name.lowercase()
+    if (isFailure) {
+      record(
+        t.sourceMediaId,
+        t.targetMediaId,
+        LoggeRythmSmartHandoff.Failure("smart-aborted-$reason", "the transition ended because of $reason", t.handoff.summary()),
+        stage,
+      )
+      failedTransition = t.sourceMediaId to t.targetMediaId
+    }
+    if (t.stage == Stage.HANDOFF && reason == "sleep-fade") {
+      Log.i(TAG, "Smart crossfade ${t.sourceMediaId} -> ${t.targetMediaId}: $reason during the handoff, cutting to the primary")
+      cutToPrimary(t)
+      return
+    }
+    val aligned = t.handoff.abort(kind)
+    endTransition(t)
+    if (!aligned) {
+      record(
+        t.sourceMediaId,
+        t.targetMediaId,
+        LoggeRythmSmartHandoff.Failure(
+          "smart-pause-unaligned",
+          "paused during the handoff before the primary could be aligned; it resumes behind the deck",
+          t.handoff.summary() + ("reason" to reason),
+        ),
+        stage,
+      )
+    }
+    Log.i(TAG, "Smart crossfade ${t.sourceMediaId} -> ${t.targetMediaId} ended in $stage ($reason)")
+  }
+
+  private fun mirrorDucking(t: Transition) {
+    val deck = secondaryPlayer ?: return
+    val factor = duckMirror.observe(primaryPlayer.volume, primaryAudio.channelProvider.channel.baseGainTarget()) ?: return
+    deck.volume = (t.incomingBase * factor).coerceIn(0f, 1f)
+  }
+
+  private fun declineTransition(pair: Pair<String, String>, failure: LoggeRythmSmartHandoff.Failure) {
+    record(pair.first, pair.second, failure, "plan")
+    failedTransition = pair
+    releasePreparedDeck()
+  }
+
+  /** The deck failed (e.g. its rate differs from the running mix, which is never resampled). */
+  private fun onDeckError(error: PlaybackException) {
+    val mixerFailure = deckAudio?.channelProvider?.lastFailure
+    val code = if (mixerFailure?.code == "mixer-rate-mismatch") "smart-rate-mismatch" else "smart-deck-error"
+    val extra = mapOf<String, Any?>(
+      "error_code" to error.errorCode,
+      "error_name" to error.errorCodeName,
+      "mixer_failure" to mixerFailure?.code,
+    ) + (mixerFailure?.detail ?: emptyMap())
+    Log.e(TAG, "Smart crossfade deck failed ($code)", error)
+    val t = transition
+    if (t != null) {
+      if (t.stage == Stage.FINISHING) {
+        // the cut is under way; it no longer needs the deck
+        endWithForcedCut(t, "deck-error")
+        return
+      }
+      failTransition(t, t.handoff.failExternally(code, error.message ?: error.errorCodeName, *extra.toList().toTypedArray()))
+      return
+    }
+    val source = primaryPlayer.currentMediaItem?.mediaId
+    val target = preparedTargetMediaId
+    val failure = LoggeRythmSmartHandoff.Failure(code, error.message ?: error.errorCodeName, extra)
+    if (source != null && target != null) {
+      declineTransition(source to target, failure)
+    } else {
+      record(source, target, failure, "prepare")
+      releasePreparedDeck()
+    }
+  }
+
+  private fun record(sourceMediaId: String?, targetMediaId: String?, failure: LoggeRythmSmartHandoff.Failure, stage: String) {
+    Log.e(TAG, "Smart crossfade $sourceMediaId -> $targetMediaId failed in $stage [${failure.code}]: ${failure.message}")
+    diagnostics.record(
+      LoggeRythmDiagnosticsKind.SMART,
+      failure.code,
+      failure.detail + ("stage" to stage),
+      fromTrackId = sourceMediaId?.let(trackIdForMediaId),
+      toTrackId = targetMediaId?.let(trackIdForMediaId),
+      mixerStats = mixerStats(),
+    )
+  }
+
+  // ---- deck -----------------------------------------------------------------------------------
+
+  private fun laneOf(audio: LoggeRythmMixerPlayerAudio) = object : LoggeRythmSmartHandoff.Lane {
+    override val channel: LoggeRythmMixerCore.Channel = audio.channelProvider.channel
+
+    override fun segment(): LoggeRythmMixerCore.Segment? = audio.channelProvider.currentOutput?.segment
+
+    override fun mapping(): LoggeRythmSegmentMediaMap.Mapping? = audio.mediaMap.current
+  }
+
+  /** Stops the deck; the mixer declicks it if it is still audible next to the primary. */
+  private fun stopDeck() {
     secondaryPlayer?.let { deck ->
       deck.pause()
       deck.stop()
       deck.clearMediaItems()
     }
-    if (wasActive && restoreVolume && !isSleepFading()) {
-      restorePrimaryLoudness()
-    }
+    preparedTargetIndex = C.INDEX_UNSET
+    preparedTargetMediaId = null
+  }
+
+  private fun releasePreparedDeck() {
+    if (preparedTargetIndex == C.INDEX_UNSET && preparedTargetMediaId == null) return
+    stopDeck()
   }
 
   private fun ensureSecondaryPlayer(): ExoPlayer {
     secondaryPlayer?.let { return it }
     val mediaSourceFactory = DefaultMediaSourceFactory(playerCache.playbackDataSourceFactory())
-    return ExoPlayer.Builder(context.applicationContext)
+    val audio = newDeckAudio()
+    return ExoPlayer.Builder(context.applicationContext, audio.renderersFactory)
       .setMediaSourceFactory(mediaSourceFactory)
       // Never request audio focus on the incoming deck so the primary player keeps focus.
       .setAudioAttributes(audioAttributes, false)
       .setWakeMode(C.WAKE_MODE_NETWORK)
       .build()
-      .also { secondaryPlayer = it }
+      .also { deck ->
+        deck.setAudioSessionId(audioSessionId)
+        deck.addListener(deckListener)
+        deckAudio = audio
+        secondaryPlayer = deck
+      }
   }
 
   private fun releaseSecondaryPlayer() {
     secondaryPlayer?.let { deck ->
-      runCatching {
-        deck.stop()
-        deck.release()
-      }
+      deck.removeListener(deckListener)
+      deck.stop()
+      deck.release()
     }
     secondaryPlayer = null
+    deckAudio = null
+    preparedTargetIndex = C.INDEX_UNSET
+    preparedTargetMediaId = null
+  }
+
+  private fun post(gen: Int, block: () -> Unit) {
+    mainHandler.post { if (!released && transition?.generation == gen) block() }
   }
 
   private fun scheduleMonitorIfNeeded() {
@@ -467,17 +1054,18 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       stopMonitor()
       return
     }
-    val shouldRun = primaryPlayer.isPlaying &&
-      primaryPlayer.nextMediaItemIndex != C.INDEX_UNSET &&
-      primaryPlayer.repeatMode != Player.REPEAT_MODE_ONE
+    val shouldRun = transition != null || (
+      primaryPlayer.isPlaying &&
+        primaryPlayer.nextMediaItemIndex != C.INDEX_UNSET &&
+        primaryPlayer.repeatMode != Player.REPEAT_MODE_ONE
+      )
     if (!shouldRun) {
       stopMonitor()
       return
     }
     if (!monitorScheduled) {
       monitorScheduled = true
-      val delay = if (activeFade != null) FADE_TICK_MS else MONITOR_INTERVAL_MS
-      mainHandler.postDelayed(monitorRunnable, delay)
+      mainHandler.postDelayed(monitorRunnable, MONITOR_INTERVAL_MS)
     }
   }
 
@@ -488,7 +1076,18 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   }
 
   companion object {
+    private const val TAG = "LoggeRythmCrossfade"
+    /** Planning, duck mirroring and abort checks only; the fade and splice run on mixer frames. */
     private const val MONITOR_INTERVAL_MS = 100L
-    private const val FADE_TICK_MS = 32L
+    /** Arm this long before the planned start: the held deck needs to buffer its first frames. */
+    private const val ARM_LEAD_MS = 400L
+    private const val DECK_READY_GRACE_MS = 1_000L
+    /** The primary's seek into B lands this far behind the deck, so it is always dropped forward. */
+    private const val SEEK_BEHIND_DECK_MS = 200L
+    private const val HANDOFF_TIMEOUT_MS = 4_000L
+    /** The fallback cut may wait this long for the primary while the deck keeps B audible. */
+    private const val CUT_TIMEOUT_MS = 1_500L
+    /** Alignment steps run every this many ms of mixed audio. */
+    private const val STEP_MS = 10L
   }
 }

@@ -586,6 +586,9 @@ internal class LoggeRythmDjTransitionController(
   private val context: Context,
   private val primaryPlayer: ExoPlayer,
   private val audioAttributes: AudioAttributes,
+  /** A fresh mixer channel (and renderers factory) for each clip deck ExoPlayer. */
+  private val newDeckAudio: () -> LoggeRythmMixerPlayerAudio,
+  private val diagnostics: LoggeRythmTransitionDiagnostics,
   private val isSleepFading: () -> Boolean,
   /** True while a "sleep after this track" timer targets the current item. */
   private val sleepsAfterCurrentItem: () -> Boolean,
@@ -637,6 +640,14 @@ internal class LoggeRythmDjTransitionController(
   private var deck: ExoPlayer? = null
   private var deckPreparedFor: String? = null
   private var run: Run? = null
+  /**
+   * The transition last recorded as declined for the pending mixer rework: (from, to, item entry).
+   * Keyed on identity, not on the pair's gains, so loudness updates do not record it again, and on
+   * the primary's item entry, so the same A -> B after A is played again is recorded again.
+   */
+  private var reworkDeclinedKey: Triple<String, String, Int>? = null
+  /** Bumped on every media item transition of the primary: one "occurrence" of the current item. */
+  private var itemEntry = 0
   /** Seeks this controller issued on the primary player, matched exactly in onPositionDiscontinuity. */
   private val pendingSelfSeeks = ArrayDeque<Pair<Int, Long>>()
   /** Whether Media3 trimmed the current item's encoder delay since its last flush; see [LoggeRythmDjDecoderOffset]. */
@@ -733,6 +744,7 @@ internal class LoggeRythmDjTransitionController(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      itemEntry++
       when (reason) {
         Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> trimSpent()
         else -> armTrim() // seek to another item or playlist change: reconfigured, trim pending
@@ -873,6 +885,24 @@ internal class LoggeRythmDjTransitionController(
     planState = PlanState.Declined(reason, retryable)
   }
 
+  /**
+   * The phase lock estimates AudioTrack drain, which no longer exists now that every player writes
+   * into the mixer; until the DJ joins are rebuilt on mixer frames every pair is declined (and
+   * reported) and the regular transition plays instead.
+   */
+  private fun declineAwaitingMixerRework(pair: DjPair) {
+    planState = PlanState.Declined(REWORK_DECLINE_REASON)
+    val key = Triple(pair.fromMediaId, pair.toMediaId, itemEntry)
+    if (reworkDeclinedKey == key) return
+    reworkDeclinedKey = key
+    diagnostics.record(
+      LoggeRythmDiagnosticsKind.DJ,
+      REWORK_DECLINE_REASON,
+      fromTrackId = pair.from.trackId,
+      toTrackId = pair.to.trackId,
+    )
+  }
+
   private fun armTrim() {
     primaryTrimmed = true
     trimPending = true
@@ -977,7 +1007,7 @@ internal class LoggeRythmDjTransitionController(
     if (pair != planPair) {
       clearPlan()
       planPair = pair
-      fetchPlan(pair)
+      declineAwaitingMixerRework(pair)
       return
     }
     when (val state = planState) {
@@ -1343,7 +1373,7 @@ internal class LoggeRythmDjTransitionController(
 
   private fun ensureDeck(): ExoPlayer {
     deck?.let { return it }
-    return ExoPlayer.Builder(context.applicationContext)
+    return ExoPlayer.Builder(context.applicationContext, newDeckAudio().renderersFactory)
       // never request audio focus: the primary player keeps it
       .setAudioAttributes(audioAttributes, false)
       // keep played clip samples: a backward lock correction then stays inside the buffer
@@ -1410,6 +1440,7 @@ internal class LoggeRythmDjTransitionController(
 
   companion object {
     private const val TAG = "LoggeRythmDj"
+    private const val REWORK_DECLINE_REASON = "dj-awaiting-mixer-rework"
     private const val IDLE_TICK_MS = 100L
     private const val RUN_TICK_MS = 16L
     private const val STATUS_LOG_INTERVAL_MS = 500L

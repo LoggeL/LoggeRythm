@@ -30,6 +30,7 @@ import type {
   Passkey,
   PasskeyCeremony,
   PlaybackSettings,
+  DiagnosticEventsDeleted,
   Playlist,
   PlaylistBlendResult,
   PlaylistDeduplicateResult,
@@ -217,6 +218,7 @@ export interface ProfileRepository {
   deleteMe(): Promise<void>;
   getPlaybackSettings(signal?: AbortSignal): Promise<PlaybackSettings>;
   updatePlaybackSettings(patch: PlaybackSettingsUpdate): Promise<PlaybackSettings>;
+  deleteDiagnosticEvents(): Promise<DiagnosticEventsDeleted>;
   listPasskeys(signal?: AbortSignal): Promise<Passkey[]>;
   startPasskeyRegistration(): Promise<PasskeyCeremony>;
   finishPasskeyRegistration(
@@ -391,6 +393,7 @@ export const musicRepository: MusicRepository = {
   deleteMe: api.deleteMe,
   getPlaybackSettings: api.getPlaybackSettings,
   updatePlaybackSettings: api.updatePlaybackSettings,
+  deleteDiagnosticEvents: api.deleteDiagnosticEvents,
   listPasskeys: api.listPasskeys,
   startPasskeyRegistration: api.startPasskeyRegistration,
   finishPasskeyRegistration: api.finishPasskeyRegistration,

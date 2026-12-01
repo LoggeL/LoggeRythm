@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { PlaybackSettingsUpdate } from '../../api/endpoints';
+import type { PlaybackSettings } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId, textContent } from '../../test/render';
-import { PlaybackSettingsPanelView } from './PlaybackSettingsPanel';
+import { byTestId, queryByTestId, textContent } from '../../test/render';
+import PlaybackSettingsPanel, { PlaybackSettingsPanelView } from './PlaybackSettingsPanel';
+
+const mocks = vi.hoisted(() => ({
+  useState: vi.fn(),
+  useEffect: vi.fn(),
+  useMutation: vi.fn(),
+  useQuery: vi.fn(),
+  setQueryData: vi.fn(),
+  captureSessionGuard: vi.fn(),
+  updatePlaybackSettings: vi.fn(),
+  syncNativePlaybackSettings: vi.fn(),
+}));
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return { ...actual, default: actual, useState: mocks.useState, useEffect: mocks.useEffect };
+});
+vi.mock('../../api/client', () => ({ captureSessionGuard: mocks.captureSessionGuard }));
+vi.mock('../../player/playbackSettingsSync', () => ({
+  syncNativePlaybackSettings: mocks.syncNativePlaybackSettings,
+}));
+vi.mock('../player/AudioEffectsSheet', () => ({ AudioEffectsSheet: 'AudioEffectsSheet' }));
 
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
@@ -12,17 +35,17 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useMutation: vi.fn(),
-  useQuery: vi.fn(),
-  useQueryClient: vi.fn(),
+  useMutation: mocks.useMutation,
+  useQuery: mocks.useQuery,
+  useQueryClient: () => ({ setQueryData: mocks.setQueryData }),
 }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: vi.fn() }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { id: 7 } }) }));
 vi.mock('../../config', () => ({ getCurrentApiBase: () => 'https://music.example.test' }));
 vi.mock('../../data', () => ({
-  musicCacheScope: vi.fn(),
-  musicQueries: { playbackSettings: vi.fn() },
-  musicRepository: { updatePlaybackSettings: vi.fn() },
-  queryKeys: { profile: { settings: vi.fn() } },
+  musicCacheScope: (origin: string, userId: number) => `${origin}#${userId}`,
+  musicQueries: { playbackSettings: (scope: string) => ({ queryKey: ['settings', scope] }) },
+  musicRepository: { updatePlaybackSettings: mocks.updatePlaybackSettings },
+  queryKeys: { profile: { settings: (scope: string) => ['settings', scope] } },
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../ui', async (original) => ({
@@ -120,7 +143,53 @@ describe('PlaybackSettingsPanelView', () => {
     expect(byTestId(tree, 'profile-crossfade-toggle')).toBeDefined();
     expect(byTestId(tree, 'profile-dj-transitions-toggle')).toBeDefined();
     expect(byTestId(tree, 'profile-quality-high')).toBeDefined();
-    expect(byTestId(tree, 'profile-share-activity-toggle')).toBeDefined();
+    // listening activity moved to the Privacy section of Account & App
+    expect(queryByTestId(tree, 'profile-share-activity-toggle')).toBeNull();
     expect(byTestId(tree, 'profile-open-audio-effects')).toBeDefined();
+  });
+});
+
+describe('PlaybackSettingsPanel (container)', () => {
+  interface SaveOptions {
+    mutationFn: (patch: PlaybackSettingsUpdate) => Promise<{ saved: PlaybackSettings; isStillCurrent: () => boolean }>;
+    onSuccess: (result: { saved: PlaybackSettings; isStillCurrent: () => boolean }) => void;
+  }
+
+  function renderContainer(): SaveOptions {
+    vi.clearAllMocks();
+    mocks.useState.mockImplementation((initial: unknown) => [initial, vi.fn()]);
+    mocks.useEffect.mockImplementation(() => undefined);
+    let options: SaveOptions | undefined;
+    mocks.useMutation.mockImplementation((value: SaveOptions) => {
+      options = value;
+      return { isPending: false, mutate: vi.fn() };
+    });
+    mocks.useQuery.mockReturnValue({ data: undefined, isPending: true, isError: false, refetch: vi.fn() });
+    mocks.syncNativePlaybackSettings.mockResolvedValue(undefined);
+    PlaybackSettingsPanel();
+    return options!;
+  }
+
+  const saved: PlaybackSettings = { crossfade_enabled: true, crossfade_duration_sec: 6 };
+
+  it('captures the session before the PATCH and applies the answer while it is current', async () => {
+    const save = renderContainer();
+    const isStillCurrent = () => true;
+    mocks.captureSessionGuard.mockResolvedValueOnce(isStillCurrent);
+    mocks.updatePlaybackSettings.mockResolvedValueOnce(saved);
+    const result = await save.mutationFn({ crossfade_enabled: true });
+    expect(result).toEqual({ saved, isStillCurrent });
+    save.onSuccess(result);
+    expect(mocks.setQueryData).toHaveBeenCalledExactlyOnceWith(['settings', 'https://music.example.test#7'], saved);
+    expect(mocks.syncNativePlaybackSettings).toHaveBeenCalledExactlyOnceWith(saved, isStillCurrent);
+  });
+
+  it('never applies an answer that arrives after the account signed out or changed', () => {
+    const save = renderContainer();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    save.onSuccess({ saved, isStillCurrent: () => false });
+    expect(mocks.setQueryData).not.toHaveBeenCalled();
+    expect(mocks.syncNativePlaybackSettings).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('signed out or changed'));
   });
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { captureSessionGuard } from '../../api/client';
 import type { AudioQualityTier, PlaybackSettings } from '../../api/types';
 import type { PlaybackSettingsUpdate } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthContext';
@@ -50,7 +51,6 @@ export function PlaybackSettingsPanelView({
   const enabled = settings?.crossfade_enabled === true;
   const durationSec = settings?.crossfade_duration_sec ?? 4;
   const quality: AudioQualityTier = settings?.preferred_quality ?? 'high';
-  const shareActivity = settings?.share_listening_activity === true;
   const djTransitions = settings?.dj_transitions_enabled === true;
 
   const content = isPending && settings === undefined ? (
@@ -148,26 +148,6 @@ export function PlaybackSettingsPanelView({
         </View>
       </View>
 
-      <ListSeparator />
-
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <AppText variant="bodyStrong">{wave2Strings.friends.shareActivityLabel}</AppText>
-          <AppText variant="caption" color="secondary">
-            {wave2Strings.friends.shareActivityHint}
-          </AppText>
-        </View>
-        <Switch
-          testID="profile-share-activity-toggle"
-          accessibilityLabel={wave2Strings.friends.shareActivityLabel}
-          disabled={saving}
-          value={shareActivity}
-          onValueChange={(next) => onUpdate({ share_listening_activity: next })}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={shareActivity ? colors.onAccent : colors.textSecondary}
-        />
-      </View>
-
       {onOpenAudioEffects !== undefined ? (
         <ActionButton
           testID="profile-open-audio-effects"
@@ -221,8 +201,11 @@ export function PlaybackSettingsPanelView({
   );
 }
 
-function applySyncedPlaybackSettings(settings: PlaybackSettings): void {
-  void syncNativePlaybackSettings(settings).catch((cause: unknown) => {
+function applySyncedPlaybackSettings(
+  settings: PlaybackSettings,
+  isStillCurrent?: () => boolean,
+): void {
+  void syncNativePlaybackSettings(settings, isStillCurrent).catch((cause: unknown) => {
     console.error('[LoggeRythm] Failed to sync native playback settings:', cause);
   });
 }
@@ -250,17 +233,25 @@ export default function PlaybackSettingsPanel({
   }, [query.data]);
 
   const mutation = useMutation({
-    mutationFn: (patch: PlaybackSettingsUpdate) =>
-      musicRepository.updatePlaybackSettings(patch),
+    mutationFn: async (patch: PlaybackSettingsUpdate) => {
+      // captured before the PATCH: onSuccess can fire after this panel unmounted (sign-out,
+      // account switch), and the answer must then never reach the next account's native state
+      const isStillCurrent = await captureSessionGuard();
+      return { saved: await musicRepository.updatePlaybackSettings(patch), isStillCurrent };
+    },
     onMutate: () => {
       setSavedNotice(false);
       setSaveError(null);
     },
-    onSuccess: (updated) => {
+    onSuccess: ({ saved: updated, isStillCurrent }) => {
+      if (!isStillCurrent()) {
+        console.error('[LoggeRythm] A playback setting was saved after the account signed out or changed; not applying it');
+        return;
+      }
       if (scope !== null) {
         queryClient.setQueryData(queryKeys.profile.settings(scope), updated);
       }
-      applySyncedPlaybackSettings(updated);
+      applySyncedPlaybackSettings(updated, isStillCurrent);
       setSavedNotice(true);
       AccessibilityInfo.announceForAccessibility(strings.profile.crossfadeSaved);
     },

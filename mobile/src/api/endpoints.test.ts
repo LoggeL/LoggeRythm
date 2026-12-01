@@ -11,6 +11,7 @@ import {
   createParty,
   createPlaylist,
   deleteAdminUser,
+  deleteDiagnosticEvents,
   deleteImportJob,
   deletePlaylist,
   DISCOVERY_TIMEOUT_MS,
@@ -78,6 +79,8 @@ import {
   startImportJob,
   unlikeTrack,
   updatePlaylist,
+  updatePlaybackSettings,
+  uploadDiagnosticEvents,
 } from './endpoints';
 
 const mocks = vi.hoisted(() => ({ apiRequest: vi.fn() }));
@@ -720,5 +723,50 @@ describe('web-parity endpoint contracts', () => {
         decode: expect.any(Function),
       }),
     );
+  });
+});
+
+describe('client diagnostics endpoints', () => {
+  beforeEach(() => {
+    mocks.apiRequest.mockReset();
+    mocks.apiRequest.mockResolvedValue(undefined);
+  });
+
+  it('uploads events, deletes them and patches a partial privacy object', () => {
+    const event = {
+      event_id: '00000000-0000-4000-8000-000000000001',
+      created_at_ms: 1_790_000_000_000,
+      kind: 'mixer' as const,
+      code: 'mixer-clipping',
+      detail: { clipped_frames: 480 },
+      from_track_id: null,
+      to_track_id: null,
+      app_version: '1.0.36 (136)',
+      device_model: 'Test Phone',
+      android_sdk: 35,
+    };
+    uploadDiagnosticEvents([event]);
+    deleteDiagnosticEvents();
+    updatePlaybackSettings({ privacy: { diagnostics_include_tracks: false } });
+
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(1, '/api/diagnostics/events', {
+      method: 'POST',
+      body: { events: [event] },
+      successStatuses: [200],
+      decode: expect.any(Function),
+    });
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(2, '/api/diagnostics/events', {
+      method: 'DELETE',
+      successStatuses: [200],
+      decode: expect.any(Function),
+    });
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(3, '/api/me/settings', expect.objectContaining({
+      method: 'PATCH',
+      body: { privacy: { diagnostics_include_tracks: false } },
+    }));
+    const uploadDecode = mocks.apiRequest.mock.calls[0]?.[1].decode as (value: unknown) => unknown;
+    expect(uploadDecode({ accepted: 1, duplicates: 0 })).toEqual({ accepted: 1, duplicates: 0 });
+    const deleteDecode = mocks.apiRequest.mock.calls[1]?.[1].decode as (value: unknown) => unknown;
+    expect(() => deleteDecode({})).toThrow('DiagnosticEventsDeleted.deleted');
   });
 });

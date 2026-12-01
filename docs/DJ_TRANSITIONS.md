@@ -80,6 +80,108 @@ Declines that depend on position or transient state (past the clip start, crossf
 
 Logs: `adb logcat -s LoggeRythmDj`.
 
+## Mixer
+
+The Android service has a single audio output. Every ExoPlayer writes 16-bit PCM into its own mixer channel (`LoggeRythmMixerAudioOutputProvider`). One `URGENT_AUDIO` thread (`LoggeRythmMixer`) mixes the channels in float and writes a single PCM_FLOAT stream into a single Media3 `AudioTrackAudioOutput` on the session's audio session id. Effects and the visualizer therefore cover every player.
+
+There is no second output path. If the track cannot be created, or dies for good, every channel's next write throws. Nothing falls back to two AudioTracks. The mixer does not resample, so a second channel at another rate is rejected (`LoggeRythmMixerRateMismatchException`).
+
+`LoggeRythmMixerCore` is pure Kotlin, so the JVM tests can run it frame by frame. It provides:
+
+- **Gains.** Each channel has a base gain (the player's `volume` × its focus duck) and transition envelopes (LINEAR or EQUAL_POWER) evaluated per output frame.
+- **Exact-frame operations.** `hold` (the channel waits until mixer frame N), `drop` (skip N of the channel's frames), `splice` (from → to at frame N with a short ramp, optionally only if the next frames are bit-identical) and `scheduleCallback`. Every operation reports DONE, FAILED or CANCELLED.
+- **Positions.** The segment that is playing, the first mixed frame, consumed and buffered frames, and a `peekPcm` of the ring.
+- **Flushing.** Releasing one channel never flushes the sink while another channel is running or still has queued audio. A paused primary keeps what it has queued.
+
+### Smart crossfade handoff
+
+`LoggeRythmDualPlayerCrossfadeController` + `LoggeRythmSmartHandoff`. The planner (intro skip, fade length, prepare/start points) is unchanged.
+
+1. **Prepare.** A lazily created deck ExoPlayer prepares B at its intro offset on its own mixer channel.
+2. **Arm.** 400 ms before `startAt`:
+   - `scheduleEntry` puts a hold on the deck until the mixer frame where A reaches `startAt`. That frame is computed from A's media→frame mapping.
+   - The deck starts. Its base gain is B's loudness scale times the mirrored duck factor.
+3. **Fade.** The fade is two EQUAL_POWER envelopes in the mixer, evaluated per frame:
+   - A: cos, B: sin.
+   - The fade is clamped so it ends before A's last frame.
+   - There are no `player.volume` ticks any more.
+   - A callback at the entry frame checks that B's first mixed frame is exactly the start frame (`smart-deck-late` otherwise).
+4. **Self-seek.** When the fade ends, A is inaudible. If A ends on its own first (`AUTO_TRANSITION`), it is muted within 10 ms and takes the same path.
+   - The primary seeks to B's queue index at deck position − 200 ms. The MediaSession, Android Auto and persistence see one ordinary seek into B.
+   - The seek is registered as expected by (index, position), so the event policy does not abort on it.
+   - The coordinator applies B's loudness on the item transition, and that sets the primary channel's base gain.
+5. **Align.** Steps run every 10 mixer-ms on the main thread. Measurements run on the `LoggeRythmSmartAlign` executor.
+   - **Prior.** K comes from both channels' media→frame maps (from the forwarding sink). The mapping must be exact.
+   - **Confirm.** `LoggeRythmPcmAligner.exactMatchLag` confirms K on the two rings. It skips the first 100 ms of the new primary segment, which is Media3's ramp-up and the warm-up.
+   - **Correct.** A positive offset holds the primary; a negative one drops frames. The loop repeats until a measurement gives lag 0. There are at most 8 corrections.
+6. **Splice.** At an exact mixer frame (after both envelopes have ended), deck → primary with a 10 ms ramp.
+   - The splice only proceeds if the next 20 ms of both rings are bit-identical. A content mismatch re-measures, at most twice.
+   - Then the deck stops.
+   - Over identical content, the splice is sample-continuous: no zero run, no level dip, bit-exact outside the ramp. The JVM tests check this.
+
+**Aborts** cancel the transition:
+
+- what aborts it: pause, user seek, skip, queue change, playback stopped or suppressed (focus loss), sleep-timer fade, setting turned off, or a rebuffer of A during the fade
+- the deck fades out over about 10 ms in the mixer
+- the primary's transition gain is restored to 1, also over 10 ms
+- the deck stops
+
+**Ducking.** The deck holds no audio focus. The primary channel's duck factor (channel base gain ÷ player volume) is mirrored onto the deck's base gain. The factor is only taken from a reading seen twice in a row, because the 100 ms monitor poll would otherwise mirror the brief lag of a loudness change.
+
+The monitor poll stays at 100 ms and only plans. The fade and the splice run on mixer frame callbacks.
+
+### Failure surfacing
+
+The end user sees nothing: no toast and no JS event. Every Smart failure and every DJ decline is recorded once per transition in `LoggeRythmTransitionDiagnostics`:
+
+- Logged with `Log.e` (tag `LoggeRythmCrossfade`).
+- Written to the native diagnostics outbox as kind `smart`, with a reason code, numbers (frames, lags, corrections, mixer stats) and the stage (`fading`, `handoff` or `finishing`).
+- Uploaded only with the "transitions" diagnostics consent. Track ids are included only with the track consent.
+
+Mixer health events (kind `mixer`) go the same way with the "audio performance" consent.
+
+**Upload path.** The outbox is a process singleton (`LoggeRythmTransitionDiagnostics.process`, files under `noBackupFilesDir/loggerythm-diagnostics/`), so the module can read it without the media service.
+
+1. `record()` checks the draft against the server schema before writing: kebab-case code ≤ 80, snake_case detail keys (≤ 32), track ids 1–64 characters. Mixer stats are flattened into the detail as `mixer_sample_rate`, `mixer_clipped_frames`, `mixer_output_starvations`, `mixer_output_failures`, `mixer_underrun_events`, `mixer_underrun_frames`, `mixer_track_underruns` and `mixer_channels`. A malformed draft throws.
+2. Consent lives in `consent.json` next to the outbox. It is loaded at startup, written by `setDiagnosticsConsent` (the JS settings sync pushes the account's `privacy` object) and reset to all off at every account boundary. Turning a category off purges its events. A corrupt consent file throws.
+3. Every stored event enqueues the unique WorkManager job `DIAGNOSTICS_UPLOAD` (KEEP, network required, exponential backoff). It starts the headless JS task `LoggeRythmDiagnosticsUpload`, which reports `done` or `retry` back to the worker. The app also uploads when it comes to the foreground and after each settings sync with any category on.
+4. The JS uploader (`mobile/src/diagnostics/diagnosticsUploader.ts`) reads up to 200 events with a token, checks them again against the consent and the schema, POSTs them to `/api/diagnostics/events` and acknowledges the token only after a 2xx. A stale token throws.
+5. Events the outbox had to drop (cap: 500 events or 512 KiB) become one synthetic `outbox-events-dropped` event per kind with `{ "dropped": n }`.
+
+Server responses: 401 stops until the next sign-in; 403 means the server has consent off, so the app refetches the settings, pushes them to native (which purges) and continues; 429 waits for `Retry-After`; 422 logs the server's detail with `console.error` and keeps the events; a network error keeps them for the next retry. None of this reaches the listener.
+
+| Code | Meaning |
+| --- | --- |
+| `smart-speed-unsupported` | Speed, pitch or skip-silence is not the default |
+| `smart-deck-not-ready` | B is not READY by `startAt` + 1 s |
+| `smart-deck-error` | The deck player failed |
+| `smart-deck-ended` | The deck player ended |
+| `smart-session-changed` | The audio session changed |
+| `smart-target-moved` | B is no longer at its queue index |
+| `smart-primary-not-feeding` | Entry could not be scheduled: A's channel is not feeding |
+| `smart-primary-unmapped` | Entry could not be scheduled: A's media→frame mapping is missing |
+| `smart-mapping-inexact` | Entry could not be scheduled: a mapping is not exact |
+| `smart-rate-mismatch` | Entry could not be scheduled: the rates differ |
+| `smart-start-too-late` | Entry could not be scheduled: `startAt` has already passed |
+| `smart-deck-late` | B's first mixed frame is not the planned start frame |
+| `smart-align-no-match` | `exactMatchLag` found no match |
+| `smart-align-ambiguous` | `exactMatchLag` returned an ambiguous result |
+| `smart-align-silent` | The audio stayed silent through the measurements |
+| `smart-align-too-short` | Too little audio overlapped to measure |
+| `smart-align-not-converged` | Lag 0 was not reached within 8 corrections |
+| `smart-align-timeout` | The handoff did not finish within 4 s |
+| `smart-primary-no-frames` | The primary produced no frames within 4 s |
+| `smart-align-error` | The measurement threw |
+| `smart-deck-unmapped` / `smart-deck-segment-changed` / `smart-channel-layout-mismatch` | The deck changed under the alignment |
+| `smart-splice-failed` | The splice failed for a reason other than content mismatch |
+| `smart-fallback-ramp-failed` | The cut's ramp failed and the primary was unmuted directly |
+
+A failure during the fade aborts the transition, so A keeps playing. A failure after the self-seek performs the **old-style cut**, so B continues on the primary:
+
+- If both channels are feeding, the mixer does a plain 10 ms splice deck → primary.
+- Otherwise the primary is unmuted over 10 ms and the deck stops.
+- It never splices on a guess, so the cut may jump by up to the unresolved lag.
+
 ## Known gaps
 
 - Pairs with different LoudnessEnhancer boosts (quiet tracks with loudness normalization on) are not mixed. The enhancer is per session and would jump in the middle of the song.

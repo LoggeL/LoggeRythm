@@ -63,6 +63,9 @@ import type {
   PartyTrack,
   PartyVoteSkipResult,
   PlaybackSettings,
+  PrivacySettings,
+  DiagnosticEventsDeleted,
+  DiagnosticEventsUploadResult,
   Playlist,
   PlaylistBlendResult,
   PlaylistCollaborator,
@@ -781,7 +784,50 @@ export function decodePlaybackSettings(value: unknown): PlaybackSettings {
       'PlaybackSettings.dj_transitions_enabled',
     );
   }
+  // A server before client diagnostics sends no `privacy`; the settings then carry none and the
+  // app treats diagnostics as unsupported (see PlaybackSettings.privacy). When present it is strict.
+  if ('privacy' in source && source.privacy !== undefined) {
+    const privacy = decodePrivacySettings(source.privacy, 'PlaybackSettings.privacy');
+    if (
+      settings.share_listening_activity !== undefined
+      && settings.share_listening_activity !== privacy.share_listening_activity
+    ) {
+      throw new Error(
+        'PlaybackSettings.privacy.share_listening_activity contradicts PlaybackSettings.share_listening_activity',
+      );
+    }
+    settings.privacy = privacy;
+  }
   return settings;
+}
+
+function decodePrivacySettings(value: unknown, path: string): PrivacySettings {
+  const source = object(value, path);
+  return {
+    share_listening_activity: boolean(source.share_listening_activity, `${path}.share_listening_activity`),
+    diagnostics_transitions: boolean(source.diagnostics_transitions, `${path}.diagnostics_transitions`),
+    diagnostics_audio_performance: boolean(
+      source.diagnostics_audio_performance,
+      `${path}.diagnostics_audio_performance`,
+    ),
+    diagnostics_include_tracks: boolean(
+      source.diagnostics_include_tracks,
+      `${path}.diagnostics_include_tracks`,
+    ),
+  };
+}
+
+export function decodeDiagnosticEventsUploadResult(value: unknown): DiagnosticEventsUploadResult {
+  const source = object(value, 'DiagnosticEventsUploadResult');
+  return {
+    accepted: nonNegativeInteger(source.accepted, 'DiagnosticEventsUploadResult.accepted'),
+    duplicates: nonNegativeInteger(source.duplicates, 'DiagnosticEventsUploadResult.duplicates'),
+  };
+}
+
+export function decodeDiagnosticEventsDeleted(value: unknown): DiagnosticEventsDeleted {
+  const source = object(value, 'DiagnosticEventsDeleted');
+  return { deleted: nonNegativeInteger(source.deleted, 'DiagnosticEventsDeleted.deleted') };
 }
 
 export function decodeAddedTracksResult(value: unknown): AddedTracksResult {

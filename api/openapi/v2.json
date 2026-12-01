@@ -61,6 +61,190 @@
         "title": "AdminConnectDevice",
         "type": "object"
       },
+      "AdminDiagnosticEvent": {
+        "properties": {
+          "android_sdk": {
+            "title": "Android Sdk",
+            "type": "integer"
+          },
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at_ms": {
+            "title": "Created At Ms",
+            "type": "integer"
+          },
+          "detail": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Detail",
+            "type": "object"
+          },
+          "device_model": {
+            "title": "Device Model",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "from_track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Track Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "smart",
+              "dj",
+              "mixer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "to_track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Track Id"
+          },
+          "user_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Display Name"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "event_id",
+          "user_id",
+          "kind",
+          "code",
+          "detail",
+          "app_version",
+          "device_model",
+          "android_sdk",
+          "created_at_ms",
+          "received_at"
+        ],
+        "title": "AdminDiagnosticEvent",
+        "type": "object"
+      },
+      "AdminDiagnosticEventsPage": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminDiagnosticEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to load older events; null when this page is the last.",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "events",
+          "next_before"
+        ],
+        "title": "AdminDiagnosticEventsPage",
+        "type": "object"
+      },
+      "AdminDiagnosticsOverview": {
+        "properties": {
+          "codes": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCodeSummary"
+            },
+            "title": "Codes",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "total_events": {
+            "title": "Total Events",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "retention_days",
+          "since",
+          "total_events",
+          "codes"
+        ],
+        "title": "AdminDiagnosticsOverview",
+        "type": "object"
+      },
       "AdminOverviewStorage": {
         "properties": {
           "cached_tracks": {
@@ -2022,6 +2206,256 @@
           }
         },
         "title": "DeviceCapabilities",
+        "type": "object"
+      },
+      "DiagnosticAppVersionCount": {
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_version",
+          "count"
+        ],
+        "title": "DiagnosticAppVersionCount",
+        "type": "object"
+      },
+      "DiagnosticCodeSummary": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "devices": {
+            "description": "Distinct (user, device_model) pairs; the app sends no device id.",
+            "title": "Devices",
+            "type": "integer"
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "smart",
+              "dj",
+              "mixer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "top_app_versions": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticAppVersionCount"
+            },
+            "title": "Top App Versions",
+            "type": "array"
+          },
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "code",
+          "count",
+          "users",
+          "devices",
+          "first_seen",
+          "last_seen",
+          "top_app_versions"
+        ],
+        "title": "DiagnosticCodeSummary",
+        "type": "object"
+      },
+      "DiagnosticEventIn": {
+        "additionalProperties": false,
+        "description": "One structured diagnostic event as recorded on the device.",
+        "properties": {
+          "android_sdk": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Android Sdk",
+            "type": "integer"
+          },
+          "app_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "App Version",
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at_ms": {
+            "description": "Epoch milliseconds on the device clock.",
+            "maximum": 4102444800000.0,
+            "minimum": 1000000000000.0,
+            "title": "Created At Ms",
+            "type": "integer"
+          },
+          "detail": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "At most 32 keys matching ^[a-z][a-z0-9_]{0,39}$; values are numbers, booleans or strings of at most 200 characters.",
+            "maxProperties": 32,
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+            },
+            "title": "Detail",
+            "type": "object"
+          },
+          "device_model": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Device Model",
+            "type": "string"
+          },
+          "event_id": {
+            "description": "Client-generated UUID; (user, event_id) is the idempotency key.",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "from_track_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required key; must be null unless privacy.diagnostics_include_tracks is on.",
+            "title": "From Track Id"
+          },
+          "kind": {
+            "enum": [
+              "smart",
+              "dj",
+              "mixer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "to_track_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required key; must be null unless privacy.diagnostics_include_tracks is on.",
+            "title": "To Track Id"
+          }
+        },
+        "required": [
+          "event_id",
+          "created_at_ms",
+          "kind",
+          "code",
+          "detail",
+          "from_track_id",
+          "to_track_id",
+          "app_version",
+          "device_model",
+          "android_sdk"
+        ],
+        "title": "DiagnosticEventIn",
+        "type": "object"
+      },
+      "DiagnosticEventsDeleted": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DiagnosticEventsDeleted",
+        "type": "object"
+      },
+      "DiagnosticEventsUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticEventIn"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "DiagnosticEventsUpload",
+        "type": "object"
+      },
+      "DiagnosticEventsUploadResult": {
+        "properties": {
+          "accepted": {
+            "description": "Events stored by this request.",
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "duplicates": {
+            "description": "Events already stored earlier (same event_id).",
+            "title": "Duplicates",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accepted",
+          "duplicates"
+        ],
+        "title": "DiagnosticEventsUploadResult",
         "type": "object"
       },
       "DjTransition": {
@@ -4025,6 +4459,9 @@
             "title": "Preferred Quality",
             "type": "string"
           },
+          "privacy": {
+            "$ref": "#/components/schemas/PrivacySettings"
+          },
           "share_listening_activity": {
             "default": false,
             "title": "Share Listening Activity",
@@ -4033,7 +4470,8 @@
         },
         "required": [
           "crossfade_enabled",
-          "crossfade_duration_sec"
+          "crossfade_duration_sec",
+          "privacy"
         ],
         "title": "PlaybackSettings",
         "type": "object"
@@ -4088,6 +4526,16 @@
               }
             ],
             "title": "Preferred Quality"
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrivacySettingsUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "share_listening_activity": {
             "anyOf": [
@@ -5250,6 +5698,89 @@
           }
         },
         "title": "PlaysRequest",
+        "type": "object"
+      },
+      "PrivacySettings": {
+        "description": "Account-level privacy choices. Every field is opt-in (default off).",
+        "properties": {
+          "diagnostics_audio_performance": {
+            "default": false,
+            "description": "Allow uploading mixer performance diagnostics (kind `mixer`: underruns, clipping).",
+            "title": "Diagnostics Audio Performance",
+            "type": "boolean"
+          },
+          "diagnostics_include_tracks": {
+            "default": false,
+            "description": "Allow `from_track_id`/`to_track_id` in uploaded diagnostics.",
+            "title": "Diagnostics Include Tracks",
+            "type": "boolean"
+          },
+          "diagnostics_transitions": {
+            "default": false,
+            "description": "Allow uploading transition diagnostics (kinds `smart`, `dj`).",
+            "title": "Diagnostics Transitions",
+            "type": "boolean"
+          },
+          "share_listening_activity": {
+            "default": false,
+            "description": "Show friends the current track (same value as the top-level `share_listening_activity`, which stays for older clients).",
+            "title": "Share Listening Activity",
+            "type": "boolean"
+          }
+        },
+        "title": "PrivacySettings",
+        "type": "object"
+      },
+      "PrivacySettingsUpdate": {
+        "additionalProperties": false,
+        "description": "Partial privacy update; omitted or null fields stay unchanged.\n\nTurning a diagnostics category off deletes the account's stored events of\nthat category; turning `diagnostics_include_tracks` off removes the track\nids from stored events.",
+        "properties": {
+          "diagnostics_audio_performance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostics Audio Performance"
+          },
+          "diagnostics_include_tracks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostics Include Tracks"
+          },
+          "diagnostics_transitions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostics Transitions"
+          },
+          "share_listening_activity": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Listening Activity"
+          }
+        },
+        "title": "PrivacySettingsUpdate",
         "type": "object"
       },
       "PublicProfile": {
@@ -7555,6 +8086,205 @@
         "summary": "Index"
       }
     },
+    "/api/admin/diagnostics": {
+      "get": {
+        "description": "Android client diagnostics aggregated per (kind, code) over the last `days`. Only events users uploaded with consent exist on the server (revoking consent deletes them), so this view never contains unconsented data.",
+        "operationId": "admin_diagnostics_api_admin_diagnostics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDiagnosticsOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Admin Diagnostics",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/diagnostics/events": {
+      "get": {
+        "description": "Newest individual diagnostic events with their detail. Page with `before` (the previous page's `next_before`, an event row id). Consented uploads only.",
+        "operationId": "admin_diagnostic_events_api_admin_diagnostics_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "smart",
+                    "dj",
+                    "mixer"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDiagnosticEventsPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Admin Diagnostic Events",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/invites": {
       "get": {
         "operationId": "list_invites_api_admin_invites_get",
@@ -9851,6 +10581,121 @@
         "summary": "Deezer Playlist",
         "tags": [
           "browse"
+        ]
+      }
+    },
+    "/api/diagnostics/events": {
+      "delete": {
+        "description": "Delete every diagnostic event this account has uploaded.",
+        "operationId": "delete_own_events_api_diagnostics_events_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticEventsDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Delete Own Events",
+        "tags": [
+          "diagnostics"
+        ]
+      },
+      "post": {
+        "description": "Upload 1..200 diagnostic events from the Android outbox. Idempotent per (user, event_id): re-sent events count as `duplicates` and are not stored twice. Every event's category must be enabled in the account's privacy settings (smart/dj: `privacy.diagnostics_transitions`, mixer: `privacy.diagnostics_audio_performance`) and track ids require `privacy.diagnostics_include_tracks`; otherwise the whole request is refused with 403 and nothing is stored. More than 2000 new events per user in 24 hours: 429 with Retry-After. Events are kept 90 days.",
+        "operationId": "upload_events_api_diagnostics_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnosticEventsUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticEventsUploadResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Daily diagnostics budget exhausted; see Retry-After."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Upload Events",
+        "tags": [
+          "diagnostics"
         ]
       }
     },

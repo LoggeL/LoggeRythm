@@ -38,6 +38,8 @@ import {
   decodePartyState,
   decodePartyVoteSkipResult,
   decodePlaybackSettings,
+  decodeDiagnosticEventsDeleted,
+  decodeDiagnosticEventsUploadResult,
   decodePlaylist,
   decodePlaylistBlendResult,
   decodePlaylistDeduplicateResult,
@@ -104,6 +106,9 @@ import type {
   PartyState,
   PartyVoteSkipResult,
   PlaybackSettings,
+  DiagnosticEventUpload,
+  DiagnosticEventsDeleted,
+  DiagnosticEventsUploadResult,
   Playlist,
   PlaylistBlendResult,
   PlaylistCreateRequest,
@@ -159,12 +164,21 @@ export interface MeUpdateRequest {
   password?: string | null;
 }
 
+/** Partial privacy update; omitted or null fields stay unchanged on the server. */
+export interface PrivacySettingsUpdate {
+  share_listening_activity?: boolean | null;
+  diagnostics_transitions?: boolean | null;
+  diagnostics_audio_performance?: boolean | null;
+  diagnostics_include_tracks?: boolean | null;
+}
+
 export interface PlaybackSettingsUpdate {
   crossfade_enabled?: boolean | null;
   crossfade_duration_sec?: number | null;
   preferred_quality?: AudioQualityTier | null;
   share_listening_activity?: boolean | null;
   dj_transitions_enabled?: boolean | null;
+  privacy?: PrivacySettingsUpdate | null;
 }
 
 export interface PartyCreateRequest {
@@ -1130,6 +1144,28 @@ export function updatePlaybackSettings(
     method: 'PATCH',
     body: patch,
     decode: decodePlaybackSettings,
+  });
+}
+
+// --- Client diagnostics (docs/CLIENT_DIAGNOSTICS.md) ---
+/** Uploads 1..200 consented events; the server answers how many were new and how many repeats. */
+export function uploadDiagnosticEvents(
+  events: DiagnosticEventUpload[],
+): Promise<DiagnosticEventsUploadResult> {
+  return apiRequest<DiagnosticEventsUploadResult>('/api/diagnostics/events', {
+    method: 'POST',
+    body: { events },
+    successStatuses: [200],
+    decode: decodeDiagnosticEventsUploadResult,
+  });
+}
+
+/** Deletes every diagnostics event the server stored for this account. */
+export function deleteDiagnosticEvents(): Promise<DiagnosticEventsDeleted> {
+  return apiRequest<DiagnosticEventsDeleted>('/api/diagnostics/events', {
+    method: 'DELETE',
+    successStatuses: [200],
+    decode: decodeDiagnosticEventsDeleted,
   });
 }
 

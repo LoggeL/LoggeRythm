@@ -374,6 +374,38 @@ export interface StringCatalog {
     crossfadeLoadFailed: string;
     djTransitionsEnabled: string;
     djTransitionsHint: string;
+    privacy: {
+      title: string;
+      description: string;
+      shareActivityLabel: string;
+      shareActivityHint: string;
+      shareActivityOn: string;
+      shareActivityOff: string;
+      transitionsLabel: string;
+      transitionsHint: string;
+      transitionsOn: string;
+      transitionsOff: string;
+      audioPerformanceLabel: string;
+      audioPerformanceHint: string;
+      audioPerformanceOn: string;
+      audioPerformanceOff: string;
+      includeTracksLabel: string;
+      includeTracksHint: string;
+      includeTracksOn: string;
+      includeTracksOff: string;
+      saveFailed: string;
+      /** The server saved the change, but this device could not apply it (native consent). */
+      saveNotApplied: string;
+      deleteLabel: string;
+      deleteHint: string;
+      deleteTitle: string;
+      deleteWarning: string;
+      deleteConfirm: string;
+      deleting: string;
+      deleteNothing: string;
+      deleteDone: (count: number) => string;
+      deleteFailed: string;
+    };
     storageTitle: string;
     storageDownloadsLabel: string;
     storageDownloadsSummary: (count: number, size: string) => string;
@@ -1701,6 +1733,43 @@ export const de: StringCatalog = {
     djTransitionsEnabled: 'DJ-Übergänge',
     djTransitionsHint:
       'Passende Titel werden im Takt ineinander gemischt, mit angeglichenem Tempo. Alle anderen Übergänge folgen der Crossfade-Einstellung.',
+    privacy: {
+      title: 'Privatsphäre',
+      description:
+        'Alles ist standardmäßig aus. Diagnosedaten sieht nur der Betreiber, sie werden nach 90 Tagen gelöscht.',
+      shareActivityLabel: 'Höraktivität teilen',
+      shareActivityHint:
+        'Zeigt Freunden deinen aktuellen Titel und ermöglicht den Direktbeitritt zu deiner aktiven Jam.',
+      shareActivityOn: 'Höraktivität wird jetzt live mit Freunden geteilt.',
+      shareActivityOff: 'Höraktivität ist jetzt privat.',
+      transitionsLabel: 'Übergangs-Diagnose senden',
+      transitionsHint:
+        'Die Android-App meldet, wenn ein Smart-Crossfade nicht ausgerichtet werden konnte oder ein DJ-Übergang abgelehnt wurde. Ausschalten löscht bereits gesendete Übergangsdaten.',
+      transitionsOn: 'Übergangs-Diagnose wird gesendet.',
+      transitionsOff: 'Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht.',
+      audioPerformanceLabel: 'Audio-Leistungsdaten senden',
+      audioPerformanceHint:
+        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.',
+      audioPerformanceOn: 'Audio-Leistungsdaten werden gesendet.',
+      audioPerformanceOff: 'Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht.',
+      includeTracksLabel: 'Titel in Diagnosedaten nennen',
+      includeTracksHint:
+        'Diagnosedaten dürfen die IDs der beteiligten Titel enthalten. Ausschalten entfernt sie aus bereits gesendeten Daten.',
+      includeTracksOn: 'Diagnosedaten dürfen Titel nennen.',
+      includeTracksOff: 'Diagnosedaten nennen keine Titel mehr.',
+      saveFailed: 'Einstellung konnte nicht gespeichert werden.',
+      saveNotApplied: 'Auf dem Server gespeichert, aber auf diesem Gerät nicht übernommen.',
+      deleteLabel: 'Diagnosedaten löschen',
+      deleteHint: 'Entfernt alle bisher gesendeten Diagnoseereignisse dieses Kontos sofort.',
+      deleteTitle: 'Diagnosedaten löschen?',
+      deleteWarning:
+        'Alle Diagnoseereignisse, die deine Android-App an den Server gesendet hat, werden endgültig gelöscht. Deine Einstellungen bleiben unverändert.',
+      deleteConfirm: 'Löschen',
+      deleting: 'Wird gelöscht …',
+      deleteNothing: 'Es waren keine Diagnosedaten gespeichert.',
+      deleteDone: (count) => `${count} ${count === 1 ? 'Diagnoseereignis' : 'Diagnoseereignisse'} gelöscht.`,
+      deleteFailed: 'Diagnosedaten konnten nicht gelöscht werden.',
+    },
     storageTitle: 'Speicher & Downloads',
     storageDownloadsLabel: 'Offline-Downloads',
     storageDownloadsSummary: (count, size) =>
@@ -2984,6 +3053,43 @@ export const en: StringCatalog = {
     djTransitionsEnabled: 'DJ transitions',
     djTransitionsHint:
       'Matching tracks are mixed on the beat with their tempo aligned. All other transitions follow the crossfade setting.',
+    privacy: {
+      title: 'Privacy',
+      description:
+        'Everything is off by default. Only the operator sees diagnostics data; it is deleted after 90 days.',
+      shareActivityLabel: 'Share listening activity',
+      shareActivityHint:
+        'Shows friends your current track and lets them join your active Jam directly.',
+      shareActivityOn: 'Your listening activity is now shared live with friends.',
+      shareActivityOff: 'Your listening activity is now private.',
+      transitionsLabel: 'Send transition diagnostics',
+      transitionsHint:
+        'The Android app reports when a Smart crossfade could not be aligned or a DJ transition was declined. Turning this off deletes transition data already sent.',
+      transitionsOn: 'Transition diagnostics are sent.',
+      transitionsOff: 'Transition diagnostics are off; sent data was deleted.',
+      audioPerformanceLabel: 'Send audio performance data',
+      audioPerformanceHint:
+        'The Android app reports dropouts and clipping in the audio mixer. Turning this off deletes performance data already sent.',
+      audioPerformanceOn: 'Audio performance data is sent.',
+      audioPerformanceOff: 'Audio performance data is off; sent data was deleted.',
+      includeTracksLabel: 'Name tracks in diagnostics',
+      includeTracksHint:
+        'Diagnostics may contain the IDs of the tracks involved. Turning this off removes them from data already sent.',
+      includeTracksOn: 'Diagnostics may name tracks.',
+      includeTracksOff: 'Diagnostics no longer name tracks.',
+      saveFailed: 'The setting could not be saved.',
+      saveNotApplied: 'Saved on the server, but not applied on this device.',
+      deleteLabel: 'Delete diagnostics data',
+      deleteHint: 'Removes every diagnostics event this account has sent so far, right away.',
+      deleteTitle: 'Delete diagnostics data?',
+      deleteWarning:
+        'Every diagnostics event your Android app sent to the server is deleted permanently. Your settings stay as they are.',
+      deleteConfirm: 'Delete',
+      deleting: 'Deleting…',
+      deleteNothing: 'No diagnostics data was stored.',
+      deleteDone: (count) => `${count} diagnostics ${count === 1 ? 'event' : 'events'} deleted.`,
+      deleteFailed: 'Diagnostics data could not be deleted.',
+    },
     storageTitle: 'Storage & Downloads',
     storageDownloadsLabel: 'Offline downloads',
     storageDownloadsSummary: (count, size) =>

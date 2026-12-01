@@ -6,8 +6,8 @@ import { SleepTimerPanel } from '../components/profile/ProfileSections';
 
 /**
  * Thematic Playback settings screen: groups account-synced playback options
- * (Crossfade, DJ transitions, Audio quality, Listening activity, Equalizer &
- * Effects) together with the local Sleep Timer.
+ * (Crossfade, DJ transitions, Audio quality, Equalizer & Effects; listening
+ * activity lives under Account & App → Privacy) together with the local Sleep Timer.
  */
 export default function PlaybackSettingsScreen() {
   const playbackPanel = <PlaybackSettingsPanel hideHeader />;

@@ -79,6 +79,7 @@ const endpoints = vi.hoisted(() => ({
   deleteMe: vi.fn(),
   getPlaybackSettings: vi.fn(),
   updatePlaybackSettings: vi.fn(),
+  deleteDiagnosticEvents: vi.fn(),
   listPasskeys: vi.fn(),
   startPasskeyRegistration: vi.fn(),
   finishPasskeyRegistration: vi.fn(),

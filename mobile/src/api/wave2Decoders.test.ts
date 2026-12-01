@@ -5,6 +5,8 @@ import {
   decodePartyState,
   decodePartyVoteSkipResult,
   decodePlaybackSettings,
+  decodeDiagnosticEventsDeleted,
+  decodeDiagnosticEventsUploadResult,
   decodePlaylistBlendResult,
   decodePlaylistDeduplicateResult,
   decodePlaylistDuplicates,
@@ -78,6 +80,56 @@ describe('Wave 2 API decoders', () => {
         preferred_quality: 'ultra',
       }),
     ).toThrow(/preferred_quality/);
+  });
+
+  it('decodes the privacy object strictly and leaves it out for servers that do not send it', () => {
+    const privacy = {
+      share_listening_activity: true,
+      diagnostics_transitions: true,
+      diagnostics_audio_performance: false,
+      diagnostics_include_tracks: false,
+    };
+    expect(
+      decodePlaybackSettings({
+        crossfade_enabled: false,
+        crossfade_duration_sec: 0,
+        share_listening_activity: true,
+        privacy,
+      }).privacy,
+    ).toEqual(privacy);
+    // a server before client diagnostics: no privacy, diagnostics unsupported
+    expect('privacy' in decodePlaybackSettings({ crossfade_enabled: false, crossfade_duration_sec: 0 })).toBe(false);
+    expect(() =>
+      decodePlaybackSettings({
+        crossfade_enabled: false,
+        crossfade_duration_sec: 0,
+        privacy: { ...privacy, diagnostics_transitions: 'yes' },
+      }),
+    ).toThrow('PlaybackSettings.privacy.diagnostics_transitions must be a boolean');
+    const { diagnostics_include_tracks: _omitted, ...missing } = privacy;
+    expect(() =>
+      decodePlaybackSettings({ crossfade_enabled: false, crossfade_duration_sec: 0, privacy: missing }),
+    ).toThrow('PlaybackSettings.privacy.diagnostics_include_tracks');
+    expect(() =>
+      decodePlaybackSettings({ crossfade_enabled: false, crossfade_duration_sec: 0, privacy: null }),
+    ).toThrow('PlaybackSettings.privacy must be an object');
+    expect(() =>
+      decodePlaybackSettings({
+        crossfade_enabled: false,
+        crossfade_duration_sec: 0,
+        share_listening_activity: false,
+        privacy,
+      }),
+    ).toThrow(/contradicts/);
+  });
+
+  it('decodes diagnostics upload and delete results', () => {
+    expect(decodeDiagnosticEventsUploadResult({ accepted: 3, duplicates: 1 })).toEqual({ accepted: 3, duplicates: 1 });
+    expect(() => decodeDiagnosticEventsUploadResult({ accepted: '3', duplicates: 1 })).toThrow(
+      'DiagnosticEventsUploadResult.accepted',
+    );
+    expect(decodeDiagnosticEventsDeleted({ deleted: 0 })).toEqual({ deleted: 0 });
+    expect(() => decodeDiagnosticEventsDeleted({ deleted: -1 })).toThrow('DiagnosticEventsDeleted.deleted');
   });
 
   it('decodes BatchPreload, SyncManifest, Duplicates, Deduplicate, Blend, and LiveEvent', () => {

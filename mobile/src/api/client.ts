@@ -343,6 +343,22 @@ Promise<AuthenticatedRequestAuthority> {
   return createAuthenticatedRequestAuthority(authority);
 }
 
+/**
+ * Captures the signed-in session now and returns a check that stays true only while that exact
+ * session is current: it turns false after sign-out, an account switch, a 401 invalidation or a
+ * new login. For async work whose result must not be applied to the next account's device state
+ * (diagnostics consent, playback settings). Throws without a signed-in session.
+ */
+export async function captureSessionGuard(): Promise<() => boolean> {
+  const guard = await captureAuthenticatedRequestAuthority();
+  return () => {
+    const authority = authenticatedRequestAuthorities.get(guard);
+    return authority !== undefined
+      && authority === currentSessionAuthority
+      && authority.storedSession !== null;
+  };
+}
+
 export function pendingInvalidationAuthority(): SessionInvalidationAuthority | null {
   return pendingSessionInvalidation?.authority ?? null;
 }

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "0d4fccc86011f5e98c438105673779261d3a04348c4b87ceca43f036a6d8decc" as const;
+export const GENERATED_OPENAPI_SHA256 = "63e834b8a8294f663a04137370195f93b55d06dd48edb841a0f5564bce36a274" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -15,6 +15,33 @@ export interface AdminConnectDeviceWire {
   last_seen_at: string;
   name: string;
   party_code?: string | null;
+}
+export interface AdminDiagnosticEventWire {
+  android_sdk: number;
+  app_version: string;
+  code: string;
+  created_at_ms: number;
+  detail: Record<string, boolean | number | string>;
+  device_model: string;
+  event_id: string;
+  from_track_id?: string | null;
+  id: number;
+  kind: "smart" | "dj" | "mixer";
+  received_at: string;
+  to_track_id?: string | null;
+  user_display_name?: string | null;
+  user_id: number;
+}
+export interface AdminDiagnosticEventsPageWire {
+  events: AdminDiagnosticEventWire[];
+  next_before: number | null;
+}
+export interface AdminDiagnosticsOverviewWire {
+  codes: DiagnosticCodeSummaryWire[];
+  days: number;
+  retention_days: number;
+  since: string;
+  total_events: number;
 }
 export interface AdminOverviewStorageWire {
   cached_tracks: number;
@@ -366,6 +393,42 @@ export interface DeviceCapabilitiesWire {
   can_control_volume?: boolean;
   can_play_audio?: boolean;
 }
+export interface DiagnosticAppVersionCountWire {
+  app_version: string;
+  count: number;
+}
+export interface DiagnosticCodeSummaryWire {
+  code: string;
+  count: number;
+  devices: number;
+  first_seen: string;
+  kind: "smart" | "dj" | "mixer";
+  last_seen: string;
+  top_app_versions: DiagnosticAppVersionCountWire[];
+  users: number;
+}
+export interface DiagnosticEventInWire {
+  android_sdk: number;
+  app_version: string;
+  code: string;
+  created_at_ms: number;
+  detail: Record<string, boolean | number | string>;
+  device_model: string;
+  event_id: string;
+  from_track_id: string | null;
+  kind: "smart" | "dj" | "mixer";
+  to_track_id: string | null;
+}
+export interface DiagnosticEventsDeletedWire {
+  deleted: number;
+}
+export interface DiagnosticEventsUploadWire {
+  events: DiagnosticEventInWire[];
+}
+export interface DiagnosticEventsUploadResultWire {
+  accepted: number;
+  duplicates: number;
+}
 export interface DjTransitionWire {
   clip?: DjTransitionClipWire | null;
   detail?: string | null;
@@ -699,6 +762,7 @@ export interface PlaybackSettingsWire {
   crossfade_enabled: boolean;
   dj_transitions_enabled?: boolean;
   preferred_quality?: "lossless" | "high" | "saver";
+  privacy: PrivacySettingsWire;
   share_listening_activity?: boolean;
 }
 export interface PlaybackSettingsUpdateWire {
@@ -706,6 +770,7 @@ export interface PlaybackSettingsUpdateWire {
   crossfade_enabled?: boolean | null;
   dj_transitions_enabled?: boolean | null;
   preferred_quality?: "lossless" | "high" | "saver" | null;
+  privacy?: PrivacySettingsUpdateWire | null;
   share_listening_activity?: boolean | null;
 }
 export interface PlaybackUpdateWire {
@@ -890,6 +955,18 @@ export interface PlaylistUpdateWire {
 }
 export interface PlaysRequestWire {
   tracks?: PlayQueryWire[];
+}
+export interface PrivacySettingsWire {
+  diagnostics_audio_performance?: boolean;
+  diagnostics_include_tracks?: boolean;
+  diagnostics_transitions?: boolean;
+  share_listening_activity?: boolean;
+}
+export interface PrivacySettingsUpdateWire {
+  diagnostics_audio_performance?: boolean | null;
+  diagnostics_include_tracks?: boolean | null;
+  diagnostics_transitions?: boolean | null;
+  share_listening_activity?: boolean | null;
 }
 export interface PublicProfileWire {
   avatar_url?: string | null;
@@ -1240,6 +1317,9 @@ export interface _VisibilityUpdateWire {
 
 export interface GeneratedApiSchemas {
   "AdminConnectDevice": AdminConnectDeviceWire;
+  "AdminDiagnosticEvent": AdminDiagnosticEventWire;
+  "AdminDiagnosticEventsPage": AdminDiagnosticEventsPageWire;
+  "AdminDiagnosticsOverview": AdminDiagnosticsOverviewWire;
   "AdminOverviewStorage": AdminOverviewStorageWire;
   "AdminRecentPlay": AdminRecentPlayWire;
   "AdminRecentTrackRequest": AdminRecentTrackRequestWire;
@@ -1284,6 +1364,12 @@ export interface GeneratedApiSchemas {
   "DeezerPlaylistDetail": DeezerPlaylistDetailWire;
   "DeezerStatus": DeezerStatusWire;
   "DeviceCapabilities": DeviceCapabilitiesWire;
+  "DiagnosticAppVersionCount": DiagnosticAppVersionCountWire;
+  "DiagnosticCodeSummary": DiagnosticCodeSummaryWire;
+  "DiagnosticEventIn": DiagnosticEventInWire;
+  "DiagnosticEventsDeleted": DiagnosticEventsDeletedWire;
+  "DiagnosticEventsUpload": DiagnosticEventsUploadWire;
+  "DiagnosticEventsUploadResult": DiagnosticEventsUploadResultWire;
   "DjTransition": DjTransitionWire;
   "DjTransitionClip": DjTransitionClipWire;
   "DownloadPlaceholder": DownloadPlaceholderWire;
@@ -1357,6 +1443,8 @@ export interface GeneratedApiSchemas {
   "PlaylistTrackEntry": PlaylistTrackEntryWire;
   "PlaylistUpdate": PlaylistUpdateWire;
   "PlaysRequest": PlaysRequestWire;
+  "PrivacySettings": PrivacySettingsWire;
+  "PrivacySettingsUpdate": PrivacySettingsUpdateWire;
   "PublicProfile": PublicProfileWire;
   "RadarReason": RadarReasonWire;
   "RadarTrack": RadarTrackWire;
@@ -1476,6 +1564,37 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: Record<string, unknown>;
+  };
+  "admin_diagnostic_events_api_admin_diagnostics_events_get": {
+    request: {
+      query?: {
+        before?: number | null;
+        code?: string | null;
+        kind?: "smart" | "dj" | "mixer" | null;
+        limit?: number;
+      };
+    };
+    responses: {
+      "200": AdminDiagnosticEventsPageWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: AdminDiagnosticEventsPageWire;
+  };
+  "admin_diagnostics_api_admin_diagnostics_get": {
+    request: {
+      query?: {
+        days?: number;
+      };
+    };
+    responses: {
+      "200": AdminDiagnosticsOverviewWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: AdminDiagnosticsOverviewWire;
   };
   "admin_usage_api_admin_usage_get": {
     request: {
@@ -1831,6 +1950,15 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
     };
     response: undefined;
+  };
+  "delete_own_events_api_diagnostics_events_delete": {
+    request: Record<never, never>;
+    responses: {
+      "200": DiagnosticEventsDeletedWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: DiagnosticEventsDeletedWire;
   };
   "delete_passkey_api_auth_passkeys__passkey_id__delete": {
     request: {
@@ -3495,6 +3623,19 @@ export interface GeneratedApiOperations {
     };
     response: PlaybackSettingsWire;
   };
+  "upload_events_api_diagnostics_events_post": {
+    request: {
+      body: DiagnosticEventsUploadWire;
+    };
+    responses: {
+      "200": DiagnosticEventsUploadResultWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+      "429": undefined;
+    };
+    response: DiagnosticEventsUploadResultWire;
+  };
   "vote_skip_party_track_api_party__code__vote_skip_post": {
     request: {
       path: {
@@ -3591,6 +3732,20 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/playlists/{playlist_id}/tracks/bulk",
     auth: "required",
     requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "admin_diagnostic_events_api_admin_diagnostics_events_get": {
+    method: "GET",
+    path: "/api/admin/diagnostics/events",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "admin_diagnostics_api_admin_diagnostics_get": {
+    method: "GET",
+    path: "/api/admin/diagnostics",
+    auth: "required",
+    requestMediaTypes: [],
     successStatuses: [200],
   },
   "admin_usage_api_admin_usage_get": {
@@ -3802,6 +3957,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "delete_own_events_api_diagnostics_events_delete": {
+    method: "DELETE",
+    path: "/api/diagnostics/events",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "delete_passkey_api_auth_passkeys__passkey_id__delete": {
     method: "DELETE",
@@ -4702,6 +4864,13 @@ export const GENERATED_API_OPERATIONS = {
   "update_settings_api_me_settings_patch": {
     method: "PATCH",
     path: "/api/me/settings",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "upload_events_api_diagnostics_events_post": {
+    method: "POST",
+    path: "/api/diagnostics/events",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
