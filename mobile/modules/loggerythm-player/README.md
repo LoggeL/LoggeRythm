@@ -103,9 +103,14 @@ The player event `LoggeRythmPlayerEvent` carries `{ eventJson }`. V1 emits only
 sanitized `error` and `media-item-transition` events.
 
 While playback is active (or waiting in `buffering` with `playWhenReady`), a
-main-thread ticker emits the same sanitized snapshot approximately once per
-second through both `LoggeRythmPlayerSnapshot` and
-`LoggeRythmPlayerProgress`. The ticker exists only while at least one native
+main-thread ticker emits a progress-only payload approximately once per second
+through `LoggeRythmPlayerProgress` as `{ progressJson }`: `schemaVersion`,
+`positionMs`, `durationMs`, `bufferedPositionMs`, `currentItemId` and
+`sleepTimer` (same shape as in the snapshot). It never carries the queue; full
+snapshots go out through `LoggeRythmPlayerSnapshot` only when Media3 reports a
+player event (timeline, index, state or flags). The ticker keeps running while
+the app is in the background, because recovery, party drift correction and
+Connect positions read the progress. The ticker exists only while at least one native
 event listener is registered and stops on pause, listener removal, and module
 invalidation.
 

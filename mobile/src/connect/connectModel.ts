@@ -153,6 +153,48 @@ export function connectRepeatToPlayer(mode: ConnectRepeatMode): RepeatMode {
   }
 }
 
+const queueSignatureCache = new WeakMap<readonly unknown[], string>();
+
+function queueSignature(queue: Readonly<PlayerSnapshot>['queue']): string {
+  const cached = queueSignatureCache.get(queue);
+  if (cached !== undefined) return cached;
+  const signature = JSON.stringify(
+    queue.map((item) => [item.mediaId, queueOriginOf(item) === 'manual' ? 'manual' : 'context']),
+  );
+  queueSignatureCache.set(queue, signature);
+  return signature;
+}
+
+/**
+ * Structural signature of what `localSnapshotToConnectPlayback` would send (queue identity and
+ * origins, current index, play state, shuffle, repeat, context label), computed without building
+ * Track[]. The queue part is cached per frozen `snapshot.queue` reference, so a progress-only
+ * snapshot costs a map lookup. Position is deliberately absent: receivers extrapolate it.
+ */
+export function localConnectPlaybackSignature(
+  snapshot: Readonly<PlayerSnapshot>,
+  contextShuffleEnabled: boolean,
+): string {
+  const currentIndex =
+    snapshot.activeIndex !== null
+    && snapshot.activeIndex >= 0
+    && snapshot.activeIndex < snapshot.queue.length
+      ? snapshot.activeIndex
+      : -1;
+  const activeItem = currentIndex >= 0 ? snapshot.queue[currentIndex] : null;
+  const isPlaying =
+    currentIndex >= 0
+    && (snapshot.isPlaying || snapshot.playbackState === PlaybackState.Buffering);
+  return JSON.stringify([
+    currentIndex,
+    isPlaying,
+    contextShuffleEnabled,
+    repeatModeToConnect(snapshot.repeatMode),
+    activeItem !== null ? queueContextOf(activeItem)?.label ?? null : null,
+    queueSignature(snapshot.queue),
+  ]);
+}
+
 /**
  * Project the local native Media3 snapshot into the strict ConnectPlaybackInput
  * wire schema. Fails loudly if a non-empty queue contains an item without Track data.

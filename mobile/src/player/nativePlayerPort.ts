@@ -45,6 +45,8 @@ import {
 
 export const NATIVE_SNAPSHOT_EVENT = 'LoggeRythmPlayerSnapshot';
 export const NATIVE_PLAYER_EVENT = 'LoggeRythmPlayerEvent';
+/** 1 Hz progress-only tick ({ progressJson }); never carries the queue. */
+export const NATIVE_PROGRESS_EVENT = 'LoggeRythmPlayerProgress';
 
 export type NativePlayerCommandName =
   | 'setQueue'
@@ -754,6 +756,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
       }),
       dependencies.emitter.addListener(NATIVE_PLAYER_EVENT, (payload) => {
         this.handleNativeEvent(payload);
+      }),
+      dependencies.emitter.addListener(NATIVE_PROGRESS_EVENT, (payload) => {
+        this.handleNativeProgress(payload);
       }),
     );
 
@@ -1833,6 +1838,60 @@ export class NativeBackedPlayerPort implements PlayerPort {
           : null;
       if (snapshotJson === null) throw new TypeError('Native snapshot event is invalid');
       this.authoritative = this.decodeNativeV1(snapshotJson, this.authoritative);
+      this.recomputeVisible();
+    } catch {
+      this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
+    }
+  }
+
+  /**
+   * The native 1 Hz ticker sends progress only. Patch `progress` (and the sleep countdown) on
+   * the authoritative snapshot and keep the queue reference, so no queue item is decoded,
+   * re-matched or re-frozen per tick. Structure arrives through full snapshots.
+   */
+  private handleNativeProgress(payload: unknown): void {
+    if (this.disposed) return;
+    try {
+      const wrapper = typeof payload === 'string' ? parseJson(payload, 'native progress event') : payload;
+      if (!isRecord(wrapper) || typeof wrapper.progressJson !== 'string') {
+        throw new TypeError('Native progress event is invalid');
+      }
+      const raw = parseJson(wrapper.progressJson, 'native progress payload');
+      if (!isRecord(raw) || raw.schemaVersion !== 1) {
+        throw new TypeError('Native progress schema is unsupported');
+      }
+      const positionMs = exactInteger(raw.positionMs, 'positionMs') as number;
+      const durationMs = exactInteger(raw.durationMs, 'durationMs', true);
+      const bufferedMs = exactInteger(raw.bufferedPositionMs, 'bufferedPositionMs') as number;
+      const currentItemId = raw.currentItemId === null
+        ? null
+        : requireMediaId(raw.currentItemId, 'progress currentItemId');
+      const current = this.authoritative.activeIndex === null
+        ? null
+        : this.authoritative.queue[this.authoritative.activeIndex];
+      // A tick can reach JS before the snapshot that introduces its item (setup's result is
+      // still queued, or a transition snapshot is being decoded). Its position belongs to a
+      // different item, so it must not be written onto this one; the full snapshot that
+      // follows carries both the item and its position.
+      if (currentItemId === null || current === undefined || current === null
+        || current.mediaId !== currentItemId) {
+        return;
+      }
+      const decodedSleepTimer = decodeNativeSleepTimer(
+        raw.sleepTimer,
+        this.authoritative.queue.length,
+      );
+      this.authoritative = nextSnapshot(this.authoritative, {
+        progress: {
+          position: millisecondsToSeconds(positionMs),
+          duration: durationMs === null ? 0 : millisecondsToSeconds(durationMs),
+          buffered: millisecondsToSeconds(bufferedMs),
+          cached: 0,
+        },
+        sleepTimer: sleepTimersEqual(decodedSleepTimer, this.authoritative.sleepTimer)
+          ? this.authoritative.sleepTimer
+          : decodedSleepTimer,
+      });
       this.recomputeVisible();
     } catch {
       this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });

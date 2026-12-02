@@ -422,6 +422,62 @@ class ConnectModeTests(unittest.TestCase):
             self.assertEqual(after_drop["state"]["playback"]["queue"][0]["id"], "101")
             self.assertGreaterEqual(after_drop["state"]["playback"]["position_sec"], 50.0)
 
+    def test_active_heartbeats_are_not_broadcast_and_state_is_never_echoed(self) -> None:
+        headers = self._cookie_header(self.alice.id)
+        track1 = _sample_track("101")
+        track2 = _sample_track("202", "Track Two")
+        playing = {
+            "queue": [track1, track2],
+            "current_index": 0,
+            "is_playing": True,
+            "position_sec": 50.0,
+            "duration_sec": 210.0,
+        }
+
+        with (
+            self.client.websocket_connect("/api/connect/ws", headers=headers) as ws_web,
+            self.client.websocket_connect("/api/connect/ws", headers=headers) as ws_phone,
+        ):
+            ws_web.send_json(
+                _register_payload("web-1", "Chrome", "web", take_active=True, playback=playing)
+            )
+            ws_web.receive_json()  # welcome
+            ws_phone.send_json(_register_payload("phone-1", "Pixel", "mobile"))
+            ws_phone.receive_json()  # welcome
+            ws_web.receive_json()  # phone joined state
+
+            # Heartbeat: same structure, playhead within the extrapolation drift -> no frame.
+            ws_web.send_json(
+                {"type": "playback_state", "state": {**playing, "position_sec": 50.5}}
+            )
+            # Seek: same structure but the playhead jumps -> peers get it, the sender does not.
+            ws_web.send_json(
+                {"type": "playback_state", "state": {**playing, "position_sec": 120.0}}
+            )
+            seek_state = ws_phone.receive_json()
+            self.assertEqual(seek_state["type"], "state")
+            self.assertEqual(seek_state["state"]["playback"]["position_sec"], 120.0)
+
+            # Structural change (pause) is broadcast to peers.
+            ws_web.send_json(
+                {
+                    "type": "playback_state",
+                    "state": {**playing, "is_playing": False, "position_sec": 121.0},
+                }
+            )
+            paused_state = ws_phone.receive_json()
+            self.assertFalse(paused_state["state"]["playback"]["is_playing"])
+            self.assertEqual(paused_state["state"]["revision"], seek_state["state"]["revision"] + 1)
+
+            # The sender's next frame is its own pong: none of its states were echoed.
+            ws_web.send_json({"type": "ping"})
+            self.assertEqual(ws_web.receive_json()["type"], "pong")
+
+            # The skipped heartbeat persisted nothing stale: REST shows the paused state.
+            rest_state = self.client.get("/api/connect/state", headers=headers).json()
+            self.assertFalse(rest_state["playback"]["is_playing"])
+            self.assertEqual(rest_state["playback"]["position_sec"], 121.0)
+
     def test_remote_commands_capability_checks_and_acks(self) -> None:
         headers = self._cookie_header(self.alice.id)
         track1 = _sample_track("101")

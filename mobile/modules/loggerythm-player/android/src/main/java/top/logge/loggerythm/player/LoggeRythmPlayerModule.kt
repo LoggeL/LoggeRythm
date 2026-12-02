@@ -323,7 +323,11 @@ class LoggeRythmPlayerModule(
       progressTickerScheduled = false
       val active = controller ?: return
       if (!shouldRunProgressTicker(active)) return
-      emitSnapshot(active)
+      // Progress only: structural changes (timeline, index, state, flags) arrive through
+      // playerListener.onEvents as full snapshots, so the 1 Hz tick never re-serializes the
+      // queue and its Track extras. It keeps running in the background on purpose: playback
+      // recovery, party drift correction and Connect positions read this progress.
+      emitProgress(active)
       updateProgressTicker(active)
     }
   }
@@ -1698,18 +1702,7 @@ class LoggeRythmPlayerModule(
     })
     put("shuffleEnabled", player.shuffleModeEnabled)
     put("autoRadioEnabled", LoggeRythmAutoRadioPreference.isEnabled(reactApplicationContext))
-    put("sleepTimer", when (val timer = persistedPublicState.sleepTimer) {
-      null -> JSONObject.NULL
-      is LoggeRythmPersistedSleepSnapshot.Time -> JSONObject().apply {
-        put("type", "time")
-        put("remainingMs", timer.remainingMs.coerceAtLeast(0L))
-        put("fadeOutMs", timer.fadeOutMs)
-      }
-      is LoggeRythmPersistedSleepSnapshot.MediaItem -> JSONObject().apply {
-        put("type", "mediaItem")
-        put("index", timer.index)
-      }
-    })
+    put("sleepTimer", sleepTimerJson(persistedPublicState.sleepTimer))
     put("queue", org.json.JSONArray().apply {
       repeat(player.mediaItemCount) { index ->
         val item = player.getMediaItemAt(index)
@@ -1726,6 +1719,47 @@ class LoggeRythmPlayerModule(
       }
     })
     put("errorCode", if (player.playerError == null) JSONObject.NULL else "player-error")
+  }
+
+  private fun sleepTimerJson(timer: LoggeRythmPersistedSleepSnapshot?): Any = when (timer) {
+    null -> JSONObject.NULL
+    is LoggeRythmPersistedSleepSnapshot.Time -> JSONObject().apply {
+      put("type", "time")
+      put("remainingMs", timer.remainingMs.coerceAtLeast(0L))
+      put("fadeOutMs", timer.fadeOutMs)
+    }
+    is LoggeRythmPersistedSleepSnapshot.MediaItem -> JSONObject().apply {
+      put("type", "mediaItem")
+      put("index", timer.index)
+    }
+  }
+
+  /**
+   * The ticker's progress-only payload: playhead, buffer, duration, the item they belong to and
+   * the sleep-timer countdown (the only other field that moves without a player event).
+   */
+  private fun progressJson(player: Player): JSONObject = JSONObject().apply {
+    put("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
+    put("positionMs", player.currentPosition.coerceAtLeast(0L))
+    put("durationMs", nullableTime(player.duration))
+    put("bufferedPositionMs", player.bufferedPosition.coerceAtLeast(0L))
+    val currentItem = normalizedCurrentItemSnapshot(
+      mediaItemCount = player.mediaItemCount,
+      reportedIndex = player.currentMediaItemIndex,
+      reportedMediaId = player.currentMediaItem?.mediaId,
+    )
+    put("currentItemId", currentItem.mediaId ?: JSONObject.NULL)
+    put("sleepTimer", sleepTimerJson(LoggeRythmPersistedServiceBridge.publicState().sleepTimer))
+  }
+
+  private fun emitProgress(player: Player) {
+    if (listenerCount.get() <= 0 || !reactApplicationContext.hasActiveReactInstance()) return
+    val payload = Arguments.createMap().apply {
+      putString("progressJson", progressJson(player).toString())
+    }
+    reactApplicationContext
+      .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit(PROGRESS_EVENT, payload)
   }
 
   private fun emitSnapshot(player: Player) {

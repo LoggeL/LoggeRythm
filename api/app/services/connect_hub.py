@@ -60,6 +60,29 @@ HEARTBEAT_TIMEOUT_SEC = 45
 REGISTRATION_TIMEOUT_SEC = 10
 PENDING_COMMAND_TTL_SEC = 30
 _PERSIST_INTERVAL_SEC = 15.0
+# Receivers extrapolate the playhead from position_sec + is_playing + updated_at, so a
+# heartbeat playback_state whose position stays within this drift of the extrapolated
+# one carries nothing new for them and is not broadcast.
+POSITION_DRIFT_BROADCAST_SEC = 2.0
+
+
+def _playback_structure_changed(
+    previous: ConnectPlaybackState,
+    current: ConnectPlaybackState,
+) -> bool:
+    """True when anything other than the extrapolatable playhead changed."""
+    return (
+        previous.current_index != current.current_index
+        or previous.is_playing != current.is_playing
+        or previous.shuffle != current.shuffle
+        or previous.repeat != current.repeat
+        or previous.queue_context != current.queue_context
+        or previous.duration_sec != current.duration_sec
+        or previous.volume != current.volume
+        or previous.muted != current.muted
+        or list(previous.origins) != list(current.origins)
+        or [track.id for track in previous.queue] != [track.id for track in current.queue]
+    )
 
 
 class ConnectRestError(Exception):
@@ -822,33 +845,53 @@ class ConnectHub:
                         room.last_persisted_mono = now_mono
             else:
                 err = None
-                room.playback = _apply_playback_input(
+                # What every peer currently extrapolates from the last broadcast baseline.
+                extrapolated_position = room.interpolated_position(_parse_iso(now_iso))
+                incoming_pb = _apply_playback_input(
                     room.playback, msg.state, conn, now_iso
                 )
-                room.revision += 1
-                state_payload = {
-                    "type": "state",
-                    "state": room.snapshot().model_dump(mode="json"),
-                }
-                recipients = list(room.devices.values())
+                heartbeat_only = (
+                    not _playback_structure_changed(prev_pb, incoming_pb)
+                    and abs(incoming_pb.position_sec - extrapolated_position)
+                    < POSITION_DRIFT_BROADCAST_SEC
+                )
+                if heartbeat_only:
+                    # Peers already extrapolate this playhead from the room's baseline
+                    # (position_sec + updated_at), so nothing is broadcast and the baseline
+                    # stays the one they hold; drift is measured against it next time too.
+                    state_payload = None
+                    recipients = []
+                else:
+                    room.playback = incoming_pb
+                    room.revision += 1
+                    state_payload = {
+                        "type": "state",
+                        "state": room.snapshot().model_dump(mode="json"),
+                    }
+                    # The active sender produced this state; echoing its own queue back to
+                    # it only costs radio and parsing on that device.
+                    recipients = [
+                        device for device in room.devices.values() if device is not conn
+                    ]
                 new_track_id = (
-                    room.playback.queue[room.playback.current_index].id
-                    if 0 <= room.playback.current_index < len(room.playback.queue)
+                    incoming_pb.queue[incoming_pb.current_index].id
+                    if 0 <= incoming_pb.current_index < len(incoming_pb.queue)
                     else None
                 )
                 track_or_play_changed = (
                     new_track_id != prev_track_id
-                    or room.playback.is_playing != prev_pb.is_playing
+                    or incoming_pb.is_playing != prev_pb.is_playing
                 )
                 social_changed = track_or_play_changed
                 should_persist = (
                     track_or_play_changed
-                    or len(room.playback.queue) != len(prev_pb.queue)
-                    or not room.playback.is_playing
+                    or len(incoming_pb.queue) != len(prev_pb.queue)
+                    or not incoming_pb.is_playing
                     or (now_mono - room.last_persisted_mono) >= _PERSIST_INTERVAL_SEC
                 )
                 if session_factory is not None and should_persist:
-                    persist_snapshot = room.playback.model_copy(deep=True)
+                    # Persist the fresh playhead even when the broadcast was skipped.
+                    persist_snapshot = incoming_pb.model_copy(deep=True)
                     room.last_persisted_mono = now_mono
 
         if err is not None:

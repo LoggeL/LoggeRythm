@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NATIVE_COMMAND_TRANSLATION,
   NATIVE_PLAYER_EVENT,
+  NATIVE_PROGRESS_EVENT,
   NATIVE_SNAPSHOT_EVENT,
   createNativePlayerPort,
   mapBrowseTreeToNative,
@@ -397,6 +398,55 @@ describe('NativeBackedPlayerPort', () => {
       expect(payloadJson).not.toContain('__loggerythm_source_unavailable__');
       expect(payloadJson).not.toContain('redacted.invalid');
     });
+    port.dispose();
+  });
+
+  it('patches only progress and the sleep countdown from progress ticks and keeps the queue', () => {
+    const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
+    const errors: unknown[] = [];
+    const progressEvents: unknown[] = [];
+    port.addEventListener(Event.PlaybackError, (event) => errors.push(event));
+    port.addEventListener(Event.PlaybackProgressUpdated, (event) => progressEvents.push(event));
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { currentIndex: 1, isPlaying: true }),
+    });
+    const queue = port.getSnapshot().queue;
+    const progressJson = (overrides: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        schemaVersion: 1,
+        positionMs: 4_000,
+        durationMs: 12_500,
+        bufferedPositionMs: 9_000,
+        currentItemId: 'two',
+        sleepTimer: { type: 'time', remainingMs: 60_000, fadeOutMs: 5_000 },
+        ...overrides,
+      });
+
+    emitter.emit(NATIVE_PROGRESS_EVENT, { progressJson: progressJson() });
+
+    expect(port.getSnapshot().queue).toBe(queue);
+    expect(port.getSnapshot().activeIndex).toBe(1);
+    expect(port.isPlaying()).toBe(true);
+    expect(port.getProgress()).toEqual({ position: 4, duration: 12.5, buffered: 9, cached: 0 });
+    expect(port.getSleepTimer()).toEqual({
+      type: 'time',
+      remainingSeconds: 60,
+      fadeOutSeconds: 5,
+    });
+    expect(progressEvents.at(-1)).toMatchObject({ mediaId: 'two', position: 4, duration: 12.5 });
+    const progressEventCount = progressEvents.length;
+
+    // A tick that names another item (its snapshot is not decoded yet) is not applied to this one.
+    emitter.emit(NATIVE_PROGRESS_EVENT, {
+      progressJson: progressJson({ currentItemId: 'one', positionMs: 1_000 }),
+    });
+    expect(port.getProgress().position).toBe(4);
+    expect(progressEvents).toHaveLength(progressEventCount);
+
+    // Malformed progress is loud, like a malformed snapshot.
+    emitter.emit(NATIVE_PROGRESS_EVENT, { progressJson: progressJson({ positionMs: -1 }) });
+    expect(errors).toEqual([{ code: 'unknown', message: 'Playback failed' }]);
+    expect(port.getProgress().position).toBe(4);
     port.dispose();
   });
 
