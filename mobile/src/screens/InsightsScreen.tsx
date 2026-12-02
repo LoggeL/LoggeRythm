@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,15 +12,21 @@ import type {
   StatsInsightsRange,
   Track,
   UserStatsInsights,
-  WrappedReport,
 } from '../api/types';
+import type { WrappedExhibition } from '../api/wrappedExhibitionTypes';
+import { deviceTimeZone } from '../api/endpoints';
+import { ApiError } from '../api/error';
 import { useAuth } from '../auth/AuthContext';
 import AppIcon from '../components/AppIcon';
-import { WrappedStudioModal } from '../components/insights/WrappedStudioModal';
+import { ExhibitionStoryModal } from '../components/wrapped/ExhibitionStoryModal';
+import { HoerjahrHero, type HoerjahrHeroProps } from '../components/wrapped/HoerjahrHero';
+import { PosterStudioSheet } from '../components/wrapped/PosterStudioSheet';
+import { BACKGROUND_FAILURE_CODES, reportBackgroundFailure } from '../diagnostics/backgroundFailure';
+import { getActiveLocale } from '../localization';
+import { loadExhibitionNative, releaseExhibitionNative } from '../wrapped/nativeExhibition';
 import {
   AppText,
   Artwork,
-  Card,
   EmptyState,
   ErrorState,
   FilterChip,
@@ -34,7 +39,7 @@ import { getCurrentApiBase } from '../config';
 import { historyStrings } from '../history/historyStrings';
 import { musicCacheScope, musicQueries, musicRepository } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
-import { useHaptics } from '../hooks/useHaptics';
+import { triggerHaptic, useHaptics } from '../hooks/useHaptics';
 import { wave2Strings } from '../localization/wave2Strings';
 import { reportPlayerError } from '../player/errors';
 import { playTrackRow } from '../player/controller';
@@ -66,17 +71,14 @@ export interface InsightsScreenProps {
 export interface InsightsScreenViewProps {
   range: StatsInsightsRange;
   insights: UserStatsInsights | undefined;
-  wrapped: WrappedReport | undefined;
-  wrappedPending: boolean;
-  wrappedError: boolean;
+  /** The Hörjahr entry (independent of the selected range). */
+  hoerjahr: HoerjahrHeroProps;
   isPending: boolean;
   isError: boolean;
   refreshing: boolean;
   bottomInset: number;
   onSelectRange: (range: StatsInsightsRange) => void;
   onRefresh: () => void;
-  onOpenWrapped: () => void;
-  onRetryWrapped: () => void;
   onPlayTrack: (entry: InsightsStatEntry) => void;
   onOpenArtist: (entry: InsightsStatEntry) => void;
   onOpenAlbum: (entry: InsightsStatEntry) => void;
@@ -200,32 +202,23 @@ function StatRankList({
   );
 }
 
-/** Pure presentation for the Wrapped / Listening Insights view. */
+/** Pure presentation for the Listening Insights view with the Hörjahr entry. */
 export function InsightsScreenView({
   range,
   insights,
-  wrapped,
-  wrappedPending,
-  wrappedError,
+  hoerjahr,
   isPending,
   isError,
   refreshing,
   bottomInset,
   onSelectRange,
   onRefresh,
-  onOpenWrapped,
-  onRetryWrapped,
   onPlayTrack,
   onOpenArtist,
   onOpenAlbum,
   onOpenHistory,
 }: InsightsScreenViewProps) {
   const hourLabels = Array.from({ length: 24 }, (_, h) => (h % 6 === 0 ? `${h}h` : ''));
-  const wrappedCopy = wave2Strings.wrapped;
-  const wrappedDuration = formatInsightsDuration(
-    wrapped?.totals.listening_sec ?? insights?.listening_sec ?? 0,
-  );
-  const wrappedPlays = wrapped?.totals.play_count ?? insights?.play_count ?? 0;
 
   return (
     <ScrollView
@@ -246,6 +239,8 @@ export function InsightsScreenView({
         testID="insights-header"
         title={wave2Strings.insights.title}
       />
+
+      <HoerjahrHero {...hoerjahr} />
 
       <HistoryEntryRow onPress={onOpenHistory} />
 
@@ -283,72 +278,6 @@ export function InsightsScreenView({
         />
       ) : (
         <>
-          {wrappedError && wrapped === undefined ? (
-            <ErrorState
-              testID="insights-wrapped-error"
-              retryTestID="insights-wrapped-retry"
-              message={wrappedCopy.launchError}
-              onRetry={onRetryWrapped}
-            />
-          ) : (
-            <Card
-              testID="insights-wrapped-launch"
-              level="raised"
-              accessibilityLabel={wrappedCopy.launchTitle}
-              disabled={wrappedPending && wrapped === undefined}
-              onPress={onOpenWrapped}
-              style={styles.wrappedHeroCard}
-            >
-              <View style={styles.wrappedHeroTop}>
-                <View style={styles.wrappedHeroCopy}>
-                  <AppText variant="overline" color="accent">
-                    {wrappedCopy.launchEyebrow}
-                  </AppText>
-                  <AppText variant="title">{wrappedCopy.launchTitle}</AppText>
-                </View>
-                <View style={styles.wrappedAuraRow}>
-                  {(wrapped?.aura?.colors ?? [colors.accent, colors.success, colors.textPrimary]).map(
-                    (swatch, index) => (
-                      <View
-                        key={`${swatch}-${index}`}
-                        style={[styles.wrappedAuraDot, { backgroundColor: swatch }]}
-                      />
-                    ),
-                  )}
-                </View>
-              </View>
-              <AppText variant="callout" color="secondary">
-                {wrappedPending && wrapped === undefined
-                  ? wrappedCopy.launchPending
-                  : wrappedCopy.launchSubtitle(
-                      wave2Strings.insights.ranges[range],
-                      wrappedPlays,
-                      wrappedDuration,
-                    )}
-              </AppText>
-              <View style={styles.wrappedHeroFooter}>
-                {wrapped?.persona ? (
-                  <View style={styles.wrappedPersonaChip}>
-                    <AppIcon name="star-four-points" size={14} color={colors.accent} />
-                    <AppText variant="micro" color="accent">
-                      {wrapped.persona.title}
-                    </AppText>
-                  </View>
-                ) : null}
-                <View testID="insights-wrapped-launch-cta" style={styles.wrappedLaunchCta}>
-                  {wrappedPending && wrapped === undefined ? (
-                    <ActivityIndicator accessible={false} color={colors.onAccent} size="small" />
-                  ) : (
-                    <AppIcon name="creation" size={18} color={colors.onAccent} />
-                  )}
-                  <AppText variant="label" color="onAccent">
-                    {wrappedCopy.launchButton}
-                  </AppText>
-                </View>
-              </View>
-            </Card>
-          )}
-
           <View testID="insights-kpis" style={styles.kpiGrid}>
             <Surface padded style={styles.kpiCard}>
               <AppText variant="overline" color="muted">
@@ -458,7 +387,118 @@ export function InsightsScreenView({
   );
 }
 
-/** Personal Wrapped / Listening Insights screen backed by GET /api/me/stats/insights. */
+/** Problem shown in the Hörjahr hero for the selected year. */
+function hoerjahrProblem(error: unknown): HoerjahrHeroProps['problem'] {
+  if (error === null || error === undefined) return null;
+  if (error instanceof ApiError && error.status === 409) return { kind: 'no_plays' };
+  return { kind: 'error', message: error instanceof Error ? error.message : String(error) };
+}
+
+/**
+ * Hörjahr state for the Insights screen: years, the selected year's exhibition, its native
+ * snapshot and which surface (story, studio) is open.
+ */
+function useHoerjahr(scope: string) {
+  const locale = getActiveLocale();
+  const zone = useMemo(() => {
+    try {
+      return { tz: deviceTimeZone(), error: null };
+    } catch (error) {
+      return { tz: null, error };
+    }
+  }, []);
+  const [chosenYear, setChosenYear] = useState<number | null>(null);
+  const yearsQuery = useQuery({
+    ...musicQueries.wrappedYears(scope, zone.tz ?? 'unknown'),
+    enabled: zone.tz !== null,
+  });
+  const year = chosenYear ?? yearsQuery.data?.current_year ?? new Date().getFullYear();
+  const exhibitionQuery = useQuery({
+    ...musicQueries.wrappedExhibition(scope, year, zone.tz ?? 'unknown'),
+    enabled: zone.tz !== null,
+  });
+  const [loaded, setLoaded] = useState<{ json: string; snapshotId: string; exhibition: WrappedExhibition } | null>(null);
+  const [loadError, setLoadError] = useState<{ json: string; error: unknown } | null>(null);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+
+  const response = exhibitionQuery.data;
+  useEffect(() => {
+    if (response === undefined) return undefined;
+    let cancelled = false;
+    void loadExhibitionNative(response.json).then(
+      (snapshotId) => {
+        if (!cancelled) setLoaded({ json: response.json, snapshotId, exhibition: response.data });
+      },
+      (error: unknown) => {
+        reportBackgroundFailure(BACKGROUND_FAILURE_CODES.wrappedRender, 'Hörjahr snapshot load', error);
+        if (!cancelled) setLoadError({ json: response.json, error });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [response]);
+
+  // The renderer keeps decoded covers (up to 48 MB); free them when Insights goes away.
+  useEffect(
+    () => () => {
+      void releaseExhibitionNative().catch((error: unknown) => {
+        reportBackgroundFailure(BACKGROUND_FAILURE_CODES.wrappedRender, 'Hörjahr release', error);
+      });
+    },
+    [],
+  );
+
+  const current = loaded !== null && response !== undefined && loaded.json === response.json ? loaded : null;
+  const currentLoadError = loadError !== null && response !== undefined && loadError.json === response.json ? loadError.error : null;
+  const problem = hoerjahrProblem(zone.error ?? exhibitionQuery.error ?? currentLoadError);
+  const hero: HoerjahrHeroProps = {
+    locale,
+    years: yearsQuery.data?.years ?? null,
+    selectedYear: year,
+    exhibition: current?.exhibition,
+    pending: exhibitionQuery.isFetching || (response !== undefined && current === null && currentLoadError === null),
+    problem,
+    onSelectYear: (next) => {
+      triggerHaptic('tap');
+      setChosenYear(next);
+    },
+    onOpen: () => {
+      triggerHaptic('commit');
+      setStoryOpen(true);
+    },
+    onOpenStudio: () => {
+      triggerHaptic('tap');
+      setStudioOpen(true);
+    },
+    onRetry: () => {
+      setLoadError(null);
+      void yearsQuery.refetch();
+      void exhibitionQuery.refetch();
+    },
+  };
+  return {
+    hero,
+    locale,
+    loaded: current,
+    storyOpen: storyOpen && current !== null,
+    studioOpen: studioOpen && current !== null,
+    closeStory: () => setStoryOpen(false),
+    closeStudio: () => setStudioOpen(false),
+    openStudioFromStory: () => {
+      setStoryOpen(false);
+      setStudioOpen(true);
+    },
+    refetch: () => {
+      if (zone.tz === null) return;
+      void yearsQuery.refetch();
+      void exhibitionQuery.refetch();
+    },
+  };
+}
+
+/** Listening Insights screen (GET /api/me/stats/insights) with the Hörjahr entry. */
 export default function InsightsScreen({
   onOpenArtist,
   onOpenAlbum,
@@ -470,16 +510,9 @@ export default function InsightsScreen({
   const bottomInset = useBottomInset({ hasTabBar: false });
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
   const [range, setRange] = useState<StatsInsightsRange>('30d');
-  const [wrappedOpen, setWrappedOpen] = useState(false);
 
   const query = useQuery(musicQueries.statsInsights(scope, range));
-  const wrappedQuery = useQuery({ ...musicQueries.statsWrapped(scope, range), enabled: wrappedOpen });
-
-  const handleOpenWrapped = () => {
-    haptics.trigger('tap');
-    setWrappedOpen(true);
-  };
-
+  const hoerjahr = useHoerjahr(scope);
   const handlePlayTrack = (entry: InsightsStatEntry) => {
     const id = String(entry.key);
     void musicRepository
@@ -499,24 +532,19 @@ export default function InsightsScreen({
       <InsightsScreenView
         range={range}
         insights={query.data}
-        wrapped={wrappedQuery.data}
-        wrappedPending={wrappedQuery.isFetching}
-        wrappedError={wrappedQuery.isError}
+        hoerjahr={hoerjahr.hero}
         isPending={query.isPending}
         isError={query.isError}
-        refreshing={(query.isFetching && !query.isPending) || (wrappedQuery.isFetching && !wrappedQuery.isPending)}
+        refreshing={query.isFetching && !query.isPending}
         bottomInset={bottomInset}
         onSelectRange={(next) => {
           haptics.trigger('tap');
-          setWrappedOpen(false);
           setRange(next);
         }}
         onRefresh={() => {
           void query.refetch();
-          if (wrappedOpen) void wrappedQuery.refetch();
+          hoerjahr.refetch();
         }}
-        onOpenWrapped={handleOpenWrapped}
-        onRetryWrapped={() => void wrappedQuery.refetch()}
         onPlayTrack={handlePlayTrack}
         onOpenArtist={(entry) =>
           onOpenArtist({ artistId: String(entry.key), name: entry.label })
@@ -526,12 +554,24 @@ export default function InsightsScreen({
         }
         onOpenHistory={onOpenHistory}
       />
-      {wrappedQuery.data !== undefined ? (
-        <WrappedStudioModal
-          visible={wrappedOpen}
-          report={wrappedQuery.data}
-          onClose={() => setWrappedOpen(false)}
-        />
+      {hoerjahr.loaded !== null ? (
+        <>
+          <ExhibitionStoryModal
+            visible={hoerjahr.storyOpen}
+            exhibition={hoerjahr.loaded.exhibition}
+            snapshotId={hoerjahr.loaded.snapshotId}
+            locale={hoerjahr.locale}
+            onClose={hoerjahr.closeStory}
+            onOpenStudio={hoerjahr.openStudioFromStory}
+          />
+          <PosterStudioSheet
+            visible={hoerjahr.studioOpen}
+            exhibition={hoerjahr.loaded.exhibition}
+            snapshotId={hoerjahr.loaded.snapshotId}
+            locale={hoerjahr.locale}
+            onClose={hoerjahr.closeStudio}
+          />
+        </>
       ) : null}
     </TvFocusScope>
   );
@@ -554,55 +594,6 @@ const styles = StyleSheet.create({
   },
   skeletons: {
     gap: spacing.md,
-  },
-  wrappedHeroCard: {
-    gap: spacing.sm,
-    borderColor: colors.accent,
-  },
-  wrappedHeroTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  wrappedHeroCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  wrappedAuraRow: {
-    flexDirection: 'row',
-    gap: spacing.xxs,
-  },
-  wrappedAuraDot: {
-    width: 12,
-    height: 12,
-    borderRadius: radii.pill,
-  },
-  wrappedHeroFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    marginTop: spacing.xxs,
-  },
-  wrappedPersonaChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    backgroundColor: colors.fill,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs,
-    borderRadius: radii.pill,
-  },
-  wrappedLaunchCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.pill,
   },
   kpiGrid: {
     flexDirection: 'row',

@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import type { UserStatsInsights, WrappedReport } from '../api/types';
-import { byTestId, textContent } from '../test/render';
+import type { UserStatsInsights } from '../api/types';
+import type { HoerjahrHeroProps } from '../components/wrapped/HoerjahrHero';
+import { decodeWrappedExhibition } from '../data/mappers/wrappedExhibition';
+import { byTestId, queryByTestId, textContent } from '../test/render';
 import { formatInsightsDuration, InsightsScreenView } from './InsightsScreen';
 
 vi.mock('react-native', () => ({
@@ -22,7 +25,7 @@ vi.mock('../auth/AuthContext', () => ({ useAuth: vi.fn() }));
 vi.mock('../config', () => ({ getCurrentApiBase: () => 'https://music.example' }));
 vi.mock('../data', () => ({
   musicCacheScope: vi.fn(),
-  musicQueries: { statsInsights: vi.fn(), statsWrapped: vi.fn() },
+  musicQueries: { statsInsights: vi.fn(), wrappedYears: vi.fn(), wrappedExhibition: vi.fn() },
   musicRepository: { getTrack: vi.fn() },
 }));
 vi.mock('../hooks/useBottomInset', () => ({ useBottomInset: () => 24 }));
@@ -34,6 +37,14 @@ vi.mock('../player/controller', () => ({ playTrackRow: vi.fn() }));
 vi.mock('../player/errors', () => ({ reportPlayerError: vi.fn() }));
 vi.mock('../tv', () => ({ TvFocusScope: 'TvFocusScope' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../api/endpoints', () => ({ deviceTimeZone: () => 'Europe/Berlin' }));
+vi.mock('../diagnostics/backgroundFailure', () => ({
+  BACKGROUND_FAILURE_CODES: { wrappedRender: 'wrapped-render-failed' },
+  reportBackgroundFailure: vi.fn(),
+}));
+vi.mock('../wrapped/nativeExhibition', () => ({ loadExhibitionNative: vi.fn(), releaseExhibitionNative: vi.fn() }));
+vi.mock('../components/wrapped/ExhibitionStoryModal', () => ({ ExhibitionStoryModal: 'ExhibitionStoryModal' }));
+vi.mock('../components/wrapped/PosterStudioSheet', () => ({ PosterStudioSheet: 'PosterStudioSheet' }));
 
 const sampleInsights: UserStatsInsights = {
   range: '30d',
@@ -52,64 +63,30 @@ const sampleInsights: UserStatsInsights = {
   recent_plays: [],
 };
 
-const sampleWrapped: WrappedReport = {
-  range: '30d',
-  generated_at: '2026-11-27T15:00:00Z',
-  period_start: '2026-10-28T15:00:00Z',
-  period_end: '2026-11-27T15:00:00Z',
-  user: { display_name: 'Logge', avatar_url: '' },
-  totals: {
-    play_count: 42,
-    listening_sec: 7500,
-    unique_tracks: 28,
-    unique_artists: 12,
-    unique_albums: 10,
-    new_artists_count: 4,
-    active_days: 12,
-    total_days: 30,
-    avg_daily_sec: 250,
-    current_streak_days: 5,
-    longest_streak_days: 14,
-  },
-  persona: {
-    id: 'night_owl',
-    title: 'Nachtschwärmer',
-    subtitle: 'Zwischen Mitternacht und Neon',
-    tagline: 'Deine Sessions starten spät.',
-    emblem: 'moon_wave',
-    traits: ['Peak 21 Uhr', '42 Plays', '12 Artists'],
-  },
-  aura: {
-    id: 'neon_pulse',
-    title: 'Mitternachts-Signal',
-    description: 'Fokussierte Abende.',
-    colors: ['#d6ff4b', '#6fe0a8', '#8f73ff'],
-    mood_tags: ['Hypnotisch', 'Spät', 'Klar'],
-  },
-  rhythm: {
-    chronotype: 'night_owl',
-    chronotype_label: 'Nachteule',
-    peak_hour: 21,
-    peak_weekday: 4,
-    weekend_share_pct: 35,
-    discovery_score_pct: 30,
-    repeat_score_pct: 70,
-    hourly_distribution: Array.from({ length: 24 }, (_, i) => (i === 21 ? 10 : 1)),
-    weekday_distribution: [3, 5, 4, 8, 9, 7, 6],
-  },
-  obsession: null,
-  peak_day: null,
-  tempo: null,
-  equivalents: [],
-  top_tracks: [],
-  top_artists: [],
-  top_albums: [],
-};
+const exhibition = decodeWrappedExhibition(
+  JSON.parse(readFileSync('src/test/fixtures/wrappedExhibition.json', 'utf8')),
+);
+
+function hoerjahr(overrides: Partial<HoerjahrHeroProps> = {}): HoerjahrHeroProps {
+  return {
+    locale: 'de',
+    years: [2026, 2025],
+    selectedYear: 2026,
+    exhibition,
+    pending: false,
+    problem: null,
+    onSelectYear: vi.fn(),
+    onOpen: vi.fn(),
+    onOpenStudio: vi.fn(),
+    onRetry: vi.fn(),
+    ...overrides,
+  };
+}
 
 describe('InsightsScreenView', () => {
-  it('renders Wrapped hero launcher, KPI summary, charts, range chips, and routes taps', () => {
+  it('renders the Hörjahr hero, KPI summary, charts, range chips, and routes taps', () => {
     const onSelectRange = vi.fn();
-    const onOpenWrapped = vi.fn();
+    const hero = hoerjahr();
     const onOpenArtist = vi.fn();
     const onOpenAlbum = vi.fn();
     const onPlayTrack = vi.fn();
@@ -117,17 +94,13 @@ describe('InsightsScreenView', () => {
     const tree = InsightsScreenView({
       range: '30d',
       insights: sampleInsights,
-      wrapped: sampleWrapped,
-      wrappedPending: false,
-      wrappedError: false,
+      hoerjahr: hero,
       isPending: false,
       isError: false,
       refreshing: false,
       bottomInset: 24,
       onSelectRange,
       onRefresh: vi.fn(),
-      onOpenWrapped,
-      onRetryWrapped: vi.fn(),
       onPlayTrack,
       onOpenArtist,
       onOpenAlbum,
@@ -138,13 +111,19 @@ describe('InsightsScreenView', () => {
     expect(textContent(byTestId(tree, 'insights-play-count')).join('')).toBe('42');
     expect(byTestId(tree, 'insights-hourly-chart')).toBeDefined();
     expect(byTestId(tree, 'insights-weekday-chart')).toBeDefined();
-    expect(byTestId(tree, 'insights-wrapped-launch')).toBeDefined();
-    expect(textContent(byTestId(tree, 'insights-wrapped-launch')).join(' ')).toContain(
-      'Nachtschwärmer',
-    );
+    const heroText = textContent(byTestId(tree, 'hoerjahr-hero')).join(' ');
+    expect(heroText).toContain('Dein Hörjahr 2026');
+    expect(heroText).toContain('VORPREMIERE · STAND');
+    expect(heroText).toContain('16 EXPONATE');
+    expect(heroText).not.toMatch(/wrapped/i);
 
-    (byTestId(tree, 'insights-wrapped-launch').props.onPress as () => void)();
-    expect(onOpenWrapped).toHaveBeenCalledOnce();
+    (byTestId(tree, 'hoerjahr-hero-open').props.onPress as () => void)();
+    expect(hero.onOpen).toHaveBeenCalledOnce();
+    (byTestId(tree, 'hoerjahr-hero-studio').props.onPress as () => void)();
+    expect(hero.onOpenStudio).toHaveBeenCalledOnce();
+    (byTestId(tree, 'hoerjahr-hero-year-2025').props.onPress as () => void)();
+    expect(hero.onSelectYear).toHaveBeenCalledWith(2025);
+    expect(byTestId(tree, 'hoerjahr-hero-year-2026').props.accessibilityState).toEqual({ selected: true });
 
     (byTestId(tree, 'insights-range-year').props.onPress as () => void)();
     expect(onSelectRange).toHaveBeenCalledWith('year');
@@ -159,51 +138,55 @@ describe('InsightsScreenView', () => {
     expect(onOpenAlbum).toHaveBeenCalledWith(sampleInsights.top_albums[0]);
   });
 
-  it('surfaces Wrapped loading failure loudly with an explicit Retry action', () => {
-    const onRetryWrapped = vi.fn();
-
-    const tree = InsightsScreenView({
-      range: '30d',
+  it('shows the exact Hörjahr error with a retry, and 409 as „no plays“', () => {
+    const base = {
+      range: '30d' as const,
       insights: sampleInsights,
-      wrapped: undefined,
-      wrappedPending: false,
-      wrappedError: true,
       isPending: false,
       isError: false,
       refreshing: false,
       bottomInset: 24,
       onSelectRange: vi.fn(),
       onRefresh: vi.fn(),
-      onOpenWrapped: vi.fn(),
-      onRetryWrapped,
       onPlayTrack: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenAlbum: vi.fn(),
       onOpenHistory: vi.fn(),
+    };
+    const onRetry = vi.fn();
+    const failed = InsightsScreenView({
+      ...base,
+      hoerjahr: hoerjahr({ exhibition: undefined, problem: { kind: 'error', message: 'wrapped.root.year: is missing' }, onRetry }),
     });
+    expect(textContent(byTestId(failed, 'hoerjahr-hero-error'))).toContain('wrapped.root.year: is missing');
+    (byTestId(failed, 'hoerjahr-hero-retry').props.onPress as () => void)();
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(queryByTestId(failed, 'hoerjahr-hero-open')).toBeNull();
+    // Existing KPIs and charts remain visible below the Hörjahr error.
+    expect(byTestId(failed, 'insights-kpis')).toBeDefined();
 
-    expect(byTestId(tree, 'insights-wrapped-error')).toBeDefined();
-    (byTestId(tree, 'insights-wrapped-retry').props.onPress as () => void)();
-    expect(onRetryWrapped).toHaveBeenCalledOnce();
-    // Existing KPIs and charts remain visible below the Wrapped error.
-    expect(byTestId(tree, 'insights-kpis')).toBeDefined();
+    const empty = InsightsScreenView({
+      ...base,
+      hoerjahr: hoerjahr({ exhibition: undefined, selectedYear: 2027, problem: { kind: 'no_plays' } }),
+    });
+    expect(textContent(byTestId(empty, 'hoerjahr-hero-no-plays'))).toEqual(['Für 2027 gibt es noch keine Plays.']);
+
+    const loading = InsightsScreenView({ ...base, hoerjahr: hoerjahr({ exhibition: undefined, years: null, pending: true }) });
+    expect(textContent(byTestId(loading, 'hoerjahr-hero-loading'))).toEqual(['Dein Hörjahr wird geladen …']);
+    expect(queryByTestId(loading, 'hoerjahr-hero-years')).toBeNull();
   });
 
   it('opens the full listening history from the entry row with or without insights', () => {
     const base = {
       range: '30d' as const,
       insights: undefined,
-      wrapped: undefined,
-      wrappedPending: false,
-      wrappedError: false,
+      hoerjahr: hoerjahr(),
       isPending: true,
       isError: false,
       refreshing: false,
       bottomInset: 24,
       onSelectRange: vi.fn(),
       onRefresh: vi.fn(),
-      onOpenWrapped: vi.fn(),
-      onRetryWrapped: vi.fn(),
       onPlayTrack: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenAlbum: vi.fn(),

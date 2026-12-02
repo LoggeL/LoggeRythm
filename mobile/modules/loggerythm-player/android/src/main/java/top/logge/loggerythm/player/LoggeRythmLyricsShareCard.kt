@@ -109,9 +109,10 @@ internal object LoggeRythmLyricsShareCard {
     val bitmap = render(spec)
     val dir = File(context.cacheDir, CARD_DIR)
     if (!dir.isDirectory && !dir.mkdirs()) throw LoggeRythmShareCardException("share-card-dir-failed")
-    // Only the most recent card is ever needed; older ones are stale cache.
+    // Only the most recent card is ever needed; older ones are stale cache. Subdirectories (the
+    // Hörjahr posters live in share-cards/wrapped/) belong to other features and stay.
     dir.listFiles()?.forEach { stale ->
-      if (!stale.delete()) throw LoggeRythmShareCardException("share-card-cleanup-failed")
+      if (stale.isFile && !stale.delete()) throw LoggeRythmShareCardException("share-card-cleanup-failed")
     }
     val file = File(dir, "lyrics-${System.currentTimeMillis()}.png")
     try {

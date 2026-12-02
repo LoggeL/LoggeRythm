@@ -67,8 +67,8 @@ import type {
   TrackPlayQuery,
   User,
   UserStatsInsights,
-  WrappedReport,
 } from '../api/types';
+import type { WrappedYears } from '../api/wrappedExhibitionTypes';
 import type { AlbumCard } from '../domain/catalog';
 import type {
   PersonalArtistStats,
@@ -91,6 +91,7 @@ import type {
   PlaybackSettingsUpdate,
   PlaylistSyncManifestOptions,
   StartImportJobOptions,
+  WrappedExhibitionResponse,
 } from '../api/endpoints';
 import type { AuthenticatedRequestAuthority } from '../api/client';
 
@@ -264,7 +265,8 @@ export interface ProfileRepository {
   getPublicProfile(userId: number, signal?: AbortSignal): Promise<PublicProfile>;
   getStats(signal?: AbortSignal): Promise<UserStats>;
   getStatsInsights?(range?: StatsInsightsRange, signal?: AbortSignal): Promise<UserStatsInsights>;
-  getStatsWrapped?(range?: StatsInsightsRange, signal?: AbortSignal): Promise<WrappedReport>;
+  fetchWrappedYears?(tz: string, signal?: AbortSignal): Promise<WrappedYears>;
+  fetchWrappedExhibition?(year: number, tz: string, signal?: AbortSignal): Promise<WrappedExhibitionResponse>;
   getPersonalArtistStats?(artistId: string, signal?: AbortSignal): Promise<PersonalArtistStats>;
   getPersonalTrackStats?(deezerId: string, signal?: AbortSignal): Promise<PersonalTrackStats>;
   getSocialActivity?(signal?: AbortSignal): Promise<SocialActivityResponse>;
@@ -459,7 +461,8 @@ export const musicRepository: MusicRepository = {
   getPublicProfile: api.getPublicProfile,
   getStats: async (signal) => mapListeningStatsWire(await api.getStats(signal)),
   getStatsInsights: api.getStatsInsights,
-  getStatsWrapped: api.getStatsWrapped,
+  fetchWrappedYears: api.fetchWrappedYears,
+  fetchWrappedExhibition: api.fetchWrappedExhibition,
   getPersonalArtistStats: api.getPersonalArtistStats,
   getPersonalTrackStats: api.getPersonalTrackStats,
   getSocialActivity: api.getSocialActivity,

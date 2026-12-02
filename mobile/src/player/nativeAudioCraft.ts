@@ -417,6 +417,36 @@ export function shareLyricsCardNative(request: LyricsShareCardRequest): Promise<
   );
 }
 
+/** Hörjahr renderer (raw bridge; `src/wrapped/nativeExhibition.ts` decodes the results). */
+export function loadWrappedExhibitionNative(payloadJson: string, stringsJson: string): Promise<string> {
+  return requireMethod('wrappedLoadExhibition')(payloadJson, stringsJson);
+}
+
+export function renderWrappedFramesNative(
+  snapshotId: string,
+  exhibitId: string,
+  width: number,
+  height: number,
+  frameCount: number,
+  optionsJson: string,
+): Promise<string> {
+  return requireMethod('wrappedRenderFrames')(snapshotId, exhibitId, width, height, frameCount, optionsJson);
+}
+
+export function shareWrappedPostersNative(
+  snapshotId: string,
+  postersJson: string,
+  optionsJson: string,
+  shareText: string,
+  chooserTitle: string,
+): Promise<string> {
+  return requireMethod('wrappedSharePosters')(snapshotId, postersJson, optionsJson, shareText, chooserTitle);
+}
+
+export function releaseWrappedNative(): Promise<null> {
+  return requireMethod('wrappedRelease')();
+}
+
 export function setVisualizerEnabled(enabled: boolean): Promise<VisualizerState> {
   return requireMethod('setVisualizerEnabled')(enabled);
 }

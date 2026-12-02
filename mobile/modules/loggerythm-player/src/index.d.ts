@@ -308,6 +308,26 @@ export interface LoggeRythmPlayerNativeSpec {
     shareText: string,
     chooserTitle: string,
   ): Promise<void>;
+  /** Hörjahr: strict parse of the exhibition payload + copy catalog; resolves the snapshot id. */
+  wrappedLoadExhibition(payloadJson: string, stringsJson: string): Promise<string>;
+  /** Hörjahr: resolves JSON `{frames, imageFailures, alt, finalArt, finalText}` (file:// URIs). */
+  wrappedRenderFrames(
+    snapshotId: string,
+    exhibitId: string,
+    width: number,
+    height: number,
+    frameCount: number,
+    optionsJson: string,
+  ): Promise<string>;
+  /** Hörjahr: renders posters as PNG, opens one share sheet; resolves JSON `{shared, imageFailures}`. */
+  wrappedSharePosters(
+    snapshotId: string,
+    postersJson: string,
+    optionsJson: string,
+    shareText: string,
+    chooserTitle: string,
+  ): Promise<string>;
+  wrappedRelease(): Promise<null>;
   getAudioSessionId(): Promise<number>;
   getEqualizerState(): Promise<EqualizerState>;
   setEqualizerEnabled(enabled: boolean): Promise<EqualizerState>;

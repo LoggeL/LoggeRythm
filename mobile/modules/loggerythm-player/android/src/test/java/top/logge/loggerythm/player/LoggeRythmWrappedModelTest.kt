@@ -1,0 +1,162 @@
+package top.logge.loggerythm.player
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Strict Hörjahr payload/strings/options parsing on the JVM (fixture shared with the TS tests). */
+class LoggeRythmWrappedModelTest {
+  private fun resource(name: String): String =
+    requireNotNull(javaClass.classLoader?.getResource(name)) { "test resource $name missing" }.readText()
+
+  private val fixture by lazy { resource("wrappedExhibition.json") }
+  private val stringsJson by lazy { resource("wrappedStrings.json") }
+
+  private fun mutated(edit: (JSONObject) -> Unit): String = JSONObject(fixture).also(edit).toString()
+
+  private fun parseError(json: String): String =
+    assertThrows(IllegalArgumentException::class.java) { LoggeRythmWrappedModel.parse(json) }.message ?: ""
+
+  @Test
+  fun parsesTheFixture() {
+    val model = LoggeRythmWrappedModel.parse(fixture)
+    assertEquals(2026, model.year)
+    assertTrue(model.vorpremiere)
+    assertEquals(24, model.tracks.size)
+    assertEquals(14, model.artists.size)
+    assertEquals(16, model.availableCount)
+    assertEquals(1949, model.totals.playCount)
+    assertEquals(13, model.state("die_fuenf").number)
+    assertEquals(listOf(3, 1, 2), model.dieFuenf!!.guessRanks)
+    assertEquals(5, model.palette.pigments.size)
+    // Track 23 has no cover and the grisaille pigment.
+    assertNull(model.track(23).cover)
+    assertEquals(5, model.track(23).pigment)
+  }
+
+  @Test
+  fun rejectsMissingFieldsWithTheirPath() {
+    val message = parseError(mutated { it.remove("year") })
+    assertTrue(message, message.contains("year"))
+    assertTrue(message, message.contains("missing"))
+  }
+
+  @Test
+  fun rejectsNonJson() {
+    assertTrue(parseError("not json").contains("not a JSON object"))
+  }
+
+  @Test
+  fun rejectsWrongSchemaVersion() {
+    assertTrue(parseError(mutated { it.put("schema_version", 2) }).contains("schema_version"))
+  }
+
+  @Test
+  fun rejectsExhibitsOutOfOrder() {
+    val message = parseError(
+      mutated { root ->
+        val exhibits = root.getJSONArray("exhibits")
+        val first = exhibits.getJSONObject(1)
+        exhibits.put(1, exhibits.getJSONObject(2))
+        exhibits.put(2, first)
+      },
+    )
+    assertTrue(message, message.contains("exhibits"))
+  }
+
+  @Test
+  fun rejectsGuessRanksWithoutTheWinner() {
+    val message = parseError(
+      mutated { root -> root.getJSONObject("die_fuenf").put("guess_ranks", JSONArray(listOf(2, 3, 4))) },
+    )
+    assertTrue(message, message.contains("guess_ranks"))
+  }
+
+  @Test
+  fun rejectsAnAvailableExhibitWithoutPayload() {
+    val message = parseError(mutated { root -> root.put("relief", JSONObject.NULL) })
+    assertTrue(message, message.contains("relief"))
+  }
+
+  @Test
+  fun rejectsOutOfRangeTrackReferences() {
+    val message = parseError(
+      mutated { root -> root.getJSONObject("ohrwurm").put("track", 999) },
+    )
+    assertTrue(message, message.contains("ohrwurm"))
+  }
+
+  @Test
+  fun stringsResolveBothLocalesAndFailLoudly() {
+    val de = WrappedStrings.parse(stringsJson, "de")
+    val en = WrappedStrings.parse(stringsJson, "en")
+    assertEquals("HÖRJAHR 2026", de.t("header.title", "year" to 2026))
+    assertEquals("Januar", de.months[0])
+    assertNotEquals(de.t("saal.saal_1"), en.t("saal.saal_1"))
+    assertTrue(
+      assertThrows(IllegalArgumentException::class.java) { de.t("header.title") }.message!!.contains("{year}"),
+    )
+    assertTrue(
+      assertThrows(IllegalArgumentException::class.java) { de.t("no.such.key") }.message!!.contains("no.such.key"),
+    )
+    assertThrows(IllegalArgumentException::class.java) { WrappedStrings.parse(stringsJson, "fr") }
+  }
+
+  @Test
+  fun formatsLikeTheTsSide() {
+    val de = WrappedStrings.parse(stringsJson, "de")
+    val en = WrappedStrings.parse(stringsJson, "en")
+    assertEquals("1.949", LoggeRythmWrappedFormat.int(1949, "de"))
+    assertEquals("1,949", LoggeRythmWrappedFormat.int(1949, "en"))
+    assertEquals("912 h", LoggeRythmWrappedFormat.duration(912 * 3600 + 59, de))
+    assertEquals("6 h 12 min", LoggeRythmWrappedFormat.duration(6 * 3600 + 12 * 60, de))
+    assertEquals("47 min", LoggeRythmWrappedFormat.duration(47 * 60 + 30, de))
+    assertEquals("3. März", LoggeRythmWrappedFormat.date("2026-03-03", 2026, de))
+    assertEquals("3 March 2025", LoggeRythmWrappedFormat.date("2025-03-03T10:00:00", 2026, en))
+    assertEquals("07:05", LoggeRythmWrappedFormat.time(425))
+    assertEquals("23:59:58", LoggeRythmWrappedFormat.time("2026-11-30T23:59:58", withSeconds = true))
+    assertEquals("1,5", LoggeRythmWrappedFormat.oneDecimal(1.46, "de"))
+    assertEquals("2", LoggeRythmWrappedFormat.oneDecimal(2.0, "en"))
+  }
+
+  private val baseOptions =
+    """{"wall":"nacht","werkschild":true,"zahlen":true,"name":true,"abstrakt":false,"locale":"de","mode":"story_live","format":"story"}"""
+
+  @Test
+  fun parsesRenderOptionsStrictly() {
+    val options = WrappedRenderOptions.parse(baseOptions)
+    assertEquals("nacht", options.wall)
+    assertNull(options.step)
+    assertEquals(0.0, options.minTextPx, 0.0)
+    val withStep = WrappedRenderOptions.parse(baseOptions.replace("}", ""","step":2,"guessResult":"wrong","guessedTrack":4}"""))
+    assertEquals(2, withStep.step)
+    assertEquals("wrong", withStep.guessResult)
+    assertNotEquals(options.cacheKey(), withStep.cacheKey())
+    assertEquals(options.cacheKey(), WrappedRenderOptions.parse(baseOptions).cacheKey())
+
+    fun code(json: String) = assertThrows(LoggeRythmWrappedException::class.java) { WrappedRenderOptions.parse(json) }
+    assertEquals("wrapped-options-invalid", code(baseOptions.replace("nacht", "neon")).code)
+    assertTrue(code(baseOptions.replace("}", ""","extra":1}""")).message!!.contains("unknown option extra"))
+    assertTrue(code(baseOptions.replace(""""zahlen":true,""", "")).message!!.contains("zahlen"))
+    assertTrue(code(baseOptions.replace("}", ""","step":7}""")).message!!.contains("step"))
+    assertTrue(code(baseOptions.replace("}", ""","step":1.5}""")).message!!.contains("step"))
+    assertFalse(code("[]").message.isNullOrBlank())
+  }
+
+  @Test
+  fun parsesPosterRequestsStrictly() {
+    val requests = LoggeRythmWrappedExport.parsePosterRequests("""[{"id":"vernissage"},{"id":"die_fuenf","step":4}]""")
+    assertEquals(listOf(WrappedPosterRequest("vernissage", null), WrappedPosterRequest("die_fuenf", 4)), requests)
+    assertThrows(LoggeRythmWrappedException::class.java) { LoggeRythmWrappedExport.parsePosterRequests("""[{"id":1}]""") }
+    assertThrows(LoggeRythmWrappedException::class.java) {
+      LoggeRythmWrappedExport.parsePosterRequests("""[{"id":"pigment","size":3}]""")
+    }
+    assertThrows(LoggeRythmWrappedException::class.java) { LoggeRythmWrappedExport.parsePosterRequests("{}") }
+  }
+}

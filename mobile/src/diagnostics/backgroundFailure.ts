@@ -18,6 +18,10 @@ export const BACKGROUND_FAILURE_CODES = {
   mixSyncBrowseRefresh: 'auto-browse-mix-sync-refresh-failed',
   /** The car's inlined mixes after a hide or unhide. */
   hiddenBrowseRefresh: 'auto-browse-hidden-refresh-failed',
+  /** Hörjahr: a cover or portrait could not be loaded (drawn as „COVER FEHLT“ in the frame). */
+  wrappedImage: 'wrapped-image-failed',
+  /** Hörjahr: a story frame could not be rendered (the story shows the error with a retry). */
+  wrappedRender: 'wrapped-render-failed',
 } as const;
 
 export type BackgroundFailureCode = (typeof BACKGROUND_FAILURE_CODES)[keyof typeof BACKGROUND_FAILURE_CODES];

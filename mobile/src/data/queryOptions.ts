@@ -30,6 +30,8 @@ export const SIMILAR_TRACKS_STALE_TIME_MS = 15 * 60_000;
  * plays from other devices.
  */
 export const PERSONAL_STATS_STALE_TIME_MS = 60_000;
+/** Hörjahr years + exhibition (§6.2 useWrappedExhibition): 60 s, the server revalidates by ETag. */
+export const WRAPPED_STALE_TIME_MS = 60_000;
 
 /**
  * Pure option factory: screens can use these with useQuery, prefetchQuery, or
@@ -566,15 +568,30 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         staleTime: PERSONAL_STATS_STALE_TIME_MS,
       });
     },
-    statsWrapped(scope: QueryScope, range: StatsInsightsRange) {
+    wrappedYears(scope: QueryScope, tz: string) {
       return queryOptions({
-        queryKey: queryKeys.profile.wrapped(scope, range),
+        queryKey: queryKeys.wrapped.years(scope, tz),
         queryFn: ({ signal }) => {
-          if (!repository.getStatsWrapped) {
-            throw new Error('ProfileRepository.getStatsWrapped is not configured');
+          if (!repository.fetchWrappedYears) {
+            throw new Error('ProfileRepository.fetchWrappedYears is not configured');
           }
-          return repository.getStatsWrapped(range, signal);
+          return repository.fetchWrappedYears(tz, signal);
         },
+        staleTime: WRAPPED_STALE_TIME_MS,
+      });
+    },
+    wrappedExhibition(scope: QueryScope, year: number, tz: string) {
+      return queryOptions({
+        queryKey: queryKeys.wrapped.exhibition(scope, year, tz),
+        queryFn: ({ signal }) => {
+          if (!repository.fetchWrappedExhibition) {
+            throw new Error('ProfileRepository.fetchWrappedExhibition is not configured');
+          }
+          return repository.fetchWrappedExhibition(year, tz, signal);
+        },
+        staleTime: WRAPPED_STALE_TIME_MS,
+        // 409 = no plays in that year: an answer, not a transient failure.
+        retry: (failureCount, error) => !(error instanceof ApiError && error.status === 409) && failureCount < 2,
       });
     },
     socialActivity(scope: QueryScope) {
