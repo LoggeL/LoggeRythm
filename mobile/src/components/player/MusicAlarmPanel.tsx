@@ -41,8 +41,14 @@ const MIX_TITLES: Record<AlarmMixId, () => string> = {
   discover: () => strings.player.autoDiscover,
 };
 
+/** Native error code from LoggeRythmMusicAlarm when Android refuses exact alarms (Android 12+). */
+const EXACT_ALARM_PERMISSION_MISSING = 'alarm-exact-permission-missing';
+
 function reason(failure: unknown): string {
-  return failure instanceof Error ? failure.message : String(failure);
+  const message = failure instanceof Error ? failure.message : String(failure);
+  return message.includes(EXACT_ALARM_PERMISSION_MISSING)
+    ? `${strings.alarm.exactAlarmPermissionMissing} (${EXACT_ALARM_PERMISSION_MISSING})`
+    : message;
 }
 
 /** "heute" / "morgen" / weekday name for the next ring, in the device's time zone. */

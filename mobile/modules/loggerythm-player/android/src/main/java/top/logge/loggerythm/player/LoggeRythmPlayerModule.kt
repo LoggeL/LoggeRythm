@@ -1024,6 +1024,21 @@ class LoggeRythmPlayerModule(
     }
   }
 
+  /**
+   * Whether Android blocks the app's notifications: { blocked, reason } with reason
+   * "post-notifications-not-granted" or "notifications-disabled" (null when not blocked).
+   */
+  @ReactMethod
+  fun getReleaseNotificationsAccess(promise: Promise) {
+    settleDiagnostics(promise) {
+      val reason = LoggeRythmReleaseNotifier.blockedReason(reactApplicationContext)
+      Arguments.createMap().apply {
+        putBoolean("blocked", reason != null)
+        putString("reason", reason)
+      }
+    }
+  }
+
   /** Posts one notification per new release (grouped if several); returns how many were posted. */
   @ReactMethod
   fun postReleaseNotifications(batch: ReadableMap, promise: Promise) {

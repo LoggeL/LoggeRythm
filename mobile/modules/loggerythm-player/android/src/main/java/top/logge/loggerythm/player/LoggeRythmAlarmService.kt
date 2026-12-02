@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
@@ -30,6 +31,11 @@ import java.util.concurrent.CompletableFuture
  * play only when the user ticked "Offline-Ersatz"; otherwise the notification names the error and
  * the system alarm sound rings so the user still wakes up. Every failure is recorded in the client
  * diagnostics outbox.
+ *
+ * A too-quiet device is raised to the alarm volume floor (STREAM_MUSIC, see
+ * [LoggeRythmAlarmSchedule.raisedMusicVolume]) for the ring and put back on Schlummern / Aus; the
+ * mixer fade-in runs on top. Before the first unlock after a reboot ([startLocked]) the music
+ * cannot load at all, so only the system alarm sound rings and the notification says why.
  */
 class LoggeRythmAlarmService : Service() {
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -37,6 +43,10 @@ class LoggeRythmAlarmService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private var sourceTitle: String = ""
   private var generation = 0
+  /** Set once the media service was asked to play: only then does Schlummern / Aus stop it. */
+  private var musicRequested = false
+  /** STREAM_MUSIC index before the alarm raised it, and the index it was raised to. */
+  private var volumeRestore: Pair<Int, Int>? = null
   private val ringtoneTimeout = Runnable { stopRingtone() }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -46,6 +56,10 @@ class LoggeRythmAlarmService : Service() {
       ACTION_RING -> ring(
         configJson = intent.getStringExtra(EXTRA_CONFIG),
         bookkeepingError = intent.getStringExtra(EXTRA_BOOKKEEPING_ERROR),
+      )
+      ACTION_RING_LOCKED -> ringLocked(
+        sourceTitle = intent.getStringExtra(EXTRA_SOURCE_TITLE)
+          ?: throw IllegalArgumentException("alarm-ring-locked-without-title"),
       )
       ACTION_SNOOZE -> finish(snooze = true)
       ACTION_DISMISS -> finish(snooze = false)
@@ -61,6 +75,7 @@ class LoggeRythmAlarmService : Service() {
   override fun onDestroy() {
     generation++
     stopRingtone()
+    restoreMusicVolume()
     releaseWakeLock()
     super.onDestroy()
   }
@@ -90,6 +105,8 @@ class LoggeRythmAlarmService : Service() {
     sourceTitle = config.sourceTitle
     startInForeground(getString(R.string.loggerythm_alarm_text_loading, config.sourceTitle))
     val sourceKind = config.sourceId.substringBeforeLast(':')
+    raiseMusicVolumeFloor()
+    musicRequested = true
     val future: CompletableFuture<LoggeRythmAlarmPlayResult> = try {
       LoggeRythmVoiceBridge.playAlarmSource(this, config.sourceId, config.offlineFallback)
     } catch (error: Exception) {
@@ -128,6 +145,16 @@ class LoggeRythmAlarmService : Service() {
     }
   }
 
+  /** Before the first unlock: no media service, no browse tree — the system alarm sound rings. */
+  private fun ringLocked(sourceTitle: String) {
+    generation++
+    ensureChannel()
+    acquireWakeLock()
+    this.sourceTitle = sourceTitle
+    startInForeground(getString(R.string.loggerythm_alarm_text_locked, sourceTitle))
+    startRingtone()
+  }
+
   private fun finish(snooze: Boolean) {
     generation++
     stopRingtone()
@@ -138,15 +165,19 @@ class LoggeRythmAlarmService : Service() {
       notifyText(getString(R.string.loggerythm_alarm_text_snooze_failed, describe(error)))
       return
     }
-    LoggeRythmVoiceBridge.stopAlarmPlayback(this).whenComplete { _, error ->
-      if (error != null) {
-        LoggeRythmMusicAlarm.recordFailure(
-          this,
-          "alarm-stop-playback-failed",
-          mapOf("snooze" to snooze, "error" to describe(error.cause ?: error)),
-        )
+    if (musicRequested) {
+      musicRequested = false
+      LoggeRythmVoiceBridge.stopAlarmPlayback(this).whenComplete { _, error ->
+        if (error != null) {
+          LoggeRythmMusicAlarm.recordFailure(
+            this,
+            "alarm-stop-playback-failed",
+            mapOf("snooze" to snooze, "error" to describe(error.cause ?: error)),
+          )
+        }
       }
     }
+    restoreMusicVolume()
     stopForeground(STOP_FOREGROUND_REMOVE)
     releaseWakeLock()
     stopSelf()
@@ -246,6 +277,42 @@ class LoggeRythmAlarmService : Service() {
     ringtone = null
   }
 
+  /**
+   * Raises STREAM_MUSIC to the alarm floor when the device is quieter, so a phone left near mute
+   * still wakes the user. A refused change is recorded and shown; the alarm still rings.
+   */
+  private fun raiseMusicVolumeFloor() {
+    if (volumeRestore != null) return // a second ring before Aus keeps the original level
+    val audio = getSystemService(AudioManager::class.java)
+      ?: throw IllegalStateException("alarm-audio-manager-unavailable")
+    if (audio.isVolumeFixed) return // no adjustable volume on this device (e.g. fixed line out)
+    val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val raised = LoggeRythmAlarmSchedule.raisedMusicVolume(current, max) ?: return
+    try {
+      audio.setStreamVolume(AudioManager.STREAM_MUSIC, raised, 0)
+    } catch (error: SecurityException) {
+      LoggeRythmMusicAlarm.recordFailure(
+        this,
+        "alarm-volume-raise-failed",
+        mapOf("current" to current, "max" to max, "error" to describe(error)),
+      )
+      notifyText(getString(R.string.loggerythm_alarm_text_volume_failed, describe(error)))
+      return
+    }
+    volumeRestore = current to raised
+  }
+
+  /** Puts the music volume back, unless the user changed it while the alarm rang. */
+  private fun restoreMusicVolume() {
+    val (previous, raised) = volumeRestore ?: return
+    volumeRestore = null
+    val audio = getSystemService(AudioManager::class.java)
+      ?: throw IllegalStateException("alarm-audio-manager-unavailable")
+    if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != raised) return
+    audio.setStreamVolume(AudioManager.STREAM_MUSIC, previous, 0)
+  }
+
   private fun acquireWakeLock() {
     if (wakeLock?.isHeld == true) return
     val power = getSystemService(PowerManager::class.java)
@@ -265,10 +332,12 @@ class LoggeRythmAlarmService : Service() {
 
   companion object {
     private const val ACTION_RING = "top.logge.loggerythm.player.alarm.RING"
+    private const val ACTION_RING_LOCKED = "top.logge.loggerythm.player.alarm.RING_LOCKED"
     private const val ACTION_SNOOZE = "top.logge.loggerythm.player.alarm.SNOOZE"
     private const val ACTION_DISMISS = "top.logge.loggerythm.player.alarm.DISMISS"
     private const val EXTRA_CONFIG = "config"
     private const val EXTRA_BOOKKEEPING_ERROR = "bookkeepingError"
+    private const val EXTRA_SOURCE_TITLE = "sourceTitle"
     private const val CHANNEL_ID = "loggerythm_music_alarm"
     private const val NOTIFICATION_ID = 0x4C57
     private const val RINGTONE_MAX_MS = 10 * 60_000L
@@ -280,6 +349,14 @@ class LoggeRythmAlarmService : Service() {
         .setAction(ACTION_RING)
         .putExtra(EXTRA_CONFIG, configJson)
         .putExtra(EXTRA_BOOKKEEPING_ERROR, bookkeepingError)
+      ContextCompat.startForegroundService(context, intent)
+    }
+
+    /** The alarm fired before the first unlock after a reboot (see the class docs). */
+    internal fun startLocked(context: Context, sourceTitle: String) {
+      val intent = Intent(context, LoggeRythmAlarmService::class.java)
+        .setAction(ACTION_RING_LOCKED)
+        .putExtra(EXTRA_SOURCE_TITLE, sourceTitle)
       ContextCompat.startForegroundService(context, intent)
     }
   }

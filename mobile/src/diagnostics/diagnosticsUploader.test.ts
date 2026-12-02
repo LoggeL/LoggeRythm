@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/error';
 import type { DiagnosticEventUpload, PlaybackSettings } from '../api/types';
-import type { DiagnosticsConsent } from './diagnosticsConsent';
+import { allowsDiagnosticKind, type DiagnosticsConsent } from './diagnosticsConsent';
 import {
   createDiagnosticsUploader,
   decodeNativeDiagnosticEvent,
@@ -44,7 +44,7 @@ function harness(initial: DiagnosticEventUpload[], consent: DiagnosticsConsent =
     getConsent: vi.fn(async () => ({ ...currentConsent })),
     setConsent: vi.fn(async (next: DiagnosticsConsent) => {
       currentConsent = { ...next };
-      outbox = outbox.filter((item) => (item.kind === 'mixer' ? next.audioPerformance : next.transitions));
+      outbox = outbox.filter((item) => allowsDiagnosticKind(next, item.kind));
       return { ...next };
     }),
     readBatch: vi.fn(async (max: number) => {
@@ -430,5 +430,17 @@ describe('decodeNativeDiagnosticEvent', () => {
         'e',
       ),
     ).toThrow(/33 keys/);
+    expect(() => decodeNativeDiagnosticEvent({ ...event(1), kind: 'party' }, 'e')).toThrow(
+      /e\.kind must be one of smart, dj, mixer, background, alarm/,
+    );
+  });
+
+  it('decodes background and alarm events and gates both by the audio-performance opt-in', () => {
+    for (const kind of ['background', 'alarm'] as const) {
+      const wire = event(1, { kind, code: `${kind}-test-failure`, detail: { stage: 'test' } });
+      expect(decodeNativeDiagnosticEvent(wire, 'e')).toEqual(wire);
+      expect(allowsDiagnosticKind({ transitions: false, audioPerformance: true, includeTracks: false }, kind)).toBe(true);
+      expect(allowsDiagnosticKind({ transitions: true, audioPerformance: false, includeTracks: true }, kind)).toBe(false);
+    }
   });
 });

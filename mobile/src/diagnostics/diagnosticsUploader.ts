@@ -64,7 +64,7 @@ export interface DiagnosticsUploader {
   runExclusive<T>(operation: () => Promise<T>): Promise<T>;
 }
 
-const KINDS: readonly DiagnosticKind[] = ['smart', 'dj', 'mixer', 'alarm'];
+const KINDS: readonly DiagnosticKind[] = ['smart', 'dj', 'mixer', 'background', 'alarm'];
 const EVENT_KEYS = [
   'event_id',
   'created_at_ms',
@@ -117,7 +117,7 @@ export function decodeNativeDiagnosticEvent(value: unknown, path: string): Diagn
   if (!UUID.test(eventId)) fail(`${path}.event_id`, 'must be a UUID');
   const kind = source.kind;
   if (typeof kind !== 'string' || !(KINDS as readonly string[]).includes(kind)) {
-    fail(`${path}.kind`, 'must be smart, dj or mixer');
+    fail(`${path}.kind`, `must be one of ${KINDS.join(', ')}`);
   }
   const code = boundedString(source.code, `${path}.code`, 1, 80);
   if (!CODE.test(code)) fail(`${path}.code`, 'must be kebab-case');

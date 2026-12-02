@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/diagnostics", tags=["diagnostics"])
         "Upload 1..200 diagnostic events from the Android outbox. Idempotent per "
         "(user, event_id): re-sent events count as `duplicates` and are not stored "
         "twice. Every event's category must be enabled in the account's privacy "
-        "settings (smart/dj: `privacy.diagnostics_transitions`, mixer/background: "
+        "settings (smart/dj: `privacy.diagnostics_transitions`, mixer/background/alarm: "
         "`privacy.diagnostics_audio_performance`) and track ids require "
         "`privacy.diagnostics_include_tracks`; otherwise the whole request is "
         "refused with 403 and nothing is stored. More than "

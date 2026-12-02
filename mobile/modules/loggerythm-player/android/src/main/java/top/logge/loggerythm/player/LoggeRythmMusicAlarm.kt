@@ -5,6 +5,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import android.os.UserManager
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import java.util.Calendar
@@ -117,14 +120,30 @@ internal object LoggeRythmAlarmSchedule {
     return (floor + (1f - floor) * (clamped * clamped).toFloat()).coerceIn(0f, 1f)
   }
 
+  /**
+   * The STREAM_MUSIC index the alarm raises a too-quiet device to ([VOLUME_FLOOR_FRACTION] of
+   * [maxIndex], rounded up), or null when [currentIndex] is already at or above it.
+   */
+  fun raisedMusicVolume(currentIndex: Int, maxIndex: Int): Int? {
+    require(maxIndex > 0) { "alarm-volume-max-invalid: $maxIndex" }
+    require(currentIndex in 0..maxIndex) { "alarm-volume-current-invalid: $currentIndex of $maxIndex" }
+    val floor = Math.ceil(maxIndex * VOLUME_FLOOR_FRACTION).toInt().coerceIn(1, maxIndex)
+    return floor.takeIf { currentIndex < it }
+  }
+
+  const val VOLUME_FLOOR_FRACTION = 0.4
   const val FADE_FLOOR = 0.02f
   const val FADE_IN_MS = 60_000L
   const val SNOOZE_MS = 10 * 60_000L
 }
 
-/** Plain SharedPreferences (no secrets: a time, weekdays and a public browse id). */
+/**
+ * Plain SharedPreferences (no secrets: a time, weekdays and a public browse id) in device-protected
+ * storage, so the alarm can be re-armed on LOCKED_BOOT_COMPLETED and rung before the first unlock
+ * after a reboot. Values from the old credential-protected file move over once, while unlocked.
+ */
 internal class LoggeRythmAlarmStore(context: Context) {
-  private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  private val prefs = deviceProtectedPrefs(context)
 
   data class State(val config: LoggeRythmAlarmConfig?, val enabled: Boolean, val snoozeAtMs: Long?)
 
@@ -151,11 +170,81 @@ internal class LoggeRythmAlarmStore(context: Context) {
     check(editor.commit()) { "alarm-store-write-failed" }
   }
 
-  private companion object {
-    const val PREFS = "loggerythm_music_alarm"
-    const val KEY_CONFIG = "config"
-    const val KEY_ENABLED = "enabled"
-    const val KEY_SNOOZE_AT = "snoozeAtMs"
+  companion object {
+    private const val PREFS = "loggerythm_music_alarm"
+    private const val KEY_CONFIG = "config"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_SNOOZE_AT = "snoozeAtMs"
+
+    /** Bookkeeping that must survive [write]'s clear(): migration marker and locked diagnostics. */
+    private const val META_PREFS = "loggerythm_music_alarm_meta"
+    private const val KEY_MIGRATED = "migratedToDeviceProtected"
+    private const val KEY_PENDING_DIAGNOSTICS = "pendingDiagnostics"
+    private const val KEY_DROPPED_DIAGNOSTICS = "droppedDiagnostics"
+    private const val MAX_PENDING_DIAGNOSTICS = 20
+    private val lock = Any()
+
+    private fun deviceStorage(context: Context): Context =
+      context.applicationContext.createDeviceProtectedStorageContext()
+
+    private fun meta(context: Context): SharedPreferences =
+      deviceStorage(context).getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+
+    private fun deviceProtectedPrefs(context: Context): SharedPreferences = synchronized(lock) {
+      val device = deviceStorage(context)
+      val meta = meta(context)
+      if (!meta.getBoolean(KEY_MIGRATED, false)) {
+        // Locked, the old credential-protected file is unreadable: an empty store would silently
+        // drop the user's alarm, so this throws until the first unlock (BOOT_COMPLETED) migrates.
+        check(LoggeRythmMusicAlarm.isUserUnlocked(context)) {
+          "alarm-store-not-migrated-while-locked: the alarm moves to device storage after the first unlock"
+        }
+        check(device.moveSharedPreferencesFrom(context.applicationContext, PREFS)) {
+          "alarm-store-migration-failed: could not move $PREFS to device-protected storage"
+        }
+        check(meta.edit().putBoolean(KEY_MIGRATED, true).commit()) { "alarm-store-migration-marker-write-failed" }
+      }
+      device.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
+
+    /**
+     * Diagnostics recorded while the user is still locked: the outbox lives in credential-protected
+     * storage, so they wait here (bounded; drops are counted) until [drainLockedDiagnostics].
+     */
+    fun queueLockedDiagnostic(context: Context, code: String, detail: Map<String, Any?>) = synchronized(lock) {
+      val prefs = meta(context)
+      val pending = JSONArray(prefs.getString(KEY_PENDING_DIAGNOSTICS, "[]"))
+      val editor = prefs.edit()
+      if (pending.length() >= MAX_PENDING_DIAGNOSTICS) {
+        editor.putInt(KEY_DROPPED_DIAGNOSTICS, prefs.getInt(KEY_DROPPED_DIAGNOSTICS, 0) + 1)
+      } else {
+        val detailJson = JSONObject()
+        detail.forEach { (key, value) -> if (value != null) detailJson.put(key, value) }
+        pending.put(JSONObject().put("code", code).put("detail", detailJson))
+        editor.putString(KEY_PENDING_DIAGNOSTICS, pending.toString())
+      }
+      check(editor.commit()) { "alarm-locked-diagnostics-write-failed" }
+    }
+
+    /** Hands the queued locked-state diagnostics to [sink] and clears them (only once all went through). */
+    fun drainLockedDiagnostics(context: Context, sink: (code: String, detail: Map<String, Any?>) -> Unit) =
+      synchronized(lock) {
+        val prefs = meta(context)
+        val raw = prefs.getString(KEY_PENDING_DIAGNOSTICS, null)
+        val dropped = prefs.getInt(KEY_DROPPED_DIAGNOSTICS, 0)
+        if (raw == null && dropped == 0) return@synchronized
+        val pending = JSONArray(raw ?: "[]")
+        for (index in 0 until pending.length()) {
+          val event = pending.getJSONObject(index)
+          val detailJson = event.getJSONObject("detail")
+          val detail = detailJson.keys().asSequence().associateWith { detailJson.get(it) }
+          sink(event.getString("code"), detail + ("recorded_while_locked" to true))
+        }
+        if (dropped > 0) sink("alarm-locked-diagnostics-dropped", mapOf("dropped" to dropped))
+        check(prefs.edit().remove(KEY_PENDING_DIAGNOSTICS).remove(KEY_DROPPED_DIAGNOSTICS).commit()) {
+          "alarm-locked-diagnostics-clear-failed"
+        }
+      }
   }
 }
 
@@ -171,17 +260,41 @@ internal object LoggeRythmMusicAlarm {
     return listOfNotNull(alarm, state.snoozeAtMs).minOrNull()
   }
 
+  /** False only between a reboot and the first unlock (credential-protected storage unavailable). */
+  fun isUserUnlocked(context: Context): Boolean {
+    val users = context.getSystemService(UserManager::class.java)
+      ?: throw IllegalStateException("alarm-user-manager-unavailable")
+    return users.isUserUnlocked
+  }
+
+  private fun alarmManager(context: Context): AlarmManager =
+    context.getSystemService(AlarmManager::class.java) ?: throw IllegalStateException("alarm-manager-unavailable")
+
+  /**
+   * setAlarmClock is an exact alarm: from Android 12 it needs SCHEDULE_EXACT_ALARM (API 31-32, user
+   * revocable under "Alarms & reminders") or USE_EXACT_ALARM (API 33+, granted at install).
+   */
+  private fun requireExactAlarmPermission(alarmManager: AlarmManager) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+      throw IllegalStateException(
+        "$EXACT_PERMISSION_MISSING: Android does not allow exact alarms for LoggeRythm " +
+          "(Settings > Apps > LoggeRythm > Alarms & reminders)",
+      )
+    }
+  }
+
   /** Re-arms the system alarm from the store. Throws if AlarmManager refuses. */
   fun sync(context: Context): LoggeRythmAlarmStore.State {
+    if (isUserUnlocked(context)) flushLockedDiagnostics(context)
     val state = LoggeRythmAlarmStore(context).read()
-    val alarmManager = context.getSystemService(AlarmManager::class.java)
-      ?: throw IllegalStateException("alarm-manager-unavailable")
+    val alarmManager = alarmManager(context)
     val operation = firePendingIntent(context)
     val trigger = nextTriggerMs(state, System.currentTimeMillis())
     if (trigger == null) {
       alarmManager.cancel(operation)
       return state
     }
+    requireExactAlarmPermission(alarmManager)
     alarmManager.setAlarmClock(
       AlarmManager.AlarmClockInfo(trigger, LoggeRythmSessionActivity.pendingIntent(context)),
       operation,
@@ -190,6 +303,8 @@ internal object LoggeRythmMusicAlarm {
   }
 
   fun set(context: Context, config: LoggeRythmAlarmConfig): LoggeRythmAlarmStore.State {
+    // Checked before the write, so a refused alarm is never stored (and shown) as armed.
+    requireExactAlarmPermission(alarmManager(context))
     LoggeRythmAlarmStore(context).write(LoggeRythmAlarmStore.State(config, enabled = true, snoozeAtMs = null))
     return sync(context)
   }
@@ -207,6 +322,7 @@ internal object LoggeRythmMusicAlarm {
   }
 
   fun snooze(context: Context, nowMs: Long = System.currentTimeMillis()): LoggeRythmAlarmStore.State {
+    requireExactAlarmPermission(alarmManager(context))
     val store = LoggeRythmAlarmStore(context)
     store.write(store.read().copy(snoozeAtMs = nowMs + LoggeRythmAlarmSchedule.SNOOZE_MS))
     return sync(context)
@@ -259,8 +375,23 @@ internal object LoggeRythmMusicAlarm {
     val clean = detail.mapValues { (_, value) ->
       if (value is String) value.replace(Regex("\\s+"), " ").take(200) else value
     }
+    if (!isUserUnlocked(context)) {
+      // The outbox (and its upload worker) live in credential-protected storage: queue until unlock.
+      LoggeRythmAlarmStore.queueLockedDiagnostic(context, code, clean)
+      return
+    }
+    flushLockedDiagnostics(context)
     LoggeRythmTransitionDiagnostics.process(context).record(LoggeRythmDiagnosticsKind.ALARM, code, clean)
   }
+
+  /** Records what happened before the first unlock; runs on every sync/record once unlocked. */
+  private fun flushLockedDiagnostics(context: Context) {
+    LoggeRythmAlarmStore.drainLockedDiagnostics(context) { code, detail ->
+      LoggeRythmTransitionDiagnostics.process(context).record(LoggeRythmDiagnosticsKind.ALARM, code, detail)
+    }
+  }
+
+  const val EXACT_PERMISSION_MISSING = "alarm-exact-permission-missing"
 
   /** A snooze set a few seconds early by AlarmManager batching still counts as due. */
   private const val FIRE_TOLERANCE_MS = 60_000L
@@ -269,12 +400,15 @@ internal object LoggeRythmMusicAlarm {
 /**
  * Receives the AlarmManager trigger and every event after which the trigger must be re-armed
  * (reboot, app update, clock or time zone change). Not exported: system broadcasts reach it via
- * the manifest filters and only the app's own PendingIntent can send FIRE.
+ * the manifest filters and only the app's own PendingIntent can send FIRE. Direct-boot aware:
+ * LOCKED_BOOT_COMPLETED re-arms the alarm before the first unlock, and a FIRE while still locked
+ * rings the system alarm sound (see [LoggeRythmAlarmService.startLocked]).
  */
 class LoggeRythmAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     when (intent.action) {
       LoggeRythmMusicAlarm.ACTION_FIRE -> fire(context)
+      Intent.ACTION_LOCKED_BOOT_COMPLETED,
       Intent.ACTION_BOOT_COMPLETED,
       Intent.ACTION_MY_PACKAGE_REPLACED,
       Intent.ACTION_TIME_CHANGED,
@@ -308,6 +442,17 @@ class LoggeRythmAlarmReceiver : BroadcastReceiver() {
     }
     if (config == null) {
       LoggeRythmMusicAlarm.recordFailure(context, "alarm-fired-while-disarmed", emptyMap())
+      return
+    }
+    if (!LoggeRythmMusicAlarm.isUserUnlocked(context)) {
+      // Before the first unlock after a reboot the media service, the browse tree, downloads and
+      // credentials are all in credential-protected storage: ring the system alarm sound and say why.
+      LoggeRythmMusicAlarm.recordFailure(
+        context,
+        "alarm-fired-before-unlock",
+        mapOf("source_kind" to config.sourceId.substringBeforeLast(':')),
+      )
+      LoggeRythmAlarmService.startLocked(context, sourceTitle = config.sourceTitle)
       return
     }
     LoggeRythmAlarmService.start(context, configJson = config.toJson().toString(), bookkeepingError = null)

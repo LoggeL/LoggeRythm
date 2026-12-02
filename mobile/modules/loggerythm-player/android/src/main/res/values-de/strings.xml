@@ -40,6 +40,8 @@
     <string name="loggerythm_alarm_text_broken">Die Wecker-Einstellungen konnten nicht gelesen werden (%1$s). Stattdessen klingelt der System-Wecker.</string>
     <string name="loggerythm_alarm_text_ringtone_failed">Der System-Weckton konnte nicht abgespielt werden (%1$s).</string>
     <string name="loggerythm_alarm_text_snooze_failed">Schlummern konnte nicht gestellt werden (%1$s). Tippe auf Aus, um den Wecker zu beenden.</string>
+    <string name="loggerythm_alarm_text_locked">Dein Handy wurde seit dem Neustart noch nicht entsperrt, deshalb kann %1$s noch nicht geladen werden. Stattdessen klingelt der System-Wecker; nach dem ersten Entsperren klingelt wieder die Musik.</string>
+    <string name="loggerythm_alarm_text_volume_failed">Die Medienlautstärke konnte für den Wecker nicht erhöht werden (%1$s). Prüfe die Medienlautstärke.</string>
     <string name="loggerythm_alarm_error_unknown">unbekannter Fehler</string>
     <string name="loggerythm_alarm_action_snooze">Schlummern 10 Min.</string>
     <string name="loggerythm_alarm_action_dismiss">Aus</string>

@@ -16,6 +16,7 @@ import type {
   LoudnessPresetName,
   PlaybackSpeedState,
   ReleaseNotificationBatch,
+  ReleaseNotificationsAccess,
   ReleaseNotifyRunOutcome,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
@@ -44,6 +45,7 @@ export type {
   LoudnessConfigState,
   LoudnessPresetName,
   PlaybackSpeedState,
+  ReleaseNotificationsAccess,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
   VisualizerFrameEvent,
@@ -228,6 +230,26 @@ export function getReleaseNotificationsEnabled(): Promise<boolean> {
 
 export function setReleaseNotificationsEnabled(enabled: boolean): Promise<boolean> {
   return requireMethod('setReleaseNotificationsEnabled')(enabled);
+}
+
+const RELEASE_NOTIFICATIONS_BLOCKED_REASONS = new Set<unknown>(['post-notifications-not-granted', 'notifications-disabled']);
+
+/** Validates the native answer: `reason` is a known string exactly when `blocked` is true. */
+export function decodeReleaseNotificationsAccess(value: unknown): ReleaseNotificationsAccess {
+  const raw = JSON.stringify(value);
+  if (typeof value !== 'object' || value === null) {
+    throw new Error(`Native release notification access is not an object: ${raw}`);
+  }
+  const { blocked, reason } = value as Record<string, unknown>;
+  if (blocked === false && reason === null) return { blocked: false, reason: null };
+  if (blocked === true && RELEASE_NOTIFICATIONS_BLOCKED_REASONS.has(reason)) {
+    return { blocked: true, reason: reason as NonNullable<ReleaseNotificationsAccess['reason']> };
+  }
+  throw new Error(`Native release notification access has an unexpected shape: ${raw}`);
+}
+
+export async function getReleaseNotificationsAccess(): Promise<ReleaseNotificationsAccess> {
+  return decodeReleaseNotificationsAccess(await requireMethod('getReleaseNotificationsAccess')());
 }
 
 export function postReleaseNotifications(batch: ReleaseNotificationBatch): Promise<number> {

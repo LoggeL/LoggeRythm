@@ -32,5 +32,17 @@ export function allowsAnyDiagnostics(consent: DiagnosticsConsent): boolean {
 }
 
 export function allowsDiagnosticKind(consent: DiagnosticsConsent, kind: DiagnosticKind): boolean {
-  return kind === 'mixer' || kind === 'alarm' ? consent.audioPerformance : consent.transitions;
+  switch (kind) {
+    case 'smart':
+    case 'dj':
+      return consent.transitions;
+    case 'mixer':
+    case 'background':
+    case 'alarm':
+      return consent.audioPerformance;
+    default: {
+      const unknown: never = kind;
+      throw new Error(`Unknown diagnostics kind ${String(unknown)}`);
+    }
+  }
 }

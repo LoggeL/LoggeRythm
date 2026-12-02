@@ -22,6 +22,36 @@ class LoggeRythmReleaseNotifyWorkTest {
   }
 
   @Test
+  fun multiLineJsErrorsAreCollapsedSoTheOutboxAcceptsThem() {
+    val report = LoggeRythmReleaseNotifyReport(
+      LoggeRythmReleaseNotifyOutcome.RETRY,
+      "TypeError: boom\n    at check (index.js:1)\r\n\tat run   (index.js:2)",
+    )
+    val detail = releaseNotifyFailureDetail(report, taskFinished = true, runnerFailure = null, attempt = 1)!!
+    assertEquals("TypeError: boom at check (index.js:1) at run (index.js:2)", detail["error"])
+    // normalizeDetail throws on a newline; the collapsed detail must pass it
+    LoggeRythmTransitionDiagnostics.normalizeDetail(detail)
+    val long = LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.RETRY, "line\n".repeat(200))
+    val longDetail = releaseNotifyFailureDetail(long, taskFinished = true, runnerFailure = null, attempt = 1)!!
+    assertEquals(RELEASE_NOTIFY_MAX_ERROR, (longDetail["error"] as String).length)
+    LoggeRythmTransitionDiagnostics.normalizeDetail(longDetail)
+  }
+
+  @Test
+  fun blockedNotificationsAreRecordedOncePerBlockedPeriod() {
+    assertEquals(LoggeRythmReleaseNotifyBlockedStep.RUN, releaseNotifyBlockedStep(null, alreadyRecorded = false))
+    assertEquals(LoggeRythmReleaseNotifyBlockedStep.RUN, releaseNotifyBlockedStep(null, alreadyRecorded = true))
+    assertEquals(
+      LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP,
+      releaseNotifyBlockedStep("notifications-disabled", alreadyRecorded = false),
+    )
+    assertEquals(
+      LoggeRythmReleaseNotifyBlockedStep.SKIP,
+      releaseNotifyBlockedStep("post-notifications-not-granted", alreadyRecorded = true),
+    )
+  }
+
+  @Test
   fun missingReportNamesTheRunnerFailure() {
     val detail = releaseNotifyFailureDetail(
       null,
