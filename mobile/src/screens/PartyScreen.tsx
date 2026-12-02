@@ -13,6 +13,8 @@ import {
   PartyHeader,
   PartyMembers,
   PartyNotice,
+  PartyNoticeStack,
+  type PartyNoticeEntry,
 } from '../components/party/PartyParts';
 import {
   PartyInteractionBar,
@@ -368,6 +370,51 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
     />
   );
 
+  // Priority order: PartyNoticeStack shows only the first and folds the rest behind "+N".
+  const notices: PartyNoticeEntry[] = [];
+  if (session.phase === 'stale' && session.error !== null) {
+    notices.push({
+      testID: 'party-stale',
+      tone: 'danger',
+      message: session.error,
+      actionLabel: strings.party.reload,
+      actionBusy: reloading,
+      onAction: reload,
+    });
+  }
+  if (session.playbackError !== null) {
+    notices.push({ testID: 'party-playback-error', tone: 'danger', message: session.playbackError });
+  }
+  if (actionError !== null) {
+    notices.push({ testID: 'party-action-error', tone: 'danger', message: actionError });
+  }
+  if (session.autoDj?.error) {
+    notices.push({ testID: 'party-auto-dj-status', tone: 'danger', message: `Auto-DJ: ${session.autoDj.error}` });
+  }
+  if (session.detached) {
+    notices.push({
+      testID: 'party-detached',
+      tone: 'info',
+      title: strings.party.detachedTitle,
+      message: strings.party.detachedBody,
+      actionLabel: strings.party.rejoinPlayback,
+      onAction: () => partySession().rejoinPlayback(),
+    });
+  }
+  if (feedback !== null) {
+    notices.push({ testID: 'party-feedback', tone: 'info', message: feedback });
+  }
+  if (session.autoDj && !session.autoDj.error) {
+    notices.push({ testID: 'party-auto-dj-status', tone: 'info', message: wave2Strings.party2.autoDjLoading });
+  }
+  if (!party.is_host && !session.detached && !session.controlOnly) {
+    notices.push({
+      testID: 'party-follow-hint',
+      tone: 'info',
+      message: sharedControl ? strings.party.sharedControlHint : strings.party.followHint,
+    });
+  }
+
   const headerAndNotices = (
     <>
       <PartyHeader
@@ -440,44 +487,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
             : undefined
         }
       />
-      {session.phase === 'stale' && session.error !== null ? (
-        <PartyNotice
-          testID="party-stale"
-          tone="danger"
-          message={session.error}
-          actionLabel={strings.party.reload}
-          actionBusy={reloading}
-          onAction={reload}
-        />
-      ) : null}
-      {session.detached ? (
-        <PartyNotice
-          testID="party-detached"
-          tone="info"
-          title={strings.party.detachedTitle}
-          message={strings.party.detachedBody}
-          actionLabel={strings.party.rejoinPlayback}
-          onAction={() => partySession().rejoinPlayback()}
-        />
-      ) : null}
-      {session.autoDj ? <PartyNotice testID="party-auto-dj-status" tone={session.autoDj.error ? 'danger' : 'info'}
-        message={session.autoDj.error ? `Auto-DJ: ${session.autoDj.error}` : wave2Strings.party2.autoDjLoading} /> : null}
-      {session.playbackError !== null ? (
-        <PartyNotice testID="party-playback-error" tone="danger" message={session.playbackError} />
-      ) : null}
-      {actionError !== null ? (
-        <PartyNotice testID="party-action-error" tone="danger" message={actionError} />
-      ) : null}
-      {feedback !== null ? (
-        <PartyNotice testID="party-feedback" tone="info" message={feedback} />
-      ) : null}
-      {!party.is_host && !session.detached && !session.controlOnly ? (
-        <PartyNotice
-          testID="party-follow-hint"
-          tone="info"
-          message={sharedControl ? strings.party.sharedControlHint : strings.party.followHint}
-        />
-      ) : null}
+      <PartyNoticeStack notices={notices} />
     </>
   );
 

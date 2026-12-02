@@ -108,6 +108,7 @@ vi.mock('../components/party/PartyParts', () => ({
   PartyHeader: 'PartyHeader',
   PartyMembers: 'PartyMembers',
   PartyNotice: 'PartyNotice',
+  PartyNoticeStack: 'PartyNoticeStack',
   PartyQueueRow: 'PartyQueueRow',
   PartySearchResultRow: 'PartySearchResultRow',
 }));

@@ -17,7 +17,8 @@ import AppIcon, { type AppIconName } from '../AppIcon';
 import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
 import { trackStateIndicatorCopy } from '../track/trackPresentationCopy';
 import TrackStateIndicator, { MemoEqualizerBars } from '../TrackStateIndicator';
-import { ActionButton, AppText, Artwork, IconButton } from '../ui';
+import { ActionButton, AppText, Artwork, FilterChip, IconButton } from '../ui';
+import { PartyMenuSheet, partyMenuHasItems } from './PartyMenuSheet';
 
 interface PartyHeaderProps {
   party: PartyState;
@@ -40,9 +41,10 @@ interface PartyHeaderProps {
 }
 
 /**
- * Spotify Jam-aligned party header: name (editable by host), live status,
- * stacked member avatars, role & settings controls, big 6-char code + share,
- * and host End Jam vs Leave Jam controls.
+ * Spotify Jam-aligned header: name, live status, stacked member avatars, the
+ * big 6-char code with share and a ⋯ menu, and exactly one primary action
+ * ("Jam beenden" for the host, "Jam verlassen" otherwise). Rename, Jam-Screen,
+ * save as playlist, fill queue and the settings toggles live in the menu.
  */
 export function PartyHeader({
   party,
@@ -66,7 +68,10 @@ export function PartyHeader({
   const stale = phase === 'stale';
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(party.name);
+  const [menuOpen, setMenuOpen] = useState(false);
   const stackedAvatars = party.members.slice(0, 5);
+  // The host's one visible action is "Jam beenden"; leaving without ending moves into the menu.
+  const hostEnds = party.is_host && onEnd !== undefined;
 
   const openRename = () => {
     setDraftName(party.name);
@@ -78,6 +83,19 @@ export function PartyHeader({
     setEditingName(false);
     onRename(draftName.trim());
   };
+
+  const menuActions = {
+    party,
+    onRename: onRename !== undefined ? openRename : undefined,
+    onOpenKiosk,
+    onSaveAsPlaylist,
+    onFillAutoDj,
+    onToggleGuestsCanControl,
+    onToggleAutoDj,
+    onToggleControlOnly,
+    onLeave: hostEnds ? onLeave : undefined,
+  };
+  const hasMenu = partyMenuHasItems(menuActions);
 
   return (
     <View testID="party-header" style={styles.header}>
@@ -116,16 +134,6 @@ export function PartyHeader({
           >
             {partyDisplayName(party)}
           </AppText>
-          {party.is_host && onRename !== undefined ? (
-            <IconButton
-              testID="party-rename-open"
-              icon="pencil-outline"
-              size="sm"
-              accessibilityLabel={strings.party.renameLabel}
-              disabled={locked}
-              onPress={openRename}
-            />
-          ) : null}
         </View>
       )}
 
@@ -179,124 +187,19 @@ export function PartyHeader({
           accessibilityLabel={strings.party.share}
           onPress={onShare}
         />
+        {hasMenu ? (
+          <IconButton
+            testID="party-menu-open"
+            icon="dots-horizontal"
+            variant="tonal"
+            accessibilityLabel={wave2Strings.party2.menuOpen}
+            onPress={() => setMenuOpen(true)}
+          />
+        ) : null}
       </View>
 
-      {party.is_host && onToggleGuestsCanControl !== undefined ? (
-        <Pressable
-          testID="party-guests-control-toggle"
-          accessibilityRole="switch"
-          accessibilityLabel={strings.party.guestsCanControlLabel}
-          accessibilityHint={strings.party.guestsCanControlHint}
-          accessibilityState={{ checked: party.guests_can_control, disabled: locked }}
-          disabled={locked}
-          onPress={() => onToggleGuestsCanControl(!party.guests_can_control)}
-          style={({ pressed }) => [
-            styles.toggleRow,
-            party.guests_can_control ? styles.toggleRowActive : null,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <View style={styles.toggleCopy}>
-            <AppText variant="bodyStrong">{strings.party.guestsCanControlLabel}</AppText>
-            <AppText variant="caption" color="secondary">{strings.party.guestsCanControlHint}</AppText>
-          </View>
-          <AppIcon
-            name={party.guests_can_control ? 'toggle-switch' : 'toggle-switch-off-outline'}
-            size={32}
-            color={party.guests_can_control ? colors.accent : colors.textMuted}
-          />
-        </Pressable>
-      ) : null}
-
-      {!party.is_host && onToggleControlOnly !== undefined ? (
-        <Pressable
-          testID="party-listen-mode-toggle"
-          accessibilityRole="switch"
-          accessibilityLabel={controlOnly ? strings.party.controlOnly : strings.party.listenOnDevice}
-          accessibilityHint={strings.party.controlOnlyHint}
-          accessibilityState={{ checked: !controlOnly, disabled: locked }}
-          disabled={locked}
-          onPress={() => onToggleControlOnly(!controlOnly)}
-          style={({ pressed }) => [
-            styles.toggleRow,
-            !controlOnly ? styles.toggleRowActive : null,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <View style={styles.toggleCopy}>
-            <AppText variant="bodyStrong">
-              {controlOnly ? strings.party.controlOnly : strings.party.listenOnDevice}
-            </AppText>
-            <AppText variant="caption" color="secondary">{strings.party.controlOnlyHint}</AppText>
-          </View>
-          <AppIcon
-            name={!controlOnly ? 'volume-high' : 'volume-off'}
-            size={24}
-            color={!controlOnly ? colors.accent : colors.textMuted}
-          />
-        </Pressable>
-      ) : null}
-
-      {party.is_host && onToggleAutoDj !== undefined ? (
-        <Pressable
-          testID="party-auto-dj-toggle"
-          accessibilityRole="switch"
-          accessibilityLabel={wave2Strings.party2.autoDjLabel}
-          accessibilityHint={wave2Strings.party2.autoDjHint}
-          accessibilityState={{ checked: party.auto_dj === true, disabled: locked }}
-          disabled={locked}
-          onPress={() => onToggleAutoDj(!(party.auto_dj === true))}
-          style={({ pressed }) => [
-            styles.toggleRow,
-            party.auto_dj === true ? styles.toggleRowActive : null,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <View style={styles.toggleCopy}>
-            <AppText variant="bodyStrong">{wave2Strings.party2.autoDjLabel}</AppText>
-            <AppText variant="caption" color="secondary">{wave2Strings.party2.autoDjHint}</AppText>
-          </View>
-          <AppIcon
-            name={party.auto_dj === true ? 'toggle-switch' : 'toggle-switch-off-outline'}
-            size={32}
-            color={party.auto_dj === true ? colors.accent : colors.textMuted}
-          />
-        </Pressable>
-      ) : null}
-
       <View style={styles.headerActions}>
-        {onOpenKiosk !== undefined ? (
-          <ActionButton
-            testID="party-open-kiosk"
-            label={wave2Strings.party2.kioskButton}
-            icon="television"
-            variant="primary"
-            disabled={locked}
-            onPress={onOpenKiosk}
-          />
-        ) : null}
-        {onSaveAsPlaylist !== undefined && party.tracks.length > 0 ? (
-          <ActionButton
-            testID="party-save-playlist"
-            label={wave2Strings.party2.savePlaylistButton}
-            icon="playlist-plus"
-            variant="secondary"
-            disabled={locked}
-            onPress={onSaveAsPlaylist}
-          />
-        ) : null}
-        {party.is_host && onFillAutoDj !== undefined ? (
-          <ActionButton
-            testID="party-fill-auto-dj"
-            label={fillingAutoDj ? wave2Strings.party2.fillingAutoDj : wave2Strings.party2.fillAutoDj}
-            icon="auto-fix"
-            variant="secondary"
-            busy={fillingAutoDj}
-            disabled={locked}
-            onPress={onFillAutoDj}
-          />
-        ) : null}
-        {party.is_host && onEnd !== undefined ? (
+        {hostEnds ? (
           <ActionButton
             testID="party-end"
             label={ending ? strings.party.endingJam : strings.party.endJam}
@@ -306,17 +209,29 @@ export function PartyHeader({
             disabled={locked}
             onPress={onEnd}
           />
-        ) : null}
-        <ActionButton
-          testID="party-leave"
-          label={leaving ? strings.party.leaving : strings.party.leave}
-          icon="logout"
-          variant="secondary"
-          busy={leaving}
-          disabled={locked}
-          onPress={onLeave}
-        />
+        ) : (
+          <ActionButton
+            testID="party-leave"
+            label={leaving ? strings.party.leaving : strings.party.leave}
+            icon="logout"
+            variant="secondary"
+            busy={leaving}
+            disabled={locked}
+            onPress={onLeave}
+          />
+        )}
       </View>
+
+      {hasMenu ? (
+        <PartyMenuSheet
+          {...menuActions}
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          locked={locked}
+          controlOnly={controlOnly}
+          fillingAutoDj={fillingAutoDj}
+        />
+      ) : null}
     </View>
   );
 }
@@ -372,6 +287,42 @@ export function PartyNotice({
           disabled={actionBusy}
           onPress={onAction}
         />
+      ) : null}
+    </View>
+  );
+}
+
+export type PartyNoticeEntry = PartyNoticeProps;
+
+/**
+ * Shows only the most important notice (the first entry: callers order by
+ * priority, dangers first) plus a "+N" expander for the rest, so a stale feed,
+ * an error and a hint no longer stack into a wall of banners.
+ */
+export function PartyNoticeStack({ notices }: { notices: PartyNoticeEntry[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const ids = new Set(notices.map((notice) => notice.testID));
+  if (ids.size !== notices.length) {
+    throw new Error(`Party notices need unique testIDs: ${notices.map((n) => n.testID).join(', ')}`);
+  }
+  if (notices.length === 0) return null;
+  const hidden = notices.length - 1;
+  const visible = expanded ? notices : notices.slice(0, 1);
+  return (
+    <View testID="party-notices">
+      {visible.map((notice) => <PartyNotice key={notice.testID} {...notice} />)}
+      {hidden > 0 ? (
+        <View style={styles.noticeToggleRow}>
+          <FilterChip
+            testID="party-notices-toggle"
+            label={expanded ? wave2Strings.party2.noticesLess : wave2Strings.party2.noticesMore(hidden)}
+            accessibilityLabel={expanded
+              ? wave2Strings.party2.noticesLess
+              : wave2Strings.party2.noticesMoreLabel(hidden)}
+            icon={expanded ? 'chevron-up' : 'chevron-down'}
+            onPress={() => setExpanded(!expanded)}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -845,19 +796,6 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   codeCopy: { flex: 1, minWidth: 0 },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radii.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    minHeight: metrics.minimumTouchTarget,
-  },
-  toggleRowActive: { borderColor: colors.accentSubtle, backgroundColor: colors.surfaceElevated },
-  toggleCopy: { flex: 1, minWidth: 0, gap: 2 },
   headerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   notice: {
     marginHorizontal: layout.pagePadding,
@@ -870,6 +808,11 @@ const styles = StyleSheet.create({
   noticeInfo: { backgroundColor: colors.fill },
   noticeCopy: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
   noticeText: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  noticeToggleRow: {
+    flexDirection: 'row',
+    paddingHorizontal: layout.pagePadding,
+    paddingTop: spacing.xs,
+  },
   nowPlayingCard: {
     marginHorizontal: layout.pagePadding,
     marginTop: spacing.md,
