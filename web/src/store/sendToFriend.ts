@@ -17,7 +17,7 @@ export const useSendToFriendStore = create<SendToFriendState>((set) => ({
   close: () => set((state) => ({ target: null, session: state.session + 1 })),
 }));
 
-/** Open "An Freund:in senden" for a track, album or playlist (usable outside React). */
+/** Open "An Freund:in senden" for a track or album (usable outside React). */
 export function openSendToFriend(target: ShareTarget): void {
   useSendToFriendStore.getState().open(target);
 }

@@ -97,7 +97,7 @@ function FriendRow({ friend, selected, disabled, onToggle }: FriendRowProps) {
 }
 
 /**
- * Global Teilen sheet for tracks, albums and playlists: share the web link
+ * Global Teilen sheet for tracks and albums: share the web link
  * through Android, or send the item to friends inside LoggeRythm with an
  * optional short message ("An Freund:in senden").
  */

@@ -1,13 +1,15 @@
 import type { DeezerId, Track } from '../../api/types';
 import { trackArtistLabel } from '../../api/trackArtists';
-import { shareAlbum, sharePlaylist, shareTrack } from '../../share/outboundShare';
+import { shareAlbum, shareTrack } from '../../share/outboundShare';
 import type { SendItemRequest } from './api';
 
-/** What the Teilen sheet shares: one track, album or LoggeRythm playlist. */
+/**
+ * What the Teilen sheet shares: one track or album. Playlists cannot be sent to
+ * friends, so their Teilen action shares the web link directly.
+ */
 export type ShareTarget =
   | { kind: 'track'; track: Track }
-  | { kind: 'album'; albumId: DeezerId; title: string; artist: string; cover: string | null }
-  | { kind: 'playlist'; playlistId: number; title: string; owner: string; cover: string | null };
+  | { kind: 'album'; albumId: DeezerId; title: string; artist: string; cover: string | null };
 
 export interface ShareTargetSummary {
   title: string;
@@ -25,8 +27,6 @@ export function shareTargetSummary(target: ShareTarget): ShareTargetSummary {
       };
     case 'album':
       return { title: target.title, subtitle: target.artist, cover: target.cover };
-    case 'playlist':
-      return { title: target.title, subtitle: target.owner, cover: target.cover };
   }
 }
 
@@ -37,8 +37,6 @@ export function shareTargetLink(target: ShareTarget): Promise<void> {
       return shareTrack(target.track);
     case 'album':
       return shareAlbum(target.albumId, target.title, target.artist);
-    case 'playlist':
-      return sharePlaylist(target.playlistId, target.title);
   }
 }
 
@@ -70,10 +68,5 @@ export function buildSendRequest(
       }
       return { ...base, item_type: 'album', item_id: albumId, track: null };
     }
-    case 'playlist':
-      if (!Number.isInteger(target.playlistId) || target.playlistId <= 0) {
-        throw new Error(`Cannot send playlist with invalid id ${String(target.playlistId)}`);
-      }
-      return { ...base, item_type: 'playlist', item_id: String(target.playlistId), track: null };
   }
 }

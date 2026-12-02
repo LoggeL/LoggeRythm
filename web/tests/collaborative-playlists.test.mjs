@@ -89,7 +89,6 @@ const iconsStub = moduleUrl(`
   export const UserPlusIcon = ${emptyIcon};
   export const SearchIcon = ${emptyIcon};
   export const RadioIcon = ${emptyIcon};
-  export const SendIcon = ${emptyIcon};
   export const DedupIcon = ${emptyIcon};
   export const SparklesIcon = ${emptyIcon};
 `);
@@ -209,12 +208,6 @@ const commonStubs = {
   ),
   "@/store/toast": moduleUrl(
     `export const toast = { success() {}, error() {}, info() {} };`,
-  ),
-  "@/hooks/useSendToFriend": moduleUrl(
-    `export const useCanUseSocial = () => globalThis.__collabFixture.canSendToFriends ?? false;`,
-  ),
-  "@/store/sendToFriend": moduleUrl(
-    `export const openSendToFriend = (target) => { globalThis.__collabFixture.sentTarget = target; };`,
   ),
   "@/store/addToPlaylist": moduleUrl(
     `export const useAddToPlaylistStore = (selector) => selector({ track: globalThis.__collabFixture.addModal.track, session: globalThis.__collabFixture.addModal.session, close() {} });`,

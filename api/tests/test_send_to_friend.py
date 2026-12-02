@@ -45,9 +45,8 @@ class SendToFriendTests(unittest.TestCase):
             self.carol = User(email="c@example.test", password_hash="x", display_name="Carol", is_approved=True)
             db.add_all([self.alice, self.bob, self.carol])
             db.commit()
-            self.private_pl = Playlist(user_id=self.alice.id, name="Geheim", is_public=False)
             self.public_pl = Playlist(user_id=self.alice.id, name="Offen", is_public=True)
-            db.add_all([self.private_pl, self.public_pl])
+            db.add(self.public_pl)
             db.commit()
 
         def override_db():
@@ -189,17 +188,36 @@ class SendToFriendTests(unittest.TestCase):
         resp = self.client.post("/api/inbox/read-all", json={"up_to_id": 0}, headers=self.h[self.bob.id])
         self.assertEqual(resp.status_code, 422, resp.text)
 
-    def test_private_playlist_is_refused_for_recipients_who_cannot_see_it(self) -> None:
+    def test_playlist_send_is_refused_with_a_named_reason(self) -> None:
         self.client.put(f"/api/users/{self.bob.id}/follow", headers=self.h[self.alice.id])
-        item = {"item_type": "playlist", "subtitle": "Alice", "title": "client title"}
-        resp = self._send(self.alice, [self.bob.id], item_id=str(self.private_pl.id), **item)
-        self.assertEqual(resp.status_code, 409, resp.text)
+        item = {"item_type": "playlist", "subtitle": "Alice", "title": "Offen"}
         resp = self._send(self.alice, [self.bob.id], item_id=str(self.public_pl.id), **item)
-        self.assertEqual(resp.status_code, 201, resp.text)
-        [entry] = self.client.get("/api/inbox", headers=self.h[self.bob.id]).json()["items"]
-        # The server's playlist name wins over the client's snapshot.
-        self.assertEqual(entry["title"], "Offen")
-        self.assertIsNone(entry["track"])
+        self.assertEqual(resp.status_code, 422, resp.text)
+        self.assertIn("Playlists können nicht mehr", resp.text)
+        with self.SessionFactory() as db:
+            self.assertEqual(db.scalars(select(InboxItem)).all(), [])
+
+    def test_playlist_received_earlier_still_lists(self) -> None:
+        with self.SessionFactory() as db:
+            db.add(
+                InboxItem(
+                    sender_id=self.alice.id,
+                    recipient_id=self.bob.id,
+                    item_type="playlist",
+                    item_id=str(self.public_pl.id),
+                    title="Offen",
+                    subtitle="Alice",
+                )
+            )
+            db.commit()
+        resp = self.client.get("/api/inbox", headers=self.h[self.bob.id])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        [entry] = resp.json()["items"]
+        self.assertEqual(
+            (entry["item_type"], entry["item_id"], entry["title"], entry["track"]),
+            ("playlist", str(self.public_pl.id), "Offen", None),
+        )
+        self.assertEqual(resp.json()["unread_count"], 1)
 
     def test_track_payload_must_match(self) -> None:
         self.client.put(f"/api/users/{self.bob.id}/follow", headers=self.h[self.alice.id])

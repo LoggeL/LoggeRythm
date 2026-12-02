@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   shareTrack: vi.fn(),
   shareAlbum: vi.fn(),
-  sharePlaylist: vi.fn(),
 }));
 
 vi.mock('../../api/generatedOperationClient', () => ({
@@ -14,7 +13,6 @@ vi.mock('../../api/generatedOperationClient', () => ({
 vi.mock('../../share/outboundShare', () => ({
   shareTrack: mocks.shareTrack,
   shareAlbum: mocks.shareAlbum,
-  sharePlaylist: mocks.sharePlaylist,
 }));
 
 import type { Track } from '../../api/types';
@@ -63,19 +61,13 @@ describe('send to friend', () => {
     expect(buildSendRequest({ kind: 'track', track }, [4], '   ').message).toBeNull();
   });
 
-  it('builds album and playlist requests and refuses invalid ones loudly', () => {
+  it('builds album requests and refuses invalid ones loudly', () => {
     const album = buildSendRequest(
       { kind: 'album', albumId: '302127', title: 'Discovery', artist: 'Daft Punk', cover: null },
       [2],
       '',
     );
     expect(album).toMatchObject({ item_type: 'album', item_id: '302127', track: null });
-    const playlist = buildSendRequest(
-      { kind: 'playlist', playlistId: 12, title: 'Sommer', owner: 'Logge', cover: '/api/covers/12.jpg' },
-      [2],
-      '',
-    );
-    expect(playlist).toMatchObject({ item_type: 'playlist', item_id: '12', subtitle: 'Logge' });
     expect(() => buildSendRequest({ kind: 'track', track }, [], '')).toThrow('at least one recipient');
     expect(() =>
       buildSendRequest(
@@ -87,8 +79,8 @@ describe('send to friend', () => {
   });
 
   it('keeps sharing the link through the system sheet per item kind', async () => {
-    await shareTargetLink({ kind: 'playlist', playlistId: 5, title: 'Mix', owner: '', cover: null });
-    expect(mocks.sharePlaylist).toHaveBeenCalledWith(5, 'Mix');
+    await shareTargetLink({ kind: 'album', albumId: '302127', title: 'Discovery', artist: 'Daft Punk', cover: null });
+    expect(mocks.shareAlbum).toHaveBeenCalledWith('302127', 'Discovery', 'Daft Punk');
     await shareTargetLink({ kind: 'track', track });
     expect(mocks.shareTrack).toHaveBeenCalledWith(track);
   });

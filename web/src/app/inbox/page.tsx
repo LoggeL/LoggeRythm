@@ -111,7 +111,7 @@ export default function InboxPage() {
           <p className="page-eyebrow">Posteingang</p>
           <h1 className="page-title">Gesendet an dich</h1>
           <p className="mt-2 text-sm text-muted">
-            {unread > 0 ? unreadLabel(unread) : "Titel, Alben und Playlists von Freund:innen"}
+            {unread > 0 ? unreadLabel(unread) : "Titel und Alben von Freund:innen"}
           </p>
         </div>
         {unread > 0 && (

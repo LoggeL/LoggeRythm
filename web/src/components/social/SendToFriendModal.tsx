@@ -26,7 +26,7 @@ const ROW =
 
 /**
  * "An Freund:in senden": pick friends (accounts you follow or that follow you),
- * add an optional message and send a track, album or playlist to their
+ * add an optional message and send a track or album to their
  * "Gesendet an dich" inbox. Same API as the Android share sheet.
  */
 export default function SendToFriendModal() {

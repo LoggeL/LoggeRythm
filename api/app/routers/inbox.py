@@ -1,8 +1,10 @@
 """Friends (account follows) and "An Freund:in senden" with its inbox.
 
-A friend is an account the viewer follows or that follows the viewer. Tracks,
-albums and playlists can only be sent to friends; each recipient sees them in
-the "Gesendet an dich" inbox until marked read.
+A friend is an account the viewer follows or that follows the viewer. Tracks
+and albums can only be sent to friends; each recipient sees them in the
+"Gesendet an dich" inbox until marked read. Playlists can no longer be sent
+(the request schema rejects them with a 422 naming that), but playlist items
+received earlier still list.
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
-from ..db.models import InboxItem, Playlist, PlaylistCollaborator, User, UserFollow
+from ..db.models import InboxItem, User, UserFollow
 from ..db.session import get_db
 from ..schemas.inbox import (
     USER_SEARCH_LIMIT,
@@ -204,20 +206,6 @@ def unfollow_user(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _playlist_visible_to(db: Session, pl: Playlist, user_id: int) -> bool:
-    if pl.is_public or pl.user_id == user_id:
-        return True
-    return (
-        db.scalar(
-            select(PlaylistCollaborator.id).where(
-                PlaylistCollaborator.playlist_id == pl.id,
-                PlaylistCollaborator.user_id == user_id,
-            )
-        )
-        is not None
-    )
-
-
 def _display(user: User) -> str:
     return user.display_name or f"#{user.id}"
 
@@ -227,8 +215,9 @@ def _display(user: User) -> str:
     response_model=SendItemResult,
     status_code=status.HTTP_201_CREATED,
     description=(
-        "Send a track, album or playlist with an optional short message to friends "
-        "(accounts the sender follows or that follow the sender)."
+        "Send a track or album with an optional short message to friends "
+        "(accounts the sender follows or that follow the sender). Playlists can no "
+        "longer be sent: item_type 'playlist' is refused with 422."
     ),
 )
 def send_item(
@@ -259,27 +248,6 @@ def send_item(
                 ),
             )
 
-    title = body.title
-    if body.item_type == "playlist":
-        pl = db.get(Playlist, int(body.item_id))
-        if pl is None or not _playlist_visible_to(db, pl, user.id):
-            raise HTTPException(status_code=404, detail="Playlist not found")
-        hidden_for = [
-            _display(recipients[rid])
-            for rid in body.recipient_ids
-            if not _playlist_visible_to(db, pl, rid)
-        ]
-        if hidden_for:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "Die Playlist ist privat und für "
-                    f"{', '.join(hidden_for)} nicht sichtbar. Mach sie öffentlich, "
-                    "um sie zu senden."
-                ),
-            )
-        title = pl.name
-
     track_json = (
         json.dumps(body.track.model_dump(mode="json"), ensure_ascii=False)
         if body.track is not None
@@ -292,7 +260,7 @@ def send_item(
                 recipient_id=rid,
                 item_type=body.item_type,
                 item_id=body.item_id,
-                title=title,
+                title=body.title,
                 subtitle=body.subtitle.strip(),
                 cover_url=body.cover_url or None,
                 track_json=track_json,

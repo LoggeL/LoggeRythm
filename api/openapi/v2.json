@@ -3855,6 +3855,7 @@
             "type": "string"
           },
           "item_type": {
+            "description": "'playlist' only appears on items received before playlists could no longer be sent.",
             "enum": [
               "track",
               "album",
@@ -7689,7 +7690,7 @@
         "type": "object"
       },
       "SendItemRequest": {
-        "description": "Send one track, album or playlist to one or more friends.",
+        "description": "Send one track or album to one or more friends.",
         "properties": {
           "cover_url": {
             "anyOf": [
@@ -7712,8 +7713,7 @@
           "item_type": {
             "enum": [
               "track",
-              "album",
-              "playlist"
+              "album"
             ],
             "title": "Item Type",
             "type": "string"
@@ -13360,7 +13360,7 @@
         ]
       },
       "post": {
-        "description": "Send a track, album or playlist with an optional short message to friends (accounts the sender follows or that follow the sender).",
+        "description": "Send a track or album with an optional short message to friends (accounts the sender follows or that follow the sender). Playlists can no longer be sent: item_type 'playlist' is refused with 422.",
         "operationId": "send_item_api_inbox_post",
         "requestBody": {
           "content": {
