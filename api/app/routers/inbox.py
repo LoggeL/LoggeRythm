@@ -21,6 +21,7 @@ from ..schemas.inbox import (
     USER_SEARCH_MIN_LENGTH,
     Friend,
     InboxEntry,
+    InboxMarkAllReadRequest,
     InboxMarkReadRequest,
     InboxResponse,
     InboxUnreadCount,
@@ -398,6 +399,41 @@ def mark_inbox_read(
     db.execute(
         update(InboxItem)
         .where(InboxItem.id.in_(owned), InboxItem.read_at.is_(None))
+        .values(read_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    )
+    db.commit()
+    return InboxUnreadCount(unread_count=_unread_count(db, user.id))
+
+
+@router.post(
+    "/inbox/read-all",
+    response_model=InboxUnreadCount,
+    description=(
+        "Mark every unread inbox item up to and including up_to_id read, also "
+        "items older than the newest page GET /api/inbox returns."
+    ),
+)
+def mark_inbox_read_all(
+    body: InboxMarkAllReadRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InboxUnreadCount:
+    owned = db.scalar(
+        select(InboxItem.id).where(
+            InboxItem.id == body.up_to_id, InboxItem.recipient_id == user.id
+        )
+    )
+    if owned is None:
+        raise HTTPException(
+            status_code=404, detail=f"Inbox item not found: {body.up_to_id}"
+        )
+    db.execute(
+        update(InboxItem)
+        .where(
+            InboxItem.recipient_id == user.id,
+            InboxItem.id <= body.up_to_id,
+            InboxItem.read_at.is_(None),
+        )
         .values(read_at=datetime.now(timezone.utc).replace(tzinfo=None))
     )
     db.commit()

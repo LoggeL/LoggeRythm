@@ -342,6 +342,7 @@ export interface PlayerRepository {
     timeoutMs?: number,
     eventId?: string,
     authenticatedRequestAuthority?: AuthenticatedRequestAuthority,
+    playedAtMs?: number,
   ): Promise<void>;
 }
 

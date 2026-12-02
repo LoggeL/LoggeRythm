@@ -1,3 +1,4 @@
+/* eslint-disable import/first */
 import { describe, expect, it, vi } from 'vitest';
 import type { InboxEntry } from '../social/sendToFriend/api';
 
@@ -16,7 +17,7 @@ vi.mock('../player/nativeAudioCraft', () => ({
 import {
   decodeInboxNotifyState,
   inboxItemDeepLink,
-  inboxReadIdFromUrl,
+  inboxReadLinkFromUrl,
   planInboxNotifications,
   withoutInboxReadParam,
 } from './inboxNotify';
@@ -72,22 +73,33 @@ describe('planInboxNotifications', () => {
 });
 
 describe('inbox notification links', () => {
-  it('opens the item through the existing deep links and carries the id to mark read', () => {
-    expect(inboxItemDeepLink(item(4))).toBe('loggerythm://album/104?inbox=4');
-    expect(inboxItemDeepLink(item(5, { item_type: 'playlist', item_id: '42' }))).toBe('loggerythm://playlist/42?inbox=5');
+  const SCOPE = 'https://music.test::user:7';
+  const ACCOUNT = 'account=https%3A%2F%2Fmusic.test%3A%3Auser%3A7';
+
+  it('opens the item through the existing deep links and carries the id and account to mark read', () => {
+    expect(inboxItemDeepLink(item(4), SCOPE)).toBe(`loggerythm://album/104?inbox=4&${ACCOUNT}`);
+    expect(inboxItemDeepLink(item(5, { item_type: 'playlist', item_id: '42' }), SCOPE))
+      .toBe(`loggerythm://playlist/42?inbox=5&${ACCOUNT}`);
     const track = { id: '1', album_id: 77 } as unknown as InboxEntry['track'];
-    expect(inboxItemDeepLink(item(6, { item_type: 'track', item_id: '1', track }))).toBe('loggerythm://album/77?inbox=6');
+    expect(inboxItemDeepLink(item(6, { item_type: 'track', item_id: '1', track }), SCOPE))
+      .toBe(`loggerythm://album/77?inbox=6&${ACCOUNT}`);
     const loose = { id: '1', album_id: 0 } as unknown as InboxEntry['track'];
-    expect(inboxItemDeepLink(item(7, { item_type: 'track', track: loose }))).toBe('loggerythm://account?inbox=7');
-    expect(() => inboxItemDeepLink(item(8, { item_type: 'playlist', item_id: 'x' }))).toThrow(/invalid playlist id/);
+    expect(inboxItemDeepLink(item(7, { item_type: 'track', track: loose }), SCOPE))
+      .toBe(`loggerythm://account?inbox=7&${ACCOUNT}`);
+    expect(() => inboxItemDeepLink(item(8, { item_type: 'playlist', item_id: 'x' }), SCOPE)).toThrow(/invalid playlist id/);
+    expect(() => inboxItemDeepLink(item(9), ' ')).toThrow(/account scope/);
   });
 
-  it('reads and strips the mark-read parameter', () => {
-    expect(inboxReadIdFromUrl('loggerythm://album/104?inbox=4')).toBe(4);
-    expect(inboxReadIdFromUrl('loggerythm://album/104')).toBeNull();
-    expect(inboxReadIdFromUrl('https://loggerythm.logge.top/album/104?inbox=4')).toBeNull();
-    expect(() => inboxReadIdFromUrl('loggerythm://album/104?inbox=abc')).toThrow(/invalid inbox id/);
+  it('reads and strips the mark-read parameters', () => {
+    expect(inboxReadLinkFromUrl(`loggerythm://album/104?inbox=4&${ACCOUNT}`)).toEqual({ id: 4, account: SCOPE });
+    expect(inboxReadLinkFromUrl('loggerythm://album/104?inbox=4')).toEqual({ id: 4, account: null });
+    expect(inboxReadLinkFromUrl('loggerythm://album/104')).toBeNull();
+    expect(inboxReadLinkFromUrl('https://loggerythm.logge.top/album/104?inbox=4')).toBeNull();
+    expect(() => inboxReadLinkFromUrl('loggerythm://album/104?inbox=abc')).toThrow(/invalid inbox id/);
+    expect(() => inboxReadLinkFromUrl('loggerythm://album/104?inbox=4&account=')).toThrow(/empty account/);
+    expect(() => inboxReadLinkFromUrl(`loggerythm://album/104?${ACCOUNT}`)).toThrow(/no inbox id/);
     expect(withoutInboxReadParam('album/104?inbox=4')).toBe('album/104');
+    expect(withoutInboxReadParam(`album/104?inbox=4&${ACCOUNT}`)).toBe('album/104');
     expect(withoutInboxReadParam('album/104?x=1&inbox=4#h')).toBe('album/104?x=1#h');
     expect(withoutInboxReadParam('album/104')).toBe('album/104');
   });
@@ -104,19 +116,21 @@ describe('inbox notify runtime', () => {
       fetchInbox: async () => [item(2), item(1)],
       readState: async (key) => store.get(key) ?? null,
       writeState: async (key, value) => { store.set(key, value); },
-      post: async (items) => items.length,
+      post: async (items, _accountScope) => items.length,
       ...overrides,
     };
   }
 
   it('seeds on the first run, then posts only what arrived since', async () => {
-    const post = vi.fn(async (items: InboxEntry[]) => items.length);
+    const post = vi.fn(async (items: InboxEntry[], _accountScope: string) => items.length);
     const d = deps({ post });
     expect(await checkNewInboxItems(d)).toEqual({ kind: 'seeded', lastNotifiedId: 2 });
     expect(post).not.toHaveBeenCalled();
     d.fetchInbox = async () => [item(3), item(2), item(1)];
     expect(await checkNewInboxItems(d)).toEqual({ kind: 'checked', posted: 1 });
     expect(post.mock.calls[0]![0].map((i) => i.id)).toEqual([3]);
+    // The links name the account they were posted for.
+    expect(post.mock.calls[0]![1]).toBe('https://music.test::user:7');
     expect(d.store.get('lr.inbox-notify.v1:https%3A%2F%2Fmusic.test%3A%3Auser%3A7')).toBe('{"version":1,"lastNotifiedId":3}');
   });
 
@@ -136,14 +150,14 @@ describe('inbox notify runtime', () => {
     const batch = inboxNotificationBatch([
       item(4, { message: 'Hör dir das an!' }),
       item(5, { sender: { id: 9, display_name: null, avatar_url: null } }),
-    ]);
+    ], 'https://music.test::user:7');
     expect(batch.channelName).toBe('Von Freund:innen');
     expect(batch.summaryUrl).toBe('loggerythm://account');
     expect(batch.items[0]).toEqual({
       itemId: '4',
       title: 'Mia hat dir Album 4 geschickt',
       text: 'Hör dir das an!',
-      url: 'loggerythm://album/104?inbox=4',
+      url: 'loggerythm://album/104?inbox=4&account=https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
     });
     expect(batch.items[1]!.title).toBe('Konto #9 hat dir Album 5 geschickt');
     expect(batch.items[1]!.text).toBe('Album · Künstlerin');

@@ -9,7 +9,12 @@ import {
   openPlaylistInActiveTab,
 } from '../../navigation/rootNavigation';
 import { playTracks } from '../../player/controller';
-import { markInboxRead, type InboxEntry } from '../../social/sendToFriend/api';
+import {
+  markInboxRead,
+  markInboxReadAll,
+  newestInboxId,
+  type InboxEntry,
+} from '../../social/sendToFriend/api';
 import { friendName } from '../../social/sendToFriend/names';
 import {
   invalidateSocial,
@@ -21,6 +26,7 @@ import {
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import {
+  ActionButton,
   AppText,
   Artwork,
   BottomSheet,
@@ -138,7 +144,7 @@ export default function InboxSheet({ visible, onClose }: InboxSheetProps) {
   const scope = useSocialScope();
   const queryClient = useQueryClient();
   const inbox = useInbox(scope, visible);
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const openEntry = (entry: InboxEntry) => {
@@ -162,6 +168,26 @@ export default function InboxSheet({ visible, onClose }: InboxSheetProps) {
       } catch (cause) {
         setError(socialFailureMessage(cause, sendToFriendStrings.inbox.openFailed));
       }
+    })().finally(() => setBusyId(null));
+  };
+
+  /** Clears unread items beyond the 50 listed ones too, so the avatar dot can reach zero. */
+  const markAllRead = () => {
+    if (busyId !== null || scope === null || !inbox.isSuccess) return;
+    const upToId = newestInboxId(inbox.data.items);
+    if (upToId === null) {
+      throw new Error(`Inbox reports ${inbox.data.unread_count} unread items but lists none`);
+    }
+    setError(null);
+    setBusyId('all');
+    void (async () => {
+      try {
+        setInboxUnreadCount(queryClient, scope, await markInboxReadAll(upToId));
+      } catch (cause) {
+        setError(socialFailureMessage(cause, sendToFriendStrings.inbox.markReadFailed));
+        return;
+      }
+      await invalidateSocial(queryClient, scope);
     })().finally(() => setBusyId(null));
   };
 
@@ -209,6 +235,20 @@ export default function InboxSheet({ visible, onClose }: InboxSheetProps) {
         />
       ) : (
         <ScrollView testID="inbox-sheet-list" style={styles.scroll} contentContainerStyle={styles.list}>
+          {inbox.data.unread_count > 0 ? (
+            <ActionButton
+              testID="inbox-sheet-mark-all-read"
+              variant="ghost"
+              icon="check"
+              label={busyId === 'all'
+                ? sendToFriendStrings.inbox.markingAllRead
+                : sendToFriendStrings.inbox.markAllRead}
+              busy={busyId === 'all'}
+              disabled={busyId !== null}
+              onPress={markAllRead}
+              style={styles.markAll}
+            />
+          ) : null}
           {inbox.data.items.map((entry) => (
             <InboxRow
               key={entry.id}
@@ -225,6 +265,7 @@ export default function InboxSheet({ visible, onClose }: InboxSheetProps) {
 
 const styles = StyleSheet.create({
   error: { paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  markAll: { alignSelf: 'flex-start', marginHorizontal: spacing.sm, marginBottom: spacing.xs },
   scroll: { flexGrow: 0 },
   list: { paddingBottom: spacing.xs },
   row: {

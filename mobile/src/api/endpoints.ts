@@ -1484,14 +1484,32 @@ export function getSocialActivity(signal?: AbortSignal): Promise<SocialActivityR
   });
 }
 
-/** Record a play (drives personal stats), optionally replay-safe by native event UUID. */
+/**
+ * The `played_at` query value of a late-delivered play: the server decides the private session
+ * and stores the play time by this instant, not by when the request arrives.
+ */
+export function playedAtQuery(playedAtMs: number): string {
+  if (!Number.isSafeInteger(playedAtMs) || playedAtMs <= 0) {
+    throw new TypeError(`recordPlay playedAtMs must be a positive epoch millisecond, got ${playedAtMs}`);
+  }
+  return `played_at=${encodeURIComponent(new Date(playedAtMs).toISOString())}`;
+}
+
+/**
+ * Record a play (drives personal stats), optionally replay-safe by native event UUID. Plays from
+ * the offline journal pass `playedAtMs` (when the play happened); omitted means now.
+ */
 export function recordPlay(
   track: Track,
   timeoutMs?: number,
   eventId?: string,
   authenticatedRequestAuthority?: AuthenticatedRequestAuthority,
+  playedAtMs?: number,
 ): Promise<void> {
-  return apiRequest<void>('/api/me/plays', {
+  const path = playedAtMs === undefined
+    ? '/api/me/plays'
+    : `/api/me/plays?${playedAtQuery(playedAtMs)}`;
+  return apiRequest<void>(path, {
     method: 'POST',
     body: track,
     timeoutMs,

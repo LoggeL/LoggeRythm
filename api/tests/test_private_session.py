@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.auth import create_token
-from app.db.models import Play, User
+from app.db.models import Play, PrivateSessionInterval, User
 from app.db.session import Base, get_db
 from app.main import app
 from app.schemas.connect import RegisterMessage
@@ -83,9 +83,25 @@ class PrivateSessionTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
-    def _post_play(self) -> None:
-        response = self.client.post("/api/me/plays", json=_TRACK, headers=self.bob_headers)
+    def _post_play(self, played_at: datetime | None = None) -> None:
+        params = {} if played_at is None else {"played_at": played_at.isoformat()}
+        response = self.client.post(
+            "/api/me/plays", json=_TRACK, params=params, headers=self.bob_headers
+        )
         self.assertEqual(response.status_code, 204, response.text)
+
+    def _shift_bob_session(self, delta: timedelta) -> None:
+        """Move Bob's sessions into the past as if they happened ``delta`` earlier."""
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            if bob.private_session_until is not None:
+                bob.private_session_until = bob.private_session_until - delta
+            for row in db.scalars(
+                select(PrivateSessionInterval).where(PrivateSessionInterval.user_id == self.bob.id)
+            ):
+                row.started_at = row.started_at - delta
+                row.ended_at = row.ended_at - delta
+            db.commit()
 
     def _register_bob_playing(self) -> None:
         asyncio.run(
@@ -141,13 +157,120 @@ class PrivateSessionTests(unittest.TestCase):
         with self.SessionFactory() as db:
             bob = db.get(User, self.bob.id)
             private_session.start_private_session(
-                bob, datetime.now(timezone.utc) - timedelta(hours=6, seconds=1)
+                db, bob, datetime.now(timezone.utc) - timedelta(hours=6, seconds=1)
             )
             db.commit()
         settings = self.client.get("/api/me/settings", headers=self.bob_headers)
         self.assertIsNone(settings.json()["private_session_until"])
         self._post_play()
         self.assertEqual(self._bob_play_count(), 1)
+
+    def test_late_play_from_an_expired_private_session_is_not_recorded(self) -> None:
+        # Regression: an offline play delivered after the 6 h session ran out
+        # used to be recorded because privacy was checked at delivery time.
+        self._set_private(True)
+        played_during_session = datetime.now(timezone.utc)
+        self._shift_bob_session(timedelta(hours=7))
+        self.assertIsNone(
+            self.client.get("/api/me/settings", headers=self.bob_headers).json()[
+                "private_session_until"
+            ]
+        )
+        self._post_play(played_during_session - timedelta(hours=7))
+        self.assertEqual(self._bob_play_count(), 0)
+        # A play after the session is recorded again.
+        self._post_play()
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_late_play_from_a_session_switched_off_is_not_recorded(self) -> None:
+        now = datetime.now(timezone.utc)
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            private_session.start_private_session(db, bob, now - timedelta(hours=2))
+            private_session.end_private_session(db, bob, now - timedelta(hours=1))
+            db.commit()
+        self._post_play(now - timedelta(minutes=90))
+        self.assertEqual(self._bob_play_count(), 0)
+        self._post_play(now - timedelta(minutes=30))
+        self._post_play(now - timedelta(hours=3))
+        self.assertEqual(self._bob_play_count(), 2)
+
+    def test_normal_play_delivered_during_a_private_session_is_recorded(self) -> None:
+        # Regression: a normal play queued offline and delivered after the user
+        # switched the private session on was acknowledged and dropped.
+        played_before_session = datetime.now(timezone.utc) - timedelta(minutes=30)
+        self._set_private(True)
+        self._post_play(played_before_session)
+        self.assertEqual(self._bob_play_count(), 1)
+        with self.SessionFactory() as db:
+            stored = db.scalar(select(Play.played_at).where(Play.user_id == self.bob.id))
+        stored = stored if stored.tzinfo is not None else stored.replace(tzinfo=timezone.utc)
+        self.assertAlmostEqual(
+            (stored - played_before_session).total_seconds(), 0, delta=1
+        )
+
+    def test_session_started_before_intervals_existed_still_hides_late_plays(self) -> None:
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            # Only the expiry column, as written by the previous server version.
+            bob.private_session_until = (
+                datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=1)
+            )
+            db.commit()
+        self._post_play(datetime.now(timezone.utc) - timedelta(hours=2))
+        self.assertEqual(self._bob_play_count(), 0)
+        # A new session keeps the old one's window.
+        self._set_private(True)
+        self._set_private(False)
+        self._post_play(datetime.now(timezone.utc) - timedelta(hours=2))
+        self.assertEqual(self._bob_play_count(), 0)
+        self._post_play(datetime.now(timezone.utc) - timedelta(minutes=30))
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_played_at_outside_the_accepted_window_is_rejected(self) -> None:
+        for played_at in (
+            datetime.now(timezone.utc) + timedelta(hours=1),
+            datetime.now(timezone.utc) - timedelta(days=9),
+        ):
+            response = self.client.post(
+                "/api/me/plays",
+                json=_TRACK,
+                params={"played_at": played_at.isoformat()},
+                headers=self.bob_headers,
+            )
+            self.assertEqual(response.status_code, 422, response.text)
+        naive = self.client.post(
+            "/api/me/plays",
+            json=_TRACK,
+            params={"played_at": "2026-12-01T10:00:00"},
+            headers=self.bob_headers,
+        )
+        self.assertEqual(naive.status_code, 422, naive.text)
+        self.assertEqual(self._bob_play_count(), 0)
+
+    def test_restart_extends_and_old_intervals_are_pruned(self) -> None:
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            start = datetime(2026, 11, 1, 12, 0, 0)
+            private_session.start_private_session(db, bob, start)
+            private_session.start_private_session(db, bob, start + timedelta(hours=1))
+            db.commit()
+            rows = db.scalars(select(PrivateSessionInterval)).all()
+            self.assertEqual(
+                [(r.started_at, r.ended_at) for r in rows],
+                [(start, start + timedelta(hours=7))],
+            )
+            private_session.end_private_session(db, bob, start + timedelta(hours=2))
+            db.commit()
+            self.assertEqual(
+                db.scalar(select(PrivateSessionInterval.ended_at)), start + timedelta(hours=2)
+            )
+            private_session.start_private_session(db, bob, start + timedelta(days=9))
+            db.commit()
+            self.assertEqual(
+                [r.started_at for r in db.scalars(select(PrivateSessionInterval)).all()],
+                [start + timedelta(days=9)],
+            )
 
     def test_private_user_hidden_from_friends_activity(self) -> None:
         self._register_bob_playing()

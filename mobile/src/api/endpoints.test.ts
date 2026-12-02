@@ -226,6 +226,21 @@ describe('API endpoint URL construction', () => {
     });
   });
 
+  it('sends when a journaled play happened so privacy follows the play, not the delivery', () => {
+    const track = { id: '42' } as Track;
+    const eventId = '123e4567-e89b-42d3-a456-426614174000';
+    const playedAtMs = Date.UTC(2026, 11, 1, 22, 15, 30, 250);
+
+    recordPlay(track, 4_000, eventId, undefined, playedAtMs);
+
+    expect(mocks.apiRequest).toHaveBeenCalledWith(
+      '/api/me/plays?played_at=2026-12-01T22%3A15%3A30.250Z',
+      { method: 'POST', body: track, timeoutMs: 4_000, idempotencyKey: eventId },
+    );
+    expect(() => recordPlay(track, 4_000, eventId, undefined, 0)).toThrow(/playedAtMs/);
+    expect(() => recordPlay(track, 4_000, eventId, undefined, Number.NaN)).toThrow(/playedAtMs/);
+  });
+
   it('threads one opaque journal authority through PLAY and RADIO requests', () => {
     const authority = Object.freeze({}) as AuthenticatedRequestAuthority;
     const track = { id: '42' } as Track;

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "f4229477999d02fc6bd3b06c8ad266a78f0f4b447e8513bdf3f6288ae0e38f0f" as const;
+export const GENERATED_OPENAPI_SHA256 = "99b74f3da590eb3fc7df5aa32a838726e61a91577a7e5f65ce9c0de3d662207e" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -648,6 +648,9 @@ export interface InboxEntryWire {
   subtitle: string;
   title: string;
   track?: TrackWire | null;
+}
+export interface InboxMarkAllReadRequestWire {
+  up_to_id: number;
 }
 export interface InboxMarkReadRequestWire {
   ids: number[];
@@ -1631,6 +1634,7 @@ export interface GeneratedApiSchemas {
   "ImportJobDetail": ImportJobDetailWire;
   "ImportJobStatus": ImportJobStatusWire;
   "InboxEntry": InboxEntryWire;
+  "InboxMarkAllReadRequest": InboxMarkAllReadRequestWire;
   "InboxMarkReadRequest": InboxMarkReadRequestWire;
   "InboxResponse": InboxResponseWire;
   "InboxUnreadCount": InboxUnreadCountWire;
@@ -3266,6 +3270,18 @@ export interface GeneratedApiOperations {
     };
     response: LyricsTranslationResponseWire;
   };
+  "mark_inbox_read_all_api_inbox_read_all_post": {
+    request: {
+      body: InboxMarkAllReadRequestWire;
+    };
+    responses: {
+      "200": InboxUnreadCountWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: InboxUnreadCountWire;
+  };
   "mark_inbox_read_api_inbox_read_post": {
     request: {
       body: InboxMarkReadRequestWire;
@@ -3519,6 +3535,9 @@ export interface GeneratedApiOperations {
   };
   "record_play_api_me_plays_post": {
     request: {
+      query?: {
+        played_at?: string;
+      };
       header?: {
         "Idempotency-Key"?: string;
       };
@@ -5352,6 +5371,13 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/lyrics/translation",
     auth: "required",
     requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "mark_inbox_read_all_api_inbox_read_all_post": {
+    method: "POST",
+    path: "/api/inbox/read-all",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
   "mark_inbox_read_api_inbox_read_post": {

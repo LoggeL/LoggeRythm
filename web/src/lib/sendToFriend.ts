@@ -57,6 +57,26 @@ export type ShareTarget =
   | { kind: "playlist"; playlistId: string | number; title: string; owner: string; cover: string | null };
 
 /** Same limit as the server (`MESSAGE_MAX_LENGTH`). */
+/**
+ * React Query root of friends, inbox and unread count. Not persisted (always fetched fresh) and
+ * account-private: lib/queryPersistence removes it on logout and account change.
+ */
+export const SOCIAL_QUERY_ROOT = "social-friends-inbox";
+export const socialKeys = {
+  root: [SOCIAL_QUERY_ROOT] as const,
+  friends: [SOCIAL_QUERY_ROOT, "friends"] as const,
+  inbox: [SOCIAL_QUERY_ROOT, "inbox"] as const,
+  unread: [SOCIAL_QUERY_ROOT, "inbox-unread"] as const,
+};
+
+/**
+ * Newest listed inbox id for "Alle als gelesen markieren": the server marks every unread item up
+ * to it read, also those older than the listed page. Null when nothing is listed.
+ */
+export function newestInboxId(items: readonly Pick<InboxEntry, "id">[]): number | null {
+  return items.reduce<number | null>((max, entry) => (max === null || entry.id > max ? entry.id : max), null);
+}
+
 export const MESSAGE_MAX_LENGTH = 280;
 /** Same limit as the server (`MAX_RECIPIENTS`). */
 export const MAX_RECIPIENTS = 20;

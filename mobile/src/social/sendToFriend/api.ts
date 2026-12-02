@@ -256,3 +256,23 @@ export async function markInboxRead(ids: number[]): Promise<number> {
   });
   return result.unread_count;
 }
+
+/**
+ * Newest listed inbox id for "Alle als gelesen markieren": the server marks every unread item up
+ * to it read, also those older than the listed page. Null when nothing is listed.
+ */
+export function newestInboxId(items: readonly Pick<InboxEntry, 'id'>[]): number | null {
+  return items.reduce<number | null>((max, entry) => (max === null || entry.id > max ? entry.id : max), null);
+}
+
+/** Marks every unread item up to `upToId` read (also beyond the listed page); returns unread left. */
+export async function markInboxReadAll(upToId: number): Promise<number> {
+  if (!Number.isSafeInteger(upToId) || upToId <= 0) {
+    throw new Error(`markInboxReadAll requires a positive inbox item id, got ${upToId}`);
+  }
+  const result = await requestGeneratedOperation('mark_inbox_read_all_api_inbox_read_all_post', {
+    request: { body: { up_to_id: upToId } },
+    decode: decodeUnreadCount,
+  });
+  return result.unread_count;
+}

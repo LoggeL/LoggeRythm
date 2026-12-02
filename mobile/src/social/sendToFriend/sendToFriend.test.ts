@@ -18,7 +18,15 @@ vi.mock('../../share/outboundShare', () => ({
 }));
 
 import type { Track } from '../../api/types';
-import { decodeInbox, getInbox, markInboxRead, searchUsers, sendItem } from './api';
+import {
+  decodeInbox,
+  getInbox,
+  markInboxRead,
+  markInboxReadAll,
+  newestInboxId,
+  searchUsers,
+  sendItem,
+} from './api';
 import { buildSendRequest, shareTargetLink } from './shareTarget';
 
 const track: Track = {
@@ -130,6 +138,22 @@ describe('send to friend', () => {
     );
     await expect(markInboxRead([9])).resolves.toBe(0);
     await expect(markInboxRead([])).rejects.toThrow('at least one');
+  });
+
+  it('marks everything up to the newest listed item read, also beyond the listed page', async () => {
+    // Regression: the unread count included items older than the 50 listed ones, which could
+    // never be marked read item by item, so the badge stuck.
+    mocks.request.mockImplementation(async (_op: string, opts: { decode: (v: unknown) => unknown }) =>
+      opts.decode({ unread_count: 1 }),
+    );
+    expect(newestInboxId([{ id: 4 }, { id: 12 }, { id: 7 }])).toBe(12);
+    expect(newestInboxId([])).toBeNull();
+    await expect(markInboxReadAll(12)).resolves.toBe(1);
+    expect(mocks.request).toHaveBeenCalledWith(
+      'mark_inbox_read_all_api_inbox_read_all_post',
+      expect.objectContaining({ request: { body: { up_to_id: 12 } } }),
+    );
+    await expect(markInboxReadAll(0)).rejects.toThrow('positive inbox item id');
   });
 
   it('searches people with the trimmed query and decodes both follow flags', async () => {

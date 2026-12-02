@@ -189,6 +189,28 @@ internal data class LoggeRythmDiagnosticEvent(
 }
 
 /** Events of one kind the cap dropped: how many, and the seq of the newest one dropped. */
+/**
+ * The detail of a background event JS reports (React Native hands numbers over as doubles): whole
+ * numbers become Long, booleans and strings stay; anything else is rejected, never coerced.
+ */
+internal fun diagnosticDetailFromJs(detail: Map<String, Any?>): Map<String, Any?> =
+  detail.mapValues { (key, value) ->
+    when (value) {
+      null, is Boolean, is String, is Long, is Int -> value
+      is Double -> {
+        require(value.isFinite() && value == Math.rint(value) && kotlin.math.abs(value) <= MAX_SAFE_JS_INTEGER) {
+          "Diagnostics detail '$key' must be a whole number, got $value"
+        }
+        value.toLong()
+      }
+      else -> throw IllegalArgumentException(
+        "Diagnostics detail '$key' has type ${value.javaClass.name}; use whole numbers, booleans or short strings",
+      )
+    }
+  }
+
+private const val MAX_SAFE_JS_INTEGER = 9_007_199_254_740_991.0
+
 internal data class LoggeRythmDiagnosticsDropped(val count: Long, val lastSeq: Long)
 
 /** What an uploader read; hand it back to [LoggeRythmDiagnosticsOutbox.clearUpTo] once delivered. */

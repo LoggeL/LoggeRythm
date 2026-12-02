@@ -26,7 +26,7 @@ export interface InboxNotifyDeps {
   fetchInbox(): Promise<readonly InboxEntry[]>;
   readState(key: string): Promise<string | null>;
   writeState(key: string, value: string): Promise<void>;
-  post(items: InboxEntry[]): Promise<number>;
+  post(items: InboxEntry[], accountScope: string): Promise<number>;
 }
 
 export type InboxNotifyResult =
@@ -42,10 +42,11 @@ export async function checkNewInboxItems(deps: InboxNotifyDeps): Promise<InboxNo
   await deps.prepare();
   // Logged out: nothing to check until someone signs in again; not a failure.
   if (!(await deps.hasSession())) return { kind: 'no-session' };
-  const key = inboxNotifyStorageKey(await deps.accountScope());
+  const accountScope = await deps.accountScope();
+  const key = inboxNotifyStorageKey(accountScope);
   const state = decodeInboxNotifyState(await deps.readState(key));
   const plan = planInboxNotifications(await deps.fetchInbox(), state);
-  const posted = plan.items.length > 0 ? await deps.post(plan.items) : 0;
+  const posted = plan.items.length > 0 ? await deps.post(plan.items, accountScope) : 0;
   if (posted !== plan.items.length) {
     throw new Error(`Posted ${posted} of ${plan.items.length} inbox notifications`);
   }
@@ -71,7 +72,7 @@ function notificationText(item: InboxEntry): string {
   return [kindLabel(item), item.subtitle.trim()].filter((part) => part.length > 0).join(' · ');
 }
 
-export function inboxNotificationBatch(items: InboxEntry[]) {
+export function inboxNotificationBatch(items: InboxEntry[], accountScope: string) {
   const copy = sendToFriendStrings.notifications;
   return {
     channelName: copy.channelName,
@@ -82,7 +83,7 @@ export function inboxNotificationBatch(items: InboxEntry[]) {
       itemId: String(item.id),
       title: copy.notificationTitle(friendName(item.sender), item.title),
       text: notificationText(item),
-      url: inboxItemDeepLink(item),
+      url: inboxItemDeepLink(item, accountScope),
     })),
   };
 }
@@ -97,7 +98,7 @@ const appDeps: InboxNotifyDeps = {
   fetchInbox: async () => (await getInbox()).items,
   readState: (key) => AsyncStorage.getItem(key),
   writeState: (key, value) => AsyncStorage.setItem(key, value),
-  post: (items) => postInboxNotifications(inboxNotificationBatch(items)),
+  post: (items, accountScope) => postInboxNotifications(inboxNotificationBatch(items, accountScope)),
 };
 
 function headlessRunId(data: unknown): string {

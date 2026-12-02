@@ -7,7 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
-from pydantic import BeforeValidator, WithJsonSchema
+from pydantic import AwareDatetime, BeforeValidator, WithJsonSchema
 from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -40,7 +40,10 @@ from ..schemas.wrapped import (
     WrappedCardTheme,
     WrappedReport,
 )
-from ..services.private_session import private_session_active
+from ..services.private_session import (
+    PRIVATE_SESSION_INTERVAL_RETENTION,
+    was_private_at,
+)
 from ..services.wrapped import (
     INSIGHTS_RANGE_DAYS as _INSIGHTS_RANGE_DAYS,
     as_utc as _as_utc,
@@ -80,6 +83,13 @@ PlayIdempotencyKey = Annotated[
         }
     ),
 ]
+
+
+# A late play (Android offline journal, kept up to 7 days on the device clock)
+# is accepted within the private-session interval retention; a small future
+# skew tolerates device clocks that run ahead.
+PLAY_MAX_AGE = PRIVATE_SESSION_INTERVAL_RETENTION
+PLAY_MAX_FUTURE_SKEW = timedelta(minutes=10)
 
 
 def _recent_play_from_row(p: Play) -> RecentPlay:
@@ -174,13 +184,47 @@ def record_play(
             ),
         ),
     ] = None,
+    played_at: Annotated[
+        AwareDatetime,
+        Query(
+            description=(
+                "When the play happened (timezone-aware ISO 8601). Clients that "
+                "deliver plays late (offline journal) must send it: the private "
+                "session and the stored play time follow this instant. Omitted "
+                "means now. At most "
+                f"{PLAY_MAX_AGE.days} days old and {int(PLAY_MAX_FUTURE_SKEW.total_seconds() // 60)} "
+                "minutes ahead of the server clock."
+            ),
+        ),
+    ] = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    if private_session_active(user):
+    now = datetime.now(timezone.utc)
+    if played_at is None:
+        when = now
+    else:
+        when = played_at.astimezone(timezone.utc)
+        if when > now + PLAY_MAX_FUTURE_SKEW:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"played_at {when.isoformat()} is more than "
+                    f"{PLAY_MAX_FUTURE_SKEW} ahead of the server clock ({now.isoformat()})"
+                ),
+            )
+        if when < now - PLAY_MAX_AGE:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"played_at {when.isoformat()} is older than {PLAY_MAX_AGE.days} days",
+            )
+        # Within the tolerated clock skew a play is never stored in the future.
+        when = min(when, now)
+    if was_private_at(db, user, when):
         # Private listening session (services/private_session.py): the user
-        # asked for this play to stay out of their history, so it is
-        # accepted and deliberately not stored.
+        # asked for plays during the session to stay out of their history, so
+        # this one is accepted and deliberately not stored, even when it
+        # arrives after the session ended.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     db.add(
         Play(
@@ -195,6 +239,7 @@ def record_play(
             album_id=str(track.album_id or ""),
             cover_url=track.cover or album_cover_url(track.album_id),
             duration_sec=track.duration_sec,
+            played_at=when,
         )
     )
     try:

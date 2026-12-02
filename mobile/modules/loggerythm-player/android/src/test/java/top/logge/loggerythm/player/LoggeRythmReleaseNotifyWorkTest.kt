@@ -86,6 +86,28 @@ class LoggeRythmReleaseNotifyWorkTest {
   }
 
   @Test
+  fun accountBoundaryFindsInboxNotificationsByTagOrChannel() {
+    val inbox = LoggeRythmInboxNotifier.CHANNEL
+    // posted with the channel id as tag (all Android versions)
+    assertEquals(true, notifyChannelOwns(inbox, "loggerythm.friend_items", null))
+    // posted before tags existed: found through the channel (Android 8+)
+    assertEquals(true, notifyChannelOwns(inbox, null, "loggerythm.friend_items"))
+    // release notifications and the media notification stay
+    assertEquals(false, notifyChannelOwns(inbox, "loggerythm.new_releases", "loggerythm.new_releases"))
+    assertEquals(false, notifyChannelOwns(inbox, null, "loggerythm.playback"))
+  }
+
+  @Test
+  fun jsDiagnosticDetailKeepsWholeNumbersAndRejectsTheRest() {
+    assertEquals(
+      mapOf("reason" to "account-mismatch", "attempt" to 3L, "tapped" to true, "missing" to null),
+      diagnosticDetailFromJs(mapOf("reason" to "account-mismatch", "attempt" to 3.0, "tapped" to true, "missing" to null)),
+    )
+    assertThrows(IllegalArgumentException::class.java) { diagnosticDetailFromJs(mapOf("ratio" to 0.5)) }
+    assertThrows(IllegalArgumentException::class.java) { diagnosticDetailFromJs(mapOf("list" to listOf(1))) }
+  }
+
+  @Test
   fun unknownOutcomeThrows() {
     assertThrows(IllegalArgumentException::class.java) { LoggeRythmReleaseNotifyOutcome.parse("ok") }
   }

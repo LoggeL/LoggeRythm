@@ -393,6 +393,8 @@ class LoggeRythmPlayerModule(
             resetDiagnosticsForAccountBoundary()
             // The music alarm plays a source of the old account: it must not ring into this one.
             LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+            // "Von Freund:innen" notifications mark items read as whoever is signed in when tapped.
+            LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
           } catch (error: Exception) {
             reject(promise, error)
             return@withController
@@ -554,6 +556,7 @@ class LoggeRythmPlayerModule(
       try {
         resetDiagnosticsForAccountBoundary()
         LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+        LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
           result.fold(
@@ -1167,14 +1170,15 @@ class LoggeRythmPlayerModule(
   }
 
   /**
-   * A JS background job failed or had to drop data (query cache persistence): one "background"
-   * event in the outbox, so it reaches the server instead of only logcat. [detail] holds whole
-   * numbers, booleans and short single-line strings, like every native event.
+   * A JS background job failed or had to drop data (query cache persistence, car library
+   * refreshes, a notification tap for another account): one "background" event in the outbox, so
+   * it reaches the server instead of only logcat, never the listener. [detail] holds whole
+   * numbers, booleans and short single-line strings ([diagnosticDetailFromJs] rejects the rest).
    */
   @ReactMethod
   fun recordBackgroundDiagnostic(code: String, detail: ReadableMap, promise: Promise) {
     settleDiagnostics(promise) {
-      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, jsDiagnosticDetail(detail))
+      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, diagnosticDetailFromJs(detail.toHashMap()))
       true
     }
   }
@@ -1358,30 +1362,6 @@ class LoggeRythmPlayerModule(
    * itself never logs (see the plugin contract).
    */
   /** JS numbers arrive as doubles; diagnostics details only take whole numbers. */
-  private fun jsDiagnosticDetail(map: ReadableMap): Map<String, Any?> {
-    val out = LinkedHashMap<String, Any?>()
-    val keys = map.keySetIterator()
-    while (keys.hasNextKey()) {
-      val key = keys.nextKey()
-      out[key] = when (val type = map.getType(key)) {
-        ReadableType.Null -> null
-        ReadableType.Boolean -> map.getBoolean(key)
-        ReadableType.String -> map.getString(key)
-        ReadableType.Number -> {
-          val number = map.getDouble(key)
-          require(number % 1.0 == 0.0 && number >= -MAX_JS_SAFE_INTEGER.toDouble() && number <= MAX_JS_SAFE_INTEGER.toDouble()) {
-            "Diagnostics detail '$key' must be a whole number, was $number"
-          }
-          number.toLong()
-        }
-        else -> throw IllegalArgumentException(
-          "Diagnostics detail '$key' has type $type; use whole numbers, booleans or short strings",
-        )
-      }
-    }
-    return out
-  }
-
   private fun settleDiagnostics(promise: Promise, action: () -> Any) {
     try {
       promise.resolve(action())
