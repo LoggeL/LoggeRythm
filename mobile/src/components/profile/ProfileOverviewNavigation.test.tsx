@@ -40,6 +40,11 @@ vi.mock('../../tv', () => ({
 }));
 
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../social/InboxSheet', () => ({ default: 'InboxSheet' }));
+vi.mock('../../social/sendToFriend/queries', () => ({
+  useSocialScope: () => 'scope',
+  useInboxUnreadCount: () => ({ data: 0 }),
+}));
 
 const installed = { versionName: '1.0.32', versionCode: 10032 };
 const release = {
@@ -137,6 +142,40 @@ describe('ProfileOverviewNavigation', () => {
     expect(callbacks.onOpenPlaybackSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenDevicesStorageSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenAccountAppSettings).toHaveBeenCalledOnce();
+  });
+
+  it('adds the Gesendet an dich entry under Insights with an unread dot and count', () => {
+    const callbacks = {
+      onOpenInsights: vi.fn(),
+      onOpenPlaybackSettings: vi.fn(),
+      onOpenDevicesStorageSettings: vi.fn(),
+      onOpenAccountAppSettings: vi.fn(),
+    };
+    const onOpen = vi.fn();
+    const read = ProfileSettingsMenuView({
+      ...callbacks,
+      accountAppAttention: 'none',
+      inbox: { unreadCount: 0, onOpen },
+    });
+    expect(textContent(read).slice(0, 4)).toEqual([
+      accountStrings.profile.insightsTitle,
+      accountStrings.profile.insightsSummary,
+      'Gesendet an dich',
+      'Titel, Alben und Playlists von Freund:innen',
+    ]);
+    expect(queryByTestId(read, 'profile-open-inbox-unread-dot')).toBeNull();
+
+    const unread = ProfileSettingsMenuView({
+      ...callbacks,
+      accountAppAttention: 'none',
+      inbox: { unreadCount: 3, onOpen },
+    });
+    expect(byTestId(unread, 'profile-open-inbox-unread-dot')).toBeDefined();
+    expect(byTestId(unread, 'profile-open-inbox').props.accessibilityLabel).toBe(
+      'Gesendet an dich. 3 neue Empfehlungen',
+    );
+    (byTestId(unread, 'profile-open-inbox').props.onPress as () => void)();
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
   it('derives Account & App attention for updates, check errors, and startup notes', () => {

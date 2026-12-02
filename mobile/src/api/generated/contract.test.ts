@@ -17,10 +17,14 @@ import {
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
 <<<<<<< HEAD
+<<<<<<< HEAD
     expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(171);
 =======
     expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(177);
 >>>>>>> claude/feat-playlist-folders
+=======
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(177);
+>>>>>>> claude/feat-send-to-friend
     expect(GENERATED_API_OPERATIONS.upload_events_api_diagnostics_events_post).toEqual({
       method: 'POST',
       path: '/api/diagnostics/events',

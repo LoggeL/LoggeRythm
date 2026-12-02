@@ -64,6 +64,7 @@ vi.mock('../data', () => ({
   queryKeys: { playlists: { owned: (scope: string) => ['playlists', 'owned', scope] } },
 }));
 vi.mock('../hooks/useBottomInset', () => ({ useBottomInset: () => 96 }));
+vi.mock('../components/social/FollowUserButton', () => ({ FollowUserButton: 'FollowUserButton' }));
 vi.mock('../tv', () => ({ TvFocusScope: 'TvFocusScope', useTvEnvironment: () => ({ isTv: false }) }));
 
 import type React from 'react';

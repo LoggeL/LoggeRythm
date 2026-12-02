@@ -29,7 +29,7 @@ import { resolveRemoteVisualState } from '../data/remoteState';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
-import { shareAlbum } from '../share/outboundShare';
+import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import { metrics, opacity, radii } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
@@ -190,8 +190,12 @@ export default function AlbumScreen(props: AlbumScreenProps) {
                   disabled={title.length === 0}
                   onPress={() => {
                     setRuntimeError(null);
-                    void shareAlbum(albumId, title, artistName).catch(() => {
-                      setRuntimeError(catalogStrings.common.shareFailed);
+                    openShareSheet({
+                      kind: 'album',
+                      albumId,
+                      title,
+                      artist: artistName,
+                      cover: cover.length > 0 ? cover : null,
                     });
                   }}
                 />

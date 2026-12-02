@@ -8,6 +8,7 @@ import type { Track } from '../api/types';
 import { navigateToSearch } from '../navigationActions';
 import { trackAlbumRoute, trackArtistRoute } from '../navigationLinks';
 import type { AlbumRouteParams, ArtistRouteParams } from '../screens/catalogModel';
+import type { OwnedPlaylistRouteParams } from '../screens/libraryModel';
 import type { TvNavDestinationKey } from '../tv';
 import type { RootStackParams } from './types';
 
@@ -179,6 +180,36 @@ export function openAlbumInActiveTab(params: AlbumRouteParams): 'opened' | 'not-
 /** Push a validated artist detail screen onto the active tab's stack (never hijacking to DiscoverTab). */
 export function openArtistInActiveTab(params: ArtistRouteParams): 'opened' | 'not-ready' {
   return openDetailInActiveTab('Artist', params);
+}
+
+/**
+ * Push a LoggeRythm playlist onto the active tab's stack, e.g. from the
+ * "Gesendet an dich" inbox above Profile. Back returns to the tab's screen.
+ */
+export function openPlaylistInActiveTab(params: OwnedPlaylistRouteParams): 'opened' | 'not-ready' {
+  if (!rootNavigation.isReady()) return 'not-ready';
+  const rootState = typeof rootNavigation.getRootState === 'function'
+    ? rootNavigation.getRootState()
+    : undefined;
+  const activeTab = resolveActiveTabName(rootState);
+  const topRoot = activeChildRoute(rootState);
+  const tabRoute = activeChildRoute(findTabsRoute(rootState)?.state);
+  const sectionState = tabRoute?.state;
+  const sectionKey = sectionState && 'key' in sectionState && typeof sectionState.key === 'string'
+    ? sectionState.key
+    : null;
+  if (topRoot !== null && topRoot.name !== 'Tabs') {
+    rootNavigation.navigate('Tabs', { screen: activeTab });
+  }
+  if (sectionKey !== null && typeof rootNavigation.dispatch === 'function') {
+    rootNavigation.dispatch({ ...StackActions.push('Playlist', params), target: sectionKey });
+    return 'opened';
+  }
+  rootNavigation.navigate('Tabs', {
+    screen: activeTab,
+    params: { screen: 'Playlist', params },
+  });
+  return 'opened';
 }
 
 /** Route global track actions through the active tab's stack while validating track refs. */

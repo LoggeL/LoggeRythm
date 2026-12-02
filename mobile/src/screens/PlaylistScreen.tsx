@@ -46,7 +46,7 @@ import { strings } from '../localization';
 import { useOfflineDownloads } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
 import { playTrackRow, playTracks, toggleShuffle } from '../player/controller';
-import { sharePlaylist } from '../share/outboundShare';
+import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import { colors, elevation, layout, radii, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
@@ -950,8 +950,12 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               ? () => {
                   closeSheet();
                   setRuntimeError(null);
-                  void sharePlaylist(props.playlistId, title).catch(() => {
-                    setRuntimeError(libraryStrings.playlist.shareFailed);
+                  openShareSheet({
+                    kind: 'playlist',
+                    playlistId: props.playlistId,
+                    title,
+                    owner: ownerName ?? '',
+                    cover: rawCoverUrl ?? null,
                   });
                 }
               : undefined

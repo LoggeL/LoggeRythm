@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import clear_session_cookie, get_current_user, has_password, hash_password
@@ -14,6 +14,7 @@ from ..config import STORAGE_DIR
 from ..db.models import (
     FollowedArtist,
     ImportJob,
+    InboxItem,
     InviteCode,
     OAuthExchangeCode,
     OAuthState,
@@ -30,6 +31,7 @@ from ..db.models import (
     StoredTrack,
     TrackRequest,
     User,
+    UserFollow,
     UserPlaybackState,
 )
 from ..db.session import get_db
@@ -278,6 +280,16 @@ def purge_user_account(db: Session, user: User) -> None:
     db.execute(delete(ImportJob).where(ImportJob.user_id == user_id))
     db.execute(delete(UserPlaybackState).where(UserPlaybackState.user_id == user_id))
     db.execute(delete(PartyMember).where(PartyMember.user_id == user_id))
+    db.execute(
+        delete(InboxItem).where(
+            or_(InboxItem.sender_id == user_id, InboxItem.recipient_id == user_id)
+        )
+    )
+    db.execute(
+        delete(UserFollow).where(
+            or_(UserFollow.follower_id == user_id, UserFollow.followee_id == user_id)
+        )
+    )
     db.execute(delete(PlaylistCollaborator).where(PlaylistCollaborator.user_id == user_id))
     db.execute(
         update(Playlist)

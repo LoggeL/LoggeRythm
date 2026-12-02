@@ -88,6 +88,10 @@ vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({ user: null, logout: vi.fn() }),
 }));
 vi.mock('../auth/presentationError', () => ({ presentError: vi.fn() }));
+vi.mock('../social/sendToFriend/queries', () => ({
+  useSocialScope: () => 'scope',
+  useInboxUnreadCount: () => ({ data: 0 }),
+}));
 vi.mock('../config', () => ({
   getCurrentApiBase: () => 'https://music.example.test',
   PRODUCTION_API_BASE: 'https://loggerythm.logge.top',

@@ -16,6 +16,7 @@ import {
   blendResultMembers,
 } from '../components/blend/blendMembers';
 import { LibraryPlaylistRow } from '../components/library/LibraryRows';
+import { FollowUserButton } from '../components/social/FollowUserButton';
 import {
   ActionButton,
   AppText,
@@ -360,12 +361,15 @@ export default function UserProfileScreen({
         onOpenArtist={onOpenArtist}
         blendSection={
           profile === undefined ? null : (
-            <TasteBlendCard
-              partner={profile}
-              partnerName={profileDisplayName(profile, name)}
-              apiBase={apiBase}
-              onOpenPlaylist={onOpenPlaylist}
-            />
+            <>
+              <FollowUserButton userId={profile.id} name={profileDisplayName(profile, name)} />
+              <TasteBlendCard
+                partner={profile}
+                partnerName={profileDisplayName(profile, name)}
+                apiBase={apiBase}
+                onOpenPlaylist={onOpenPlaylist}
+              />
+            </>
           )
         }
       />

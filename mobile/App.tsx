@@ -11,6 +11,7 @@ import AuthBackdrop from './src/components/AuthBackdrop';
 import BrandLockup from './src/components/BrandLockup';
 import SessionRestoreError from './src/components/SessionRestoreError';
 import TrackActionsHost from './src/components/TrackActionsHost';
+import ShareSheetHost from './src/components/social/ShareSheetHost';
 import ConnectivityBanner from './src/components/ConnectivityBanner';
 import GoogleLinkCallbackHost from './src/components/GoogleLinkCallbackHost';
 import { AppText } from './src/components/ui/AppText';
@@ -120,6 +121,7 @@ export default function App() {
               <NotificationFavoriteHost />
               <Gate />
               <TrackActionsHost />
+              <ShareSheetHost />
             </AuthProvider>
           </QueryClientProvider>
         </LocaleHydrationGate>
