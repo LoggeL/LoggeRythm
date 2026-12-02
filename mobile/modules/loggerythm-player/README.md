@@ -117,8 +117,9 @@ per second through `LoggeRythmPlayerProgress`: `schemaVersion`,
 the same payload. JS applies it to the held snapshot only when the current item
 and queue length match, and re-reads the full snapshot with `getSnapshot()`
 when they do not or when the revision is newer than the one it holds. The
-ticker keeps running with the screen off, because Connect position publishing
-and playback-error recovery read the position in the background. It exists only
+ticker keeps running with the screen off and the app in the background, because
+playback-error recovery, party drift correction and Connect position publishing
+read the position there. It exists only
 while at least one native event listener is registered and stops on pause,
 listener removal, and module invalidation.
 

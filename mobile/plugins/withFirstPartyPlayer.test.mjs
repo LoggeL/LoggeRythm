@@ -394,6 +394,14 @@ describe('loggerythm-player Android library contract', () => {
     expect(source).toContain('"snapshotEvent" to SNAPSHOT_EVENT');
     expect(source).toContain('"playerEvent" to PLAYER_EVENT');
     expect(source).toContain('"progressEvent" to PROGRESS_EVENT');
+    // The 1 Hz ticker sends progress only; the queue goes out only from Media3 player events.
+    expect(playerModule()).toMatch(
+      /private val progressTicker = object : Runnable \{[\s\S]*?emitProgress\(active\)[\s\S]*?\n  \}/,
+    );
+    expect(playerModule()).not.toMatch(
+      /private val progressTicker = object : Runnable \{[^}]*emitSnapshot/,
+    );
+    expect(playerModule()).toMatch(/\.emit\(PROGRESS_EVENT, payload\)/);
     expect(source).toContain('fun setup(optionsJson: String, promise: Promise)');
     expect(source).toContain('fun command(name: String, payloadJson: String, promise: Promise)');
     expect(source).toContain('fun setBrowseTree(treeJson: String, promise: Promise)');

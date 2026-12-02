@@ -330,7 +330,9 @@ class LoggeRythmPlayerModule(
       progressTickerScheduled = false
       val active = controller ?: return
       if (!shouldRunProgressTicker(active)) return
-      // Only position/play state moves every second; the queue goes out from onEvents.
+      // Progress only: the queue and its Track extras go out from playerListener.onEvents as
+      // full snapshots. The ticker keeps running in the background on purpose: playback
+      // recovery, party drift correction and Connect positions read this progress.
       emitProgress(active)
       updateProgressTicker(active)
     }

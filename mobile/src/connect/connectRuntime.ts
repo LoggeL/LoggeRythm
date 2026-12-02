@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { decodeTrack } from '../api/decoders';
 import type { ConnectCommandAction, ConnectRepeatMode, Track } from '../api/types';
 import { getConnectivitySnapshot, subscribeConnectivity } from '../connectivity/store';
@@ -34,7 +35,11 @@ import Player from '../player/player';
 import { queueStableIdOf } from '../player/queueContract';
 import { installActiveConnectRouter } from './activeConnect';
 import { connectRepeatToPlayer, type ConnectSessionSnapshot } from './connectModel';
-import { ConnectSession, useConnectSessionSnapshot } from './connectSession';
+import {
+  ConnectSession,
+  useConnectSessionSnapshot,
+  type ConnectAppState,
+} from './connectSession';
 import { openConnectSocket } from './connectSocket';
 import {
   loadConnectDeviceIdentity,
@@ -218,6 +223,13 @@ export function connectSession(): ConnectSession {
       },
       isOnline: () => getConnectivitySnapshot().status !== 'offline',
       subscribeConnectivity,
+      getAppState: () => AppState.currentState as ConnectAppState,
+      subscribeAppState: (listener) => {
+        const subscription = AppState.addEventListener('change', (next) => {
+          listener(next as ConnectAppState);
+        });
+        return () => subscription.remove();
+      },
       getActivePartyState: () => {
         const party = activePartyRouter();
         return {

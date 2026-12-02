@@ -12,6 +12,7 @@ import { strings } from '../localization';
 import { PlaybackState, type PlayerSnapshot } from '../player/playerPort';
 import {
   IDLE_CONNECT_SNAPSHOT,
+  localConnectPlaybackSignature,
   localSnapshotToConnectPlayback,
   MOBILE_CONNECT_CAPABILITIES,
   validateConnectDeviceName,
@@ -26,8 +27,22 @@ import type {
 import type { ConnectDeviceIdentity } from './deviceIdentity';
 
 export const CONNECT_RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
-export const CONNECT_PLAYBACK_TICK_MS = 3_000;
+/**
+ * Drift correction while this device is the active player. Structural changes (track, play
+ * state, queue, shuffle, repeat) are published immediately; receivers extrapolate the playhead
+ * from position_sec + updated_at, so the periodic resend only corrects slow drift.
+ */
+export const CONNECT_PLAYBACK_TICK_MS = 15_000;
 export const CONNECT_COMMAND_TIMEOUT_MS = 10_000;
+/**
+ * How long a backgrounded phone that is not the active, playing device keeps its Connect socket.
+ * After that it disconnects on purpose (phase 'idle', no error) so other devices' playback frames
+ * stop waking the radio, and reconnects as soon as the app is active again.
+ */
+export const CONNECT_BACKGROUND_GRACE_MS = 45_000;
+
+/** React Native AppState values, as reported by `AppState.currentState`. */
+export type ConnectAppState = 'active' | 'background' | 'inactive' | 'unknown' | 'extension';
 
 export interface ConnectSessionPlayer {
   subscribe(listener: () => void): () => void;
@@ -49,6 +64,8 @@ export interface ConnectSessionDependencies {
   player: ConnectSessionPlayer;
   isOnline(): boolean;
   subscribeConnectivity(listener: () => void): () => void;
+  getAppState(): ConnectAppState;
+  subscribeAppState(listener: (state: ConnectAppState) => void): () => void;
   getActivePartyState(): { code: string | null; isHost: boolean; controlOnly: boolean };
   now(): number;
   setTimeout(callback: () => void, ms: number): unknown;
@@ -65,16 +82,29 @@ interface PendingRequest {
   reject(error: Error): void;
 }
 
-function playbackSignature(playback: ConnectPlaybackInput): string {
-  return JSON.stringify([
-    playback.current_index,
-    playback.is_playing,
-    playback.shuffle,
-    playback.repeat,
-    playback.queue_context,
-    playback.queue.map((t) => t.id),
-    playback.origins,
-  ]);
+/** The snapshot fields Connect publishes on; a progress-only player tick changes none of them. */
+interface LocalPlayerStructure {
+  readonly queue: Readonly<PlayerSnapshot>['queue'];
+  readonly activeIndex: number | null;
+  readonly isPlaying: boolean;
+  readonly playbackState: PlaybackState;
+  readonly repeatMode: Readonly<PlayerSnapshot>['repeatMode'];
+  readonly queuePersistence: Readonly<PlayerSnapshot>['queuePersistence'];
+}
+
+function sameLocalPlayerStructure(
+  left: LocalPlayerStructure | null,
+  snap: Readonly<PlayerSnapshot>,
+): boolean {
+  return (
+    left !== null
+    && left.queue === snap.queue
+    && left.activeIndex === snap.activeIndex
+    && left.isPlaying === snap.isPlaying
+    && left.playbackState === snap.playbackState
+    && left.repeatMode === snap.repeatMode
+    && left.queuePersistence === snap.queuePersistence
+  );
 }
 
 function deriveSnapshot(
@@ -129,6 +159,13 @@ export class ConnectSession {
   private playbackTickTimer: unknown = null;
   private unsubscribePlayer: (() => void) | null = null;
   private unsubscribeConnectivity: (() => void) | null = null;
+  private unsubscribeAppState: (() => void) | null = null;
+  /** `now()` when the app went to the background; null while active. */
+  private backgroundedAt: number | null = null;
+  private backgroundGraceTimer: unknown = null;
+  /** The socket was closed on purpose because the app sat idle in the background. */
+  private parkedInBackground = false;
+  private lastLocalStructure: LocalPlayerStructure | null = null;
   private applyingRemoteDepth = 0;
   private lastPublishedSignature: string | null = null;
   private lastLocalWasPlaying = false;
@@ -175,6 +212,8 @@ export class ConnectSession {
     this.identity = identity;
     this.unsubscribePlayer = this.deps.player.subscribe(() => this.onLocalPlayerChanged());
     this.unsubscribeConnectivity = this.deps.subscribeConnectivity(() => this.onConnectivityChanged());
+    this.unsubscribeAppState = this.deps.subscribeAppState((state) => this.onAppStateChanged(state));
+    if (this.deps.getAppState() === 'background') this.enterBackground();
     this.playbackTickTimer = this.deps.setInterval(
       () => this.onPlaybackTick(),
       CONNECT_PLAYBACK_TICK_MS,
@@ -220,11 +259,17 @@ export class ConnectSession {
     this.unsubscribePlayer = null;
     this.unsubscribeConnectivity?.();
     this.unsubscribeConnectivity = null;
+    this.unsubscribeAppState?.();
+    this.unsubscribeAppState = null;
+    this.clearBackgroundGraceTimer();
+    this.backgroundedAt = null;
+    this.parkedInBackground = false;
     if (this.playbackTickTimer !== null) {
       this.deps.clearInterval(this.playbackTickTimer);
       this.playbackTickTimer = null;
     }
     this.lastPublishedSignature = null;
+    this.lastLocalStructure = null;
     this.lastLocalWasPlaying = false;
     this.publish({
       phase: 'idle',
@@ -498,8 +543,104 @@ export class ConnectSession {
     }
   }
 
+  private onAppStateChanged(state: ConnectAppState): void {
+    if (!this.started) return;
+    if (state === 'background') {
+      this.enterBackground();
+      return;
+    }
+    if (state !== 'active') return;
+    this.backgroundedAt = null;
+    this.clearBackgroundGraceTimer();
+    if (!this.parkedInBackground) return;
+    this.unparkFromBackground();
+  }
+
+  private enterBackground(): void {
+    if (this.backgroundedAt !== null) return;
+    this.backgroundedAt = this.deps.now();
+    this.clearBackgroundGraceTimer();
+    // JS timers may not fire while Android has the app in the background; server frames (the
+    // 20 s server ping included) also re-check the grace below, so parking never depends on
+    // this timer alone.
+    this.backgroundGraceTimer = this.deps.setTimeout(() => {
+      this.backgroundGraceTimer = null;
+      this.maybeParkInBackground();
+    }, CONNECT_BACKGROUND_GRACE_MS);
+  }
+
+  private clearBackgroundGraceTimer(): void {
+    if (this.backgroundGraceTimer === null) return;
+    this.deps.clearTimeout(this.backgroundGraceTimer);
+    this.backgroundGraceTimer = null;
+  }
+
+  private isLocalPlaybackActive(): boolean {
+    const snap = this.deps.player.getSnapshot();
+    return (
+      snap.activeIndex !== null
+      && (snap.isPlaying || snap.playbackState === PlaybackState.Buffering)
+    );
+  }
+
+  /**
+   * Close the socket of a phone that has been in the background past the grace period and is not
+   * the active, playing Connect device. This is an intentional, silent disconnect (phase 'idle',
+   * no error): the phone simply leaves other devices' lists until the app is opened again. The
+   * active playing phone, a remote command or activation in flight, and pending requests always
+   * keep the socket, so local playback is never affected.
+   */
+  private maybeParkInBackground(): void {
+    if (
+      !this.started
+      || this.parkedInBackground
+      || this.backgroundedAt === null
+      || this.deps.now() - this.backgroundedAt < CONNECT_BACKGROUND_GRACE_MS
+      || this.applyingRemoteDepth > 0
+      || this.pendingRequests.size > 0
+    ) {
+      return;
+    }
+    // A phone that plays locally is (or is about to become, via take_active / claim) the active
+    // device. Only a non-host Jam follower plays without ever claiming Connect.
+    if (this.isLocalPlaybackActive()) {
+      const party = this.deps.getActivePartyState();
+      if (this.snapshot.isSelfActive || party.code === null || party.isHost) return;
+    }
+    if (this.socket === null && this.reconnectTimer === null) return;
+    this.parkedInBackground = true;
+    this.teardownConnection('App backgrounded');
+    this.lastPublishedSignature = null;
+    this.lastLocalStructure = null;
+    this.publish({
+      ...this.currentBase(),
+      phase: 'idle',
+      state: null,
+      transferringToDeviceId: null,
+      error: null,
+    });
+  }
+
+  private unparkFromBackground(): void {
+    this.parkedInBackground = false;
+    if (!this.started || this.identity === null || !this.identity.enabled) return;
+    if (!this.deps.isOnline()) {
+      this.publish({ ...this.currentBase(), phase: 'offline', error: null });
+      return;
+    }
+    this.reconnectAttempt = 0;
+    this.teardownConnection('Reconnecting');
+    void this.connect(this.generation, false);
+  }
+
   private async connect(gen: number, reconnecting: boolean): Promise<void> {
-    if (!this.started || this.generation !== gen || this.identity === null || !this.identity.enabled) {
+    if (
+      !this.started
+      || this.generation !== gen
+      || this.identity === null
+      || !this.identity.enabled
+      || this.parkedInBackground
+    ) {
       return;
     }
     const identity = this.identity;
@@ -522,6 +663,7 @@ export class ConnectSession {
         onFrame: (frame) => {
           if (this.generation !== gen || this.socket !== handle) return;
           this.onServerFrame(handle, frame);
+          if (this.backgroundedAt !== null) this.maybeParkInBackground();
         },
         onProtocolError: (error) => {
           if (this.generation !== gen || this.socket !== handle) return;
@@ -538,7 +680,7 @@ export class ConnectSession {
       this.handleDisconnect(gen, detail, false, false);
       return;
     }
-    if (this.generation !== gen || !this.started) {
+    if (this.generation !== gen || !this.started || this.parkedInBackground) {
       handle.close();
       return;
     }
@@ -593,7 +735,7 @@ export class ConnectSession {
     replaced: boolean,
   ): void {
     this.teardownConnection(reason);
-    if (!this.started || this.generation !== gen) return;
+    if (!this.started || this.generation !== gen || this.parkedInBackground) return;
     if (this.identity !== null && !this.identity.enabled) return;
 
     if (!this.deps.isOnline()) {
@@ -637,7 +779,14 @@ export class ConnectSession {
   }
 
   private onConnectivityChanged(): void {
-    if (!this.started || this.identity === null || !this.identity.enabled) return;
+    if (
+      !this.started
+      || this.identity === null
+      || !this.identity.enabled
+      || this.parkedInBackground
+    ) {
+      return;
+    }
     if (!this.deps.isOnline()) {
       this.teardownConnection('Offline');
       this.publish({
@@ -675,6 +824,7 @@ export class ConnectSession {
           }
         }, frame.heartbeat_interval_sec * 1000);
         this.lastPublishedSignature = null;
+        this.lastLocalStructure = null;
         this.publish({
           ...this.currentBase(),
           phase: 'connected',
@@ -781,6 +931,7 @@ export class ConnectSession {
       await this.deps.player.applyActivatedPlayback(playback);
       this.lastLocalWasPlaying = playback.is_playing;
       this.lastPublishedSignature = null;
+      this.lastLocalStructure = null;
       if (this.snapshot.isSelfActive) {
         this.publishLocalPlaybackState(false, true);
       }
@@ -831,6 +982,7 @@ export class ConnectSession {
       await this.deps.player.executeRemoteCommand(action, payload);
       sendAck(true);
       this.lastPublishedSignature = null;
+      this.lastLocalStructure = null;
       this.publishLocalPlaybackState(false, true);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
@@ -841,10 +993,30 @@ export class ConnectSession {
   }
 
   private onLocalPlayerChanged(): void {
+    if (this.parkedInBackground) {
+      // Playback started on this phone while it was parked (notification, Android Auto, alarm):
+      // reconnect so it registers with take_active and becomes the active device again.
+      const party = this.deps.getActivePartyState();
+      if (this.isLocalPlaybackActive() && (party.code === null || party.isHost)) {
+        this.unparkFromBackground();
+      }
+      return;
+    }
     if (this.applyingRemoteDepth > 0 || this.socket === null || this.snapshot.phase !== 'connected') {
       return;
     }
     const snap = this.deps.player.getSnapshot();
+    // The player store publishes every progress tick (about 1 Hz while playing, also with the
+    // screen off). Connect only cares about structure; receivers extrapolate the position.
+    if (sameLocalPlayerStructure(this.lastLocalStructure, snap)) return;
+    this.lastLocalStructure = {
+      queue: snap.queue,
+      activeIndex: snap.activeIndex,
+      isPlaying: snap.isPlaying,
+      playbackState: snap.playbackState,
+      repeatMode: snap.repeatMode,
+      queuePersistence: snap.queuePersistence,
+    };
     const isNowPlaying =
       snap.activeIndex !== null
       && (snap.isPlaying || snap.playbackState === PlaybackState.Buffering);
@@ -883,12 +1055,15 @@ export class ConnectSession {
 
   private publishLocalPlaybackState(claimActive: boolean, force: boolean): void {
     if (this.socket === null || this.snapshot.phase !== 'connected') return;
+    const snap = this.deps.player.getSnapshot();
+    const contextShuffleEnabled = this.deps.player.isContextShuffleEnabled();
     let playback: ConnectPlaybackInput;
+    let sig: string;
     try {
-      playback = localSnapshotToConnectPlayback(
-        this.deps.player.getSnapshot(),
-        this.deps.player.isContextShuffleEnabled(),
-      );
+      // The cheap structural signature decides first; Track[] is only built for a real send.
+      sig = localConnectPlaybackSignature(snap, contextShuffleEnabled);
+      if (!force && !claimActive && sig === this.lastPublishedSignature) return;
+      playback = localSnapshotToConnectPlayback(snap, contextShuffleEnabled);
     } catch (error) {
       this.publish({
         ...this.currentBase(),
@@ -898,8 +1073,6 @@ export class ConnectSession {
       });
       return;
     }
-    const sig = playbackSignature(playback);
-    if (!force && !claimActive && sig === this.lastPublishedSignature) return;
     this.lastPublishedSignature = sig;
     try {
       this.socket.send({

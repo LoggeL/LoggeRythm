@@ -8,9 +8,12 @@ import type {
 } from '../api/types';
 import { PlaybackState, RepeatMode, type PlayerSnapshot } from '../player/playerPort';
 import {
+  CONNECT_BACKGROUND_GRACE_MS,
   CONNECT_COMMAND_TIMEOUT_MS,
+  CONNECT_PLAYBACK_TICK_MS,
   CONNECT_RECONNECT_DELAYS_MS,
   ConnectSession,
+  type ConnectAppState,
   type ConnectSessionDependencies,
 } from './connectSession';
 import type { ConnectSocketHandlers } from './connectSocket';
@@ -111,12 +114,15 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
   const timers: { callback: () => void; ms: number; interval: boolean; cleared: boolean }[] = [];
   const playerListeners = new Set<() => void>();
   const connectivityListeners = new Set<() => void>();
+  const appStateListeners = new Set<(next: ConnectAppState) => void>();
   const sentFrames: ConnectClientFrame[] = [];
   const sockets: { handlers: ConnectSocketHandlers; close: ReturnType<typeof vi.fn> }[] = [];
   const state = {
     online: options.online ?? true,
     snapshot: playerSnapshot(),
     party: { code: null as string | null, isHost: false, controlOnly: false },
+    appState: 'active' as ConnectAppState,
+    nowMs: Date.parse('2026-11-24T00:00:05Z'),
   };
 
   const deps: ConnectSessionDependencies = {
@@ -154,8 +160,13 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
       connectivityListeners.add(listener);
       return () => connectivityListeners.delete(listener);
     }),
+    getAppState: vi.fn(() => state.appState),
+    subscribeAppState: vi.fn((listener: (next: ConnectAppState) => void) => {
+      appStateListeners.add(listener);
+      return () => appStateListeners.delete(listener);
+    }),
     getActivePartyState: vi.fn(() => state.party),
-    now: vi.fn(() => Date.parse('2026-11-24T00:00:05Z')),
+    now: vi.fn(() => state.nowMs),
     setTimeout: vi.fn((callback: () => void, ms: number) => {
       const entry = { callback, ms, interval: false, cleared: false };
       timers.push(entry);
@@ -188,7 +199,23 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
   const emitConnectivityChange = () => {
     for (const listener of [...connectivityListeners]) listener();
   };
-  return { session, deps, state, sentFrames, sockets, timers, tick, settle, emitPlayerChange, emitConnectivityChange };
+  const emitAppState = (next: ConnectAppState) => {
+    state.appState = next;
+    for (const listener of [...appStateListeners]) listener(next);
+  };
+  return {
+    session,
+    deps,
+    state,
+    sentFrames,
+    sockets,
+    timers,
+    tick,
+    settle,
+    emitPlayerChange,
+    emitConnectivityChange,
+    emitAppState,
+  };
 }
 
 describe('ConnectSession', () => {
@@ -426,6 +453,137 @@ describe('ConnectSession', () => {
     expect(corrupt.sockets[0].close).toHaveBeenCalledOnce();
     expect(corrupt.session.getSnapshot().phase).toBe('error');
     expect(corrupt.session.getSnapshot().error).toContain('corrupt-1');
+  });
+
+  it('publishes local playback on structural changes only and resends just as slow drift correction', async () => {
+    const h = harness();
+    h.state.snapshot = playerSnapshot({ isPlaying: true });
+    await h.session.start();
+    h.sockets[0].handlers.onOpen();
+    h.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('phone-1', [device('phone-1'), device('web-1')]),
+    });
+    h.sentFrames.length = 0;
+
+    h.emitPlayerChange();
+    expect(h.sentFrames).toHaveLength(1);
+    expect(h.sentFrames[0]).toMatchObject({ type: 'playback_state' });
+
+    // Progress-only ticks keep the queue reference: nothing is projected or sent.
+    for (let second = 13; second < 20; second += 1) {
+      h.state.snapshot = {
+        ...h.state.snapshot,
+        progress: { ...h.state.snapshot.progress, position: second },
+      };
+      h.emitPlayerChange();
+    }
+    expect(h.sentFrames).toHaveLength(1);
+    expect(h.deps.player.isContextShuffleEnabled).toHaveBeenCalledTimes(2);
+
+    // The periodic tick resends the full state (position drift correction) while playing.
+    expect(CONNECT_PLAYBACK_TICK_MS).toBeGreaterThanOrEqual(10_000);
+    h.tick(CONNECT_PLAYBACK_TICK_MS);
+    expect(h.sentFrames).toHaveLength(2);
+    expect(h.sentFrames[1]).toMatchObject({
+      type: 'playback_state',
+      state: { position_sec: 19, is_playing: true },
+    });
+
+    // A structural change (pause) publishes immediately.
+    h.state.snapshot = { ...h.state.snapshot, isPlaying: false };
+    h.emitPlayerChange();
+    expect(h.sentFrames).toHaveLength(3);
+    expect(h.sentFrames[2]).toMatchObject({ state: { is_playing: false } });
+
+    // Paused: the tick sends nothing.
+    h.tick(CONNECT_PLAYBACK_TICK_MS);
+    expect(h.sentFrames).toHaveLength(3);
+  });
+
+  it('parks the socket of an idle backgrounded phone without an error and reconnects on resume', async () => {
+    const h = harness();
+    await h.session.start();
+    h.sockets[0].handlers.onOpen();
+    h.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('web-1', [device('phone-1'), device('web-1')]),
+    });
+
+    h.emitAppState('background');
+    // Within the grace period remote frames are still handled.
+    h.state.nowMs += CONNECT_BACKGROUND_GRACE_MS - 1;
+    h.sockets[0].handlers.onFrame({ type: 'ping', ts: '2026-11-24T00:01:00Z' });
+    expect(h.sockets[0].close).not.toHaveBeenCalled();
+    expect(h.session.getSnapshot().phase).toBe('connected');
+
+    // Past the grace a server frame parks it even when JS timers were paused.
+    h.state.nowMs += 1;
+    h.sockets[0].handlers.onFrame({ type: 'ping', ts: '2026-11-24T00:01:00Z' });
+    expect(h.sockets[0].close).toHaveBeenCalledOnce();
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'idle', error: null, state: null });
+
+    // No reconnect while parked, not even on a connectivity change.
+    h.emitConnectivityChange();
+    h.tick(CONNECT_RECONNECT_DELAYS_MS[0]);
+    await h.settle();
+    expect(h.sockets).toHaveLength(1);
+
+    h.emitAppState('active');
+    await h.settle();
+    expect(h.sockets).toHaveLength(2);
+    expect(h.session.getSnapshot().phase).toBe('connecting');
+    h.sockets[1].handlers.onOpen();
+    expect(h.sentFrames[h.sentFrames.length - 1]).toMatchObject({ type: 'register' });
+  });
+
+  it('keeps the socket of the active playing phone in the background and reconnects a parked phone that starts playing', async () => {
+    const active = harness();
+    active.state.snapshot = playerSnapshot({ isPlaying: true });
+    await active.session.start();
+    active.sockets[0].handlers.onOpen();
+    active.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('phone-1', [device('phone-1'), device('web-1')]),
+    });
+    active.emitAppState('background');
+    active.state.nowMs += CONNECT_BACKGROUND_GRACE_MS * 10;
+    active.tick(CONNECT_BACKGROUND_GRACE_MS);
+    active.sockets[0].handlers.onFrame({ type: 'ping', ts: '2026-11-24T00:01:00Z' });
+    expect(active.sockets[0].close).not.toHaveBeenCalled();
+    expect(active.session.getSnapshot().phase).toBe('connected');
+
+    const idle = harness();
+    await idle.session.start();
+    idle.sockets[0].handlers.onOpen();
+    idle.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('web-1', [device('phone-1'), device('web-1')]),
+    });
+    idle.emitAppState('background');
+    idle.state.nowMs += CONNECT_BACKGROUND_GRACE_MS;
+    idle.tick(CONNECT_BACKGROUND_GRACE_MS);
+    expect(idle.sockets[0].close).toHaveBeenCalledOnce();
+    expect(idle.session.getSnapshot().phase).toBe('idle');
+
+    // Playback starts from the notification / Android Auto while parked.
+    idle.state.snapshot = playerSnapshot({ isPlaying: true });
+    idle.emitPlayerChange();
+    await idle.settle();
+    expect(idle.sockets).toHaveLength(2);
+    idle.sockets[1].handlers.onOpen();
+    expect(idle.sentFrames[idle.sentFrames.length - 1]).toMatchObject({
+      type: 'register',
+      take_active: true,
+    });
   });
 
   it('uses reference-counted remote-apply depth so overlapping commands never leak local player events', async () => {
