@@ -179,11 +179,15 @@ export interface PlaybackSettings {
   /** Beat-matched DJ transitions; only the Android player implements them. */
   dj_transitions_enabled?: boolean;
   privacy: PrivacySettings;
+  /** End (ISO UTC) of the active private listening session, `null` when off. */
+  private_session_until?: string | null;
 }
 
 /** PATCH /me/settings body: omitted fields stay unchanged. */
-export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy">> & {
+export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy" | "private_session_until">> & {
   privacy?: Partial<PrivacySettings>;
+  /** `true` (re)starts a 6-hour private listening session, `false` ends it. */
+  private_session?: boolean;
 };
 
 export type DiagnosticKind = "smart" | "dj" | "mixer" | "background" | "alarm";

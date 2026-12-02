@@ -185,6 +185,8 @@ export interface PlaybackSettingsUpdate {
   share_listening_activity?: boolean | null;
   dj_transitions_enabled?: boolean | null;
   privacy?: PrivacySettingsUpdate | null;
+  /** `true` (re)starts a 6-hour private listening session, `false` ends it. */
+  private_session?: boolean | null;
 }
 
 export interface PartyCreateRequest {

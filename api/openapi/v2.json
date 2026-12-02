@@ -4744,6 +4744,18 @@
           "privacy": {
             "$ref": "#/components/schemas/PrivacySettings"
           },
+          "private_session_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private Session Until"
+          },
           "share_listening_activity": {
             "default": false,
             "title": "Share Listening Activity",
@@ -4818,6 +4830,17 @@
                 "type": "null"
               }
             ]
+          },
+          "private_session": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private Session"
           },
           "share_listening_activity": {
             "anyOf": [

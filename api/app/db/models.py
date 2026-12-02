@@ -87,6 +87,10 @@ class User(Base):
     privacy_diagnostics_include_tracks: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # Private listening session: until this instant (naive UTC) plays are not
+    # recorded and the user is hidden from friends activity. See
+    # services/private_session.py.
+    private_session_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
     playlists: Mapped[list["Playlist"]] = relationship(

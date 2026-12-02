@@ -1,6 +1,7 @@
 """User profile: avatar upload/serving and public profile pages."""
 import glob
 import os
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
@@ -42,6 +43,7 @@ from ..schemas.track import ArtistSummary
 from ..services import connect_hub, party_bus, playlist_bus, social_bus
 from ..services import diagnostics as diagnostics_service
 from ..services import playlist_folders as folder_service
+from ..services import private_session as private_session_service
 from ..uploads import image_extension, save_image_upload
 from .playlists import build_playlist_summaries
 
@@ -110,6 +112,9 @@ class PlaybackSettings(BaseModel):
     share_listening_activity: bool = False
     dj_transitions_enabled: bool = False
     privacy: PrivacySettings
+    # End (UTC) of the active private listening session, ``null`` when off.
+    # While set, plays are not recorded and friends activity hides the user.
+    private_session_until: datetime | None = None
 
 
 class PlaybackSettingsUpdate(BaseModel):
@@ -119,6 +124,8 @@ class PlaybackSettingsUpdate(BaseModel):
     share_listening_activity: bool | None = None
     dj_transitions_enabled: bool | None = None
     privacy: PrivacySettingsUpdate | None = None
+    # ``true`` (re)starts a 6-hour private listening session, ``false`` ends it.
+    private_session: bool | None = None
 
 
 def _user_out(u: User) -> UserOut:
@@ -152,6 +159,7 @@ def _playback_settings(user: User) -> PlaybackSettings:
             diagnostics_audio_performance=bool(user.privacy_diagnostics_audio_performance),
             diagnostics_include_tracks=bool(user.privacy_diagnostics_include_tracks),
         ),
+        private_session_until=private_session_service.private_session_until(user),
     )
 
 
@@ -386,6 +394,13 @@ def update_settings(
         user.dj_transitions_enabled = body.dj_transitions_enabled
     if privacy is not None:
         _apply_diagnostics_privacy(db, user, privacy)
+    if body.private_session is not None:
+        if body.private_session:
+            private_session_service.start_private_session(user)
+        else:
+            private_session_service.end_private_session(user)
+        # Friends activity must drop (or re-show) the user right away.
+        activity_changed = True
     db.commit()
     db.refresh(user)
     if activity_changed:

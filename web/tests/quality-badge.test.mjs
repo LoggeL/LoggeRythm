@@ -172,6 +172,7 @@ await compileInto(
   [
     ["@/lib/audioEffects", "src/lib/audioEffects.ts"],
     ["@/lib/audioIntelligence", "src/lib/audioIntelligence.ts"],
+    ["@/lib/privateSession", "src/lib/privateSession.ts"],
     ["@/lib/trackSwap", "src/lib/trackSwap.ts"],
     ["@/components/icons", "src/components/icons.tsx"],
     ["@/components/ui/Tooltip", "src/components/ui/Tooltip.tsx"],
