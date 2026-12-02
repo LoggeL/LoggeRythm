@@ -421,6 +421,18 @@ export interface StringCatalog {
     wifiOnlyLabel: string;
     wifiOnlySaveFailed: string;
     wifiRequiredError: string;
+    autoLikedLabel: string;
+    autoLikedHint: string;
+    autoLikedProgress: (offline: number, total: number) => string;
+    autoLikedSyncing: string;
+    autoLikedWaitingForWifi: string;
+    autoLikedWifiOnlyLabel: string;
+    autoLikedSaveFailed: string;
+    autoLikedLikesFailed: string;
+    autoLikedLoadFailed: string;
+    autoLikedFailedTitle: string;
+    autoLikedFailed: (count: number) => string;
+    autoLikedRetry: string;
     playTopTrack: (title: string) => string;
     openTopArtist: (name: string) => string;
     statActionFailed: string;
@@ -1815,6 +1827,21 @@ export const de: StringCatalog = {
     wifiOnlySaveFailed: 'WLAN-Einstellung konnte nicht gespeichert werden.',
     wifiRequiredError:
       'Downloads sind auf WLAN beschränkt. Verbinde dich mit einem WLAN oder ändere die Einstellung im Profil.',
+    autoLikedLabel: 'Lieblingstitel automatisch offline',
+    autoLikedHint:
+      'Neue Lieblingstitel werden automatisch geladen. Deine eigenen Downloads bleiben beim Entfernen erhalten.',
+    autoLikedProgress: (offline, total) => `${offline} von ${total} Lieblingstiteln offline`,
+    autoLikedSyncing: 'Lieblingstitel werden heruntergeladen …',
+    autoLikedWaitingForWifi: 'Wartet auf WLAN',
+    autoLikedWifiOnlyLabel: 'Lieblingstitel nur über WLAN laden',
+    autoLikedSaveFailed: 'Einstellung für Lieblingstitel konnte nicht gespeichert werden.',
+    autoLikedLikesFailed: 'Lieblingstitel konnten nicht geladen werden.',
+    autoLikedLoadFailed: 'Einstellung für Lieblingstitel konnte nicht gelesen werden.',
+    autoLikedFailedTitle: 'Nicht alle Lieblingstitel offline',
+    autoLikedFailed: (count) => (count === 1
+      ? '1 Lieblingstitel konnte nicht heruntergeladen werden.'
+      : `${count} Lieblingstitel konnten nicht heruntergeladen werden.`),
+    autoLikedRetry: 'Fehlgeschlagene Lieblingstitel erneut laden',
     playTopTrack: (title) => `Top-Titel „${title}“ abspielen`,
     openTopArtist: (name) => `Top-Künstler:in ${name} öffnen`,
     statActionFailed: 'Konnte aus der Statistik nicht geöffnet werden.',
@@ -3169,6 +3196,21 @@ export const en: StringCatalog = {
     wifiOnlySaveFailed: 'Could not save Wi-Fi preference.',
     wifiRequiredError:
       'Downloads are restricted to Wi-Fi. Connect to Wi-Fi or change this setting in Profile.',
+    autoLikedLabel: 'Keep liked songs offline',
+    autoLikedHint:
+      'New liked songs download automatically. Songs you downloaded yourself stay when you unlike them.',
+    autoLikedProgress: (offline, total) => `${offline} of ${total} liked songs offline`,
+    autoLikedSyncing: 'Downloading liked songs…',
+    autoLikedWaitingForWifi: 'Waiting for Wi-Fi',
+    autoLikedWifiOnlyLabel: 'Download liked songs on Wi-Fi only',
+    autoLikedSaveFailed: 'Could not save the liked songs setting.',
+    autoLikedLikesFailed: 'Could not load your liked songs.',
+    autoLikedLoadFailed: 'Could not read the liked songs setting.',
+    autoLikedFailedTitle: 'Not all liked songs are offline',
+    autoLikedFailed: (count) => (count === 1
+      ? '1 liked song could not be downloaded.'
+      : `${count} liked songs could not be downloaded.`),
+    autoLikedRetry: 'Retry failed liked song downloads',
     playTopTrack: (title) => `Play top track ${title}`,
     openTopArtist: (name) => `Open top artist ${name}`,
     statActionFailed: 'Could not open item from listening stats.',

@@ -7,6 +7,7 @@ import { assertDownloadNetworkAllowed } from './downloadSettings';
 import {
   attachDownloadedTrack,
   attachIndividualDownloadedTrack,
+  attachLikedAutoDownloadedTrack,
   beginPlaylistDownload,
   createEmptyOfflineManifest,
   decodeOfflineManifest,
@@ -15,6 +16,7 @@ import {
   offlineTrackId,
   reconcileOfflineManifest,
   removeIndividualDownload,
+  removeLikedAutoDownload,
   removePlaylistDownload,
   validateOfflineTrack,
   settlePlaylistDownload,
@@ -30,6 +32,7 @@ import {
   startNativePlaylistDownload,
   subscribeNativeOfflineProgress,
   type NativeOfflineHydration,
+  type NativeOfflineTrackFailure,
   type NativeOfflineTrackRequest,
 } from './native';
 import {
@@ -596,11 +599,53 @@ export function downloadTrackForOffline(scope: string, track: Track): Promise<vo
  * Download a collection of tracks (e.g., an Album or Liked Songs) as individual
  * verified downloads using one native batch job with a positive decimal job ID.
  */
-export function downloadTracksBatchForOffline(
+export async function downloadTracksBatchForOffline(
   scope: string,
   jobIdValue: unknown,
   tracks: readonly Track[],
 ): Promise<void> {
+  const { failures, requested } = await runTrackBatch(scope, jobIdValue, tracks, 'individual');
+  if (failures.length > 0) {
+    throw new Error(
+      `Offline collection download incomplete: ${failures.length} of ${requested} tracks failed`,
+    );
+  }
+}
+
+export interface LikedAutoBatchResult {
+  /** Per-track native failures; the caller must surface them (never skip silently). */
+  failures: readonly NativeOfflineTrackFailure[];
+  requested: number;
+}
+
+/**
+ * Keep liked tracks offline under the liked-auto owner only. Files already present (explicit or
+ * playlist downloads) just gain the extra owner. Partial native failures are returned, and the
+ * offline snapshot shows `download-failed`; transport/network errors throw.
+ */
+export function downloadLikedTracksAutoOffline(
+  scope: string,
+  jobIdValue: unknown,
+  tracks: readonly Track[],
+): Promise<LikedAutoBatchResult> {
+  return runTrackBatch(scope, jobIdValue, tracks, 'liked-auto');
+}
+
+type BatchOwner = 'individual' | 'liked-auto';
+
+function runTrackBatch(
+  scope: string,
+  jobIdValue: unknown,
+  tracks: readonly Track[],
+  owner: BatchOwner,
+): Promise<LikedAutoBatchResult> {
+  const attachOwner = owner === 'individual'
+    ? attachIndividualDownloadedTrack
+    : attachLikedAutoDownloadedTrack;
+  const alreadyOwned = (entry: OfflineManifest['tracks'][string] | undefined): boolean =>
+    owner === 'individual'
+      ? entry?.individualDownload === true
+      : entry?.likedAutoDownload === true;
   const requestedEpoch = runtimeEpoch;
   return serialized(async () => {
     const value = await requireContext(scope, requestedEpoch);
@@ -612,7 +657,7 @@ export function downloadTracksBatchForOffline(
         unique.set(trackId, track);
       }
     }
-    if (unique.size === 0) return;
+    if (unique.size === 0) return { failures: [], requested: 0 };
 
     const jobId = offlinePlaylistId(jobIdValue);
     let updatedManifest = value.manifest;
@@ -621,9 +666,9 @@ export function downloadTracksBatchForOffline(
     const attachedAt = now();
     for (const [trackId, track] of unique) {
       const existing = updatedManifest.tracks[trackId];
-      if (existing?.individualDownload === true) continue;
+      if (alreadyOwned(existing)) continue;
       if (existing !== undefined) {
-        updatedManifest = attachIndividualDownloadedTrack(
+        updatedManifest = attachOwner(
           updatedManifest,
           track,
           existing.sizeBytes,
@@ -639,7 +684,7 @@ export function downloadTracksBatchForOffline(
       value.manifest = updatedManifest;
       publishContext(value);
     }
-    if (missing.length === 0) return;
+    if (missing.length === 0) return { failures: [], requested: 0 };
 
     try {
       await assertDownloadNetworkAllowed();
@@ -685,7 +730,7 @@ export function downloadTracksBatchForOffline(
         if (track === undefined) {
           throw new Error('Native offline result lacks matching source metadata');
         }
-        completed = attachIndividualDownloadedTrack(
+        completed = attachOwner(
           completed,
           track,
           success.sizeBytes,
@@ -698,12 +743,10 @@ export function downloadTracksBatchForOffline(
       value.manifest = completed;
       value.trackUris = nextTrackUris;
       value.availableDiskBytes = result.availableDiskBytes;
-      publishContext(value);
-      if (result.failures.length > 0) {
-        throw new Error(
-          `Offline collection download incomplete: ${result.failures.length} of ${requests.length} tracks failed`,
-        );
-      }
+      publishContext(value, {
+        error: result.failures.length > 0 ? 'download-failed' : null,
+      });
+      return { failures: result.failures, requested: requests.length };
     } catch (error) {
       if (value.epoch === runtimeEpoch && context === value) {
         publishContext(value, { error: 'download-failed' });
@@ -725,6 +768,22 @@ export function removeTracksBatchOffline(
   scope: string,
   trackIdValues: readonly unknown[],
 ): Promise<void> {
+  return removeOwnersBatch(scope, trackIdValues, removeIndividualDownload);
+}
+
+/** Release the liked-auto owner of tracks; explicit and playlist downloads keep their files. */
+export function removeLikedAutoDownloadsOffline(
+  scope: string,
+  trackIdValues: readonly unknown[],
+): Promise<void> {
+  return removeOwnersBatch(scope, trackIdValues, removeLikedAutoDownload);
+}
+
+function removeOwnersBatch(
+  scope: string,
+  trackIdValues: readonly unknown[],
+  release: typeof removeIndividualDownload,
+): Promise<void> {
   const requestedEpoch = runtimeEpoch;
   return serialized(async () => {
     const value = await requireContext(scope, requestedEpoch);
@@ -732,7 +791,7 @@ export function removeTracksBatchOffline(
     let nextManifest = value.manifest;
     const orphanedFiles: string[] = [];
     for (const trackId of ids) {
-      const removal = removeIndividualDownload(nextManifest, trackId);
+      const removal = release(nextManifest, trackId);
       nextManifest = removal.manifest;
       orphanedFiles.push(...removal.orphanedFiles);
     }
