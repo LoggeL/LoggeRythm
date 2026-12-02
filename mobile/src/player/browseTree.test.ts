@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaypartMix, Playlist, Track } from '../api/types';
+import { currentDaypart } from '../data/daypart';
 import { strings } from '../localization';
 import { mapBrowseTreeToNative } from './nativePlayerPort';
 import { clearPlayerNotice, getPlayerNotice, reportPlayerNotice } from './notices';
@@ -96,8 +97,10 @@ const offlineDirectory = `file:///data/user/0/top.logge.loggerythm/no_backup/`
   + `loggerythm_explicit_downloads/v1/scopes/${'a'.repeat(64)}/audio/`;
 const offlineTime = '2026-07-16T12:00:00.000Z';
 
+/** A Tagesmix for the device's current daypart (the car node refuses another daypart's mix). */
 function daypartMix(overrides: Partial<DaypartMix> = {}): DaypartMix {
   const available = overrides.available ?? true;
+  const now = currentDaypart(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone);
   return {
     key: 'daypart',
     title: 'Dein Freitagabend',
@@ -106,9 +109,9 @@ function daypartMix(overrides: Partial<DaypartMix> = {}): DaypartMix {
     tracks: available ? [track] : [],
     available,
     reason: available ? null : 'Zu wenig Hörverlauf für diese Tageszeit',
-    daypart: 'evening',
-    weekday: 5,
-    day_class: 'weekday',
+    daypart: now.daypart,
+    weekday: now.weekday,
+    day_class: now.dayClass,
     valid_until: '2026-12-04T22:00:00+01:00',
     ...overrides,
   };
@@ -742,6 +745,31 @@ describe('Android Auto browse-tree publication', () => {
       children: [{ mediaId: `personal:daypart:0:${track.id}` }],
     });
     expect(() => mapBrowseTreeToNative(published())).not.toThrow();
+  });
+
+  it('refetches a Tagesmix the server built for the previous daypart at the boundary', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      ...new Intl.DateTimeFormat().resolvedOptions(),
+      timeZone: 'Europe/Berlin',
+    });
+    try {
+      // 17:00:01 in Berlin on a Friday: the device is in the evening, the server clock still
+      // reads 16:59:59 and builds the afternoon mix first.
+      vi.setSystemTime(new Date('2026-12-04T16:00:01Z'));
+      mocks.getDaypartMix
+        .mockResolvedValueOnce(daypartMix({ title: 'Dein Freitagnachmittag', daypart: 'afternoon', weekday: 5 }))
+        .mockResolvedValueOnce(daypartMix({ title: 'Dein Freitagabend', daypart: 'evening', weekday: 5 }));
+      const published = publishBrowseTree();
+      await vi.advanceTimersByTimeAsync(2_000);
+      await published;
+      expect(mocks.getDaypartMix).toHaveBeenCalledTimes(2);
+      expect(category('library:home')?.items.find((item) => item.mediaId === 'home:personal:daypart'))
+        .toMatchObject({ title: 'Dein Freitagabend' });
+    } finally {
+      zone.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('gives an unavailable Tagesmix no folder', () => {

@@ -25,6 +25,8 @@ export interface ReleaseNotifyDeps {
   readState(key: string): Promise<string | null>;
   writeState(key: string, value: string): Promise<void>;
   post(releases: NewRelease[]): Promise<number>;
+  /** The check's clock; a release older than a week is not announced. */
+  now(): Date;
 }
 
 export type ReleaseNotifyResult =
@@ -42,7 +44,7 @@ export async function checkNewReleases(deps: ReleaseNotifyDeps): Promise<Release
   if (!(await deps.hasSession())) return { kind: 'no-session' };
   const key = releaseNotifyStorageKey(await deps.accountScope());
   const state = decodeReleaseNotifyState(await deps.readState(key));
-  const plan = planReleaseNotifications(await deps.fetchRadar(), state);
+  const plan = planReleaseNotifications(await deps.fetchRadar(), state, deps.now());
   const posted = plan.releases.length > 0 ? await deps.post(plan.releases) : 0;
   if (posted !== plan.releases.length) {
     throw new Error(`Posted ${posted} of ${plan.releases.length} release notifications`);
@@ -80,6 +82,7 @@ const appDeps: ReleaseNotifyDeps = {
   readState: (key) => AsyncStorage.getItem(key),
   writeState: (key, value) => AsyncStorage.setItem(key, value),
   post: (releases) => postReleaseNotifications(releaseNotificationBatch(releases)),
+  now: () => new Date(),
 };
 
 function headlessRunId(data: unknown): string {

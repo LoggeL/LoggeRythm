@@ -6,7 +6,7 @@ import { groupPlaylistsByFolder } from '../components/library/playlistFolderGrou
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
-import { daypartRailShelves, deviceTimeZone } from '../data/daypart';
+import { currentDaypart, daypartRailShelves, deviceTimeZone, fetchDaypartMixFor } from '../data/daypart';
 import { musicRepository } from '../data/repositories';
 import { strings } from '../localization';
 import { offlineScopeOrigin } from '../offline/scope';
@@ -522,7 +522,15 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       if (!musicRepository.getDaypartMix) {
         throw new Error('HomeRepository.getDaypartMix is not configured');
       }
-      const mix = await musicRepository.getDaypartMix(deviceTimeZone(), signal);
+      const getDaypartMix = musicRepository.getDaypartMix;
+      const zone = deviceTimeZone();
+      // The car keeps this node until the device's next daypart: it must be that daypart's mix,
+      // not the previous one a server clock behind the device still builds at the boundary.
+      const mix = await fetchDaypartMixFor(
+        (requestSignal) => getDaypartMix(zone, requestSignal),
+        currentDaypart(new Date(), zone),
+        { signal },
+      );
       daypartMixItems = daypartMixBrowseItems(mix, toItem, (cover) => browseArtworkUrl(cover, base));
       setHome();
     }));

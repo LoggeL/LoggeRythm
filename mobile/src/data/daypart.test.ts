@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { currentDaypart, deviceTimeZone } from './daypart';
+import { describe, expect, it, vi } from 'vitest';
+import type { DaypartId, DaypartMix } from '../api/types';
+import {
+  currentDaypart,
+  DAYPART_MIX_MISMATCH_RETRY_DELAYS_MS,
+  DaypartMixMismatchError,
+  deviceTimeZone,
+  fetchDaypartMixFor,
+  parseDaypartId,
+} from './daypart';
 
 const BERLIN = 'Europe/Berlin';
 
@@ -61,5 +69,73 @@ describe('currentDaypart', () => {
 
   it('reads the device zone', () => {
     expect(deviceTimeZone()).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+});
+
+function mix(daypart: DaypartId, weekday: number, title: string): DaypartMix {
+  return {
+    key: 'daypart', title, subtitle: '', cover: '', tracks: [], available: false, reason: 'x',
+    daypart, weekday, day_class: weekday >= 6 ? 'weekend' : 'weekday', valid_until: '2026-12-04T17:00:00+01:00',
+  };
+}
+
+describe('parseDaypartId', () => {
+  it('reads the daypart and weekday of a query key', () => {
+    expect(parseDaypartId('2026-12-04:evening')).toEqual({
+      daypart: 'evening', day: '2026-12-04', weekday: 5, id: '2026-12-04:evening',
+    });
+    expect(parseDaypartId('2026-12-06:night').weekday).toBe(7);
+  });
+
+  it('rejects anything that is not a daypart id', () => {
+    expect(() => parseDaypartId('2026-12-02:midday')).toThrow('Not a Tagesmix daypart id');
+    expect(() => parseDaypartId('2026-02-30:evening')).toThrow('Not a calendar day');
+  });
+});
+
+describe('fetchDaypartMixFor', () => {
+  const evening = parseDaypartId('2026-12-04:evening');
+
+  it('returns a matching mix without waiting', async () => {
+    const load = vi.fn(async () => mix('evening', 5, 'Dein Freitagabend'));
+    const wait = vi.fn(async () => undefined);
+    await expect(fetchDaypartMixFor(load, evening, { wait })).resolves.toMatchObject({ title: 'Dein Freitagabend' });
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it('refetches the previous daypart’s mix a server clock behind the device built', async () => {
+    const load = vi.fn()
+      .mockResolvedValueOnce(mix('afternoon', 5, 'Dein Freitagnachmittag'))
+      .mockResolvedValueOnce(mix('evening', 5, 'Dein Freitagabend'));
+    const wait = vi.fn(async () => undefined);
+    const controller = new AbortController();
+    const result = await fetchDaypartMixFor(load, evening, { wait, signal: controller.signal });
+    expect(result.title).toBe('Dein Freitagabend');
+    expect(wait).toHaveBeenCalledExactlyOnceWith(DAYPART_MIX_MISMATCH_RETRY_DELAYS_MS[0], controller.signal);
+    expect(load).toHaveBeenNthCalledWith(2, controller.signal);
+  });
+
+  it('fails loudly instead of caching another daypart’s mix under this key', async () => {
+    const load = vi.fn(async () => mix('afternoon', 5, 'Dein Freitagnachmittag'));
+    const wait = vi.fn(async () => undefined);
+    await expect(fetchDaypartMixFor(load, evening, { wait })).rejects.toThrow(DaypartMixMismatchError);
+    expect(load).toHaveBeenCalledTimes(DAYPART_MIX_MISMATCH_RETRY_DELAYS_MS.length + 1);
+  });
+
+  it('treats the same daypart of another day as a mismatch', async () => {
+    const load = vi.fn(async () => mix('evening', 4, 'Dein Donnerstagabend'));
+    await expect(fetchDaypartMixFor(load, evening, { wait: async () => undefined }))
+      .rejects.toThrow(/built the Tagesmix for evening \(weekday 4.*2026-12-04:evening/);
+  });
+
+  it('stops waiting when the request is aborted', async () => {
+    const load = vi.fn(async () => mix('afternoon', 5, 'Dein Freitagnachmittag'));
+    const controller = new AbortController();
+    const pending = fetchDaypartMixFor(load, evening, { signal: controller.signal });
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort(new Error('unmounted'));
+    await expect(pending).rejects.toThrow('unmounted');
+    expect(load).toHaveBeenCalledOnce();
   });
 });

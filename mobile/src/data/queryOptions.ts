@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { ApiError } from '../api/error';
+import { fetchDaypartMixFor, parseDaypartId } from './daypart';
 import { canonicalDeezerIds, normalizeSearchQuery, queryKeys, type QueryScope } from './queryKeys';
 import { releaseRadarTracks } from './releaseRadar';
 import { musicRepository, type MusicRepository } from './repositories';
@@ -92,17 +93,23 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       });
     },
     /**
-     * Tagesmix. `daypartId` (from `currentDaypart`) only shapes the key: when a daypart boundary
-     * passes the key changes and the next render fetches the new mix.
+     * Tagesmix. `daypartId` (from `currentDaypart`) keys the query: when a daypart boundary passes
+     * the key changes and the next render fetches the new mix. The answer must be the mix of that
+     * daypart; the server's clock may still be in the previous one (see `fetchDaypartMixFor`).
      */
     daypartMix(scope: QueryScope, timeZone: string, daypartId: string) {
       return queryOptions({
         queryKey: queryKeys.home.daypartMix(scope, timeZone, daypartId),
         queryFn: ({ signal }) => {
-          if (!repository.getDaypartMix) {
+          const getDaypartMix = repository.getDaypartMix;
+          if (!getDaypartMix) {
             throw new Error('HomeRepository.getDaypartMix is not configured');
           }
-          return repository.getDaypartMix(timeZone, signal);
+          return fetchDaypartMixFor(
+            (requestSignal) => getDaypartMix(timeZone, requestSignal),
+            parseDaypartId(daypartId),
+            { signal },
+          );
         },
       });
     },

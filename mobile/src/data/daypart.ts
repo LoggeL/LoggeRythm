@@ -100,3 +100,87 @@ export function daypartRailShelves(mix: DaypartMix): HomeShelf[] {
 export function daypartPageShelves(mix: DaypartMix, message: string): HomeShelf[] {
   return [daypartShelf(mix, mix.available ? mix.subtitle : message)];
 }
+
+const DAYPART_IDS: readonly DaypartId[] = ['morning', 'afternoon', 'evening', 'night'];
+
+/** The daypart a query key names (`2026-12-04:evening`); throws for anything else. */
+export function parseDaypartId(id: string): Pick<LocalDaypart, 'daypart' | 'day' | 'weekday' | 'id'> {
+  const match = /^(\d{4})-(\d{2})-(\d{2}):([a-z]+)$/.exec(id);
+  const daypart = match?.[4] as DaypartId | undefined;
+  if (match === null || daypart === undefined || !DAYPART_IDS.includes(daypart)) {
+    throw new Error(`Not a Tagesmix daypart id: '${id}' (expected YYYY-MM-DD:morning|afternoon|evening|night)`);
+  }
+  const day = `${match[1]}-${match[2]}-${match[3]}`;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
+    throw new Error(`Not a calendar day in Tagesmix daypart id '${id}'`);
+  }
+  const weekday = date.getUTCDay() === 0 ? 7 : date.getUTCDay();
+  return { daypart, day, weekday, id };
+}
+
+/**
+ * Retry delays when the server built another daypart's Tagesmix than the device asked for: around
+ * a boundary the server's clock can still (or already) be in the neighbouring daypart.
+ */
+export const DAYPART_MIX_MISMATCH_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000];
+
+/** The server's Tagesmix is for another daypart than the device's, even after the retries. */
+export class DaypartMixMismatchError extends Error {
+  constructor(expected: string, mix: DaypartMix) {
+    super(
+      `The server built the Tagesmix for ${mix.daypart} (weekday ${mix.weekday}, valid until ${mix.valid_until}), `
+        + `but this device is in ${expected}: device and server clocks disagree around the daypart boundary`,
+    );
+    this.name = 'DaypartMixMismatchError';
+  }
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new Error('Tagesmix request aborted');
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal as AbortSignal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface DaypartMixFetchOptions {
+  signal?: AbortSignal;
+  /** Test seam: waits `ms`, or rejects when `signal` aborts. */
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/**
+ * Loads the Tagesmix and makes sure it is the one for `expected` (the device's daypart, which keys
+ * the cache and drives the car refresh). The server picks the slot from its own clock, so right
+ * after a boundary it can still answer with the previous daypart's mix, which would otherwise sit
+ * under the new key for the whole daypart. A mismatch is fetched again after a short wait; if it
+ * persists the load fails with {@link DaypartMixMismatchError}.
+ */
+export async function fetchDaypartMixFor(
+  load: (signal?: AbortSignal) => Promise<DaypartMix>,
+  expected: Pick<LocalDaypart, 'daypart' | 'weekday' | 'id'>,
+  { signal, wait = sleep }: DaypartMixFetchOptions = {},
+): Promise<DaypartMix> {
+  for (let attempt = 0; ; attempt += 1) {
+    const mix = await load(signal);
+    if (mix.daypart === expected.daypart && mix.weekday === expected.weekday) return mix;
+    const delay = DAYPART_MIX_MISMATCH_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) throw new DaypartMixMismatchError(expected.id, mix);
+    await wait(delay, signal);
+  }
+}

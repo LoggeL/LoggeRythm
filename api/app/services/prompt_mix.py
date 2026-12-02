@@ -536,10 +536,23 @@ def build_prompt_mix(
             raise PromptMixTooFew(len(resolved.tracks), len(resolved.pairs))
         return resolved
 
-    resolved = mix_cache.get(key, load, refresh=reroll)
-    visible = filter_tracks(list(resolved.tracks), hidden)[:MAX_TRACKS]
-    if len(visible) < MIN_TRACKS:
-        raise PromptMixTooFew(len(visible), len(resolved.pairs))
+    def visible_tracks(mix: ResolvedMix) -> list[dict]:
+        tracks = filter_tracks(list(mix.tracks), hidden)[:MAX_TRACKS]
+        if len(tracks) < MIN_TRACKS:
+            raise PromptMixTooFew(len(tracks), len(mix.pairs))
+        return tracks
+
+    if reroll:
+        # A reroll replaces the cached mix only once the new one is usable: a
+        # failed reroll (Groq or Deezer error, too few tracks) must leave the
+        # listener's current mix, and the `avoid` list of the next reroll, as
+        # they were. Popping the entry first lost both.
+        resolved = load()
+        visible = visible_tracks(resolved)
+        mix_cache.put(key, resolved)
+    else:
+        resolved = mix_cache.get(key, load)
+        visible = visible_tracks(resolved)
     return PromptMixResult(
         title=resolved.title,
         prompt=trimmed,

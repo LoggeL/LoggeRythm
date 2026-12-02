@@ -49,12 +49,13 @@ import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
 import {
   promptInputState,
-  promptMixFailure,
+  promptMixDisplay,
   promptMixSaveError,
   promptMixSaveVariables,
   savePromptMixAsPlaylist,
   type PromptMixFailure,
   type PromptMixSaveVariables,
+  type PromptMixStatus,
 } from './promptMixModel';
 import { useCatalogPlayback } from './useCatalogPlayback';
 
@@ -64,12 +65,15 @@ export interface PromptMixScreenProps {
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
 }
 
-export type PromptMixStatus = 'idle' | 'loading' | 'result' | 'error';
+export type { PromptMixStatus };
 
 export interface PromptMixScreenViewProps {
   input: string;
   status: PromptMixStatus;
-  /** Set exactly when `status === 'result'`. */
+  /**
+   * The mix on screen: always set for `'result'`, never for `'idle'`. A running or failed reroll
+   * keeps the previous mix here; it is shown again (with the error) once the reroll failed.
+   */
   result: PromptMixResponse | null;
   /** Set exactly when `status === 'error'`. */
   failure: PromptMixFailure | null;
@@ -313,13 +317,16 @@ export function PromptMixScreenView(props: PromptMixScreenViewProps) {
     onOpenAlbum,
     onOpenArtist,
   } = props;
-  if ((status === 'result') !== (result !== null)) {
+  if ((status === 'result' && result === null) || (status === 'idle' && result !== null)) {
     throw new Error(`PromptMixScreenView: status ${status} does not match the result`);
   }
   if ((status === 'error') !== (failure !== null)) {
     throw new Error(`PromptMixScreenView: status ${status} does not match the failure`);
   }
   const busy = status === 'loading';
+  // While a request runs the skeleton stands in for the mix; after a failed reroll the mix it
+  // kept is still playable and savable below the error.
+  const shown = busy ? null : result;
 
   const header = (
     <View style={styles.header}>
@@ -353,13 +360,13 @@ export function PromptMixScreenView(props: PromptMixScreenViewProps) {
           retryTestID="prompt-mix-retry"
         />
       ) : null}
-      {status === 'result' && result !== null ? (
-        <PromptMixResultHeader {...props} result={result} busy={busy} />
+      {shown !== null ? (
+        <PromptMixResultHeader {...props} result={shown} busy={busy} />
       ) : null}
     </View>
   );
 
-  const tracks = result?.tracks ?? EMPTY_TRACKS;
+  const tracks = shown?.tracks ?? EMPTY_TRACKS;
   return (
     <View testID="prompt-mix-screen" style={styles.screen}>
       <FlatList
@@ -414,12 +421,17 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
   const [formError, setFormError] = useState<string | null>(null);
   const { runtimeError, setRuntimeError, play, playRow, shuffle } = useCatalogPlayback();
 
+  // The last successful mix of the current prompt. A reroll keeps it until a new mix arrived, so a
+  // failed reroll shows its error next to the mix instead of taking the mix away.
+  const [kept, setKept] = useState<PromptMixResponse | null>(null);
   const mix = useMutation({
     ...promptMixMutationOptions(scope),
-    onMutate: () => {
+    onMutate: (variables: PromptMixVariables) => {
       setNotFoundExpanded(false);
       setRuntimeError(null);
+      if (!variables.reroll) setKept(null);
     },
+    onSuccess: (data: PromptMixResponse) => setKept(data),
   });
 
   const save = useMutation({
@@ -445,15 +457,15 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
     onError: (cause) => setFormError(promptMixSaveError(cause)),
   });
 
-  const result = mix.isSuccess ? mix.data : null;
-  const failure = mix.isError ? promptMixFailure(mix.error) : null;
-  const status: PromptMixStatus = mix.isPending
-    ? 'loading'
-    : failure !== null
-      ? 'error'
-      : result !== null
-        ? 'result'
-        : 'idle';
+  const { status, result, failure } = promptMixDisplay(
+    {
+      pending: mix.isPending,
+      data: mix.isSuccess ? mix.data : null,
+      failed: mix.isError,
+      error: mix.error,
+    },
+    kept,
+  );
 
   const run = (variables: PromptMixVariables) => {
     Keyboard.dismiss();

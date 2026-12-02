@@ -104,6 +104,41 @@ export function promptMixFailure(error: unknown): PromptMixFailure {
   return { kind: 'error', title: copy.errorTitle, message, retryable: true, retryWithReroll: false };
 }
 
+export type PromptMixStatus = 'idle' | 'loading' | 'result' | 'error';
+
+/** The current request of the screen's mutation. */
+export interface PromptMixRequestState {
+  pending: boolean;
+  /** Its response, when it succeeded. */
+  data: PromptMixResponse | null;
+  failed: boolean;
+  error: unknown;
+}
+
+export interface PromptMixDisplay {
+  status: PromptMixStatus;
+  /** The mix on screen: this request's, or the last one a failed or running reroll keeps. */
+  result: PromptMixResponse | null;
+  failure: PromptMixFailure | null;
+}
+
+/**
+ * What the screen shows. `kept` is the last successful mix of this prompt: a reroll that is
+ * running or failed keeps it (playable and savable) instead of throwing it away.
+ */
+export function promptMixDisplay(request: PromptMixRequestState, kept: PromptMixResponse | null): PromptMixDisplay {
+  const failure = request.failed ? promptMixFailure(request.error) : null;
+  const result = request.data ?? kept;
+  const status: PromptMixStatus = request.pending
+    ? 'loading'
+    : failure !== null
+      ? 'error'
+      : result !== null
+        ? 'result'
+        : 'idle';
+  return { status, result, failure };
+}
+
 export interface PromptMixSaveVariables {
   request: PlaylistCreateRequest;
   tracks: Track[];

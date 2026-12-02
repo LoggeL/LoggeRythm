@@ -1,0 +1,48 @@
+import { recordBackgroundDiagnostic } from '../player/nativeAudioCraft';
+
+/*
+ * Failures of work the listener did not start (car library refreshes at a daypart boundary, after
+ * the mix offline sync, after a hide) are diagnostics for the developer, not notices for the
+ * listener: each one is logged and recorded in the durable diagnostics outbox (kind background),
+ * which the uploader sends to the server. No toast, no banner.
+ */
+
+/** The server's (and the native outbox's) limit for a detail string. */
+export const BACKGROUND_DIAGNOSTIC_MESSAGE_MAX = 160;
+
+/** Stable reason codes of the JS background jobs (kebab-case, see api/app/schemas/diagnostics.py). */
+export const BACKGROUND_FAILURE_CODES = {
+  /** `startDaypartBrowseRefresh`: the car's Tagesmix republish at a daypart boundary. */
+  daypartBrowseRefresh: 'auto-browse-daypart-refresh-failed',
+  /** `refreshMixAutoBrowse`: the car's mix nodes after the „Mixe offline halten“ sync. */
+  mixSyncBrowseRefresh: 'auto-browse-mix-sync-refresh-failed',
+  /** The car's inlined mixes after a hide or unhide. */
+  hiddenBrowseRefresh: 'auto-browse-hidden-refresh-failed',
+} as const;
+
+export type BackgroundFailureCode = (typeof BACKGROUND_FAILURE_CODES)[keyof typeof BACKGROUND_FAILURE_CODES];
+
+/** One line of at most {@link BACKGROUND_DIAGNOSTIC_MESSAGE_MAX} characters naming the error. */
+export function backgroundDiagnosticMessage(error: unknown): string {
+  const raw = error instanceof Error ? `${error.name}: ${error.message}` : `Non-Error thrown: ${String(error)}`;
+  const flat = raw.replace(/\s+/g, ' ').trim();
+  return flat.length <= BACKGROUND_DIAGNOSTIC_MESSAGE_MAX
+    ? flat
+    : `${flat.slice(0, BACKGROUND_DIAGNOSTIC_MESSAGE_MAX - 1)}…`;
+}
+
+/**
+ * Logs `error` and records it in the diagnostics outbox. Recording is asynchronous; when the native
+ * outbox refuses it (or is missing), that second failure is logged loudly next to the first.
+ */
+export function reportBackgroundFailure(code: BackgroundFailureCode, context: string, error: unknown): void {
+  console.error(`[LoggeRythm] ${context} failed (${code}):`, error);
+  void Promise.resolve()
+    .then(() => recordBackgroundDiagnostic(code, { message: backgroundDiagnosticMessage(error) }))
+    .catch((recordError: unknown) => {
+      console.error(
+        `[LoggeRythm] Recording diagnostic ${code} in the outbox failed; the failure above is only in this log:`,
+        recordError,
+      );
+    });
+}

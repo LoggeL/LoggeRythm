@@ -8,8 +8,8 @@ blocking DB session with blocking network calls.
 """
 from __future__ import annotations
 
-import random
 from copy import deepcopy
+import hashlib
 from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -745,6 +745,38 @@ def _chill_draw_seed(user: User | None, day: date) -> str:
     return f"home-mix:chill:{day.isoformat()}:{listener}"
 
 
+_WEEKLY_MIX_SIZE = 30
+
+
+def _weekly_draw_seed(user: User, day: date) -> str:
+    """Seed of "Dein Mix der Woche": one selection per listener and ISO week.
+
+    The shelf is only cached for an hour (and not across restarts), and the
+    "Mixe offline halten" sync downloads whatever it holds: an unseeded
+    shuffle swapped the kept 30 tracks on every rebuild.
+    """
+    if user.id is None:
+        raise RuntimeError("Weekly mix draw needs a persisted user, but user.id is None")
+    iso_year, iso_week, _weekday = day.isocalendar()
+    return f"home-mix:weekly:{iso_year}-W{iso_week:02d}:user:{user.id}"
+
+
+def _weekly_draw(pool: list[dict], seed: str) -> list[dict]:
+    """The pool in a fixed per-seed order: each track ranks by a hash of seed and id.
+
+    Unlike a seeded shuffle, a track keeps its rank when the Deezer pool gains
+    or loses other tracks, so a slightly different pool changes the head only
+    where it actually changed.
+    """
+    def rank(track: dict) -> str:
+        track_id = str(track.get("id") or "").strip()
+        if not track_id:
+            raise ValueError(f"Weekly mix pool track without an id: {track!r}")
+        return hashlib.sha256(f"{seed}:{track_id}".encode("utf-8")).hexdigest()
+
+    return sorted(pool, key=rank)
+
+
 def _build_mixes(
     user: User | None, db: Session, key: str | None = None, *,
     hidden_artist_ids: frozenset[str],
@@ -757,6 +789,7 @@ def _build_mixes(
     # Server-local date, like the release radar. Read here on the request
     # thread, where the user object belongs, not inside a provider job.
     chill_seed = _chill_draw_seed(user, date.today())
+    weekly_seed = _weekly_draw_seed(user, date.today()) if user is not None else ""
     jobs: dict[str, Callable[[], list[dict]]] = {}
     if seeds:
         jobs["weekly"] = lambda: deezer_discovery.track_mix_pool(seeds)
@@ -775,14 +808,14 @@ def _build_mixes(
     if user is not None:
         pool = _dedupe(results.get("weekly", []))
         if pool:
-            random.shuffle(pool)
+            pool = _weekly_draw(pool, weekly_seed)
             shelves.append(
                 Shelf(
                     key="weekly",
                     title="Dein Mix der Woche",
                     subtitle="Frische Tracks, handverlesen für deinen Geschmack",
                     cover=_cover_of(pool),
-                    tracks=pool[:30],
+                    tracks=pool[:_WEEKLY_MIX_SIZE],
                 )
             )
 

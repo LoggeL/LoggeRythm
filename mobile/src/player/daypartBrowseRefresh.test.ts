@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { delayUntilNextDaypartCheck, startDaypartBrowseRefresh } from './daypartBrowseRefresh';
+
+const mocks = vi.hoisted(() => ({
+  recordBackgroundDiagnostic: vi.fn(async () => true),
+  reportPlayerNotice: vi.fn(),
+}));
+
+vi.mock('./nativeAudioCraft', () => ({ recordBackgroundDiagnostic: mocks.recordBackgroundDiagnostic }));
+vi.mock('./notices', () => ({ reportPlayerNotice: mocks.reportPlayerNotice }));
+
+const {
+  delayUntilNextDaypartCheck,
+  reportDaypartBrowseRefreshFailure,
+  startDaypartBrowseRefresh,
+} = await import('./daypartBrowseRefresh');
 
 const MINUTE = 60_000;
 
@@ -100,6 +113,22 @@ describe('daypart browse refresh', () => {
     expect(onError).toHaveBeenCalledOnce();
     expect(onError.mock.calls[0][0]).toBeInstanceOf(RangeError);
     stop();
+  });
+
+  it('records a failed boundary refresh in the diagnostics outbox, never as a listener notice', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      reportDaypartBrowseRefreshFailure(new Error('Android Auto library refresh incomplete: Daypart mix: HTTP 502'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.recordBackgroundDiagnostic).toHaveBeenCalledExactlyOnceWith(
+        'auto-browse-daypart-refresh-failed',
+        { message: 'Error: Android Auto library refresh incomplete: Daypart mix: HTTP 502' },
+      );
+      expect(mocks.reportPlayerNotice).not.toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledOnce();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it('throws at start when the device zone cannot be read', () => {

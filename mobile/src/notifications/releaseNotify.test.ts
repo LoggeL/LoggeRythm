@@ -24,16 +24,19 @@ import {
   type ReleaseNotifyDeps,
 } from './releaseNotifyRuntime';
 
+const NOW = new Date(2026, 11, 2, 12, 0, 0);
+
 function entry(
   id: number,
   albumId: number,
   album: string,
   kind: 'followed' | 'played' = 'followed',
+  releaseDate = '2026-12-01',
 ): ReleaseRadarEntry {
   return {
     track: {
       id: String(id), title: `T${id}`, artist: 'Track Artist', artist_id: 1, artists: [], album, album_id: albumId,
-      cover: '', duration_sec: 100, preview_url: null, rank: 0, release_date: '2026-12-01',
+      cover: '', duration_sec: 100, preview_url: null, rank: 0, release_date: releaseDate,
     },
     radar_reason: { kind, artist_id: '9', artist_name: 'Künstlerin', play_count: 0 },
   };
@@ -43,17 +46,49 @@ describe('planReleaseNotifications', () => {
   const radar = [entry(1, 10, 'Album A'), entry(2, 10, 'Album A'), entry(3, 11, 'Single B'), entry(4, 12, 'Played', 'played')];
 
   it('seeds without notifying on the first run', () => {
-    const plan = planReleaseNotifications(radar, null);
+    const plan = planReleaseNotifications(radar, null, NOW);
     expect(plan.seeded).toBe(true);
     expect(plan.releases).toEqual([]);
-    expect(plan.nextState.notifiedAlbumIds).toEqual(['10', '11']);
+    expect(plan.nextState.notifiedAlbumIds).toEqual(['10', '11', '12']);
   });
 
   it('notifies each new followed album once and remembers it', () => {
-    const plan = planReleaseNotifications(radar, { version: 1, notifiedAlbumIds: ['10'] });
+    const plan = planReleaseNotifications(radar, { version: 1, notifiedAlbumIds: ['10'] }, NOW);
     expect(plan.releases).toEqual([{ albumId: '11', album: 'Single B', artist: 'Künstlerin' }]);
-    expect(plan.nextState.notifiedAlbumIds).toEqual(['10', '11']);
-    expect(planReleaseNotifications(radar, plan.nextState).releases).toEqual([]);
+    expect(plan.nextState.notifiedAlbumIds).toEqual(['10', '11', '12']);
+    expect(planReleaseNotifications(radar, plan.nextState, NOW).releases).toEqual([]);
+  });
+
+  it('does not announce an album already in the radar when its artist gets followed', () => {
+    // Weeks in the radar because of plays …
+    const seen = planReleaseNotifications([entry(4, 12, 'Played', 'played', '2026-11-30')], {
+      version: 1,
+      notifiedAlbumIds: [],
+    }, NOW);
+    expect(seen.releases).toEqual([]);
+    // … then the listener follows the artist: same album, now with reason "followed".
+    const followed = planReleaseNotifications([entry(4, 12, 'Played', 'followed', '2026-11-30')], seen.nextState, NOW);
+    expect(followed.releases).toEqual([]);
+  });
+
+  it('announces only releases of the last week, not the radar’s 90 days', () => {
+    const state = { version: 1 as const, notifiedAlbumIds: [] };
+    const plan = planReleaseNotifications([
+      entry(1, 20, 'Vor 80 Tagen', 'followed', '2026-09-13'),
+      entry(2, 21, 'Vor 8 Tagen', 'followed', '2026-11-24'),
+      entry(3, 22, 'Vor 7 Tagen', 'followed', '2026-11-25'),
+      entry(4, 23, 'Heute', 'followed', '2026-12-02'),
+    ], state, NOW);
+    expect(plan.releases.map((release) => release.albumId)).toEqual(['22', '23']);
+    // The old ones are remembered too, so they never come up later.
+    expect(plan.nextState.notifiedAlbumIds).toEqual(['20', '21', '22', '23']);
+  });
+
+  it('fails loudly for a followed album without a release date', () => {
+    expect(() => planReleaseNotifications([entry(1, 30, 'Kaputt', 'followed', '')], {
+      version: 1,
+      notifiedAlbumIds: [],
+    }, NOW)).toThrow(/album 30 has no valid release_date/);
   });
 
   it('rejects a corrupt saved state instead of reseeding silently', () => {
@@ -75,6 +110,7 @@ describe('release notify runtime', () => {
       readState: async (key) => store.get(key) ?? null,
       writeState: async (key, value) => { store.set(key, value); },
       post: async (releases) => releases.length,
+      now: () => NOW,
       ...overrides,
     };
   }

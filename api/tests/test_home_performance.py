@@ -318,7 +318,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "mood_tracks", side_effect=chill_draw) as mood,
             patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
             patch.object(home, "_chart_tracks") as chart,
-            patch.object(home.random, "shuffle"),
+            patch.object(home, "_weekly_draw", side_effect=lambda pool, seed: pool),
             ThreadPoolExecutor(max_workers=1) as observer,
         ):
             rendezvous = observer.submit(all_started.wait, 3)

@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   hideItem: vi.fn(async (_target: unknown) => undefined),
   unhideItem: vi.fn(async (_kind: string, _id: string) => undefined),
   invalidateAfterHiddenChange: vi.fn(async (_client: unknown, _scope: string) => undefined),
+  refreshAutoBrowseAfterHiddenChange: vi.fn(async () => undefined),
   queue: { items: [] as unknown[], activeIndex: null as number | null },
   next: vi.fn(),
   trackStats: { data: undefined as unknown, error: null as unknown },
@@ -216,6 +217,9 @@ vi.mock('../hidden/api', () => ({
 vi.mock('../hidden/queries', () => ({
   invalidateAfterHiddenChange: mocks.invalidateAfterHiddenChange,
 }));
+vi.mock('../hidden/autoBrowse', () => ({
+  refreshAutoBrowseAfterHiddenChange: mocks.refreshAutoBrowseAfterHiddenChange,
+}));
 vi.mock('../player/controller', () => ({
   getQueueSnapshot: () => mocks.queue,
   next: mocks.next,
@@ -334,6 +338,8 @@ describe('TrackActionsHost', () => {
     mocks.unhideItem.mockResolvedValue(undefined);
     mocks.invalidateAfterHiddenChange.mockReset();
     mocks.invalidateAfterHiddenChange.mockResolvedValue(undefined);
+    mocks.refreshAutoBrowseAfterHiddenChange.mockReset();
+    mocks.refreshAutoBrowseAfterHiddenChange.mockResolvedValue(undefined);
     mocks.next.mockReset();
     mocks.queue = { items: [], activeIndex: null };
     mocks.trackStats = { data: undefined, error: null };
@@ -693,6 +699,8 @@ describe('TrackActionsHost', () => {
         expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull());
       expect(mocks.unhideItem).toHaveBeenCalledExactlyOnceWith('track', '42');
       expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledTimes(2);
+      // The car's inlined mixes followed both the hide and the undo.
+      expect(mocks.refreshAutoBrowseAfterHiddenChange).toHaveBeenCalledTimes(2);
     });
 
     it('skips the active track when a radio, mix or Autoplay put it there', async () => {

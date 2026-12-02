@@ -12,6 +12,8 @@ Native stores the consent in `noBackupFilesDir/loggerythm-diagnostics/consent.js
 
 **Recording.** Native code writes events only with consent for their kind (`smart`/`dj` need transitions, `mixer` needs audio performance) and adds track ids only with the track consent. Each draft is checked against the server schema when it is recorded, so a malformed event throws in the code that produced it, not at upload.
 
+**JS background failures.** Work the listener did not start records its failure through `recordBackgroundDiagnostic(code, { message })` (`mobile/src/diagnostics/backgroundFailure.ts`, the same native method the query cache reporter uses): kind `background` (audio-performance consent), a stable code and `detail.message` (one line, at most 160 characters). No toast is shown. Codes: `auto-browse-daypart-refresh-failed` (car Tagesmix at a daypart boundary), `auto-browse-mix-sync-refresh-failed` (car mixes after „Mixe offline halten“), `auto-browse-hidden-refresh-failed` (car mixes after a hide or unhide).
+
 **Upload.** Three triggers start `mobile/src/diagnostics/diagnosticsUploader.ts`:
 
 - a WorkManager job (`DIAGNOSTICS_UPLOAD`, network required, exponential backoff, `KEEP`) enqueued for every stored event; it runs the headless JS task `LoggeRythmDiagnosticsUpload` and retries when the task reports `retry` or fails (the runner logs why a task did not start). `KEEP` ignores requests while a run is in progress, so a run that saw one arrive appends one follow-up run when it succeeds,
