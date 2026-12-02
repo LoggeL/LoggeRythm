@@ -3,6 +3,7 @@ package top.logge.loggerythm.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
@@ -362,6 +363,7 @@ class LoggeRythmMediaLibraryService :
   private lateinit var diagnostics: LoggeRythmTransitionDiagnostics
   private lateinit var mixer: LoggeRythmMixer
   private val audioEffects = LoggeRythmAudioEffectsController()
+  private lateinit var soundRoutes: LoggeRythmSoundRouteManager
   private val mainHandler = Handler(Looper.getMainLooper())
   private val voiceSearchExecutor: ExecutorService = Executors.newSingleThreadExecutor { task ->
     Thread(
@@ -444,6 +446,13 @@ class LoggeRythmMediaLibraryService :
     override fun setBassBoost(enabled: Boolean, strength: Int): LoggeRythmBassBoostState {
       syncAudioSessionId(player.audioSessionId)
       return audioEffects.setBassBoost(enabled, strength)
+    }
+
+    override fun getSoundRouteState(): LoggeRythmSoundRouteState = soundRoutes.state()
+
+    override fun setSoundProfilePerDevice(perDevice: Boolean): LoggeRythmSoundRouteState {
+      syncAudioSessionId(player.audioSessionId)
+      return soundRoutes.setPerDevice(perDevice)
     }
 
     override fun getLoudnessConfig(): LoggeRythmLoudnessState = audioEffects.getLoudnessState()
@@ -651,6 +660,9 @@ class LoggeRythmMediaLibraryService :
     sessionPlayer = LoggeRythmSessionPlayer(player)
     visualizerController = LoggeRythmAudioVisualizerController(this)
     syncAudioSessionId(player.audioSessionId)
+    // Equalizer/bass boost remembered per output route; applies on its own, without JS.
+    soundRoutes = LoggeRythmSoundRouteManager(this, mainHandler, audioEffects)
+    soundRoutes.start()
     persistedCoordinator = LoggeRythmPersistedPlayerCoordinator(
       context = this,
       player = player,
@@ -752,6 +764,12 @@ class LoggeRythmMediaLibraryService :
     }
   }
 
+  /** Entering or leaving car mode (Android Auto) can change the sound profile's route. */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    if (::soundRoutes.isInitialized) soundRoutes.scheduleRefresh()
+  }
+
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
     val lookup = LoggeRythmSessionLookupPolicy.classify(
       uid = controllerInfo.uid,
@@ -808,6 +826,7 @@ class LoggeRythmMediaLibraryService :
     crossfadeController.release()
     djController.release()
     visualizerController.release()
+    soundRoutes.stop()
     audioEffects.release()
     remoteCommandInstaller.close()
     persistedCoordinator.close()

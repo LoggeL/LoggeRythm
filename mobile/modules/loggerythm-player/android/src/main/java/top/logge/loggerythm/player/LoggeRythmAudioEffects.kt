@@ -130,7 +130,73 @@ internal class LoggeRythmAudioEffectsController {
     rawGainDb = null,
   )
 
+  /**
+   * Called after every successful user change of the equalizer or bass boost, so the sound
+   * profile of the active output route can be persisted. A throwing callback fails the change's
+   * caller (the write did not persist).
+   */
+  var onProfileChanged: ((LoggeRythmSoundProfile) -> Unit)? = null
+
   fun currentAudioSessionId(): Int = audioSessionId
+
+  fun currentSoundProfile(): LoggeRythmSoundProfile = LoggeRythmSoundProfile(
+    eqEnabled = eqEnabled,
+    eqPreset = eqPreset,
+    bandLevelsMb = desiredBandLevelsMb.toList(),
+    bassBoostEnabled = bassBoostEnabled,
+    bassBoostStrength = bassBoostStrength,
+  )
+
+  /**
+   * Switches equalizer and bass boost to [profile] (an output route change). Without an audio
+   * session the values are kept and applied when the session attaches.
+   */
+  fun applySoundProfile(profile: LoggeRythmSoundProfile) {
+    if (profile.bassBoostStrength !in 0..MAX_BASS_BOOST_STRENGTH) {
+      throw LoggeRythmAudioEffectException("bass-boost-strength-invalid")
+    }
+    equalizer?.let { eq ->
+      // validate against the live hardware before touching any state
+      if (resolveProfileLevels(eq, profile.eqPreset, profile.bandLevelsMb) == null &&
+        profile.bandLevelsMb.isNotEmpty()
+      ) {
+        throw LoggeRythmAudioEffectException("equalizer-profile-band-count-mismatch")
+      }
+    }
+    eqEnabled = profile.eqEnabled
+    eqPreset = profile.eqPreset
+    desiredBandLevelsMb = profile.bandLevelsMb.toMutableList()
+    bassBoostEnabled = profile.bassBoostEnabled
+    bassBoostStrength = profile.bassBoostStrength
+    val sessionId = audioSessionId
+    if (sessionId <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET) return
+
+    val eq = equalizer
+    if (eq != null) {
+      applyDesiredLevels(eq)
+      val status = eq.setEnabled(eqEnabled)
+      if (status != Equalizer.SUCCESS && status != Equalizer.ALREADY_EXISTS) {
+        throw LoggeRythmAudioEffectException("equalizer-enable-failed")
+      }
+    } else if (eqEnabled || desiredBandLevelsMb.isNotEmpty()) {
+      attachEqualizerIfNeeded()
+    }
+
+    val boost = bassBoost
+    if (boost != null) {
+      if (boost.strengthSupported) boost.setStrength(bassBoostStrength.toShort())
+      val status = boost.setEnabled(bassBoostEnabled)
+      if (status != BassBoost.SUCCESS && status != BassBoost.ALREADY_EXISTS) {
+        throw LoggeRythmAudioEffectException("bass-boost-enable-failed")
+      }
+    } else if (bassBoostEnabled || bassBoostStrength > 0) {
+      attachBassBoostIfNeeded()
+    }
+  }
+
+  private fun notifyProfileChanged() {
+    onProfileChanged?.invoke(currentSoundProfile())
+  }
 
   fun onAudioSessionIdChanged(newSessionId: Int) {
     if (newSessionId == audioSessionId) return
@@ -177,6 +243,7 @@ internal class LoggeRythmAudioEffectsController {
       throw LoggeRythmAudioEffectException("equalizer-enable-failed")
     }
     eqEnabled = enabled
+    notifyProfileChanged()
     return readEqualizerState(eq)
   }
 
@@ -195,6 +262,7 @@ internal class LoggeRythmAudioEffectsController {
     eq.setBandLevel(bandIndex.toShort(), levelMb.toShort())
     syncDesiredLevels(eq)
     eqPreset = CUSTOM_PRESET
+    notifyProfileChanged()
     return readEqualizerState(eq)
   }
 
@@ -217,6 +285,7 @@ internal class LoggeRythmAudioEffectsController {
     }
     desiredBandLevelsMb = levelsMb.toMutableList()
     eqPreset = CUSTOM_PRESET
+    notifyProfileChanged()
     return readEqualizerState(eq)
   }
 
@@ -234,6 +303,7 @@ internal class LoggeRythmAudioEffectsController {
     }
     desiredBandLevelsMb = levels.toMutableList()
     eqPreset = parsed.wireName
+    notifyProfileChanged()
     return readEqualizerState(eq)
   }
 
@@ -262,6 +332,7 @@ internal class LoggeRythmAudioEffectsController {
     }
     bassBoostEnabled = enabled
     bassBoostStrength = strength
+    notifyProfileChanged()
     return LoggeRythmBassBoostState(
       supported = boost.strengthSupported,
       audioSessionId = audioSessionId,
@@ -339,17 +410,7 @@ internal class LoggeRythmAudioEffectsController {
     } catch (error: Throwable) {
       throw LoggeRythmAudioEffectException("equalizer-init-failed", cause = error)
     }
-    val count = created.numberOfBands.toInt()
-    val range = created.bandLevelRange
-    val minMb = range[0].toInt()
-    val maxMb = range[1].toInt()
-    if (desiredBandLevelsMb.size == count) {
-      desiredBandLevelsMb.forEachIndexed { idx, level ->
-        created.setBandLevel(idx.toShort(), level.coerceIn(minMb, maxMb).toShort())
-      }
-    } else {
-      syncDesiredLevels(created)
-    }
+    applyDesiredLevels(created)
     created.enabled = eqEnabled
     equalizer = created
     return created
@@ -416,6 +477,44 @@ internal class LoggeRythmAudioEffectsController {
       preset = eqPreset,
       presets = LoggeRythmEqualizerPreset.allWireNames(),
     )
+  }
+
+  /**
+   * The band levels a profile means on this hardware: its stored levels when the band layout
+   * matches, its named preset mapped onto the layout otherwise; null for custom levels stored for
+   * a different band layout.
+   */
+  private fun resolveProfileLevels(eq: Equalizer, preset: String, levelsMb: List<Int>): List<Int>? {
+    val count = eq.numberOfBands.toInt()
+    val range = eq.bandLevelRange
+    val minMb = range[0].toInt()
+    val maxMb = range[1].toInt()
+    if (levelsMb.size == count) return levelsMb.map { it.coerceIn(minMb, maxMb) }
+    if (preset == CUSTOM_PRESET) return null
+    val centersHz = List(count) { idx -> eq.getCenterFreq(idx.toShort()) / 1000 }
+    return LoggeRythmEqualizerPreset.mapToBandLevelsMb(
+      LoggeRythmEqualizerPreset.parse(preset),
+      centersHz,
+      minMb,
+      maxMb,
+    )
+  }
+
+  private fun applyDesiredLevels(eq: Equalizer) {
+    val levels = resolveProfileLevels(eq, eqPreset, desiredBandLevelsMb)
+    if (levels == null) {
+      if (desiredBandLevelsMb.isNotEmpty()) {
+        Log.e(
+          TAG,
+          "Stored custom EQ has ${desiredBandLevelsMb.size} bands, hardware has ${eq.numberOfBands}; " +
+            "keeping the hardware levels",
+        )
+      }
+      syncDesiredLevels(eq)
+      return
+    }
+    levels.forEachIndexed { idx, level -> eq.setBandLevel(idx.toShort(), level.toShort()) }
+    desiredBandLevelsMb = levels.toMutableList()
   }
 
   private fun syncDesiredLevels(eq: Equalizer) {

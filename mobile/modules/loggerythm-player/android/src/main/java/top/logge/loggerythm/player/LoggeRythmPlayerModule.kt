@@ -285,11 +285,13 @@ class LoggeRythmPlayerModule(
     ::emitVisualizerFrame
   private val remoteVolumeReceiver: (LoggeRythmRemoteVolumeChangeEvent) -> Unit =
     ::emitRemoteVolumeChange
+  private val soundRouteReceiver: (LoggeRythmSoundRouteState) -> Unit = ::emitSoundRouteState
 
   init {
     LoggeRythmNotificationFavoriteEventBridge.attach(notificationFavoriteReceiver)
     LoggeRythmVisualizerEventBridge.attach(visualizerFrameReceiver)
     LoggeRythmRemoteVolumeEventBridge.attach(remoteVolumeReceiver)
+    LoggeRythmSoundProfileEventBridge.attach(soundRouteReceiver)
     reactContext.addLifecycleEventListener(this)
   }
 
@@ -345,6 +347,7 @@ class LoggeRythmPlayerModule(
     "visualizerEvent" to VISUALIZER_EVENT,
     "remoteVolumeEvent" to REMOTE_VOLUME_EVENT,
     "deviceVolumeEvent" to DEVICE_VOLUME_EVENT,
+    "soundRouteEvent" to SOUND_ROUTE_EVENT,
   )
 
   @ReactMethod
@@ -833,6 +836,26 @@ class LoggeRythmPlayerModule(
   }
 
   @ReactMethod
+  fun getSoundRouteState(promise: Promise) {
+    withController(promise) {
+      settleOnMain(promise) {
+        soundRouteStateMap(LoggeRythmAudioCraftServiceBridge.requireControl().getSoundRouteState())
+      }
+    }
+  }
+
+  @ReactMethod
+  fun setSoundProfilePerDevice(perDevice: Boolean, promise: Promise) {
+    withController(promise) {
+      settleOnMain(promise) {
+        soundRouteStateMap(
+          LoggeRythmAudioCraftServiceBridge.requireControl().setSoundProfilePerDevice(perDevice),
+        )
+      }
+    }
+  }
+
+  @ReactMethod
   fun getLoudnessConfig(promise: Promise) {
     withController(promise) {
       settleOnMain(promise) {
@@ -1202,6 +1225,7 @@ class LoggeRythmPlayerModule(
       PLAYER_EVENT,
       PROGRESS_EVENT,
       VISUALIZER_EVENT,
+      SOUND_ROUTE_EVENT,
       REMOTE_VOLUME_EVENT -> {
         listenerCount.incrementAndGet()
         mainHandler.post(::updateProgressTicker)
@@ -1232,6 +1256,7 @@ class LoggeRythmPlayerModule(
     LoggeRythmNotificationFavoriteEventBridge.detach(notificationFavoriteReceiver)
     LoggeRythmVisualizerEventBridge.detach(visualizerFrameReceiver)
     LoggeRythmRemoteVolumeEventBridge.detach(remoteVolumeReceiver)
+    LoggeRythmSoundProfileEventBridge.detach(soundRouteReceiver)
     deviceVolumeController.stopObserving()
     artworkPaletteExtractor.clearCache()
     reactApplicationContext.removeLifecycleEventListener(this)
@@ -1605,6 +1630,26 @@ class LoggeRythmPlayerModule(
     putInt("strength", state.strength)
   }
 
+  private fun soundRouteStateMap(state: LoggeRythmSoundRouteState): WritableMap =
+    Arguments.createMap().apply {
+      putBoolean("perDevice", state.perDevice)
+      putString("routeKey", state.route.key)
+      putString("routeKind", state.route.kind)
+      putString("routeName", state.route.name)
+      putBoolean("hasOwnProfile", state.hasOwnProfile)
+      if (state.error == null) putNull("error") else putString("error", state.error)
+    }
+
+  private fun emitSoundRouteState(state: LoggeRythmSoundRouteState) {
+    if (invalidated.get() || !reactApplicationContext.hasActiveReactInstance()) return
+    mainHandler.post {
+      if (invalidated.get() || !reactApplicationContext.hasActiveReactInstance()) return@post
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(SOUND_ROUTE_EVENT, soundRouteStateMap(state))
+    }
+  }
+
   private fun loudnessStateMap(state: LoggeRythmLoudnessState): WritableMap = Arguments.createMap().apply {
     putBoolean("enabled", state.enabled)
     putString("preset", state.preset)
@@ -1717,6 +1762,7 @@ class LoggeRythmPlayerModule(
     const val PLAYER_EVENT = "LoggeRythmPlayerEvent"
     const val PROGRESS_EVENT = "LoggeRythmPlayerProgress"
     const val VISUALIZER_EVENT = "LoggeRythmVisualizerFrame"
+    const val SOUND_ROUTE_EVENT = "LoggeRythmSoundRoute"
     const val REMOTE_VOLUME_EVENT = "LoggeRythmRemoteVolume"
     const val DEVICE_VOLUME_EVENT = "LoggeRythmDeviceVolume"
     private const val SNAPSHOT_SCHEMA_VERSION = 1

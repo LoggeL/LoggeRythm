@@ -6,7 +6,11 @@ import type {
   WrappedCardTemplateId,
   WrappedThemeId,
 } from '../api/types';
-import type { EqualizerPresetName, LoudnessPresetName } from '../../modules/loggerythm-player/src';
+import type {
+  EqualizerPresetName,
+  LoudnessPresetName,
+  SoundRouteKind,
+} from '../../modules/loggerythm-player/src';
 
 export interface Wave2Strings {
   audioEffects: {
@@ -34,6 +38,11 @@ export interface Wave2Strings {
     loadFailed: string;
     updateFailed: string;
     nativeUnavailable: string;
+    sameForAllDevices: string;
+    routeAppliesTo: (device: string) => string;
+    routeSharedAppliesTo: (device: string) => string;
+    routeKinds: Record<SoundRouteKind, string>;
+    routeFailed: string;
   };
   audioOutput: {
     title: string;
@@ -391,6 +400,19 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       loadFailed: 'Klangeinstellungen konnten nicht geladen werden.',
       updateFailed: 'Klangeinstellung konnte nicht übernommen werden.',
       nativeUnavailable: 'Native Audio-Effekte sind auf dieser Plattform nicht verfügbar.',
+      sameForAllDevices: 'Für alle Geräte gleich',
+      routeAppliesTo: (device) => `Gilt für: ${device}`,
+      routeSharedAppliesTo: (device) => `Gilt für: alle Geräte (gerade ${device})`,
+      routeKinds: {
+        speaker: 'Handy-Lautsprecher',
+        wired: 'Kabelkopfhörer',
+        bluetooth: 'Bluetooth-Gerät',
+        usb: 'USB-Audio',
+        hdmi: 'HDMI',
+        car: 'Auto (Android Auto)',
+        other: 'Anderes Ausgabegerät',
+      },
+      routeFailed: 'Gerätebezogener Klang konnte nicht angewendet werden.',
     },
     audioOutput: {
       title: 'Audio-Ausgabe',
@@ -768,6 +790,19 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       loadFailed: 'Could not load audio settings.',
       updateFailed: 'Could not apply audio setting.',
       nativeUnavailable: 'Native audio effects are unavailable on this platform.',
+      sameForAllDevices: 'Same on all devices',
+      routeAppliesTo: (device) => `Applies to: ${device}`,
+      routeSharedAppliesTo: (device) => `Applies to: all devices (now ${device})`,
+      routeKinds: {
+        speaker: 'Phone speaker',
+        wired: 'Wired headphones',
+        bluetooth: 'Bluetooth device',
+        usb: 'USB audio',
+        hdmi: 'HDMI',
+        car: 'Car (Android Auto)',
+        other: 'Other output',
+      },
+      routeFailed: 'Per-device sound could not be applied.',
     },
     audioOutput: {
       title: 'Audio Output',
