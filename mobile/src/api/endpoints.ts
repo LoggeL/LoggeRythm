@@ -184,6 +184,7 @@ export interface PlaybackSettingsUpdate {
   preferred_quality?: AudioQualityTier | null;
   share_listening_activity?: boolean | null;
   dj_transitions_enabled?: boolean | null;
+  gapless_albums_enabled?: boolean | null;
   privacy?: PrivacySettingsUpdate | null;
 }
 

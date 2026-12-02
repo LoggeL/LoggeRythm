@@ -364,6 +364,8 @@ export interface StringCatalog {
     crossfadeLoadFailed: string;
     djTransitionsEnabled: string;
     djTransitionsHint: string;
+    gaplessAlbumsEnabled: string;
+    gaplessAlbumsHint: string;
     releaseNotifications: {
       title: string;
       label: string;
@@ -1803,6 +1805,9 @@ export const de: StringCatalog = {
     djTransitionsEnabled: 'DJ-Übergänge',
     djTransitionsHint:
       'Passende Titel werden im Takt ineinander gemischt, mit angeglichenem Tempo. Alle anderen Übergänge folgen der Crossfade-Einstellung.',
+    gaplessAlbumsEnabled: 'Alben lückenlos abspielen',
+    gaplessAlbumsHint:
+      'Aufeinanderfolgende Titel desselben Albums gehen ohne Crossfade oder DJ-Übergang ineinander über, etwa bei Live-Alben und DJ-Mixen.',
     releaseNotifications: {
       title: 'Benachrichtigungen',
       label: 'Benachrichtigungen bei Neuerscheinungen',
@@ -3207,6 +3212,9 @@ export const en: StringCatalog = {
     djTransitionsEnabled: 'DJ transitions',
     djTransitionsHint:
       'Matching tracks are mixed on the beat with their tempo aligned. All other transitions follow the crossfade setting.',
+    gaplessAlbumsEnabled: 'Play albums gapless',
+    gaplessAlbumsHint:
+      'Consecutive tracks of the same album flow into each other without crossfade or DJ transition, as on live albums and DJ mixes.',
     releaseNotifications: {
       title: 'Notifications',
       label: 'Notify me about new releases',

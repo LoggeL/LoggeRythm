@@ -4731,6 +4731,11 @@
             "title": "Dj Transitions Enabled",
             "type": "boolean"
           },
+          "gapless_albums_enabled": {
+            "default": true,
+            "title": "Gapless Albums Enabled",
+            "type": "boolean"
+          },
           "preferred_quality": {
             "default": "high",
             "enum": [
@@ -4792,6 +4797,17 @@
               }
             ],
             "title": "Dj Transitions Enabled"
+          },
+          "gapless_albums_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gapless Albums Enabled"
           },
           "preferred_quality": {
             "anyOf": [

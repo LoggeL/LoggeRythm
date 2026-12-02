@@ -44,6 +44,7 @@ import {
   mediaItemToTrack,
   mediaItemUsesExplicitDownload,
   trackToMediaItem,
+  type AlbumPosition,
 } from './mediaItem';
 import {
   MAX_TOTAL_RECOVERY_ATTEMPTS,
@@ -255,6 +256,32 @@ type MediaSource =
   | { kind: 'explicit-download'; uri: string }
   | { kind: 'remote'; context: RemoteMediaContext };
 
+/**
+ * A context item queued from its own album's track list sits at its original context order in
+ * that album (album pages list the tracks in album order). Radio continuations and items of any
+ * other context carry no album position.
+ */
+function albumPositionOf(
+  track: Track,
+  options: {
+    origin: QueueOrigin;
+    radio: boolean;
+    context?: QueueContextMetadata | null;
+    originalContextOrder?: number | null;
+  },
+): AlbumPosition | undefined {
+  const context = options.context;
+  if (options.origin !== 'context' || options.radio || context == null || context.type !== 'album') {
+    return undefined;
+  }
+  if (String(track.album_id) !== context.id) return undefined;
+  const order = options.originalContextOrder;
+  if (order == null) {
+    throw new Error(`Album context item ${track.id} has no original context order`);
+  }
+  return { albumId: context.id, index: order };
+}
+
 function queueMediaItem(
   track: Track,
   source: MediaSource,
@@ -278,6 +305,7 @@ function queueMediaItem(
           outroStartSec: cachedAudioMeta.outro_start_sec,
         }
       : undefined;
+  const albumPosition = albumPositionOf(track, options);
   return withQueueProductMetadata(
     trackToMediaItem(
       track,
@@ -288,6 +316,7 @@ function queueMediaItem(
         radio: options.radio,
         explicitDownloadUri: source.kind === 'explicit-download' ? source.uri : undefined,
         ...(crossfade === undefined ? {} : { crossfade }),
+        ...(albumPosition === undefined ? {} : { albumPosition }),
       },
     ),
     {

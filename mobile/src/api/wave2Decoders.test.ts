@@ -73,6 +73,13 @@ describe('Wave 2 API decoders', () => {
     expect(() =>
       decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, dj_transitions_enabled: 'yes' }),
     ).toThrow(/dj_transitions_enabled/);
+    expect(
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, gapless_albums_enabled: false })
+        .gapless_albums_enabled,
+    ).toBe(false);
+    expect(() =>
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, gapless_albums_enabled: 1 }),
+    ).toThrow(/gapless_albums_enabled/);
     expect(() =>
       decodePlaybackSettings({
         crossfade_enabled: true,

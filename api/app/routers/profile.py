@@ -109,6 +109,7 @@ class PlaybackSettings(BaseModel):
     preferred_quality: Literal["lossless", "high", "saver"] = "high"
     share_listening_activity: bool = False
     dj_transitions_enabled: bool = False
+    gapless_albums_enabled: bool = True
     privacy: PrivacySettings
 
 
@@ -118,6 +119,7 @@ class PlaybackSettingsUpdate(BaseModel):
     preferred_quality: Literal["lossless", "high", "saver"] | None = None
     share_listening_activity: bool | None = None
     dj_transitions_enabled: bool | None = None
+    gapless_albums_enabled: bool | None = None
     privacy: PrivacySettingsUpdate | None = None
 
 
@@ -146,6 +148,7 @@ def _playback_settings(user: User) -> PlaybackSettings:
         preferred_quality=quality,  # type: ignore[arg-type]
         share_listening_activity=bool(user.share_listening_activity),
         dj_transitions_enabled=bool(user.dj_transitions_enabled),
+        gapless_albums_enabled=bool(user.gapless_albums_enabled),
         privacy=PrivacySettings(
             share_listening_activity=bool(user.share_listening_activity),
             diagnostics_transitions=bool(user.privacy_diagnostics_transitions),
@@ -384,6 +387,8 @@ def update_settings(
         user.share_listening_activity = share
     if body.dj_transitions_enabled is not None:
         user.dj_transitions_enabled = body.dj_transitions_enabled
+    if body.gapless_albums_enabled is not None:
+        user.gapless_albums_enabled = body.gapless_albums_enabled
     if privacy is not None:
         _apply_diagnostics_privacy(db, user, privacy)
     db.commit()

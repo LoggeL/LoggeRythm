@@ -360,6 +360,8 @@ class LoggeRythmMediaLibraryService :
   private lateinit var sessionActivity: PendingIntent
   private lateinit var crossfadeController: LoggeRythmDualPlayerCrossfadeController
   private lateinit var djController: LoggeRythmDjTransitionController
+  /** "Alben lückenlos abspielen" (account setting, default on): see [LoggeRythmAlbumGaplessPolicy]. */
+  @Volatile private var gaplessAlbumsEnabled = true
   private lateinit var visualizerController: LoggeRythmAudioVisualizerController
   private lateinit var diagnostics: LoggeRythmTransitionDiagnostics
   private lateinit var mixer: LoggeRythmMixer
@@ -500,6 +502,13 @@ class LoggeRythmMediaLibraryService :
       return validated
     }
 
+    override fun getGaplessAlbumsEnabled(): Boolean = gaplessAlbumsEnabled
+
+    override fun setGaplessAlbumsEnabled(enabled: Boolean): Boolean {
+      gaplessAlbumsEnabled = enabled
+      return gaplessAlbumsEnabled
+    }
+
     override fun getDjTransitionsEnabled(): Boolean = djController.isEnabled()
 
     override fun setDjTransitionsEnabled(enabled: Boolean): Boolean {
@@ -543,6 +552,7 @@ class LoggeRythmMediaLibraryService :
       // inside its try/reject, because the consent write is file I/O that can fail.
       crossfadeController.setConfig(crossfadeController.currentConfig().copy(enabled = false))
       djController.setEnabled(false)
+      gaplessAlbumsEnabled = true
       visualizerController.setEnabled(false)
       sessionPlayer.setRemoteVolumeControl(
         active = false,
@@ -697,6 +707,13 @@ class LoggeRythmMediaLibraryService :
       )
     }
     val loudnessScaleForMediaId: (String?) -> Float = { mediaId -> loudnessPlanForMediaId(mediaId).volumeScale }
+    val playsAlbumGapless: (String, String) -> Boolean = { fromMediaId, toMediaId ->
+      LoggeRythmAlbumGaplessPolicy.playsGapless(
+        enabled = gaplessAlbumsEnabled,
+        outgoingExtrasJson = LoggeRythmPlayerRuntime.extrasFor(fromMediaId),
+        incomingExtrasJson = LoggeRythmPlayerRuntime.extrasFor(toMediaId),
+      )
+    }
     djController = LoggeRythmDjTransitionController(
       context = this,
       primaryPlayer = player,
@@ -711,6 +728,7 @@ class LoggeRythmMediaLibraryService :
       sleepsAfterCurrentItem = persistedCoordinator::sleepsAfterCurrentItem,
       isCrossfadeActive = { crossfadeController.isCrossfadeActive() },
       loudnessPlanForMediaId = loudnessPlanForMediaId,
+      playsAlbumGapless = playsAlbumGapless,
     )
     crossfadeController = LoggeRythmDualPlayerCrossfadeController(
       context = this,
@@ -728,6 +746,7 @@ class LoggeRythmMediaLibraryService :
       sleepsAfterCurrentItem = persistedCoordinator::sleepsAfterCurrentItem,
       loudnessScaleForMediaId = loudnessScaleForMediaId,
       isTransitionClaimed = djController::claimsTransition,
+      playsAlbumGapless = playsAlbumGapless,
     )
     sessionActivity = LoggeRythmSessionActivity.pendingIntent(this)
     librarySession = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback())

@@ -304,6 +304,19 @@ class DjApiTests(unittest.TestCase):
         r = self.client.get("/api/dj/clips/" + "0" * 32, headers=self.headers)
         self.assertEqual(r.status_code, 409)
 
+    def test_gapless_albums_setting_defaults_on_and_round_trips(self) -> None:
+        r = self.client.get("/api/me/settings", headers=self.headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertIs(r.json()["gapless_albums_enabled"], True)
+        r = self.client.patch("/api/me/settings", json={"gapless_albums_enabled": False}, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIs(r.json()["gapless_albums_enabled"], False)
+        r = self.client.get("/api/me/settings", headers=self.headers)
+        self.assertIs(r.json()["gapless_albums_enabled"], False)
+        # other playback settings leave it alone
+        r = self.client.patch("/api/me/settings", json={"crossfade_enabled": True}, headers=self.headers)
+        self.assertIs(r.json()["gapless_albums_enabled"], False)
+
     def test_missing_analysis_is_pending_and_queues_one_job_per_track(self) -> None:
         self._enable()
         with patch.object(service, "_submit") as submit:

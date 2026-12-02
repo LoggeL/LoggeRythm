@@ -833,6 +833,12 @@ export function decodePlaybackSettings(value: unknown): PlaybackSettings {
       'PlaybackSettings.dj_transitions_enabled',
     );
   }
+  if ('gapless_albums_enabled' in source && source.gapless_albums_enabled !== undefined) {
+    settings.gapless_albums_enabled = boolean(
+      source.gapless_albums_enabled,
+      'PlaybackSettings.gapless_albums_enabled',
+    );
+  }
   // A server before client diagnostics sends no `privacy`; the settings then carry none and the
   // app treats diagnostics as unsupported (see PlaybackSettings.privacy). When present it is strict.
   if ('privacy' in source && source.privacy !== undefined) {

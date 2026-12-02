@@ -399,6 +399,11 @@ export interface PlaybackSettings {
   share_listening_activity?: boolean;
   dj_transitions_enabled?: boolean;
   /**
+   * Adjacent tracks of one album play gapless (no crossfade, no DJ transition). Absent from a
+   * server that predates the setting; the app then applies the server's default, on.
+   */
+  gapless_albums_enabled?: boolean;
+  /**
    * Absent when the server predates client diagnostics (it does not send `privacy`). The app then
    * treats diagnostics as unsupported by this server: the toggles are hidden and native consent is
    * all off. That is the true state of such a server, not a fallback.

@@ -46,6 +46,8 @@ export function PlaybackSettingsPanelView({
   const enabled = settings?.crossfade_enabled === true;
   const durationSec = settings?.crossfade_duration_sec ?? 4;
   const djTransitions = settings?.dj_transitions_enabled === true;
+  // absent only from a server that predates the setting: its default, on
+  const gaplessAlbums = settings?.gapless_albums_enabled !== false;
 
   const content = isPending && settings === undefined ? (
     <View testID="profile-playback-loading" style={styles.skeleton}>
@@ -118,6 +120,24 @@ export function PlaybackSettingsPanelView({
           onValueChange={(next) => onUpdate({ dj_transitions_enabled: next })}
           trackColor={{ false: colors.border, true: colors.accentSolid }}
           thumbColor={djTransitions ? colors.onAccent : colors.textSecondary}
+        />
+      </View>
+
+      <View style={styles.toggleRow}>
+        <View style={styles.toggleCopy}>
+          <AppText variant="bodyStrong">{strings.profile.gaplessAlbumsEnabled}</AppText>
+          <AppText variant="caption" color="secondary">
+            {strings.profile.gaplessAlbumsHint}
+          </AppText>
+        </View>
+        <Switch
+          testID="profile-gapless-albums-toggle"
+          accessibilityLabel={strings.profile.gaplessAlbumsEnabled}
+          disabled={saving}
+          value={gaplessAlbums}
+          onValueChange={(next) => onUpdate({ gapless_albums_enabled: next })}
+          trackColor={{ false: colors.border, true: colors.accentSolid }}
+          thumbColor={gaplessAlbums ? colors.onAccent : colors.textSecondary}
         />
       </View>
 

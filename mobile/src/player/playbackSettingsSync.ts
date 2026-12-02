@@ -68,7 +68,7 @@ export async function applyNativeDiagnosticsConsent(
 
 /**
  * Push account-level playback preferences (stream quality tier, native crossfade,
- * DJ transitions and the diagnostics consent) into the in-memory quality store and the
+ * DJ transitions, gapless albums and the diagnostics consent) into the in-memory quality store and the
  * native Media3 engines. With any diagnostics consent on, an upload pass follows.
  *
  * The diagnostics consent, crossfade and DJ transitions are applied independently: a failure of
@@ -109,6 +109,13 @@ export async function syncNativePlaybackSettings(
       run: () => craft.setDjTransitionsEnabled(settings.dj_transitions_enabled === true),
     });
   }
+  if (craft.isNativeMethodAvailable('setGaplessAlbumsEnabled')) {
+    parts.push({
+      name: 'gapless albums',
+      // absent only from a server that predates the setting: its default, on
+      run: () => craft.setGaplessAlbumsEnabled(settings.gapless_albums_enabled !== false),
+    });
+  }
   // Promise.resolve().then: a part that throws synchronously still lets the others run
   const results = await Promise.allSettled(parts.map((part) => Promise.resolve().then(part.run)));
   const failures = results.flatMap((result, index) =>
@@ -139,6 +146,14 @@ export function resetNativePlaybackSettings(): void {
     .then((craft) => {
       if (craft !== null && craft.isNativeMethodAvailable('setDjTransitionsEnabled')) {
         return craft.setDjTransitionsEnabled(false);
+      }
+      return undefined;
+    })
+    .then(() => loadNativeAudioCraft())
+    .then((craft) => {
+      // back to the default (on) for whoever signs in next
+      if (craft !== null && craft.isNativeMethodAvailable('setGaplessAlbumsEnabled')) {
+        return craft.setGaplessAlbumsEnabled(true);
       }
       return undefined;
     })

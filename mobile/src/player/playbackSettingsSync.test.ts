@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   isNativeMethodAvailable: vi.fn(),
   setCrossfadeConfig: vi.fn(),
   setDjTransitionsEnabled: vi.fn(),
+  setGaplessAlbumsEnabled: vi.fn(),
   setDiagnosticsConsent: vi.fn(),
   requestDiagnosticsUpload: vi.fn(),
 }));
@@ -30,6 +31,7 @@ vi.mock('./nativeAudioCraft', () => ({
   isNativeMethodAvailable: mocks.isNativeMethodAvailable,
   setCrossfadeConfig: mocks.setCrossfadeConfig,
   setDjTransitionsEnabled: mocks.setDjTransitionsEnabled,
+  setGaplessAlbumsEnabled: mocks.setGaplessAlbumsEnabled,
   setDiagnosticsConsent: mocks.setDiagnosticsConsent,
 }));
 vi.mock('../diagnostics/diagnosticsRuntime', () => ({
@@ -51,6 +53,7 @@ describe('playbackSettingsSync', () => {
     mocks.isNativeMethodAvailable.mockReturnValue(true);
     mocks.setCrossfadeConfig.mockResolvedValue({ enabled: true, durationSec: 6 });
     mocks.setDjTransitionsEnabled.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
+    mocks.setGaplessAlbumsEnabled.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
     mocks.setDiagnosticsConsent.mockImplementation((consent: unknown) => Promise.resolve(consent));
   });
 
@@ -173,6 +176,20 @@ describe('playbackSettingsSync', () => {
     expect(mocks.setDjTransitionsEnabled).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  it('pushes the gapless albums setting, its default (on) when the server predates it', async () => {
+    await syncNativePlaybackSettings({ ...sampleSettings, gapless_albums_enabled: false });
+    expect(mocks.setGaplessAlbumsEnabled).toHaveBeenCalledExactlyOnceWith(false);
+    mocks.setGaplessAlbumsEnabled.mockClear();
+    await syncNativePlaybackSettings({ crossfade_enabled: false, crossfade_duration_sec: 0 });
+    expect(mocks.setGaplessAlbumsEnabled).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('names a failed gapless albums push', async () => {
+    mocks.setGaplessAlbumsEnabled.mockRejectedValueOnce(new Error('no service'));
+    await expect(syncNativePlaybackSettings(sampleSettings)).rejects.toThrow(/gapless albums: no service/);
+    expect(mocks.setCrossfadeConfig).toHaveBeenCalledExactlyOnceWith(true, 6);
+  });
+
   it('skips applying hydrated settings if the session is no longer current', async () => {
     mocks.fetchQuery.mockResolvedValueOnce(sampleSettings);
 
@@ -187,12 +204,14 @@ describe('playbackSettingsSync', () => {
     expect(getAudioQualityPreference()).toBe('lossless');
     mocks.setCrossfadeConfig.mockClear();
     mocks.setDjTransitionsEnabled.mockClear();
+    mocks.setGaplessAlbumsEnabled.mockClear();
 
     resetNativePlaybackSettings();
     mocks.setDiagnosticsConsent.mockClear();
     await vi.waitFor(() => {
       expect(mocks.setCrossfadeConfig).toHaveBeenCalledExactlyOnceWith(false, 0);
       expect(mocks.setDjTransitionsEnabled).toHaveBeenCalledExactlyOnceWith(false);
+      expect(mocks.setGaplessAlbumsEnabled).toHaveBeenCalledExactlyOnceWith(true);
       expect(mocks.setDiagnosticsConsent).toHaveBeenCalledExactlyOnceWith({
         transitions: false,
         audioPerformance: false,

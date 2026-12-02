@@ -169,6 +169,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.share_listening_activity,
     User.__table__.c.preferred_quality,
     User.__table__.c.dj_transitions_enabled,
+    User.__table__.c.gapless_albums_enabled,
     User.__table__.c.privacy_diagnostics_transitions,
     User.__table__.c.privacy_diagnostics_audio_performance,
     User.__table__.c.privacy_diagnostics_include_tracks,
