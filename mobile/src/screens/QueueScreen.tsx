@@ -32,6 +32,10 @@ import {
   QueueSnapshotNoticeView,
 } from '../components/player/QueueNotices';
 import { MemoQueueRow } from '../components/player/QueueRow';
+import { QueueSaveSheets } from '../components/player/QueueSaveSheets';
+import { queueTracksToSave } from '../components/player/queueSaveModel';
+import { queueSaveStrings } from '../localization/queueSaveStrings';
+import type { Track } from '../api/types';
 import { showTrackActions } from '../components/trackActions';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import { PartyNotice } from '../components/party/PartyParts';
@@ -311,16 +315,20 @@ function QueueTool({
 
 /**
  * Queue commands. Shuffle lives only on the Now Playing transport, so the
- * queue offers just "clear upcoming" here.
+ * queue offers "clear upcoming" and "save as playlist" here.
  */
 export function QueueSurfaceTools({
   busy,
   clearDisabled,
   onClearUpcoming,
+  saveDisabled,
+  onSaveAsPlaylist,
 }: {
   busy: boolean;
   clearDisabled: boolean;
   onClearUpcoming: () => void;
+  saveDisabled: boolean;
+  onSaveAsPlaylist: () => void;
 }) {
   return (
     <View testID="queue-tools" style={styles.tools}>
@@ -333,6 +341,16 @@ export function QueueSurfaceTools({
         busy={busy}
         disabled={clearDisabled}
         onPress={onClearUpcoming}
+      />
+      <QueueTool
+        testID="queue-save-playlist"
+        icon="playlist-plus"
+        label={queueSaveStrings.toolLabel}
+        accessibilityLabel={queueSaveStrings.toolLabel}
+        accessibilityHint={queueSaveStrings.toolHint}
+        busy={false}
+        disabled={saveDisabled}
+        onPress={onSaveAsPlaylist}
       />
     </View>
   );
@@ -518,6 +536,8 @@ export function QueueSurface({
   /** The row whose move-up/move-down buttons are revealed. */
   const [moveControlsFor, setMoveControlsFor] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  /** Current + upcoming tracks captured for "Als Playlist speichern"; null while closed. */
+  const [saveSnapshot, setSaveSnapshot] = useState<Track[] | null>(null);
   const metadataEnabled = snapshotStatus.hasSnapshot && rows.length > 0;
   const cachedTracksQuery = useQuery({
     ...musicQueries.cachedTrackIds(),
@@ -848,7 +868,17 @@ export function QueueSurface({
             return strings.queue.clearedUpcoming(upcomingCount);
           })
         }
+        saveDisabled={rows.length === 0}
+        onSaveAsPlaylist={() =>
+          setSaveSnapshot(queueTracksToSave(rows, queue.activeIndex))
+        }
       />
+      {saveSnapshot !== null ? (
+        <QueueSaveSheets
+          tracks={saveSnapshot}
+          onClose={() => setSaveSnapshot(null)}
+        />
+      ) : null}
 
       {remoteActiveDevice !== null ? (
         <PartyNotice
@@ -1021,6 +1051,7 @@ const styles = StyleSheet.create({
   },
   tools: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.xs,
     paddingHorizontal: layout.pagePadding,
     paddingBottom: spacing.sm,

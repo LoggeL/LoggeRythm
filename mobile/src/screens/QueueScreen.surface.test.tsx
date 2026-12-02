@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
+import { queueSaveStrings } from '../localization/queueSaveStrings';
 import { elements, queryByTestId as byTestId } from '../test/render';
 import QueueScreen, {
   QueueSurface,
@@ -62,6 +63,7 @@ vi.mock('../player/player', async () => {
 vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
 vi.mock('../components/PlayerNoticeBanner', () => ({ default: 'PlayerNoticeBanner' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../components/player/QueueSaveSheets', () => ({ QueueSaveSheets: 'QueueSaveSheets' }));
 vi.mock('../components/ui', async (original) => ({
   ...(await original<typeof import('../components/ui')>()),
   TrackRowSkeleton: 'TrackRowSkeleton',
@@ -256,9 +258,16 @@ describe('Queue surface standalone and embedded contracts', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('offers only "clear upcoming" in the queue tools; shuffle stays on the Now Playing transport', () => {
+  it('offers "clear upcoming" and "save as playlist" in the queue tools; shuffle stays on the Now Playing transport', () => {
     const onClearUpcoming = vi.fn();
-    const tools = QueueSurfaceTools({ busy: false, clearDisabled: false, onClearUpcoming });
+    const onSaveAsPlaylist = vi.fn();
+    const tools = QueueSurfaceTools({
+      busy: false,
+      clearDisabled: false,
+      onClearUpcoming,
+      saveDisabled: false,
+      onSaveAsPlaylist,
+    });
 
     expect(byTestId(tools, 'queue-shuffle')).toBeNull();
     const clear = byTestId(tools, 'queue-clear-upcoming');
@@ -270,7 +279,27 @@ describe('Queue surface standalone and embedded contracts', () => {
     expect(onClearUpcoming).toHaveBeenCalledOnce();
     const testIDs = new Set(elements(tools).map((element) => element.props.testID)
       .filter((testID) => testID !== undefined));
-    expect([...testIDs]).toEqual(['queue-tools', 'queue-clear-upcoming']);
+    expect([...testIDs]).toEqual(['queue-tools', 'queue-clear-upcoming', 'queue-save-playlist']);
+    const save = byTestId(tools, 'queue-save-playlist');
+    expect(save?.props).toMatchObject({
+      accessibilityLabel: queueSaveStrings.toolLabel,
+      accessibilityState: { busy: false, disabled: false },
+    });
+    (save?.props.onPress as () => void)();
+    expect(onSaveAsPlaylist).toHaveBeenCalledOnce();
+    expect(onClearUpcoming).toHaveBeenCalledOnce();
+  });
+
+  it('disables "save as playlist" for an empty queue', () => {
+    const tools = QueueSurfaceTools({
+      busy: false,
+      clearDisabled: true,
+      onClearUpcoming: vi.fn(),
+      saveDisabled: true,
+      onSaveAsPlaylist: vi.fn(),
+    });
+    expect(byTestId(tools, 'queue-save-playlist')?.props.accessibilityState)
+      .toEqual({ busy: false, disabled: true });
   });
 
   it('keeps standalone global errors/notices and suppresses both for an embedded owner', () => {
