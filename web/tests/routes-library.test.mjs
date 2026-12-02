@@ -18,6 +18,7 @@ const fixture = {
   enabled: {},
   downloads: {},
   invitations: null,
+  folders: null,
 };
 globalThis.__libraryRouteFixture = fixture;
 
@@ -76,11 +77,20 @@ const stubs = {
     `export const Morph = ({children}) => children; export const useMorphSource = () => ({arm() {}});`,
   ),
   "@/components/icons": moduleUrl(
-    `export function HeartIcon() { return null; } export const DownloadIcon = HeartIcon; export const DownloadedIcon = HeartIcon; export const PlayIcon = HeartIcon; export const PlusIcon = HeartIcon; export const LibraryIcon = HeartIcon; export const ShuffleIcon = HeartIcon; export const SearchIcon = HeartIcon; export const ClockIcon = HeartIcon; export const UserIcon = HeartIcon; export const UsersIcon = HeartIcon; export const SpinnerIcon = HeartIcon; export const RadioIcon = HeartIcon;`,
+    `export function HeartIcon() { return null; } export const DownloadIcon = HeartIcon; export const DownloadedIcon = HeartIcon; export const PlayIcon = HeartIcon; export const PlusIcon = HeartIcon; export const LibraryIcon = HeartIcon; export const ShuffleIcon = HeartIcon; export const SearchIcon = HeartIcon; export const ClockIcon = HeartIcon; export const UserIcon = HeartIcon; export const UsersIcon = HeartIcon; export const SpinnerIcon = HeartIcon; export const RadioIcon = HeartIcon; export const ChevronDownIcon = HeartIcon; export const EditIcon = HeartIcon; export const FolderIcon = HeartIcon; export const MoreIcon = HeartIcon; export const TrashIcon = HeartIcon;`,
   ),
   "@/lib/radio": moduleUrl(`export const startSeededRadio = async () => {};`),
   "@/app/playlist/_components/usePlaylistOffline": moduleUrl(
     `export const usePlaylistOffline = () => ({ supported: false, downloaded: false, pending: null, progress: null, sizePreviewBytes: null, toggle() {} });`,
+  ),
+  "@/hooks/usePlaylistFolders": moduleUrl(
+    `export const usePlaylistFolders = () => globalThis.__libraryRouteFixture.folders;`,
+  ),
+  "@/components/ContextMenu": moduleUrl(
+    `export default function ContextMenu() { return null; }`,
+  ),
+  "./PlaylistFolderDialogs": moduleUrl(
+    `export function FolderNameDialog() { return null; } export function DeleteFolderDialog() { return null; }`,
   ),
   "./CreatePlaylistDialog": moduleUrl(
     `export default function CreatePlaylistDialog() { return null; }`,
@@ -94,6 +104,7 @@ const stubs = {
 // so errors and empty states are exercised.
 await compileInto(stubs, [
   ["@/lib/playlistPermissions", "src/lib/playlistPermissions.ts"],
+  ["@/lib/playlistFolders", "src/lib/playlistFolders.ts"],
   ["@/components/Avatar", "src/components/Avatar.tsx"],
   ["@/hooks/useRecentTracks", "src/hooks/useRecentTracks.ts"],
   ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
@@ -148,6 +159,7 @@ function reset() {
   fixture.enabled = {};
   fixture.downloads = {};
   fixture.invitations = success([]);
+  fixture.folders = success([]);
 }
 
 function assertActiveTab(html, href) {
@@ -337,6 +349,43 @@ test("collaborative and shared playlists show badges, owner context and scope fi
   assert.match(html, /Geteilt/);
   assert.match(html, /Gemeinsam · 4 Titel/);
   assert.match(html, /Gemeinsam · von Jule · 7 Titel/);
+});
+
+test("folders come first as collapsed rows and hide their playlists from the top level", () => {
+  reset();
+  fixture.playlists = success([
+    { id: 1, name: "Roadtrip", track_count: 12 },
+    { id: 2, name: "Laufen", track_count: 8 },
+  ]);
+  fixture.folders = success([
+    { id: 7, name: "Sport", position: 0, playlist_ids: [2], created_at: "2026-12-01T10:00:00Z" },
+  ]);
+  const html = screen();
+  assert.match(html, /2 Playlists · 1 Ordner/);
+  assert.match(html, /aria-label="Ordner"/);
+  assert.match(html, /aria-expanded="false"[^>]*>[\s\S]*?Sport[\s\S]*?1 Playlist</);
+  assert.match(html, /Optionen für Ordner „Sport“/);
+  assert.ok(html.indexOf("Sport") < html.indexOf("Roadtrip"), "folders render before playlists");
+  assert.match(html, /href="\/playlist\/1"/);
+  assert.doesNotMatch(html, /href="\/playlist\/2"/);
+  assert.match(html, /Neuer Ordner/);
+});
+
+test("folder load failures and folder/playlist mismatches are shown, not hidden", () => {
+  reset();
+  fixture.playlists = success([{ id: 1, name: "Roadtrip", track_count: 12 }]);
+  fixture.folders = failure("Ordner: HTTP 500");
+  const failed = screen();
+  assert.match(failed, /Deine Ordner/);
+  assert.match(failed, /HTTP 500/);
+  assert.doesNotMatch(failed, /href="\/playlist\/1"/);
+  fixture.folders = success([
+    { id: 7, name: "Sport", position: 0, playlist_ids: [99], created_at: "2026-12-01T10:00:00Z" },
+  ]);
+  const mismatch = screen();
+  assert.match(mismatch, /role="alert"/);
+  assert.match(mismatch, /Ordner „Sport“ enthält Playlist 99/);
+  assert.match(mismatch, /Neu laden/);
 });
 
 test("liked songs offer play-all and shuffle, and long lists add a filter and sort order", () => {

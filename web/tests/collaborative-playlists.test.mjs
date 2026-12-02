@@ -65,6 +65,7 @@ const iconsStub = moduleUrl(`
   export const DownloadIcon = ${emptyIcon};
   export const DownloadedIcon = ${emptyIcon};
   export const EditIcon = ${emptyIcon};
+  export const FolderIcon = ${emptyIcon};
   export const GlobeIcon = ${emptyIcon};
   export const ImageIcon = ${emptyIcon};
   export const ImportIcon = ${emptyIcon};
@@ -236,6 +237,7 @@ const commonStubs = {
   "../_components/EditPlaylistDialog": moduleUrl(`export default function EditPlaylistDialog() { return null; }`),
   "../_components/CollaboratorsDialog": moduleUrl(`export default function CollaboratorsDialog() { return null; }`),
   "../_components/LeavePlaylistDialog": moduleUrl(`export default function LeavePlaylistDialog() { return null; }`),
+  "../_components/MoveToFolderDialog": moduleUrl(`export default function MoveToFolderDialog() { return null; }`),
 };
 
 await compileInto(
@@ -243,6 +245,7 @@ await compileInto(
   [
     ["@/lib/slugs", "src/lib/slugs.ts"],
     ["@/lib/authRedirect", "src/lib/authRedirect.ts"],
+    ["@/lib/playlistFolders", "src/lib/playlistFolders.ts"],
     ["@/lib/playlistPermissions", "src/lib/playlistPermissions.ts"],
     ["@/components/Avatar", "src/components/Avatar.tsx"],
     ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
@@ -410,6 +413,7 @@ test("PlaylistPage renders owner collaborative view with avatars, attribution, e
   assert.match(html, /data-removable="true" data-draggable="true"/);
   assert.match(html, /Details bearbeiten/);
   assert.match(html, /Playlist löschen/);
+  assert.match(html, /In Ordner verschieben/);
   assert.doesNotMatch(html, /Playlist verlassen/);
 });
 
@@ -437,6 +441,7 @@ test("PlaylistPage renders active collaborator view with editable tracks and lea
   assert.match(html, /data-removable="true" data-draggable="true"/);
   assert.match(html, /Playlist verlassen/);
   assert.doesNotMatch(html, /Playlist löschen/);
+  assert.match(html, /In Ordner verschieben/);
   assert.doesNotMatch(html, /Details bearbeiten/);
   assert.doesNotMatch(html, /Cover ändern/);
 });

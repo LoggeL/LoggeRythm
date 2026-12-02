@@ -573,6 +573,16 @@ export interface PlaylistSummary {
   blend_members?: PlaylistCollaboratorUser[];
 }
 
+/** A private grouping of library playlists (GET /api/playlist-folders). */
+export interface PlaylistFolder {
+  id: number;
+  name: string;
+  position: number;
+  /** Ids of the folder's playlists, in folder order. */
+  playlist_ids: number[];
+  created_at: string;
+}
+
 export interface Playlist {
   id: string | number;
   name: string;

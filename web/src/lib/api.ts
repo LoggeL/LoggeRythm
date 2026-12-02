@@ -17,6 +17,7 @@ import type {
   PlaylistJoinResult,
   PlaylistOutgoingInvitation,
   PlaylistSummary,
+  PlaylistFolder,
   Genre,
   GenreDetail,
   HomeShelf,
@@ -394,6 +395,29 @@ export const api = {
   playlists: (scope?: "all" | "owned" | "collaborative") =>
     req<PlaylistSummary[]>(
       scope ? `/playlists?scope=${encodeURIComponent(scope)}` : `/playlists`,
+    ),
+  playlistFolders: () => req<PlaylistFolder[]>(`/playlist-folders`),
+  createPlaylistFolder: (name: string) =>
+    req<PlaylistFolder>(`/playlist-folders`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  renamePlaylistFolder: (id: number, name: string) =>
+    req<PlaylistFolder>(`/playlist-folders/${encodeURIComponent(String(id))}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  deletePlaylistFolder: (id: number) =>
+    req<void>(`/playlist-folders/${encodeURIComponent(String(id))}`, { method: "DELETE" }),
+  movePlaylistToFolder: (folderId: number, playlistId: number) =>
+    req<PlaylistFolder[]>(
+      `/playlist-folders/${encodeURIComponent(String(folderId))}/playlists/${encodeURIComponent(String(playlistId))}`,
+      { method: "PUT" },
+    ),
+  removePlaylistFromFolder: (folderId: number, playlistId: number) =>
+    req<PlaylistFolder>(
+      `/playlist-folders/${encodeURIComponent(String(folderId))}/playlists/${encodeURIComponent(String(playlistId))}`,
+      { method: "DELETE" },
     ),
   publicPlaylists: () => req<PlaylistSummary[]>(`/playlists/public`),
   createPlaylist: (name: string, description?: string, isCollaborative?: boolean) =>
