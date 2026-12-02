@@ -224,6 +224,22 @@ describe('Library virtualized presentation', () => {
     ]);
   });
 
+  it('lists every downloaded song as its own virtualized row after the Downloads notices', () => {
+    const sections = createLibraryListSections(
+      { ...collections(), downloadedTracks: [track('dl'), track('dl'), track('other')] },
+      presentations(),
+    );
+    const downloads = sections.find((section) => section.id === 'downloads');
+    expect(downloads?.data).toEqual([
+      { kind: 'downloads-policy' },
+      { kind: 'downloaded-track', track: track('dl'), index: 0 },
+      { kind: 'downloaded-track', track: track('dl'), index: 1 },
+      { kind: 'downloaded-track', track: track('other'), index: 2 },
+    ]);
+    const keys = downloads!.data.map(libraryListItemKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
   it('leads the playlists section with folders that share the overview preview', () => {
     const base = collections();
     const folderGroup = {

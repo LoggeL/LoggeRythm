@@ -56,7 +56,7 @@ import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
 import { folderStrings } from '../localization/folderStrings';
-import { useOfflineDownloads } from '../offline/hooks';
+import { useOfflineManifestState } from '../offline/hooks';
 import { playTrackRow, type PlayTracksOptions } from '../player/controller';
 import { colors, layout, radii, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
@@ -147,6 +147,40 @@ export function LibraryLikedTrackRow({
 }
 
 /**
+ * One downloaded song as its own Library list row. Callbacks take the index
+ * and track, so the row keeps stable props and the memoized track row view
+ * skips re-rendering when nothing about this song changed.
+ */
+export const LibraryDownloadedTrackRow = React.memo(function LibraryDownloadedTrackRow({
+  track,
+  index,
+  onPlayIndex,
+  onActionsFor,
+  onOpenAlbum,
+  onOpenArtist,
+}: {
+  track: Track;
+  index: number;
+  onPlayIndex: (index: number) => void;
+  onActionsFor: (track: Track) => void;
+  onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
+  onOpenArtist: (params: LibraryArtistRouteParams) => void;
+}) {
+  const onPlay = useCallback(() => onPlayIndex(index), [onPlayIndex, index]);
+  const onActions = useCallback(() => onActionsFor(track), [onActionsFor, track]);
+  return (
+    <StandardTrackRow
+      track={track}
+      testID={`library-download-track-${libraryTestIdSegment(track.id)}-${index}`}
+      onPlay={onPlay}
+      onActions={onActions}
+      onOpenAlbum={onOpenAlbum}
+      onOpenArtist={onOpenArtist}
+    />
+  );
+});
+
+/**
  * "Alle anzeigen" in a section header: "Zuletzt gehört" has no filter chip of its own and
  * opens the full listening history; every other section focuses its filter.
  */
@@ -166,9 +200,14 @@ export default function LibraryScreen(props: LibraryScreenProps) {
 
   const apiBase = getCurrentApiBase();
   const scope = musicCacheScope(apiBase, user.id);
-  const offlineSnapshot = useOfflineDownloads();
+  // Manifest-level state only: playlist download progress publishes many
+  // times per track and must not re-render the Library or rebuild these lists.
+  const offlineSnapshot = useOfflineManifestState();
   const offlineAvailability = accountOfflineAvailability(offlineSnapshot, scope);
-  const offlinePlaylists = accountOfflinePlaylistSummaries(offlineSnapshot, scope);
+  const offlinePlaylists = useMemo(
+    () => accountOfflinePlaylistSummaries(offlineSnapshot, scope),
+    [offlineSnapshot, scope],
+  );
   const offlineTracks = useMemo(
     () => accountOfflineDownloadedTracks(offlineSnapshot, scope),
     [offlineSnapshot, scope],
@@ -376,6 +415,14 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     (message: string) => setRuntimeError(playlistFailureMessage('track-action', message)),
     [],
   );
+  const playDownloadedAt = useCallback(
+    (index: number) => playDownloadedTracks(offlineTracks, index),
+    [offlineTracks, playDownloadedTracks],
+  );
+  const openDownloadedTrackActions = useCallback(
+    (track: Track) => showTrackActions(track, reportTrackActionFailure),
+    [reportTrackActionFailure],
+  );
 
   const allPlaylists = playlists.data ?? EMPTY_PLAYLISTS;
   // Until folders load (or when they fail, shown as a notice) every playlist stays at the top level.
@@ -412,8 +459,19 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       likedTracks,
       recentTracks,
       following: followedArtists,
+      downloadedTracks: offlineAvailability === 'ready' ? offlineTracks : EMPTY_TRACKS,
     }),
-    [pinList, ownedPlaylists, folderGroups, savedAlbumList, likedTracks, recentTracks, followedArtists],
+    [
+      pinList,
+      ownedPlaylists,
+      folderGroups,
+      savedAlbumList,
+      likedTracks,
+      recentTracks,
+      followedArtists,
+      offlineAvailability,
+      offlineTracks,
+    ],
   );
 
   const {
@@ -766,11 +824,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           <LibraryDownloadsList
             availability={offlineAvailability}
             playlists={offlinePlaylists}
-            tracks={offlineTracks}
+            trackCount={offlineAvailability === 'ready' ? offlineTracks.length : 0}
             apiBase={apiBase}
             onOpenPlaylist={onOpenPlaylist}
-            onPlayTrack={playDownloadedTracks}
-            onOpenTrackActions={(track) => showTrackActions(track, reportTrackActionFailure)}
+          />
+        );
+      case 'downloaded-track':
+        return (
+          <LibraryDownloadedTrackRow
+            track={item.track}
+            index={item.index}
+            onPlayIndex={playDownloadedAt}
+            onActionsFor={openDownloadedTrackActions}
             onOpenAlbum={onOpenAlbum}
             onOpenArtist={onOpenArtist}
           />
@@ -815,7 +880,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     openPin,
     openPinOrder,
     pinned,
-    playDownloadedTracks,
+    playDownloadedAt,
+    openDownloadedTrackActions,
     playLiked,
     playRecent,
     recentPlaybackIndex,

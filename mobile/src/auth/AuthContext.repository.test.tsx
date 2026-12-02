@@ -72,6 +72,7 @@ vi.mock('../data', () => ({
   clearAccountScopedStorage: mocks.clearAccountScopedStorage,
   musicCacheScope: (_origin: string, userId: number) => `account:${userId}`,
 }));
+vi.mock('../data/queryCacheDiagnostics', () => ({ queryCachePersistenceReporter: () => ({}) }));
 vi.mock('../player/setup', () => ({ clearPlayerSession: mocks.clearPlayerSession }));
 vi.mock('../offline/runtime', () => ({
   clearOfflineDownloads: mocks.clearOfflineDownloads,

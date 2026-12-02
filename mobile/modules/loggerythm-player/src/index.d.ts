@@ -274,6 +274,9 @@ export interface LoggeRythmPlayerConstants {
   deviceVolumeEvent: 'LoggeRythmDeviceVolume';
 }
 
+/** Detail fields of a JS-recorded "background" diagnostics event. */
+export type BackgroundDiagnosticDetail = Readonly<Record<string, string | number | boolean | null>>;
+
 export interface LoggeRythmPlayerNativeSpec {
   getConstants(): LoggeRythmPlayerConstants;
   setup(optionsJson: string): Promise<{ snapshotJson: string }>;
@@ -342,6 +345,11 @@ export interface LoggeRythmPlayerNativeSpec {
   /** Hands the outbox to WorkManager (KEEP, network constraint, backoff). */
   enqueueDiagnosticsUpload(): Promise<boolean>;
   finishDiagnosticsUploadRun(runId: string, outcome: DiagnosticsUploadRunOutcome): Promise<boolean>;
+  /**
+   * One "background" outbox event for a failed JS background job (stable kebab-case code; detail
+   * values are whole numbers, booleans or short single-line strings). Dropped without consent.
+   */
+  recordBackgroundDiagnostic(code: string, detail: BackgroundDiagnosticDetail): Promise<boolean>;
   /** "Benachrichtigungen bei Neuerscheinungen" (device-local, default off). */
   getReleaseNotificationsEnabled(): Promise<boolean>;
   /** Persists the switch and schedules or cancels the ~12-hourly WorkManager release check. */

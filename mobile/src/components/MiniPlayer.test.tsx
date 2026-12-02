@@ -145,6 +145,8 @@ vi.mock('./ui/Artwork', () => ({ Artwork: 'Artwork' }));
 vi.mock('./connect/devicePicker', () => ({ showDevicePicker: harness.showDevicePicker }));
 vi.mock('../connect/activeConnect', () => ({
   useActiveConnectSnapshot: () => harness.connectSnapshot ?? IDLE_CONNECT_SNAPSHOT,
+  useActiveConnectSelector: <T,>(select: (snapshot: ConnectSessionSnapshot) => T): T =>
+    select(harness.connectSnapshot ?? IDLE_CONNECT_SNAPSHOT),
   transferActiveConnectPlayback: harness.transferPlayback,
   activeConnectRouter: () => ({
     isControllingRemote: () =>
@@ -157,6 +159,8 @@ vi.mock('../connect/activeConnect', () => ({
 vi.mock('../party/activeParty', async (importOriginal) => ({
   ...await importOriginal<typeof import('../party/activeParty')>(),
   useActivePartySnapshot: () => harness.partySnapshot ?? IDLE_PARTY_SNAPSHOT,
+  useActivePartySelector: <T,>(select: (snapshot: PartySessionSnapshot) => T): T =>
+    select(harness.partySnapshot ?? IDLE_PARTY_SNAPSHOT),
   activePartyRouter: () => null,
 }));
 

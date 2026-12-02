@@ -367,7 +367,10 @@ vi.mock('../components/catalog/ArtistSongSearchHeader', () => ({
 }));
 vi.mock('./useArtistFollow', () => ({ useArtistFollow: mocks.useArtistFollow }));
 vi.mock('./useArtistSongSearch', () => ({ useArtistSongSearch: mocks.useArtistSongSearch }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: mocks.useOfflineDownloads }));
+vi.mock('../offline/hooks', () => ({
+  useOfflineDownloads: mocks.useOfflineDownloads,
+  useOfflineManifestState: mocks.useOfflineDownloads,
+}));
 vi.mock('../offline/useTrackCollectionOffline', () => ({
   useTrackCollectionOffline: () => ({
     phase: 'idle',

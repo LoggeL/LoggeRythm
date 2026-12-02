@@ -4,9 +4,14 @@ import { queryKeys } from './queryKeys';
 import {
   hydrateAccountQueryCache,
   isPersistableQueryKey,
+  isQueryDataChangeAction,
   legacyQueryCacheStorageKeys,
+  MAX_PERSISTED_QUERY_CACHE_CHARS,
+  packQueryCacheSnapshot,
   persistAccountQueryCache,
+  QUERY_CACHE_VERSION,
   queryCacheStorageKey,
+  readAccountQueryCacheSnapshot,
 } from './queryPersistence';
 
 describe('account-scoped query cache persistence', () => {
@@ -125,5 +130,67 @@ describe('account-scoped query cache persistence', () => {
     expect(await hydrateAccountQueryCache(reader, storage, scopeA)).toBe(0);
     expect(reader.getQueryData(queryKeys.library.likes(scopeA))).toBeUndefined();
     expect(store.size).toBe(0);
+  });
+
+  it('packs entries with the exact JSON.stringify shape when everything fits', () => {
+    const entries = [
+      { queryKey: ['music', 'library', scopeA, 'likes'], data: [{ id: '1' }], dataUpdatedAt: 2 },
+      { queryKey: ['music', 'follows', scopeA], data: { artists: [] }, dataUpdatedAt: 1 },
+    ];
+    const packed = packQueryCacheSnapshot(scopeA, entries);
+    expect(packed.serialized).toBe(JSON.stringify({ version: QUERY_CACHE_VERSION, scope: scopeA, entries }));
+    expect(packed).toMatchObject({ persisted: 2, trimmed: 0, oversized: [] });
+  });
+
+  it('trims older entries and reports entries that never fit, staying within the budget', () => {
+    const entry = (name: string, size: number, at: number) => ({
+      queryKey: ['music', 'home', 'scope', scopeA, name],
+      data: 'x'.repeat(size),
+      dataUpdatedAt: at,
+    });
+    const entries = [entry('huge', 900, 4), entry('a', 300, 3), entry('b', 300, 2), entry('c', 50, 1)];
+    const packed = packQueryCacheSnapshot(scopeA, entries, 800);
+    expect(packed.serialized.length).toBeLessThanOrEqual(800);
+    const parsed = JSON.parse(packed.serialized) as { entries: { queryKey: unknown[] }[] };
+    expect(parsed.entries.map((e) => e.queryKey[4])).toEqual(['a', 'c']);
+    expect(packed.trimmed).toBe(1);
+    expect(packed.oversized).toEqual([
+      { queryKey: entries[0].queryKey, chars: JSON.stringify(entries[0]).length },
+    ]);
+  });
+
+  it('removes the snapshot and reports when the only entry is larger than the budget', async () => {
+    const store = new Map<string, string>([[queryCacheStorageKey(scopeA), 'stale']]);
+    const storage = {
+      getItem: async (key: string) => store.get(key) ?? null,
+      setItem: async (key: string, value: string) => { store.set(key, value); },
+      removeItem: async (key: string) => { store.delete(key); },
+    };
+    const writer = createMusicQueryClient();
+    writer.setQueryData(queryKeys.library.likes(scopeA), 'x'.repeat(MAX_PERSISTED_QUERY_CACHE_CHARS));
+    const result = await persistAccountQueryCache(writer, storage, scopeA);
+    expect(result.persisted).toBe(0);
+    expect(result.oversized).toHaveLength(1);
+    expect(store.has(queryCacheStorageKey(scopeA))).toBe(false);
+  });
+
+  it('fails loudly on an over-budget stored snapshot instead of ignoring it', async () => {
+    const key = queryCacheStorageKey(scopeA);
+    const store = new Map<string, string>([[key, 'x'.repeat(MAX_PERSISTED_QUERY_CACHE_CHARS + 1)]]);
+    const storage = {
+      getItem: async (k: string) => store.get(k) ?? null,
+      setItem: async (k: string, value: string) => { store.set(k, value); },
+      removeItem: async (k: string) => { store.delete(k); },
+    };
+    await expect(readAccountQueryCacheSnapshot(storage, scopeA)).rejects.toThrow(/chars; expected/);
+    expect(store.has(key)).toBe(false);
+  });
+
+  it('persists only on data changes, not on fetch starts or invalidations', () => {
+    expect(isQueryDataChangeAction('success')).toBe(true);
+    expect(isQueryDataChangeAction('setState')).toBe(true);
+    expect(isQueryDataChangeAction('fetch')).toBe(false);
+    expect(isQueryDataChangeAction('invalidate')).toBe(false);
+    expect(isQueryDataChangeAction('error')).toBe(false);
   });
 });

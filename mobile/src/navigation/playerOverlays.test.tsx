@@ -55,6 +55,10 @@ vi.mock('../player/player', () => ({
 }));
 vi.mock('../connect/activeConnect', async (importOriginal) => ({
   ...await importOriginal<typeof import('../connect/activeConnect')>(),
+  useActiveConnectSelector: <T,>(select: (snapshot: never) => T): T => select({
+    isControllingRemote: false,
+    state: null,
+  } as never),
   useActiveConnectSnapshot: () => ({
     phase: 'idle',
     enabled: true,

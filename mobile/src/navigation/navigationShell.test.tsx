@@ -115,6 +115,19 @@ vi.mock('../connect/activeConnect', () => ({
     transferringToDeviceId: null,
     error: null,
   }),
+  useActiveConnectSelector: <T,>(select: (snapshot: never) => T): T => select({
+    phase: 'idle',
+    enabled: true,
+    selfDeviceId: null,
+    selfDeviceName: '',
+    selfDeviceType: 'mobile',
+    state: null,
+    activeDevice: null,
+    isSelfActive: false,
+    isControllingRemote: false,
+    transferringToDeviceId: null,
+    error: null,
+  } as never),
   activeConnectRouter: () => null,
 }));
 vi.mock('../party/partyErrors', () => ({ partyErrorDetail: (e: unknown) => String(e) }));
@@ -122,6 +135,17 @@ vi.mock('../party/partyRuntime', () => ({
   partySession: () => ({ restoreActive: vi.fn(async () => null) }),
 }));
 vi.mock('../party/activeParty', () => ({
+  useActivePartySelector: <T,>(select: (snapshot: never) => T): T => select({
+    code: null,
+    party: null,
+    phase: 'idle',
+    error: null,
+    detached: false,
+    controlOnly: false,
+    playbackError: null,
+    endedNotice: null,
+  } as never),
+  selectPartyFollowing: () => false,
   useActivePartySnapshot: () => ({
     code: null,
     party: null,

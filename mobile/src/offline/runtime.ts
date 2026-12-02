@@ -38,9 +38,12 @@ import {
   type NativeOfflineTrackRequest,
 } from './native';
 import {
+  getOfflineSnapshot,
   publishOfflineError,
   publishOfflineManifest,
+  publishOfflineProgress,
   resetOfflineSnapshot,
+  type OfflineDownloadProgress,
 } from './registry';
 
 interface OfflineRuntimeContext {
@@ -151,6 +154,28 @@ function publishContext(
   });
 }
 
+/**
+ * Native emits progress every 256 KiB of every track. While the published
+ * manifest is this context's, only the progress field changes; rebuilding the
+ * manifest snapshot (URIs, id Set, playlist views) per event re-rendered every
+ * track row in the app during a playlist download.
+ */
+function publishProgress(value: OfflineRuntimeContext, progress: OfflineDownloadProgress): void {
+  assertCurrent(value);
+  const published = getOfflineSnapshot();
+  if (
+    published.hydrated
+    && published.scope === value.scope
+    && published.manifest === value.manifest
+    && published.directoryUri === value.directoryUri
+    && published.availableDiskBytes === value.availableDiskBytes
+  ) {
+    publishOfflineProgress(progress);
+    return;
+  }
+  publishContext(value, { progress });
+}
+
 function ensureProgressSubscription(): void {
   if (unsubscribeProgress !== null) return;
   unsubscribeProgress = subscribeNativeOfflineProgress(
@@ -165,17 +190,15 @@ function ensureProgressSubscription(): void {
         || active.playlistId !== progress.playlistId
         || !active.publishPlaylistProgress
       ) return;
-      publishContext(current, {
-        progress: {
-          phase: 'downloading',
-          playlistId: progress.playlistId,
-          done: progress.done,
-          total: progress.total,
-          currentTrackId: progress.currentTrackId,
-          bytesWritten: progress.bytesWritten,
-          // Native exposes the current file length, not a trustworthy aggregate.
-          totalBytes: null,
-        },
+      publishProgress(current, {
+        phase: 'downloading',
+        playlistId: progress.playlistId,
+        done: progress.done,
+        total: progress.total,
+        currentTrackId: progress.currentTrackId,
+        bytesWritten: progress.bytesWritten,
+        // Native exposes the current file length, not a trustworthy aggregate.
+        totalBytes: null,
       });
     },
     () => {

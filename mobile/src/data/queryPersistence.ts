@@ -37,7 +37,7 @@ export interface PersistedQuerySnapshot {
   entries: PersistedQueryEntry[];
 }
 
-const pendingWrites = new Map<string, Promise<void>>();
+const pendingWrites = new Map<string, Promise<unknown>>();
 const pendingTimers = new Map<string, Set<() => void>>();
 
 function registerPendingTimer(scope: string, cancel: () => void): () => void {
@@ -107,11 +107,67 @@ export function isPersistableQueryKey(
   return false;
 }
 
+/** A persistable query whose data alone is larger than the whole persistence budget. */
+export interface OversizedQueryCacheEntry {
+  readonly queryKey: readonly unknown[];
+  /** Characters of that entry's JSON. */
+  readonly chars: number;
+}
+
+export interface QueryCacheWriteResult {
+  /** Entries in the written snapshot (0 when the key was removed). */
+  readonly persisted: number;
+  /** Older entries left out because the newer ones filled the budget (by design). */
+  readonly trimmed: number;
+  /** Entries that can never fit; they are left out and must be reported. */
+  readonly oversized: readonly OversizedQueryCacheEntry[];
+}
+
+/**
+ * Pack the newest-first entries into one snapshot string of at most
+ * `maxChars`. Every entry is serialized exactly once and the snapshot is built
+ * by joining those pieces, so trimming costs one pass instead of one full
+ * re-serialization per dropped entry. Entries that do not fit next to the
+ * newer ones are trimmed; entries larger than the budget on their own are
+ * returned as `oversized` for the caller to report.
+ */
+export function packQueryCacheSnapshot(
+  scope: string,
+  entries: readonly PersistedQueryEntry[],
+  maxChars: number = MAX_PERSISTED_QUERY_CACHE_CHARS,
+): { serialized: string; persisted: number; trimmed: number; oversized: OversizedQueryCacheEntry[] } {
+  const head = `{"version":${JSON.stringify(QUERY_CACHE_VERSION)},"scope":${JSON.stringify(scope)},"entries":[`;
+  const tail = ']}';
+  const envelopeChars = head.length + tail.length;
+  if (envelopeChars >= maxChars) {
+    throw new Error(`Query cache envelope for scope ${scope} needs ${envelopeChars} chars; the budget is ${maxChars}`);
+  }
+  const kept: string[] = [];
+  const oversized: OversizedQueryCacheEntry[] = [];
+  let trimmed = 0;
+  let total = envelopeChars;
+  for (const entry of entries) {
+    const part = JSON.stringify(entry);
+    if (envelopeChars + part.length > maxChars) {
+      oversized.push({ queryKey: entry.queryKey, chars: part.length });
+      continue;
+    }
+    const added = part.length + (kept.length > 0 ? 1 : 0);
+    if (total + added > maxChars) {
+      trimmed += 1;
+      continue;
+    }
+    kept.push(part);
+    total += added;
+  }
+  return { serialized: head + kept.join(',') + tail, persisted: kept.length, trimmed, oversized };
+}
+
 async function writeAccountQueryCache(
   client: QueryClient,
   storage: QueryCacheStorage,
   scope: string,
-): Promise<void> {
+): Promise<QueryCacheWriteResult> {
   const queries = client.getQueryCache().getAll();
   const entries: PersistedQueryEntry[] = [];
   for (const query of queries) {
@@ -127,20 +183,16 @@ async function writeAccountQueryCache(
   const key = queryCacheStorageKey(scope);
   if (entries.length === 0) {
     await storage.removeItem(key);
-    return;
+    return { persisted: 0, trimmed: 0, oversized: [] };
   }
-  let payload: PersistedQuerySnapshot = {
-    version: QUERY_CACHE_VERSION,
-    scope,
-    entries,
-  };
-  let serialized = JSON.stringify(payload);
-  while (serialized.length > MAX_PERSISTED_QUERY_CACHE_CHARS && payload.entries.length > 1) {
-    payload = { ...payload, entries: payload.entries.slice(0, payload.entries.length - 1) };
-    serialized = JSON.stringify(payload);
+  const packed = packQueryCacheSnapshot(scope, entries);
+  if (packed.persisted === 0) {
+    // Only oversized entries: drop the stale snapshot; the caller reports them.
+    await storage.removeItem(key);
+  } else {
+    await storage.setItem(key, packed.serialized);
   }
-  if (serialized.length > MAX_PERSISTED_QUERY_CACHE_CHARS) return;
-  await storage.setItem(key, serialized);
+  return { persisted: packed.persisted, trimmed: packed.trimmed, oversized: packed.oversized };
 }
 
 /** Serialize per-scope writes so an older slow snapshot cannot overwrite a newer one or survive logout cleanup. */
@@ -148,7 +200,7 @@ export function persistAccountQueryCache(
   client: QueryClient,
   storage: QueryCacheStorage,
   accountScope: string,
-): Promise<void> {
+): Promise<QueryCacheWriteResult> {
   const scope = normalizedScope(accountScope);
   const previous = pendingWrites.get(scope) ?? Promise.resolve();
   const task = previous.catch(() => undefined).then(() => writeAccountQueryCache(client, storage, scope));
@@ -184,8 +236,13 @@ export async function readAccountQueryCacheSnapshot(
   await Promise.all(legacyQueryCacheStorageKeys(scope).map((legacy) => storage.removeItem(legacy)));
   const key = queryCacheStorageKey(scope);
   const raw = await storage.getItem(key);
-  if (raw === null || raw.length === 0 || raw.length > MAX_PERSISTED_QUERY_CACHE_CHARS) {
-    return null;
+  if (raw === null) return null;
+  if (raw.length === 0 || raw.length > MAX_PERSISTED_QUERY_CACHE_CHARS) {
+    // The writer never stores an empty or over-budget snapshot.
+    await storage.removeItem(key);
+    throw new Error(
+      `Persisted query cache ${key} has ${raw.length} chars; expected 1..${MAX_PERSISTED_QUERY_CACHE_CHARS}`,
+    );
   }
   let parsed: Partial<PersistedQuerySnapshot>;
   try {
@@ -251,6 +308,23 @@ export async function hydrateAccountQueryCache(
   return applyAccountQueryCacheSnapshot(client, accountScope, snapshot);
 }
 
+/** Where a debounced background write reports what it could not persist. */
+export interface QueryCachePersistenceReporter {
+  /** The write threw; nothing new was stored. */
+  writeFailed(error: unknown): void;
+  /** This entry can never fit the budget; reported once per key and size. */
+  oversizedEntry(entry: OversizedQueryCacheEntry): void;
+}
+
+/**
+ * Persist only when a query's data changed: a fetch start, an invalidation or
+ * a failed refetch leaves the stored snapshot correct, so re-serializing up to
+ * 512 KB for them is wasted work. `setState` covers direct state writes.
+ */
+export function isQueryDataChangeAction(actionType: string): boolean {
+  return actionType === 'success' || actionType === 'setState';
+}
+
 /**
  * Subscribe to query cache updates for one authenticated account scope and
  * write debounced snapshots to AsyncStorage. Unsubscribing cancels pending timers.
@@ -259,10 +333,12 @@ export function attachAccountQueryPersistence(
   client: QueryClient,
   storage: QueryCacheStorage,
   accountScope: string,
+  reporter: QueryCachePersistenceReporter,
 ): () => void {
   const scope = normalizedScope(accountScope);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = true;
+  const reportedOversized = new Set<string>();
 
   const cancelTimer = () => {
     if (timer !== null) {
@@ -274,15 +350,26 @@ export function attachAccountQueryPersistence(
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (!active) return;
-    if (event.type !== 'updated' || event.query.state.status !== 'success') return;
+    if (event.type !== 'updated' || !isQueryDataChangeAction(event.action.type)) return;
+    if (event.query.state.status !== 'success') return;
     if (!isPersistableQueryKey(event.query.queryKey, scope)) return;
     cancelTimer();
     timer = setTimeout(() => {
       timer = null;
       if (!active) return;
-      void persistAccountQueryCache(client, storage, scope).catch((error: unknown) => {
-        console.error('[LoggeRythm] Failed to persist query cache:', error);
-      });
+      persistAccountQueryCache(client, storage, scope).then(
+        (result) => {
+          for (const entry of result.oversized) {
+            const id = `${JSON.stringify(entry.queryKey)}:${entry.chars}`;
+            if (reportedOversized.has(id)) continue;
+            reportedOversized.add(id);
+            reporter.oversizedEntry(entry);
+          }
+        },
+        (error: unknown) => {
+          reporter.writeFailed(error);
+        },
+      );
     }, PERSIST_DEBOUNCE_MS);
   });
 

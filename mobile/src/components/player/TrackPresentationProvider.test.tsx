@@ -101,9 +101,9 @@ vi.mock('../../data', () => ({
 }));
 
 vi.mock('../../offline/hooks', () => ({
-  useOfflineDownloads: () => {
+  useExplicitDownloadedTrackIds: () => {
     mocks.offlineCalls += 1;
-    return mocks.offlineSnapshot;
+    return mocks.offlineSnapshot.hydrated ? mocks.offlineSnapshot.downloadedTrackIds : null;
   },
 }));
 

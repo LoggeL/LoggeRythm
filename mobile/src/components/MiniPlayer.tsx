@@ -13,11 +13,12 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   transferActiveConnectPlayback,
-  useActiveConnectSnapshot,
+  useActiveConnectSelector,
 } from '../connect/activeConnect';
 import {
   deviceTypeIcon,
   shouldShowDeviceSelectorInBar,
+  type ConnectSessionSnapshot,
 } from '../connect/connectModel';
 import {
   effectiveNext,
@@ -40,8 +41,9 @@ import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { RootStackParams } from '../navigation';
 import { trackArtistLabel } from '../api/trackArtists';
 import { strings } from '../localization';
-import { useActivePartySnapshot } from '../party/activeParty';
+import { useActivePartySelector } from '../party/activeParty';
 import { partyDisplayName } from '../party/partyModel';
+import type { PartySessionSnapshot } from '../party/partySession';
 import { colors, elevation, metrics, opacity, radii, spacing, typography } from '../theme';
 import { tvFocusRegistry, useTvEnvironment } from '../tv';
 import { showDevicePicker } from './connect/devicePicker';
@@ -237,6 +239,46 @@ function MiniPlayerLaneContent({
   );
 }
 
+/** What the mini player shows of a followed Jam; compared by value across Jam frames. */
+interface MiniPlayerJam {
+  readonly code: string;
+  readonly isHost: boolean;
+  readonly guestsCanControl: boolean;
+  readonly displayName: string;
+  readonly memberCount: number;
+}
+
+function selectMiniPlayerJam(snapshot: PartySessionSnapshot): MiniPlayerJam | null {
+  const party = snapshot.party;
+  if (party === null || snapshot.detached) return null;
+  return {
+    code: party.code,
+    isHost: party.is_host,
+    guestsCanControl: party.guests_can_control,
+    displayName: partyDisplayName(party),
+    memberCount: party.members.length,
+  };
+}
+
+function sameMiniPlayerJam(previous: MiniPlayerJam | null, next: MiniPlayerJam | null): boolean {
+  if (previous === next) return true;
+  if (previous === null || next === null) return false;
+  return previous.code === next.code
+    && previous.isHost === next.isHost
+    && previous.guestsCanControl === next.guestsCanControl
+    && previous.displayName === next.displayName
+    && previous.memberCount === next.memberCount;
+}
+
+/** Device selector rule without the Jam half, which the mini player adds itself. */
+function selectConnectWantsDeviceSelector(snapshot: ConnectSessionSnapshot): boolean {
+  return shouldShowDeviceSelectorInBar(snapshot, false);
+}
+
+function selectSelfDeviceId(snapshot: ConnectSessionSnapshot): string | null {
+  return snapshot.selfDeviceId;
+}
+
 export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }) {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
@@ -244,8 +286,10 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
   const reducedMotion = useReducedMotion();
   const haptics = useHaptics();
   const effective = useEffectivePlayback();
-  const connect = useActiveConnectSnapshot();
-  const party = useActivePartySnapshot();
+  // Narrow selections: Connect and Jam publish a new snapshot every few seconds.
+  const connectWantsDeviceSelector = useActiveConnectSelector(selectConnectWantsDeviceSelector);
+  const selfDeviceId = useActiveConnectSelector(selectSelfDeviceId);
+  const activeParty = useActivePartySelector(selectMiniPlayerJam, sameMiniPlayerJam);
   const liveTrack = effective.track;
   const playing = effective.playing;
   const buffering = effective.buffering;
@@ -328,14 +372,13 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
     display: laneDisplay,
     reducedMotion,
   });
-  const activeParty = party.party !== null && !party.detached ? party.party : null;
-  const partyGuest = effective.mode === 'local' && activeParty !== null && !activeParty.is_host;
+  const partyGuest = effective.mode === 'local' && activeParty !== null && !activeParty.isHost;
   // Remote and party skips land asynchronously, so a swiped lane waits longer for them.
   // These only change with the output or party rights, never with the track, so the
   // swipe responder built from them is not rebuilt in the middle of a gesture.
   const skipHoldMs = effective.mode === 'remote' || partyGuest ? ASYNC_SKIP_HOLD_MS : LOCAL_SKIP_HOLD_MS;
   // `effectiveNext`/`effectivePrev` refuse these synchronously with an error notice.
-  const skipBlocked = partyGuest && activeParty !== null && !activeParty.guests_can_control;
+  const skipBlocked = partyGuest && activeParty !== null && !activeParty.guestsCanControl;
 
   const openFocus = useMemo(() => createFocusRingController(), []);
   const devicesFocus = useMemo(() => createFocusRingController(), []);
@@ -432,7 +475,7 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
   }), [haptics, lane, openNowPlaying, reducedMotion, resetLift, skip, translateY, tv.isTv]);
 
   if (track === null) return null;
-  const showDeviceSelector = shouldShowDeviceSelectorInBar(connect, activeParty !== null);
+  const showDeviceSelector = connectWantsDeviceSelector || activeParty !== null;
   const showRemoteStrip = effective.mode === 'remote' && effective.activeDevice !== null;
   const showJamStrip = !showRemoteStrip && activeParty !== null;
   const hasOutputStrip = showRemoteStrip || showJamStrip;
@@ -634,15 +677,14 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
                 {strings.connect.listeningOn(effective.activeDevice.name)}
               </Text>
             </Pressable>
-            {connect.selfDeviceId !== null ? (
+            {selfDeviceId !== null ? (
               <Pressable
                 testID="mini-player-play-here"
                 accessibilityRole="button"
                 accessibilityLabel={strings.connect.playHere}
                 onPress={() => {
-                  const selfId = connect.selfDeviceId;
-                  if (selfId === null) return;
-                  void transferActiveConnectPlayback(selfId).catch((error) => {
+                  if (selfDeviceId === null) return;
+                  void transferActiveConnectPlayback(selfDeviceId).catch((error) => {
                     reportPlayerError(strings.connect.transferFailed(String(error)), error);
                   });
                 }}
@@ -659,15 +701,15 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
             testID="mini-player-jam-strip"
             accessibilityRole="button"
             accessibilityLabel={strings.party.inJamStrip(
-              partyDisplayName(activeParty),
-              activeParty.members.length,
+              activeParty.displayName,
+              activeParty.memberCount,
             )}
             onPress={() => navigation.navigate('Party', { code: activeParty.code })}
             style={({ pressed }) => [styles.outputStrip, pressed && styles.pressed]}
           >
             <AppIcon name="account-group-outline" size={14} color={colors.accentSoft} />
             <Text numberOfLines={1} style={styles.outputStripText}>
-              {strings.party.inJamStrip(partyDisplayName(activeParty), activeParty.members.length)}
+              {strings.party.inJamStrip(activeParty.displayName, activeParty.memberCount)}
             </Text>
           </Pressable>
         ) : null}

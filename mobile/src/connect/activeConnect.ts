@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useExternalStoreSelector, type SelectionEquality } from '../hooks/useExternalStoreSelector';
 import type {
   ConnectCommandAction,
   ConnectCommandPayloadMap,
@@ -64,6 +65,24 @@ export function useActiveConnectSnapshot(): ConnectSessionSnapshot {
     subscribeActiveConnectSnapshot,
     getActiveConnectSnapshot,
     getActiveConnectSnapshot,
+  );
+}
+
+/**
+ * Subscribe to one slice of the Connect snapshot. The snapshot object is
+ * replaced on every Connect frame (every few seconds during playback, even in
+ * the background), so chrome that only needs a flag must select it here
+ * instead of re-rendering on each frame via {@link useActiveConnectSnapshot}.
+ */
+export function useActiveConnectSelector<T>(
+  selector: (snapshot: ConnectSessionSnapshot) => T,
+  isEqual?: SelectionEquality<T>,
+): T {
+  return useExternalStoreSelector(
+    subscribeActiveConnectSnapshot,
+    getActiveConnectSnapshot,
+    selector,
+    isEqual,
   );
 }
 

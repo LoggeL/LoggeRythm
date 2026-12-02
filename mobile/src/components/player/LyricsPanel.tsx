@@ -1,4 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { LyricsVariant } from '../../api/endpoints';
@@ -26,6 +34,7 @@ import {
   AppText,
   createFocusRingController,
   EmptyState,
+  type FocusRingController,
   ErrorState,
   FocusRingOverlay,
   IconButton,
@@ -53,6 +62,40 @@ export interface LyricsPanelProps {
   onSeek: (seconds: number) => void;
 }
 
+/**
+ * The live playhead for one lyrics panel. Playback progress ticks about once a
+ * second (twice while controlling a remote device), but the line list only
+ * changes when the active line does: the panel derives its active index from
+ * this source, and only the active karaoke line reads the position itself.
+ */
+export interface LyricsPositionSource {
+  get(): number;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface MutableLyricsPositionSource extends LyricsPositionSource {
+  set(position: number): void;
+}
+
+export function createLyricsPositionSource(initial: number): MutableLyricsPositionSource {
+  let position = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => position,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set(next) {
+      if (Object.is(next, position)) return;
+      position = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
 export interface LiveLyricsPanelProps {
   track: Track;
   onSeek: (seconds: number) => void;
@@ -76,7 +119,8 @@ export interface LyricsPanelViewProps {
   isStale: boolean;
   fetchStatus: RemoteFetchStatus;
   activeIndex: number;
-  position?: number;
+  /** Read only by the active karaoke line, so progress ticks re-render that one row. */
+  positionSource: LyricsPositionSource;
   onSeek: (seconds: number) => void;
   onRetry: () => void;
   listRef?: React.RefObject<FlatList<LyricsLine> | null>;
@@ -215,7 +259,7 @@ function CachedNotice({ testID, message, retryBusy, onRetry }: CachedNoticeProps
   );
 }
 
-function KaraokeWordsLine({
+export function KaraokeWordsLine({
   words,
   position,
 }: {
@@ -247,6 +291,179 @@ function KaraokeWordsLine({
   );
 }
 
+function LiveKaraokeWordsLine({
+  words,
+  positionSource,
+}: {
+  words: readonly LyricsWord[];
+  positionSource: LyricsPositionSource;
+}) {
+  const position = useSyncExternalStore(
+    positionSource.subscribe,
+    positionSource.get,
+    positionSource.get,
+  );
+  return <KaraokeWordsLine words={words} position={position} />;
+}
+
+/** One focus ring controller per line object, stable across row re-renders. */
+const lineFocusControllers = new WeakMap<LyricsLine, FocusRingController>();
+
+function lineFocusController(line: LyricsLine): FocusRingController {
+  let controller = lineFocusControllers.get(line);
+  if (controller === undefined) {
+    controller = createFocusRingController();
+    lineFocusControllers.set(line, controller);
+  }
+  return controller;
+}
+
+export interface LyricLineRowProps {
+  line: LyricsLine;
+  index: number;
+  isSynced: boolean;
+  active: boolean;
+  /** Trimmed translation for this line; empty when there is none. */
+  translated: string;
+  /** `off` outside lyrics-card selection mode. */
+  selection: 'off' | 'selected' | 'unselected';
+  onSelectLine?: (index: number) => void;
+  onStartSelection?: (index: number) => void;
+  onSeek: (seconds: number) => void;
+  positionSource: LyricsPositionSource;
+}
+
+/**
+ * One lyric line. Memoized with primitive props, so a line change re-renders
+ * only the previous and the new active row, and a progress tick re-renders
+ * nothing but the active karaoke line.
+ */
+export function LyricLineRow({
+  line,
+  index,
+  isSynced,
+  active,
+  translated,
+  selection,
+  onSelectLine,
+  onStartSelection,
+  onSeek,
+  positionSource,
+}: LyricLineRowProps) {
+  const rawText = line.text.trim();
+  const text = rawText || strings.player.lyrics.instrumentalLine;
+  const translationLine = translated.length > 0 ? (
+    <AppText
+      testID={`lyrics-translation-${index}`}
+      variant="caption"
+      color={active ? 'secondary' : 'muted'}
+      style={styles.translation}
+    >
+      {translated}
+    </AppText>
+  ) : null;
+  if (selection !== 'off') {
+    if (onSelectLine === undefined) {
+      throw new Error(`Lyrics line ${index} is in selection mode without a select handler`);
+    }
+    const selected = selection === 'selected';
+    return (
+      <Pressable
+        testID={`lyrics-line-${index}`}
+        accessibilityRole="checkbox"
+        accessibilityLabel={text}
+        accessibilityHint={strings.player.lyrics.extendSelectionHint}
+        accessibilityState={{ checked: selected }}
+        focusable
+        onPress={() => onSelectLine(index)}
+        style={({ pressed }) => [
+          styles.line,
+          selected ? styles.lineSelected : null,
+          pressed ? styles.pressed : null,
+        ]}
+      >
+        <AppText variant="section" color={selected ? 'primary' : 'muted'}>
+          {text}
+        </AppText>
+        {translationLine}
+      </Pressable>
+    );
+  }
+  const canSelect = onStartSelection !== undefined && rawText.length > 0;
+  const selectAction = canSelect
+    ? [{ name: 'longpress', label: strings.player.lyrics.selectLines }]
+    : undefined;
+  const handleSelectAction = canSelect
+    ? (event: { nativeEvent: { actionName: string } }) => {
+        if (event.nativeEvent.actionName === 'longpress') onStartSelection(index);
+      }
+    : undefined;
+  if (!isSynced) {
+    if (!canSelect) {
+      return (
+        <View testID={`lyrics-line-${index}`} style={styles.line}>
+          <AppText variant="section" color="primary">
+            {text}
+          </AppText>
+          {translationLine}
+        </View>
+      );
+    }
+    return (
+      <Pressable
+        testID={`lyrics-line-${index}`}
+        accessibilityHint={strings.player.lyrics.selectLinesHint}
+        accessibilityActions={selectAction}
+        onAccessibilityAction={handleSelectAction}
+        onLongPress={() => onStartSelection(index)}
+        style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
+      >
+        <AppText variant="section" color="primary">
+          {text}
+        </AppText>
+        {translationLine}
+      </Pressable>
+    );
+  }
+  const focusController = lineFocusController(line);
+  return (
+    <Pressable
+      testID={`lyrics-line-${index}`}
+      accessibilityRole="button"
+      accessibilityLabel={strings.player.lyrics.lineLabel(
+        translated.length > 0 ? `${text}. ${translated}` : text,
+        formatTimestamp(line.t),
+      )}
+      accessibilityHint={
+        canSelect
+          ? `${strings.player.lyrics.lineSeekHint}. ${strings.player.lyrics.selectLinesHint}`
+          : strings.player.lyrics.lineSeekHint
+      }
+      accessibilityActions={selectAction}
+      accessibilityState={{ selected: active }}
+      focusable
+      onAccessibilityAction={handleSelectAction}
+      onFocus={() => focusController.setFocused(true)}
+      onBlur={() => focusController.setFocused(false)}
+      onPress={() => onSeek(line.t)}
+      onLongPress={canSelect ? () => onStartSelection(index) : undefined}
+      style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
+    >
+      {active && line.words !== undefined && line.words.length > 0 ? (
+        <LiveKaraokeWordsLine words={line.words} positionSource={positionSource} />
+      ) : (
+        <AppText variant="section" color={active ? 'primary' : 'muted'}>
+          {text}
+        </AppText>
+      )}
+      {translationLine}
+      <FocusRingOverlay controller={focusController} borderRadius={radii.sm} />
+    </Pressable>
+  );
+}
+
+const MemoLyricLineRow = React.memo(LyricLineRow);
+
 /** Pure rendering contract; network state and auto-follow ownership live outside it. */
 export function LyricsPanelView({
   response,
@@ -256,7 +473,7 @@ export function LyricsPanelView({
   isStale,
   fetchStatus,
   activeIndex,
-  position = 0,
+  positionSource,
   onSeek,
   onRetry,
   listRef,
@@ -432,117 +649,26 @@ export function LyricsPanelView({
             onScrollBeginDrag={onUserScrollStart}
             onScrollToIndexFailed={onScrollToIndexFailed}
             extraData={selection}
-            renderItem={({ item, index }) => {
-              const active = isSynced && index === activeIndex;
-              const rawText = item.text.trim();
-              const text = rawText || strings.player.lyrics.instrumentalLine;
-              const translated = translations?.[index]?.trim() ?? '';
-              const translationLine = translated.length > 0 ? (
-                <AppText
-                  testID={`lyrics-translation-${index}`}
-                  variant="caption"
-                  color={active ? 'secondary' : 'muted'}
-                  style={styles.translation}
-                >
-                  {translated}
-                </AppText>
-              ) : null;
-              if (selectionMode !== null) {
-                const selected = isLineSelected(selection, index);
-                return (
-                  <Pressable
-                    testID={`lyrics-line-${index}`}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={text}
-                    accessibilityHint={strings.player.lyrics.extendSelectionHint}
-                    accessibilityState={{ checked: selected }}
-                    focusable
-                    onPress={() => selectionMode.onSelectLine(index)}
-                    style={({ pressed }) => [
-                      styles.line,
-                      selected ? styles.lineSelected : null,
-                      pressed ? styles.pressed : null,
-                    ]}
-                  >
-                    <AppText variant="section" color={selected ? 'primary' : 'muted'}>
-                      {text}
-                    </AppText>
-                    {translationLine}
-                  </Pressable>
-                );
-              }
-              const canSelect = onStartSelection !== undefined && rawText.length > 0;
-              const selectAction = canSelect
-                ? [{ name: 'longpress', label: strings.player.lyrics.selectLines }]
-                : undefined;
-              const handleSelectAction = canSelect
-                ? (event: { nativeEvent: { actionName: string } }) => {
-                    if (event.nativeEvent.actionName === 'longpress') onStartSelection(index);
-                  }
-                : undefined;
-              if (!isSynced) {
-                if (!canSelect) {
-                  return (
-                    <View testID={`lyrics-line-${index}`} style={styles.line}>
-                      <AppText variant="section" color="primary">
-                        {text}
-                      </AppText>
-                      {translationLine}
-                    </View>
-                  );
+            renderItem={({ item, index }) => (
+              <MemoLyricLineRow
+                line={item}
+                index={index}
+                isSynced={isSynced}
+                active={isSynced && index === activeIndex}
+                translated={translations?.[index]?.trim() ?? ''}
+                selection={
+                  selectionMode === null
+                    ? 'off'
+                    : isLineSelected(selection, index)
+                      ? 'selected'
+                      : 'unselected'
                 }
-                return (
-                  <Pressable
-                    testID={`lyrics-line-${index}`}
-                    accessibilityHint={strings.player.lyrics.selectLinesHint}
-                    accessibilityActions={selectAction}
-                    onAccessibilityAction={handleSelectAction}
-                    onLongPress={() => onStartSelection(index)}
-                    style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
-                  >
-                    <AppText variant="section" color="primary">
-                      {text}
-                    </AppText>
-                    {translationLine}
-                  </Pressable>
-                );
-              }
-              const focusController = createFocusRingController();
-              return (
-                <Pressable
-                  testID={`lyrics-line-${index}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.player.lyrics.lineLabel(
-                    translated.length > 0 ? `${text}. ${translated}` : text,
-                    formatTimestamp(item.t),
-                  )}
-                  accessibilityHint={
-                    canSelect
-                      ? `${strings.player.lyrics.lineSeekHint}. ${strings.player.lyrics.selectLinesHint}`
-                      : strings.player.lyrics.lineSeekHint
-                  }
-                  accessibilityActions={selectAction}
-                  accessibilityState={{ selected: active }}
-                  focusable
-                  onAccessibilityAction={handleSelectAction}
-                  onFocus={() => focusController.setFocused(true)}
-                  onBlur={() => focusController.setFocused(false)}
-                  onPress={() => onSeek(item.t)}
-                  onLongPress={canSelect ? () => onStartSelection(index) : undefined}
-                  style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
-                >
-                  {active && item.words !== undefined && item.words.length > 0 ? (
-                    <KaraokeWordsLine words={item.words} position={position} />
-                  ) : (
-                    <AppText variant="section" color={active ? 'primary' : 'muted'}>
-                      {text}
-                    </AppText>
-                  )}
-                  {translationLine}
-                  <FocusRingOverlay controller={focusController} borderRadius={radii.sm} />
-                </Pressable>
-              );
-            }}
+                onSelectLine={selectionMode?.onSelectLine}
+                onStartSelection={onStartSelection}
+                onSeek={onSeek}
+                positionSource={positionSource}
+              />
+            )}
           />
           {showSyncAction ? (
             <View
@@ -718,8 +844,18 @@ export function LyricsPanelView({
 
 const MemoLyricsPanelView = React.memo(LyricsPanelView);
 
+interface LyricsPanelCoreProps {
+  track: Track;
+  positionSource: LyricsPositionSource;
+  onSeek: (seconds: number) => void;
+}
+
 /** Own the lazy lyrics query and visual auto-follow for exactly one active track. */
-export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProps) {
+const LyricsPanelCore = React.memo(function LyricsPanelCore({
+  track,
+  positionSource,
+  onSeek,
+}: LyricsPanelCoreProps) {
   const [variantState, setVariantState] = useState<{
     trackId: string;
     variant: LyricsVariant;
@@ -740,7 +876,15 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
   const reducedMotion = useReducedMotion();
   const isSynced = response?.synced === true;
   const lines = response?.lines ?? EMPTY_LINES;
-  const activeIndex = isSynced ? activeLyricIndex(lines, position) : -1;
+  // A primitive selection: progress ticks re-render this panel only when the
+  // active line changes, not on every tick.
+  const readActiveIndex = (): number =>
+    isSynced ? activeLyricIndex(lines, positionSource.get()) : -1;
+  const activeIndex = useSyncExternalStore(
+    positionSource.subscribe,
+    readActiveIndex,
+    readActiveIndex,
+  );
   const [translationOn, setTranslationOn] = useState(false);
   const canTranslate =
     DEEZER_TRACK_ID.test(track.id)
@@ -960,7 +1104,7 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
       isStale={query.isStale}
       fetchStatus={query.fetchStatus}
       activeIndex={activeIndex}
-      position={position}
+      positionSource={positionSource}
       onSeek={handleSeek}
       onRetry={handleRetry}
       listRef={listRef}
@@ -978,6 +1122,19 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
       onScrollToIndexFailed={handleScrollFailure}
     />
   );
+});
+
+/**
+ * Lyrics for one track at `position`. Each new position only updates the
+ * panel's position source; the memoized panel re-renders when the active line
+ * changes, and the active karaoke line follows every tick on its own.
+ */
+export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProps) {
+  const [positionSource] = useState(() => createLyricsPositionSource(position));
+  useLayoutEffect(() => {
+    positionSource.set(position);
+  }, [position, positionSource]);
+  return <LyricsPanelCore track={track} positionSource={positionSource} onSeek={onSeek} />;
 }
 
 /**

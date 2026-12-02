@@ -158,6 +158,7 @@ vi.mock('../components/connect/devicePicker', () => ({ showDevicePicker: vi.fn()
 vi.mock('../connect/activeConnect', async (importOriginal) => ({
   ...await importOriginal<typeof import('../connect/activeConnect')>(),
   useActiveConnectSnapshot: () => harness.connect,
+  useActiveConnectSelector: <T,>(select: (snapshot: never) => T): T => select(harness.connect as never),
   activeConnectRouter: () => null,
   transferActiveConnectPlayback: vi.fn(async () => undefined),
 }));
