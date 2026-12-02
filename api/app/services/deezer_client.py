@@ -1699,6 +1699,42 @@ def artist_profile(artist_id: str) -> dict:
     }
 
 
+def artist_picture_xl(artist_id: str) -> str:
+    """The artist's 1000×1000 portrait URL; raises when Deezer has none.
+
+    Deezer answers artists without a photo with a placeholder whose image
+    hash is empty (``/images/artist//1000x1000-…``); that is not a portrait.
+    """
+    data = _public_get(f"/artist/{artist_id}")
+    picture = data.get("picture_xl")
+    if not isinstance(picture, str) or not picture.strip():
+        raise DeezerClientError(f"Deezer artist {artist_id} has no picture_xl")
+    picture = picture.strip()
+    if "/images/artist//" in picture:
+        raise DeezerClientError(f"Deezer artist {artist_id} has only a placeholder picture")
+    return picture
+
+
+def album_meta_basic(album_id: str) -> dict:
+    """Track count, release date and genre names of a public Deezer album."""
+    data = _public_get(f"/album/{album_id}")
+    nb_tracks = data.get("nb_tracks")
+    if type(nb_tracks) is not int or nb_tracks < 0:
+        raise DeezerClientError(f"Deezer album {album_id} has an invalid nb_tracks: {nb_tracks!r}")
+    release_date = data.get("release_date")
+    if release_date is None:
+        release_date = ""
+    if not isinstance(release_date, str):
+        raise DeezerClientError(
+            f"Deezer album {album_id} has an invalid release_date: {release_date!r}"
+        )
+    return {
+        "nb_tracks": nb_tracks,
+        "release_date": release_date.strip(),
+        "genres": [genre["name"] for genre in _album_genres(data, album_id)],
+    }
+
+
 def artist_top(artist_id: str, *, enrich: bool = False) -> list[dict]:
     path = f"/artist/{artist_id}/top?limit=25"
     tracks = normalize_public_tracks(

@@ -2928,6 +2928,3220 @@
         "title": "DownloadTemplateUpdate",
         "type": "object"
       },
+      "ExAlbum": {
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "distinct_played": {
+            "minimum": 1.0,
+            "title": "Distinct Played",
+            "type": "integer"
+          },
+          "pigment": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Pigment",
+            "type": "integer"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "release_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Year"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "top_track": {
+            "minimum": 0.0,
+            "title": "Top Track",
+            "type": "integer"
+          },
+          "track_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Count"
+          },
+          "track_count_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saved",
+                  "deezer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Count Source"
+          }
+        },
+        "required": [
+          "album_id",
+          "title",
+          "artist",
+          "cover",
+          "plays",
+          "sec",
+          "distinct_played",
+          "track_count",
+          "track_count_source",
+          "complete",
+          "release_year",
+          "pigment",
+          "top_track"
+        ],
+        "title": "ExAlbum",
+        "type": "object"
+      },
+      "ExAlbumFailure": {
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "title",
+          "error"
+        ],
+        "title": "ExAlbumFailure",
+        "type": "object"
+      },
+      "ExArchetype": {
+        "properties": {
+          "distance": {
+            "minimum": 0.0,
+            "title": "Distance",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "meaning_de": {
+            "title": "Meaning De",
+            "type": "string"
+          },
+          "meaning_en": {
+            "title": "Meaning En",
+            "type": "string"
+          },
+          "name_de": {
+            "title": "Name De",
+            "type": "string"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name_de",
+          "name_en",
+          "meaning_de",
+          "meaning_en",
+          "distance"
+        ],
+        "title": "ExArchetype",
+        "type": "object"
+      },
+      "ExArtist": {
+        "properties": {
+          "artist_id": {
+            "title": "Artist Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pigment": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Pigment",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "artist_id",
+          "name",
+          "pigment"
+        ],
+        "title": "ExArtist",
+        "type": "object"
+      },
+      "ExArtistFailure": {
+        "properties": {
+          "artist_id": {
+            "title": "Artist Id",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artist_id",
+          "name",
+          "error"
+        ],
+        "title": "ExArtistFailure",
+        "type": "object"
+      },
+      "ExAxis": {
+        "properties": {
+          "axis": {
+            "enum": [
+              "nacht",
+              "treue",
+              "entdeckung",
+              "vielfalt",
+              "tempo",
+              "wochenende"
+            ],
+            "title": "Axis",
+            "type": "string"
+          },
+          "raw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw"
+          },
+          "raw_label_de": {
+            "title": "Raw Label De",
+            "type": "string"
+          },
+          "raw_label_en": {
+            "title": "Raw Label En",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "axis",
+          "value",
+          "raw",
+          "raw_label_de",
+          "raw_label_en"
+        ],
+        "title": "ExAxis",
+        "type": "object"
+      },
+      "ExBinge": {
+        "properties": {
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "plays"
+        ],
+        "title": "ExBinge",
+        "type": "object"
+      },
+      "ExBohrkern": {
+        "properties": {
+          "equivalents": {
+            "items": {
+              "$ref": "#/components/schemas/ExEquivalent"
+            },
+            "maxItems": 2,
+            "title": "Equivalents",
+            "type": "array"
+          },
+          "heaviest_day": {
+            "$ref": "#/components/schemas/ExDay"
+          },
+          "longest_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "heaviest_day",
+          "longest_session",
+          "equivalents"
+        ],
+        "title": "ExBohrkern",
+        "type": "object"
+      },
+      "ExBpmTrack": {
+        "properties": {
+          "bpm": {
+            "minimum": 1.0,
+            "title": "Bpm",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "bpm"
+        ],
+        "title": "ExBpmTrack",
+        "type": "object"
+      },
+      "ExBreakout": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "days_to_top10": {
+            "minimum": 0.0,
+            "title": "Days To Top10",
+            "type": "integer"
+          },
+          "first_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "First Local",
+            "type": "string"
+          },
+          "first_track": {
+            "minimum": 0.0,
+            "title": "First Track",
+            "type": "integer"
+          },
+          "rank": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "first_local",
+          "first_track",
+          "rank",
+          "days_to_top10"
+        ],
+        "title": "ExBreakout",
+        "type": "object"
+      },
+      "ExBusiestMonth": {
+        "properties": {
+          "active_days": {
+            "maximum": 31.0,
+            "minimum": 1.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "active_days"
+        ],
+        "title": "ExBusiestMonth",
+        "type": "object"
+      },
+      "ExCollaborator": {
+        "properties": {
+          "artist_id": {
+            "title": "Artist Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plays": {
+            "minimum": 5.0,
+            "title": "Plays",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "artist_id",
+          "plays"
+        ],
+        "title": "ExCollaborator",
+        "type": "object"
+      },
+      "ExConstellation": {
+        "properties": {
+          "id": {
+            "minimum": 0.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "title": "Members",
+            "type": "array"
+          },
+          "name_artist": {
+            "minimum": 0.0,
+            "title": "Name Artist",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name_artist",
+          "members"
+        ],
+        "title": "ExConstellation",
+        "type": "object"
+      },
+      "ExCoverFailure": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "track",
+          "error"
+        ],
+        "title": "ExCoverFailure",
+        "type": "object"
+      },
+      "ExDay": {
+        "properties": {
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "day_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Day Index",
+            "type": "integer"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "top_track": {
+            "minimum": 0.0,
+            "title": "Top Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "day_index",
+          "sec",
+          "plays",
+          "top_track"
+        ],
+        "title": "ExDay",
+        "type": "object"
+      },
+      "ExDayCell": {
+        "properties": {
+          "day_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Day Index",
+            "type": "integer"
+          },
+          "pigment": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pigment"
+          },
+          "plays": {
+            "minimum": 0.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "top_track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Track"
+          }
+        },
+        "required": [
+          "day_index",
+          "sec",
+          "plays",
+          "pigment",
+          "top_track"
+        ],
+        "title": "ExDayCell",
+        "type": "object"
+      },
+      "ExDayparts": {
+        "properties": {
+          "abends": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abends"
+          },
+          "morgens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Morgens"
+          },
+          "nachts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nachts"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          }
+        },
+        "required": [
+          "morgens",
+          "tags",
+          "abends",
+          "nachts"
+        ],
+        "title": "ExDayparts",
+        "type": "object"
+      },
+      "ExDecade": {
+        "properties": {
+          "albums": {
+            "minimum": 1.0,
+            "title": "Albums",
+            "type": "integer"
+          },
+          "decade": {
+            "title": "Decade",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decade",
+          "albums"
+        ],
+        "title": "ExDecade",
+        "type": "object"
+      },
+      "ExDiagnostics": {
+        "properties": {
+          "album_meta_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ExAlbumFailure"
+            },
+            "title": "Album Meta Failed",
+            "type": "array"
+          },
+          "artist_pictures_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ExArtistFailure"
+            },
+            "title": "Artist Pictures Failed",
+            "type": "array"
+          },
+          "bpm_coverage_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Bpm Coverage Pct",
+            "type": "integer"
+          },
+          "covers_considered": {
+            "minimum": 0.0,
+            "title": "Covers Considered",
+            "type": "integer"
+          },
+          "covers_failed": {
+            "items": {
+              "$ref": "#/components/schemas/ExCoverFailure"
+            },
+            "title": "Covers Failed",
+            "type": "array"
+          },
+          "cutoff_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "Cutoff Local",
+            "type": "string"
+          },
+          "grisaille_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Grisaille Pct",
+            "type": "integer"
+          },
+          "plays_per_point": {
+            "minimum": 1.0,
+            "title": "Plays Per Point",
+            "type": "number"
+          },
+          "plays_without_cover": {
+            "minimum": 0.0,
+            "title": "Plays Without Cover",
+            "type": "integer"
+          },
+          "signatur_sampled": {
+            "title": "Signatur Sampled",
+            "type": "boolean"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/ExSnapshotInfo"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tz",
+          "cutoff_local",
+          "signatur_sampled",
+          "plays_per_point",
+          "grisaille_pct",
+          "covers_considered",
+          "covers_failed",
+          "plays_without_cover",
+          "artist_pictures_failed",
+          "album_meta_failed",
+          "bpm_coverage_pct",
+          "snapshot"
+        ],
+        "title": "ExDiagnostics",
+        "type": "object"
+      },
+      "ExDieFuenf": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ExFiveEntry"
+            },
+            "maxItems": 5,
+            "minItems": 3,
+            "title": "Entries",
+            "type": "array"
+          },
+          "guess_ranks": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Guess Ranks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries",
+          "guess_ranks"
+        ],
+        "title": "ExDieFuenf",
+        "type": "object"
+      },
+      "ExDiscoveryMonth": {
+        "properties": {
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "new_artists": {
+            "minimum": 1.0,
+            "title": "New Artists",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "new_artists"
+        ],
+        "title": "ExDiscoveryMonth",
+        "type": "object"
+      },
+      "ExEdge": {
+        "properties": {
+          "a": {
+            "minimum": 0.0,
+            "title": "A",
+            "type": "integer"
+          },
+          "b": {
+            "minimum": 0.0,
+            "title": "B",
+            "type": "integer"
+          },
+          "w": {
+            "minimum": 1.0,
+            "title": "W",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "w"
+        ],
+        "title": "ExEdge",
+        "type": "object"
+      },
+      "ExEquivalent": {
+        "properties": {
+          "album_artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Artist"
+          },
+          "album_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Title"
+          },
+          "kind": {
+            "enum": [
+              "top_track_loops",
+              "top_album_runs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "times": {
+            "minimum": 1.0,
+            "title": "Times",
+            "type": "integer"
+          },
+          "track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track"
+          },
+          "unit_sec": {
+            "minimum": 1.0,
+            "title": "Unit Sec",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "times",
+          "unit_sec",
+          "track",
+          "album_title",
+          "album_artist"
+        ],
+        "title": "ExEquivalent",
+        "type": "object"
+      },
+      "ExEra": {
+        "properties": {
+          "decades": {
+            "items": {
+              "$ref": "#/components/schemas/ExDecade"
+            },
+            "minItems": 1,
+            "title": "Decades",
+            "type": "array"
+          },
+          "oldest": {
+            "title": "Oldest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decades",
+          "oldest"
+        ],
+        "title": "ExEra",
+        "type": "object"
+      },
+      "ExErsterTon": {
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/ExMoment"
+          },
+          "first_is_last": {
+            "title": "First Is Last",
+            "type": "boolean"
+          },
+          "first_like": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExLike"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_track_plays_in_year": {
+            "minimum": 1.0,
+            "title": "First Track Plays In Year",
+            "type": "integer"
+          },
+          "last": {
+            "$ref": "#/components/schemas/ExMoment"
+          }
+        },
+        "required": [
+          "first",
+          "first_track_plays_in_year",
+          "last",
+          "first_is_last",
+          "first_like"
+        ],
+        "title": "ExErsterTon",
+        "type": "object"
+      },
+      "ExFinissage": {
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/ExMoment"
+          }
+        },
+        "required": [
+          "last"
+        ],
+        "title": "ExFinissage",
+        "type": "object"
+      },
+      "ExFiveEntry": {
+        "properties": {
+          "binge": {
+            "$ref": "#/components/schemas/ExBinge"
+          },
+          "daily": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "first_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "First Local",
+            "type": "string"
+          },
+          "plays": {
+            "minimum": 2.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "rank": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share Pct",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "rank",
+          "plays",
+          "sec",
+          "share_pct",
+          "first_local",
+          "binge",
+          "daily"
+        ],
+        "title": "ExFiveEntry",
+        "type": "object"
+      },
+      "ExFluss": {
+        "properties": {
+          "fader": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExShift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "halves_comparable": {
+            "title": "Halves Comparable",
+            "type": "boolean"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ExLayer"
+            },
+            "maxItems": 8,
+            "minItems": 3,
+            "title": "Layers",
+            "type": "array"
+          },
+          "loyal": {
+            "$ref": "#/components/schemas/ExLoyal"
+          },
+          "months_elapsed": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Months Elapsed",
+            "type": "integer"
+          },
+          "riser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExShift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strohfeuer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExStrohfeuer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "y_max": {
+            "title": "Y Max",
+            "type": "number"
+          },
+          "y_min": {
+            "title": "Y Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "layers",
+          "y_min",
+          "y_max",
+          "months_elapsed",
+          "loyal",
+          "riser",
+          "fader",
+          "halves_comparable",
+          "strohfeuer"
+        ],
+        "title": "ExFluss",
+        "type": "object"
+      },
+      "ExFries": {
+        "properties": {
+          "busiest_month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Busiest Month",
+            "type": "integer"
+          },
+          "discovery_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExDiscoveryMonth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/ExSeason"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Seasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "seasons",
+          "busiest_month",
+          "discovery_month"
+        ],
+        "title": "ExFries",
+        "type": "object"
+      },
+      "ExGap": {
+        "description": "Silent stretch between two active days; start/end = first/last silent day.",
+        "properties": {
+          "comeback": {
+            "$ref": "#/components/schemas/ExMoment"
+          },
+          "days": {
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "end_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "End Index",
+            "type": "integer"
+          },
+          "start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Start Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "start",
+          "end",
+          "start_index",
+          "end_index",
+          "comeback"
+        ],
+        "title": "ExGap",
+        "type": "object"
+      },
+      "ExJahresuhr": {
+        "properties": {
+          "earliest_morning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hour_top_track": {
+            "items": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Hour Top Track",
+            "type": "array"
+          },
+          "latest_night": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matrix": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Matrix",
+            "type": "array"
+          },
+          "night_share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Night Share Pct",
+            "type": "integer"
+          },
+          "peak_hour": {
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Peak Hour",
+            "type": "integer"
+          },
+          "weekday_top_track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday Top Track"
+          },
+          "weekend_share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Weekend Share Pct",
+            "type": "integer"
+          },
+          "weekend_top_track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekend Top Track"
+          }
+        },
+        "required": [
+          "matrix",
+          "hour_top_track",
+          "peak_hour",
+          "night_share_pct",
+          "weekend_share_pct",
+          "latest_night",
+          "earliest_morning",
+          "weekday_top_track",
+          "weekend_top_track"
+        ],
+        "title": "ExJahresuhr",
+        "type": "object"
+      },
+      "ExLayer": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "y0": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Y0",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artist",
+          "values",
+          "y0"
+        ],
+        "title": "ExLayer",
+        "type": "object"
+      },
+      "ExLike": {
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "at_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "At Local",
+            "type": "string"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "deezer_id": {
+            "title": "Deezer Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at_local",
+          "date",
+          "deezer_id",
+          "title",
+          "artist",
+          "cover"
+        ],
+        "title": "ExLike",
+        "type": "object"
+      },
+      "ExLoyal": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "months": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Months",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "months"
+        ],
+        "title": "ExLoyal",
+        "type": "object"
+      },
+      "ExMoment": {
+        "properties": {
+          "at_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "At Local",
+            "type": "string"
+          },
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "day_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Day Index",
+            "type": "integer"
+          },
+          "minute_of_day": {
+            "maximum": 1439.0,
+            "minimum": 0.0,
+            "title": "Minute Of Day",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at_local",
+          "date",
+          "day_index",
+          "minute_of_day",
+          "track"
+        ],
+        "title": "ExMoment",
+        "type": "object"
+      },
+      "ExMonth": {
+        "properties": {
+          "active_days": {
+            "maximum": 31.0,
+            "minimum": 0.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "elapsed": {
+            "title": "Elapsed",
+            "type": "boolean"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "new_artists": {
+            "minimum": 0.0,
+            "title": "New Artists",
+            "type": "integer"
+          },
+          "pigment": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pigment"
+          },
+          "plays": {
+            "minimum": 0.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/ExRankedPlays"
+            },
+            "maxItems": 3,
+            "title": "Top",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "elapsed",
+          "sec",
+          "plays",
+          "active_days",
+          "pigment",
+          "top",
+          "new_artists"
+        ],
+        "title": "ExMonth",
+        "type": "object"
+      },
+      "ExNeighbour": {
+        "properties": {
+          "distance": {
+            "minimum": 0.0,
+            "title": "Distance",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name_de": {
+            "title": "Name De",
+            "type": "string"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name_de",
+          "name_en",
+          "distance"
+        ],
+        "title": "ExNeighbour",
+        "type": "object"
+      },
+      "ExOhrwurm": {
+        "properties": {
+          "binge": {
+            "$ref": "#/components/schemas/ExBinge"
+          },
+          "daily": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days_played": {
+            "minimum": 1.0,
+            "title": "Days Played",
+            "type": "integer"
+          },
+          "first_ever_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "First Ever Local",
+            "type": "string"
+          },
+          "first_in_year_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "First In Year Local",
+            "type": "string"
+          },
+          "last_in_year_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "Last In Year Local",
+            "type": "string"
+          },
+          "longest_pause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loops": {
+            "minimum": 0.0,
+            "title": "Loops",
+            "type": "integer"
+          },
+          "outplayed_artists": {
+            "minimum": 0.0,
+            "title": "Outplayed Artists",
+            "type": "integer"
+          },
+          "peak_week": {
+            "$ref": "#/components/schemas/ExWeek"
+          },
+          "plays": {
+            "minimum": 5.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "session_opener_days": {
+            "minimum": 0.0,
+            "title": "Session Opener Days",
+            "type": "integer"
+          },
+          "share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share Pct",
+            "type": "integer"
+          },
+          "top_hour": {
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Top Hour",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "plays",
+          "sec",
+          "share_pct",
+          "days_played",
+          "first_ever_local",
+          "first_in_year_local",
+          "last_in_year_local",
+          "peak_week",
+          "longest_pause",
+          "top_hour",
+          "session_opener_days",
+          "binge",
+          "outplayed_artists",
+          "loops",
+          "daily"
+        ],
+        "title": "ExOhrwurm",
+        "type": "object"
+      },
+      "ExPalette": {
+        "properties": {
+          "covers_sampled": {
+            "minimum": 0.0,
+            "title": "Covers Sampled",
+            "type": "integer"
+          },
+          "default_wall": {
+            "enum": [
+              "nacht",
+              "tag"
+            ],
+            "title": "Default Wall",
+            "type": "string"
+          },
+          "gold": {
+            "items": {
+              "pattern": "^#[0-9A-F]{6}$",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Gold",
+            "type": "array"
+          },
+          "pigments": {
+            "items": {
+              "$ref": "#/components/schemas/ExPigment"
+            },
+            "maxItems": 5,
+            "minItems": 5,
+            "title": "Pigments",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "covers",
+              "monochrome"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "walls": {
+            "$ref": "#/components/schemas/ExWalls"
+          }
+        },
+        "required": [
+          "source",
+          "default_wall",
+          "walls",
+          "gold",
+          "pigments",
+          "covers_sampled"
+        ],
+        "title": "ExPalette",
+        "type": "object"
+      },
+      "ExPause": {
+        "properties": {
+          "days": {
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "start",
+          "end"
+        ],
+        "title": "ExPause",
+        "type": "object"
+      },
+      "ExPeakCell": {
+        "properties": {
+          "bpm": {
+            "minimum": 1.0,
+            "title": "Bpm",
+            "type": "integer"
+          },
+          "hour": {
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hour",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "hour",
+          "bpm"
+        ],
+        "title": "ExPeakCell",
+        "type": "object"
+      },
+      "ExPerWall": {
+        "properties": {
+          "nacht": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Nacht",
+            "type": "string"
+          },
+          "pigment": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Pigment",
+            "type": "string"
+          },
+          "tag": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nacht",
+          "tag",
+          "pigment"
+        ],
+        "title": "ExPerWall",
+        "type": "object"
+      },
+      "ExPigment": {
+        "properties": {
+          "clamped": {
+            "title": "Clamped",
+            "type": "boolean"
+          },
+          "dominant_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dominant Month"
+          },
+          "hex": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Hex",
+            "type": "string"
+          },
+          "idx": {
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Idx",
+            "type": "integer"
+          },
+          "name_de": {
+            "title": "Name De",
+            "type": "string"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          },
+          "oklch": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Oklch",
+            "type": "array"
+          },
+          "on_wall": {
+            "$ref": "#/components/schemas/ExPerWall"
+          },
+          "pigment_id": {
+            "title": "Pigment Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "leit",
+              "gegen",
+              "akzent",
+              "tiefe",
+              "licht"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          },
+          "share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share Pct",
+            "type": "integer"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ExPerWall"
+          },
+          "top_cover_track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Cover Track"
+          }
+        },
+        "required": [
+          "idx",
+          "role",
+          "pigment_id",
+          "name_de",
+          "name_en",
+          "hex",
+          "oklch",
+          "on_wall",
+          "text",
+          "clamped",
+          "share",
+          "share_pct",
+          "dominant_month",
+          "top_cover_track"
+        ],
+        "title": "ExPigment",
+        "type": "object"
+      },
+      "ExPigmentExhibit": {
+        "properties": {
+          "tiles": {
+            "items": {
+              "$ref": "#/components/schemas/ExTile"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tiles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tiles"
+        ],
+        "title": "ExPigmentExhibit",
+        "type": "object"
+      },
+      "ExPlattenregal": {
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/ExAlbum"
+            },
+            "maxItems": 12,
+            "minItems": 3,
+            "title": "Albums",
+            "type": "array"
+          },
+          "albums_count": {
+            "minimum": 3.0,
+            "title": "Albums Count",
+            "type": "integer"
+          },
+          "complete_count": {
+            "minimum": 0.0,
+            "title": "Complete Count",
+            "type": "integer"
+          },
+          "durchgehoert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "era": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExEra"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "albums",
+          "albums_count",
+          "complete_count",
+          "durchgehoert",
+          "era"
+        ],
+        "title": "ExPlattenregal",
+        "type": "object"
+      },
+      "ExPortrait": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "distinct_tracks": {
+            "minimum": 1.0,
+            "title": "Distinct Tracks",
+            "type": "integer"
+          },
+          "first_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "First Local",
+            "type": "string"
+          },
+          "frame": {
+            "enum": [
+              "gold",
+              "lack",
+              "eiche",
+              "zinn"
+            ],
+            "title": "Frame",
+            "type": "string"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture"
+          },
+          "picture_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Error"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "rank": {
+            "maximum": 9.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share Pct",
+            "type": "integer"
+          },
+          "top_track": {
+            "minimum": 0.0,
+            "title": "Top Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "rank",
+          "plays",
+          "sec",
+          "share_pct",
+          "distinct_tracks",
+          "top_track",
+          "first_local",
+          "picture",
+          "picture_error",
+          "frame"
+        ],
+        "title": "ExPortrait",
+        "type": "object"
+      },
+      "ExRankedPlays": {
+        "properties": {
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "plays"
+        ],
+        "title": "ExRankedPlays",
+        "type": "object"
+      },
+      "ExRelief": {
+        "properties": {
+          "counts": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "coverage_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Coverage Pct",
+            "type": "integer"
+          },
+          "dayparts": {
+            "$ref": "#/components/schemas/ExDayparts"
+          },
+          "fastest": {
+            "$ref": "#/components/schemas/ExBpmTrack"
+          },
+          "fastest_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fastest Month"
+          },
+          "grid": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Grid",
+            "type": "array"
+          },
+          "max_bpm": {
+            "minimum": 1.0,
+            "title": "Max Bpm",
+            "type": "integer"
+          },
+          "measured_plays": {
+            "minimum": 1.0,
+            "title": "Measured Plays",
+            "type": "integer"
+          },
+          "median_bpm": {
+            "minimum": 1.0,
+            "title": "Median Bpm",
+            "type": "integer"
+          },
+          "min_bpm": {
+            "minimum": 1.0,
+            "title": "Min Bpm",
+            "type": "integer"
+          },
+          "peak": {
+            "$ref": "#/components/schemas/ExPeakCell"
+          },
+          "slowest": {
+            "$ref": "#/components/schemas/ExBpmTrack"
+          }
+        },
+        "required": [
+          "coverage_pct",
+          "measured_plays",
+          "median_bpm",
+          "min_bpm",
+          "max_bpm",
+          "slowest",
+          "fastest",
+          "grid",
+          "counts",
+          "dayparts",
+          "fastest_month",
+          "peak"
+        ],
+        "title": "ExRelief",
+        "type": "object"
+      },
+      "ExRun": {
+        "properties": {
+          "album": {
+            "minimum": 0.0,
+            "title": "Album",
+            "type": "integer"
+          },
+          "runs": {
+            "minimum": 1.0,
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "album",
+          "runs"
+        ],
+        "title": "ExRun",
+        "type": "object"
+      },
+      "ExSalon": {
+        "properties": {
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ExPortrait"
+            },
+            "maxItems": 9,
+            "minItems": 3,
+            "title": "Artists",
+            "type": "array"
+          },
+          "deepest": {
+            "minimum": 0.0,
+            "title": "Deepest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artists",
+          "deepest"
+        ],
+        "title": "ExSalon",
+        "type": "object"
+      },
+      "ExSeason": {
+        "properties": {
+          "months": {
+            "items": {
+              "maximum": 12.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Months",
+            "type": "array"
+          },
+          "season": {
+            "enum": [
+              "winter",
+              "fruehling",
+              "sommer",
+              "herbst"
+            ],
+            "title": "Season",
+            "type": "string"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "top_track": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Track"
+          }
+        },
+        "required": [
+          "season",
+          "months",
+          "top_track",
+          "sec"
+        ],
+        "title": "ExSeason",
+        "type": "object"
+      },
+      "ExSelbstportraet": {
+        "properties": {
+          "archetype": {
+            "$ref": "#/components/schemas/ExArchetype"
+          },
+          "axes": {
+            "items": {
+              "$ref": "#/components/schemas/ExAxis"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "title": "Axes",
+            "type": "array"
+          },
+          "neighbour": {
+            "$ref": "#/components/schemas/ExNeighbour"
+          },
+          "traits": {
+            "items": {
+              "$ref": "#/components/schemas/ExTrait"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Traits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "axes",
+          "archetype",
+          "neighbour",
+          "traits"
+        ],
+        "title": "ExSelbstportraet",
+        "type": "object"
+      },
+      "ExSession": {
+        "properties": {
+          "date": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "duration_sec": {
+            "minimum": 0.0,
+            "title": "Duration Sec",
+            "type": "integer"
+          },
+          "end_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "End Local",
+            "type": "string"
+          },
+          "start_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "Start Local",
+            "type": "string"
+          },
+          "track_count": {
+            "minimum": 1.0,
+            "title": "Track Count",
+            "type": "integer"
+          },
+          "tracks": {
+            "items": {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start_local",
+          "end_local",
+          "date",
+          "duration_sec",
+          "track_count",
+          "tracks"
+        ],
+        "title": "ExSession",
+        "type": "object"
+      },
+      "ExShift": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "h1_share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "H1 Share Pct",
+            "type": "integer"
+          },
+          "h2_share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "H2 Share Pct",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "h1_share_pct",
+          "h2_share_pct"
+        ],
+        "title": "ExShift",
+        "type": "object"
+      },
+      "ExSnapshotInfo": {
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "built_ms": {
+            "minimum": 0.0,
+            "title": "Built Ms",
+            "type": "integer"
+          },
+          "cache_hit": {
+            "title": "Cache Hit",
+            "type": "boolean"
+          },
+          "watermark_count": {
+            "minimum": 0.0,
+            "title": "Watermark Count",
+            "type": "integer"
+          },
+          "watermark_max_id": {
+            "minimum": 0.0,
+            "title": "Watermark Max Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_hit",
+          "built_ms",
+          "watermark_max_id",
+          "watermark_count",
+          "built_at"
+        ],
+        "title": "ExSnapshotInfo",
+        "type": "object"
+      },
+      "ExSpan": {
+        "properties": {
+          "days": {
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "end_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "End Index",
+            "type": "integer"
+          },
+          "start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_index": {
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Start Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "start",
+          "end",
+          "start_index",
+          "end_index"
+        ],
+        "title": "ExSpan",
+        "type": "object"
+      },
+      "ExStar": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "constellation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Constellation"
+          },
+          "discovery_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery Month"
+          },
+          "first_ever": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "First Ever",
+            "type": "string"
+          },
+          "is_new": {
+            "title": "Is New",
+            "type": "boolean"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "recency": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Recency",
+            "type": "number"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "x": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "artist",
+          "x",
+          "y",
+          "plays",
+          "sec",
+          "first_ever",
+          "is_new",
+          "discovery_month",
+          "recency",
+          "constellation"
+        ],
+        "title": "ExStar",
+        "type": "object"
+      },
+      "ExSternbild": {
+        "properties": {
+          "breakout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExBreakout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExCollaborator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "constellations": {
+            "items": {
+              "$ref": "#/components/schemas/ExConstellation"
+            },
+            "maxItems": 6,
+            "title": "Constellations",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ExEdge"
+            },
+            "maxItems": 150,
+            "title": "Edges",
+            "type": "array"
+          },
+          "klangvielfalt": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Klangvielfalt",
+            "type": "integer"
+          },
+          "new_artists": {
+            "minimum": 0.0,
+            "title": "New Artists",
+            "type": "integer"
+          },
+          "new_per_month": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "New Per Month",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ExStar"
+            },
+            "maxItems": 60,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "top10_share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Top10 Share Pct",
+            "type": "integer"
+          },
+          "unique_artists": {
+            "minimum": 1.0,
+            "title": "Unique Artists",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "constellations",
+          "unique_artists",
+          "new_artists",
+          "new_per_month",
+          "klangvielfalt",
+          "top10_share_pct",
+          "breakout",
+          "collaborator"
+        ],
+        "title": "ExSternbild",
+        "type": "object"
+      },
+      "ExStreaks": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longest_gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExGap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "longest",
+          "current",
+          "longest_gap"
+        ],
+        "title": "ExStreaks",
+        "type": "object"
+      },
+      "ExStrohfeuer": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "end": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "End",
+            "type": "string"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "share_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Share Pct",
+            "type": "integer"
+          },
+          "start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          },
+          "window_plays": {
+            "minimum": 1.0,
+            "title": "Window Plays",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "plays",
+          "window_plays",
+          "share_pct",
+          "start",
+          "end"
+        ],
+        "title": "ExStrohfeuer",
+        "type": "object"
+      },
+      "ExTempoClock": {
+        "properties": {
+          "bpm": {
+            "maximum": 220.0,
+            "minimum": 40.0,
+            "title": "Bpm",
+            "type": "number"
+          },
+          "coverage_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Coverage Pct",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "default"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bpm",
+          "source",
+          "coverage_pct"
+        ],
+        "title": "ExTempoClock",
+        "type": "object"
+      },
+      "ExTile": {
+        "properties": {
+          "pigment": {
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Pigment",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "sec",
+          "pigment"
+        ],
+        "title": "ExTile",
+        "type": "object"
+      },
+      "ExTotals": {
+        "properties": {
+          "active_days": {
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "avg_active_day_sec": {
+            "minimum": 0.0,
+            "title": "Avg Active Day Sec",
+            "type": "integer"
+          },
+          "avg_session_sec": {
+            "minimum": 0.0,
+            "title": "Avg Session Sec",
+            "type": "integer"
+          },
+          "days_in_year": {
+            "enum": [
+              365,
+              366
+            ],
+            "title": "Days In Year",
+            "type": "integer"
+          },
+          "jan1_weekday": {
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Jan1 Weekday",
+            "type": "integer"
+          },
+          "listening_sec": {
+            "minimum": 0.0,
+            "title": "Listening Sec",
+            "type": "integer"
+          },
+          "new_artists": {
+            "minimum": 0.0,
+            "title": "New Artists",
+            "type": "integer"
+          },
+          "play_count": {
+            "minimum": 1.0,
+            "title": "Play Count",
+            "type": "integer"
+          },
+          "sessions": {
+            "minimum": 1.0,
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "sessions_over_3h": {
+            "minimum": 0.0,
+            "title": "Sessions Over 3H",
+            "type": "integer"
+          },
+          "total_days": {
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Total Days",
+            "type": "integer"
+          },
+          "unique_albums": {
+            "minimum": 1.0,
+            "title": "Unique Albums",
+            "type": "integer"
+          },
+          "unique_artists": {
+            "minimum": 1.0,
+            "title": "Unique Artists",
+            "type": "integer"
+          },
+          "unique_recordings": {
+            "minimum": 1.0,
+            "title": "Unique Recordings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "play_count",
+          "listening_sec",
+          "unique_recordings",
+          "unique_artists",
+          "unique_albums",
+          "new_artists",
+          "active_days",
+          "total_days",
+          "days_in_year",
+          "avg_active_day_sec",
+          "sessions",
+          "avg_session_sec",
+          "sessions_over_3h",
+          "jan1_weekday"
+        ],
+        "title": "ExTotals",
+        "type": "object"
+      },
+      "ExTrack": {
+        "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "artist_id": {
+            "title": "Artist Id",
+            "type": "string"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "deezer_id": {
+            "title": "Deezer Id",
+            "type": "string"
+          },
+          "deezer_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Deezer Ids",
+            "type": "array"
+          },
+          "duration_sec": {
+            "minimum": 0.0,
+            "title": "Duration Sec",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "pigment": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Pigment",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "deezer_id",
+          "deezer_ids",
+          "title",
+          "artist",
+          "artist_id",
+          "album",
+          "album_id",
+          "cover",
+          "duration_sec",
+          "pigment"
+        ],
+        "title": "ExTrack",
+        "type": "object"
+      },
+      "ExTrait": {
+        "properties": {
+          "axis": {
+            "enum": [
+              "nacht",
+              "treue",
+              "entdeckung",
+              "vielfalt",
+              "tempo",
+              "wochenende"
+            ],
+            "title": "Axis",
+            "type": "string"
+          },
+          "text_de": {
+            "title": "Text De",
+            "type": "string"
+          },
+          "text_en": {
+            "title": "Text En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "axis",
+          "text_de",
+          "text_en"
+        ],
+        "title": "ExTrait",
+        "type": "object"
+      },
+      "ExVernissage": {
+        "properties": {
+          "grisaille_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Grisaille Pct",
+            "type": "integer"
+          },
+          "plays_per_point": {
+            "minimum": 1.0,
+            "title": "Plays Per Point",
+            "type": "number"
+          },
+          "point_count": {
+            "maximum": 6000.0,
+            "minimum": 1.0,
+            "title": "Point Count",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "sampled": {
+            "title": "Sampled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "points",
+          "point_count",
+          "sampled",
+          "plays_per_point",
+          "grisaille_pct"
+        ],
+        "title": "ExVernissage",
+        "type": "object"
+      },
+      "ExWallColors": {
+        "properties": {
+          "bg": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Bg",
+            "type": "string"
+          },
+          "grisaille": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Grisaille",
+            "type": "string"
+          },
+          "ink": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Ink",
+            "type": "string"
+          },
+          "muted": {
+            "pattern": "^#[0-9A-F]{6}$",
+            "title": "Muted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bg",
+          "ink",
+          "muted",
+          "grisaille"
+        ],
+        "title": "ExWallColors",
+        "type": "object"
+      },
+      "ExWalls": {
+        "properties": {
+          "nacht": {
+            "$ref": "#/components/schemas/ExWallColors"
+          },
+          "pigment": {
+            "$ref": "#/components/schemas/ExWallColors"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ExWallColors"
+          }
+        },
+        "required": [
+          "nacht",
+          "tag",
+          "pigment"
+        ],
+        "title": "ExWalls",
+        "type": "object"
+      },
+      "ExWebteppich": {
+        "properties": {
+          "busiest_month": {
+            "$ref": "#/components/schemas/ExBusiestMonth"
+          },
+          "weeks": {
+            "maximum": 54.0,
+            "minimum": 53.0,
+            "title": "Weeks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "busiest_month",
+          "weeks"
+        ],
+        "title": "ExWebteppich",
+        "type": "object"
+      },
+      "ExWeek": {
+        "properties": {
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "start": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "plays"
+        ],
+        "title": "ExWeek",
+        "type": "object"
+      },
+      "ExhibitState": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "detail_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail De"
+          },
+          "detail_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail En"
+          },
+          "hall": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saal_1",
+                  "saal_2",
+                  "saal_3"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hall"
+          },
+          "id": {
+            "enum": [
+              "vernissage",
+              "erster_ton",
+              "pigment",
+              "bohrkern",
+              "jahresuhr",
+              "webteppich",
+              "fries",
+              "fluss",
+              "sternbild",
+              "plattenregal",
+              "salon",
+              "relief",
+              "die_fuenf",
+              "ohrwurm",
+              "selbstportraet",
+              "finissage"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "maximum": 16.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "too_few_plays",
+                  "too_few_active_days",
+                  "too_few_months",
+                  "too_few_artists",
+                  "too_few_albums",
+                  "too_few_tracks",
+                  "too_few_edges",
+                  "tempo_coverage_low",
+                  "no_covers"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "hall",
+          "available",
+          "reason",
+          "detail_de",
+          "detail_en"
+        ],
+        "title": "ExhibitState",
+        "type": "object"
+      },
       "Friend": {
         "description": "An account the viewer follows, or that follows the viewer.",
         "properties": {
@@ -8956,6 +12170,312 @@
         "title": "WrappedEquivalent",
         "type": "object"
       },
+      "WrappedExhibition": {
+        "properties": {
+          "artists": {
+            "items": {
+              "$ref": "#/components/schemas/ExArtist"
+            },
+            "minItems": 1,
+            "title": "Artists",
+            "type": "array"
+          },
+          "bohrkern": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExBohrkern"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "calendar": {
+            "items": {
+              "$ref": "#/components/schemas/ExDayCell"
+            },
+            "maxItems": 366,
+            "minItems": 1,
+            "title": "Calendar",
+            "type": "array"
+          },
+          "cutoff_local": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$",
+            "title": "Cutoff Local",
+            "type": "string"
+          },
+          "diagnostics": {
+            "$ref": "#/components/schemas/ExDiagnostics"
+          },
+          "die_fuenf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExDieFuenf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edition": {
+            "enum": [
+              "vorpremiere",
+              "jahresausgabe"
+            ],
+            "title": "Edition",
+            "type": "string"
+          },
+          "erster_ton": {
+            "$ref": "#/components/schemas/ExErsterTon"
+          },
+          "exhibits": {
+            "items": {
+              "$ref": "#/components/schemas/ExhibitState"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Exhibits",
+            "type": "array"
+          },
+          "finissage": {
+            "$ref": "#/components/schemas/ExFinissage"
+          },
+          "fluss": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExFluss"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fries": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExFries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "jahresuhr": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExJahresuhr"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/ExMonth"
+            },
+            "maxItems": 12,
+            "minItems": 12,
+            "title": "Months",
+            "type": "array"
+          },
+          "ohrwurm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExOhrwurm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "palette": {
+            "$ref": "#/components/schemas/ExPalette"
+          },
+          "period_end": {
+            "format": "date-time",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "pigment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExPigmentExhibit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plattenregal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExPlattenregal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "relief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExRelief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "salon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSalon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "seed": {
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "selbstportraet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSelbstportraet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot_id": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "sternbild": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExSternbild"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "streaks": {
+            "$ref": "#/components/schemas/ExStreaks"
+          },
+          "tempo_clock": {
+            "$ref": "#/components/schemas/ExTempoClock"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ExTotals"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ExTrack"
+            },
+            "minItems": 1,
+            "title": "Tracks",
+            "type": "array"
+          },
+          "tz": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Tz",
+            "type": "string"
+          },
+          "unikat": {
+            "pattern": "^[0-9A-F]{4}$",
+            "title": "Unikat",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/WrappedUser"
+          },
+          "vernissage": {
+            "$ref": "#/components/schemas/ExVernissage"
+          },
+          "webteppich": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExWebteppich"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "year": {
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "snapshot_id",
+          "year",
+          "tz",
+          "edition",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "cutoff_local",
+          "unikat",
+          "seed",
+          "user",
+          "palette",
+          "tempo_clock",
+          "totals",
+          "streaks",
+          "tracks",
+          "artists",
+          "calendar",
+          "months",
+          "exhibits",
+          "vernissage",
+          "erster_ton",
+          "pigment",
+          "bohrkern",
+          "jahresuhr",
+          "webteppich",
+          "fries",
+          "fluss",
+          "sternbild",
+          "plattenregal",
+          "salon",
+          "relief",
+          "die_fuenf",
+          "ohrwurm",
+          "selbstportraet",
+          "finissage",
+          "diagnostics"
+        ],
+        "title": "WrappedExhibition",
+        "type": "object"
+      },
       "WrappedObsession": {
         "properties": {
           "album": {
@@ -9559,6 +13079,27 @@
           "avatar_url"
         ],
         "title": "WrappedUser",
+        "type": "object"
+      },
+      "WrappedYears": {
+        "properties": {
+          "current_year": {
+            "title": "Current Year",
+            "type": "integer"
+          },
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "years",
+          "current_year"
+        ],
+        "title": "WrappedYears",
         "type": "object"
       },
       "_VisibilityUpdate": {
@@ -16470,6 +20011,7 @@
     },
     "/api/me/stats/wrapped": {
       "get": {
+        "deprecated": true,
         "description": "Rich LoggeRythm Wrapped report for interactive stories and share cards.",
         "operationId": "get_stats_wrapped_api_me_stats_wrapped_get",
         "parameters": [
@@ -16678,6 +20220,7 @@
     },
     "/api/me/stats/wrapped/card.svg": {
       "get": {
+        "deprecated": true,
         "description": "Server-rendered pure-Python SVG Wrapped share card (1080x1920 or 1080x1080).",
         "operationId": "get_wrapped_card_svg_api_me_stats_wrapped_card_svg_get",
         "parameters": [
@@ -16847,6 +20390,294 @@
           }
         ],
         "summary": "Get Wrapped Card Svg",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/me/stats/wrapped/exhibition": {
+      "get": {
+        "description": "„Hörjahr – Die Ausstellung“: one calendar year (local IANA timezone) as 16 exhibits. Unavailable exhibits carry a reason and DE/EN detail; enrichment failures are listed in diagnostics. Responses carry an ETag (the snapshot id); If-None-Match answers 304.",
+        "operationId": "get_stats_wrapped_exhibition_api_me_stats_wrapped_exhibition_get",
+        "parameters": [
+          {
+            "description": "Calendar year in the given timezone (2000..current).",
+            "in": "query",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "description": "Calendar year in the given timezone (2000..current).",
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "IANA timezone, e.g. Europe/Berlin.",
+            "in": "query",
+            "name": "tz",
+            "required": true,
+            "schema": {
+              "description": "IANA timezone, e.g. Europe/Berlin.",
+              "maxLength": 64,
+              "title": "Tz",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedExhibition"
+                }
+              }
+            },
+            "description": "The exhibition payload.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match matched the current snapshot id; no body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "No plays in the requested year."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown IANA timezone, year outside 2000..current year, or malformed parameters."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "failures": {
+                      "items": {
+                        "properties": {
+                          "artist": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "url",
+                          "title",
+                          "artist",
+                          "error"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "More than 20 % of the year's 50 most-heard covers could not be loaded, so the pigments cannot be determined; every failed cover is listed."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Stats Wrapped Exhibition",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/me/stats/wrapped/years": {
+      "get": {
+        "description": "Years (descending, local timezone) that have at least one play, plus the current year.",
+        "operationId": "get_stats_wrapped_years_api_me_stats_wrapped_years_get",
+        "parameters": [
+          {
+            "description": "IANA timezone, e.g. Europe/Berlin.",
+            "in": "query",
+            "name": "tz",
+            "required": true,
+            "schema": {
+              "description": "IANA timezone, e.g. Europe/Berlin.",
+              "maxLength": 64,
+              "title": "Tz",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WrappedYears"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unknown IANA timezone, year outside 2000..current year, or malformed parameters."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Stats Wrapped Years",
         "tags": [
           "stats"
         ]

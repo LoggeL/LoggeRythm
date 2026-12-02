@@ -406,6 +406,9 @@ class Play(Base):
         # order (history paging, stats windows, radar, Tagesmix seeds). The
         # implicit rowid makes the (played_at desc, id desc) cursor sort-free.
         Index("ix_plays_user_played_at", "user_id", "played_at"),
+        # The Hörjahr artwork proxy allowlists a URL by looking it up among the
+        # user's play covers; without this index that probe scans all plays.
+        Index("ix_plays_user_cover_url", "user_id", "cover_url"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -959,3 +962,74 @@ class LibraryPin(Base):
     item_id: Mapped[str] = mapped_column(String(32), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class WrappedSnapshot(Base):
+    """A built „Hörjahr“ exhibition payload, reused while the user's plays are unchanged.
+
+    Valid while ``watermark_max_id``/``watermark_count`` still match the
+    user's plays, the edition is a finished year or the snapshot was built
+    today (local date), and ``expires_at`` (set when enrichment failed, so a
+    retry happens soon) has not passed. At most four rows per user.
+    """
+
+    __tablename__ = "wrapped_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "year", "tz", "schema_version", name="uq_wrapped_snapshot_key"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
+    tz: Mapped[str] = mapped_column(String(64), nullable=False)
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    watermark_max_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    watermark_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    built_local_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    built_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    snapshot_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class CoverSwatch(Base):
+    """12×12 OKLab measurement of one cover image, shared across users.
+
+    Only successful measurements are stored; a failed fetch is retried on
+    the next build and reported in that build's diagnostics.
+    """
+
+    __tablename__ = "cover_swatches"
+
+    url_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    url: Mapped[str] = mapped_column(String(500), nullable=False)
+    # 144 × [L, a, b] rounded to 4 decimals, row-major.
+    pixels_json: Mapped[str] = mapped_column(Text, nullable=False)
+    # [L, a, b] of the largest cluster of a seeded 3-means over the pixels.
+    dominant_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class ArtistMeta(Base):
+    """Cached Deezer artist portrait (``picture_xl``); refreshed after 30 days."""
+
+    __tablename__ = "artist_meta"
+
+    artist_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # Indexed: the artwork proxy allowlists portraits by URL.
+    picture_url: Mapped[str] = mapped_column(String(500), nullable=False, index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class AlbumMeta(Base):
+    """Cached Deezer album facts (track count, release date, genres); 90-day TTL."""
+
+    __tablename__ = "album_meta"
+
+    album_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    nb_tracks: Mapped[int] = mapped_column(Integer, nullable=False)
+    release_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    genres_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)

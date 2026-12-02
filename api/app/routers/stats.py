@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BeforeValidator, WithJsonSchema
 from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -39,6 +40,12 @@ from ..schemas.wrapped import (
     WrappedCardTemplate,
     WrappedCardTheme,
     WrappedReport,
+)
+from ..schemas.wrapped_exhibition import WrappedExhibition, WrappedYears
+from ..services.wrapped_exhibition import (
+    PaletteUnavailable,
+    get_wrapped_exhibition_json,
+    wrapped_years,
 )
 from ..services.private_session import (
     PRIVATE_SESSION_INTERVAL_RETENTION,
@@ -759,7 +766,7 @@ def get_personal_track_stats(
     )
 
 
-@router.get("/stats/wrapped", response_model=WrappedReport)
+@router.get("/stats/wrapped", response_model=WrappedReport, deprecated=True)
 def get_stats_wrapped(
     range: InsightsRange = Query(default="30d"),
     user: User = Depends(get_current_user),
@@ -840,8 +847,132 @@ def get_wrapped_artwork(
     )
 
 
+_DETAIL_SCHEMA = {
+    "type": "object",
+    "properties": {"detail": {"type": "string"}},
+    "required": ["detail"],
+}
+_EXHIBITION_422 = {
+    "description": "Unknown IANA timezone, year outside 2000..current year, or malformed parameters.",
+    "content": {
+        "application/json": {
+            "schema": {
+                "anyOf": [
+                    _DETAIL_SCHEMA,
+                    {"$ref": "#/components/schemas/HTTPValidationError"},
+                ]
+            }
+        }
+    },
+}
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    candidates = [tag.strip() for tag in if_none_match.split(",")]
+    return any(tag == "*" or tag == etag or tag == f"W/{etag}" for tag in candidates)
+
+
+@router.get(
+    "/stats/wrapped/exhibition",
+    response_model=WrappedExhibition,
+    description=(
+        "„Hörjahr – Die Ausstellung“: one calendar year (local IANA timezone) as 16 exhibits. "
+        "Unavailable exhibits carry a reason and DE/EN detail; enrichment failures are listed "
+        "in diagnostics. Responses carry an ETag (the snapshot id); If-None-Match answers 304."
+    ),
+    responses={
+        200: {
+            "description": "The exhibition payload.",
+            "headers": {
+                "ETag": {"schema": {"type": "string"}},
+                "Cache-Control": {"schema": {"type": "string"}},
+            },
+        },
+        304: {
+            "description": "If-None-Match matched the current snapshot id; no body.",
+            "headers": {
+                "ETag": {"schema": {"type": "string"}},
+                "Cache-Control": {"schema": {"type": "string"}},
+            },
+        },
+        409: {
+            "description": "No plays in the requested year.",
+            "content": {"application/json": {"schema": _DETAIL_SCHEMA}},
+        },
+        422: _EXHIBITION_422,
+        UPSTREAM_FAILURE_STATUS: {
+            "description": (
+                "More than 20 % of the year's 50 most-heard covers could not be loaded, so the "
+                "pigments cannot be determined; every failed cover is listed."
+            ),
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "detail": {"type": "string"},
+                            "failures": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "url": {"type": "string"},
+                                        "title": {"type": "string"},
+                                        "artist": {"type": "string"},
+                                        "error": {"type": "string"},
+                                    },
+                                    "required": ["url", "title", "artist", "error"],
+                                },
+                            },
+                        },
+                        "required": ["detail"],
+                    }
+                }
+            },
+        },
+    },
+)
+def get_stats_wrapped_exhibition(
+    year: int = Query(..., description="Calendar year in the given timezone (2000..current)."),
+    tz: str = Query(..., max_length=64, description="IANA timezone, e.g. Europe/Berlin."),
+    if_none_match: str | None = Header(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """The user's Hörjahr exhibition, served from a watermarked snapshot when unchanged."""
+    try:
+        body, snapshot_id = get_wrapped_exhibition_json(db, user, year, tz)
+    except PaletteUnavailable as exc:
+        return JSONResponse(
+            status_code=UPSTREAM_FAILURE_STATUS,
+            content={"detail": exc.detail, "failures": exc.failures},
+        )
+    etag = f'"{snapshot_id}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if _etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return Response(content=body.encode("utf-8"), media_type="application/json", headers=headers)
+
+
+@router.get(
+    "/stats/wrapped/years",
+    response_model=WrappedYears,
+    responses={422: _EXHIBITION_422},
+)
+def get_stats_wrapped_years(
+    tz: str = Query(..., max_length=64, description="IANA timezone, e.g. Europe/Berlin."),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WrappedYears:
+    """Years (descending, local timezone) that have at least one play, plus the current year."""
+    return wrapped_years(db, user, tz)
+
+
 @router.get(
     "/stats/wrapped/card.svg",
+    deprecated=True,
     response_class=Response,
     description="Server-rendered pure-Python SVG Wrapped share card (1080x1920 or 1080x1080).",
     responses={

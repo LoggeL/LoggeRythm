@@ -246,7 +246,8 @@ _PORTABLE_INDEX_MIGRATIONS = (
     *(
         index
         for index in Play.__table__.indexes
-        if index.name in {"uq_play_user_event_id", "ix_plays_user_played_at"}
+        if index.name
+        in {"uq_play_user_event_id", "ix_plays_user_played_at", "ix_plays_user_cover_url"}
     ),
     *(
         index
@@ -330,7 +331,10 @@ def _run_column_migrations(target_engine=None) -> None:
 
         for index in _PORTABLE_INDEX_MIGRATIONS:
             table_name = index.table.name
-            if columns(table_name):
+            table_columns = columns(table_name)
+            # A legacy table that predates an indexed column gets the index
+            # once that column exists (queries on it fail loudly until then).
+            if table_columns and all(col.name in table_columns for col in index.columns):
                 index.create(bind=conn, checkfirst=True)
 
 
