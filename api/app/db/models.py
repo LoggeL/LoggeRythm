@@ -420,6 +420,25 @@ class Play(Base):
     played_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
 
 
+class PrivateSessionInterval(Base):
+    """One private listening session, ``started_at <= t < ended_at`` (naive UTC).
+
+    Plays reach the server up to a week after they were heard (the Android
+    playback journal queues them offline), so whether a play was private is
+    decided by its play time against these intervals, not by the session that
+    happens to be active on upload. ``ended_at`` is the planned expiry while a
+    session runs and the real end once it was switched off. Rows older than
+    the oldest accepted play time are pruned (services/private_session.py).
+    """
+
+    __tablename__ = "private_session_intervals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    ended_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class PartySession(Base):
     __tablename__ = "party_sessions"
 

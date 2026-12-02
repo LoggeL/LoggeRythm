@@ -267,7 +267,7 @@ describe('music repository wiring', () => {
     ).resolves.toBeUndefined();
     const eventId = '123e4567-e89b-42d3-a456-426614174000';
     await expect(
-      musicRepository.recordPlay(played, 4_000, eventId, authority),
+      musicRepository.recordPlay(played, 4_000, eventId, authority, 1_784_230_000_000),
     ).resolves.toBeUndefined();
     expect(musicRepository.getRadio).toBe(endpoints.getRadio);
     expect(musicRepository.preloadTrack).toBe(endpoints.preloadTrack);
@@ -280,6 +280,7 @@ describe('music repository wiring', () => {
       4_000,
       eventId,
       authority,
+      1_784_230_000_000,
     );
   });
 });

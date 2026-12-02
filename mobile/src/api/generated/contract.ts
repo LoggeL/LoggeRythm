@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "f4229477999d02fc6bd3b06c8ad266a78f0f4b447e8513bdf3f6288ae0e38f0f" as const;
+export const GENERATED_OPENAPI_SHA256 = "86e4c64e16e72417bad797c0efd5a4da7dab9c2ba39b8c99be21493cadfd43d7" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -3519,6 +3519,9 @@ export interface GeneratedApiOperations {
   };
   "record_play_api_me_plays_post": {
     request: {
+      query?: {
+        played_at_ms?: number;
+      };
       header?: {
         "Idempotency-Key"?: string;
       };

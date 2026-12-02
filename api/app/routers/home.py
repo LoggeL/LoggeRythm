@@ -9,6 +9,7 @@ blocking DB session with blocking network calls.
 from __future__ import annotations
 
 import random
+import threading
 from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -641,9 +642,52 @@ _MIXES_TTL_SEC = 3600
 _MIXES_CACHE_MAX = 256
 # Keyed by (listener, hidden artist ids): hidden artists never seed the
 # "Entdecke Neues" mix, so a hide/unhide must not be served the old seeds.
-_mixes_cache = SingleFlightTtlCache[tuple[str, frozenset[str]], list[Shelf]](
+# The listener part is _personal_cache_owner (None when signed out).
+_mixes_cache = SingleFlightTtlCache[
+    tuple[tuple[int, datetime, int] | None, frozenset[str]], list[Shelf]
+](
     ttl_seconds=_MIXES_TTL_SEC, max_entries=_MIXES_CACHE_MAX, max_inflight=6,
 )
+
+# Per-account generation of the play-seeded caches (_mixes_cache and the
+# account's _section_cache entries). discard_personal_mixes bumps it, so a
+# load still in flight from before a history delete or an account deletion
+# lands under a key nobody asks for again.
+_personal_cache_generations: dict[int, int] = {}
+_personal_cache_generations_lock = threading.Lock()
+
+
+def _personal_cache_owner(user: User) -> tuple[int, datetime, int]:
+    """Owner part of a play-seeded cache key: id, created_at, generation.
+
+    created_at is part of it because SQLite reuses a deleted user's id.
+    """
+    if user.id is None or user.created_at is None:
+        raise RuntimeError(
+            "Personal home cache needs a persisted user, but "
+            f"id={user.id!r} created_at={user.created_at!r}"
+        )
+    with _personal_cache_generations_lock:
+        generation = _personal_cache_generations.get(user.id, 0)
+    return (user.id, user.created_at, generation)
+
+
+def discard_personal_mixes(user_id: int) -> int:
+    """Drop ``user_id``'s cached „Für dich" mixes and personal section shelves.
+
+    Run after the play history changed (history delete) and on account
+    deletion; returns how many entries were dropped.
+    """
+    with _personal_cache_generations_lock:
+        _personal_cache_generations[user_id] = (
+            _personal_cache_generations.get(user_id, 0) + 1
+        )
+
+    def owned(key: tuple) -> bool:
+        owner = key[0]
+        return owner is not None and owner[0] == user_id
+
+    return _mixes_cache.discard_where(owned) + _section_cache.discard_where(owned)
 
 
 @router.get("/mixes", response_model=list[Shelf])
@@ -653,7 +697,10 @@ def mixes(
 ) -> list[Shelf]:
     hidden = _hidden_for(db, user)
     hidden_artist_ids = _hidden_artist_ids(hidden)
-    cache_key = (str(user.id) if user is not None else "anon", hidden_artist_ids)
+    cache_key = (
+        _personal_cache_owner(user) if user is not None else None,
+        hidden_artist_ids,
+    )
     try:
         shelves = _mixes_cache.get(
             cache_key, lambda: _build_mixes(user, db, hidden_artist_ids=hidden_artist_ids)
@@ -823,7 +870,7 @@ def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_c
             return []
         return _build_mixes(user, db, key, hidden_artist_ids=hidden_artist_ids)
 
-    owner = user.id if user and group != "charts" else None
+    owner = _personal_cache_owner(user) if user and group != "charts" else None
     # Hidden artists change which artists seed a shelf, so they are part of the key.
     cache_key = (owner, group, key, date.today(), hidden_artist_ids)
     try:

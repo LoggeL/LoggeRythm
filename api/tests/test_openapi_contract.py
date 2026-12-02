@@ -113,10 +113,16 @@ class OpenApiContractTests(unittest.TestCase):
 
     def test_record_play_documents_the_optional_uuid_idempotency_header(self) -> None:
         operation = build_schema()["paths"]["/api/me/plays"]["post"]
-        parameters = operation["parameters"]
+        parameters = {p["name"]: p for p in operation["parameters"]}
 
-        self.assertEqual(len(parameters), 1)
-        parameter = parameters[0]
+        self.assertEqual(set(parameters), {"Idempotency-Key", "played_at_ms"})
+        played_at = parameters["played_at_ms"]
+        self.assertEqual(played_at["in"], "query")
+        self.assertFalse(played_at["required"])
+        self.assertEqual(played_at["schema"]["type"], "integer")
+        self.assertEqual(played_at["schema"]["minimum"], 1)
+        self.assertNotIn("anyOf", played_at["schema"])
+        parameter = parameters["Idempotency-Key"]
         self.assertEqual(parameter["name"], "Idempotency-Key")
         self.assertEqual(parameter["in"], "header")
         self.assertFalse(parameter["required"])

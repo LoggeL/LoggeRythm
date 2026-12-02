@@ -40,7 +40,11 @@ from ..schemas.wrapped import (
     WrappedCardTheme,
     WrappedReport,
 )
-from ..services.private_session import private_session_active
+from ..services.private_session import (
+    PLAYED_AT_CLOCK_SKEW,
+    PLAYED_AT_MAX_AGE,
+    was_private_at,
+)
 from ..services.wrapped import (
     INSIGHTS_RANGE_DAYS as _INSIGHTS_RANGE_DAYS,
     as_utc as _as_utc,
@@ -50,6 +54,7 @@ from ..services.wrapped import (
     render_wrapped_card_svg,
 )
 from ..http_failure import UPSTREAM_FAILURE_STATUS
+from . import home as home_router
 
 router = APIRouter(prefix="/api/me", tags=["stats"])
 
@@ -157,6 +162,37 @@ def _top_artists(db: Session, where: ColumnElement[bool]) -> list[StatEntry]:
     ]
 
 
+def _played_at_from_client(played_at_ms: int | None) -> datetime:
+    """Naive-UTC play time: the client's ``played_at_ms`` or now, bounds-checked.
+
+    The window is checked in epoch milliseconds before converting, so an
+    absurd value is a 422 and never a datetime overflow.
+    """
+    now = datetime.now(timezone.utc)
+    if played_at_ms is None:
+        return now.replace(tzinfo=None)
+    now_ms = int(now.timestamp() * 1000)
+    max_age_ms = int(PLAYED_AT_MAX_AGE.total_seconds() * 1000)
+    max_skew_ms = int(PLAYED_AT_CLOCK_SKEW.total_seconds() * 1000)
+    if now_ms - played_at_ms > max_age_ms:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"played_at_ms {played_at_ms} liegt mehr als "
+                f"{PLAYED_AT_MAX_AGE} zurück."
+            ),
+        )
+    if played_at_ms - now_ms > max_skew_ms:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"played_at_ms {played_at_ms} liegt mehr als "
+                f"{PLAYED_AT_CLOCK_SKEW} in der Zukunft."
+            ),
+        )
+    return datetime.fromtimestamp(played_at_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
+
+
 @router.post("/plays", status_code=status.HTTP_204_NO_CONTENT)
 def record_play(
     track: Track,
@@ -174,18 +210,36 @@ def record_play(
             ),
         ),
     ] = None,
+    played_at_ms: Annotated[
+        # Non-null wire type with a ``None`` default, like Idempotency-Key: a
+        # present query value is always an integer.
+        int,
+        Query(
+            ge=1,
+            le=MAX_SAFE_WIRE_INTEGER,
+            description=(
+                "When the play was heard (Unix epoch milliseconds), for plays "
+                "uploaded later from an offline queue. At most 7 days and 10 "
+                "minutes old and 10 minutes in the future, otherwise 422. "
+                "Omitted means now. Decides whether the play fell into a "
+                "private session and is stored as its played_at."
+            ),
+        ),
+    ] = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    if private_session_active(user):
+    played_at = _played_at_from_client(played_at_ms)
+    if was_private_at(db, user, played_at):
         # Private listening session (services/private_session.py): the user
-        # asked for this play to stay out of their history, so it is
+        # asked for plays heard in it to stay out of their history, so it is
         # accepted and deliberately not stored.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     db.add(
         Play(
             user_id=user.id,
             event_id=idempotency_key,
+            played_at=played_at,
             deezer_id=track.id,
             title=track.title,
             artist=track.artist,
@@ -415,6 +469,8 @@ def delete_history_entry(
             detail="Dieser Eintrag ist nicht in deinem Hörverlauf.",
         )
     db.commit()
+    # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
+    home_router.discard_personal_mixes(user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -442,6 +498,9 @@ def delete_history_range(
     )
     deleted = int(result.rowcount)
     db.commit()
+    if deleted > 0:
+        # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
+        home_router.discard_personal_mixes(user.id)
     return HistoryRangeDeletion(deleted=deleted)
 
 

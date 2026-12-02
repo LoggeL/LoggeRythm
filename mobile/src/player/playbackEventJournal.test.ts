@@ -239,7 +239,7 @@ describe('durable playback-event drainer', () => {
     expect(authorizeBinding).not.toHaveBeenCalled();
   });
 
-  it('records PLAY with its event UUID, then acknowledges and refreshes stats', async () => {
+  it('records PLAY with its event UUID and play time, then acknowledges and refreshes stats', async () => {
     const native = nativePort(claim([playEvent()]));
     const recordPlay = vi.fn(async () => undefined);
     const onPlayRecorded = vi.fn(async () => undefined);
@@ -254,6 +254,8 @@ describe('durable playback-event drainer', () => {
       PLAYBACK_EVENT_REQUEST_TIMEOUT_MS,
       PLAY_ID,
       REQUEST_AUTHORITY,
+      // Heard offline earlier: the server judges the private session by this instant.
+      NOW - 1_000,
     );
     expect(native.ackPlaybackEvent).toHaveBeenCalledWith(LEASE_ID, PLAY_ID);
     expect(native.retryPlaybackEvent).not.toHaveBeenCalled();

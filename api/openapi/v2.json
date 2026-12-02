@@ -15864,6 +15864,19 @@
         "operationId": "record_play_api_me_plays_post",
         "parameters": [
           {
+            "description": "When the play was heard (Unix epoch milliseconds), for plays uploaded later from an offline queue. At most 7 days and 10 minutes old and 10 minutes in the future, otherwise 422. Omitted means now. Decides whether the play fell into a private session and is stored as its played_at.",
+            "in": "query",
+            "name": "played_at_ms",
+            "required": false,
+            "schema": {
+              "description": "When the play was heard (Unix epoch milliseconds), for plays uploaded later from an offline queue. At most 7 days and 10 minutes old and 10 minutes in the future, otherwise 422. Omitted means now. Decides whether the play fell into a private session and is stored as its played_at.",
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "title": "Played At Ms",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Optional canonical UUID that makes this play event idempotent for the authenticated user.",
             "in": "header",
             "name": "Idempotency-Key",

@@ -30,6 +30,7 @@ from ..db.models import (
     PlaylistCollaborator,
     PlaylistInvitation,
     PlaylistTrack,
+    PrivateSessionInterval,
     SavedAlbum,
     StoredTrack,
     TrackRequest,
@@ -278,6 +279,9 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    db.execute(
+        delete(PrivateSessionInterval).where(PrivateSessionInterval.user_id == user_id)
+    )
     db.execute(delete(SavedAlbum).where(SavedAlbum.user_id == user_id))
     # Folders are private; owned playlists also leave every other user's folders.
     folder_service.purge_user_folders(db, user_id)
@@ -347,9 +351,10 @@ def purge_user_account(db: Session, user: User) -> None:
     # Evict live in-memory state after commit so no zombie WS/SSE state lingers.
     connect_hub.hub.evict_user(user_id)
     # SQLite reuses a deleted user's id: the next account must not inherit
-    # this one's cached Tagesmix or KI-Mixe (the keys also carry created_at,
-    # which covers a load still in flight right now).
+    # this one's cached Tagesmix, „Für dich" mixes or KI-Mixe (the keys also
+    # carry created_at, which covers a load still in flight right now).
     home_router.discard_daypart_mixes(user_id)
+    home_router.discard_personal_mixes(user_id)
     prompt_mix_service.discard_user(user_id)
     social_bus.notify()
     for code, terminal_frame in hosted_party_frames:
@@ -416,9 +421,9 @@ def update_settings(
         _apply_diagnostics_privacy(db, user, privacy)
     if body.private_session is not None:
         if body.private_session:
-            private_session_service.start_private_session(user)
+            private_session_service.start_private_session(db, user)
         else:
-            private_session_service.end_private_session(user)
+            private_session_service.end_private_session(db, user)
         # Friends activity must drop (or re-show) the user right away.
         activity_changed = True
     db.commit()

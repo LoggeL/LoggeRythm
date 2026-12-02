@@ -1484,14 +1484,26 @@ export function getSocialActivity(signal?: AbortSignal): Promise<SocialActivityR
   });
 }
 
-/** Record a play (drives personal stats), optionally replay-safe by native event UUID. */
+/**
+ * Record a play (drives personal stats), optionally replay-safe by native event UUID.
+ * `playedAtMs` is when it was heard (journal `createdAtMs`) for plays uploaded later: the
+ * server stores it as the play time and decides by it whether the play fell into a private
+ * session. Omitted means "heard now".
+ */
 export function recordPlay(
   track: Track,
   timeoutMs?: number,
   eventId?: string,
   authenticatedRequestAuthority?: AuthenticatedRequestAuthority,
+  playedAtMs?: number,
 ): Promise<void> {
-  return apiRequest<void>('/api/me/plays', {
+  if (playedAtMs !== undefined && (!Number.isSafeInteger(playedAtMs) || playedAtMs < 1)) {
+    throw new TypeError(`recordPlay playedAtMs must be a positive safe integer, got ${playedAtMs}`);
+  }
+  const path = playedAtMs === undefined
+    ? '/api/me/plays'
+    : `/api/me/plays?played_at_ms=${encodeURIComponent(String(playedAtMs))}`;
+  return apiRequest<void>(path, {
     method: 'POST',
     body: track,
     timeoutMs,

@@ -104,11 +104,13 @@ export interface PlaybackEventDrainerDependencies {
   clearAuthoritativeSessionAuthority(
     authority: SessionInvalidationAuthority,
   ): Promise<void>;
+  /** `playedAtMs` is the event's `createdAtMs`: when the play was heard, not uploaded. */
   recordPlay(
     track: Track,
     timeoutMs: number,
     eventId: string,
     authority: AuthenticatedRequestAuthority,
+    playedAtMs: number,
   ): Promise<void>;
   prepareRadioItems(
     event: Readonly<RadioPlaybackEvent>,
@@ -583,6 +585,7 @@ export class PlaybackEventDrainer {
             PLAYBACK_EVENT_REQUEST_TIMEOUT_MS,
             event.eventId,
             requestAuthority,
+            event.createdAtMs,
           );
           await this.dependencies.native.ackPlaybackEvent(claim.leaseId, event.eventId);
           completed += 1;
