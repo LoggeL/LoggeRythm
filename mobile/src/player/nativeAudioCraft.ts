@@ -6,6 +6,9 @@ import type {
   BassBoostState,
   CrossfadeConfig,
   DeviceVolumeState,
+  DiagnosticsConsentState,
+  DiagnosticsOutboxBatch,
+  DiagnosticsUploadRunOutcome,
   EqualizerPresetName,
   EqualizerState,
   LoggeRythmPlayerNativeSpec,
@@ -31,6 +34,9 @@ export type {
   BassBoostState,
   CrossfadeConfig,
   DeviceVolumeState,
+  DiagnosticsConsentState,
+  DiagnosticsOutboxBatch,
+  DiagnosticsUploadRunOutcome,
   EqualizerPresetName,
   EqualizerState,
   LoudnessConfigState,
@@ -170,6 +176,48 @@ export function getDjTransitionsEnabled(): Promise<boolean> {
 
 export function setDjTransitionsEnabled(enabled: boolean): Promise<boolean> {
   return requireMethod('setDjTransitionsEnabled')(enabled);
+}
+
+export function getDiagnosticsConsent(): Promise<DiagnosticsConsentState> {
+  return requireMethod('getDiagnosticsConsent')();
+}
+
+/** Persists the opt-ins natively; anything no longer allowed is purged from the outbox. */
+export function setDiagnosticsConsent(
+  consent: DiagnosticsConsentState,
+): Promise<DiagnosticsConsentState> {
+  return requireMethod('setDiagnosticsConsent')(
+    consent.transitions,
+    consent.audioPerformance,
+    consent.includeTracks,
+  );
+}
+
+export function readDiagnosticsOutbox(maxEvents: number): Promise<DiagnosticsOutboxBatch> {
+  if (!Number.isInteger(maxEvents) || maxEvents < 1 || maxEvents > 200) {
+    throw new Error(`Diagnostics batch size must be 1..200, got ${String(maxEvents)}`);
+  }
+  return requireMethod('readDiagnosticsOutbox')(maxEvents);
+}
+
+export function acknowledgeDiagnosticsOutbox(token: string): Promise<number> {
+  return requireMethod('acknowledgeDiagnosticsOutbox')(token);
+}
+
+export function clearDiagnosticsOutbox(): Promise<boolean> {
+  return requireMethod('clearDiagnosticsOutbox')();
+}
+
+/** A foreground pass ended in "retry" or failed: WorkManager takes over (with backoff). */
+export function enqueueDiagnosticsUpload(): Promise<boolean> {
+  return requireMethod('enqueueDiagnosticsUpload')();
+}
+
+export function finishDiagnosticsUploadRun(
+  runId: string,
+  outcome: DiagnosticsUploadRunOutcome,
+): Promise<boolean> {
+  return requireMethod('finishDiagnosticsUploadRun')(runId, outcome);
 }
 
 export function openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult> {

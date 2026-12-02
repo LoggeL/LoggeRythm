@@ -1,7 +1,9 @@
 package top.logge.loggerythm.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -357,6 +359,8 @@ class LoggeRythmMediaLibraryService :
   private lateinit var crossfadeController: LoggeRythmDualPlayerCrossfadeController
   private lateinit var djController: LoggeRythmDjTransitionController
   private lateinit var visualizerController: LoggeRythmAudioVisualizerController
+  private lateinit var diagnostics: LoggeRythmTransitionDiagnostics
+  private lateinit var mixer: LoggeRythmMixer
   private val audioEffects = LoggeRythmAudioEffectsController()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val voiceSearchExecutor: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -454,10 +458,9 @@ class LoggeRythmMediaLibraryService :
         activeExtrasJson = activeExtras,
         isSleepFading = isFading,
       )
+      // the Smart crossfade and the DJ transition fade in the mixer and never own player.volume
       if (
         !isFading &&
-        !crossfadeController.isCrossfadeActive() &&
-        !djController.ownsPrimaryVolume() &&
         player.volume != volumeScale
       ) {
         player.volume = volumeScale
@@ -525,6 +528,9 @@ class LoggeRythmMediaLibraryService :
 
     override fun resetForAccountBoundary() {
       if (serviceDestroyed) return
+      // The diagnostics consent and outbox belong to the process, not to this service: the RN
+      // module resets them itself (LoggeRythmPlayerModule.resetDiagnosticsForAccountBoundary),
+      // inside its try/reject, because the consent write is file I/O that can fail.
       crossfadeController.setConfig(crossfadeController.currentConfig().copy(enabled = false))
       djController.setEnabled(false)
       visualizerController.setEnabled(false)
@@ -624,12 +630,22 @@ class LoggeRythmMediaLibraryService :
       .setUsage(C.USAGE_MEDIA)
       .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
       .build()
-    player = ExoPlayer.Builder(this)
+    // process-wide: the RN module reads, acknowledges and clears the same outbox, also when this
+    // service is not running
+    diagnostics = LoggeRythmTransitionDiagnostics.process(this)
+    // One output for every player of this service: the mixer owns the only AudioTrack, on the
+    // primary's session, so the session effects and the visualizer cover the decks too.
+    val audioSessionId = (getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+    check(audioSessionId != AudioManager.ERROR) { "AudioManager could not generate an audio session id" }
+    mixer = LoggeRythmMixer(this, audioAttributes, audioSessionId, diagnostics)
+    val primaryAudio = mixer.newPlayerAudio(this, "primary")
+    player = ExoPlayer.Builder(this, primaryAudio.renderersFactory)
       .setMediaSourceFactory(mediaSourceFactory)
       .setAudioAttributes(audioAttributes, true)
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_NETWORK)
       .build()
+    player.setAudioSessionId(audioSessionId)
     player.addListener(preloadListener)
     player.addAnalyticsListener(audioSessionAnalyticsListener)
     sessionPlayer = LoggeRythmSessionPlayer(player)
@@ -664,21 +680,32 @@ class LoggeRythmMediaLibraryService :
       context = this,
       primaryPlayer = player,
       audioAttributes = audioAttributes,
+      primaryAudio = primaryAudio,
+      mixerCore = mixer.core,
+      newDeckAudio = { mixer.newPlayerAudio(this, "dj-deck") },
+      audioSessionId = audioSessionId,
+      diagnostics = diagnostics,
+      mixerStats = mixer::stats,
       isSleepFading = persistedCoordinator::isSleepFading,
       sleepsAfterCurrentItem = persistedCoordinator::sleepsAfterCurrentItem,
       isCrossfadeActive = { crossfadeController.isCrossfadeActive() },
       loudnessPlanForMediaId = loudnessPlanForMediaId,
-      restorePrimaryLoudness = persistedCoordinator::refreshLoudnessGain,
     )
-    persistedCoordinator.primaryVolumeOwnedElsewhere = djController::ownsPrimaryVolume
     crossfadeController = LoggeRythmDualPlayerCrossfadeController(
       context = this,
       primaryPlayer = player,
       playerCache = playerCache,
       audioAttributes = audioAttributes,
+      primaryAudio = primaryAudio,
+      mixerCore = mixer.core,
+      newDeckAudio = { mixer.newPlayerAudio(this, "smart-deck") },
+      audioSessionId = audioSessionId,
+      diagnostics = diagnostics,
+      mixerStats = mixer::stats,
+      trackIdForMediaId = persistedCoordinator::resolveTrackIdForMediaId,
       isSleepFading = persistedCoordinator::isSleepFading,
+      sleepsAfterCurrentItem = persistedCoordinator::sleepsAfterCurrentItem,
       loudnessScaleForMediaId = loudnessScaleForMediaId,
-      restorePrimaryLoudness = persistedCoordinator::refreshLoudnessGain,
       isTransitionClaimed = djController::claimsTransition,
     )
     sessionActivity = LoggeRythmSessionActivity.pendingIntent(this)
@@ -790,6 +817,9 @@ class LoggeRythmMediaLibraryService :
     player.removeListener(preloadListener)
     librarySession.release()
     player.release()
+    // every player of the mixer is released now (decks above, primary here); the diagnostics
+    // outbox belongs to the process and stays open for late mixer reports and the RN module
+    mixer.release()
     playerCache.close()
     super.onDestroy()
   }

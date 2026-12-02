@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
@@ -19,10 +20,12 @@ import com.facebook.react.ReactInstanceEventListener
 import com.facebook.react.ReactNativeHost
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.internal.featureflags.ReactNativeNewArchitectureFeatureFlags
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.jstasks.HeadlessJsTaskEventListener
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -381,17 +384,22 @@ class LoggeRythmPlaybackJournalWorker(
 }
 
 /**
- * Runs the same task key and empty payload as [LoggeRythmPlaybackEventHeadlessService], but without
- * an illegal background `startService` hop. WorkManager owns this bounded execution window.
+ * Runs a Headless JS task (by default the same task key and empty payload as
+ * [LoggeRythmPlaybackEventHeadlessService]) without an illegal background `startService` hop.
+ * WorkManager owns this bounded execution window. [taskConfig] is built on the main thread.
  */
-private class LoggeRythmPlaybackEventHeadlessTaskRunner(
+internal class LoggeRythmPlaybackEventHeadlessTaskRunner(
   context: Context,
+  private val taskConfig: () -> HeadlessJsTaskConfig = LoggeRythmPlaybackEventHeadlessService::taskConfig,
 ) : HeadlessJsTaskEventListener {
   private val application = context.applicationContext as? ReactApplication
   private val mainHandler = Handler(Looper.getMainLooper())
   private val completed = CountDownLatch(1)
   private val settled = AtomicBoolean(false)
   private var succeeded = false
+  /** Why the task did not start or finish (null after a finished task); Log.e'd by [finish]. */
+  @Volatile var failure: Throwable? = null
+    private set
   private var taskId = -1
   private var taskContext: HeadlessJsTaskContext? = null
   private var reactHost: ReactHost? = null
@@ -400,13 +408,18 @@ private class LoggeRythmPlaybackEventHeadlessTaskRunner(
   private var instanceListener: ReactInstanceEventListener? = null
 
   fun runUntilFinished(): Boolean {
-    if (application == null) return false
+    if (application == null) {
+      finish(IllegalStateException("The application is not a ReactApplication; cannot run a headless JS task"))
+      return false
+    }
     mainHandler.post(::start)
     try {
-      if (!completed.await(TASK_RUNNER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) finish(false)
-    } catch (_: InterruptedException) {
+      if (!completed.await(TASK_RUNNER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+        finish(TimeoutException("Headless JS task did not finish within $TASK_RUNNER_TIMEOUT_MS ms"))
+      }
+    } catch (error: InterruptedException) {
       Thread.currentThread().interrupt()
-      finish(false)
+      finish(error)
     }
     return succeeded
   }
@@ -452,8 +465,8 @@ private class LoggeRythmPlaybackEventHeadlessTaskRunner(
           manager.createReactContextInBackground()
         }
       }
-    } catch (_: Exception) {
-      finish(false)
+    } catch (error: Exception) {
+      finish(error)
     }
   }
 
@@ -463,21 +476,26 @@ private class LoggeRythmPlaybackEventHeadlessTaskRunner(
       val active = HeadlessJsTaskContext.getInstance(context)
       taskContext = active
       active.addTaskEventListener(this)
-      taskId = active.startTask(LoggeRythmPlaybackEventHeadlessService.taskConfig())
-    } catch (_: Exception) {
-      finish(false)
+      taskId = active.startTask(taskConfig())
+    } catch (error: Exception) {
+      finish(error)
     }
   }
 
   override fun onHeadlessJsTaskStart(taskId: Int) = Unit
 
   override fun onHeadlessJsTaskFinish(taskId: Int) {
-    if (taskId == this.taskId) finish(true)
+    if (taskId == this.taskId) finish(null)
   }
 
-  private fun finish(success: Boolean) {
+  /** [error] null: the task finished. Otherwise the run failed, and the cause is logged here. */
+  private fun finish(error: Throwable?) {
     if (!settled.compareAndSet(false, true)) return
-    succeeded = success
+    succeeded = error == null
+    if (error != null) {
+      failure = error
+      Log.e(TAG, "Headless JS task did not start or finish: ${error.message ?: error.javaClass.name}", error)
+    }
     mainHandler.post {
       taskContext?.removeTaskEventListener(this)
       instanceListener?.let { listener ->
@@ -491,6 +509,7 @@ private class LoggeRythmPlaybackEventHeadlessTaskRunner(
   }
 
   companion object {
+    private const val TAG = "LoggeRythmHeadlessTask"
     // The RN task itself times out at 60 s. Expire first so an ordinary rejected JS Promise is
     // never mistaken for a successful onHeadlessJsTaskFinish timeout callback.
     private const val TASK_RUNNER_TIMEOUT_MS = 55_000L

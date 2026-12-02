@@ -26,7 +26,7 @@ from scipy.signal import butter, sosfiltfilt
 from .audio import SR
 from .stretch import stretch_varying
 
-RENDER_VERSION = 2
+RENDER_VERSION = 3  # 3: sample_rate / a_sample_rate / b_sample_rate in the timeline
 PRE_S = 8.0  # A before its cue: room for the deck to start muted and lock on
 POST_S = 3.0  # B after the join-out point
 DECK_START_S = 1.0

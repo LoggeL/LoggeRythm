@@ -9,6 +9,8 @@ import {
   handleBackgroundPlaybackEvent,
 } from './src/player/controller';
 import { PLAYBACK_EVENT_HEADLESS_TASK } from './src/player/playbackEventJournal';
+import { runDiagnosticsUploadHeadlessTask } from './src/diagnostics/diagnosticsRuntime';
+import { DIAGNOSTICS_UPLOAD_HEADLESS_TASK } from './src/diagnostics/diagnosticsUploader';
 
 // Native owns scheduling and the durable lease. Foreground requests coalesce
 // with this same drain, so React startup cannot process one event twice.
@@ -24,6 +26,14 @@ AppRegistry.registerHeadlessTask(
       // its task timeout; the event remains unacknowledged and is retried by native scheduling.
     }
   },
+);
+
+// Native WorkManager starts this when the diagnostics outbox holds consented events. Unlike the
+// playback drain it does not swallow failures: the task reports "retry" to the waiting worker,
+// logs the error and rethrows, so WorkManager backs off and tries again.
+AppRegistry.registerHeadlessTask(
+  DIAGNOSTICS_UPLOAD_HEADLESS_TASK,
+  () => runDiagnosticsUploadHeadlessTask,
 );
 
 // Android: register before the app. Transport controls remain native,

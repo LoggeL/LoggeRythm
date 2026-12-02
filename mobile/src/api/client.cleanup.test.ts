@@ -84,4 +84,21 @@ describe('local session cleanup', () => {
     expect(mocks.secureStore.deleteItemAsync).not.toHaveBeenCalled();
     expect(mocks.asyncStorage.removeItem).not.toHaveBeenCalled();
   });
+
+  it('a session guard turns false once the captured session is signed out', async () => {
+    mocks.secureStore.getItemAsync.mockResolvedValueOnce(JSON.stringify({
+      version: 1,
+      token: 'test-session',
+      origin: 'https://music.example',
+      secure: true,
+    }));
+    mocks.asyncStorage.getItem.mockResolvedValueOnce(null);
+    const { captureSessionGuard, clearSession } = await import('./client');
+
+    const isCurrent = await captureSessionGuard();
+    expect(isCurrent()).toBe(true);
+    await clearSession();
+    expect(isCurrent()).toBe(false);
+    await expect(captureSessionGuard()).rejects.toThrow('no longer current');
+  });
 });

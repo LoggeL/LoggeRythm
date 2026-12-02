@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { InteractionManager } from 'react-native';
 import { presentError, type UserFacingError } from '../auth/presentationError';
+import { startDiagnosticsForegroundUploads } from '../diagnostics/diagnosticsRuntime';
 import { strings } from '../localization';
 import { initializeOfflineDownloads } from '../offline/runtime';
 import { cancelBrowseTreePublication, refreshBrowseTree } from '../player/browseTree';
@@ -74,6 +75,13 @@ export function usePlayerBootstrap(accountScope: string): PlayerBootstrap {
       cancelBrowseTreePublication();
     };
   }, [accountScope, attempt]);
+
+  // Diagnostics upload on every return to the foreground while this account's player runs. The
+  // uploader itself checks consent and session and logs failures (never shown to listeners).
+  useEffect(() => {
+    if (!ready) return undefined;
+    return startDiagnosticsForegroundUploads();
+  }, [ready, accountScope]);
 
   const retry = () => {
     setReady(false);

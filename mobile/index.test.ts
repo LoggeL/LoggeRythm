@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   hydrateApiBaseFromStoredSession: vi.fn(async () => 'https://music.example.test'),
   drainDurablePlaybackEvents: vi.fn(async () => ({ claimed: 0, completed: 0, retried: 0 })),
   handleBackgroundPlaybackEvent: vi.fn(async () => undefined),
+  runDiagnosticsUploadHeadlessTask: vi.fn(async () => undefined),
 }));
 
 vi.mock('react-native', () => ({
@@ -21,6 +22,9 @@ vi.mock('./src/player/controller', () => ({
   drainDurablePlaybackEvents: mocks.drainDurablePlaybackEvents,
   handleBackgroundPlaybackEvent: mocks.handleBackgroundPlaybackEvent,
 }));
+vi.mock('./src/diagnostics/diagnosticsRuntime', () => ({
+  runDiagnosticsUploadHeadlessTask: mocks.runDiagnosticsUploadHeadlessTask,
+}));
 vi.mock('./src/api/client', () => ({
   hydrateApiBaseFromStoredSession: mocks.hydrateApiBaseFromStoredSession,
 }));
@@ -29,7 +33,7 @@ describe('mobile entry point', () => {
   it('registers the exact durable playback headless task before the app', async () => {
     await import('./index');
 
-    expect(mocks.registerHeadlessTask).toHaveBeenCalledOnce();
+    expect(mocks.registerHeadlessTask).toHaveBeenCalledTimes(2);
     expect(mocks.registerHeadlessTask.mock.calls[0]?.[0]).toBe('LoggeRythmPlaybackEventDrain');
     const provider = mocks.registerHeadlessTask.mock.calls[0]?.[1] as () => () => Promise<void>;
     await provider()();
@@ -51,5 +55,23 @@ describe('mobile entry point', () => {
     expect(mocks.registerHeadlessTask.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.registerRootComponent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
+  });
+
+  it('registers the diagnostics upload headless task, which propagates failures to native', async () => {
+    await import('./index');
+
+    const call = mocks.registerHeadlessTask.mock.calls.find(
+      ([name]) => name === 'LoggeRythmDiagnosticsUpload',
+    );
+    expect(call).toBeDefined();
+    expect(mocks.registerHeadlessTask.mock.invocationCallOrder[1]).toBeLessThan(
+      mocks.registerRootComponent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    const task = (call?.[1] as () => (data: unknown) => Promise<void>)();
+    await task({ runId: 'run-1' });
+    expect(mocks.runDiagnosticsUploadHeadlessTask).toHaveBeenCalledWith({ runId: 'run-1' });
+    const failure = new Error('upload failed');
+    mocks.runDiagnosticsUploadHeadlessTask.mockRejectedValueOnce(failure);
+    await expect(task({ runId: 'run-2' })).rejects.toBe(failure);
   });
 });

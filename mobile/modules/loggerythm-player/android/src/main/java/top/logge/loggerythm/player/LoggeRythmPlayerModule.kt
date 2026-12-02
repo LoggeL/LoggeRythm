@@ -355,6 +355,12 @@ class LoggeRythmPlayerModule(
         if (previousBinding != null && previousBinding != setup.sessionBinding) {
           artworkPaletteExtractor.clearCache()
           LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+          try {
+            resetDiagnosticsForAccountBoundary()
+          } catch (error: Exception) {
+            reject(promise, error)
+            return@withController
+          }
         }
         LoggeRythmMediaSessionServiceBridge.resetRemoteCommands()
         LoggeRythmPersistedServiceBridge.bindSession(setup.sessionBinding) { result ->
@@ -493,6 +499,7 @@ class LoggeRythmPlayerModule(
       LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
       LoggeRythmMediaSessionServiceBridge.resetRemoteCommands()
       try {
+        resetDiagnosticsForAccountBoundary()
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
           result.fold(
@@ -528,6 +535,7 @@ class LoggeRythmPlayerModule(
         active.clearMediaItems()
         artworkPaletteExtractor.clearCache()
         LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+        resetDiagnosticsForAccountBoundary()
         // Cache invalidation and credential-vault invalidation share this main-thread
         // admission point, so no new playback request can observe stale credentials.
         LoggeRythmPlayerRuntime.clearAllHeadersAndBrowseTree()
@@ -911,6 +919,119 @@ class LoggeRythmPlayerModule(
         LoggeRythmAudioCraftServiceBridge.requireControl().setDjTransitionsEnabled(enabled)
       }
     }
+  }
+
+  // ---- diagnostics ---------------------------------------------------------------------------
+  // These work without the media service: the outbox and the persisted consent belong to the
+  // process (LoggeRythmTransitionDiagnostics.process), not to the service.
+
+  private val diagnostics: LoggeRythmTransitionDiagnostics
+    get() = LoggeRythmTransitionDiagnostics.process(reactApplicationContext)
+
+  @ReactMethod
+  fun getDiagnosticsConsent(promise: Promise) {
+    settleDiagnostics(promise) { diagnosticsConsentMap(diagnostics.consent()) }
+  }
+
+  /** Account settings privacy.diagnostics_transitions / _audio_performance / _include_tracks. */
+  @ReactMethod
+  fun setDiagnosticsConsent(
+    transitions: Boolean,
+    audioPerformance: Boolean,
+    includeTracks: Boolean,
+    promise: Promise,
+  ) {
+    settleDiagnostics(promise) {
+      diagnosticsConsentMap(
+        diagnostics.setConsent(
+          LoggeRythmDiagnosticsConsent(
+            transitions = transitions,
+            audioPerformance = audioPerformance,
+            includeTracks = includeTracks,
+          ),
+        ),
+      )
+    }
+  }
+
+  /** The next upload batch, already in the server's wire shape: {token, events}. */
+  @ReactMethod
+  fun readDiagnosticsOutbox(maxEvents: Int, promise: Promise) {
+    settleDiagnostics(promise) {
+      val batch = diagnostics.readForUpload(maxEvents)
+      Arguments.createMap().apply {
+        if (batch.token == null) putNull("token") else putString("token", batch.token)
+        putArray(
+          "events",
+          Arguments.createArray().apply { batch.events.forEach { pushMap(diagnosticsWireMap(it)) } },
+        )
+      }
+    }
+  }
+
+  /** The server stored the batch [token] identifies; removes exactly that batch. */
+  @ReactMethod
+  fun acknowledgeDiagnosticsOutbox(token: String, promise: Promise) {
+    settleDiagnostics(promise) { diagnostics.acknowledgeUpload(token) }
+  }
+
+  /** "Diagnosedaten löschen": empties the local outbox. */
+  @ReactMethod
+  fun clearDiagnosticsOutbox(promise: Promise) {
+    settleDiagnostics(promise) {
+      diagnostics.clearOutbox()
+      true
+    }
+  }
+
+  /**
+   * A foreground upload pass ended in "retry" or failed: hand it to WorkManager (KEEP, network
+   * constraint, exponential backoff), so the events do not wait for an unrelated trigger.
+   */
+  @ReactMethod
+  fun enqueueDiagnosticsUpload(promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmDiagnosticsUploadScheduler.enqueue(reactApplicationContext)
+      true
+    }
+  }
+
+  /** The headless upload task reports its outcome ("done" or "retry") to the waiting worker. */
+  @ReactMethod
+  fun finishDiagnosticsUploadRun(runId: String, outcome: String, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmDiagnosticsUploadRuns.report(runId, LoggeRythmDiagnosticsUploadOutcome.parse(outcome))
+      true
+    }
+  }
+
+  /**
+   * Failures reject to JS with their specific message (outbox and consent messages carry codes,
+   * event ids and file paths, never track ids or account data); JS logs them loudly. This bridge
+   * itself never logs (see the plugin contract).
+   */
+  private fun settleDiagnostics(promise: Promise, action: () -> Any) {
+    try {
+      promise.resolve(action())
+    } catch (error: Exception) {
+      val code = when (error) {
+        is LoggeRythmDiagnosticsOutboxException -> "diagnostics-outbox-failed"
+        is IllegalArgumentException -> "diagnostics-invalid-argument"
+        is IllegalStateException -> "diagnostics-invalid-state"
+        else -> "diagnostics-failed"
+      }
+      promise.reject(code, "${error.javaClass.simpleName}: ${error.message ?: "no message"}", error)
+    }
+  }
+
+  /**
+   * Account boundary (setup with another session, clearPersistedState, clearCache): the persisted
+   * consent goes to all off and the outbox is purged, with or without a running service. Only this
+   * module does it, and every caller runs it inside its try/reject: the consent write is file I/O
+   * that can fail, and on the main thread an escaping exception would crash the app.
+   */
+  private fun resetDiagnosticsForAccountBoundary() {
+    diagnostics.resetForAccountBoundary()
   }
 
   @ReactMethod
@@ -1501,6 +1622,30 @@ class LoggeRythmPlayerModule(
   private fun crossfadeConfigMap(config: LoggeRythmCrossfadeConfig): WritableMap = Arguments.createMap().apply {
     putBoolean("enabled", config.enabled)
     putDouble("durationSec", config.durationSec)
+  }
+
+  private fun diagnosticsConsentMap(consent: LoggeRythmDiagnosticsConsent): WritableMap = Arguments.createMap().apply {
+    putBoolean("transitions", consent.transitions)
+    putBoolean("audioPerformance", consent.audioPerformance)
+    putBoolean("includeTracks", consent.includeTracks)
+  }
+
+  /** Wire event values: String, Long/Int (as JS numbers), Boolean, null, and the flat detail map. */
+  private fun diagnosticsWireMap(source: Map<String, Any?>): WritableMap = Arguments.createMap().apply {
+    source.forEach { (key, value) ->
+      when (value) {
+        null -> putNull(key)
+        is String -> putString(key, value)
+        is Boolean -> putBoolean(key, value)
+        is Long -> putDouble(key, value.toDouble())
+        is Int -> putInt(key, value)
+        is Map<*, *> -> {
+          @Suppress("UNCHECKED_CAST")
+          putMap(key, diagnosticsWireMap(value as Map<String, Any?>))
+        }
+        else -> throw IllegalStateException("Diagnostics wire field '$key' has unsupported type ${value.javaClass.name}")
+      }
+    }
   }
 
   private fun deviceVolumeMap(state: LoggeRythmDeviceVolumeState): WritableMap = Arguments.createMap().apply {

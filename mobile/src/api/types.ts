@@ -372,12 +372,54 @@ export interface PublicProfile {
   top_artists: ArtistSummary[];
 }
 
+/** Account-level privacy choices (`privacy` in GET/PATCH /api/me/settings); all opt-in. */
+export interface PrivacySettings {
+  share_listening_activity: boolean;
+  /** Allows diagnostics events of kind `smart` and `dj`. */
+  diagnostics_transitions: boolean;
+  /** Allows diagnostics events of kind `mixer`. */
+  diagnostics_audio_performance: boolean;
+  /** Allows `from_track_id` / `to_track_id` in diagnostics events. */
+  diagnostics_include_tracks: boolean;
+}
+
 export interface PlaybackSettings {
   crossfade_enabled: boolean;
   crossfade_duration_sec: number;
   preferred_quality?: AudioQualityTier;
   share_listening_activity?: boolean;
   dj_transitions_enabled?: boolean;
+  /**
+   * Absent when the server predates client diagnostics (it does not send `privacy`). The app then
+   * treats diagnostics as unsupported by this server: the toggles are hidden and native consent is
+   * all off. That is the true state of such a server, not a fallback.
+   */
+  privacy?: PrivacySettings;
+}
+
+export type DiagnosticKind = 'smart' | 'dj' | 'mixer';
+
+/** One diagnostics event in the upload wire shape (POST /api/diagnostics/events). */
+export interface DiagnosticEventUpload {
+  event_id: string;
+  created_at_ms: number;
+  kind: DiagnosticKind;
+  code: string;
+  detail: Record<string, boolean | number | string>;
+  from_track_id: string | null;
+  to_track_id: string | null;
+  app_version: string;
+  device_model: string;
+  android_sdk: number;
+}
+
+export interface DiagnosticEventsUploadResult {
+  accepted: number;
+  duplicates: number;
+}
+
+export interface DiagnosticEventsDeleted {
+  deleted: number;
 }
 
 export interface PlaylistSyncTrackItem {

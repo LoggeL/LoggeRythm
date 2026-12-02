@@ -182,13 +182,7 @@ class LoggeRythmAudioCraftTest {
       ),
     )
 
-    // Equal-power law: out^2 + in^2 == 1.0 across the entire fade
-    for (step in 0..10) {
-      val progress = step / 10.0
-      val outG = LoggeRythmCrossfadeCurve.outgoingGain(progress)
-      val inG = LoggeRythmCrossfadeCurve.incomingGain(progress)
-      assertEquals(1.0, (outG * outG + inG * inG).toDouble(), 0.001)
-    }
+    // The equal-power law itself lives in the mixer now (LoggeRythmMixerCoreTest).
 
     // At 2.0x, the 5s fade and 200ms handoff lead span 10.4s of media time.
     val fastPlan = LoggeRythmCrossfadePlanner.plan(
@@ -223,6 +217,33 @@ class LoggeRythmAudioCraftTest {
     assertEquals(177_400L, slowPlan!!.startAtMs)
     assertEquals(176_650L, slowPlan.prepareAtMs)
     assertEquals(5_000L, slowPlan.fadeDurationMs)
+
+    // B must outlast the fade plus the handoff: a short B shortens the fade or gets none
+    fun planInto(incomingDurationMs: Long, introSec: Double? = null) = LoggeRythmCrossfadePlanner.plan(
+      config = config,
+      outgoingDurationMs = 180_000L,
+      outgoingCuePoints = LoggeRythmTrackCuePoints(),
+      incomingDurationMs = incomingDurationMs,
+      incomingCuePoints = LoggeRythmTrackCuePoints(introEndMs = introSec?.let { (it * 1000).toLong() }),
+      repeatMode = Player.REPEAT_MODE_OFF,
+      hasNextItem = true,
+      isSleepFading = false,
+    )
+    assertEquals(3_000L, planInto(9_000L)!!.fadeDurationMs)
+    assertNull("a 5 s interlude cannot carry a fade and the handoff", planInto(5_000L))
+    // the intro skip counts against B's remaining length
+    assertEquals(4_500L, planInto(15_000L, introSec = 4.5)!!.fadeDurationMs)
+  }
+
+  @Test
+  fun deckReadyDeadlineCountsFromTheLaterOfPlannedStartAndRequest() {
+    // B prepared on schedule (1.5 s before the start): 1 s grace after the planned start
+    assertEquals(21_800L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 19_300L))
+    // B prepared early: still the planned start plus the grace
+    assertEquals(21_800L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 5_000L))
+    // playback started at 22 s, past the planned start: the deck gets its usual preparation time
+    // from the request instead of declining before it could load (the instrumented regression)
+    assertEquals(24_500L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 22_000L))
   }
 
   @Test
