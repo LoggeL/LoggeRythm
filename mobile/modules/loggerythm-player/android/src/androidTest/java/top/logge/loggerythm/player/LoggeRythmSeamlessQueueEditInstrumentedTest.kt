@@ -410,7 +410,15 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       }
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = 0L)
       val position = currentPosition(connected)
-      assertTrue(observer.discontinuityReasons.contains(Player.DISCONTINUITY_REASON_AUTO_TRANSITION))
+      // The mixer clamps the fade to end before A's last frame and then self-seeks the primary into
+      // B (SEEK); if A's stream still ends first, the primary advances on its own (AUTO_TRANSITION)
+      // and takes the same handoff. Either way B must come in where the deck already is.
+      val reasons = observer.discontinuityReasons.toList()
+      assertTrue(
+        "B entered without the crossfade handoff (discontinuities $reasons)",
+        reasons.contains(Player.DISCONTINUITY_REASON_SEEK) ||
+          reasons.contains(Player.DISCONTINUITY_REASON_AUTO_TRANSITION),
+      )
       assertTrue("Crossfade restarted the incoming item at ${position}ms", position >= 1_500L)
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = position + 250L)
     } finally {
