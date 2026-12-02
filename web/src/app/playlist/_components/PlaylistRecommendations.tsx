@@ -61,7 +61,7 @@ export default function PlaylistRecommendations({
 
   return (
     <section aria-label={TITLE} className="mt-8 border-t border-hairline pt-6">
-      <div className="flex max-w-2xl items-end justify-between gap-3">
+      <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-bold tracking-tight">{TITLE}</h2>
           <p className="text-sm text-muted">Basierend auf den Titeln in dieser Playlist</p>
@@ -77,10 +77,10 @@ export default function PlaylistRecommendations({
         </button>
       </div>
 
-      <QueryError label={TITLE} query={query} className="mt-3 max-w-xl" />
+      <QueryError label={TITLE} query={query} className="mt-3" />
 
       {query.isPending && !query.isError && (
-        <div role="status" aria-label="Vorschläge werden geladen" className="mt-3 flex max-w-2xl flex-col gap-1">
+        <div role="status" aria-label="Vorschläge werden geladen" className="mt-3 flex flex-col gap-1">
           {[0, 1, 2].map((row) => (
             <div key={row} className="flex items-center gap-3 py-2">
               <span className="skeleton h-10 w-10 shrink-0 rounded-md" />
@@ -100,7 +100,7 @@ export default function PlaylistRecommendations({
       )}
 
       {tracks.length > 0 && (
-        <ul className="mt-3 flex max-w-2xl flex-col divide-y divide-hairline">
+        <ul className="mt-3 flex flex-col divide-y divide-hairline">
           {tracks.map((track, index) => {
             const id = String(track.id);
             return (

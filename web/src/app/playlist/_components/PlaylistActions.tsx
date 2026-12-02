@@ -38,7 +38,11 @@ function formatPreviewMb(bytes: number | null): string | null {
   return mb < 1 ? "<1 MB" : `~${mb.toLocaleString("de-DE", { maximumFractionDigits: mb >= 100 ? 0 : 1 })} MB`;
 }
 
-/** Icon toggle for the playlist's offline copy, with sync-manifest size preview & live progress. */
+/**
+ * Icon toggle for the playlist's offline copy with live progress. The size preview
+ * lives in the label/tooltip only, so the button keeps a fixed width and the action
+ * row does not shift when the preview arrives or a download starts.
+ */
 function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffline> }) {
   const { downloaded, pending, progress, sizePreviewBytes } = offline;
   const sizeHint = !downloaded ? formatPreviewMb(sizePreviewBytes) : null;
@@ -62,7 +66,7 @@ function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffl
         aria-busy={pending !== null}
         aria-label={label}
         title={label}
-        className={`action-icon h-11 ${sizeHint ? "w-auto gap-1.5 px-3" : "w-11"}`}
+        className="action-icon h-11 w-11"
       >
         {pending ? (
           <SpinnerIcon width={22} height={22} className="animate-spin" />
@@ -70,9 +74,6 @@ function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffl
           <DownloadedIcon width={22} height={22} className="text-success" />
         ) : (
           <DownloadIcon width={24} height={24} />
-        )}
-        {sizeHint && !pending && (
-          <span className="font-mono text-[11px] tabular-nums text-muted">{sizeHint}</span>
         )}
       </button>
       {progress && (
