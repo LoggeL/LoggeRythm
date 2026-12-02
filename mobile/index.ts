@@ -15,6 +15,10 @@ import {
   RELEASE_NOTIFY_HEADLESS_TASK,
   runReleaseNotifyHeadlessTask,
 } from './src/notifications/releaseNotifyRuntime';
+import {
+  INBOX_NOTIFY_HEADLESS_TASK,
+  runInboxNotifyHeadlessTask,
+} from './src/notifications/inboxNotifyRuntime';
 
 // Native owns scheduling and the durable lease. Foreground requests coalesce
 // with this same drain, so React startup cannot process one event twice.
@@ -45,6 +49,13 @@ AppRegistry.registerHeadlessTask(
 AppRegistry.registerHeadlessTask(
   RELEASE_NOTIFY_HEADLESS_TASK,
   () => (data: unknown) => runReleaseNotifyHeadlessTask(data),
+);
+
+// Native WorkManager starts this about every 30 minutes while "Benachrichtigungen bei
+// Empfehlungen von Freund:innen" is on. Failures are reported like the release check's.
+AppRegistry.registerHeadlessTask(
+  INBOX_NOTIFY_HEADLESS_TASK,
+  () => (data: unknown) => runInboxNotifyHeadlessTask(data),
 );
 
 // Android: register before the app. Transport controls remain native,

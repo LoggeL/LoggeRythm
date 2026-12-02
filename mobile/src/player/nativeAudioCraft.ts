@@ -11,6 +11,7 @@ import type {
   DiagnosticsUploadRunOutcome,
   EqualizerPresetName,
   EqualizerState,
+  InboxNotificationBatch,
   LoggeRythmPlayerNativeSpec,
   LoudnessConfigState,
   LoudnessPresetName,
@@ -284,6 +285,26 @@ export function finishReleaseNotifyRun(
   error: string | null,
 ): Promise<boolean> {
   return requireMethod('finishReleaseNotifyRun')(runId, outcome, error);
+}
+
+export function getInboxNotificationsEnabled(): Promise<boolean> {
+  return requireMethod('getInboxNotificationsEnabled')();
+}
+
+export function setInboxNotificationsEnabled(enabled: boolean): Promise<boolean> {
+  return requireMethod('setInboxNotificationsEnabled')(enabled);
+}
+
+export function postInboxNotifications(batch: InboxNotificationBatch): Promise<number> {
+  return requireMethod('postInboxNotifications')(batch);
+}
+
+export function finishInboxNotifyRun(
+  runId: string,
+  outcome: ReleaseNotifyRunOutcome,
+  error: string | null,
+): Promise<boolean> {
+  return requireMethod('finishInboxNotifyRun')(runId, outcome, error);
 }
 
 export function openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult> {

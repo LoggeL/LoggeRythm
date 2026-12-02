@@ -54,6 +54,18 @@ const catalogs = {
       playLabel: (title: string, name: string) => `${title} abspielen, gesendet von ${name}`,
       openLabel: (title: string, name: string) => `${title} öffnen, gesendet von ${name}`,
     },
+    notifications: {
+      label: 'Benachrichtigungen bei Empfehlungen von Freund:innen',
+      hint: 'Etwa alle 30 Minuten prüft die App, ob dir Freund:innen Musik gesendet haben, und meldet jede neue Empfehlung.',
+      saveFailed: 'Einstellung konnte auf diesem Gerät nicht gespeichert werden.',
+      loadFailed: 'Einstellung konnte nicht gelesen werden.',
+      channelName: 'Von Freund:innen',
+      channelDescription: 'Titel, Alben und Playlists, die dir Freund:innen senden.',
+      notificationTitle: (name: string, title: string) => `${name} hat dir ${title} geschickt`,
+      summaryTitle: (count: number) =>
+        count === 1 ? '1 neue Empfehlung von Freund:innen' : `${count} neue Empfehlungen von Freund:innen`,
+      markReadFailed: 'Die Empfehlung konnte nicht als gelesen markiert werden.',
+    },
     avatar: {
       openProfileUnread: (count: number) =>
         count === 1
@@ -118,6 +130,18 @@ const catalogs = {
       unread: 'New',
       playLabel: (title: string, name: string) => `Play ${title}, sent by ${name}`,
       openLabel: (title: string, name: string) => `Open ${title}, sent by ${name}`,
+    },
+    notifications: {
+      label: 'Notify me about recommendations from friends',
+      hint: 'About every 30 minutes the app checks whether friends sent you music and notifies you about each new recommendation.',
+      saveFailed: 'The setting could not be saved on this device.',
+      loadFailed: 'The setting could not be read.',
+      channelName: 'From friends',
+      channelDescription: 'Tracks, albums and playlists friends send you.',
+      notificationTitle: (name: string, title: string) => `${name} sent you ${title}`,
+      summaryTitle: (count: number) =>
+        count === 1 ? '1 new recommendation from friends' : `${count} new recommendations from friends`,
+      markReadFailed: 'Could not mark the recommendation as read.',
     },
     avatar: {
       openProfileUnread: (count: number) =>

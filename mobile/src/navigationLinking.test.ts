@@ -97,6 +97,14 @@ describe('cold app-link state construction', () => {
     expect(getAppStateFromPath('auth/google/callback?error=access_denied')).toBeUndefined();
   });
 
+  it('opens inbox notification links without their mark-read parameter', () => {
+    expect(findRoute(getAppStateFromPath('album/302127?inbox=45'), 'Album')?.params)
+      .toEqual({ albumId: '302127' });
+    expect(findRoute(getAppStateFromPath('playlist/42?inbox=7'), 'Playlist')?.params)
+      .toEqual({ playlistId: 42 });
+    expect(findRoute(getAppStateFromPath('account?inbox=9'), 'Profile')).toBeDefined();
+  });
+
   it('no longer opens playlist invite links; invitations are answered in the Library', () => {
     expect(getAppStateFromPath('playlist/join/demo_invite-token_1234567890')).toBeUndefined();
     expect(validateAppLinkedState({

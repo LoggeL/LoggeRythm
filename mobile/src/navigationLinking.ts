@@ -6,6 +6,7 @@ import { sanitizeNavigationState } from './navigationPersistence';
 import { TRANSIENT_ROOT_ROUTE_NAMES } from './navigationPolicy';
 import { getCurrentApiBase, PRODUCTION_API_BASE } from './config';
 import type { RootStackParams } from './navigation';
+import { withoutInboxReadParam } from './notifications/inboxNotify';
 
 export const appLinkingConfig: NonNullable<LinkingOptions<RootStackParams>['config']> = {
   initialRouteName: 'Tabs',
@@ -161,7 +162,10 @@ export function validateAppLinkedState<T>(parsed: T | undefined): T | undefined 
 
 /** Parse with React Navigation, then reject any path that cannot form a safe durable state. */
 export function getAppStateFromPath(path: string) {
-  const parsed = getReactNavigationStateFromPath<RootStackParams>(path, appLinkingConfig);
+  const parsed = getReactNavigationStateFromPath<RootStackParams>(
+    withoutInboxReadParam(path),
+    appLinkingConfig,
+  );
   // Validation and persistence are deliberately separate: a safe transient
   // root remains the cold destination but will never be persisted.
   return validateAppLinkedState(parsed);
@@ -187,7 +191,11 @@ export const appLinking: LinkingOptions<RootStackParams> = {
   config: appLinkingConfig,
   filter: isAppLinkAllowedForActiveServer,
   getStateFromPath: (path, options) => {
-    const parsed = getReactNavigationStateFromPath<RootStackParams>(path, options);
+    // A notification's mark-read parameter is handled by InboxNotificationReadHost, not routes.
+    const parsed = getReactNavigationStateFromPath<RootStackParams>(
+      withoutInboxReadParam(path),
+      options,
+    );
     return validateAppLinkedState(parsed);
   },
 };

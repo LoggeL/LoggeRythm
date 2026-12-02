@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { strings } from '../../localization';
+import { sendToFriendStrings } from '../../localization/sendToFriendStrings';
 import {
+  getInboxNotificationsEnabled,
   getReleaseNotificationsAccess,
   getReleaseNotificationsEnabled,
   isNativeMethodAvailable,
+  setInboxNotificationsEnabled,
   setReleaseNotificationsEnabled,
 } from '../../player/nativeAudioCraft';
 import { AppText } from '../ui';
@@ -21,8 +24,15 @@ export async function ensureNotificationPermission(
   return result === permissions.RESULTS.GRANTED;
 }
 
+/** "Benachrichtigungen bei Empfehlungen von Freund:innen"; null when the native build lacks it. */
+export interface InboxNotificationsSwitch {
+  enabled: boolean | null;
+  onChange: (next: boolean) => void;
+}
+
 export interface ReleaseNotificationsPanelViewProps {
   enabled: boolean | null;
+  inbox: InboxNotificationsSwitch | null;
   /** Whether Android blocks the app's notifications; null until checked. */
   blocked: boolean | null;
   saving: boolean;
@@ -32,12 +42,15 @@ export interface ReleaseNotificationsPanelViewProps {
 
 export function ReleaseNotificationsPanelView({
   enabled,
+  inbox,
   blocked,
   saving,
   error,
   onChange,
 }: ReleaseNotificationsPanelViewProps) {
   const copy = strings.profile.releaseNotifications;
+  const inboxCopy = sendToFriendStrings.notifications;
+  const anyEnabled = enabled === true || inbox?.enabled === true;
   return (
     <ProfileGroup testID="profile-release-notifications" icon="bell-outline" title={copy.title}>
       <ToggleRow
@@ -48,7 +61,17 @@ export function ReleaseNotificationsPanelView({
         disabled={saving || enabled === null}
         onChange={onChange}
       />
-      {enabled === true && blocked === true ? (
+      {inbox !== null ? (
+        <ToggleRow
+          testID="profile-inbox-notifications-toggle"
+          label={inboxCopy.label}
+          hint={inboxCopy.hint}
+          value={inbox.enabled === true}
+          disabled={saving || inbox.enabled === null}
+          onChange={inbox.onChange}
+        />
+      ) : null}
+      {anyEnabled && blocked === true ? (
         <AppText
           testID="profile-release-notifications-blocked"
           accessibilityRole="alert"
@@ -73,10 +96,15 @@ export function ReleaseNotificationsPanelView({
   );
 }
 
-/** "Benachrichtigungen bei Neuerscheinungen": device-local switch, default off (Android only). */
+/**
+ * The "Benachrichtigungen" group: "Benachrichtigungen bei Neuerscheinungen" and "… bei Empfehlungen
+ * von Freund:innen", each a device-local switch, default off (Android only).
+ */
 export default function ReleaseNotificationsPanel() {
   const supported = Platform.OS === 'android' && isNativeMethodAvailable('setReleaseNotificationsEnabled');
+  const inboxSupported = supported && isNativeMethodAvailable('setInboxNotificationsEnabled');
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [inboxEnabled, setInboxEnabled] = useState<boolean | null>(null);
   const [blocked, setBlocked] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +121,19 @@ export default function ReleaseNotificationsPanel() {
     );
     return () => { active = false; };
   }, [supported]);
+
+  useEffect(() => {
+    if (!inboxSupported) return;
+    let active = true;
+    getInboxNotificationsEnabled().then(
+      (value) => { if (active) setInboxEnabled(value); },
+      (cause: unknown) => {
+        console.error('[LoggeRythm] Reading the inbox notification setting failed:', cause);
+        if (active) setError(sendToFriendStrings.notifications.loadFailed);
+      },
+    );
+    return () => { active = false; };
+  }, [inboxSupported]);
 
   // Checked on mount and whenever the app returns to the foreground (e.g. from the system settings).
   useEffect(() => {
@@ -119,20 +160,25 @@ export default function ReleaseNotificationsPanel() {
 
   if (!supported) return null;
 
-  const change = async (next: boolean) => {
-    const copy = strings.profile.releaseNotifications;
+  const change = async (
+    next: boolean,
+    save: (enabled: boolean) => Promise<boolean>,
+    apply: (enabled: boolean) => void,
+    what: string,
+    saveFailed: string,
+  ) => {
     setSaving(true);
     setError(null);
     try {
       if (next && !(await ensureNotificationPermission())) {
-        setError(copy.permissionDenied);
+        setError(strings.profile.releaseNotifications.permissionDenied);
         return;
       }
-      setEnabled(await setReleaseNotificationsEnabled(next));
+      apply(await save(next));
       setBlocked((await getReleaseNotificationsAccess()).blocked);
     } catch (cause) {
-      console.error('[LoggeRythm] Saving the release notification setting failed:', cause);
-      setError(copy.saveFailed);
+      console.error(`[LoggeRythm] Saving the ${what} notification setting failed:`, cause);
+      setError(saveFailed);
     } finally {
       setSaving(false);
     }
@@ -141,10 +187,28 @@ export default function ReleaseNotificationsPanel() {
   return (
     <ReleaseNotificationsPanelView
       enabled={enabled}
+      inbox={inboxSupported
+        ? {
+          enabled: inboxEnabled,
+          onChange: (next) => void change(
+            next,
+            setInboxNotificationsEnabled,
+            setInboxEnabled,
+            'inbox',
+            sendToFriendStrings.notifications.saveFailed,
+          ),
+        }
+        : null}
       blocked={blocked}
       saving={saving}
       error={error}
-      onChange={(next) => void change(next)}
+      onChange={(next) => void change(
+        next,
+        setReleaseNotificationsEnabled,
+        setEnabled,
+        'release',
+        strings.profile.releaseNotifications.saveFailed,
+      )}
     />
   );
 }

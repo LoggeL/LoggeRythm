@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   handleBackgroundPlaybackEvent: vi.fn(async () => undefined),
   runDiagnosticsUploadHeadlessTask: vi.fn(async () => undefined),
   runReleaseNotifyHeadlessTask: vi.fn(async () => undefined),
+  runInboxNotifyHeadlessTask: vi.fn(async () => undefined),
 }));
 
 vi.mock('react-native', () => ({
@@ -30,6 +31,10 @@ vi.mock('./src/notifications/releaseNotifyRuntime', () => ({
   RELEASE_NOTIFY_HEADLESS_TASK: 'LoggeRythmReleaseNotify',
   runReleaseNotifyHeadlessTask: mocks.runReleaseNotifyHeadlessTask,
 }));
+vi.mock('./src/notifications/inboxNotifyRuntime', () => ({
+  INBOX_NOTIFY_HEADLESS_TASK: 'LoggeRythmInboxNotify',
+  runInboxNotifyHeadlessTask: mocks.runInboxNotifyHeadlessTask,
+}));
 vi.mock('./src/api/client', () => ({
   hydrateApiBaseFromStoredSession: mocks.hydrateApiBaseFromStoredSession,
 }));
@@ -38,7 +43,7 @@ describe('mobile entry point', () => {
   it('registers the exact durable playback headless task before the app', async () => {
     await import('./index');
 
-    expect(mocks.registerHeadlessTask).toHaveBeenCalledTimes(3);
+    expect(mocks.registerHeadlessTask).toHaveBeenCalledTimes(4);
     expect(mocks.registerHeadlessTask.mock.calls[0]?.[0]).toBe('LoggeRythmPlaybackEventDrain');
     const provider = mocks.registerHeadlessTask.mock.calls[0]?.[1] as () => () => Promise<void>;
     await provider()();
@@ -93,5 +98,20 @@ describe('mobile entry point', () => {
     const failure = new Error('radar failed');
     mocks.runReleaseNotifyHeadlessTask.mockRejectedValueOnce(failure);
     await expect(task({ runId: 'run-10' })).rejects.toBe(failure);
+  });
+
+  it('registers the inbox notification headless task, which propagates failures', async () => {
+    await import('./index');
+
+    const call = mocks.registerHeadlessTask.mock.calls.find(
+      ([name]) => name === 'LoggeRythmInboxNotify',
+    );
+    expect(call).toBeDefined();
+    const task = (call?.[1] as () => (data: unknown) => Promise<void>)();
+    await task({ runId: 'run-11' });
+    expect(mocks.runInboxNotifyHeadlessTask).toHaveBeenCalledWith({ runId: 'run-11' });
+    const failure = new Error('inbox failed');
+    mocks.runInboxNotifyHeadlessTask.mockRejectedValueOnce(failure);
+    await expect(task({ runId: 'run-12' })).rejects.toBe(failure);
   });
 });
