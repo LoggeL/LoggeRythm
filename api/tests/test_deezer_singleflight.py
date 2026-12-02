@@ -273,6 +273,34 @@ class SingleFlightCacheTests(unittest.TestCase):
         self.assertEqual(set(cache.cache), {"b", "c"})
         self.assertFalse(cache.inflight)
 
+    def test_evicts_the_least_recently_used_entry(self) -> None:
+        cache = SingleFlightTtlCache[str, str](ttl_seconds=10, max_entries=2, max_inflight=1)
+        loads: list[str] = []
+
+        def load(key: str):
+            return lambda: loads.append(key) or key.upper()
+
+        cache.get("a", load("a"))
+        cache.get("b", load("b"))
+        self.assertEqual(cache.get("a", load("a")), "A")  # hit: "a" is now newest
+        cache.get("c", load("c"))
+        self.assertEqual(list(cache.cache), ["a", "c"])
+        self.assertEqual(cache.peek("a"), (True, "A"))
+        cache.put("d", "D")
+        self.assertEqual(list(cache.cache), ["a", "d"])
+        self.assertEqual(loads, ["a", "b", "c"])
+
+    def test_failed_loads_are_not_cached(self) -> None:
+        cache = SingleFlightTtlCache[str, str](ttl_seconds=10, max_entries=2, max_inflight=1)
+
+        def fail() -> str:
+            raise RuntimeError("upstream down")
+
+        with self.assertRaisesRegex(RuntimeError, "upstream down"):
+            cache.get("a", fail)
+        self.assertEqual(cache.cache, {})
+        self.assertEqual(cache.get("a", lambda: "A"), "A")
+
     def test_inflight_capacity_waits_without_holding_other_keys_lock(self) -> None:
         cache = SingleFlightTtlCache[str, str](ttl_seconds=10, max_entries=2, max_inflight=1)
         entered = threading.Event()

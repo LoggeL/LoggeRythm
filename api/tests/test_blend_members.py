@@ -20,6 +20,7 @@ from app.main import _PORTABLE_COLUMN_BACKFILLS, _run_column_migrations, app
 from app.routers import playlists as playlists_router
 from app.services import connect_hub
 from app.services import deezer_client as dc
+from app.services import deezer_discovery
 
 
 def _bridge_track(sng_id: str, artist_id: str, artist: str, title: str) -> dict:
@@ -46,6 +47,8 @@ def _bridge_track(sng_id: str, artist_id: str, artist: str, title: str) -> dict:
 
 class BlendMembersTests(unittest.TestCase):
     def setUp(self) -> None:
+        deezer_discovery.clear_caches()
+        self.addCleanup(deezer_discovery.clear_caches)
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
         self.engine = create_engine(
@@ -117,6 +120,8 @@ class BlendMembersTests(unittest.TestCase):
     def _create_blend(self) -> dict:
         # The blend is short and shares track "1", so it asks Deezer's Track mix
         # for bridges; these tests are about membership, so the mix is empty.
+        # Track mixes are cached per song, so each blend starts from a cold cache.
+        deezer_discovery.clear_caches()
         with patch.object(playlists_router.dc, "track_mix", return_value=[]) as mix:
             resp = self.client.post(
                 f"/api/playlists/blend/{self.bob.id}", headers=self.headers[self.alice.id]

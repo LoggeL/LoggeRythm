@@ -385,6 +385,10 @@ class DiscoveryBatchTests(unittest.TestCase):
 
 
 class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        deezer_discovery.clear_caches()
+        self.addCleanup(deezer_discovery.clear_caches)
+
     async def test_radio_resolution_preserves_provider_retry_and_resource_status(self) -> None:
         seed = {"title": "Seed", "artist": {"id": 1, "name": "Artist"}, "album": {"id": 1}}
         payload = {"similartracks": {"track": [{"name": "Similar", "artist": {"name": "Other"}}]}}

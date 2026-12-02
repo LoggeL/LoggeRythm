@@ -10,6 +10,7 @@ from unittest import mock
 from app.routers import radio
 from app.services import deezer
 from app.services import deezer_client as dc
+from app.services import deezer_discovery
 
 
 def _gw_song(sng_id: str, artist_id: str, artist: str, **extra) -> dict:
@@ -153,6 +154,10 @@ class GwTrackMixCallTests(unittest.TestCase):
 
 class RadioUsesTrackMixTests(unittest.TestCase):
     SEED = {"id": "9", "title": "X", "artist": {"id": 1, "name": "Seed"}, "album": {"id": 10}}
+
+    def setUp(self):
+        deezer_discovery.clear_caches()
+        self.addCleanup(deezer_discovery.clear_caches)
 
     def test_a_varied_track_mix_needs_no_fallback_tier(self):
         mix = [dc.normalize_gw_song(_gw_song(str(100 + i), str(200 + i), f"Artist {i}")) for i in range(30)]
