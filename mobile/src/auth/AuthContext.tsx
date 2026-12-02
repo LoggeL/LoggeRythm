@@ -35,6 +35,7 @@ import {
   readAccountQueryCacheSnapshot,
   type PersistedQuerySnapshot,
 } from '../data/queryPersistence';
+import { queryCachePersistenceReporter } from '../data/queryCacheDiagnostics';
 import { clearPlayerSession } from '../player/setup';
 import { resetNativePlaybackSettings } from '../player/playbackSettingsSync';
 import { clearArtworkPaletteCache } from '../hooks/artworkPaletteModel';
@@ -367,7 +368,12 @@ export function AuthProvider({
 
   useEffect(() => {
     if (user === null || !user.is_approved || cacheScope.current === null) return undefined;
-    return attachAccountQueryPersistence(queryClient, AsyncStorage, cacheScope.current);
+    return attachAccountQueryPersistence(
+      queryClient,
+      AsyncStorage,
+      cacheScope.current,
+      queryCachePersistenceReporter(cacheScope.current),
+    );
   }, [queryClient, user]);
 
   useEffect(() => {

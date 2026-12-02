@@ -13,7 +13,7 @@ import {
 } from '../../player/player';
 import { useQuery } from '@tanstack/react-query';
 import { musicQueries } from '../../data';
-import { useOfflineDownloads } from '../../offline/hooks';
+import { useExplicitDownloadedTrackIds } from '../../offline/hooks';
 import {
   activeTrackOccurrenceFromMediaItem,
   resolveTrackPresentation,
@@ -55,7 +55,9 @@ export function TrackPresentationProvider({ children }: { children: ReactNode })
   const isPlaying = useIsPlaying();
   const playbackState = usePlaybackState();
   const cachedTracksQuery = useQuery(musicQueries.cachedTrackIds());
-  const offlineDownloads = useOfflineDownloads();
+  // Same Set until the downloaded id set changes, so download progress never
+  // changes the context value or re-renders track rows.
+  const explicitDownloadedTrackIds = useExplicitDownloadedTrackIds();
 
   // Memoize by primitive occurrence & playback identity so 1s progress ticks or
   // non-identity metadata refreshes produce 0 context updates and 0 row re-renders.
@@ -96,9 +98,6 @@ export function TrackPresentationProvider({ children }: { children: ReactNode })
         : new Set(cachedTracksQuery.data.ids.map(String)),
     [cachedTracksQuery.data],
   );
-  const explicitDownloadedTrackIds = offlineDownloads.hydrated
-    ? offlineDownloads.downloadedTrackIds
-    : null;
 
   const presentationFor = useCallback(
     (

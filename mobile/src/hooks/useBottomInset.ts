@@ -1,7 +1,8 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useActiveConnectSnapshot } from '../connect/activeConnect';
+import { useActiveConnectSelector } from '../connect/activeConnect';
+import type { ConnectSessionSnapshot } from '../connect/connectModel';
 import { useHasEffectiveActiveTrack } from '../connect/effectivePlaybackState';
-import { useActivePartySnapshot } from '../party/activeParty';
+import { selectPartyFollowing, useActivePartySelector } from '../party/activeParty';
 import { layout, metrics, spacing } from '../theme';
 import { useTvEnvironment } from '../tv/tvEnvironment';
 
@@ -56,6 +57,10 @@ export interface UseBottomInsetOptions {
   extra?: number;
 }
 
+function selectControllingRemote(snapshot: ConnectSessionSnapshot): boolean {
+  return snapshot.isControllingRemote;
+}
+
 /**
  * Height of the mini player's second row ("Wiedergabe auf …" / Jam), or 0
  * while it is not shown. Everything that sits above the mini player has to
@@ -63,11 +68,11 @@ export interface UseBottomInsetOptions {
  */
 export function useMiniPlayerOutputStripHeight(): number {
   const miniPlayerVisible = useHasEffectiveActiveTrack();
-  const connect = useActiveConnectSnapshot();
-  const party = useActivePartySnapshot();
-  const hasOutputStrip =
-    miniPlayerVisible
-    && (connect.isControllingRemote || (party.party !== null && !party.detached));
+  // Primitive selections: Connect and Jam publish a new snapshot every few
+  // seconds, and every screen that pads its list calls this hook.
+  const controllingRemote = useActiveConnectSelector(selectControllingRemote);
+  const partyFollowing = useActivePartySelector(selectPartyFollowing);
+  const hasOutputStrip = miniPlayerVisible && (controllingRemote || partyFollowing);
   return hasOutputStrip ? MINI_PLAYER_OUTPUT_STRIP_HEIGHT : 0;
 }
 

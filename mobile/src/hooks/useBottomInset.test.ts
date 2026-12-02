@@ -20,14 +20,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => mocks.insets }));
 vi.mock('../player/player', () => ({ useHasActiveTrack: () => mocks.hasActiveTrack }));
 vi.mock('../connect/activeConnect', () => ({
-  useActiveConnectSnapshot: () => ({
+  useActiveConnectSelector: <T,>(select: (snapshot: typeof IDLE_CONNECT_SNAPSHOT) => T): T => select({
     ...IDLE_CONNECT_SNAPSHOT,
     isControllingRemote: mocks.controllingRemote,
   }),
 }));
 vi.mock('../party/activeParty', async (importOriginal) => ({
   ...await importOriginal<typeof import('../party/activeParty')>(),
-  useActivePartySnapshot: () => ({
+  useActivePartySelector: <T,>(select: (snapshot: typeof IDLE_PARTY_SNAPSHOT) => T): T => select({
     ...IDLE_PARTY_SNAPSHOT,
     party: mocks.partyActive ? ({ code: 'JAM123' } as never) : null,
   }),

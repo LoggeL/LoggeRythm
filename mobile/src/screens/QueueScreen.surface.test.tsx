@@ -104,6 +104,19 @@ vi.mock('../connect/activeConnect', () => ({
     transferringToDeviceId: null,
     error: null,
   }),
+  useActiveConnectSelector: <T,>(select: (snapshot: never) => T): T => select({
+    phase: 'idle',
+    enabled: true,
+    selfDeviceId: null,
+    selfDeviceName: '',
+    selfDeviceType: 'mobile',
+    state: null,
+    activeDevice: null,
+    isSelfActive: false,
+    isControllingRemote: false,
+    transferringToDeviceId: null,
+    error: null,
+  } as never),
   activeConnectRouter: () => null,
 }));
 vi.mock('../components/player/TrackPresentationProvider', () => ({

@@ -73,6 +73,8 @@ export type LibraryListItem =
   | { kind: 'liked-track'; track: Track; index: number }
   | { kind: 'recent-track'; play: RecentPlay; index: number }
   | { kind: 'downloads-policy' }
+  /** One downloaded song; its own list row so long download lists stay virtualized. */
+  | { kind: 'downloaded-track'; track: Track; index: number }
   | { kind: 'following-artist'; artist: ArtistSummary }
   | { kind: 'following-row'; artists: readonly ArtistSummary[] }
   /** Last row of an overview preview; focuses the complete section. */
@@ -123,6 +125,12 @@ export interface LibraryCollections {
   likedTracks: readonly Track[];
   recentTracks: readonly RecentPlay[];
   following: readonly ArtistSummary[];
+  /**
+   * Songs downloaded for this account, newest first, listed below the
+   * Downloads notices and playlists. Pass them only while the local
+   * collection is ready; omitted means none.
+   */
+  downloadedTracks?: readonly Track[];
   /**
    * „Angeheftet“ in the saved order; omitted or empty hides the block. Shown
    * only in the `all` overview, above every other section.
@@ -367,7 +375,14 @@ export function createLibraryListSections(
       id: 'downloads',
       ...presentations.downloads,
       truncated: false,
-      data: [{ kind: 'downloads-policy' }],
+      data: [
+        { kind: 'downloads-policy' },
+        ...(collections.downloadedTracks ?? []).map((track, index): LibraryListItem => ({
+          kind: 'downloaded-track',
+          track,
+          index,
+        })),
+      ],
     },
     {
       id: 'following',
@@ -405,6 +420,8 @@ export function libraryListItemKey(item: LibraryListItem): string {
       return `recent:${item.play.id}:${item.index}`;
     case 'downloads-policy':
       return 'downloads:policy';
+    case 'downloaded-track':
+      return `downloaded:${item.track.id}:${item.index}`;
     case 'following-artist':
       return `following:${item.artist.id}`;
     case 'following-row':
@@ -510,8 +527,16 @@ export function LibraryVirtualizedList({
   gridColumns,
   onShowSection,
 }: LibraryVirtualizedListProps) {
-  const { playlists, folders, savedAlbums, likedTracks, recentTracks, following, pinned } =
-    collections;
+  const {
+    playlists,
+    folders,
+    savedAlbums,
+    likedTracks,
+    recentTracks,
+    following,
+    pinned,
+    downloadedTracks,
+  } = collections;
   const {
     playlists: playlistsPresentation,
     albums: albumsPresentation,
@@ -523,7 +548,16 @@ export function LibraryVirtualizedList({
   const sections = useMemo(
     () =>
       createLibraryListSections(
-        { playlists, folders, savedAlbums, likedTracks, recentTracks, following, pinned },
+        {
+          playlists,
+          folders,
+          savedAlbums,
+          likedTracks,
+          recentTracks,
+          following,
+          pinned,
+          downloadedTracks,
+        },
         {
           playlists: playlistsPresentation,
           albums: albumsPresentation,
@@ -542,6 +576,7 @@ export function LibraryVirtualizedList({
       recentTracks,
       following,
       pinned,
+      downloadedTracks,
       playlistsPresentation,
       albumsPresentation,
       likedPresentation,

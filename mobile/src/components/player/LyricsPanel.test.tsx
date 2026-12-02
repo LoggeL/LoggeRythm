@@ -6,7 +6,13 @@ import {
   queryByTestId as byTestId,
   textContent as renderedText,
 } from '../../test/render';
-import { LyricsPanelView } from './LyricsPanel';
+import {
+  createLyricsPositionSource,
+  KaraokeWordsLine,
+  LyricLineRow,
+  type LyricLineRowProps,
+  LyricsPanelView,
+} from './LyricsPanel';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -55,10 +61,29 @@ function view(
     isStale: false,
     fetchStatus: 'idle',
     activeIndex: -1,
+    positionSource: createLyricsPositionSource(0),
     onSeek: vi.fn(),
     onRetry: vi.fn(),
     ...overrides,
   });
+}
+
+/**
+ * The list's renderItem returns a memoized `LyricLineRow`; expand it to the
+ * row's own host tree (the row is hook-free, so it can be called directly).
+ */
+function rowRenderer(
+  list: React.ReactElement<ElementProps> | null,
+): (info: { item: LyricsLine; index: number }) => React.ReactElement<ElementProps> {
+  if (list === null) throw new Error('lyrics-list is not rendered');
+  const renderItem = list.props.renderItem as (info: {
+    item: LyricsLine;
+    index: number;
+  }) => React.ReactElement<LyricLineRowProps>;
+  return (info) => {
+    const element = renderItem(info);
+    return LyricLineRow(element.props) as React.ReactElement<ElementProps>;
+  };
 }
 
 describe('LyricsPanelView', () => {
@@ -114,10 +139,7 @@ describe('LyricsPanelView', () => {
     expect(byTestId(on, 'lyrics-translate-toggle')?.props.accessibilityState).toEqual({
       checked: true,
     });
-    const renderItem = byTestId(on, 'lyrics-list')?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(byTestId(on, 'lyrics-list'));
     const first = renderItem({ item: lines[0], index: 0 });
     const translated = byTestId(first, 'lyrics-translation-0');
     expect(textContent(translated)).toBe('Signal im Dunkeln');
@@ -189,10 +211,7 @@ describe('LyricsPanelView', () => {
       onSeek,
     });
     const list = byTestId(rendered, 'lyrics-list');
-    const renderItem = list?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(list);
     const active = renderItem({ item: lines[0], index: 0 });
     const instrumental = renderItem({ item: lines[1], index: 1 });
 
@@ -295,10 +314,7 @@ describe('LyricsPanelView', () => {
       strings.player.lyrics.notSynchronized,
     );
     const list = byTestId(rendered, 'lyrics-list');
-    const renderItem = list?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(list);
     const row = renderItem({ item: lines[0], index: 0 });
     expect(row.type).toBe('View');
     expect(row.props.onPress).toBeUndefined();
@@ -349,10 +365,7 @@ describe('LyricsPanelView', () => {
     expect(onToggleVariant).toHaveBeenCalledOnce();
 
     const list = byTestId(rendered, 'lyrics-list');
-    const renderItem = list?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(list);
     const active = renderItem({ item: lines[0], index: 0 });
     const instrumental = renderItem({ item: lines[1], index: 1 });
     (active.props.onLongPress as () => void)();
@@ -393,10 +406,7 @@ describe('LyricsPanelView', () => {
 
     expect(byTestId(rendered, 'lyrics-sync-button')).toBeNull();
     const list = byTestId(rendered, 'lyrics-list');
-    const renderItem = list?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(list);
     const row = renderItem({ item: lines[1], index: 1 });
     expect(row.props.accessibilityState).toEqual({ checked: true });
     expect(row.props.onLongPress).toBeUndefined();
@@ -438,16 +448,69 @@ describe('LyricsPanelView', () => {
       isPending: false,
       isFetching: false,
       activeIndex: 0,
-      position: 10.8,
+      positionSource: createLyricsPositionSource(10.8),
     });
     expect(byTestId(karaoke, 'lyrics-karaoke')).not.toBeNull();
     const list = byTestId(karaoke, 'lyrics-list');
-    const renderItem = list?.props.renderItem as (info: {
-      item: LyricsLine;
-      index: number;
-    }) => React.ReactElement<ElementProps>;
+    const renderItem = rowRenderer(list);
     const activeRow = renderItem({ item: karaokeLines[0], index: 0 });
-    expect(textContent(activeRow)).toContain('Signal');
-    expect(textContent(activeRow)).toContain('dark');
+    // The active row hands the live position source to its karaoke line only.
+    const [karaokeLine] = React.Children.toArray(activeRow.props.children) as React.ReactElement<{
+      words: unknown;
+      positionSource: unknown;
+    }>[];
+    expect(karaokeLine.props.words).toBe(karaokeLines[0].words);
+    expect(karaokeLine.props.positionSource).toBeDefined();
+    const words = KaraokeWordsLine({ words: karaokeLines[0].words ?? [], position: 10.8 });
+    expect(textContent(words)).toContain('Signal');
+    expect(textContent(words)).toContain('dark');
+  });
+
+  it('gives unchanged rows identical props when the active line moves, so their memo holds', () => {
+    const base = {
+      response: response(),
+      isPending: false,
+      isFetching: false,
+      positionSource: createLyricsPositionSource(12),
+      onSeek: vi.fn(),
+      onStartSelection: vi.fn(),
+    };
+    const rowElement = (activeIndex: number, index: number) => {
+      const list = byTestId(view({ ...base, activeIndex }), 'lyrics-list');
+      if (list === null) throw new Error('lyrics-list is not rendered');
+      const renderItem = list.props.renderItem as (info: {
+        item: LyricsLine;
+        index: number;
+      }) => React.ReactElement<LyricLineRowProps>;
+      return renderItem({ item: lines[index], index });
+    };
+    expect(rowElement(0, 0).props.active).toBe(true);
+    expect(rowElement(1, 0).props.active).toBe(false);
+    const unchanged = rowElement(0, 1).props;
+    const moved = rowElement(-1, 1).props;
+    for (const key of Object.keys(unchanged) as (keyof LyricLineRowProps)[]) {
+      expect(moved[key]).toBe(unchanged[key]);
+    }
+    // The focus ring controller belongs to the line, not to one render.
+    const first = LyricLineRow(rowElement(0, 0).props) as React.ReactElement<ElementProps>;
+    const again = LyricLineRow(rowElement(1, 0).props) as React.ReactElement<ElementProps>;
+    const ring = (row: React.ReactElement<ElementProps>) =>
+      (React.Children.toArray(row.props.children) as React.ReactElement<{ controller?: unknown }>[])
+        .find((child) => child.props.controller !== undefined)?.props.controller;
+    expect(ring(first)).toBeDefined();
+    expect(ring(again)).toBe(ring(first));
+  });
+
+  it('notifies position listeners only when the position changes', () => {
+    const source = createLyricsPositionSource(1);
+    const listener = vi.fn();
+    const unsubscribe = source.subscribe(listener);
+    source.set(1);
+    source.set(2);
+    expect(listener).toHaveBeenCalledOnce();
+    expect(source.get()).toBe(2);
+    unsubscribe();
+    source.set(3);
+    expect(listener).toHaveBeenCalledOnce();
   });
 });

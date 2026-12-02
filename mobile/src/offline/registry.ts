@@ -97,16 +97,21 @@ export function publishOfflineManifest(input: {
     }
     trackUris[trackId] = uri;
   }
-  const downloadedTrackIds = new Set(Object.keys(trackUris));
+  // Track rows and the presentation context depend on this Set by identity:
+  // keep it while the downloaded ids stay the same.
+  const downloadedTrackIds = sameIdSet(snapshot.downloadedTrackIds, trackUris)
+    ? snapshot.downloadedTrackIds
+    : new Set(Object.keys(trackUris));
+  const sameManifest = snapshot.hydrated && snapshot.manifest === input.manifest;
   publish({
     scope: input.manifest.scope,
     hydrated: true,
     manifest: input.manifest,
     directoryUri,
-    playlists: offlinePlaylistViews(input.manifest),
+    playlists: sameManifest ? snapshot.playlists : offlinePlaylistViews(input.manifest),
     trackUris,
     downloadedTrackIds,
-    storageBytes: offlineStorageBytes(input.manifest),
+    storageBytes: sameManifest ? snapshot.storageBytes : offlineStorageBytes(input.manifest),
     availableDiskBytes:
       typeof input.availableDiskBytes === 'number'
       && Number.isFinite(input.availableDiskBytes)
@@ -118,6 +123,16 @@ export function publishOfflineManifest(input: {
   });
 }
 
+function sameIdSet(previous: ReadonlySet<string>, next: Readonly<Record<string, string>>): boolean {
+  const keys = Object.keys(next);
+  if (previous.size !== keys.length) return false;
+  return keys.every((key) => previous.has(key));
+}
+
+/**
+ * Progress only: manifest, track URIs and downloaded ids keep their identity,
+ * so nothing that renders the manifest has to recompute.
+ */
 export function publishOfflineProgress(progress: OfflineDownloadProgress | null): void {
   publish({ ...snapshot, progress, error: progress === null ? snapshot.error : null });
 }

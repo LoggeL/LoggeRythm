@@ -1,6 +1,5 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { Track } from '../../api/types';
 import { strings } from '../../localization';
 import {
   clearAutoLikedExclusions,
@@ -8,18 +7,12 @@ import {
   useAutoLikedOffline,
 } from '../../offline/autoLikedDownloads';
 import type { OfflinePlaylistBrowseSummary } from '../../offline/browse';
-import {
-  libraryTestIdSegment,
-  type LibraryAlbumRouteParams,
-  type LibraryArtistRouteParams,
-  type LibraryPlaylistRouteParams,
-} from '../../screens/libraryModel';
+import type { LibraryPlaylistRouteParams } from '../../screens/libraryModel';
 import { libraryStrings } from '../../screens/libraryStrings';
 import type { AccountOfflineAvailability } from '../../screens/offlineScreenModel';
 import { colors, layout, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { PlaylistArtwork } from '../PlaylistArtwork';
-import StandardTrackRow from '../track/StandardTrackRow';
 import { AppText, EmptyState, TrackRowSkeleton } from '../ui';
 import { InlineNotice } from './InlineNotice';
 import { LibraryRow } from './LibraryRows';
@@ -27,27 +20,24 @@ import { LibraryRow } from './LibraryRows';
 export interface LibraryDownloadsListProps {
   availability: AccountOfflineAvailability;
   playlists: readonly OfflinePlaylistBrowseSummary[];
-  /** Verified downloaded tracks for this account (single-track, album, or liked downloads). */
-  tracks?: readonly Track[];
+  /**
+   * Verified downloaded songs for this account (single-track, album, or liked
+   * downloads). The rows themselves are separate `downloaded-track` items of
+   * the Library list, so hundreds of songs stay virtualized; this item only
+   * draws their heading.
+   */
+  trackCount?: number;
   apiBase: string;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
-  onPlayTrack?: (tracks: readonly Track[], index: number) => void;
-  onOpenTrackActions?: (track: Track) => void;
-  onOpenAlbum?: (params: LibraryAlbumRouteParams) => void;
-  onOpenArtist?: (params: LibraryArtistRouteParams) => void;
 }
 
-/** Account-filtered local collection rendered inside the fixed Downloads section. */
+/** Account-filtered local collection rendered at the top of the fixed Downloads section. */
 export function LibraryDownloadsList({
   availability,
   playlists,
-  tracks = [],
+  trackCount = 0,
   apiBase,
   onOpenPlaylist,
-  onPlayTrack,
-  onOpenTrackActions,
-  onOpenAlbum,
-  onOpenArtist,
 }: LibraryDownloadsListProps) {
   const autoLikedNotice = (
     <>
@@ -75,7 +65,7 @@ export function LibraryDownloadsList({
       />
     );
   }
-  if (playlists.length === 0 && tracks.length === 0) {
+  if (playlists.length === 0 && trackCount === 0) {
     return (
       <>
         {autoLikedNotice}
@@ -146,27 +136,14 @@ export function LibraryDownloadsList({
           />
         );
       })}
-      {tracks.length > 0 && onPlayTrack !== undefined ? (
-        <View testID="library-downloads-songs" style={styles.songsSection}>
-          <View style={styles.songsHeader}>
-            <AppText variant="overline" color="muted">
-              {libraryStrings.library.downloadedSongs}
-            </AppText>
-            <AppText variant="caption" color="muted">
-              {libraryStrings.library.downloadedSongsCount(tracks.length)}
-            </AppText>
-          </View>
-          {tracks.map((track, index) => (
-            <StandardTrackRow
-              key={`dl-track-${track.id}-${index}`}
-              track={track}
-              testID={`library-download-track-${libraryTestIdSegment(track.id)}-${index}`}
-              onPlay={() => onPlayTrack(tracks, index)}
-              onActions={onOpenTrackActions ? () => onOpenTrackActions(track) : undefined}
-              onOpenAlbum={onOpenAlbum ?? (() => undefined)}
-              onOpenArtist={onOpenArtist ?? (() => undefined)}
-            />
-          ))}
+      {trackCount > 0 ? (
+        <View testID="library-downloads-songs" style={[styles.songsSection, styles.songsHeader]}>
+          <AppText variant="overline" color="muted">
+            {libraryStrings.library.downloadedSongs}
+          </AppText>
+          <AppText variant="caption" color="muted">
+            {libraryStrings.library.downloadedSongsCount(trackCount)}
+          </AppText>
         </View>
       ) : null}
     </View>
@@ -238,7 +215,7 @@ function AutoLikedExclusionNotice() {
 const styles = StyleSheet.create({
   noticeSpacing: { marginBottom: spacing.sm },
   gutter: { marginHorizontal: layout.pagePadding },
-  songsSection: { marginTop: spacing.md, gap: spacing.xs },
+  songsSection: { marginTop: spacing.md, marginBottom: spacing.xs },
   songsHeader: {
     flexDirection: 'row',
     alignItems: 'center',

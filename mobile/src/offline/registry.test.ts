@@ -77,6 +77,36 @@ describe('offline runtime registry', () => {
     unsubscribe();
   });
 
+  it('keeps manifest-derived values by identity across progress and unchanged republishes', () => {
+    resetOfflineSnapshot(scope);
+    const value = manifest();
+    const input = {
+      manifest: value,
+      directoryUri,
+      trackUris: { '42': `${directoryUri}42.mp3` },
+      availableDiskBytes: 9_000,
+    };
+    publishOfflineManifest(input);
+    const before = getOfflineSnapshot();
+    publishOfflineProgress({
+      phase: 'downloading',
+      playlistId: '5',
+      done: 0,
+      total: 1,
+      currentTrackId: '42',
+      bytesWritten: 10,
+      totalBytes: null,
+    });
+    const afterProgress = getOfflineSnapshot();
+    expect(afterProgress.downloadedTrackIds).toBe(before.downloadedTrackIds);
+    expect(afterProgress.manifest).toBe(before.manifest);
+    expect(afterProgress.trackUris).toBe(before.trackUris);
+    publishOfflineManifest(input);
+    const republished = getOfflineSnapshot();
+    expect(republished.downloadedTrackIds).toBe(before.downloadedTrackIds);
+    expect(republished.playlists).toBe(before.playlists);
+  });
+
   it('clears every URI before another account can become active', () => {
     resetOfflineSnapshot('origin::user:8');
     expect(getOfflineSnapshot()).toEqual(expect.objectContaining({

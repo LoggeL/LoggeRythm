@@ -201,6 +201,41 @@ describe('offline runtime', () => {
     expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42', '43']));
   });
 
+  it('publishes native progress without rebuilding the manifest snapshot', async () => {
+    const source = playlist(9, [track('42')]);
+    let finish: (value: unknown) => void = () => undefined;
+    mocks.start.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+
+    await initializeOfflineDownloads(scope);
+    const download = downloadPlaylistForOffline(scope, source);
+    await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+    const before = getOfflineSnapshot();
+    mocks.progressListener?.({
+      playlistId: '9',
+      done: 0,
+      total: 1,
+      currentTrackId: '42',
+      bytesWritten: 262_144,
+    });
+    const during = getOfflineSnapshot();
+    expect(during.progress).toMatchObject({ phase: 'downloading', bytesWritten: 262_144 });
+    expect(during.manifest).toBe(before.manifest);
+    expect(during.trackUris).toBe(before.trackUris);
+    expect(during.downloadedTrackIds).toBe(before.downloadedTrackIds);
+    expect(during.playlists).toBe(before.playlists);
+
+    finish({
+      scope,
+      generation: 1,
+      playlistId: '9',
+      successes: [success('42')],
+      failures: [],
+      availableDiskBytes: 7_000,
+    });
+    await download;
+    expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42']));
+  });
+
   it('persists structured partial failures without losing cold track metadata', async () => {
     const source = playlist(9, [track('42'), track('43')]);
     mocks.start.mockResolvedValue({

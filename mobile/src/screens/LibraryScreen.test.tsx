@@ -56,7 +56,7 @@ vi.mock('../data', () => ({
 vi.mock('../player/browseTree', () => ({ refreshBrowseTree: vi.fn() }));
 vi.mock('../player/controller', () => ({ playTracks: vi.fn(), playTrackRow: vi.fn() }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn() }));
+vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn(), useOfflineManifestState: vi.fn() }));
 const autoLikedMock = vi.hoisted(() => ({
   state: {
     scope: 'scope-1' as string | null,
@@ -271,6 +271,19 @@ describe('LibraryDownloadsList', () => {
         excludedTrackIds: [],
       };
     }
+  });
+
+  it('draws only the songs heading; the song rows are separate list items', () => {
+    const tree = LibraryDownloadsList({
+      availability: 'ready',
+      playlists: [],
+      trackCount: 3,
+      apiBase: 'https://music.test',
+      onOpenPlaylist: vi.fn(),
+    });
+    expect(textContent(byTestID(tree, 'library-downloads-songs')))
+      .toContain(libraryStrings.library.downloadedSongsCount(3));
+    expect(() => byTestID(tree, 'library-downloads-empty')).toThrow();
   });
 
   it('distinguishes hydration, empty, and unavailable storage accessibly', () => {

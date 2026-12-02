@@ -40,7 +40,7 @@ function exactAccountManifest(
 }
 
 export function accountOfflineAvailability(
-  snapshot: OfflineRuntimeSnapshot,
+  snapshot: Pick<OfflineRuntimeSnapshot, 'error' | 'hydrated' | 'scope' | 'manifest'>,
   accountScope: string,
 ): AccountOfflineAvailability {
   if (snapshot.error === 'storage-unavailable') return 'unavailable';
@@ -84,7 +84,7 @@ export function accountOfflinePlaylistDetail(
 
 /** Lists complete and partial snapshots for exactly one approved account scope. */
 export function accountOfflinePlaylistSummaries(
-  snapshot: OfflineRuntimeSnapshot,
+  snapshot: Pick<OfflineRuntimeSnapshot, 'hydrated' | 'scope' | 'manifest'>,
   accountScope: string,
 ): OfflinePlaylistBrowseSummary[] {
   const manifest = exactAccountManifest(snapshot, accountScope);

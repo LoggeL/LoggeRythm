@@ -3,6 +3,7 @@ import type {
   ArtworkPaletteResult,
   AudioOutputDevice,
   AudioOutputSwitcherResult,
+  BackgroundDiagnosticDetail,
   BassBoostState,
   CrossfadeConfig,
   DeviceVolumeState,
@@ -37,6 +38,7 @@ export type {
   ArtworkPaletteResult,
   AudioOutputDevice,
   AudioOutputSwitcherResult,
+  BackgroundDiagnosticDetail,
   BassBoostState,
   CrossfadeConfig,
   DeviceVolumeState,
@@ -247,6 +249,14 @@ export function clearDiagnosticsOutbox(): Promise<boolean> {
 /** A foreground pass ended in "retry" or failed: WorkManager takes over (with backoff). */
 export function enqueueDiagnosticsUpload(): Promise<boolean> {
   return requireMethod('enqueueDiagnosticsUpload')();
+}
+
+/** A JS background job failed or dropped data: one "background" event in the native outbox. */
+export function recordBackgroundDiagnostic(
+  code: string,
+  detail: BackgroundDiagnosticDetail,
+): Promise<boolean> {
+  return requireMethod('recordBackgroundDiagnostic')(code, detail);
 }
 
 export function finishDiagnosticsUploadRun(

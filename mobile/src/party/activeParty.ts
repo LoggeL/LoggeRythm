@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useExternalStoreSelector, type SelectionEquality } from '../hooks/useExternalStoreSelector';
 import type { PartyTrackInsertMode } from '../api/endpoints';
 import type { Track } from '../api/types';
 import type { PartySessionSnapshot } from './partySession';
@@ -92,4 +93,26 @@ export function useActivePartySnapshot(): PartySessionSnapshot {
     getActivePartySnapshot,
     getActivePartySnapshot,
   );
+}
+
+/**
+ * Subscribe to one slice of the party snapshot. The snapshot is replaced on
+ * every Jam frame, so chrome that only needs a flag selects it here instead of
+ * re-rendering on each frame via {@link useActivePartySnapshot}.
+ */
+export function useActivePartySelector<T>(
+  selector: (snapshot: PartySessionSnapshot) => T,
+  isEqual?: SelectionEquality<T>,
+): T {
+  return useExternalStoreSelector(
+    subscribeActivePartySnapshot,
+    getActivePartySnapshot,
+    selector,
+    isEqual,
+  );
+}
+
+/** True while a Jam is joined and this device follows it (not detached). */
+export function selectPartyFollowing(snapshot: PartySessionSnapshot): boolean {
+  return snapshot.party !== null && !snapshot.detached;
 }
