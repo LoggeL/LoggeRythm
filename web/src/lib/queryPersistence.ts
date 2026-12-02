@@ -60,6 +60,8 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "stats-insights",
   "stats-wrapped",
   "social-activity",
+  // SOCIAL_QUERY_ROOT (lib/sendToFriend): friends, inbox and unread count of this account.
+  "social-friends-inbox",
   "party",
   "import-jobs",
   "import-job",

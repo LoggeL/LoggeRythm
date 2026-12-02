@@ -379,6 +379,15 @@ export interface LoggeRythmPlayerNativeSpec {
     outcome: ReleaseNotifyRunOutcome,
     error: string | null,
   ): Promise<boolean>;
+  /**
+   * Records a background failure JS noticed in the diagnostics outbox (kind "background",
+   * performance opt-in); never shown to the listener. Detail values: whole numbers, booleans or
+   * short single-line strings, no account data.
+   */
+  recordBackgroundDiagnostic(
+    code: string,
+    detail: Record<string, string | number | boolean>,
+  ): Promise<boolean>;
   openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult>;
   getAudioOutputDevices(): Promise<AudioOutputDevice[]>;
   getDeviceVolume(): Promise<DeviceVolumeState>;

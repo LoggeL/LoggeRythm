@@ -30,6 +30,7 @@ from ..db.models import (
     PlaylistCollaborator,
     PlaylistInvitation,
     PlaylistTrack,
+    PrivateSessionInterval,
     SavedAlbum,
     StoredTrack,
     TrackRequest,
@@ -278,6 +279,9 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    db.execute(
+        delete(PrivateSessionInterval).where(PrivateSessionInterval.user_id == user_id)
+    )
     db.execute(delete(SavedAlbum).where(SavedAlbum.user_id == user_id))
     # Folders are private; owned playlists also leave every other user's folders.
     folder_service.purge_user_folders(db, user_id)
@@ -416,9 +420,9 @@ def update_settings(
         _apply_diagnostics_privacy(db, user, privacy)
     if body.private_session is not None:
         if body.private_session:
-            private_session_service.start_private_session(user)
+            private_session_service.start_private_session(db, user)
         else:
-            private_session_service.end_private_session(user)
+            private_session_service.end_private_session(db, user)
         # Friends activity must drop (or re-show) the user right away.
         activity_changed = True
     db.commit()

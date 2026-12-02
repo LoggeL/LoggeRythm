@@ -362,7 +362,7 @@ internal fun postNotifyBatch(context: Context, channel: LoggeRythmNotifyChannel,
         if (grouped) setGroup(channel.groupKey)
       }
       .build()
-    notifyChecked(app, manager, id, notification)
+    notifyChecked(app, manager, channel.id, id, notification)
   }
   if (grouped) {
     val inbox = NotificationCompat.InboxStyle().setBigContentTitle(batch.summaryTitle)
@@ -376,15 +376,20 @@ internal fun postNotifyBatch(context: Context, channel: LoggeRythmNotifyChannel,
       .setAutoCancel(true)
       .setContentIntent(notifyOpenIntent(app, batch.summaryUrl, channel.summaryId))
       .build()
-    notifyChecked(app, manager, channel.summaryId, summary)
+    notifyChecked(app, manager, channel.id, channel.summaryId, summary)
   }
   return batch.items.size
 }
 
-/** Posts one notification after re-checking POST_NOTIFICATIONS right at the call (lint MissingPermission). */
+/**
+ * Posts one notification after re-checking POST_NOTIFICATIONS right at the call (lint
+ * MissingPermission). The channel id is the tag, so [cancelNotifyChannel] finds the posts again
+ * on Android versions without notification channels.
+ */
 private fun notifyChecked(
   app: Context,
   manager: NotificationManagerCompat,
+  tag: String,
   id: Int,
   notification: android.app.Notification,
 ) {
@@ -394,7 +399,26 @@ private fun notifyChecked(
   ) {
     throw IllegalStateException("Notifications are blocked (post-notifications-not-granted)")
   }
-  manager.notify(id, notification)
+  manager.notify(tag, id, notification)
+}
+
+/** Whether an active notification (its tag and, from Android 8, its channel) was posted on [channel]. */
+internal fun notifyChannelOwns(channel: LoggeRythmNotifyChannel, tag: String?, notificationChannelId: String?): Boolean =
+  tag == channel.id || notificationChannelId == channel.id
+
+/** Removes every shown notification of [channel] (items and group summary); returns how many. */
+internal fun cancelNotifyChannel(context: Context, channel: LoggeRythmNotifyChannel): Int {
+  val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
+    ?: throw IllegalStateException("NotificationManager is unavailable")
+  var cancelled = 0
+  manager.activeNotifications.forEach { shown ->
+    val channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) shown.notification.channelId else null
+    if (notifyChannelOwns(channel, shown.tag, channelId)) {
+      manager.cancel(shown.tag, shown.id)
+      cancelled += 1
+    }
+  }
+  return cancelled
 }
 
 private fun ensureNotifyChannel(context: Context, channel: LoggeRythmNotifyChannel, batch: LoggeRythmNotifyBatch) {

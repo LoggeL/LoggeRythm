@@ -378,6 +378,8 @@ class LoggeRythmPlayerModule(
             resetDiagnosticsForAccountBoundary()
             // The music alarm plays a source of the old account: it must not ring into this one.
             LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+            // "Von Freund:innen" notifications mark items read as whoever is signed in when tapped.
+            LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
           } catch (error: Exception) {
             reject(promise, error)
             return@withController
@@ -539,6 +541,7 @@ class LoggeRythmPlayerModule(
       try {
         resetDiagnosticsForAccountBoundary()
         LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+        LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
           result.fold(
@@ -1275,6 +1278,18 @@ class LoggeRythmPlayerModule(
   fun postInboxNotifications(batch: ReadableMap, promise: Promise) {
     settleDiagnostics(promise) {
       LoggeRythmInboxNotifier.post(reactApplicationContext, notifyBatch(batch, "itemId", "Inbox"))
+    }
+  }
+
+  /**
+   * A background failure JS noticed (e.g. a notification tap for another account) goes to the
+   * diagnostics outbox (kind "background", performance opt-in), never to the listener.
+   */
+  @ReactMethod
+  fun recordBackgroundDiagnostic(code: String, detail: ReadableMap, promise: Promise) {
+    settleDiagnostics(promise) {
+      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, diagnosticDetailFromJs(detail.toHashMap()))
+      true
     }
   }
 

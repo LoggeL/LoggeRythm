@@ -318,6 +318,13 @@ export function finishInboxNotifyRun(
   return requireMethod('finishInboxNotifyRun')(runId, outcome, error);
 }
 
+export function recordBackgroundDiagnostic(
+  code: string,
+  detail: Record<string, string | number | boolean>,
+): Promise<boolean> {
+  return requireMethod('recordBackgroundDiagnostic')(code, detail);
+}
+
 /** "Weiterspielen, wenn Kopfhörer verbunden werden" (device-local, default off). */
 export function isAutoResumeOnHeadphonesAvailable(): boolean {
   return isNativeMethodAvailable('getAutoResumeOnHeadphones') && isNativeMethodAvailable('setAutoResumeOnHeadphones');

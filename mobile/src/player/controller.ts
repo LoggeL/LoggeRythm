@@ -143,8 +143,8 @@ function playbackEventDrainer(): PlaybackEventDrainPort {
     clearAuthoritativeSessionAuthority: async (authority) =>
       (await import('../auth/authoritativeSessionCleanup'))
         .clearAuthoritativeSessionAuthority(authority),
-    recordPlay: (track, timeoutMs, eventId, authority) =>
-      musicRepository.recordPlay(track, timeoutMs, eventId, authority),
+    recordPlay: (track, timeoutMs, eventId, authority, playedAtMs) =>
+      musicRepository.recordPlay(track, timeoutMs, eventId, authority, playedAtMs),
     prepareRadioItems: prepareRadioPlaybackCompletionItems,
     likeTrack: (track, timeoutMs, authority) =>
       musicRepository.likeTrack(track, timeoutMs, authority),

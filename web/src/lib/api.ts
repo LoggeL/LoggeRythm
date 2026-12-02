@@ -700,6 +700,11 @@ export const api = {
       await req<unknown>(`/inbox/read`, { method: "POST", body: JSON.stringify({ ids }) }),
     );
   },
+  /** Marks every unread item up to `upToId` read, also those older than the listed page. */
+  markInboxReadAll: async (upToId: number) =>
+    decodeUnreadCount(
+      await req<unknown>(`/inbox/read-all`, { method: "POST", body: JSON.stringify({ up_to_id: upToId }) }),
+    ),
 
   // Play tracking + stats
   recordPlay: (track: Track, idempotencyKey?: string) => {

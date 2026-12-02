@@ -8,10 +8,13 @@ import {
   friendName,
   friendRelation,
   inboxEntryHref,
+  newestInboxId,
   sendSubmitLabel,
+  socialKeys,
   sentToast,
   unreadLabel,
 } from "../src/lib/sendToFriend.ts";
+import { shouldRemoveQueryForUserChange } from "../src/lib/queryPersistence.ts";
 
 const track = { id: "123", title: "Über den Wolken", artist: "Reinhard Mey", album: "Wie vor Jahr und Tag", cover: "https://cdn/x.jpg", duration_sec: 200 };
 
@@ -85,4 +88,18 @@ test("German copy pluralizes counts", () => {
   assert.equal(sentToast(2), "An 2 Personen gesendet.");
   assert.equal(unreadLabel(1), "1 neue Empfehlung");
   assert.equal(unreadLabel(5), "5 neue Empfehlungen");
+});
+
+test("friends, inbox and unread count are removed on logout and on account change", () => {
+  // Regression: the unscoped social root survived logout/login, so the next account saw the
+  // previous account's inbox, unread badge and friends.
+  for (const key of Object.values(socialKeys)) {
+    assert.equal(shouldRemoveQueryForUserChange(key), true, `logout keeps ${JSON.stringify(key)}`);
+    assert.equal(shouldRemoveQueryForUserChange(key, "user-b"), true, `switch keeps ${JSON.stringify(key)}`);
+  }
+});
+
+test("mark all read targets the newest listed item", () => {
+  assert.equal(newestInboxId([{ id: 4 }, { id: 9 }, { id: 7 }]), 9);
+  assert.equal(newestInboxId([]), null);
 });

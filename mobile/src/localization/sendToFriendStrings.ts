@@ -43,6 +43,8 @@ const catalogs = {
       loading: 'Gesendetes wird geladen …',
       loadFailed: 'Posteingang konnte nicht geladen werden.',
       markReadFailed: 'Konnte nicht als gelesen markiert werden.',
+      markAllRead: 'Alle als gelesen markieren',
+      markingAllRead: 'Wird markiert …',
       openFailed: 'Konnte nicht geöffnet werden.',
       close: 'Gesendet an dich schließen',
       from: (name: string) => `von ${name}`,
@@ -63,7 +65,6 @@ const catalogs = {
       notificationTitle: (name: string, title: string) => `${name} hat dir ${title} geschickt`,
       summaryTitle: (count: number) =>
         count === 1 ? '1 neue Empfehlung von Freund:innen' : `${count} neue Empfehlungen von Freund:innen`,
-      markReadFailed: 'Die Empfehlung konnte nicht als gelesen markiert werden.',
     },
     avatar: {
       openProfileUnread: (count: number) =>
@@ -119,6 +120,8 @@ const catalogs = {
       loading: 'Loading what was sent to you…',
       loadFailed: 'Could not load your inbox.',
       markReadFailed: 'Could not mark as read.',
+      markAllRead: 'Mark all as read',
+      markingAllRead: 'Marking…',
       openFailed: 'Could not open this item.',
       close: 'Close Sent to you',
       from: (name: string) => `from ${name}`,
@@ -139,7 +142,6 @@ const catalogs = {
       notificationTitle: (name: string, title: string) => `${name} sent you ${title}`,
       summaryTitle: (count: number) =>
         count === 1 ? '1 new recommendation from friends' : `${count} new recommendations from friends`,
-      markReadFailed: 'Could not mark the recommendation as read.',
     },
     avatar: {
       openProfileUnread: (count: number) =>

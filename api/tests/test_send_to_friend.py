@@ -153,6 +153,42 @@ class SendToFriendTests(unittest.TestCase):
         inbox = self.client.get("/api/inbox", headers=self.h[self.bob.id]).json()
         self.assertTrue(inbox["items"][0]["read"])
 
+    def test_read_all_clears_unread_items_beyond_the_listed_page(self) -> None:
+        # Regression: the unread count included items older than the newest page
+        # (limit 50), which no client could list and so never mark read.
+        self.client.put(f"/api/users/{self.bob.id}/follow", headers=self.h[self.alice.id])
+        for _ in range(4):
+            self.assertEqual(self._send(self.alice, [self.bob.id], **self._track_item()).status_code, 201)
+        page = self.client.get("/api/inbox?limit=2", headers=self.h[self.bob.id]).json()
+        self.assertEqual(page["unread_count"], 4)
+        newest_listed = max(entry["id"] for entry in page["items"])
+
+        # A later item the client has not seen yet stays unread.
+        self.assertEqual(self._send(self.alice, [self.bob.id], **self._track_item()).status_code, 201)
+
+        # Alice cannot use Bob's item id.
+        resp = self.client.post(
+            "/api/inbox/read-all", json={"up_to_id": newest_listed}, headers=self.h[self.alice.id]
+        )
+        self.assertEqual(resp.status_code, 404, resp.text)
+
+        resp = self.client.post(
+            "/api/inbox/read-all", json={"up_to_id": newest_listed}, headers=self.h[self.bob.id]
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json(), {"unread_count": 1})
+        with self.SessionFactory() as db:
+            unread = db.scalars(
+                select(InboxItem.id).where(
+                    InboxItem.recipient_id == self.bob.id, InboxItem.read_at.is_(None)
+                )
+            ).all()
+        self.assertEqual(len(unread), 1)
+        self.assertGreater(unread[0], newest_listed)
+
+        resp = self.client.post("/api/inbox/read-all", json={"up_to_id": 0}, headers=self.h[self.bob.id])
+        self.assertEqual(resp.status_code, 422, resp.text)
+
     def test_private_playlist_is_refused_for_recipients_who_cannot_see_it(self) -> None:
         self.client.put(f"/api/users/{self.bob.id}/follow", headers=self.h[self.alice.id])
         item = {"item_type": "playlist", "subtitle": "Alice", "title": "client title"}

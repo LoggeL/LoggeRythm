@@ -64,6 +64,11 @@ export function planInboxNotifications(
 
 /** Query parameter a notification link carries so the app marks that inbox item read on tap. */
 export const INBOX_READ_PARAM = 'inbox';
+/**
+ * The account (server origin + user id, see musicCacheScope) the notification was posted for:
+ * the tap marks the item read only when that account is still the signed-in one.
+ */
+export const INBOX_ACCOUNT_PARAM = 'account';
 
 function positiveId(value: string | number): number | null {
   const id = Number(value);
@@ -74,8 +79,10 @@ function positiveId(value: string | number): number | null {
  * The existing deep link that opens the item: the album or playlist itself, a track's album. A
  * track without an album opens the account page, where "Gesendet an dich" lists it.
  */
-export function inboxItemDeepLink(item: InboxEntry): string {
-  const read = `?${INBOX_READ_PARAM}=${item.id}`;
+export function inboxItemDeepLink(item: InboxEntry, accountScope: string): string {
+  const account = accountScope.trim();
+  if (account.length === 0) throw new Error(`Inbox item ${item.id} notification needs an account scope`);
+  const read = `?${INBOX_READ_PARAM}=${item.id}&${INBOX_ACCOUNT_PARAM}=${encodeURIComponent(account)}`;
   switch (item.item_type) {
     case 'album':
       return `loggerythm://album/${encodeURIComponent(item.item_id)}${read}`;
@@ -99,24 +106,52 @@ export function inboxItemDeepLink(item: InboxEntry): string {
 /** The account page with the "Gesendet an dich" entry (group summary tap). */
 export const INBOX_DEEP_LINK = 'loggerythm://account';
 
-/** The inbox item id a notification link asks to mark read, or null for any other link. */
-export function inboxReadIdFromUrl(url: string): number | null {
+export interface InboxReadLink {
+  id: number;
+  /** Account the notification was posted for; null for links posted before accounts were named. */
+  account: string | null;
+}
+
+/** The inbox item a notification link asks to mark read (and for which account), or null. */
+export function inboxReadLinkFromUrl(url: string): InboxReadLink | null {
   if (!url.startsWith('loggerythm://')) return null;
   const query = url.split('#', 1)[0]!.split('?')[1];
   if (query === undefined) return null;
+  let id: number | null = null;
+  let account: string | null = null;
   for (const part of query.split('&')) {
-    const [key, value] = part.split('=');
-    if (key !== INBOX_READ_PARAM) continue;
-    const id = value === undefined ? null : positiveId(value);
-    if (id === null || !/^\d+$/.test(value ?? '')) {
-      throw new Error(`Notification link has an invalid ${INBOX_READ_PARAM} id: ${url}`);
+    const separator = part.indexOf('=');
+    const key = separator === -1 ? part : part.slice(0, separator);
+    const value = separator === -1 ? undefined : part.slice(separator + 1);
+    if (key === INBOX_READ_PARAM) {
+      const parsed = value === undefined ? null : positiveId(value);
+      if (parsed === null || !/^\d+$/.test(value ?? '')) {
+        throw new Error(`Notification link has an invalid ${INBOX_READ_PARAM} id: ${url}`);
+      }
+      id = parsed;
+    } else if (key === INBOX_ACCOUNT_PARAM) {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(value ?? '');
+      } catch (cause) {
+        throw new Error(`Notification link has an undecodable ${INBOX_ACCOUNT_PARAM}: ${url}`, { cause });
+      }
+      if (decoded.trim().length === 0) {
+        throw new Error(`Notification link has an empty ${INBOX_ACCOUNT_PARAM}: ${url}`);
+      }
+      account = decoded;
     }
-    return id;
   }
-  return null;
+  if (id === null) {
+    if (account !== null) throw new Error(`Notification link names an account but no ${INBOX_READ_PARAM} id: ${url}`);
+    return null;
+  }
+  return { id, account };
 }
 
-/** Removes the mark-read parameter so navigation only sees the route's own params. */
+const NOTIFICATION_PARAMS = new Set([INBOX_READ_PARAM, INBOX_ACCOUNT_PARAM]);
+
+/** Removes the mark-read parameters so navigation only sees the route's own params. */
 export function withoutInboxReadParam(path: string): string {
   const hashIndex = path.indexOf('#');
   const hash = hashIndex === -1 ? '' : path.slice(hashIndex);
@@ -127,6 +162,6 @@ export function withoutInboxReadParam(path: string): string {
   const kept = beforeHash
     .slice(queryIndex + 1)
     .split('&')
-    .filter((part) => part.length > 0 && part.split('=')[0] !== INBOX_READ_PARAM);
+    .filter((part) => part.length > 0 && !NOTIFICATION_PARAMS.has(part.split('=')[0]!));
   return `${base}${kept.length > 0 ? `?${kept.join('&')}` : ''}${hash}`;
 }

@@ -92,4 +92,10 @@ internal object LoggeRythmInboxNotifier {
   )
 
   fun post(context: Context, batch: LoggeRythmNotifyBatch): Int = postNotifyBatch(context, CHANNEL, batch)
+
+  /**
+   * Sign-out / account switch: the shown notifications belong to the departing account (their
+   * mark-read link would run as the next one), so they go with it.
+   */
+  fun cancelForAccountBoundary(context: Context): Int = cancelNotifyChannel(context, CHANNEL)
 }

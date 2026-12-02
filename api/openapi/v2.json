@@ -3913,6 +3913,21 @@
         "title": "InboxEntry",
         "type": "object"
       },
+      "InboxMarkAllReadRequest": {
+        "properties": {
+          "up_to_id": {
+            "description": "Newest inbox item id the client has seen (its listed items). Every unread item up to and including it is marked read, also older ones beyond the listed page; items that arrived later stay unread.",
+            "exclusiveMinimum": 0.0,
+            "title": "Up To Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "up_to_id"
+        ],
+        "title": "InboxMarkAllReadRequest",
+        "type": "object"
+      },
       "InboxMarkReadRequest": {
         "properties": {
           "ids": {
@@ -13476,6 +13491,73 @@
         ]
       }
     },
+    "/api/inbox/read-all": {
+      "post": {
+        "description": "Mark every unread inbox item up to and including up_to_id read, also items older than the newest page GET /api/inbox returns.",
+        "operationId": "mark_inbox_read_all_api_inbox_read_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxMarkAllReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxUnreadCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Mark Inbox Read All",
+        "tags": [
+          "inbox"
+        ]
+      }
+    },
     "/api/inbox/unread-count": {
       "get": {
         "operationId": "inbox_unread_count_api_inbox_unread_count_get",
@@ -15863,6 +15945,18 @@
       "post": {
         "operationId": "record_play_api_me_plays_post",
         "parameters": [
+          {
+            "description": "When the play happened (timezone-aware ISO 8601). Clients that deliver plays late (offline journal) must send it: the private session and the stored play time follow this instant. Omitted means now. At most 8 days old and 10 minutes ahead of the server clock.",
+            "in": "query",
+            "name": "played_at",
+            "required": false,
+            "schema": {
+              "description": "When the play happened (timezone-aware ISO 8601). Clients that deliver plays late (offline journal) must send it: the private session and the stored play time follow this instant. Omitted means now. At most 8 days old and 10 minutes ahead of the server clock.",
+              "format": "date-time",
+              "title": "Played At",
+              "type": "string"
+            }
+          },
           {
             "description": "Optional canonical UUID that makes this play event idempotent for the authenticated user.",
             "in": "header",

@@ -254,6 +254,8 @@ describe('durable playback-event drainer', () => {
       PLAYBACK_EVENT_REQUEST_TIMEOUT_MS,
       PLAY_ID,
       REQUEST_AUTHORITY,
+      // Regression: the server judges the private session by when the play happened.
+      playEvent().createdAtMs,
     );
     expect(native.ackPlaybackEvent).toHaveBeenCalledWith(LEASE_ID, PLAY_ID);
     expect(native.retryPlaybackEvent).not.toHaveBeenCalled();

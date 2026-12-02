@@ -121,3 +121,14 @@ class InboxUnreadCount(BaseModel):
 
 class InboxMarkReadRequest(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class InboxMarkAllReadRequest(BaseModel):
+    up_to_id: int = Field(
+        gt=0,
+        description=(
+            "Newest inbox item id the client has seen (its listed items). Every unread "
+            "item up to and including it is marked read, also older ones beyond the "
+            "listed page; items that arrived later stay unread."
+        ),
+    )

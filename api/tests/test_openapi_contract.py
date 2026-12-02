@@ -113,10 +113,16 @@ class OpenApiContractTests(unittest.TestCase):
 
     def test_record_play_documents_the_optional_uuid_idempotency_header(self) -> None:
         operation = build_schema()["paths"]["/api/me/plays"]["post"]
-        parameters = operation["parameters"]
+        parameters = {parameter["name"]: parameter for parameter in operation["parameters"]}
 
-        self.assertEqual(len(parameters), 1)
-        parameter = parameters[0]
+        self.assertEqual(set(parameters), {"Idempotency-Key", "played_at"})
+        played_at = parameters["played_at"]
+        self.assertEqual(played_at["in"], "query")
+        self.assertFalse(played_at["required"])
+        self.assertEqual(played_at["schema"]["type"], "string")
+        self.assertEqual(played_at["schema"]["format"], "date-time")
+        self.assertNotIn("anyOf", played_at["schema"])
+        parameter = parameters["Idempotency-Key"]
         self.assertEqual(parameter["name"], "Idempotency-Key")
         self.assertEqual(parameter["in"], "header")
         self.assertFalse(parameter["required"])
@@ -238,11 +244,9 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 206)
-        self.assertEqual(len(schema["paths"]), 183)
-        self.assertEqual(len(operation_ids), 209)
-        self.assertEqual(len(schema["paths"]), 183)
-        self.assertEqual(len(operation_ids), 209)
+        self.assertEqual(len(schemas), 207)
+        self.assertEqual(len(schema["paths"]), 184)
+        self.assertEqual(len(operation_ids), 210)
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}

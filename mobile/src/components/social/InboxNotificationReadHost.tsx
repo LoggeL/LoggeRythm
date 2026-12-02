@@ -1,52 +1,83 @@
 import { useEffect } from 'react';
-import { Linking, Platform, ToastAndroid } from 'react-native';
+import { Linking } from 'react-native';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { sendToFriendStrings } from '../../localization/sendToFriendStrings';
-import { inboxReadIdFromUrl } from '../../notifications/inboxNotify';
+import { inboxReadLinkFromUrl, type InboxReadLink } from '../../notifications/inboxNotify';
+import { recordBackgroundDiagnostic } from '../../player/nativeAudioCraft';
 import { markInboxRead } from '../../social/sendToFriend/api';
 import {
   invalidateSocial,
   setInboxUnreadCount,
-  socialFailureMessage,
   useSocialScope,
 } from '../../social/sendToFriend/queries';
 
 /** Inbox items whose notification tap was already handled (the launch link repeats on remount). */
 const handledIds = new Set<number>();
 
+/** Diagnostics outbox codes (kind "background") of this implicit, never user-visible step. */
+export const INBOX_READ_DIAGNOSTICS = {
+  invalidLink: 'inbox-read-link-invalid',
+  otherAccount: 'inbox-read-other-account',
+  failed: 'inbox-read-failed',
+} as const;
+
+const MAX_ERROR_DETAIL = 160;
+
+export type InboxReadDiagnosticDetail = Record<string, string | number | boolean>;
+
 export interface InboxReadLinkDeps {
+  /** The signed-in account (musicCacheScope: server origin + user id). */
+  accountScope: string;
   markRead(ids: number[]): Promise<number>;
   onUnreadCount(unread: number): void;
   refresh(): Promise<void>;
-  report(message: string): void;
+  /** Records a failure in the diagnostics outbox; the listener never sees this background step. */
+  report(code: string, detail: InboxReadDiagnosticDetail): void;
+}
+
+function errorDetail(cause: unknown): string {
+  const text = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
+  return text.replace(/\s+/g, ' ').slice(0, MAX_ERROR_DETAIL);
 }
 
 /**
  * A tapped "Von Freund:innen" notification opens its item through the normal deep link; its
- * `inbox` parameter names the item to mark read here. Returns what happened for tests.
+ * `inbox` parameter names the item to mark read here, its `account` parameter the account it was
+ * posted for. A tap for another account (or server) is not marked as the signed-in one. Returns
+ * what happened for tests.
  */
 export async function handleInboxReadLink(
   url: string | null,
   deps: InboxReadLinkDeps,
-): Promise<'ignored' | 'marked' | 'failed'> {
+): Promise<'ignored' | 'marked' | 'other-account' | 'failed'> {
   if (url === null) return 'ignored';
-  let id: number | null;
+  let link: InboxReadLink | null;
   try {
-    id = inboxReadIdFromUrl(url);
+    link = inboxReadLinkFromUrl(url);
   } catch (cause) {
-    console.error('[LoggeRythm] Notification link has an invalid inbox id:', cause);
-    deps.report(sendToFriendStrings.notifications.markReadFailed);
+    console.error('[LoggeRythm] Notification link has an invalid inbox parameter:', cause);
+    deps.report(INBOX_READ_DIAGNOSTICS.invalidLink, { error: errorDetail(cause) });
     return 'failed';
   }
-  if (id === null || handledIds.has(id)) return 'ignored';
-  handledIds.add(id);
+  if (link === null || handledIds.has(link.id)) return 'ignored';
+  handledIds.add(link.id);
+  if (link.account !== deps.accountScope) {
+    // Posted for an account that is no longer signed in (or before links named one): marking it
+    // read here would run as the wrong account. The item stays unread for its own account.
+    console.error(
+      `[LoggeRythm] Inbox notification ${link.id} belongs to another account; not marked read.`,
+    );
+    deps.report(INBOX_READ_DIAGNOSTICS.otherAccount, {
+      reason: link.account === null ? 'account-missing' : 'account-mismatch',
+    });
+    return 'other-account';
+  }
   try {
-    deps.onUnreadCount(await deps.markRead([id]));
+    deps.onUnreadCount(await deps.markRead([link.id]));
     await deps.refresh();
     return 'marked';
   } catch (cause) {
-    console.error(`[LoggeRythm] Marking inbox item ${id} read after its notification tap failed:`, cause);
-    deps.report(socialFailureMessage(cause, sendToFriendStrings.notifications.markReadFailed));
+    console.error(`[LoggeRythm] Marking inbox item ${link.id} read after its notification tap failed:`, cause);
+    deps.report(INBOX_READ_DIAGNOSTICS.failed, { error: errorDetail(cause) });
     return 'failed';
   }
 }
@@ -58,11 +89,16 @@ export function resetHandledInboxReadLinks(): void {
 
 function appDeps(queryClient: QueryClient, scope: string): InboxReadLinkDeps {
   return {
+    accountScope: scope,
     markRead: markInboxRead,
     onUnreadCount: (unread) => setInboxUnreadCount(queryClient, scope, unread),
     refresh: () => invalidateSocial(queryClient, scope),
-    report: (message) => {
-      if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.LONG);
+    report: (code, detail) => {
+      void Promise.resolve()
+        .then(() => recordBackgroundDiagnostic(code, detail))
+        .catch((cause: unknown) => {
+          console.error(`[LoggeRythm] Could not record diagnostics event ${code}:`, cause);
+        });
     },
   };
 }

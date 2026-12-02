@@ -104,11 +104,16 @@ export interface PlaybackEventDrainerDependencies {
   clearAuthoritativeSessionAuthority(
     authority: SessionInvalidationAuthority,
   ): Promise<void>;
+  /**
+   * `playedAtMs` is the event's createdAtMs: the server decides the private session by when the
+   * play happened, so a play journaled offline is judged by that instant, not by its delivery.
+   */
   recordPlay(
     track: Track,
     timeoutMs: number,
     eventId: string,
     authority: AuthenticatedRequestAuthority,
+    playedAtMs: number,
   ): Promise<void>;
   prepareRadioItems(
     event: Readonly<RadioPlaybackEvent>,
@@ -583,6 +588,7 @@ export class PlaybackEventDrainer {
             PLAYBACK_EVENT_REQUEST_TIMEOUT_MS,
             event.eventId,
             requestAuthority,
+            event.createdAtMs,
           );
           await this.dependencies.native.ackPlaybackEvent(claim.leaseId, event.eventId);
           completed += 1;

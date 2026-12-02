@@ -4,14 +4,9 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
 
-/** Not in PERSISTED_QUERY_ROOTS: friends and inbox are always fetched fresh. */
-export const SOCIAL_QUERY_ROOT = "social-friends-inbox";
-export const socialKeys = {
-  root: [SOCIAL_QUERY_ROOT] as const,
-  friends: [SOCIAL_QUERY_ROOT, "friends"] as const,
-  inbox: [SOCIAL_QUERY_ROOT, "inbox"] as const,
-  unread: [SOCIAL_QUERY_ROOT, "inbox-unread"] as const,
-};
+import { socialKeys } from "@/lib/sendToFriend";
+
+export { SOCIAL_QUERY_ROOT, socialKeys } from "@/lib/sendToFriend";
 
 const UNREAD_POLL_MS = 60_000;
 

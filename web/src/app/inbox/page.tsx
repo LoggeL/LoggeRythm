@@ -10,6 +10,7 @@ import {
   friendName,
   inboxEntryHref,
   inboxKindLabel,
+  newestInboxId,
   unreadLabel,
   type InboxEntry,
 } from "@/lib/sendToFriend";
@@ -38,9 +39,12 @@ export default function InboxPage() {
   const items = inbox.data?.items ?? [];
   const unread = inbox.data?.unread_count ?? 0;
 
-  async function markRead(ids: number[]): Promise<boolean> {
+  async function markRead(ids: number[] | { upToId: number }): Promise<boolean> {
     try {
-      qc.setQueryData(socialKeys.unread, await api.markInboxRead(ids));
+      const unreadLeft = Array.isArray(ids)
+        ? await api.markInboxRead(ids)
+        : await api.markInboxReadAll(ids.upToId);
+      qc.setQueryData(socialKeys.unread, unreadLeft);
     } catch (cause) {
       toast.error(socialErrorMessage(cause, "Konnte nicht als gelesen markiert werden."));
       return false;
@@ -70,11 +74,15 @@ export default function InboxPage() {
   }
 
   async function markAllRead() {
-    const ids = items.filter((entry) => !entry.read).map((entry) => entry.id);
-    if (ids.length === 0 || busyId !== null) return;
+    if (busyId !== null) return;
+    // Up to the newest listed item, so unread items older than the listed page are cleared too.
+    const upToId = newestInboxId(items);
+    if (upToId === null) {
+      throw new Error(`Gesendet an dich zeigt ${unread} ungelesene Einträge, aber keinen Eintrag`);
+    }
     setBusyId("all");
     try {
-      await markRead(ids);
+      await markRead({ upToId });
     } finally {
       setBusyId(null);
     }
