@@ -19,6 +19,8 @@ import type {
   ReleaseNotifyRunOutcome,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
+  SoundRouteKind,
+  SoundRouteState,
   VisualizerFrameEvent,
   VisualizerState,
 } from '../../modules/loggerythm-player/src';
@@ -46,6 +48,8 @@ export type {
   PlaybackSpeedState,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
+  SoundRouteKind,
+  SoundRouteState,
   VisualizerFrameEvent,
   VisualizerState,
 };
@@ -133,6 +137,24 @@ export function getBassBoostState(): Promise<BassBoostState> {
 export function setBassBoost(enabled: boolean, strength: number): Promise<BassBoostState> {
   const clamped = Math.max(0, Math.min(1000, Math.round(strength)));
   return requireMethod('setBassBoost')(enabled, clamped);
+}
+
+export function getSoundRouteState(): Promise<SoundRouteState> {
+  return requireMethod('getSoundRouteState')();
+}
+
+/** false = one sound profile for every output; true = remembered per output route. */
+export function setSoundProfilePerDevice(perDevice: boolean): Promise<SoundRouteState> {
+  return requireMethod('setSoundProfilePerDevice')(perDevice);
+}
+
+/** Fires when the output route (and with per-device profiles, the sound) switched natively. */
+export function subscribeSoundRouteEvents(listener: (state: SoundRouteState) => void): () => void {
+  const emitter = createPlayerEventEmitter();
+  const subscription = emitter.addListener('LoggeRythmSoundRoute', listener);
+  return () => {
+    subscription.remove();
+  };
 }
 
 export function getLoudnessConfig(): Promise<LoudnessConfig> {

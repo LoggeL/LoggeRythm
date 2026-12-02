@@ -75,6 +75,21 @@ export interface BassBoostState {
   strength: number;
 }
 
+export type SoundRouteKind = 'speaker' | 'wired' | 'bluetooth' | 'usb' | 'hdmi' | 'car' | 'other';
+
+/** Which output route the equalizer and bass boost currently apply to ("Klang pro Ausgabegerät"). */
+export interface SoundRouteState {
+  /** false: one sound profile for every output (default); true: one per output route. */
+  perDevice: boolean;
+  routeKey: string;
+  routeKind: SoundRouteKind;
+  /** The device's product name (Bluetooth/USB); empty for built-in routes. */
+  routeName: string;
+  hasOwnProfile: boolean;
+  /** Why the remembered profiles could not be read or applied; null when they applied. */
+  error: string | null;
+}
+
 export type LoudnessPresetName = 'quiet' | 'normal' | 'loud';
 
 export interface LoudnessConfigState {
@@ -271,6 +286,8 @@ export interface LoggeRythmPlayerNativeSpec {
   setEqualizerPreset(presetName: EqualizerPresetName): Promise<EqualizerState>;
   getBassBoostState(): Promise<BassBoostState>;
   setBassBoost(enabled: boolean, strength: number): Promise<BassBoostState>;
+  getSoundRouteState(): Promise<SoundRouteState>;
+  setSoundProfilePerDevice(perDevice: boolean): Promise<SoundRouteState>;
   getLoudnessConfig(): Promise<LoudnessConfigState>;
   setLoudnessConfig(enabled: boolean, preset: LoudnessPresetName): Promise<LoudnessConfigState>;
   getPlaybackSpeed(): Promise<PlaybackSpeedState>;

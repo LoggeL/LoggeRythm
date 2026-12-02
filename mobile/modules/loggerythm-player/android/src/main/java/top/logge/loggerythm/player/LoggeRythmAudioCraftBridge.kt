@@ -18,6 +18,8 @@ internal interface LoggeRythmAudioCraftServiceControl {
   fun setEqualizerPreset(presetName: String): LoggeRythmEqualizerState
   fun getBassBoostState(): LoggeRythmBassBoostState
   fun setBassBoost(enabled: Boolean, strength: Int): LoggeRythmBassBoostState
+  fun getSoundRouteState(): LoggeRythmSoundRouteState
+  fun setSoundProfilePerDevice(perDevice: Boolean): LoggeRythmSoundRouteState
   fun getLoudnessConfig(): LoggeRythmLoudnessState
   fun setLoudnessConfig(enabled: Boolean, preset: String): LoggeRythmLoudnessState
   fun getPlaybackSpeed(): LoggeRythmPlaybackSpeedState

@@ -20,6 +20,7 @@ import {
   getEqualizerState,
   getLoudnessConfig,
   getPlaybackSpeed,
+  getSoundRouteState,
   isNativeAudioCraftAvailable,
   LOUDNESS_PRESETS,
   PLAYBACK_SPEED_PRESETS,
@@ -29,13 +30,17 @@ import {
   setEqualizerPreset,
   setLoudnessConfig,
   setPlaybackSpeed,
+  setSoundProfilePerDevice,
+  subscribeSoundRouteEvents,
   type BassBoostState,
   type EqualizerPresetName,
   type EqualizerState,
   type LoudnessConfig,
   type LoudnessPreset,
   type PlaybackSpeedState,
+  type SoundRouteState,
 } from '../../player/nativeAudioCraft';
+import { soundRouteLabel } from '../../player/soundRoute';
 import {
   setAudioQualityPreference,
   useAudioQualityPreference,
@@ -139,6 +144,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
   const [bassState, setBassState] = useState<BassBoostState | null>(null);
   const [loudnessState, setLoudnessState] = useState<LoudnessConfig | null>(null);
   const [speedState, setSpeedState] = useState<PlaybackSpeedState>({ speed: 1.0, pitch: 1.0 });
+  const [routeState, setRouteState] = useState<SoundRouteState | null>(null);
 
   useEffect(() => {
     if (!nativeAvailable) return undefined;
@@ -148,13 +154,15 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       getBassBoostState(),
       getLoudnessConfig(),
       getPlaybackSpeed(),
+      getSoundRouteState(),
     ])
-      .then(([eq, bass, loudness, speed]) => {
+      .then(([eq, bass, loudness, speed, route]) => {
         if (cancelled) return;
         setEqState(eq);
         setBassState(bass);
         setLoudnessState(loudness);
         setSpeedState(speed);
+        setRouteState(route);
         setError(null);
       })
       .catch((cause: unknown) => {
@@ -167,6 +175,32 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       });
     return () => {
       cancelled = true;
+    };
+  }, [nativeAvailable]);
+
+  // The output route can switch while the sheet is open; with per-device profiles the native
+  // side then switched the equalizer and bass boost too, so re-read them.
+  useEffect(() => {
+    if (!nativeAvailable) return undefined;
+    let active = true;
+    const unsubscribe = subscribeSoundRouteEvents((route) => {
+      if (!active) return;
+      setRouteState(route);
+      void Promise.all([getEqualizerState(), getBassBoostState()])
+        .then(([eq, bass]) => {
+          if (!active) return;
+          setEqState(eq);
+          setBassState(bass);
+        })
+        .catch((cause: unknown) => {
+          if (!active) return;
+          const detail = cause instanceof Error ? cause.message : String(cause);
+          setError(`${wave2Strings.audioEffects.loadFailed} (${detail})`);
+        });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
     };
   }, [nativeAvailable]);
 
@@ -191,6 +225,9 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
     try {
       const next = await action();
       apply(next);
+      // a successful sound change rewrites the remembered profiles natively, which clears a
+      // previous profile error
+      if (routeState?.error != null) setRouteState(await getSoundRouteState());
     } catch (cause: unknown) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       setError(`${wave2Strings.audioEffects.updateFailed} (${detail})`);
@@ -264,6 +301,42 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
         </View>
       ) : (
         <>
+          {/* Sound profile scope: one for all outputs, or remembered per output route */}
+          {routeState !== null ? (
+            <View testID="audio-sound-route" style={styles.section}>
+              <View style={styles.toggleRow}>
+                <View style={styles.toggleCopy}>
+                  <AppText variant="bodyStrong">{wave2Strings.audioEffects.sameForAllDevices}</AppText>
+                  <AppText testID="audio-sound-route-label" variant="caption" color="secondary">
+                    {routeState.perDevice
+                      ? wave2Strings.audioEffects.routeAppliesTo(
+                          soundRouteLabel(routeState, wave2Strings.audioEffects.routeKinds),
+                        )
+                      : wave2Strings.audioEffects.routeSharedAppliesTo(
+                          soundRouteLabel(routeState, wave2Strings.audioEffects.routeKinds),
+                        )}
+                  </AppText>
+                  {routeState.error !== null ? (
+                    <AppText testID="audio-sound-route-error" variant="caption" color="danger">
+                      {`${wave2Strings.audioEffects.routeFailed} (${routeState.error})`}
+                    </AppText>
+                  ) : null}
+                </View>
+                <Switch
+                  testID="audio-sound-route-shared-toggle"
+                  accessibilityLabel={wave2Strings.audioEffects.sameForAllDevices}
+                  value={!routeState.perDevice}
+                  onValueChange={(sameForAll) => {
+                    haptics.trigger('tap');
+                    void runUpdate(() => setSoundProfilePerDevice(!sameForAll), setRouteState);
+                  }}
+                  trackColor={{ false: colors.border, true: colors.accentSolid }}
+                  thumbColor={!routeState.perDevice ? colors.onAccent : colors.textSecondary}
+                />
+              </View>
+            </View>
+          ) : null}
+
           {/* 5-Band Equalizer */}
           <View style={styles.section}>
             <View style={styles.toggleRow}>
