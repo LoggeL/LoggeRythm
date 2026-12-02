@@ -62,6 +62,13 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
+import {
+  decodeFriends,
+  decodeInbox,
+  decodeSendResult,
+  decodeUnreadCount,
+  type SendItemRequest,
+} from "@/lib/sendToFriend";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
 
 const BASE = "/api";
@@ -658,6 +665,24 @@ export const api = {
   },
   publicProfile: (id: string) => req<PublicProfile>(`/users/${encodeURIComponent(id)}`),
   socialActivity: () => req<SocialActivityResponse>(`/social/activity`),
+
+  // Friends (account follows) and "An Freund:in senden" / "Gesendet an dich"
+  friends: async (signal?: AbortSignal) => decodeFriends(await req<unknown>(`/me/friends`, { signal })),
+  followUser: (userId: number) =>
+    req<void>(`/users/${encodeURIComponent(String(userId))}/follow`, { method: "PUT" }),
+  unfollowUser: (userId: number) =>
+    req<void>(`/users/${encodeURIComponent(String(userId))}/follow`, { method: "DELETE" }),
+  sendToFriends: async (body: SendItemRequest) =>
+    decodeSendResult(await req<unknown>(`/inbox`, { method: "POST", body: JSON.stringify(body) })),
+  inbox: async (signal?: AbortSignal) => decodeInbox(await req<unknown>(`/inbox?limit=50`, { signal })),
+  inboxUnreadCount: async (signal?: AbortSignal) =>
+    decodeUnreadCount(await req<unknown>(`/inbox/unread-count`, { signal })),
+  markInboxRead: async (ids: number[]) => {
+    if (ids.length === 0) throw new Error("markInboxRead braucht mindestens eine Eintrags-ID");
+    return decodeUnreadCount(
+      await req<unknown>(`/inbox/read`, { method: "POST", body: JSON.stringify({ ids }) }),
+    );
+  },
 
   // Play tracking + stats
   recordPlay: (track: Track, idempotencyKey?: string) => {

@@ -11,6 +11,7 @@ import { toast } from "@/store/toast";
 import ArtistCard from "@/components/ArtistCard";
 import PlaylistCard from "@/components/PlaylistCard";
 import Avatar from "@/components/Avatar";
+import FollowUserButton from "@/components/social/FollowUserButton";
 import Modal from "@/components/Modal";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
@@ -101,7 +102,13 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
   const totalTracks = playlists.reduce((sum, playlist) => sum + (playlist.track_count || 0), 0);
   const palette = useCoverColors(profile.avatar_url);
   const tint = palette ? ({ "--hero-tint": palette.rgb.join(" ") } as CSSProperties) : undefined;
-  const canBlend = Boolean(me?.is_approved && String(me.id) !== String(profile.id));
+  const isSelf = me != null && String(me.id) === String(profile.id);
+  const canBlend = Boolean(me?.is_approved && !isSelf);
+  const canFollow = Boolean(me && (me.is_approved || me.is_admin) && !isSelf);
+  const profileUserId = Number(profile.id);
+  if (canFollow && (!Number.isSafeInteger(profileUserId) || profileUserId <= 0)) {
+    throw new Error(`Profil hat keine gültige Konto-ID: ${String(profile.id)}`);
+  }
 
   const createBlend = useMutation({
     mutationFn: () => api.playlistBlend(profile.id),
@@ -129,13 +136,15 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
             <h1 className={`page-title ${name.trim().length > 18 ? "text-[clamp(1.75rem,4.2vw,3rem)] leading-none" : ""}`} title={name}>
               {name}
             </h1>
-            {canBlend && (
+            {(canBlend || canFollow) && (
               <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                {canFollow && <FollowUserButton userId={profileUserId} name={name} />}
+                {canBlend && (
                 <button
                   type="button"
                   disabled={createBlend.isPending}
                   onClick={() => createBlend.mutate()}
-                  className="action-primary"
+                  className={canFollow ? "action-secondary" : "action-primary"}
                 >
                   {createBlend.isPending ? (
                     <SpinnerIcon width={16} height={16} className="animate-spin" />
@@ -144,6 +153,7 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
                   )}
                   {createBlend.isPending ? "Blend wird erstellt…" : "Blend erstellen"}
                 </button>
+                )}
               </div>
             )}
           </div>

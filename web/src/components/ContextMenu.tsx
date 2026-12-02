@@ -15,6 +15,8 @@ export interface ContextMenuItem {
   /** Render the item as a link (e.g. a file download) instead of a button. */
   href?: string;
   download?: boolean | string;
+  /** Short trailing count or tag, e.g. the number of unread items. */
+  badge?: string;
 }
 
 const MENU_WIDTH = 264;
@@ -114,6 +116,11 @@ export default function ContextMenu({
               </span>
             )}
             <span className="min-w-0 flex-1 truncate">{it.label}</span>
+            {it.badge && (
+              <span className="shrink-0 rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10.5px] font-bold leading-none tabular-nums text-background">
+                {it.badge}
+              </span>
+            )}
           </>
         );
         const activate = () => {

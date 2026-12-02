@@ -26,6 +26,9 @@ const apiResolver = registerHooks({
     if (specifier === "@/lib/releaseRadar") {
       return nextResolve(new URL("../src/lib/releaseRadar.ts", import.meta.url).href, context);
     }
+    if (specifier === "@/lib/sendToFriend") {
+      return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
+    }
     return nextResolve(specifier, context);
   },
 });
@@ -86,6 +89,7 @@ const iconsStub = moduleUrl(`
   export const UserPlusIcon = ${emptyIcon};
   export const SearchIcon = ${emptyIcon};
   export const RadioIcon = ${emptyIcon};
+  export const SendIcon = ${emptyIcon};
   export const DedupIcon = ${emptyIcon};
 `);
 const feedbackIconsStub = moduleUrl(`
@@ -204,6 +208,12 @@ const commonStubs = {
   ),
   "@/store/toast": moduleUrl(
     `export const toast = { success() {}, error() {}, info() {} };`,
+  ),
+  "@/hooks/useSendToFriend": moduleUrl(
+    `export const useCanUseSocial = () => globalThis.__collabFixture.canSendToFriends ?? false;`,
+  ),
+  "@/store/sendToFriend": moduleUrl(
+    `export const openSendToFriend = (target) => { globalThis.__collabFixture.sentTarget = target; };`,
   ),
   "@/store/addToPlaylist": moduleUrl(
     `export const useAddToPlaylistStore = (selector) => selector({ track: globalThis.__collabFixture.addModal.track, session: globalThis.__collabFixture.addModal.session, close() {} });`,
