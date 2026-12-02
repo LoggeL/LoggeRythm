@@ -405,6 +405,9 @@ class RadarPreloaderTests(StorageBackedTestCase):
 class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
     def setUp(self) -> None:
         super().setUp()
+        with home._radar_cache.lock:
+            home._radar_cache.cache.clear()
+        self.addCleanup(home._radar_cache.cache.clear)
         self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
         self.enterContext(patch.object(radar_preload, "_preloader", self.preloader))
         self.runs: list = []
@@ -461,8 +464,19 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
         self.assertTrue(entered.wait(timeout=5))
         self.assertFalse(self.runs[0].done())
         self.assertEqual(storage.cached_ids(), [])
-        # A second client asks meanwhile: same answer, no second run.
+        # A second client asks meanwhile: the cached radar answers, no second run.
         self.assertEqual([track["id"] for track in self.radar()], ["801", "803", "802"])
+        self.assertEqual(len(self.runs), 1)
+        # An explicit refresh rebuilds and reschedules, but the in-flight run
+        # still owns these tracks.
+        self.assertEqual(
+            [track["id"] for track in home.release_radar(
+                refresh=True,
+                user=SimpleNamespace(id=1),  # type: ignore[arg-type]
+                db=object(),  # type: ignore[arg-type]
+            )],
+            ["801", "803", "802"],
+        )
         self.assertIsNone(self.runs[1])
         release.set()
 
@@ -485,7 +499,11 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
         self.assertIn("FAILED for track 801: OSError: No space left on device", messages[0])
         self.assertIn("FAILED for track 803: OSError: No space left on device", messages[1])
         self.assertIn("2 of 2 track(s) FAILED", messages[2])
-        # The radar keeps working while the failed tracks are paused.
+        # The radar keeps working while the failed tracks are paused, and a
+        # rebuild does not retry them.
+        self.assertEqual([track["id"] for track in self.radar()], ["801", "803", "802"])
+        self.assertEqual(len(self.runs), 1)
+        home._radar_cache.cache.clear()
         self.assertEqual([track["id"] for track in self.radar()], ["801", "803", "802"])
         self.assertIsNone(self.runs[1])
         self.assertEqual(self.download.call_count, 2)

@@ -17,12 +17,28 @@ import {
 } from './partyModel';
 import type { PartyStreamHandlers } from './partyStream';
 
-/** Host broadcast cadence; guests extrapolate between broadcasts. */
+/**
+ * How often the host compares its player with what it last broadcast. The
+ * check is local; it only reaches the network on a discontinuity (seek, stall,
+ * drift) or when the keep-alive is due. Guests extrapolate in between.
+ */
 export const PARTY_BROADCAST_INTERVAL_MS = 3_000;
+/**
+ * Longest gap between two host broadcasts while nothing changed. Every PATCH
+ * that changes state is a server commit plus a full-party push to every member,
+ * and a 3 s cadence kept every phone's cellular radio awake for the whole Jam.
+ */
+export const PARTY_BROADCAST_KEEPALIVE_MS = 30_000;
 /** How often a following member compares its player with the host. */
 export const PARTY_FOLLOW_INTERVAL_MS = 1_000;
-/** Safety refetch in case the live stream stalls without closing. */
-export const PARTY_POLL_INTERVAL_MS = 20_000;
+/** How often the live stream's silence is checked. */
+export const PARTY_STREAM_WATCHDOG_INTERVAL_MS = 15_000;
+/**
+ * The server sends a frame or a `: ping` comment at least every 20 s; a stream
+ * that stayed silent this long is dead without having closed and is reopened
+ * (which also delivers the current party as its first frame).
+ */
+export const PARTY_STREAM_SILENCE_MS = 45_000;
 /** Reconnect delays after the live stream closes; the last one repeats. */
 export const PARTY_RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
 
@@ -105,12 +121,22 @@ function currentItemId(party: PartyState): number | null {
   return party.current_index < 0 ? null : party.tracks[party.current_index]?.id ?? null;
 }
 
+interface HostBroadcast {
+  /** deps.now() when sent: the host compares against its own clock, never the server's. */
+  atMs: number;
+  positionSec: number;
+  playing: boolean;
+  itemId: number | null;
+}
+
 interface Engine {
   code: string;
   closeStream: (() => void) | null;
   reconnectTimer: unknown;
   reconnectAttempt: number;
-  pollTimer: unknown;
+  watchdogTimer: unknown;
+  /** deps.now() of the last byte the live stream delivered (pings included). */
+  lastStreamActivityAt: number;
   followTimer: unknown;
   broadcastTimer: unknown;
   unsubscribePlayer: (() => void) | null;
@@ -119,6 +145,8 @@ interface Engine {
   synced: boolean;
   lastActiveItemId: number | null;
   lastIntent: boolean | null;
+  /** What the host last sent; the baseline for its local drift check. */
+  lastBroadcast: HostBroadcast | null;
   lastAppliedPlaybackRevision: number;
   forceApplyRemotePlayback: boolean;
   autoDjRequest?: string | null;
@@ -448,7 +476,8 @@ export class PartySession {
       closeStream: null,
       reconnectTimer: null,
       reconnectAttempt: 0,
-      pollTimer: null,
+      watchdogTimer: null,
+      lastStreamActivityAt: 0,
       followTimer: null,
       broadcastTimer: null,
       unsubscribePlayer: null,
@@ -457,6 +486,7 @@ export class PartySession {
       synced: false,
       lastActiveItemId: null,
       lastIntent: null,
+      lastBroadcast: null,
       lastAppliedPlaybackRevision: -1,
       forceApplyRemotePlayback: false,
       knownStoredIds: new Set<string>(),
@@ -472,7 +502,7 @@ export class PartySession {
     engine.closeStream?.();
     engine.closeStream = null;
     if (engine.reconnectTimer !== null) this.deps.clearTimeout(engine.reconnectTimer);
-    if (engine.pollTimer !== null) this.deps.clearInterval(engine.pollTimer);
+    if (engine.watchdogTimer !== null) this.deps.clearInterval(engine.watchdogTimer);
     if (engine.followTimer !== null) this.deps.clearInterval(engine.followTimer);
     if (engine.broadcastTimer !== null) this.deps.clearInterval(engine.broadcastTimer);
     engine.unsubscribePlayer?.();
@@ -502,11 +532,12 @@ export class PartySession {
 
   private startLive(engine: Engine): void {
     void this.connect(engine);
-    engine.pollTimer = this.deps.setInterval(() => {
-      this.reload().catch(() => {
-        // reload() already published the stale state with its cause.
-      });
-    }, PARTY_POLL_INTERVAL_MS);
+    // No periodic full GET while the stream is healthy: it already pushes every
+    // change, and its heartbeats prove it is alive.
+    engine.watchdogTimer = this.deps.setInterval(
+      () => this.checkStreamSilence(engine),
+      PARTY_STREAM_WATCHDOG_INTERVAL_MS,
+    );
     engine.followTimer = this.deps.setInterval(() => this.follow(engine), PARTY_FOLLOW_INTERVAL_MS);
     engine.broadcastTimer = this.deps.setInterval(
       () => this.broadcastTick(engine),
@@ -518,7 +549,12 @@ export class PartySession {
   private async connect(engine: Engine): Promise<void> {
     let close: () => void;
     try {
+      engine.lastStreamActivityAt = this.deps.now();
       close = await this.deps.openStream(engine.code, {
+        onActivity: () => {
+          if (this.engine !== engine) return;
+          engine.lastStreamActivityAt = this.deps.now();
+        },
         onState: (party) => {
           if (this.engine !== engine) return;
           engine.reconnectAttempt = 0;
@@ -547,6 +583,19 @@ export class PartySession {
       return;
     }
     engine.closeStream = close;
+  }
+
+  /** Reopen a stream that went silent without closing (e.g. a half-open socket). */
+  private checkStreamSilence(engine: Engine): void {
+    if (this.engine !== engine || engine.stopped || engine.exiting) return;
+    // Closed streams are already on their reconnect back-off.
+    if (engine.closeStream === null) return;
+    const silentMs = this.deps.now() - engine.lastStreamActivityAt;
+    if (silentMs < PARTY_STREAM_SILENCE_MS) return;
+    engine.closeStream();
+    engine.closeStream = null;
+    this.markStale(strings.party.loadFailed(strings.party.streamTimeout));
+    void this.connect(engine);
   }
 
   private scheduleReconnect(engine: Engine): void {
@@ -777,19 +826,53 @@ export class PartySession {
     if (engine.syncing || !engine.synced) return;
     const itemId = this.deps.activePartyItemId(engine.code);
     if (itemId === null || itemId !== currentItemId(party)) return;
-    this.broadcast(engine, this.deps.player.getSnapshot());
+    const snapshot = this.deps.player.getSnapshot();
+    if (!this.hostBroadcastDue(engine, snapshot, itemId)) return;
+    this.broadcast(engine, snapshot);
+  }
+
+  /**
+   * Whether guests' extrapolation from the last broadcast is no longer right:
+   * play state or entry changed, the host seeked or stalled (position off the
+   * extrapolated one by more than the guests' drift tolerance), or the
+   * keep-alive is due. Play/pause and track changes are also sent at once by
+   * onPlayerChange; this catches what that intent check cannot see.
+   */
+  private hostBroadcastDue(
+    engine: Engine,
+    snapshot: Readonly<PlayerSnapshot>,
+    itemId: number,
+  ): boolean {
+    const last = engine.lastBroadcast;
+    if (last === null) return true;
+    const playing = intendsToPlay(snapshot);
+    if (last.playing !== playing || last.itemId !== itemId) return true;
+    const now = this.deps.now();
+    const elapsedMs = now - last.atMs;
+    if (elapsedMs < 0 || elapsedMs >= PARTY_BROADCAST_KEEPALIVE_MS) return true;
+    const expected = last.positionSec + (playing ? elapsedMs / 1000 : 0);
+    return Math.abs(Math.max(0, snapshot.progress.position) - expected) > MAX_PARTY_DRIFT_SEC;
   }
 
   private broadcast(engine: Engine, snapshot: Readonly<PlayerSnapshot>): void {
     const party = this.state.party;
     if (party === null || party.current_index < 0) return;
-    this.report(
-      this.deps.repository.partySetPlayback(engine.code, {
-        is_playing: intendsToPlay(snapshot),
-        position_sec: Math.max(0, snapshot.progress.position),
-      }),
-      strings.party.broadcastFailed,
-    );
+    const sent: HostBroadcast = {
+      atMs: this.deps.now(),
+      positionSec: Math.max(0, snapshot.progress.position),
+      playing: intendsToPlay(snapshot),
+      itemId: this.deps.activePartyItemId(engine.code),
+    };
+    engine.lastBroadcast = sent;
+    const request = this.deps.repository.partySetPlayback(engine.code, {
+      is_playing: sent.playing,
+      position_sec: sent.positionSec,
+    });
+    // A failed broadcast never reached the guests: the next tick sends again.
+    request.catch(() => {
+      if (engine.lastBroadcast === sent) engine.lastBroadcast = null;
+    });
+    this.report(request, strings.party.broadcastFailed);
   }
 
   /** Followers: track the host's entry, play state and position. */

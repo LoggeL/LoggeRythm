@@ -34,10 +34,16 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
     def setUp(self) -> None:
         with dc._artist_albums_lock:
             dc._artist_albums_cache.clear()
+        for cache in (home._radar_cache, home._radar_album_cache):
+            with cache.lock:
+                cache.cache.clear()
 
     def tearDown(self) -> None:
         with dc._artist_albums_lock:
             dc._artist_albums_cache.clear()
+        for cache in (home._radar_cache, home._radar_album_cache):
+            with cache.lock:
+                cache.cache.clear()
 
     def test_artist_album_refresh_bypasses_and_replaces_cached_value(self) -> None:
         first_response = {"data": [{"id": "1", "title": "Old"}]}
@@ -196,6 +202,83 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 429)
         self.assertIn("Quota limit exceeded", caught.exception.detail)
         self.assertIn("1 of 2 artists", caught.exception.detail)
+
+class ReleaseRadarCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        for cache in (home._radar_cache, home._radar_album_cache):
+            with cache.lock:
+                cache.cache.clear()
+            self.addCleanup(cache.cache.clear)
+
+    def radar(self, *, refresh: bool = False, user_id: int = 1) -> list[dict]:
+        return home.release_radar(
+            refresh=refresh,
+            user=SimpleNamespace(id=user_id),  # type: ignore[arg-type]
+            db=object(),  # type: ignore[arg-type]
+        )
+
+    def test_repeat_requests_reuse_the_assembled_radar_until_refresh(self) -> None:
+        with (
+            patch.object(home, "_radar_artists", return_value=[_watched("42")]),
+            patch.object(
+                home, "_artist_new_tracks",
+                return_value=[{"id": "1", "title": "New", "release_date": "2026-11-30"}],
+            ) as new_tracks,
+        ):
+            first = self.radar()
+            second = self.radar()
+            self.assertEqual(new_tracks.call_count, 1)
+            self.radar(refresh=True)
+            self.assertEqual(new_tracks.call_count, 2)
+            # Another listener never shares this listener's radar.
+            self.radar(user_id=2)
+            self.assertEqual(new_tracks.call_count, 3)
+
+        self.assertEqual([t["id"] for t in first], ["1"])
+        self.assertEqual(first, second)
+
+    def test_changed_watch_list_rebuilds(self) -> None:
+        with patch.object(home, "_artist_new_tracks", return_value=[]) as new_tracks:
+            with patch.object(home, "_radar_artists", return_value=[_watched("42")]):
+                self.radar()
+            with patch.object(
+                home, "_radar_artists", return_value=[_watched("42"), _watched("43")]
+            ):
+                self.radar()
+        self.assertEqual(new_tracks.call_count, 3)
+
+    def test_failed_radar_is_not_cached(self) -> None:
+        with (
+            patch.object(home, "_radar_artists", return_value=[_watched("42")]),
+            patch.object(
+                home, "_artist_new_tracks",
+                side_effect=[dc.DeezerClientError("upstream unavailable"), []],
+            ) as new_tracks,
+        ):
+            with self.assertRaises(HTTPException):
+                self.radar()
+            self.assertEqual(self.radar(), [])
+        self.assertEqual(new_tracks.call_count, 2)
+
+    def test_account_deletion_discards_only_that_listeners_radar(self) -> None:
+        home._radar_cache.put((1, date.today(), ()), [])
+        home._radar_cache.put((2, date.today(), ()), [])
+        self.assertEqual(home.discard_release_radar(1), 1)
+        self.assertEqual(list(home._radar_cache.cache), [(2, date.today(), ())])
+
+    def test_radar_album_lookups_are_shared_and_copied(self) -> None:
+        detail = {"release_date": "2026-11-30", "tracks": [{"id": "1", "title": "A"}]}
+        with patch.object(dc, "album_detail", return_value=detail) as album_detail:
+            first = home._radar_album_detail("9", 2, refresh=False)
+            first["tracks"][0]["release_date"] = "mutated"
+            second = home._radar_album_detail("9", 2, refresh=False)
+            self.assertEqual(album_detail.call_count, 1)
+            self.assertNotIn("release_date", second["tracks"][0])
+            # A different slot count is a different lookup.
+            home._radar_album_detail("9", 1, refresh=False)
+            self.assertEqual(album_detail.call_count, 2)
+            home._radar_album_detail("9", 2, refresh=True)
+            self.assertEqual(album_detail.call_count, 3)
 
 
 if __name__ == "__main__":

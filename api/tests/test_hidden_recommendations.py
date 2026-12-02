@@ -120,6 +120,9 @@ class HiddenApiTestCase(unittest.TestCase):
         with home._section_cache.lock:
             home._section_cache.cache.clear()
             home._section_cache.inflight.clear()
+        for cache in (home._radar_cache, home._radar_album_cache):
+            with cache.lock:
+                cache.cache.clear()
 
     def tearDown(self) -> None:
         app.dependency_overrides.pop(get_db, None)

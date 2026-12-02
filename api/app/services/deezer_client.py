@@ -1268,13 +1268,34 @@ def search_playlists(query: str) -> list[dict]:
     return deepcopy(_search_playlists_flights.get(key, load))
 
 
+# Global charts and the genre list are the same for every listener; cache them
+# so /api/charts and /api/genres stop spending the shared public quota on every
+# call. Failures raise and are never cached; callers get deep copies.
+_CHARTS_TTL_SEC = 1800
+_charts_flights = SingleFlightTtlCache[str, list[dict]](
+    ttl_seconds=_CHARTS_TTL_SEC, max_entries=1, max_inflight=1,
+)
+_GENRES_TTL_SEC = 24 * 3600
+_genres_flights = SingleFlightTtlCache[str, list[dict]](
+    ttl_seconds=_GENRES_TTL_SEC, max_entries=1, max_inflight=1,
+)
+
+
 def charts() -> list[dict]:
+    return deepcopy(_charts_flights.get("global", _load_charts))
+
+
+def _load_charts() -> list[dict]:
     data = _public_get("/chart")
     tracks = (data.get("tracks") or {}).get("data") or []
     return dedupe_public_tracks(normalize_public_tracks(tracks, enrich_missing_details=False), fetch_record_types=False)
 
 
 def genres() -> list[dict]:
+    return deepcopy(_genres_flights.get("all", _load_genres))
+
+
+def _load_genres() -> list[dict]:
     data = _public_get("/genre")
     items = data.get("data") or []
     out = []

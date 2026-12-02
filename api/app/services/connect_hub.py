@@ -841,9 +841,20 @@ class ConnectHub:
                     or room.playback.is_playing != prev_pb.is_playing
                 )
                 social_changed = track_or_play_changed
+                queue_length_changed = len(room.playback.queue) != len(prev_pb.queue)
+                if not track_or_play_changed and not queue_length_changed:
+                    # A plain position tick (every 3 s while playing): the
+                    # active device already has this state, so echoing the full
+                    # queue back only costs it a decode and a re-render. Other
+                    # devices still get the full frame; with none, skip the send.
+                    recipients = [
+                        device for device in room.devices.values() if device is not conn
+                    ]
+                    if not recipients:
+                        state_payload = None
                 should_persist = (
                     track_or_play_changed
-                    or len(room.playback.queue) != len(prev_pb.queue)
+                    or queue_length_changed
                     or not room.playback.is_playing
                     or (now_mono - room.last_persisted_mono) >= _PERSIST_INTERVAL_SEC
                 )

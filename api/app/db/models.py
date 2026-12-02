@@ -402,6 +402,10 @@ class Play(Base):
     __tablename__ = "plays"
     __table_args__ = (
         Index("uq_play_user_event_id", "user_id", "event_id", unique=True),
+        # Nearly every history query filters by user and a played_at range or
+        # order (history paging, stats windows, radar, Tagesmix seeds). The
+        # implicit rowid makes the (played_at desc, id desc) cursor sort-free.
+        Index("ix_plays_user_played_at", "user_id", "played_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
