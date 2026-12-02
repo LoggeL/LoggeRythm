@@ -177,10 +177,17 @@ internal object LoggeRythmWrappedGeometry {
    * 1.5u seam. Small formats (Quadrat, sparse Hochformat) cannot fit hundreds of 1.5u seams, which
    * would leave a negative height for the active strata, so seams shrink until they take at most
    * half of the core (same rule as web `painters/bohrkern.ts`).
+   *
+   * A day is inactive (a seam) when it has no plays, not when it has no seconds: the server can
+   * send plays > 0 with sec 0 when none of the day's plays has a duration. Such a day is active
+   * and gets height usable·0/listening_sec = 0, exactly as on web.
    */
-  fun coreStrata(daySecs: IntArray, listeningSec: Int, top: Double, height: Double, u: Double): List<WStratum> {
+  fun coreStrata(dayPlays: IntArray, daySecs: IntArray, listeningSec: Int, top: Double, height: Double, u: Double): List<WStratum> {
+    if (dayPlays.size != daySecs.size) {
+      throw IllegalArgumentException("wrapped.bohrkern: ${dayPlays.size} play counts for ${daySecs.size} days")
+    }
     if (!(listeningSec > 0)) throw IllegalStateException("wrapped.bohrkern: no listening time (listening_sec $listeningSec)")
-    val inactive = daySecs.count { it <= 0 }
+    val inactive = dayPlays.count { it == 0 }
     val seam = if (inactive > 0) min(1.5 * u, 0.5 * height / inactive) else 1.5 * u
     val usable = height - seam * inactive
     if (!(usable > 0)) {
@@ -188,7 +195,7 @@ internal object LoggeRythmWrappedGeometry {
     }
     var y = top
     return daySecs.mapIndexed { day, sec ->
-      if (sec <= 0) {
+      if (dayPlays[day] == 0) {
         WStratum(day, y, seam, false).also { y += seam }
       } else {
         val h = usable * sec / listeningSec

@@ -83,8 +83,8 @@ export function layoutFor(comp: Composition): LayoutResult {
 }
 
 /**
- * Render a full poster (p = 1) into a new canvas. Die Fünf always prints its first countdown
- * step (#n): the guess board that opens the story chapter is never a poster.
+ * Render a full poster (p = 1) into a new canvas. Die Fünf always prints #2 ({@link fuenfPosterStep},
+ * same as Android): the guess board that opens the story chapter is never a poster.
  */
 export function renderPosterCanvas(scene: Scene, key: StageKey, format: Format, opts: PaintOptions, width = FORMAT_SIZE[format][0]): HTMLCanvasElement {
   const step = key === "die_fuenf" ? fuenfPosterStep(scene.data) : opts.step;

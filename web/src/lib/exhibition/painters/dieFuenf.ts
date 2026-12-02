@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { fmtDate, fmtDuration, fmtInt } from "../format";
 import { rillenNotchLength, rillenPoint, type Rect } from "../geometry";
 import { blurredImage, displayText, drawCropped, drawImageSlot, mono } from "../draw";
@@ -39,9 +39,13 @@ export function fuenfStepOfRank(data: PaintEnv["data"], rank: number): number {
   return f.entries.length - rank + (withGuess ? 1 : 0);
 }
 
-/** Step the Druckstudio prints: the first countdown step (#n), never the guess board. */
+/**
+ * Step every Die Fünf poster prints (Druckstudio, thumbnails, Katalog): #2, the last countdown
+ * step before the Ohrwurm, never the guess board. #2 is a countdown step with and without the
+ * guess. The Android Druckstudio (`posterRequestFor` in PosterStudioSheet.tsx) prints the same.
+ */
 export function fuenfPosterStep(data: PaintEnv["data"]): number {
-  return fuenfStepOfRank(data, need(data.die_fuenf, "die_fuenf").entries.length);
+  return fuenfStepOfRank(data, 2);
 }
 
 export function fuenfEntryForStep(env: PaintEnv): ExFiveEntry {
@@ -92,7 +96,7 @@ export const dieFuenf: Painter = {
     const track = data.tracks[e.track];
     const since = fmtDate(e.first_local.slice(0, 10), data.year);
     const notes = [
-      opts.zahlen ? t("fuenf.stats", { plays: fmtInt(e.plays), dur: fmtDuration(e.sec), date: since }) : t("fuenf.statsNoNumbers", { date: since }),
+      opts.zahlen ? tn("fuenf.stats", e.plays, { plays: fmtInt(e.plays), dur: fmtDuration(e.sec), date: since }) : t("fuenf.statsNoNumbers", { date: since }),
     ];
     if (opts.zahlen) notes.push(t("fuenf.binge", { n: e.binge.plays, date: fmtDate(e.binge.date, data.year) }));
     const title = opts.abstrakt ? `#${e.rank}` : track.title;

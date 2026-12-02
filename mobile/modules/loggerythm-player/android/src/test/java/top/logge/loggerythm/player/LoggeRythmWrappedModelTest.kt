@@ -168,6 +168,14 @@ class LoggeRythmWrappedModelTest {
     assertEquals("Die meisten Entdeckungen: Mai (1 neuer Künstler).", de.tn("fries.discovery", 1, "month" to "Mai", "n" to "1"))
     assertEquals("Häufigster Gast: Ava (1 Play als Feature).", de.tn("sternbild.guest", 1, "name" to "Ava", "plays" to "1"))
     assertEquals("1 TAG", de.tn("cat.webteppich", 1, "days" to "1"))
+    assertEquals("1 PLAY · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 1, "n" to "1"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
+    assertEquals("2 PLAYS · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 2, "n" to "2"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
+    assertEquals("12 PLAYS · 1 TAG", de.tn("ohrwurm.material", 1, "plays" to "12", "days" to "1"))
+    assertEquals(
+      "3 Plays, 9 min — 1 Song.",
+      de.t("salon.lead", "plays" to de.tn("count.plays", 3, "n" to "3"), "dur" to "9 min", "distinct" to de.tn("salon.distinct", 1, "n" to "1")),
+    )
+    assertEquals("1 PORTRAIT, 2 ALBUMS NOT LOADABLE.", en.t("finissage.noteFailures", "parts" to listOf(en.tn("count.portraitsCaps", 1, "n" to "1"), en.tn("count.albumsCaps", 2, "n" to "2")).joinToString(", ")))
     assertEquals("Heard in full: 1 album.", en.tn("regal.complete", 1, "n" to "1"))
     assertEquals("After that the song played 1 more time.", en.tn("ersterTon.repeat", 1, "n" to "1"))
     assertEquals("After that the song played 4 more times.", en.tn("ersterTon.repeat", 4L, "n" to "4"))

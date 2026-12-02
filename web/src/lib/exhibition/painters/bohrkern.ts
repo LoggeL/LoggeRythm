@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtHoursNumber, fmtInt, quote } from "../format";
 import { line, measureMono, mono } from "../draw";
 import { rgba } from "../color";
@@ -64,7 +64,7 @@ function callouts(env: PaintEnv): { day: number; text: string }[] {
   if (gap) {
     items.push({
       day: gap.start_index,
-      text: t("bohrkern.calloutGap", { start: fmtDateMono(gap.start, data.year), end: fmtDateMono(gap.end, data.year), days: gap.days }),
+      text: tn("bohrkern.calloutGap", gap.days, { start: fmtDateMono(gap.start, data.year), end: fmtDateMono(gap.end, data.year), days: gap.days }),
     });
   }
   const s = b.longest_session;

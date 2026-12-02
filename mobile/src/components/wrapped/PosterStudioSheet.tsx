@@ -38,8 +38,8 @@ export const THUMB_WIDTH_PX = 270;
 export const PREVIEW_WIDTH_PX = 720;
 
 /**
- * Poster request for one exhibit: Die Fünf prints its last countdown step (#2), never the guess
- * board — the step index depends on whether the chapter opens with the guess.
+ * Poster request for one exhibit: Die Fünf prints #2, never the guess board — the step index
+ * depends on whether the chapter opens with the guess. Web prints the same (`fuenfPosterStep`).
  */
 export function posterRequestFor(ex: WrappedExhibition, id: ExhibitId): PosterRequest {
   if (id !== 'die_fuenf') return { id };

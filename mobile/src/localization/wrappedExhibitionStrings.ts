@@ -21,6 +21,13 @@ export interface WrappedExhibitionCatalog {
 }
 
 const de: Record<string, string> = {
+  // Count parts for templates that hold more than one count (each picks its own singular)
+  'count.plays': '{n} Plays',
+  'count.playsCaps': '{n} PLAYS',
+  'count.daysCaps': '{n} TAGE',
+  'count.coversCaps': '{n} COVER',
+  'count.portraitsCaps': '{n} PORTRÄTS',
+  'count.albumsCaps': '{n} ALBEN',
   // Frame chrome
   'header.title': 'HÖRJAHR {year}',
   'header.vorpremiere': 'HÖRJAHR {year} · VORPREMIERE',
@@ -69,7 +76,7 @@ const de: Record<string, string> = {
   'vernissage.leadSampled':
     '{plays} Mal hast du {yearPhrase} auf Play gedrückt. Jeder Punkt hier steht für {ppp} davon – in der Reihenfolge, in der sie passiert sind.',
   'vernissage.leadNoCount': 'Jeder Punkt hier ist ein Play – in der Reihenfolge, in der sie passiert sind.',
-  'vernissage.material': '{plays} PLAYS · {days} TAGE',
+  'vernissage.material': '{plays} · {days}',
   'vernissage.masse': '{days} TAGE × 24 STUNDEN',
   'vernissage.footnote': 'GRISAILLE: {pct} % OHNE VERMESSENES COVER',
   // 02 Der erste Ton
@@ -179,7 +186,8 @@ const de: Record<string, string> = {
   'regal.masse': '{n} RÜCKEN',
   // 11 Salonhängung
   'salon.eyebrow': 'IN DER MITTE DER WAND',
-  'salon.lead': '{plays} Plays, {dur} — {distinct} verschiedene Songs.',
+  'salon.lead': '{plays}, {dur} — {distinct}.',
+  'salon.distinct': '{n} verschiedene Songs',
   'salon.leadNoCount': '{share} % deiner Hörzeit gehörten dieser Wand.',
   'salon.top': 'Am häufigsten: „{title}“.',
   'salon.first': 'Dieses Jahr zuerst am {date}.',
@@ -251,7 +259,7 @@ const de: Record<string, string> = {
   'finissage.noteSampling': '1 PUNKT ≈ {ppp} PLAYS.',
   'finissage.noteTempo': 'TEMPO VERMESSEN: {pct} %.',
   'finissage.noteTaktDefault': 'TAKT: STANDARD – ZU WENIG TEMPODATEN.',
-  'finissage.noteFailures': '{covers} COVER, {portraits} PORTRÄTS, {albums} ALBEN NICHT LADBAR.',
+  'finissage.noteFailures': '{parts} NICHT LADBAR.',
   'finissage.noteDevice': '{n} BILDER AUF DIESEM GERÄT NICHT LADBAR.',
   'finissage.noteDuration': 'ABSPIELZEIT = VOLLE LÄNGE GESTARTETER TITEL.',
   'finissage.material': '{n} EXPONATE',
@@ -354,6 +362,12 @@ const de: Record<string, string> = {
 };
 
 const en: Record<string, string> = {
+  'count.plays': '{n} plays',
+  'count.playsCaps': '{n} PLAYS',
+  'count.daysCaps': '{n} DAYS',
+  'count.coversCaps': '{n} COVERS',
+  'count.portraitsCaps': '{n} PORTRAITS',
+  'count.albumsCaps': '{n} ALBUMS',
   'header.title': 'YEAR IN SOUND {year}',
   'header.vorpremiere': 'YEAR IN SOUND {year} · PREVIEW',
   'edition.vorpremiere': 'PREVIEW · AS OF {date}',
@@ -398,7 +412,7 @@ const en: Record<string, string> = {
   'vernissage.leadSampled':
     'You pressed play {plays} times {yearPhrase}. Every dot here stands for {ppp} of them – in the order they happened.',
   'vernissage.leadNoCount': 'Every dot here is one play – in the order they happened.',
-  'vernissage.material': '{plays} PLAYS · {days} DAYS',
+  'vernissage.material': '{plays} · {days}',
   'vernissage.masse': '{days} DAYS × 24 HOURS',
   'vernissage.footnote': 'GRISAILLE: {pct}% WITHOUT A MEASURED COVER',
   'ersterTon.eyebrow': '{date} · {time}',
@@ -498,7 +512,8 @@ const en: Record<string, string> = {
   'regal.material': '{n} ALBUMS',
   'regal.masse': '{n} SPINES',
   'salon.eyebrow': 'IN THE MIDDLE OF THE WALL',
-  'salon.lead': '{plays} plays, {dur} — {distinct} different songs.',
+  'salon.lead': '{plays}, {dur} — {distinct}.',
+  'salon.distinct': '{n} different songs',
   'salon.leadNoCount': '{share}% of your listening belonged to this wall.',
   'salon.top': 'Most played: “{title}”.',
   'salon.first': 'First heard this year on {date}.',
@@ -565,7 +580,7 @@ const en: Record<string, string> = {
   'finissage.noteSampling': '1 DOT ≈ {ppp} PLAYS.',
   'finissage.noteTempo': 'TEMPO MEASURED: {pct}%.',
   'finissage.noteTaktDefault': 'BEAT: DEFAULT – TOO LITTLE TEMPO DATA.',
-  'finissage.noteFailures': '{covers} COVERS, {portraits} PORTRAITS, {albums} ALBUMS NOT LOADABLE.',
+  'finissage.noteFailures': '{parts} NOT LOADABLE.',
   'finissage.noteDevice': '{n} IMAGES NOT LOADABLE ON THIS DEVICE.',
   'finissage.noteDuration': 'PLAY TIME = FULL LENGTH OF STARTED TRACKS.',
   'finissage.material': '{n} EXHIBITS',
@@ -665,7 +680,8 @@ const en: Record<string, string> = {
   'chrome.previewNote': 'Preview – the year is still running.',
 };
 
-// Singular count forms. The first seven DE entries match the web `SINGULAR` map word for word.
+// Singular count forms. Every key that is also a web template and has a real DE singular must be in
+// the web `SINGULAR` map too (enforced by a test), so a year reads the same on both platforms.
 // DE entries equal to their plural („{n} TITEL“, „{n} Mal“, „{runs}-mal“) exist because EN needs a
 // singular there and both locales share one key set.
 const deSingular: Record<string, string> = {
@@ -693,6 +709,16 @@ const deSingular: Record<string, string> = {
   'fuenf.stats': '{plays} Play · {dur} · seit {date}',
   'ohrwurm.pause': 'PAUSE {days} TAG',
   'ohrwurm.factOpener': 'Dein Starttitel an {n} Tag.',
+  'ohrwurm.material': '{plays} PLAYS · {days} TAG',
+  'sternbild.masse': '{n} STERNBILD',
+  'cat.vernissage': '{plays} PLAY',
+  'salon.distinct': '{n} Song',
+  'count.plays': '{n} Play',
+  'count.playsCaps': '{n} PLAY',
+  'count.daysCaps': '{n} TAG',
+  'count.coversCaps': '{n} COVER',
+  'count.portraitsCaps': '{n} PORTRÄT',
+  'count.albumsCaps': '{n} ALBUM',
 };
 
 const enSingular: Record<string, string> = {
@@ -720,6 +746,16 @@ const enSingular: Record<string, string> = {
   'fuenf.stats': '{plays} play · {dur} · since {date}',
   'ohrwurm.pause': 'PAUSE {days} DAY',
   'ohrwurm.factOpener': 'Your opening track on {n} day.',
+  'ohrwurm.material': '{plays} PLAYS · {days} DAY',
+  'sternbild.masse': '{n} CONSTELLATION',
+  'cat.vernissage': '{plays} PLAY',
+  'salon.distinct': '{n} song',
+  'count.plays': '{n} play',
+  'count.playsCaps': '{n} PLAY',
+  'count.daysCaps': '{n} DAY',
+  'count.coversCaps': '{n} COVER',
+  'count.portraitsCaps': '{n} PORTRAIT',
+  'count.albumsCaps': '{n} ALBUM',
 };
 
 export const WRAPPED_EXHIBITION_CATALOGS: Readonly<Record<AppLocale, WrappedExhibitionCatalog>> = {

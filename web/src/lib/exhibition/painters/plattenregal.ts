@@ -46,7 +46,7 @@ export const plattenregal: Painter = {
     let lead: string | null = null;
     if (!opts.abstrakt) {
       lead = opts.zahlen
-        ? t("regal.lead", { album: top.title, artist: top.artist, plays: fmtInt(top.plays) })
+        ? tn("regal.lead", top.plays, { album: top.title, artist: top.artist, plays: fmtInt(top.plays) })
         : t("regal.leadPlain", { album: top.title, artist: top.artist });
     }
     const notes: string[] = [];
@@ -63,7 +63,7 @@ export const plattenregal: Painter = {
     if (metaFails.length > 0) {
       footnotes.push(
         opts.abstrakt
-          ? t("regal.footMetaCount", { n: metaFails.length })
+          ? tn("regal.footMetaCount", metaFails.length, { n: metaFails.length })
           : t("regal.footMeta", { titles: metaFails.map((f) => f.title.toUpperCase()).join(", ") }),
       );
     }

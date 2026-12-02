@@ -2,6 +2,7 @@ package top.logge.loggerythm.player
 
 import kotlin.math.PI
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -183,7 +184,8 @@ class LoggeRythmWrappedGeometryTest {
       for (activeDays in listOf(3, 25, 150, 336)) {
         val label = "$format ${size.first.toInt()}x${size.second.toInt()} / $activeDays active days"
         val secs = IntArray(365) { day -> if (day < activeDays) 600 + (day * 37) % 5400 else 0 }
-        val strata = G.coreStrata(secs, secs.sum(), top, height, grid.u)
+        val plays = IntArray(secs.size) { if (secs[it] > 0) 1 else 0 }
+        val strata = G.coreStrata(plays, secs, secs.sum(), top, height, grid.u)
         assertEquals(label, 365, strata.size)
         strata.forEach { st -> assertTrue("$label: day ${st.dayIndex} has height ${st.h}", st.h > 0) }
         strata.zipWithNext { a, b -> assertEquals("$label: day ${b.dayIndex} starts where ${a.dayIndex} ends", a.y + a.h, b.y, eps) }
@@ -198,10 +200,27 @@ class LoggeRythmWrappedGeometryTest {
   @Test
   fun bohrkernKeepsTheSpecSeamWhenItFitsAndFailsLoudlyWithoutListeningTime() {
     val secs = IntArray(10) { if (it % 2 == 0) 100 else 0 }
-    val strata = G.coreStrata(secs, 500, 0.0, 1000.0, 1.0)
+    val plays = IntArray(10) { if (it % 2 == 0) 3 else 0 }
+    val strata = G.coreStrata(plays, secs, 500, 0.0, 1000.0, 1.0)
     assertEquals(1.5, strata[1].h, eps)
     assertEquals((1000.0 - 5 * 1.5) / 5, strata[0].h, eps)
-    val error = assertThrows(IllegalStateException::class.java) { G.coreStrata(secs, 0, 0.0, 1000.0, 1.0) }
+    val error = assertThrows(IllegalStateException::class.java) { G.coreStrata(plays, secs, 0, 0.0, 1000.0, 1.0) }
     assertTrue(error.message!!.contains("listening"))
+    val mismatch = assertThrows(IllegalArgumentException::class.java) { G.coreStrata(IntArray(9), secs, 500, 0.0, 1000.0, 1.0) }
+    assertTrue(mismatch.message!!.contains("9 play counts for 10 days"))
+  }
+
+  @Test
+  fun bohrkernTreatsADayWithPlaysButNoSecondsAsActiveLikeWeb() {
+    // Day 1 has plays whose durations are all unknown (sec 0): active with zero height, no seam.
+    val secs = intArrayOf(100, 0, 0, 100)
+    val plays = intArrayOf(2, 4, 0, 1)
+    val strata = G.coreStrata(plays, secs, 200, 0.0, 1000.0, 1.0)
+    assertTrue(strata[1].active)
+    assertEquals(0.0, strata[1].h, eps)
+    assertFalse(strata[2].active)
+    assertEquals(1.5, strata[2].h, eps)
+    assertEquals((1000.0 - 1.5) / 2, strata[0].h, eps)
+    assertEquals(1000.0, strata.last().y + strata.last().h, eps)
   }
 }

@@ -34,7 +34,7 @@ export const webteppich: Painter = {
     const notes: string[] = [];
     const gap = data.streaks.longest_gap;
     if (gap && !opts.abstrakt) {
-      notes.push(t("webteppich.gap", { days: gap.days, title: data.tracks[gap.comeback.track].title, date: fmtDate(gap.comeback.date, data.year) }));
+      notes.push(tn("webteppich.gap", gap.days, { days: gap.days, title: data.tracks[gap.comeback.track].title, date: fmtDate(gap.comeback.date, data.year) }));
     }
     if (data.streaks.current) notes.push(tn("webteppich.current", data.streaks.current.days, { days: data.streaks.current.days }));
     notes.push(tn("webteppich.month", w.busiest_month.active_days, { month: monthName(w.busiest_month.month), n: w.busiest_month.active_days }));

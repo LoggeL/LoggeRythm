@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { fmtDate, fmtDuration, fmtInt, quote } from "../format";
 import { developMatrix, salonFrame, type Rect } from "../geometry";
 import { drawCropped, drawImageSlot, goldGradient, matrixImage, measureMono, mono } from "../draw";
@@ -106,9 +106,10 @@ export const salon: Painter = {
     const s = need(data.salon, "salon");
     const first = s.artists[0];
     const name = data.artists[first.artist].name;
+    const distinct = tn("salon.distinct", first.distinct_tracks, { n: first.distinct_tracks });
     const lead = opts.zahlen
-      ? t("salon.lead", { plays: fmtInt(first.plays), dur: fmtDuration(first.sec), distinct: first.distinct_tracks })
-      : t("salon.leadNoNumbers", { distinct: first.distinct_tracks, share: first.share_pct });
+      ? t("salon.lead", { plays: tn("count.plays", first.plays, { n: fmtInt(first.plays) }), dur: fmtDuration(first.sec), distinct })
+      : t("salon.leadNoNumbers", { distinct, share: first.share_pct });
     const notes: string[] = [];
     if (!opts.abstrakt) notes.push(t("salon.top", { title: data.tracks[first.top_track].title }));
     notes.push(t("salon.first", { date: fmtDate(first.first_local.slice(0, 10), data.year) }));
@@ -118,7 +119,7 @@ export const salon: Painter = {
     }
     const failed = s.artists.filter((a) => pictureFailed(env, a));
     const footnotes = failed.length && !opts.abstrakt
-      ? [t("salon.footnote", { n: failed.length, names: failed.map((a) => data.artists[a.artist].name.toUpperCase()).join(", ") })]
+      ? [tn("salon.footnote", failed.length, { n: failed.length, names: failed.map((a) => data.artists[a.artist].name.toUpperCase()).join(", ") })]
       : [];
     return {
       ...baseCopy("salon"),

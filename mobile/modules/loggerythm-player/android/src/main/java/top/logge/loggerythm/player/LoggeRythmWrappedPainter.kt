@@ -614,7 +614,11 @@ internal class LoggeRythmWrappedPainter(
         TItem(TKind.LINE, subtitle, 0.66, 0.88),
         TItem(TKind.LEAD, lead, 0.70, 0.90),
       ),
-      material = s.t("vernissage.material", "plays" to n(m.totals.playCount), "days" to n(m.totals.activeDays)),
+      material = s.t(
+        "vernissage.material",
+        "plays" to s.tn("count.playsCaps", m.totals.playCount, "n" to n(m.totals.playCount)),
+        "days" to s.tn("count.daysCaps", m.totals.activeDays, "n" to n(m.totals.activeDays)),
+      ),
       masse = s.t("vernissage.masse", "days" to m.totals.daysInYear),
       footnotes = if (v.grisaillePct > 0) listOf(s.t("vernissage.footnote", "pct" to v.grisaillePct)) else emptyList(),
       werkschildFrom = 0.85,
@@ -829,7 +833,7 @@ internal class LoggeRythmWrappedPainter(
     val top = art.y + 0.06 * art.h
     val height = art.bottom - top
     val days = m.calendar.size
-    val strata = G.coreStrata(IntArray(days) { m.calendar[it].sec }, m.totals.listeningSec, top, height, u)
+    val strata = G.coreStrata(IntArray(days) { m.calendar[it].plays }, IntArray(days) { m.calendar[it].sec }, m.totals.listeningSec, top, height, u)
     val e = G.settle(G.layer(p, 0.0, 0.55))
     val ry = 0.12 * width
     val clip = Path().apply {
@@ -1357,7 +1361,7 @@ internal class LoggeRythmWrappedPainter(
     return ExhibitText(
       items = listOf(TItem(TKind.EYEBROW, s.t("sternbild.eyebrow"), 0.8, 0.95), head, TItem(TKind.LEAD, lead, 0.85, 1.0)) + lines,
       material = s.t("sternbild.material", "nodes" to sb.nodes.size, "edges" to sb.edges.size),
-      masse = s.t("sternbild.masse", "n" to sb.constellations.size),
+      masse = s.tn("sternbild.masse", sb.constellations.size, "n" to sb.constellations.size),
       footnotes = emptyList(),
       werkschildFrom = 0.9,
       alt = altFor("sternbild", if (o.zahlen) "${n(sb.uniqueArtists)} ${s.t("sternbild.eyebrow")}." else null, lead),
@@ -1574,7 +1578,12 @@ internal class LoggeRythmWrappedPainter(
     val first = sl.artists[0]
     val name = if (o.abstrakt) s.t("title.salon") else m.artist(first.artist).name
     val lead = if (o.zahlen) {
-      s.t("salon.lead", "plays" to n(first.plays), "dur" to dur(first.sec), "distinct" to n(first.distinctTracks))
+      s.t(
+        "salon.lead",
+        "plays" to s.tn("count.plays", first.plays, "n" to n(first.plays)),
+        "dur" to dur(first.sec),
+        "distinct" to s.tn("salon.distinct", first.distinctTracks, "n" to n(first.distinctTracks)),
+      )
     } else {
       s.t("salon.leadNoCount", "share" to first.sharePct)
     }
@@ -1917,7 +1926,7 @@ internal class LoggeRythmWrappedPainter(
     return ExhibitText(
       items = listOf(TItem(TKind.EYEBROW, eyebrow, 0.2, 0.4), TItem(TKind.TITLE, heading, 0.25, 0.45)) +
         listOfNotNull(lead?.let { TItem(TKind.LEAD, it, 0.3, 0.5) }) + facts.map { TItem(TKind.LINE, it, 0.85, 1.0) },
-      material = s.t("ohrwurm.material", "plays" to n(ow.plays), "days" to n(ow.daysPlayed)),
+      material = s.tn("ohrwurm.material", ow.daysPlayed, "plays" to n(ow.plays), "days" to n(ow.daysPlayed)),
       masse = s.t("ohrwurm.masse", "days" to m.totals.daysInYear),
       footnotes = emptyList(),
       werkschildFrom = 0.88,
@@ -2083,12 +2092,13 @@ internal class LoggeRythmWrappedPainter(
   private fun catalogValue(id: String): String {
     if (o.abstrakt && id in setOf("erster_ton", "fluss", "plattenregal", "salon", "ohrwurm")) return s.t("cat.abstract")
     return when (id) {
-      "vernissage" -> if (o.zahlen) s.t("cat.vernissage", "plays" to n(m.totals.playCount)) else s.t("cat.vernissageNoCount")
+      "vernissage" -> if (o.zahlen) s.tn("cat.vernissage", m.totals.playCount, "plays" to n(m.totals.playCount)) else s.t("cat.vernissageNoCount")
       "erster_ton" -> s.t("cat.erster_ton", "title" to title(m.ersterTon.first.track).uppercase())
       "pigment" -> s.t("cat.pigment", "name" to pigmentName(0).uppercase())
       "bohrkern" -> if (o.zahlen) s.t("cat.bohrkern", "hours" to F.hours(m.totals.listeningSec, o.locale)) else s.t("cat.bohrkernNoCount", "pct" to if (m.totals.totalDays > 0) m.totals.activeDays * 100 / m.totals.totalDays else 0)
       "jahresuhr" -> s.t("cat.jahresuhr", "hour" to m.jahresuhr!!.peakHour)
-      "webteppich" -> m.streaks.longest?.let { s.tn("cat.webteppich", it.days, "days" to n(it.days)) } ?: "—"
+      "webteppich" -> m.streaks.longest?.let { s.tn("cat.webteppich", it.days, "days" to n(it.days)) }
+        ?: throw IllegalStateException("wrapped.webteppich: on show without a longest streak")
       "fries" -> s.t("cat.fries", "month" to month(m.fries!!.busiestMonth).uppercase())
       "fluss" -> s.t("cat.fluss", "artist" to m.artist(m.fluss!!.loyalArtist).name.uppercase())
       "sternbild" -> s.t("cat.sternbild", "n" to n(m.sternbild!!.uniqueArtists))
@@ -2122,9 +2132,12 @@ internal class LoggeRythmWrappedPainter(
       }
       add(s.t("finissage.noteTempo", "pct" to d.bpmCoveragePct))
       if (m.tempo.source == "default") add(s.t("finissage.noteTaktDefault"))
-      if (d.coversFailed.isNotEmpty() || d.artistPicturesFailed.isNotEmpty() || d.albumMetaFailed.isNotEmpty()) {
-        add(s.t("finissage.noteFailures", "covers" to d.coversFailed.size, "portraits" to d.artistPicturesFailed.size, "albums" to d.albumMetaFailed.size))
-      }
+      val failed = listOf(
+        "count.coversCaps" to d.coversFailed.size,
+        "count.portraitsCaps" to d.artistPicturesFailed.size,
+        "count.albumsCaps" to d.albumMetaFailed.size,
+      ).filter { it.second > 0 }.map { (key, count) -> s.tn(key, count, "n" to n(count)) }
+      if (failed.isNotEmpty()) add(s.t("finissage.noteFailures", "parts" to failed.joinToString(", ")))
       add(s.t("finissage.noteDuration"))
     }.joinToString(" ")
     return ExhibitText(

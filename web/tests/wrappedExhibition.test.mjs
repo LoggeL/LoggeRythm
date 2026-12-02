@@ -321,8 +321,9 @@ test("Die Fünf: guess board first, then the countdown #5…#2; #1 is left to th
   assert.throws(() => fuenf.fuenfEntryForStep(envAt(5)), /Countdown-Schritt 5/);
   assert.equal(fuenf.fuenfStepOfRank(data, 2), 4);
   assert.throws(() => fuenf.fuenfStepOfRank(data, 1), /#1/);
-  // Posters print the first countdown step (#5), never the guess board.
-  assert.equal(fuenf.fuenfPosterStep(data), 1);
+  // Posters print #2 (the last countdown step), never the guess board — same as Android (step 4).
+  assert.equal(fuenf.fuenfPosterStep(data), 4);
+  assert.equal(fuenf.fuenfEntryForStep(envAt(fuenf.fuenfPosterStep(data))).rank, 2);
 });
 
 test("Ohrwurm reveals #1 with the guess: richtig, or knapp daneben with the rank of the pick", () => {
@@ -357,7 +358,7 @@ test("walk sequence: without the Ohrwurm, Die Fünf counts down to #1 instead of
   const first = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", step: 0 }));
   assert.ok(!fuenf.isGuessBoard(first));
   assert.equal(fuenf.fuenfEntryForStep(first).rank, data.die_fuenf.entries.length);
-  assert.equal(fuenf.fuenfPosterStep(data), 0);
+  assert.equal(fuenf.fuenfPosterStep(data), data.die_fuenf.entries.length - 2);
   assert.equal(fuenf.fuenfStepOfRank(data, 1), data.die_fuenf.entries.length - 1);
 });
 
@@ -452,6 +453,17 @@ test("strings: count templates use the singular for 1", () => {
   assert.equal(strings.tn("regal.complete", 2, { n: 2 }), "Komplett gehört: 2 Alben.");
   assert.equal(strings.tn("webteppich.current", 1, { days: 1 }), "Aktuell: 1 Tag in Folge.");
   assert.equal(strings.tn("fries.discovery", 1, { month: "Mai", n: 1 }), "Die meisten Entdeckungen: Mai (1 neuer Künstler).");
+  assert.equal(strings.tn("ohrwurm.pause", 1, { days: 1 }), "PAUSE 1 TAG");
+  assert.equal(strings.tn("salon.footnote", 1, { n: 1, names: "AVA" }), "1 PORTRÄT NICHT LADBAR: AVA");
+  assert.equal(strings.tn("ohrwurm.material", 1, { plays: "7", days: 1 }), "7 PLAYS · 1 TAG");
+  assert.equal(
+    strings.t("salon.lead", { plays: strings.tn("count.plays", 1, { n: 1 }), dur: "3 min", distinct: strings.tn("salon.distinct", 1, { n: 1 }) }),
+    "1 Play, 3 min — 1 Song.",
+  );
+  assert.equal(
+    strings.t("salon.lead", { plays: strings.tn("count.plays", 9, { n: 9 }), dur: "30 min", distinct: strings.tn("salon.distinct", 4, { n: 4 }) }),
+    "9 Plays, 30 min — 4 verschiedene Songs.",
+  );
   for (const key of Object.keys(strings.SINGULAR)) {
     assert.deepEqual(
       [...strings.SINGULAR[key].matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]).every((name) => strings.placeholdersOf(key).includes(name)),

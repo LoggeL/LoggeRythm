@@ -5,6 +5,14 @@
  */
 
 export const STRINGS = {
+  // Count parts for templates that hold more than one count (each picks its own singular via tn)
+  "count.plays": "{n} Plays",
+  "count.playsCaps": "{n} PLAYS",
+  "count.daysCaps": "{n} TAGE",
+  "count.coversCaps": "{n} COVER",
+  "count.portraitsCaps": "{n} PORTRÄTS",
+  "count.albumsCaps": "{n} ALBEN",
+
   // 01 Vernissage
   "vernissage.eyebrow": "HÖRJAHR {year} · {edition_label}",
   "vernissage.title": "{display_name}",
@@ -13,7 +21,7 @@ export const STRINGS = {
   "vernissage.lead": "{play_count} Mal hast du {year_phrase} auf Play gedrückt. Jeder Punkt hier ist einer davon.",
   "vernissage.leadSampled":
     "{play_count} Mal hast du {year_phrase} auf Play gedrückt. Jeder Punkt hier steht für {plays_per_point} davon – in der Reihenfolge, in der sie passiert sind.",
-  "vernissage.material": "{play_count} PLAYS · {active_days} TAGE",
+  "vernissage.material": "{play_count} · {active_days}",
   "vernissage.masse": "{days_in_year} TAGE × 24 STUNDEN",
   "vernissage.footnote": "GRISAILLE: {grisaille_pct} % OHNE VERMESSENES COVER",
 
@@ -125,8 +133,9 @@ export const STRINGS = {
 
   // 11 Salonhängung
   "salon.eyebrow": "IN DER MITTE DER WAND",
-  "salon.lead": "{plays} Plays, {dur} — {distinct} verschiedene Songs.",
-  "salon.leadNoNumbers": "{distinct} verschiedene Songs, {share} % deiner Hörzeit.",
+  "salon.lead": "{plays}, {dur} — {distinct}.",
+  "salon.leadNoNumbers": "{distinct}, {share} % deiner Hörzeit.",
+  "salon.distinct": "{n} verschiedene Songs",
   "salon.top": "Am häufigsten: „{title}“.",
   "salon.first": "Dieses Jahr zuerst am {date}.",
   "salon.deepest": "Tiefster Tauchgang: {distinct} Songs von {artist}.",
@@ -203,7 +212,7 @@ export const STRINGS = {
   "finissage.noteSampling": "1 PUNKT ≈ {ppp} PLAYS.",
   "finissage.noteTempo": "TEMPO VERMESSEN: {bpm_coverage} %.",
   "finissage.noteDefaultBeat": "TAKT: STANDARD – ZU WENIG TEMPODATEN.",
-  "finissage.noteFailures": "{n} COVER, {m} PORTRÄTS, {k} ALBEN NICHT LADBAR.",
+  "finissage.noteFailures": "{parts} NICHT LADBAR.",
   "finissage.noteDuration": "ABSPIELZEIT = VOLLE LÄNGE GESTARTETER TITEL.",
   "finissage.material": "{exhibits} EXPONATE · {play_count} PLAYS",
   "finissage.masse": "KATALOG",
@@ -247,16 +256,39 @@ export type StringKey = keyof typeof STRINGS;
 
 /**
  * Singular forms of the count templates whose plural would read „1 Tage“,
- * „1 Alben“ … — picked by {@link tn} when the count is exactly 1.
+ * „1 Alben“ … — picked by {@link tn} when the count is exactly 1. Every template
+ * that shows a count which can be 1 goes through {@link tn}; a template with
+ * several counts takes `count.*` parts, each picked on its own. Android's
+ * catalog (mobile wrappedExhibitionStrings.ts) carries the same singulars, and
+ * a mobile test checks that every key both catalogs share is singular here too.
  */
 export const SINGULAR = {
+  "count.plays": "{n} Play",
+  "count.playsCaps": "{n} PLAY",
+  "count.daysCaps": "{n} TAG",
+  "count.coversCaps": "{n} COVER",
+  "count.portraitsCaps": "{n} PORTRÄT",
+  "count.albumsCaps": "{n} ALBUM",
   "webteppich.display": "{days} Tag",
   "webteppich.lead": "Deine längste Serie: {days} Tag, {start}.",
+  "webteppich.gap": "Nach {days} Tag Stille kam „{title}“ zurück ({date}).",
   "webteppich.current": "Aktuell: {days} Tag in Folge.",
   "webteppich.month": "Der dichteste Monat: {month} mit {n} aktiven Tag.",
+  "bohrkern.calloutGap": "STILLE {start} · {days} TAG",
   "fries.discovery": "Die meisten Entdeckungen: {month} ({n} neuer Künstler).",
+  "sternbild.breakout":
+    "Am {date} zum ersten Mal „{first_track}“ von {artist}. {days} Tag später spielte {artist} in der Liga deiner Top 10.",
   "sternbild.guest": "Häufigster Gast: {name} ({plays} Play als Feature).",
+  "sternbild.masse": "{constellations} STERNBILD",
+  "regal.lead": "Ganz oben im Regal: „{album}“ von {artist} — {plays} Play.",
   "regal.complete": "Komplett gehört: {n} Album.",
+  "regal.footMetaCount": "TRACKANZAHL UNBEKANNT: {n} ALBUM",
+  "salon.distinct": "{n} Song",
+  "salon.footnote": "{n} PORTRÄT NICHT LADBAR: {names}",
+  "fuenf.stats": "{plays} Play · {dur} · seit {date}",
+  "ohrwurm.pause": "PAUSE {days} TAG",
+  "ohrwurm.factOpener": "Dein Starttitel an {n} Tag.",
+  "ohrwurm.material": "{plays} PLAYS · {days} TAG",
 } as const satisfies Partial<Record<StringKey, string>>;
 
 export type CountKey = keyof typeof SINGULAR;

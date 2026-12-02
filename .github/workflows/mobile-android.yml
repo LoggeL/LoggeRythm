@@ -16,6 +16,8 @@ on:
       - "web/public/Logo.svg"
       - "web/src/store/player.ts"
       - "web/src/store/queuePolicy.ts"
+      # The Hörjahr copy test checks both catalogs singularise the same count keys.
+      - "web/src/lib/exhibition/strings.ts"
       - "web/tests/product-queue-golden.test.mjs"
       - ".github/workflows/mobile-android.yml"
   pull_request:
@@ -30,6 +32,8 @@ on:
       - "web/public/Logo.svg"
       - "web/src/store/player.ts"
       - "web/src/store/queuePolicy.ts"
+      # The Hörjahr copy test checks both catalogs singularise the same count keys.
+      - "web/src/lib/exhibition/strings.ts"
       - "web/tests/product-queue-golden.test.mjs"
       - ".github/workflows/mobile-android.yml"
   workflow_dispatch:

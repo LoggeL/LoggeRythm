@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { CATALOG_LABELS, t } from "../strings";
+import { CATALOG_LABELS, t, tn } from "../strings";
 import { editionLabel, fmtDate, fmtDecimal, fmtHoursNumber, fmtInt, fmtTimeOf, monthName } from "../format";
 import { displayText, measureMono, mono, typed, type Ctx } from "../draw";
 import { rgba } from "../color";
@@ -11,22 +11,30 @@ import { drawSignaturPoints, signaturPoints } from "./signatur";
 
 type CatalogId = keyof typeof CATALOG_LABELS;
 
+/** „{n} TAGE“ / „1 TAG“ … for a count part. */
+function countCaps(key: "count.playsCaps" | "count.daysCaps" | "count.coversCaps" | "count.portraitsCaps" | "count.albumsCaps", n: number): string {
+  return tn(key, n, { n: fmtInt(n) });
+}
+
 function catalogValue(env: PaintEnv, id: CatalogId): string {
   const { data, opts } = env;
   const q = (s: string) => `„${s.toUpperCase()}“`;
   switch (id) {
     case "vernissage":
-      return opts.zahlen ? `${fmtInt(data.totals.play_count)} PLAYS` : `${fmtInt(data.totals.active_days)} TAGE`;
+      return opts.zahlen ? countCaps("count.playsCaps", data.totals.play_count) : countCaps("count.daysCaps", data.totals.active_days);
     case "erster_ton":
       return opts.abstrakt ? fmtTimeOf(data.erster_ton.first.at_local) : q(data.tracks[data.erster_ton.first.track].title);
     case "pigment":
       return data.palette.pigments[0].name_de.toUpperCase();
     case "bohrkern":
-      return opts.zahlen ? `${fmtHoursNumber(data.totals.listening_sec)} H` : `${fmtInt(data.totals.active_days)} TAGE`;
+      return opts.zahlen ? `${fmtHoursNumber(data.totals.listening_sec)} H` : countCaps("count.daysCaps", data.totals.active_days);
     case "jahresuhr":
       return `${(data.jahresuhr as NonNullable<typeof data.jahresuhr>).peak_hour} UHR`;
-    case "webteppich":
-      return `${data.streaks.longest?.days ?? 0} TAGE`;
+    case "webteppich": {
+      const longest = data.streaks.longest;
+      if (!longest) throw new Error("Hörjahr: Webteppich ist ausgestellt, hat aber keine längste Serie.");
+      return countCaps("count.daysCaps", longest.days);
+    }
     case "fries":
       return monthName((data.fries as NonNullable<typeof data.fries>).busiest_month).toUpperCase();
     case "fluss": {
@@ -85,9 +93,12 @@ export function honestyNote(env: PaintEnv): string {
   const coverFails = d.covers_failed.length + clientFails.filter((f) => !portraitUrls.has(f.url)).length;
   const portraitFails = d.artist_pictures_failed.length + clientFails.filter((f) => portraitUrls.has(f.url)).length;
   const albumFails = d.album_meta_failed.length;
-  if (coverFails + portraitFails + albumFails > 0) {
-    parts.push(t("finissage.noteFailures", { n: coverFails, m: portraitFails, k: albumFails }));
-  }
+  const failed = [
+    coverFails > 0 ? countCaps("count.coversCaps", coverFails) : null,
+    portraitFails > 0 ? countCaps("count.portraitsCaps", portraitFails) : null,
+    albumFails > 0 ? countCaps("count.albumsCaps", albumFails) : null,
+  ].filter((part): part is string => part !== null);
+  if (failed.length > 0) parts.push(t("finissage.noteFailures", { parts: failed.join(", ") }));
   parts.push(t("finissage.noteDuration"));
   return parts.join(" ");
 }

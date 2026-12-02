@@ -1,5 +1,5 @@
 import { beatMs, EASE, win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { fmtDate, fmtInt, fmtTimeOf } from "../format";
 import { drawCropped, drawImageSlot, line, measureMono, mono, setFont, type Ctx } from "../draw";
 import { fontSpec } from "../layout";
@@ -60,7 +60,7 @@ export const ohrwurm: Painter = {
       }
     }
     const notes = [
-      t("ohrwurm.factOpener", { n: o.session_opener_days }),
+      tn("ohrwurm.factOpener", o.session_opener_days, { n: o.session_opener_days }),
       t("ohrwurm.factHour", { h: o.top_hour }),
       t("ohrwurm.factOutplayed", { k: o.outplayed_artists }),
     ];
@@ -74,7 +74,7 @@ export const ohrwurm: Painter = {
       titleAnim: "letters",
       lead,
       notes,
-      material: t("ohrwurm.material", { plays: fmtInt(o.plays), days: o.days_played }),
+      material: tn("ohrwurm.material", o.days_played, { plays: fmtInt(o.plays), days: o.days_played }),
       masse: t("ohrwurm.masse", { days_in_year: data.totals.days_in_year }),
       footnotes: foot ? [foot] : [],
       windows: { eyebrow: [0, 0.3], title: [0.2, 0.45], lead: [0.3, 0.55], notes: [0.85, 1], werk: [0.85, 1] },
@@ -160,7 +160,7 @@ export const ohrwurm: Painter = {
     notes.push({ day: dayOf(data.year, o.peak_week.start), text: opts.zahlen
         ? t("ohrwurm.peak", { date: fmtDate(o.peak_week.start, data.year).toUpperCase(), plays: fmtInt(o.peak_week.plays) })
         : t("ohrwurm.peakPlain", { date: fmtDate(o.peak_week.start, data.year).toUpperCase() }) });
-    if (o.longest_pause) notes.push({ day: dayOf(data.year, o.longest_pause.start), text: t("ohrwurm.pause", { days: o.longest_pause.days }) });
+    if (o.longest_pause) notes.push({ day: dayOf(data.year, o.longest_pause.start), text: tn("ohrwurm.pause", o.longest_pause.days, { days: o.longest_pause.days }) });
     notes.push({ day: dayOf(data.year, o.last_in_year_local), text: t("ohrwurm.last", { date: fmtDate(o.last_in_year_local.slice(0, 10), data.year).toUpperCase() }) });
     notes.sort((a, b) => a.day - b.day);
     const rowEnd = [-Infinity, -Infinity, -Infinity, -Infinity];

@@ -1,5 +1,5 @@
 import { win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { dateOfDayIndex, editionLabel, fmtDecimal, fmtInt, fmtMinuteOfDay, fmtWeekdayDate, yearPhrase } from "../format";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, type Painter } from "./common";
@@ -30,7 +30,10 @@ export const vernissage: Painter = {
       title,
       subtitle,
       lead,
-      material: t("vernissage.material", { play_count: fmtInt(data.totals.play_count), active_days: fmtInt(data.totals.active_days) }),
+      material: t("vernissage.material", {
+        play_count: tn("count.playsCaps", data.totals.play_count, { n: fmtInt(data.totals.play_count) }),
+        active_days: tn("count.daysCaps", data.totals.active_days, { n: fmtInt(data.totals.active_days) }),
+      }),
       masse: t("vernissage.masse", { days_in_year: data.totals.days_in_year }),
       footnotes: data.vernissage.grisaille_pct > 0 ? [t("vernissage.footnote", { grisaille_pct: data.vernissage.grisaille_pct })] : [],
       windows: { title: [0.6, 0.85], subtitle: [0.65, 0.9], eyebrow: [0.7, 0.9], lead: [0.7, 0.9], werk: [0.85, 1] },

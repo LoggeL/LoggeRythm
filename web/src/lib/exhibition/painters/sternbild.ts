@@ -40,7 +40,7 @@ export const sternbild: Painter = {
     const notes: string[] = [];
     if (s.breakout && !opts.abstrakt) {
       const artist = data.artists[s.breakout.artist].name;
-      notes.push(t("sternbild.breakout", {
+      notes.push(tn("sternbild.breakout", s.breakout.days_to_top10, {
         date: fmtDate(s.breakout.first_local.slice(0, 10), data.year),
         first_track: data.tracks[s.breakout.first_track].title,
         artist,
@@ -61,7 +61,7 @@ export const sternbild: Painter = {
       lead,
       notes,
       material: t("sternbild.material", { nodes: s.nodes.length, edges: s.edges.length }),
-      masse: t("sternbild.masse", { constellations: s.constellations.length }),
+      masse: tn("sternbild.masse", s.constellations.length, { constellations: s.constellations.length }),
       windows: { eyebrow: [0.5, 0.7], display: [0.5, 0.85], title: [0.6, 0.85], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
       alt: altText("sternbild", [`${fmtInt(s.unique_artists)} Künstler.`, lead, ...notes]),
     };

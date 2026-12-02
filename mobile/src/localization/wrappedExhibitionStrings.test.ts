@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { fillTemplate, templatePlaceholders, tx, txn, WRAPPED_EXHIBITION_CATALOGS } from './wrappedExhibitionStrings';
@@ -39,10 +40,17 @@ describe('Hörjahr copy catalog', () => {
       });
       expect(extra).toEqual([]);
     }
-    // The keys the web app counts with (web/src/lib/exhibition/strings.ts SINGULAR) are all here.
-    for (const key of ['webteppich.display', 'webteppich.lead', 'webteppich.current', 'webteppich.month', 'fries.discovery', 'sternbild.guest', 'regal.complete']) {
-      expect(de.singular[key], key).toBeDefined();
-    }
+  });
+
+  it('singularises the same count keys as the web catalog, in both directions', () => {
+    const web = webCatalog();
+    // Web counts with a key Android also has → Android has its singular.
+    expect([...web.singular].filter((key) => de.templates[key] !== undefined && de.singular[key] === undefined)).toEqual([]);
+    // Android has a real DE singular for a key web also has → web has it too (no „1 Tage“ on web only).
+    const missingOnWeb = Object.keys(de.singular).filter(
+      (key) => web.templates.has(key) && de.singular[key] !== de.templates[key] && !web.singular.has(key),
+    );
+    expect(missingOnWeb).toEqual([]);
   });
 
   it('picks the singular for exactly one and the plural otherwise', () => {
@@ -66,3 +74,18 @@ describe('Hörjahr copy catalog', () => {
     expect(() => txn('regal.complete', Number.NaN, { n: 1 }, 'de')).toThrow(/NaN/);
   });
 });
+
+/** Template and singular keys of the web catalog (web/src/lib/exhibition/strings.ts), read as text. */
+function webCatalog(): { templates: Set<string>; singular: Set<string> } {
+  const source = readFileSync(new URL('../../../web/src/lib/exhibition/strings.ts', import.meta.url), 'utf8');
+  const block = (name: string): Set<string> => {
+    const start = source.indexOf(`export const ${name} = {`);
+    if (start < 0) throw new Error(`web strings.ts has no ${name} map`);
+    const end = source.indexOf('\n} as const', start);
+    if (end < 0) throw new Error(`web strings.ts: ${name} map is not closed by "} as const"`);
+    const keys = [...source.slice(start, end).matchAll(/^\s*"([^"]+)":/gmu)].map((match) => match[1]);
+    if (keys.length === 0) throw new Error(`web strings.ts: ${name} map has no keys`);
+    return new Set(keys);
+  };
+  return { templates: block('STRINGS'), singular: block('SINGULAR') };
+}
