@@ -1,136 +1,229 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import EmptyState from "@/components/ui/EmptyState";
 import { MusicNoteIcon, PlayIcon, UserIcon } from "@/components/icons";
-import WrappedStoryModal from "@/components/wrapped/WrappedStoryModal";
-import { WrappedStudioView } from "@/components/wrapped/WrappedStudioModal";
+import ExhibitionStory from "@/components/wrapped/exhibition/ExhibitionStory";
+import PosterStudio from "@/components/wrapped/exhibition/PosterStudio";
+import Rundgang from "@/components/wrapped/exhibition/Rundgang";
+import { storyPosterUrl } from "@/components/wrapped/exhibition/thumbnails";
 import {
-  DEFAULT_WRAPPED_CARD_OPTIONS,
-  getWrappedTemplatesList,
-  getWrappedThemesList,
-  useWrappedReport,
-} from "@/components/wrapped/WrappedExperience";
+  localTimeZone,
+  useExhibitionScene,
+  usePrefersReducedMotion,
+  useWrappedExhibition,
+  useWrappedYears,
+} from "@/components/wrapped/exhibition/useExhibition";
 import { useMe } from "@/hooks/useAuth";
-import { formatListeningHours, INSIGHTS_RANGES } from "@/lib/statsInsights";
-import type {
-  WrappedCardOptions,
-  WrappedCardTemplateId,
-  WrappedFormat,
-  WrappedThemeId,
-} from "@/lib/wrapped";
-import type { StatsInsightsRange } from "@/types";
+import { ApiError } from "@/lib/api";
+import { EXHIBIT_HALL, EXHIBIT_IDS, HALL_IDS, type ExhibitId, type WrappedExhibition } from "@/lib/exhibition/contract";
+import { editionLabel, exhibitNo, fmtInt } from "@/lib/exhibition/format";
+import type { Scene } from "@/lib/exhibition/scene";
+import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
 
-const numberFormatter = new Intl.NumberFormat("de-DE");
+type Mode = "story" | "rundgang" | "studio";
+const MODES: readonly Mode[] = ["story", "rundgang", "studio"];
 
-function parseRangeParam(raw: string | null): StatsInsightsRange {
-  if (raw && INSIGHTS_RANGES.some((item) => item.key === raw)) {
-    return raw as StatsInsightsRange;
+const noopSubscribe = () => () => {};
+
+function useTimeZone(): string | null {
+  return useSyncExternalStore(noopSubscribe, localTimeZone, () => null);
+}
+
+function useCurrentYear(): number | null {
+  return useSyncExternalStore(noopSubscribe, () => new Date().getFullYear(), () => null);
+}
+
+interface ParsedParams {
+  year: number | null;
+  mode: Mode | null;
+  exhibit: ExhibitId | null;
+  freeze: boolean;
+  problem: string | null;
+}
+
+function parseParams(params: URLSearchParams, currentYear: number | null): ParsedParams {
+  const out: ParsedParams = { year: currentYear, mode: null, exhibit: null, freeze: params.get("freeze") === "1", problem: null };
+  const rawYear = params.get("year");
+  if (rawYear !== null) {
+    const year = Number(rawYear);
+    if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year)) out.problem = `Ungültiges Jahr „${rawYear}“ in der Adresse.`;
+    else out.year = year;
   }
-  return "30d";
-}
-
-function parseTemplateParam(raw: string | null): WrappedCardTemplateId {
-  const templates = getWrappedTemplatesList();
-  if (raw && templates.some((item) => item.id === raw)) {
-    return raw as WrappedCardTemplateId;
+  const rawMode = params.get("mode");
+  if (rawMode !== null) {
+    if ((MODES as readonly string[]).includes(rawMode)) out.mode = rawMode as Mode;
+    else out.problem = `Unbekannte Ansicht „${rawMode}“ in der Adresse.`;
   }
-  return DEFAULT_WRAPPED_CARD_OPTIONS.template;
-}
-
-function parseThemeParam(raw: string | null): WrappedThemeId {
-  const themes = getWrappedThemesList();
-  if (raw && themes.some((item) => item.id === raw)) {
-    return raw as WrappedThemeId;
+  const rawExhibit = params.get("exponat");
+  if (rawExhibit !== null) {
+    if ((EXHIBIT_IDS as readonly string[]).includes(rawExhibit)) out.exhibit = rawExhibit as ExhibitId;
+    else out.problem = `Unbekanntes Exponat „${rawExhibit}“ in der Adresse.`;
   }
-  return DEFAULT_WRAPPED_CARD_OPTIONS.theme;
+  return out;
 }
 
-function parseFormatParam(raw: string | null): WrappedFormat {
-  return raw === "square" ? "square" : "story";
-}
-
-function WrappedPageSkeleton() {
+function PageSkeleton() {
   return (
-    <div role="status" aria-label="Wrapped-Seite wird geladen" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+    <div role="status" aria-label="Hörjahr wird geladen" className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <span className="skeleton h-3 w-36 rounded" />
-        <span className="skeleton h-12 w-64 rounded-lg" />
+        <span className="skeleton h-3 w-44 rounded" />
+        <span className="skeleton h-12 w-72 rounded-lg" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-        <div className="skeleton mx-auto aspect-[9/16] w-[min(100%,340px)] rounded-[var(--radius-panel)]" />
-        <div className="skeleton h-[460px] rounded-[var(--radius-panel)]" />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <div className="skeleton aspect-[9/16] w-full max-w-[420px] rounded-[var(--radius-panel)]" />
+        <div className="flex flex-col gap-3">
+          <span className="skeleton h-5 w-3/4 rounded" />
+          <span className="skeleton h-5 w-2/3 rounded" />
+          <span className="skeleton mt-4 h-11 w-56 rounded-full" />
+        </div>
       </div>
     </div>
   );
 }
 
-function WrappedPageContent() {
+function ErrorPanel({ title, message, onRetry, retrying }: { title: string; message: string; onRetry?: () => void; retrying?: boolean }) {
+  return (
+    <section role="alert" className="error-panel mx-auto flex w-full max-w-2xl flex-col items-start gap-3">
+      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      <p className="[overflow-wrap:anywhere]">{message}</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} disabled={retrying} className="action-secondary">
+          {retrying ? "Wird geladen…" : "Erneut versuchen"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function detailOf(error: Error): string {
+  if (error instanceof ApiError && error.body && typeof error.body === "object" && "detail" in error.body && typeof error.body.detail === "string") {
+    return error.body.detail;
+  }
+  return error.message;
+}
+
+function HeroPoster({ scene }: { scene: Scene }) {
+  const [state, setState] = useState<{ scene: Scene; url: string } | { scene: Scene; error: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    storyPosterUrl(scene, "vernissage", 840).then(
+      (url) => {
+        if (!cancelled) setState({ scene, url });
+      },
+      (error: unknown) => {
+        console.error("Hörjahr: Signatur-Poster konnte nicht gerendert werden:", error);
+        if (!cancelled) setState({ scene, error: error instanceof Error ? error.message : String(error) });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [scene]);
+  const current = state && state.scene === scene ? state : null;
+  const colors = scene.data.palette.walls[scene.data.palette.default_wall];
+  return (
+    <div
+      className="relative flex items-center justify-center overflow-hidden rounded-[var(--radius-panel)] px-6 pb-10 pt-12 sm:px-10"
+      style={{ background: `radial-gradient(70% 45% at 50% 0%, rgba(255,244,226,0.10), transparent 70%), ${colors.bg}` }}
+    >
+      <div className="relative aspect-[9/16] w-full max-w-[380px]" style={{ boxShadow: "0 40px 100px rgba(0,0,0,0.55), 0 3px 10px rgba(0,0,0,0.35)" }}>
+        {current && "url" in current ? (
+          // eslint-disable-next-line @next/next/no-img-element -- generated object URL
+          <img
+            src={current.url}
+            alt={`Die Signatur deines Hörjahrs ${scene.data.year}: jeder Punkt ein Play, von innen nach außen durch das Jahr.`}
+            className="h-full w-full"
+            draggable={false}
+          />
+        ) : current && "error" in current ? (
+          <p role="alert" className="error-panel absolute inset-0 m-0 text-sm">
+            Signatur nicht darstellbar: {current.error}
+          </p>
+        ) : (
+          <span className="skeleton block h-full w-full" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: ExhibitId) => void }) {
+  return (
+    <ol className="grid gap-x-8 gap-y-5 sm:grid-cols-3">
+      {HALL_IDS.map((hall) => {
+        const ids = EXHIBIT_IDS.filter((id) => EXHIBIT_HALL[id] === hall);
+        const [head, name] = t(`saal.${hall}`).split(" · ");
+        return (
+          <li key={hall} className="flex flex-col gap-2">
+            <p className="label-mono text-[10px] tracking-[0.16em]">
+              {head} · <span className="text-foreground">{name}</span>
+            </p>
+            <ul className="flex flex-col">
+              {ids.map((id) => {
+                const state = data.exhibits.find((s) => s.id === id);
+                if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen(id)}
+                      className="group flex w-full items-baseline gap-2 border-b border-hairline py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <span className="font-mono text-[11px] tabular-nums text-muted">{exhibitNo(state.number)}</span>
+                      <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_TITLES[id]}</span>
+                      {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Restaurierung</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function HoerjahrContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const tz = useTimeZone();
+  const currentYear = useCurrentYear();
+  const prefersReduced = usePrefersReducedMotion();
   const { data: me, isLoading: meLoading, error: meError, refetch: refetchMe, isFetching: meFetching } = useMe();
+  const params = useMemo(() => parseParams(new URLSearchParams(searchParams.toString()), currentYear), [searchParams, currentYear]);
+  const year = params.year;
+  const ready = Boolean(me && tz && year !== null && params.problem === null);
 
-  const [range, setRange] = useState<StatsInsightsRange>(() =>
-    parseRangeParam(searchParams.get("range")),
-  );
-  const [options, setOptions] = useState<WrappedCardOptions>(() => ({
-    ...DEFAULT_WRAPPED_CARD_OPTIONS,
-    template: parseTemplateParam(searchParams.get("template")),
-    theme: parseThemeParam(searchParams.get("theme")),
-    format: parseFormatParam(searchParams.get("format")),
-  }));
-  const [storyOpen, setStoryOpen] = useState<boolean>(
-    () => searchParams.get("mode") === "story",
-  );
+  const yearsQuery = useWrappedYears(tz ?? "", ready);
+  const exhibitionQuery = useWrappedExhibition(year ?? 0, tz ?? "", ready);
+  const [sceneAttempt, setSceneAttempt] = useState(0);
+  const { scene, error: sceneError } = useExhibitionScene(exhibitionQuery.data, sceneAttempt);
 
-  const wrappedQuery = useWrappedReport(range, Boolean(me));
-  const report = wrappedQuery.data;
-
-  function syncUrl(nextRange: StatsInsightsRange, nextTemplate: WrappedCardTemplateId) {
-    const params = new URLSearchParams();
-    params.set("range", nextRange);
-    params.set("template", nextTemplate);
-    router.replace(`/wrapped?${params.toString()}`, { scroll: false });
-  }
-
-  function handleRangeChange(nextRange: StatsInsightsRange) {
-    setRange(nextRange);
-    syncUrl(nextRange, options.template);
-  }
-
-  function handleOptionsChange(updater: (prev: WrappedCardOptions) => WrappedCardOptions) {
-    setOptions((prev) => {
-      const next = updater(prev);
-      if (next.template !== prev.template) {
-        syncUrl(range, next.template);
+  const setParams = useCallback(
+    (patch: Partial<Record<"year" | "mode" | "exponat", string | null>>, push = false) => {
+      const next = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null || value === undefined) next.delete(key);
+        else next.set(key, value);
       }
-      return next;
-    });
-  }
+      const query = next.toString();
+      const href = query ? `/wrapped?${query}` : "/wrapped";
+      if (push) router.push(href, { scroll: false });
+      else router.replace(href, { scroll: false });
+    },
+    [router, searchParams],
+  );
 
-  if (meLoading) {
-    return <WrappedPageSkeleton />;
-  }
+  const openMode = (mode: Mode | null, exhibit: ExhibitId | null = null) => setParams({ mode, exponat: exhibit }, mode !== null);
 
+  if (meLoading || tz === null || currentYear === null) return <PageSkeleton />;
   if (meError && !me) {
-    return (
-      <section role="alert" className="error-panel mx-auto flex max-w-xl flex-col items-start gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Konto konnte nicht geladen werden</h1>
-        <p className="[overflow-wrap:anywhere]">{meError.message}</p>
-        <button
-          type="button"
-          onClick={() => void refetchMe()}
-          disabled={meFetching}
-          className="action-secondary"
-        >
-          {meFetching ? "Wird geladen…" : "Erneut versuchen"}
-        </button>
-      </section>
-    );
+    return <ErrorPanel title="Konto konnte nicht geladen werden" message={meError.message} onRetry={() => void refetchMe()} retrying={meFetching} />;
   }
-
   if (!me) {
     return (
       <EmptyState
@@ -143,150 +236,192 @@ function WrappedPageContent() {
           </Link>
         }
       >
-        Melde dich an, um deine persönliche Wrapped-Story und Share-Cards zu öffnen.
+        Melde dich an, um dein Hörjahr zu öffnen.
       </EmptyState>
     );
   }
+  if (params.problem || year === null) {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <ErrorPanel title="Diese Adresse passt nicht" message={params.problem ?? "Kein Jahr gewählt."} />
+        <Link href="/wrapped" className="action-secondary">
+          Zum aktuellen Hörjahr
+        </Link>
+      </div>
+    );
+  }
 
-  const periodLabel = INSIGHTS_RANGES.find((r) => r.key === range)?.label ?? range;
+  const data = exhibitionQuery.data;
+  const years = yearsQuery.data?.years ?? [];
+  const chipYears = years.includes(year) ? years : [...years, year].sort((a, b) => b - a);
+  const edition = data ? editionLabel(data.edition, data.cutoff_local, data.year) : null;
+  const error = exhibitionQuery.error;
+  const isEmptyYear = error instanceof ApiError && error.status === 409;
+  const reduced = prefersReduced || params.freeze;
 
-  return (
-    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-7">
-      <header className="page-header mb-0">
-        <div className="min-w-0">
-          <p className="page-eyebrow">LoggeRythm Wrapped · {periodLabel}</p>
-          <h1 className="page-title">Dein Wrapped</h1>
-          <p className="page-description">
-            Erlebe deinen Rückblick als interaktive 7-Kapitel-Story oder exportiere hochauflösende Share-Cards für Story und Feed.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {report && report.totals.play_count > 0 && (
-            <button
-              type="button"
-              onClick={() => setStoryOpen(true)}
-              className="action-primary gap-2 bg-accent text-on-accent hover:bg-accent-hover"
-            >
-              <PlayIcon width={16} height={16} />
-              Wrapped Story starten
-            </button>
-          )}
-          <Link href="/account?tab=stats" className="action-secondary">
-            Zurück zum Hörprofil
-          </Link>
-        </div>
-      </header>
-
-      {wrappedQuery.isLoading && !report ? (
-        <WrappedPageSkeleton />
-      ) : wrappedQuery.error && !report ? (
-        <div role="alert" className="error-panel flex flex-col items-start gap-3">
-          <p className="font-semibold text-foreground">Dein Wrapped-Bericht konnte nicht geladen werden.</p>
-          <p className="text-sm [overflow-wrap:anywhere]">{wrappedQuery.error.message}</p>
-          <button
-            type="button"
-            onClick={() => void wrappedQuery.refetch()}
-            disabled={wrappedQuery.isFetching}
-            className="action-secondary min-h-9 px-4 text-xs"
-          >
-            {wrappedQuery.isFetching ? "Wird geladen…" : "Erneut versuchen"}
+  const yearChips = (
+    <div role="group" aria-label="Jahr wählen" className="flex flex-wrap items-center gap-1.5">
+      {chipYears.map((y) => (
+        <button
+          key={y}
+          type="button"
+          aria-pressed={y === year}
+          onClick={() => setParams({ year: String(y), mode: null, exponat: null })}
+          className="filter-chip min-h-9 px-3.5 font-mono text-xs tabular-nums"
+        >
+          {y}
+        </button>
+      ))}
+      {yearsQuery.isError && (
+        <span role="alert" className="text-xs text-danger [overflow-wrap:anywhere]">
+          Jahre nicht ladbar: {yearsQuery.error.message}{" "}
+          <button type="button" className="underline" onClick={() => void yearsQuery.refetch()}>
+            Erneut versuchen
           </button>
-        </div>
-      ) : !report || report.totals.play_count === 0 ? (
-        <div className="flex flex-col gap-5">
-          <div role="group" aria-label="Zeitraum wählen" className="flex flex-wrap items-center gap-1.5">
-            {INSIGHTS_RANGES.map((item) => (
+        </span>
+      )}
+    </div>
+  );
+
+  const header = (
+    <header className="page-header mb-0 items-end">
+      <div className="min-w-0">
+        <p className="page-eyebrow font-mono tracking-[0.16em]">
+          Die Ausstellung{edition ? ` · ${edition}` : ""}
+        </p>
+        <h1 className="page-title">Dein Hörjahr {year}</h1>
+      </div>
+      {yearChips}
+    </header>
+  );
+
+  let body: React.ReactNode;
+  if (exhibitionQuery.isLoading) body = <PageSkeleton />;
+  else if (error && isEmptyYear) {
+    body = (
+      <EmptyState
+        icon={<MusicNoteIcon />}
+        title={detailOf(error)}
+        action={
+          <Link href="/search" className="action-primary">
+            Musik entdecken
+          </Link>
+        }
+      >
+        Sobald du in diesem Jahr Musik hörst, entsteht hier deine Ausstellung.
+      </EmptyState>
+    );
+  } else if (error) {
+    body = <ErrorPanel title="Die Ausstellung konnte nicht geladen werden" message={error.message} onRetry={() => void exhibitionQuery.refetch()} retrying={exhibitionQuery.isFetching} />;
+  } else if (sceneError) {
+    body = <ErrorPanel title="Die Ausstellung konnte nicht aufgebaut werden" message={sceneError.message} onRetry={() => setSceneAttempt((n) => n + 1)} />;
+  } else if (!data || !scene) body = <PageSkeleton />;
+  else {
+    const availableCount = data.exhibits.filter((s) => s.available).length;
+    const tabs: { mode: Mode | null; label: string }[] = [
+      { mode: null, label: "Übersicht" },
+      { mode: "rundgang", label: "Rundgang" },
+      { mode: "studio", label: "Druckstudio" },
+    ];
+    const tabMode = params.mode === "story" ? null : params.mode;
+    const wanted = params.exhibit ? data.exhibits.find((s) => s.id === params.exhibit) : null;
+    const storyBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${wanted.detail_de ?? ""}` : null;
+    body = (
+      <>
+        <nav aria-label="Ansicht" className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
+            <PlayIcon width={15} height={15} />
+            Ausstellung betreten
+          </button>
+          <div className="flex items-center gap-1 rounded-full border border-hairline p-1">
+            {tabs.map((tab) => (
               <button
-                key={item.key}
+                key={tab.label}
                 type="button"
-                aria-pressed={range === item.key}
-                onClick={() => handleRangeChange(item.key)}
-                className="filter-chip min-h-9 px-3.5 text-xs"
+                aria-current={tabMode === tab.mode ? "page" : undefined}
+                onClick={() => setParams({ mode: tab.mode, exponat: null }, false)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${tabMode === tab.mode ? "bg-foreground text-background" : "text-muted hover:text-foreground"}`}
               >
-                {item.label}
+                {tab.label}
               </button>
             ))}
           </div>
-          <EmptyState
-            icon={<MusicNoteIcon />}
-            title={`Noch keine Wiedergaben (${periodLabel})`}
-            action={
-              <Link href="/search" className="action-primary">
-                Musik entdecken
-              </Link>
-            }
-          >
-            Spiel Musik ab oder wähle einen größeren Zeitraum, um deine Wrapped Story und Share-Cards freizuschalten.
-          </EmptyState>
-        </div>
-      ) : (
-        <>
-          <section
-            aria-label="Wrapped Highlights"
-            className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-          >
-            <div className="rounded-[var(--radius-card)] border border-hairline bg-panel/60 p-3.5">
-              <p className="label-mono text-[10px]">Hörzeit</p>
-              <p className="font-display mt-1 text-xl font-extrabold tabular-nums">
-                {formatListeningHours(report.totals.listening_sec)}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-card)] border border-hairline bg-panel/60 p-3.5">
-              <p className="label-mono text-[10px]">Wiedergaben</p>
-              <p className="font-display mt-1 text-xl font-extrabold tabular-nums">
-                {numberFormatter.format(report.totals.play_count)}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-card)] border border-hairline bg-panel/60 p-3.5">
-              <p className="label-mono text-[10px]">#1 Künstler</p>
-              <p className="mt-1 truncate text-sm font-bold">
-                {report.top_artists[0]?.label ?? "—"}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-card)] border border-hairline bg-panel/60 p-3.5">
-              <p className="label-mono text-[10px]">Klang-Typ</p>
-              <p className="mt-1 truncate text-sm font-bold text-accent">
-                {report.persona?.title ?? report.rhythm.chronotype_label}
-              </p>
+        </nav>
+
+        {tabMode === null && (
+          <section aria-label="Übersicht" className="grid gap-8 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-center">
+            <HeroPoster scene={scene} />
+            <div className="flex min-w-0 flex-col gap-6">
+              <div className="flex flex-col gap-3">
+                <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
+                  {availableCount} von 16 Exponaten · 3 Säle · Unikat {data.unikat}
+                </p>
+                <p className="font-display text-3xl font-bold leading-[1.05] tracking-[-0.025em] text-foreground sm:text-4xl">
+                  {fmtInt(data.totals.play_count)} Plays, zu sechzehn Bildern verdichtet.
+                </p>
+                <p className="max-w-xl text-[15px] leading-relaxed text-muted">
+                  Jeder Punkt der Signatur ist ein Play – von innen nach außen durch dein Jahr, die Uhrzeit als Winkel. Die Farben stammen aus deinen Covern. Tritt ein, lass dir die Säle zeigen und nimm Drucke mit nach Hause.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
+                  <PlayIcon width={15} height={15} />
+                  Ausstellung betreten
+                </button>
+                <button type="button" onClick={() => openMode("rundgang")} className="action-secondary">
+                  Rundgang
+                </button>
+                <button type="button" onClick={() => openMode("studio")} className="action-secondary">
+                  Druckstudio
+                </button>
+              </div>
+              <Catalogue data={data} onOpen={(id) => openMode(data.exhibits.find((s) => s.id === id)?.available ? "story" : "rundgang", id)} />
             </div>
           </section>
+        )}
 
-          <WrappedStudioView
-            report={report}
-            isLoading={wrappedQuery.isLoading}
-            isFetching={wrappedQuery.isFetching}
-            error={wrappedQuery.error}
-            onRetry={() => void wrappedQuery.refetch()}
-            range={range}
-            onRangeChange={handleRangeChange}
-            options={options}
-            onOptionsChange={handleOptionsChange}
-            onOpenStory={() => setStoryOpen(true)}
+        {tabMode === "rundgang" && (
+          <Rundgang
+            scene={scene}
+            focusExhibit={params.exhibit}
+            onEnter={(id) => openMode("story", id)}
+            onPrint={(id) => openMode("studio", id)}
           />
-        </>
-      )}
+        )}
 
-      <WrappedStoryModal
-        open={storyOpen}
-        onClose={() => setStoryOpen(false)}
-        report={report}
-        isLoading={wrappedQuery.isLoading}
-        error={wrappedQuery.error}
-        onRetry={() => void wrappedQuery.refetch()}
-        onShareTemplate={(tpl) => {
-          setStoryOpen(false);
-          handleOptionsChange((prev) => ({ ...prev, template: tpl }));
-        }}
-      />
+        {tabMode === "studio" && <PosterStudio key={`${data.snapshot_id}-${params.exhibit ?? ""}`} scene={scene} initialExhibit={params.exhibit} />}
+
+        {params.mode === "story" && storyBlocker && (
+          <ErrorPanel title="Dieses Exponat ist in Restaurierung" message={storyBlocker} />
+        )}
+
+        {params.mode === "story" && !storyBlocker && (
+          <ExhibitionStory
+            key={`${data.snapshot_id}-${params.exhibit ?? ""}`}
+            scene={scene}
+            startExhibit={params.exhibit}
+            reducedMotion={reduced}
+            onClose={() => setParams({ mode: null, exponat: null })}
+            onOpenStudio={(id) => setParams({ mode: "studio", exponat: id })}
+            onOpenRundgang={() => setParams({ mode: "rundgang", exponat: null })}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-7">
+      {header}
+      {body}
     </div>
   );
 }
 
-export default function WrappedPage() {
+export default function HoerjahrPage() {
   return (
-    <Suspense fallback={<WrappedPageSkeleton />}>
-      <WrappedPageContent />
+    <Suspense fallback={<PageSkeleton />}>
+      <HoerjahrContent />
     </Suspense>
   );
 }

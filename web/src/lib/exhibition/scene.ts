@@ -1,0 +1,141 @@
+/** Shared painter context: payload, images, fonts, options and wall colours. */
+import type { ExhibitId, HallId, WallId, WrappedExhibition, ExWallColors } from "./contract";
+import type { Frame } from "./grid";
+import type { Rect } from "./geometry";
+import { rgba } from "./color";
+
+export interface ImageBank {
+  /** Decoded image for a URL, or `null` when its load failed (see {@link failure}). */
+  get(url: string): CanvasImageSource | null;
+  /** Load error for a URL that failed, else `null`. Throws for URLs never requested. */
+  failure(url: string): string | null;
+  readonly failures: readonly { url: string; error: string }[];
+}
+
+export interface FontFamilies {
+  display: string;
+  sans: string;
+  mono: string;
+}
+
+export interface Focus {
+  key: string;
+  x: number;
+  y: number;
+}
+
+export interface PaintOptions {
+  wall: WallId;
+  werkschild: boolean;
+  zahlen: boolean;
+  name: boolean;
+  abstrakt: boolean;
+  mode: "story" | "poster";
+  /** Die Fünf step (0..n−2 countdown, n−1 guess board). */
+  step: number;
+  guessResult: "correct" | "wrong" | "none";
+  guessedTrack: number | null;
+  /** Web interaction highlight (story only). */
+  focus: Focus | null;
+  /** Milliseconds since the draw completed (ambient motion), 0 on posters. */
+  ambientMs: number;
+  /** The WebGL particle field draws the Signatur dots (story stage only). */
+  particleDots: boolean;
+}
+
+export function defaultOptions(data: WrappedExhibition, overrides: Partial<PaintOptions> = {}): PaintOptions {
+  return {
+    wall: data.palette.default_wall,
+    werkschild: true,
+    zahlen: true,
+    name: true,
+    abstrakt: false,
+    mode: "story",
+    step: 0,
+    guessResult: "none",
+    guessedTrack: null,
+    focus: null,
+    ambientMs: 0,
+    particleDots: false,
+    ...overrides,
+  };
+}
+
+export interface Scene {
+  data: WrappedExhibition;
+  images: ImageBank;
+  fonts: FontFamilies;
+}
+
+export interface WallPalette extends ExWallColors {
+  /** Stroke/fill colour of pigment i on this wall (5 = grisaille at 35 %). */
+  pig: (i: number) => string;
+  /** Opaque pigment colour (grisaille opaque) — for fills that need solid colour. */
+  pigSolid: (i: number) => string;
+  /** Text drawn in pigment colour. */
+  pigText: (i: number) => string;
+  gold: [string, string, string];
+}
+
+export function wallPalette(data: WrappedExhibition, wall: WallId): WallPalette {
+  const walls = data.palette.walls[wall];
+  const pigments = data.palette.pigments;
+  const check = (i: number) => {
+    if (!Number.isInteger(i) || i < 0 || i > 5) throw new Error(`Hörjahr: Pigment-Index ${i} ungültig.`);
+  };
+  return {
+    ...walls,
+    pig: (i) => {
+      check(i);
+      return i === 5 ? rgba(walls.grisaille, 0.35) : pigments[i].on_wall[wall];
+    },
+    pigSolid: (i) => {
+      check(i);
+      return i === 5 ? walls.grisaille : pigments[i].on_wall[wall];
+    },
+    pigText: (i) => {
+      check(i);
+      return i === 5 ? walls.muted : pigments[i].text[wall];
+    },
+    gold: [data.palette.gold[0], data.palette.gold[1], data.palette.gold[2]],
+  };
+}
+
+export interface PaintEnv {
+  scene: Scene;
+  data: WrappedExhibition;
+  frame: Frame;
+  opts: PaintOptions;
+  colors: WallPalette;
+  u: number;
+  A: Rect;
+}
+
+export function makeEnv(scene: Scene, frame: Frame, opts: PaintOptions): PaintEnv {
+  return {
+    scene,
+    data: scene.data,
+    frame,
+    opts,
+    colors: wallPalette(scene.data, opts.wall),
+    u: frame.u,
+    A: frame.A,
+  };
+}
+
+export type StageKey = ExhibitId | HallId;
+
+/** Read the canvas font families from the next/font CSS variables (§4.2). */
+export function readFontFamilies(root: Element = document.documentElement): FontFamilies {
+  const style = getComputedStyle(root);
+  const read = (name: string) => {
+    const value = style.getPropertyValue(name).trim();
+    if (!value) throw new Error(`Hörjahr: Schrift-Variable ${name} ist nicht gesetzt (layout.tsx).`);
+    return value;
+  };
+  return {
+    display: read("--font-display-face"),
+    sans: read("--font-geist-sans"),
+    mono: read("--font-geist-mono"),
+  };
+}
