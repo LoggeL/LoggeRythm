@@ -12,6 +12,8 @@ import { PlaylistDeleteSheet } from '../components/library/PlaylistDeleteSheet';
 import { PlaylistDuplicatesSheet } from '../components/library/PlaylistDuplicatesSheet';
 import { PlaylistEditSheet, usePlaylistEditForm } from '../components/library/PlaylistEditSheet';
 import { PlaylistHero } from '../components/library/PlaylistHero';
+import { LibraryPinButton } from '../components/library/LibraryPins';
+import { useLibraryPinToggle } from '../components/library/useLibraryPins';
 import { resolveBlendMembers } from '../components/PlaylistArtwork';
 import {
   PlaylistFilterSortBar,
@@ -45,7 +47,13 @@ import type { OfflinePlaylistControlCopy } from '../components/offline/OfflinePl
 import { showTrackActions } from '../components/trackActions';
 import { ActionButton, AppText, EmptyState, TrackRowSkeleton } from '../components/ui';
 import { getCurrentApiBase } from '../config';
-import { findCachedPlaylistSummary, musicCacheScope, musicQueries, musicRepository } from '../data';
+import {
+  findCachedPlaylistSummary,
+  musicCacheScope,
+  musicQueries,
+  musicRepository,
+} from '../data';
+import { libraryPinRef } from '../data/libraryPinsModel';
 import { wave2Strings } from '../localization/wave2Strings';
 import { folderStrings } from '../localization/folderStrings';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -263,6 +271,33 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const canEditTracks = props.kind === 'playlist' && remoteDetail?.can_edit_tracks === true;
   const isFrozenCollaborator =
     !isOwner && isCollaborator && remoteDetail?.is_collaborative === false;
+  // Only items in the account's library can be pinned: an owned or
+  // collaborated playlist, or the liked collection.
+  const pin = useLibraryPinToggle({
+    scope,
+    target: props.kind === 'liked'
+      ? {
+          ref: libraryPinRef('liked', 'liked'),
+          snapshot: {
+            title: libraryStrings.library.likedTracks,
+            subtitle: '',
+            cover: null,
+            item_count: likedQuery.data?.length ?? null,
+          },
+        }
+      : remoteDetail !== undefined && (isOwner || isCollaborator)
+        ? {
+            ref: libraryPinRef('playlist', props.playlistId),
+            snapshot: {
+              title: remoteDetail.name,
+              subtitle: remoteDetail.owner_name ?? '',
+              cover: remoteDetail.cover_url ?? null,
+              item_count: remoteDetail.tracks.length,
+            },
+          }
+        : null,
+    onResult: setRuntimeError,
+  });
   const offlineControlState = props.kind === 'playlist'
     ? playlistOfflineControlState({
         snapshot: offlineSnapshot,
@@ -652,6 +687,15 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
             ? () => openSheet('actions')
             : undefined
         }
+        pinAction={
+          props.kind === 'liked' ? (
+            <LibraryPinButton
+              testID="playlist-liked-pin"
+              state={pin}
+              title={libraryStrings.library.likedTracks}
+            />
+          ) : null
+        }
       />
 
       {isFrozenCollaborator ? (
@@ -1012,6 +1056,18 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               ? () => {
                   mutations.resetErrors();
                   setSheet('duplicates');
+                }
+              : undefined
+          }
+          pin={
+            props.kind === 'playlist' && (isOwner || isCollaborator)
+              ? {
+                  ...pin,
+                  // Close the sheet so a failure shows in the screen's error notice.
+                  toggle: () => {
+                    closeSheet();
+                    pin.toggle();
+                  },
                 }
               : undefined
           }

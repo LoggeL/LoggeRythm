@@ -146,6 +146,8 @@ export function createTrackLikeMutationOptions({
       void refreshLibraryAutoBrowse(refreshAutoBrowse, onAutoBrowseError);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: likesKey, exact: true }),
+        // A pinned Lieblingstitel tile shows the liked-tracks count.
+        queryClient.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
       ]);
     },
     onSettled: async (_result, error) => {

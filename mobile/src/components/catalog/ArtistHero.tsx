@@ -19,6 +19,8 @@ export interface ArtistHeroProps {
   onPlay: () => void;
   onShuffle?: () => void;
   onShare?: () => void;
+  /** The pin toggle; shown only for a followed artist (one in the library). */
+  pinAction?: React.ReactNode;
 }
 
 /**
@@ -36,6 +38,7 @@ export function ArtistHero({
   onPlay,
   onShuffle,
   onShare,
+  pinAction = null,
 }: ArtistHeroProps) {
   return (
     <CatalogDetailHero
@@ -100,6 +103,7 @@ export function ArtistHero({
               style={styles.followButton}
             />
           </CatalogQueryBoundary>
+          {pinAction}
           {onShare !== undefined ? (
             <IconButton
               testID="artist-share"

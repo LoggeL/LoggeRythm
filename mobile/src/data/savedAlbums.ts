@@ -290,6 +290,11 @@ export function createSavedAlbumToggleMutationOptions({
     onSuccess: (_result, nextSaved) => {
       onMutationSuccess?.(nextSaved);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: listKey }),
+        // Unsaving also unpins the album on the server.
+        queryClient.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
+      ]),
   });
 }

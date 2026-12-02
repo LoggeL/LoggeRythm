@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "d6b98d0d547d7628cbdf4f7ae1ed3c980af180ac76857a5537c59e7ac70cc8ef" as const;
+export const GENERATED_OPENAPI_SHA256 = "affaa65d0a468eda5bcb32f8623314a660cafe7a82d9280ed39ebabdc2b48074" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -657,6 +657,22 @@ export interface InviteInfoWire {
   created_at: string;
   url: string;
   used_by_name?: string | null;
+}
+export interface LibraryPinOrderWire {
+  pins: LibraryPinRefWire[];
+}
+export interface LibraryPinOutWire {
+  cover?: string | null;
+  item_count?: number | null;
+  item_id: string;
+  kind: "playlist" | "folder" | "album" | "artist" | "liked";
+  position: number;
+  subtitle: string;
+  title: string;
+}
+export interface LibraryPinRefWire {
+  item_id: string;
+  kind: "playlist" | "folder" | "album" | "artist" | "liked";
 }
 export interface LikesDeduplicationResultWire {
   duplicate_groups_merged: number;
@@ -1582,6 +1598,9 @@ export interface GeneratedApiSchemas {
   "InboxUnreadCount": InboxUnreadCountWire;
   "IntegrationsStatus": IntegrationsStatusWire;
   "InviteInfo": InviteInfoWire;
+  "LibraryPinOrder": LibraryPinOrderWire;
+  "LibraryPinOut": LibraryPinOutWire;
+  "LibraryPinRef": LibraryPinRefWire;
   "LikesDeduplicationResult": LikesDeduplicationResultWire;
   "LoginRequest": LoginRequestWire;
   "LyricsTranslationResponse": LyricsTranslationResponseWire;
@@ -3029,6 +3048,15 @@ export interface GeneratedApiOperations {
     };
     response: PasskeyOutWire[];
   };
+  "list_pins_api_me_library_pins_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": LibraryPinOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: LibraryPinOutWire[];
+  };
   "list_playlist_invitations_api_playlists__playlist_id__invitations_get": {
     request: {
       path: {
@@ -3261,6 +3289,21 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: ShelfWire[];
+  };
+  "pin_item_api_me_library_pins__kind___item_id__put": {
+    request: {
+      path: {
+        item_id: string;
+        kind: "playlist" | "folder" | "album" | "artist" | "liked";
+      };
+    };
+    responses: {
+      "200": LibraryPinOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: LibraryPinOutWire[];
   };
   "playlist_events_api_playlists__playlist_id__events_get": {
     request: {
@@ -3623,6 +3666,18 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistFolderOutWire[];
+  };
+  "reorder_pins_api_me_library_pins_order_put": {
+    request: {
+      body: LibraryPinOrderWire;
+    };
+    responses: {
+      "200": LibraryPinOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: LibraryPinOutWire[];
   };
   "reorder_playlist_entries_api_playlists__playlist_id__tracks_entries_order_patch": {
     request: {
@@ -4169,6 +4224,21 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: undefined;
+  };
+  "unpin_item_api_me_library_pins__kind___item_id__delete": {
+    request: {
+      path: {
+        item_id: string;
+        kind: "playlist" | "folder" | "album" | "artist" | "liked";
+      };
+    };
+    responses: {
+      "200": LibraryPinOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: LibraryPinOutWire[];
   };
   "unsave_album_api_me_albums__album_id__delete": {
     request: {
@@ -5074,6 +5144,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "list_pins_api_me_library_pins_get": {
+    method: "GET",
+    path: "/api/me/library/pins",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "list_playlist_invitations_api_playlists__playlist_id__invitations_get": {
     method: "GET",
     path: "/api/playlists/{playlist_id}/invitations",
@@ -5204,6 +5281,13 @@ export const GENERATED_API_OPERATIONS = {
     method: "GET",
     path: "/api/home/personal-mixes",
     auth: "optional",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "pin_item_api_me_library_pins__kind___item_id__put": {
+    method: "PUT",
+    path: "/api/me/library/pins/{kind}/{item_id}",
+    auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
   },
@@ -5385,6 +5469,13 @@ export const GENERATED_API_OPERATIONS = {
   "reorder_folders_api_playlist_folders_order_put": {
     method: "PUT",
     path: "/api/playlist-folders/order",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "reorder_pins_api_me_library_pins_order_put": {
+    method: "PUT",
+    path: "/api/me/library/pins/order",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
@@ -5668,6 +5759,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "unpin_item_api_me_library_pins__kind___item_id__delete": {
+    method: "DELETE",
+    path: "/api/me/library/pins/{kind}/{item_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "unsave_album_api_me_albums__album_id__delete": {
     method: "DELETE",

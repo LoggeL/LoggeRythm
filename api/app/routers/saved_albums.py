@@ -9,6 +9,7 @@ from ..auth import get_current_user
 from ..db.models import SavedAlbum, User
 from ..db.session import get_db
 from ..schemas.saved_album import SavedAlbumIn, SavedAlbumOut
+from ..services.library_pins import unpin
 
 router = APIRouter(prefix="/api/me/albums", tags=["saved-albums"])
 
@@ -135,5 +136,6 @@ def unsave_album(
             SavedAlbum.album_id == album_id,
         )
     )
+    unpin(db, "album", [album_id], user_id=user.id)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

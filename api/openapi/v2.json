@@ -3944,6 +3944,117 @@
         "title": "InviteInfo",
         "type": "object"
       },
+      "LibraryPinOrder": {
+        "description": "The complete new order of the user's pins (every pin exactly once).",
+        "properties": {
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryPinRef"
+            },
+            "title": "Pins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pins"
+        ],
+        "title": "LibraryPinOrder",
+        "type": "object"
+      },
+      "LibraryPinOut": {
+        "description": "A pin with the display snapshot of its target, resolved at read time.",
+        "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "item_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tracks of a playlist or album, playlists of a folder, liked tracks of the liked collection; null for artists.",
+            "title": "Item Count"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "playlist",
+              "folder",
+              "album",
+              "artist",
+              "liked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "subtitle": {
+            "description": "Playlist owner name, album artist; empty for folders, artists and the liked collection.",
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "item_id",
+          "position",
+          "title",
+          "subtitle"
+        ],
+        "title": "LibraryPinOut",
+        "type": "object"
+      },
+      "LibraryPinRef": {
+        "description": "One pinned item, identified by kind and id.",
+        "properties": {
+          "item_id": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "playlist",
+              "folder",
+              "album",
+              "artist",
+              "liked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "item_id"
+        ],
+        "title": "LibraryPinRef",
+        "type": "object"
+      },
       "LikesDeduplicationResult": {
         "properties": {
           "duplicate_groups_merged": {
@@ -14795,6 +14906,312 @@
         "summary": "Delete History Entry",
         "tags": [
           "stats"
+        ]
+      }
+    },
+    "/api/me/library/pins": {
+      "get": {
+        "description": "The user's pins in their saved order, with a display snapshot each.",
+        "operationId": "list_pins_api_me_library_pins_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryPinOut"
+                  },
+                  "title": "Response List Pins Api Me Library Pins Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "List Pins",
+        "tags": [
+          "library-pins"
+        ]
+      }
+    },
+    "/api/me/library/pins/order": {
+      "put": {
+        "description": "Set the order of every pin; the list must match the current pins exactly.",
+        "operationId": "reorder_pins_api_me_library_pins_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryPinOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryPinOut"
+                  },
+                  "title": "Response Reorder Pins Api Me Library Pins Order Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Reorder Pins",
+        "tags": [
+          "library-pins"
+        ]
+      }
+    },
+    "/api/me/library/pins/{kind}/{item_id}": {
+      "delete": {
+        "description": "Unpin an item (idempotent); the item itself stays in the library.",
+        "operationId": "unpin_item_api_me_library_pins__kind___item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "playlist",
+                "folder",
+                "album",
+                "artist",
+                "liked"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Playlist or folder id, Deezer album or artist id, or 'liked'.",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Playlist or folder id, Deezer album or artist id, or 'liked'.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryPinOut"
+                  },
+                  "title": "Response Unpin Item Api Me Library Pins  Kind   Item Id  Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Unpin Item",
+        "tags": [
+          "library-pins"
+        ]
+      },
+      "put": {
+        "description": "Pin an item of the user's library at the end (idempotent).",
+        "operationId": "pin_item_api_me_library_pins__kind___item_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "playlist",
+                "folder",
+                "album",
+                "artist",
+                "liked"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Playlist or folder id, Deezer album or artist id, or 'liked'.",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Playlist or folder id, Deezer album or artist id, or 'liked'.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryPinOut"
+                  },
+                  "title": "Response Pin Item Api Me Library Pins  Kind   Item Id  Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Pin Item",
+        "tags": [
+          "library-pins"
         ]
       }
     },

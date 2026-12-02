@@ -7,6 +7,7 @@ import { colors, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { AppText, BottomSheet } from '../ui';
 import { DragReorderList } from './DragReorderList';
+import { LibraryPinActionRow, type LibraryPinControlState } from './LibraryPins';
 import { LibraryFolderRow } from './LibraryRows';
 import { PlaylistFormSheet } from './PlaylistFormSheet';
 import { SheetActionRow } from './SheetActionRow';
@@ -236,11 +237,14 @@ export function FolderActionsSheet({
   onReorder,
   onRename,
   onDelete,
+  pin,
 }: {
   visible: boolean;
   onClose: () => void;
   busy: boolean;
   error: string | null;
+  /** „Anheften“ / „Lösen“ of the folder. */
+  pin?: LibraryPinControlState;
   /** Enters drag-to-reorder mode; omitted where dragging is unavailable (Android TV). */
   onReorder?: { onPress: () => void; disabled: boolean };
   onRename: () => void;
@@ -266,6 +270,7 @@ export function FolderActionsSheet({
             onPress={onReorder.onPress}
           />
         )}
+        {pin === undefined ? null : <LibraryPinActionRow testID="folder-pin" state={pin} />}
         <SheetActionRow
           testID="folder-rename"
           icon="pencil-outline"

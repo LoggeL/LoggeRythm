@@ -47,6 +47,7 @@ from .routers import (
     follows,
     hidden,
     home,
+    library_pins,
     inbox,
     likes,
     lyrics,
@@ -490,6 +491,7 @@ app.include_router(playlists.router)
 app.include_router(playlist_folders.router)
 app.include_router(follows.router)
 app.include_router(saved_albums.router)
+app.include_router(library_pins.router)
 app.include_router(resolve.router)
 app.include_router(lyrics.router)
 app.include_router(admin.router)

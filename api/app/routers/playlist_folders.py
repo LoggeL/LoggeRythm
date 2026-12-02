@@ -17,6 +17,7 @@ from ..schemas.playlist_folder import (
     PlaylistFolderPlaylistOrder,
     PlaylistFolderUpdate,
 )
+from ..services.library_pins import unpin
 from ..services.playlist_folders import library_playlist_ids
 
 router = APIRouter(prefix="/api/playlist-folders", tags=["playlist-folders"])
@@ -159,6 +160,7 @@ def delete_folder(
         select(PlaylistFolderEntry).where(PlaylistFolderEntry.folder_id == folder.id)
     ).all():
         db.delete(entry)
+    unpin(db, "folder", [folder.id], user_id=user.id)
     db.delete(folder)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

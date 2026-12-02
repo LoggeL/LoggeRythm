@@ -88,6 +88,8 @@ export interface PlaylistHeroProps {
   download: PlaylistHeroDownload | null;
   /** Opens the overflow sheet; undefined hides the button. */
   onOpenActions?: () => void;
+  /** The pin toggle (Lieblingstitel), placed before the overflow button. */
+  pinAction?: React.ReactNode;
   /** Optional direct D-Pad reorder toggle shown in the action row on TV. */
   reorder?: {
     active: boolean;
@@ -121,6 +123,7 @@ export function PlaylistHero({
   onSmartShuffle,
   download,
   onOpenActions,
+  pinAction = null,
   reorder = null,
   preferredPlayFocus = false,
 }: PlaylistHeroProps) {
@@ -329,6 +332,7 @@ export function PlaylistHero({
             onPress={download.onPress}
           />
         )}
+        {pinAction}
         {onOpenActions === undefined ? null : (
           <IconButton
             testID="playlist-actions"

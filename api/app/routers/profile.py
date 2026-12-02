@@ -44,6 +44,7 @@ from ..schemas.playlist import PlaylistSummary
 from ..schemas.track import ArtistSummary
 from ..services import connect_hub, party_bus, playlist_bus, social_bus
 from ..services import diagnostics as diagnostics_service
+from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services import private_session as private_session_service
 from ..uploads import image_extension, save_image_upload
@@ -279,6 +280,9 @@ def purge_user_account(db: Session, user: User) -> None:
     # Folders are private; owned playlists also leave every other user's folders.
     folder_service.purge_user_folders(db, user_id)
     folder_service.detach_playlists(db, playlist_ids=[pl.id for pl in owned_playlists])
+    # Pins are private; owned playlists also leave every collaborator's pins.
+    pin_service.purge_user_pins(db, user_id)
+    pin_service.unpin(db, "playlist", [pl.id for pl in owned_playlists], user_id=None)
     diagnostics_service.delete_user_events(db, user_id)
     db.execute(delete(TrackRequest).where(TrackRequest.user_id == user_id))
     db.execute(

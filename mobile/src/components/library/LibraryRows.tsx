@@ -15,6 +15,7 @@ import { strings } from '../../localization';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { PlaylistArtwork } from '../PlaylistArtwork';
+import { LibraryPinnedGlyph } from './LibraryPins';
 import {
   AppText,
   Artwork,
@@ -33,6 +34,8 @@ interface LibraryRowProps {
   title: string;
   subtitle?: React.ReactNode;
   trailing?: React.ReactNode;
+  /** Shows the small pin glyph: the item is also in „Angeheftet“. */
+  pinned?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -48,6 +51,7 @@ export function LibraryRow({
   title,
   subtitle,
   trailing,
+  pinned = false,
   style,
 }: LibraryRowProps) {
   const focusController = createFocusRingController();
@@ -71,6 +75,7 @@ export function LibraryRow({
           subtitle
         )}
       </View>
+      {pinned ? <LibraryPinnedGlyph testID={`${testID}-pinned`} /> : null}
       {trailing ?? (
         <AppIcon name="chevron-right" color={colors.textMuted} size={CHEVRON_SIZE} />
       )}
@@ -85,6 +90,7 @@ export interface LibraryPlaylistRowProps {
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
   /** Replaces the chevron/badge (e.g. a drag handle while reordering). */
   trailing?: React.ReactNode;
+  pinned?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -93,6 +99,7 @@ export function LibraryPlaylistRow({
   apiBase,
   onOpenPlaylist,
   trailing,
+  pinned,
   style,
 }: LibraryPlaylistRowProps) {
   const description = playlist.description?.trim();
@@ -136,6 +143,7 @@ export function LibraryPlaylistRow({
           </View>
         ) : undefined)
       }
+      pinned={pinned}
       style={style}
     />
   );
@@ -148,6 +156,7 @@ export interface LibraryFolderRowProps {
   onOpenFolder: (folder: PlaylistFolder) => void;
   /** Replaces the chevron (e.g. a drag handle while reordering). */
   trailing?: React.ReactNode;
+  pinned?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -157,6 +166,7 @@ export function LibraryFolderRow({
   playlistCount,
   onOpenFolder,
   trailing,
+  pinned,
   style,
 }: LibraryFolderRowProps) {
   return (
@@ -172,6 +182,7 @@ export function LibraryFolderRow({
       title={folder.name}
       subtitle={folderStrings.playlistCount(playlistCount)}
       trailing={trailing}
+      pinned={pinned}
       style={style}
     />
   );
@@ -180,12 +191,14 @@ export function LibraryFolderRow({
 export interface LibraryLikedCollectionCardProps {
   count: number;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
+  pinned?: boolean;
 }
 
 /** The accent-tinted entry into the complete liked-tracks collection. */
 export function LibraryLikedCollectionCard({
   count,
   onOpenPlaylist,
+  pinned = false,
 }: LibraryLikedCollectionCardProps) {
   return (
     <PressableScale
@@ -208,6 +221,7 @@ export function LibraryLikedCollectionCard({
           {libraryStrings.common.tracks(count)}
         </AppText>
       </View>
+      {pinned ? <LibraryPinnedGlyph testID="library-open-liked-pinned" /> : null}
       <AppIcon name="chevron-right" color={colors.accentSoft} size={CHEVRON_SIZE} />
     </PressableScale>
   );
@@ -216,10 +230,16 @@ export function LibraryLikedCollectionCard({
 export interface LibraryFollowingRowProps {
   artist: ArtistSummary;
   onOpenArtist: (params: LibraryArtistRouteParams) => void;
+  pinned?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-export function LibraryFollowingRow({ artist, onOpenArtist, style }: LibraryFollowingRowProps) {
+export function LibraryFollowingRow({
+  artist,
+  onOpenArtist,
+  pinned,
+  style,
+}: LibraryFollowingRowProps) {
   return (
     <LibraryRow
       testID={`library-following-${libraryTestIdSegment(artist.id)}`}
@@ -234,6 +254,7 @@ export function LibraryFollowingRow({ artist, onOpenArtist, style }: LibraryFoll
         />
       }
       title={artist.name}
+      pinned={pinned}
       style={style}
     />
   );
@@ -242,11 +263,17 @@ export function LibraryFollowingRow({ artist, onOpenArtist, style }: LibraryFoll
 export interface LibrarySavedAlbumRowProps {
   album: SavedAlbum;
   onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
+  pinned?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /** One saved album ("Gespeicherte Alben"); tapping opens the album page. */
-export function LibrarySavedAlbumRow({ album, onOpenAlbum, style }: LibrarySavedAlbumRowProps) {
+export function LibrarySavedAlbumRow({
+  album,
+  onOpenAlbum,
+  pinned,
+  style,
+}: LibrarySavedAlbumRowProps) {
   return (
     <LibraryRow
       testID={`library-album-${libraryTestIdSegment(album.id)}`}
@@ -262,6 +289,7 @@ export function LibrarySavedAlbumRow({ album, onOpenAlbum, style }: LibrarySaved
       }
       title={album.title}
       subtitle={libraryStrings.library.savedAlbumSubtitle(album.artist, album.track_count)}
+      pinned={pinned}
       style={style}
     />
   );

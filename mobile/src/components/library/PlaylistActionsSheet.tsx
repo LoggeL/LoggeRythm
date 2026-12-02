@@ -9,6 +9,7 @@ import OfflinePlaylistControl, {
   type OfflinePlaylistControlState,
 } from '../offline/OfflinePlaylistControl';
 import { AppText, BottomSheet, IconButton, ListSeparator } from '../ui';
+import { LibraryPinActionRow, type LibraryPinControlState } from './LibraryPins';
 import { SheetActionRow } from './SheetActionRow';
 
 export interface PlaylistActionsOffline {
@@ -71,6 +72,8 @@ export interface PlaylistActionsSheetProps {
   onFindDuplicates?: () => void;
   /** Open the folder picker (playlists in the viewer's library only). */
   folder?: { currentName: string | null; onMove: () => void };
+  /** „Anheften“ / „Lösen“ (playlists in the viewer's library only). */
+  pin?: LibraryPinControlState;
 }
 
 /**
@@ -92,6 +95,7 @@ export function PlaylistActionsSheet({
   onSmartShuffle,
   onFindDuplicates,
   folder,
+  pin,
 }: PlaylistActionsSheetProps) {
   const offlineStatus = offline !== null && offline.state.kind !== 'idle' ? offline : null;
   return (
@@ -169,6 +173,8 @@ export function PlaylistActionsSheet({
             onPress={folder.onMove}
           />
         )}
+
+        {pin === undefined ? null : <LibraryPinActionRow testID="playlist-pin" state={pin} />}
 
         {onShare === undefined ? null : (
           <SheetActionRow

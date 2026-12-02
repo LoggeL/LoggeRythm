@@ -311,6 +311,20 @@ vi.mock('../components/library/usePlaylistFolders', async (importOriginal) => {
     }),
   };
 });
+vi.mock('../components/library/useLibraryPins', () => ({
+  useLibraryPins: () => ({ data: [], error: null, isFetching: false, refetch: vi.fn() }),
+  useLibraryPinOrder: () => ({ mutate: vi.fn(), isPending: false }),
+  useLibraryPinToggle: () => ({
+    pinned: false,
+    ready: true,
+    failed: false,
+    loading: false,
+    busy: false,
+    toggle: vi.fn(),
+    retry: vi.fn(),
+  }),
+}));
+vi.mock('../components/catalog/AlbumPinButton', () => ({ AlbumPinButton: 'AlbumPinButton' }));
 vi.mock('../components/library/PlaylistFolderSheets', () => ({
   FolderNameSheet: 'FolderNameSheet',
   FolderOrderSheet: 'FolderOrderSheet',

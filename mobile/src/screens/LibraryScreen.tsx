@@ -11,6 +11,9 @@ import { LibraryDownloadsList } from '../components/library/LibraryDownloadsList
 import { LibraryFilterBar } from '../components/library/LibraryFilterBar';
 import { LibraryInvitations } from '../components/library/LibraryInvitations';
 import { LibraryRecentRow } from '../components/library/LibraryRecentRow';
+import { LibraryPinnedGrid, LibraryPinOrderSheet } from '../components/library/LibraryPins';
+import { openLibraryPin } from '../components/library/libraryPinsModel';
+import { useLibraryPinOrder, useLibraryPins } from '../components/library/useLibraryPins';
 import {
   LibraryFolderRow,
   LibraryFollowingRow,
@@ -46,6 +49,7 @@ import { showTrackActions } from '../components/trackActions';
 import { ActionButton, IconButton, ScreenHeader } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries, queryKeys } from '../data';
+import { libraryPinRef, pinnedItemIds, type LibraryPin } from '../data/libraryPinsModel';
 import type { SavedAlbum } from '../data/savedAlbums';
 import type { RecentPlay } from '../domain/listeningStats';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -100,6 +104,7 @@ const EMPTY_TRACKS: readonly Track[] = [];
 const EMPTY_RECENT: readonly RecentPlay[] = [];
 const EMPTY_ARTISTS: readonly ArtistSummary[] = [];
 const EMPTY_ALBUMS: readonly SavedAlbum[] = [];
+const EMPTY_PINS: readonly LibraryPin[] = [];
 
 async function startRecentTrackRow(
   tracks: Track[],
@@ -192,6 +197,29 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const [createMenuVisible, setCreateMenuVisible] = useState(false);
   const [folderOrderVisible, setFolderOrderVisible] = useState(false);
   const [folderOrderError, setFolderOrderError] = useState<string | null>(null);
+  const pins = useLibraryPins(scope);
+  const [pinOrderVisible, setPinOrderVisible] = useState(false);
+  const [pinOrderError, setPinOrderError] = useState<string | null>(null);
+  const reorderPins = useLibraryPinOrder(scope, setPinOrderError);
+  const savePinOrder = useCallback(
+    (next: LibraryPin[]) => {
+      setPinOrderError(null);
+      reorderPins.mutate(next.map((pin) => libraryPinRef(pin.kind, pin.item_id)));
+    },
+    [reorderPins],
+  );
+  const routeCallbacks = useMemo(
+    () => ({ onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder }),
+    [onOpenAlbum, onOpenArtist, onOpenFolder, onOpenPlaylist],
+  );
+  const openPin = useCallback(
+    (pin: LibraryPin) => openLibraryPin(pin, routeCallbacks),
+    [routeCallbacks],
+  );
+  const openPinOrder = useCallback(() => {
+    setPinOrderError(null);
+    setPinOrderVisible(true);
+  }, []);
   const createForm = useCreatePlaylist(scope, (created) =>
     onOpenPlaylist({ kind: 'playlist', playlistId: created.id, name: created.name }),
   );
@@ -261,7 +289,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   // Android Back resets an active section filter back to "All" before leaving the tab.
   useBackHandler(
     isFocused && filter !== 'all' && !createForm.visible && !createMenuVisible && !folderForm.visible
-      && !folderOrderVisible,
+      && !folderOrderVisible && !pinOrderVisible,
     () => {
     setFilter('all');
     return true;
@@ -282,10 +310,10 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         }),
     };
     void refreshLibraryQueries(
-      [playlists, folders.query, savedAlbums, likes, stats, following, invitations],
+      [playlists, folders.query, pins, savedAlbums, likes, stats, following, invitations],
       refreshAutoBrowse,
     ).finally(() => setManualRefreshing(false));
-  }, [folders.query, following, likes, playlists, queryClient, savedAlbums, scope, stats]);
+  }, [folders.query, following, likes, pins, playlists, queryClient, savedAlbums, scope, stats]);
 
   const playLiked = useCallback((tracks: readonly Track[], index: number) => {
     try {
@@ -362,9 +390,22 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const recentTracks = stats.data?.recent ?? EMPTY_RECENT;
   const followedArtists = following.data ?? EMPTY_ARTISTS;
   const savedAlbumList = savedAlbums.data ?? EMPTY_ALBUMS;
+  // Until pins load (or when they fail, shown as a notice) the block stays hidden.
+  const pinList = pins.data ?? EMPTY_PINS;
+  const pinned = useMemo(
+    () => ({
+      playlists: pinnedItemIds(pinList, 'playlist'),
+      folders: pinnedItemIds(pinList, 'folder'),
+      albums: pinnedItemIds(pinList, 'album'),
+      artists: pinnedItemIds(pinList, 'artist'),
+      liked: pinnedItemIds(pinList, 'liked').size > 0,
+    }),
+    [pinList],
+  );
 
   const collections = useMemo(
     () => ({
+      pinned: pinList,
       playlists: ownedPlaylists,
       folders: folderGroups,
       savedAlbums: savedAlbumList,
@@ -372,7 +413,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       recentTracks,
       following: followedArtists,
     }),
-    [ownedPlaylists, folderGroups, savedAlbumList, likedTracks, recentTracks, followedArtists],
+    [pinList, ownedPlaylists, folderGroups, savedAlbumList, likedTracks, recentTracks, followedArtists],
   );
 
   const {
@@ -611,12 +652,22 @@ export default function LibraryScreen(props: LibraryScreenProps) {
 
   const renderLibraryItem = useCallback((item: LibraryContentItem) => {
     switch (item.kind) {
+      case 'pinned-grid':
+        return (
+          <LibraryPinnedGrid
+            pins={item.pins}
+            apiBase={apiBase}
+            onOpenPin={openPin}
+            onSort={tv.isTv ? undefined : openPinOrder}
+          />
+        );
       case 'folder':
         return (
           <LibraryFolderRow
             folder={item.folder}
             playlistCount={item.playlistCount}
             onOpenFolder={openFolder}
+            pinned={pinned.folders.has(String(item.folder.id))}
           />
         );
       case 'playlist':
@@ -625,6 +676,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
             playlist={item.playlist}
             apiBase={apiBase}
             onOpenPlaylist={onOpenPlaylist}
+            pinned={pinned.playlists.has(String(item.playlist.id))}
           />
         );
       case 'playlist-row':
@@ -636,6 +688,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                   playlist={playlist}
                   apiBase={apiBase}
                   onOpenPlaylist={onOpenPlaylist}
+                  pinned={pinned.playlists.has(String(playlist.id))}
                   style={styles.tvGridCard}
                 />
               </View>
@@ -646,7 +699,13 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           </View>
         );
       case 'saved-album':
-        return <LibrarySavedAlbumRow album={item.album} onOpenAlbum={onOpenAlbum} />;
+        return (
+          <LibrarySavedAlbumRow
+            album={item.album}
+            onOpenAlbum={onOpenAlbum}
+            pinned={pinned.albums.has(item.album.id)}
+          />
+        );
       case 'saved-album-row':
         return (
           <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
@@ -655,6 +714,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                 <LibrarySavedAlbumRow
                   album={album}
                   onOpenAlbum={onOpenAlbum}
+                  pinned={pinned.albums.has(album.id)}
                   style={styles.tvGridCard}
                 />
               </View>
@@ -666,7 +726,11 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         );
       case 'liked-collection':
         return (
-          <LibraryLikedCollectionCard count={likedTracks.length} onOpenPlaylist={onOpenPlaylist} />
+          <LibraryLikedCollectionCard
+            count={likedTracks.length}
+            onOpenPlaylist={onOpenPlaylist}
+            pinned={pinned.liked}
+          />
         );
       case 'liked-track':
         return (
@@ -712,7 +776,13 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           />
         );
       case 'following-artist':
-        return <LibraryFollowingRow artist={item.artist} onOpenArtist={onOpenArtist} />;
+        return (
+          <LibraryFollowingRow
+            artist={item.artist}
+            onOpenArtist={onOpenArtist}
+            pinned={pinned.artists.has(String(item.artist.id))}
+          />
+        );
       case 'following-row':
         return (
           <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
@@ -721,6 +791,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                 <LibraryFollowingRow
                   artist={artist}
                   onOpenArtist={onOpenArtist}
+                  pinned={pinned.artists.has(String(artist.id))}
                   style={styles.tvGridCard}
                 />
               </View>
@@ -741,6 +812,9 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     onOpenArtist,
     onOpenPlaylist,
     openFolder,
+    openPin,
+    openPinOrder,
+    pinned,
     playDownloadedTracks,
     playLiked,
     playRecent,
@@ -749,6 +823,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     reportTrackActionFailure,
     tv.contentPaddingHorizontal,
     tv.gridGap,
+    tv.isTv,
     tvGridColumns,
     user.id,
   ]);
@@ -804,6 +879,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                   }}
                 />
               ) : null}
+              {pins.error !== null ? (
+                <InlineNotice
+                  testID="library-pins-error"
+                  tone="danger"
+                  message={libraryStrings.pins.loadFailed}
+                  style={styles.gutter}
+                  retry={{
+                    onRetry: () => void pins.refetch(),
+                    busy: pins.isFetching,
+                  }}
+                />
+              ) : null}
               {runtimeError !== null ? (
                 <InlineNotice
                   testID="library-runtime-error"
@@ -850,6 +937,15 @@ export default function LibraryScreen(props: LibraryScreenProps) {
             setFolderOrderVisible(false);
             openFolder(folder);
           }}
+        />
+        <LibraryPinOrderSheet
+          visible={pinOrderVisible}
+          onClose={() => setPinOrderVisible(false)}
+          pins={pinList}
+          apiBase={apiBase}
+          busy={reorderPins.isPending}
+          error={pinOrderError}
+          onReorder={savePinOrder}
         />
         <FolderNameSheet
           form={folderFormWithFocusReturn}

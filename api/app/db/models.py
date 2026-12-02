@@ -909,3 +909,28 @@ class HiddenRecommendation(Base):
     subtitle: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     cover_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class LibraryPin(Base):
+    """An item the user pinned to the top of Bibliothek („Angeheftet“).
+
+    ``kind`` is one of playlist, folder, album, artist or liked; ``item_id`` is
+    the playlist/folder id, the Deezer album/artist id, or ``"liked"`` for the
+    liked-tracks collection. Every path that removes the target from the
+    user's library deletes the pin in the same transaction; the listing treats
+    a leftover pin as a bug and fails loudly.
+    """
+
+    __tablename__ = "library_pins"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "item_id", name="uq_library_pin"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
