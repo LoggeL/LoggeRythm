@@ -9,6 +9,7 @@ export * from './trackLikes';
 export * from './playlistCache';
 export * from './artistFollows';
 export * from './savedAlbums';
+export * from './libraryPins';
 export * from './autoBrowseRefresh';
 export * from './releaseRadar';
 export * from './remoteState';

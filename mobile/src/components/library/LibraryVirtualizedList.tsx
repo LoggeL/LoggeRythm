@@ -11,6 +11,7 @@ import type {
   PlaylistSummary,
   Track,
 } from '../../api/types';
+import type { LibraryPin } from '../../data/libraryPins';
 import type { SavedAlbum } from '../../data/savedAlbums';
 import type { RecentPlay } from '../../domain/listeningStats';
 import { libraryStrings } from '../../screens/libraryStrings';
@@ -50,6 +51,8 @@ export interface LibraryFolderGroup {
 }
 
 export type LibraryListItem =
+  /** „Angeheftet“: the whole two-column grid of pins as one row (overview only). */
+  | { kind: 'pinned-grid'; pins: readonly LibraryPin[] }
   /** A playlist folder; always one full-width row, listed before loose playlists. */
   | { kind: 'folder'; folder: PlaylistFolder; playlistCount: number }
   | { kind: 'playlist'; playlist: PlaylistSummary }
@@ -110,6 +113,18 @@ export interface LibraryCollections {
   likedTracks: readonly Track[];
   recentTracks: readonly RecentPlay[];
   following: readonly ArtistSummary[];
+  /**
+   * „Angeheftet“ in the saved order; omitted or empty hides the block. Shown
+   * only in the `all` overview, above every other section.
+   */
+  pinned?: readonly LibraryPin[];
+}
+
+interface PinnedListSection {
+  id: 'pinned';
+  title: string;
+  data: LibraryListItem[];
+  truncated: false;
 }
 
 interface QueryListSection extends QueryPresentation {
@@ -145,7 +160,7 @@ export interface LibraryListOptions {
   gridColumns?: number;
 }
 
-export type LibraryListSection = QueryListSection | PolicyListSection;
+export type LibraryListSection = QueryListSection | PolicyListSection | PinnedListSection;
 
 function chunkItems<T>(items: readonly T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -174,6 +189,7 @@ function assertPreviewCount(name: string, value: number | undefined): void {
  * states always stay visible.
  */
 export function libraryOverviewHidesSection(section: LibraryListSection): boolean {
+  if (section.id === 'pinned') return section.data.length === 0;
   if (section.state.kind === 'policy') {
     if (section.id !== 'downloads') {
       throw new Error(`Library section ${section.id} has an unexpected policy state`);
@@ -293,7 +309,14 @@ export function createLibraryListSections(
     ? []
     : collections.likedTracks.map((track, index) => ({ kind: 'liked-track', track, index }));
 
+  const pinned = collections.pinned ?? [];
   const sections: LibraryListSection[] = [
+    {
+      id: 'pinned',
+      title: libraryStrings.pins.title,
+      truncated: false,
+      data: overview && pinned.length > 0 ? [{ kind: 'pinned-grid', pins: pinned }] : [],
+    },
     {
       id: 'playlists',
       ...presentations.playlists,
@@ -352,6 +375,8 @@ export function createLibraryListSections(
 /** Stable across virtualized unmount/remount; occurrence indexes preserve duplicates. */
 export function libraryListItemKey(item: LibraryListItem): string {
   switch (item.kind) {
+    case 'pinned-grid':
+      return 'pinned:grid';
     case 'folder':
       return `folder:${item.folder.id}`;
     case 'playlist':
@@ -383,6 +408,8 @@ function sectionHeading(
   section: LibraryListSection,
   onShowSection: ((id: LibrarySectionId) => void) | undefined,
 ) {
+  // The pinned grid draws its own heading and has no remote states.
+  if (section.id === 'pinned') return null;
   if (section.id === 'downloads') {
     return (
       <LibrarySectionHeader
@@ -417,10 +444,12 @@ function sectionHeader(
   section: LibraryListSection,
   onShowSection: ((id: LibrarySectionId) => void) | undefined,
 ) {
+  if (section.id === 'pinned') return null;
   return <View style={styles.sectionHeader}>{sectionHeading(section, onShowSection)}</View>;
 }
 
 function sectionFooter(section: LibraryListSection) {
+  if (section.id === 'pinned') return null;
   if (section.id === 'downloads') {
     return (
       <LibrarySectionFooter
@@ -471,7 +500,8 @@ export function LibraryVirtualizedList({
   gridColumns,
   onShowSection,
 }: LibraryVirtualizedListProps) {
-  const { playlists, folders, savedAlbums, likedTracks, recentTracks, following } = collections;
+  const { playlists, folders, savedAlbums, likedTracks, recentTracks, following, pinned } =
+    collections;
   const {
     playlists: playlistsPresentation,
     albums: albumsPresentation,
@@ -483,7 +513,7 @@ export function LibraryVirtualizedList({
   const sections = useMemo(
     () =>
       createLibraryListSections(
-        { playlists, folders, savedAlbums, likedTracks, recentTracks, following },
+        { playlists, folders, savedAlbums, likedTracks, recentTracks, following, pinned },
         {
           playlists: playlistsPresentation,
           albums: albumsPresentation,
@@ -501,6 +531,7 @@ export function LibraryVirtualizedList({
       likedTracks,
       recentTracks,
       following,
+      pinned,
       playlistsPresentation,
       albumsPresentation,
       likedPresentation,

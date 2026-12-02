@@ -339,3 +339,31 @@ describe('PlaylistLeaveSheet', () => {
     expect(queryByTestId(render().tree, 'playlist-leave-error')).toBeNull();
   });
 });
+
+describe('PlaylistActionsSheet pin action', () => {
+  const pinState = (overrides: Record<string, unknown> = {}) => ({
+    pinned: false,
+    ready: true,
+    failed: false,
+    loading: false,
+    busy: false,
+    toggle: vi.fn(),
+    retry: vi.fn(),
+    ...overrides,
+  });
+
+  it('offers „Anheften“ for a library playlist and toggles it', () => {
+    const pin = pinState();
+    const tree = actions({ pin });
+    const row = byTestId(tree, 'playlist-pin');
+    expect(row.props.accessibilityLabel).toBe(libraryStrings.pins.pin);
+    (row.props.onPress as () => void)();
+    expect(pin.toggle).toHaveBeenCalledOnce();
+  });
+
+  it('offers „Lösen“ once pinned, and nothing when the playlist is not in the library', () => {
+    expect(byTestId(actions({ pin: pinState({ pinned: true }) }), 'playlist-pin').props.accessibilityLabel)
+      .toBe(libraryStrings.pins.unpin);
+    expect(queryByTestId(actions(), 'playlist-pin')).toBeNull();
+  });
+});

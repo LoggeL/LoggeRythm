@@ -62,6 +62,7 @@ from ..schemas.playlist import (
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
 from ..services import deezer_discovery, playlist_bus, storage
+from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services.discovery import DiscoveryError
 from ..services.hidden_recommendations import filter_tracks, hidden_sets
@@ -1758,6 +1759,7 @@ def remove_collaborator(
         )
     db.delete(collab)
     folder_service.detach_playlist_for_user(db, user_id, pl.id)
+    pin_service.unpin(db, "playlist", [pl.id], user_id=user_id)
     _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1793,6 +1795,7 @@ def leave_playlist(
         )
     db.delete(collab)
     folder_service.detach_playlist_for_user(db, user.id, pl.id)
+    pin_service.unpin(db, "playlist", [pl.id], user_id=user.id)
     _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1807,6 +1810,8 @@ def delete_playlist(
     pl = _require_owner(db, playlist_id, user)
     next_rev = int(pl.revision or 0) + 1
     folder_service.detach_playlists(db, [pl.id])
+    # Owner and every collaborator lose the playlist, so nobody keeps its pin.
+    pin_service.unpin(db, "playlist", [pl.id], user_id=None)
     db.delete(pl)
     db.commit()
     playlist_bus.publish_deleted(playlist_id, next_rev)

@@ -7,6 +7,7 @@ from ..auth import get_current_user
 from ..db.models import FollowedArtist, User
 from ..db.session import get_db
 from ..schemas.track import ArtistSummary
+from ..services.library_pins import unpin
 
 router = APIRouter(prefix="/api/me/following/artists", tags=["follows"])
 
@@ -89,5 +90,6 @@ def unfollow_artist(
             FollowedArtist.artist_id == artist_id,
         )
     )
+    unpin(db, "artist", [artist_id], user_id=user.id)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

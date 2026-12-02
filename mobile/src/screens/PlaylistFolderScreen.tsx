@@ -26,6 +26,8 @@ import {
 } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries } from '../data';
+import { libraryPinRef } from '../data/libraryPinsModel';
+import { useLibraryPinToggle } from '../components/library/useLibraryPins';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { folderStrings } from '../localization/folderStrings';
@@ -88,6 +90,17 @@ export default function PlaylistFolderScreen({
   }, [folderId, folders.query.data, playlists.data]);
 
   const name = group?.folder.name ?? routeName;
+  const pin = useLibraryPinToggle({
+    scope,
+    // Only a loaded folder of this account can be pinned.
+    target: group === undefined || group === null
+      ? null
+      : {
+          ref: libraryPinRef('folder', folderId),
+          snapshot: { title: name, subtitle: '', cover: null, item_count: group.playlists.length },
+        },
+    onResult: setActionError,
+  });
   const busy = folders.rename.isPending || folders.remove.isPending;
   const loadError = folders.query.error ?? playlists.error;
 
@@ -297,6 +310,7 @@ export default function PlaylistFolderScreen({
           nameForm.open(name);
         }}
         onDelete={deleteFolder}
+        pin={pin}
       />
       <FolderNameSheet
         form={nameForm}

@@ -5,6 +5,7 @@ import type {
   PlaylistSummary,
   Track,
 } from '../../api/types';
+import type { LibraryPin } from '../../data/libraryPinsModel';
 import type { SavedAlbum } from '../../data/savedAlbums';
 import type { RecentPlay } from '../../domain/listeningStats';
 import { libraryStrings } from '../../screens/libraryStrings';
@@ -644,5 +645,51 @@ describe('Library virtualized presentation', () => {
       emptyHint: libraryStrings.library.noAlbumsHint,
       data: [],
     });
+  });
+});
+
+describe('Library pinned grid', () => {
+  const pinned: LibraryPin[] = [
+    { kind: 'liked', item_id: 'liked', position: 0, title: 'Lieblingstitel', subtitle: '', cover: null, item_count: 2 },
+    { kind: 'playlist', item_id: '1', position: 1, title: 'Morning', subtitle: 'Me', cover: null, item_count: 3 },
+  ];
+
+  it('leads the overview with one pinned-grid row in the saved order', () => {
+    const sections = createLibraryListSections({ ...collections(), pinned }, presentations());
+    expect(sections.map((section) => section.id)).toEqual(['pinned', ...LIBRARY_SECTION_ORDER]);
+    expect(sections[0].data).toEqual([{ kind: 'pinned-grid', pins: pinned }]);
+    expect(libraryListItemKey(sections[0].data[0])).toBe('pinned:grid');
+  });
+
+  it('is hidden without pins and in a focused section', () => {
+    expect(
+      createLibraryListSections({ ...collections(), pinned: [] }, presentations()).map((s) => s.id),
+    ).toEqual(LIBRARY_SECTION_ORDER);
+    expect(
+      createLibraryListSections({ ...collections(), pinned }, presentations(), { filter: 'playlists' })
+        .map((s) => s.id),
+    ).toEqual(['playlists']);
+  });
+
+  it('renders the grid through renderItem without a section header or footer', () => {
+    const renderItem = vi.fn((item: LibraryListItem) =>
+      React.createElement('LibraryRow', { kind: item.kind }),
+    );
+    const rendered = LibraryVirtualizedList({
+      collections: { ...collections(), pinned },
+      presentations: presentations(),
+      refreshing: false,
+      onRefresh: vi.fn(),
+      header: React.createElement('LibraryHero'),
+      renderItem,
+      bottomInset: 0,
+    });
+    const props = propsOf(rendered);
+    const section = (props.sections as { id: string; data: LibraryListItem[] }[])[0];
+    expect(section.id).toBe('pinned');
+    (props.renderItem as (info: { item: LibraryListItem }) => React.ReactElement)({ item: section.data[0] });
+    expect(renderItem).toHaveBeenCalledWith({ kind: 'pinned-grid', pins: pinned });
+    expect((props.renderSectionHeader as (info: { section: unknown }) => unknown)({ section })).toBeNull();
+    expect((props.renderSectionFooter as (info: { section: unknown }) => unknown)({ section })).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Track } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { AlbumPinButton } from '../components/catalog/AlbumPinButton';
 import { AlbumSaveButton } from '../components/catalog/AlbumSaveButton';
 import { CatalogHeroArtwork, CatalogTrackRow } from '../components/catalog/CatalogCards';
 import { CatalogCollectionPage } from '../components/catalog/CatalogCollectionPage';
@@ -203,6 +204,14 @@ export default function AlbumScreen(props: AlbumScreenProps) {
                 />
                 {scope !== undefined ? (
                   <AlbumSaveButton
+                    scope={scope}
+                    albumId={albumId}
+                    detail={detail}
+                    onResult={setRuntimeError}
+                  />
+                ) : null}
+                {scope !== undefined ? (
+                  <AlbumPinButton
                     scope={scope}
                     albumId={albumId}
                     detail={detail}

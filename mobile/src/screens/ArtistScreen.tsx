@@ -22,7 +22,13 @@ import { showTrackActions } from '../components/trackActions';
 import { EmptyState } from '../components/ui';
 import { useAuth } from '../auth/AuthContext';
 import { getCurrentApiBase } from '../config';
-import { findCachedArtistSummary, musicCacheScope, musicQueries, musicRepository } from '../data';
+import {
+  findCachedArtistSummary,
+  musicCacheScope,
+  musicQueries,
+  musicRepository,
+} from '../data';
+import { libraryPinRef } from '../data/libraryPinsModel';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { playTracks } from '../player/controller';
 import { shareArtist } from '../share/outboundShare';
@@ -41,6 +47,8 @@ import {
 } from './catalogModel';
 import { catalogStrings } from './catalogStrings';
 import { useArtistFollow } from './useArtistFollow';
+import { LibraryPinButton } from '../components/library/LibraryPins';
+import { useLibraryPinToggle } from '../components/library/useLibraryPins';
 import { useArtistSongSearch } from './useArtistSongSearch';
 import { useCatalogPlayback } from './useCatalogPlayback';
 
@@ -90,6 +98,22 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     onResult: setRuntimeError,
   });
   const songSearch = useArtistSongSearch(scope, artistId, artistName);
+  // Only a followed artist is in the library and can be pinned.
+  const pin = useLibraryPinToggle({
+    scope,
+    target: follow.following && artistName.length > 0
+      ? {
+          ref: libraryPinRef('artist', artistId),
+          snapshot: {
+            title: artistName,
+            subtitle: '',
+            cover: artist.data?.picture ?? seededArtist?.picture ?? null,
+            item_count: null,
+          },
+        }
+      : null,
+    onResult: setRuntimeError,
+  });
   // The account's likes cache is what every heart control updates optimistically,
   // so the liked block follows a like/unlike made anywhere in the app at once.
   const likes = useQuery(musicQueries.likes(scope));
@@ -216,6 +240,11 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         following={follow.following}
         followUpdating={follow.updating}
         onToggleFollow={follow.toggle}
+        pinAction={
+          follow.following ? (
+            <LibraryPinButton testID="artist-pin" state={pin} title={artistName} />
+          ) : null
+        }
         onPlay={playArtistAll}
         onShuffle={shuffleArtistAll}
         onShare={() => {

@@ -156,6 +156,8 @@ export function createArtistFollowMutationOptions({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: listKey }),
         queryClient.invalidateQueries({ queryKey: queryKeys.home.personalized(scope) }),
+        // Unfollowing also unpins the artist on the server.
+        queryClient.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
       ]);
     },
     onError: (error) => safelyNotifyError(onMutationError, error),

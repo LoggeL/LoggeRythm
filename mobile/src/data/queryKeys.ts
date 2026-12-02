@@ -150,6 +150,8 @@ export const queryKeys = {
     root: (scope: QueryScope) =>
       [...root, 'library', scalar(scope, 'library scope')] as const,
     likes: (scope: QueryScope) => [...queryKeys.library.root(scope), 'likes'] as const,
+    /** „Angeheftet“: the account's pinned library items, in their saved order. */
+    pins: (scope: QueryScope) => [...queryKeys.library.root(scope), 'pins'] as const,
   },
   /** Saved albums ("Gespeicherte Alben") live under the account's Library root. */
   savedAlbums: (scope: QueryScope) => [...queryKeys.library.root(scope), 'albums'] as const,

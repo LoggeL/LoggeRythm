@@ -68,7 +68,11 @@ export function usePlaylistFolders(scope: QueryScope) {
 
   // Every saved folder change also republishes the Android Auto playlist tree;
   // a failed republication is reported by refreshAutoBrowse, never swallowed.
+  // Pins show a folder's name and size, and a deleted folder is unpinned on the server.
+  const pinsKey = queryKeys.library.pins(scope);
+  const refreshPins = () => void queryClient.invalidateQueries({ queryKey: pinsKey, exact: true });
   const replaceOne = (updated: PlaylistFolder) => {
+    refreshPins();
     void refreshAutoBrowse();
     queryClient.setQueryData<PlaylistFolder[]>(key, (current) => {
       if (current === undefined) return undefined;
@@ -76,10 +80,12 @@ export function usePlaylistFolders(scope: QueryScope) {
     });
   };
   const replaceAll = (folders: PlaylistFolder[]) => {
+    refreshPins();
     void refreshAutoBrowse();
     queryClient.setQueryData(key, folders);
   };
   const refresh = () => {
+    refreshPins();
     void refreshAutoBrowse();
     return queryClient.invalidateQueries({ queryKey: key, exact: true });
   };

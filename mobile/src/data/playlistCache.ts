@@ -379,6 +379,9 @@ export async function invalidatePlaylistCaches(
   const invalidations = [
     client.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope), exact: true }),
     client.invalidateQueries({ queryKey: queryKeys.playlists.public(scope), exact: true }),
+    // Pins show a playlist's name, cover and size, and a deleted or left
+    // playlist is unpinned on the server.
+    client.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
   ];
   if (id !== undefined) {
     invalidations.push(
