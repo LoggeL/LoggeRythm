@@ -3,6 +3,7 @@ import { AccessibilityInfo, FlatList, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { PlaylistSummary } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { DragReorderList } from '../components/library/DragReorderList';
 import { InlineNotice } from '../components/library/InlineNotice';
 import { LibraryPlaylistRow } from '../components/library/LibraryRows';
 import {
@@ -12,14 +13,24 @@ import {
 } from '../components/library/PlaylistFolderSheets';
 import {
   groupPlaylistsByFolder,
+  mergeShownPlaylistOrder,
   usePlaylistFolders,
 } from '../components/library/usePlaylistFolders';
-import { AppText, EmptyState, ErrorState, IconButton, TrackRowSkeleton } from '../components/ui';
+import {
+  ActionButton,
+  AppText,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  TrackRowSkeleton,
+} from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries } from '../data';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { folderStrings } from '../localization/folderStrings';
 import { colors, layout, spacing } from '../theme';
+import { useTvEnvironment } from '../tv';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
 import { libraryStrings } from './libraryStrings';
 
@@ -33,7 +44,15 @@ export interface PlaylistFolderScreenProps {
 
 type FolderSheet = 'actions' | null;
 
-/** One folder of the Library: its playlists, plus rename/delete in the ⋯ sheet. */
+function playlistKey(playlist: PlaylistSummary): string {
+  return String(playlist.id);
+}
+
+function playlistName(playlist: PlaylistSummary): string {
+  return playlist.name;
+}
+
+/** One folder of the Library: its playlists, plus reorder/rename/delete in the ⋯ sheet. */
 export default function PlaylistFolderScreen({
   folderId,
   name: routeName,
@@ -50,6 +69,14 @@ export default function PlaylistFolderScreen({
   const nameForm = useFolderNameForm();
   const [sheet, setSheet] = useState<FolderSheet>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
+  const tv = useTvEnvironment();
+  // Android Back leaves reorder mode before it leaves the folder.
+  useBackHandler(reordering, () => {
+    setReordering(false);
+    return true;
+  });
 
   const group = useMemo(() => {
     if (folders.query.data === undefined || playlists.data === undefined) return undefined;
@@ -88,22 +115,61 @@ export default function PlaylistFolderScreen({
     });
   };
 
+  const saveOrder = (shown: readonly PlaylistSummary[]) => {
+    if (group === undefined || group === null) {
+      throw new Error(`Folder ${folderId} must be loaded before its playlists are reordered`);
+    }
+    setReorderError(null);
+    folders.reorderPlaylists.mutate(
+      {
+        folderId,
+        playlistIds: mergeShownPlaylistOrder(
+          group.folder.playlist_ids,
+          shown.map((playlist) => playlist.id),
+        ),
+      },
+      {
+        onSuccess: () => AccessibilityInfo.announceForAccessibility(folderStrings.reorderSaved),
+        onError: (cause) => {
+          const detail = cause instanceof Error ? ` (${cause.message})` : '';
+          setReorderError(`${folderStrings.reorderFailed}${detail}`);
+          AccessibilityInfo.announceForAccessibility(folderStrings.reorderFailed);
+        },
+      },
+    );
+  };
+
+  const inReorderMode = reordering && group !== undefined && group !== null;
+
   const header = (
     <View style={styles.header}>
       <AppText variant="callout" color="secondary" style={styles.count}>
-        {group ? folderStrings.playlistCount(group.playlists.length) : ''}
+        {inReorderMode
+          ? folderStrings.reorderHint
+          : group ? folderStrings.playlistCount(group.playlists.length) : ''}
       </AppText>
-      <IconButton
-        testID="folder-open-actions"
-        icon="dots-horizontal"
-        variant="tonal"
-        accessibilityLabel={folderStrings.openActions(name)}
-        disabled={group === undefined || group === null}
-        onPress={() => {
-          setActionError(null);
-          setSheet('actions');
-        }}
-      />
+      {inReorderMode ? (
+        <ActionButton
+          testID="folder-reorder-done"
+          label={folderStrings.reorderDone}
+          icon="check"
+          variant="secondary"
+          busy={folders.reorderPlaylists.isPending}
+          onPress={() => setReordering(false)}
+        />
+      ) : (
+        <IconButton
+          testID="folder-open-actions"
+          icon="dots-horizontal"
+          variant="tonal"
+          accessibilityLabel={folderStrings.openActions(name)}
+          disabled={group === undefined || group === null}
+          onPress={() => {
+            setActionError(null);
+            setSheet('actions');
+          }}
+        />
+      )}
     </View>
   );
 
@@ -143,8 +209,44 @@ export default function PlaylistFolderScreen({
     );
   }
 
+  const reorderNotice = reorderError === null ? null : (
+    <InlineNotice
+      testID="folder-reorder-error"
+      tone="danger"
+      live="assertive"
+      message={reorderError}
+      style={styles.gutter}
+    />
+  );
+
   return (
     <View testID="playlist-folder-screen" style={styles.container}>
+      {inReorderMode ? (
+        <DragReorderList<PlaylistSummary>
+          testID="folder-reorder-list"
+          items={group.playlists}
+          keyOf={playlistKey}
+          labelOf={playlistName}
+          disabled={folders.reorderPlaylists.isPending}
+          onReorder={saveOrder}
+          style={styles.reorderList}
+          renderRow={(item, { handle }) => (
+            <LibraryPlaylistRow
+              playlist={item}
+              apiBase={apiBase}
+              onOpenPlaylist={onOpenPlaylist}
+              trailing={handle}
+            />
+          )}
+          ListHeaderComponent={
+            <>
+              {header}
+              {reorderNotice}
+            </>
+          }
+          contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
+        />
+      ) : (
       <FlatList<PlaylistSummary>
         data={group?.playlists ?? []}
         keyExtractor={(playlist) => String(playlist.id)}
@@ -169,17 +271,27 @@ export default function PlaylistFolderScreen({
                 }}
               />
             ) : null}
+            {reorderNotice}
           </>
         }
         ListEmptyComponent={empty}
         contentContainerStyle={[styles.content, { paddingBottom: bottomInset }]}
       />
+      )}
 
       <FolderActionsSheet
         visible={sheet === 'actions'}
         onClose={() => setSheet(null)}
         busy={busy}
         error={actionError}
+        onReorder={tv.isTv ? undefined : {
+          disabled: group === undefined || group === null || group.playlists.length < 2,
+          onPress: () => {
+            setSheet(null);
+            setReorderError(null);
+            setReordering(true);
+          },
+        }}
         onRename={() => {
           setSheet(null);
           nameForm.open(name);
@@ -207,5 +319,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   count: { flex: 1 },
+  reorderList: { flex: 1 },
   gutter: { marginHorizontal: layout.pagePadding, marginBottom: spacing.sm },
 });

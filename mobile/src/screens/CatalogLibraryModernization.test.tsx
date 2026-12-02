@@ -303,11 +303,14 @@ vi.mock('../components/library/usePlaylistFolders', async (importOriginal) => {
       remove: idle(),
       move: idle(),
       unfile: idle(),
+      reorderFolders: idle(),
+      reorderPlaylists: idle(),
     }),
   };
 });
 vi.mock('../components/library/PlaylistFolderSheets', () => ({
   FolderNameSheet: 'FolderNameSheet',
+  FolderOrderSheet: 'FolderOrderSheet',
   LibraryCreateMenuSheet: 'LibraryCreateMenuSheet',
   PlaylistFolderPickerSheet: 'PlaylistFolderPickerSheet',
   useFolderNameForm: () => ({

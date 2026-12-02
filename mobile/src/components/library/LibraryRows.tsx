@@ -81,6 +81,8 @@ export interface LibraryPlaylistRowProps {
   playlist: PlaylistSummary;
   apiBase: string;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
+  /** Replaces the chevron/badge (e.g. a drag handle while reordering). */
+  trailing?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -88,6 +90,7 @@ export function LibraryPlaylistRow({
   playlist,
   apiBase,
   onOpenPlaylist,
+  trailing,
   style,
 }: LibraryPlaylistRowProps) {
   const description = playlist.description?.trim();
@@ -119,7 +122,7 @@ export function LibraryPlaylistRow({
       title={playlist.name}
       subtitle={subtitleText}
       trailing={
-        playlist.is_collaborative ? (
+        trailing ?? (playlist.is_collaborative ? (
           <View style={styles.playlistTrailing}>
             <View testID={`library-playlist-${playlist.id}-collab`} style={styles.collabBadge}>
               <AppIcon name="account-multiple-outline" color={colors.accentSoft} size={14} />
@@ -129,7 +132,7 @@ export function LibraryPlaylistRow({
             </View>
             <AppIcon name="chevron-right" color={colors.textMuted} size={CHEVRON_SIZE} />
           </View>
-        ) : undefined
+        ) : undefined)
       }
       style={style}
     />
@@ -141,11 +144,19 @@ export interface LibraryFolderRowProps {
   /** Playlists of the folder that are in the loaded library list. */
   playlistCount: number;
   onOpenFolder: (folder: PlaylistFolder) => void;
+  /** Replaces the chevron (e.g. a drag handle while reordering). */
+  trailing?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
 
 /** A playlist folder in the Library's playlists section; opens the folder screen. */
-export function LibraryFolderRow({ folder, playlistCount, onOpenFolder, style }: LibraryFolderRowProps) {
+export function LibraryFolderRow({
+  folder,
+  playlistCount,
+  onOpenFolder,
+  trailing,
+  style,
+}: LibraryFolderRowProps) {
   return (
     <LibraryRow
       testID={`library-folder-${folder.id}`}
@@ -158,6 +169,7 @@ export function LibraryFolderRow({ folder, playlistCount, onOpenFolder, style }:
       }
       title={folder.name}
       subtitle={folderStrings.playlistCount(playlistCount)}
+      trailing={trailing}
       style={style}
     />
   );

@@ -137,6 +137,47 @@ class PlaylistFolderTests(unittest.TestCase):
             404,
         )
 
+    def test_reorder_playlists_inside_folder(self) -> None:
+        h = self._headers(self.owner)
+        a = self._create("A")
+        for playlist in (self.mine, self.other, self.shared):
+            res = self.client.put(
+                f"/api/playlist-folders/{a['id']}/playlists/{playlist.id}", headers=h
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+
+        wanted = [self.shared.id, self.mine.id, self.other.id]
+        res = self.client.put(
+            f"/api/playlist-folders/{a['id']}/order", json={"playlist_ids": wanted}, headers=h
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(res.json()["playlist_ids"], wanted)
+        listed = {f["id"]: f for f in self.client.get("/api/playlist-folders", headers=h).json()}
+        self.assertEqual(listed[a["id"]]["playlist_ids"], wanted)
+
+        # Incomplete, duplicated or foreign ids are rejected; the order stays.
+        for bad in (
+            [self.shared.id, self.mine.id],
+            [self.shared.id, self.mine.id, self.mine.id],
+            [self.shared.id, self.mine.id, self.other.id, self.foreign.id],
+        ):
+            res = self.client.put(
+                f"/api/playlist-folders/{a['id']}/order", json={"playlist_ids": bad}, headers=h
+            )
+            self.assertEqual(res.status_code, 400, bad)
+        listed = {f["id"]: f for f in self.client.get("/api/playlist-folders", headers=h).json()}
+        self.assertEqual(listed[a["id"]]["playlist_ids"], wanted)
+
+        # Another user's folder is not reachable.
+        self.assertEqual(
+            self.client.put(
+                f"/api/playlist-folders/{a['id']}/order",
+                json={"playlist_ids": wanted},
+                headers=self._headers(self.outsider),
+            ).status_code,
+            404,
+        )
+
     def test_delete_folder_keeps_playlists(self) -> None:
         h = self._headers(self.owner)
         a = self._create("A")

@@ -41,6 +41,12 @@ class PlaylistFolderOrder(BaseModel):
     folder_ids: list[int] = Field(default_factory=list)
 
 
+class PlaylistFolderPlaylistOrder(BaseModel):
+    """The complete new order of one folder's playlists (every playlist id exactly once)."""
+
+    playlist_ids: list[int] = Field(default_factory=list)
+
+
 class PlaylistFolderOut(BaseModel):
     """A folder with the ids of its playlists in folder order."""
 

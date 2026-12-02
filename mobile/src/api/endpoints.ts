@@ -850,6 +850,27 @@ export function deletePlaylistFolder(id: number): Promise<void> {
   return apiRequest<void>(`/api/playlist-folders/${pathSegment(id)}`, { method: 'DELETE' });
 }
 
+/** Saves the complete folder order (every folder id exactly once). */
+export function reorderPlaylistFolders(folderIds: readonly number[]): Promise<PlaylistFolder[]> {
+  return apiRequest<PlaylistFolder[]>('/api/playlist-folders/order', {
+    method: 'PUT',
+    body: { folder_ids: [...folderIds] },
+    decode: decodePlaylistFolders,
+  });
+}
+
+/** Saves the order of one folder's playlists (every playlist id of the folder exactly once). */
+export function reorderFolderPlaylists(
+  folderId: number,
+  playlistIds: readonly number[],
+): Promise<PlaylistFolder> {
+  return apiRequest<PlaylistFolder>(`/api/playlist-folders/${pathSegment(folderId)}/order`, {
+    method: 'PUT',
+    body: { playlist_ids: [...playlistIds] },
+    decode: decodePlaylistFolder,
+  });
+}
+
 /** Files the playlist into the folder, taking it out of any other folder. */
 export function movePlaylistToFolder(
   folderId: number,
