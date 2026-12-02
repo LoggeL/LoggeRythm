@@ -2133,6 +2133,90 @@
         "title": "CurrentUpdate",
         "type": "object"
       },
+      "DaypartMix": {
+        "description": "„Dein Freitagabend“: the Tagesmix for the listener's current daypart.\n\nAlways ``key=\"daypart\"``. With too little history at this daypart\n(fewer than 6 distinct tracks played in the last 56 days) the response is\n``available: false`` with a ``reason``, an empty ``tracks`` list and no\nsubtitle — never a 204 and never an empty \"successful\" mix.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "cover": {
+            "default": "",
+            "title": "Cover",
+            "type": "string"
+          },
+          "day_class": {
+            "enum": [
+              "weekday",
+              "weekend"
+            ],
+            "title": "Day Class",
+            "type": "string"
+          },
+          "daypart": {
+            "enum": [
+              "morning",
+              "afternoon",
+              "evening",
+              "night"
+            ],
+            "title": "Daypart",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "subtitle": {
+            "default": "",
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "tracks",
+          "available",
+          "daypart",
+          "weekday",
+          "day_class",
+          "valid_until"
+        ],
+        "title": "DaypartMix",
+        "type": "object"
+      },
       "DeezerPlaylistDetail": {
         "properties": {
           "cover": {
@@ -12448,6 +12532,83 @@
           }
         },
         "summary": "Charts Collections",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/home/daypart-mix": {
+      "get": {
+        "description": "Tagesmix: „Dein Montagmorgen“ … „Deine Samstagnacht“.\n\nHalf the listener's own tracks at this daypart and day class (plays of the\nlast 56 days, bucketed in `tz`), half fresh Deezer Track-mix tracks seeded\nfrom the top three of them, interleaved 1 familiar : 2 fresh (≤ 30).\nDayparts: Morgen 05–11, Nachmittag 11–17, Abend 17–22, Nacht 22–05 (00–05\nbelongs to the previous day's night). Too little history →\n``available: false``. A Deezer failure is an error response naming the\ncause, never an empty mix.",
+        "operationId": "daypart_mix_api_home_daypart_mix_get",
+        "parameters": [
+          {
+            "description": "Required. The listener's IANA time zone, e.g. Europe/Berlin; missing or unknown → 400.",
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required. The listener's IANA time zone, e.g. Europe/Berlin; missing or unknown → 400.",
+              "title": "Tz"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaypartMix"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Daypart Mix",
         "tags": [
           "home"
         ]

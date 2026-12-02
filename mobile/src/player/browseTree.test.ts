@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Playlist, Track } from '../api/types';
+import type { DaypartMix, Playlist, Track } from '../api/types';
 import { strings } from '../localization';
 import { mapBrowseTreeToNative } from './nativePlayerPort';
 import { clearPlayerNotice, getPlayerNotice, reportPlayerNotice } from './notices';
@@ -21,6 +21,7 @@ import {
   BrowseTreePublicationCancelledError,
   buildOfflineDownloadsBrowseCategory,
   clearBrowseTree,
+  daypartMixBrowseItems,
   personalMixBrowseItems,
   playlistBrowseItems,
   publishBrowseTree,
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   getPlaylist: vi.fn(),
   getStats: vi.fn(),
   getPersonalMixes: vi.fn(),
+  getDaypartMix: vi.fn(),
   getHomeMixes: vi.fn(),
   getReleaseRadar: vi.fn(),
   getMood: vi.fn(),
@@ -64,6 +66,7 @@ vi.mock('../data/repositories', () => ({
     getPlaylist: mocks.getPlaylist,
     getStats: mocks.getStats,
     getPersonalMixes: mocks.getPersonalMixes,
+    getDaypartMix: mocks.getDaypartMix,
     getHomeMixes: mocks.getHomeMixes,
     getReleaseRadar: mocks.getReleaseRadar,
     getMood: mocks.getMood,
@@ -92,6 +95,24 @@ const offlineScope = 'https://music.example.test::user:7';
 const offlineDirectory = `file:///data/user/0/top.logge.loggerythm/no_backup/`
   + `loggerythm_explicit_downloads/v1/scopes/${'a'.repeat(64)}/audio/`;
 const offlineTime = '2026-07-16T12:00:00.000Z';
+
+function daypartMix(overrides: Partial<DaypartMix> = {}): DaypartMix {
+  const available = overrides.available ?? true;
+  return {
+    key: 'daypart',
+    title: 'Dein Freitagabend',
+    subtitle: available ? 'Mit Artist und mehr' : '',
+    cover: '',
+    tracks: available ? [track] : [],
+    available,
+    reason: available ? null : 'Zu wenig Hörverlauf für diese Tageszeit',
+    daypart: 'evening',
+    weekday: 5,
+    day_class: 'weekday',
+    valid_until: '2026-12-04T22:00:00+01:00',
+    ...overrides,
+  };
+}
 
 function offlinePlaylist(): Playlist {
   return {
@@ -177,6 +198,7 @@ describe('Android Auto browse-tree publication', () => {
     mocks.getPlaylist.mockRejectedValue(new Error('getPlaylist should not be called'));
     mocks.getStats.mockResolvedValue({ recent: [] });
     mocks.getPersonalMixes.mockResolvedValue([]);
+    mocks.getDaypartMix.mockResolvedValue(daypartMix({ available: false }));
     mocks.getHomeMixes.mockResolvedValue([]);
     mocks.getReleaseRadar.mockResolvedValue([]);
     mocks.getMood.mockResolvedValue([]);
@@ -700,6 +722,47 @@ describe('Android Auto browse-tree publication', () => {
     });
     // The whole tree passes the native mapping (unique ids, depth, shapes).
     expect(() => mapBrowseTreeToNative(published())).not.toThrow();
+  });
+
+  it('appends the Tagesmix after the personal mixes as home:personal:daypart', async () => {
+    mocks.getPersonalMixes.mockResolvedValueOnce([
+      { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '', tracks: [track] },
+    ]);
+    mocks.getDaypartMix.mockResolvedValueOnce(daypartMix());
+    await publishBrowseTree();
+    expect(mocks.getDaypartMix).toHaveBeenCalledWith(Intl.DateTimeFormat().resolvedOptions().timeZone, undefined);
+    const home = category('library:home');
+    expect(home?.items.map((item) => item.mediaId)).toEqual([
+      'home:personal:on-repeat', 'home:personal:daypart',
+      'catalog:mix:weekly', 'catalog:mix:chill', 'catalog:mix:discover', 'catalog:radar',
+    ]);
+    expect(home?.items[1]).toMatchObject({
+      title: 'Dein Freitagabend',
+      mediaType: 'playlist',
+      children: [{ mediaId: `personal:daypart:0:${track.id}` }],
+    });
+    expect(() => mapBrowseTreeToNative(published())).not.toThrow();
+  });
+
+  it('gives an unavailable Tagesmix no folder', () => {
+    expect(daypartMixBrowseItems(
+      daypartMix({ available: false }),
+      (row, mediaId) => ({ mediaId, title: row.title }),
+      () => undefined,
+    )).toEqual([]);
+  });
+
+  it('keeps the last Tagesmix and the personal mixes when the Tagesmix fails', async () => {
+    mocks.getPersonalMixes.mockResolvedValue([
+      { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '', tracks: [track] },
+    ]);
+    mocks.getDaypartMix.mockResolvedValueOnce(daypartMix());
+    await refreshBrowseTree();
+    mocks.getDaypartMix.mockRejectedValueOnce(new Error('daypart mix HTTP 500'));
+    await expect(refreshBrowseTree()).rejects.toThrow('Daypart mix: daypart mix HTTP 500');
+    expect(category('library:home')?.items.map((item) => item.mediaId).slice(0, 2)).toEqual([
+      'home:personal:on-repeat', 'home:personal:daypart',
+    ]);
   });
 
   it('gives a personal mix the server left out or sent empty no folder', () => {

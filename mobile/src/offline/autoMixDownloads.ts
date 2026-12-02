@@ -198,8 +198,19 @@ export interface MixSyncSources {
 }
 
 /**
+ * Shelf keys "Mixe offline halten" never keeps. The Tagesmix („Dein Freitagabend“) changes several
+ * times a day, so keeping it would re-download a new mix after every daypart boundary.
+ */
+export const AUTO_OFFLINE_EXCLUDED_MIX_KEYS: ReadonlySet<string> = new Set(['daypart']);
+
+function keepableShelves(shelves: readonly HomeShelf[]): HomeShelf[] {
+  return shelves.filter((shelf) => shelf.tracks.length > 0 && !AUTO_OFFLINE_EXCLUDED_MIX_KEYS.has(shelf.key));
+}
+
+/**
  * The next kept mixes: a loaded source replaces its previous shelves, an unloaded one keeps them,
- * and a source that no longer exists is dropped (unless the source list is unknown).
+ * and a source that no longer exists is dropped (unless the source list is unknown). Shelves in
+ * `AUTO_OFFLINE_EXCLUDED_MIX_KEYS` are never kept.
  */
 export function mergeKeptMixSources(
   previous: KeptMixes | null,
@@ -212,7 +223,7 @@ export function mergeKeptMixSources(
     if (listed.has(source.key)) throw new Error(`Mix source ${source.key} was listed twice`);
     listed.add(source.key);
     if (source.shelves !== null) {
-      next.push({ key: source.key, shelves: source.shelves.filter((shelf) => shelf.tracks.length > 0) });
+      next.push({ key: source.key, shelves: keepableShelves(source.shelves) });
       continue;
     }
     const kept = previousByKey.get(source.key);

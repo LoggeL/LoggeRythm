@@ -12,9 +12,9 @@ import random
 from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ from ..db.session import get_db
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
 from ..services.catalog_snapshot import CatalogSnapshots
 from ..services import deezer_client as dc
+from ..services import daypart_mix as dm
 from ..services import deezer_discovery, radar_preload
 from ..services.discovery import DiscoveryError, run_jobs
 from ..services.hidden_recommendations import HiddenSets, filter_tracks, hidden_sets
@@ -46,6 +47,26 @@ class Shelf(BaseModel):
     subtitle: str = ""
     cover: str = ""
     tracks: list[Track]
+
+
+class DaypartMix(Shelf):
+    """„Dein Freitagabend“: the Tagesmix for the listener's current daypart.
+
+    Always ``key="daypart"``. With too little history at this daypart
+    (fewer than 6 distinct tracks played in the last 56 days) the response is
+    ``available: false`` with a ``reason``, an empty ``tracks`` list and no
+    subtitle — never a 204 and never an empty "successful" mix.
+    """
+
+    available: bool
+    reason: str | None = None
+    daypart: Literal["morning", "afternoon", "evening", "night"]
+    # ISO weekday (1 = Monday … 7 = Sunday) of the daypart's own day; the night
+    # after midnight belongs to the previous day.
+    weekday: int
+    day_class: Literal["weekday", "weekend"]
+    # End of the daypart in the listener's zone (ISO 8601 with offset).
+    valid_until: datetime
 
 
 # Curated charts collections → Deezer genre-chart IDs.
@@ -1065,3 +1086,88 @@ def personal_mixes(
             )
 
     return _filter_shelves(shelves, hidden_sets(db, user.id))
+
+
+# Tagesmix: one composition per listener, zone, local day, daypart and day
+# class. The key changes when the daypart ends (valid_until), so an entry is
+# never served after it; the TTL only bounds memory (the longest daypart,
+# night across a DST fall-back, lasts 8 hours).
+_DAYPART_TTL_SEC = 8 * 3600
+_daypart_cache = SingleFlightTtlCache[tuple, dm.DaypartMixResult](
+    ttl_seconds=_DAYPART_TTL_SEC, max_entries=1024, max_inflight=8,
+)
+
+
+def _daypart_now() -> datetime:
+    """Aware UTC now (a seam for tests)."""
+    return datetime.now(timezone.utc)
+
+
+def _daypart_response(result: dm.DaypartMixResult, hidden: HiddenSets) -> DaypartMix:
+    slot = result.slot
+    tracks = filter_tracks(list(result.tracks), hidden)
+    return DaypartMix(
+        key="daypart",
+        title=result.title,
+        subtitle=result.subtitle,
+        cover=next((t.cover for t in tracks if t.cover), ""),
+        tracks=tracks,
+        available=result.available,
+        reason=result.reason,
+        daypart=slot.daypart,
+        weekday=slot.weekday,
+        day_class=slot.day_class,
+        valid_until=slot.valid_until,
+    )
+
+
+@router.get("/daypart-mix", response_model=DaypartMix)
+def daypart_mix(
+    tz: str | None = Query(
+        default=None,
+        description="Required. The listener's IANA time zone, e.g. Europe/Berlin; "
+        "missing or unknown → 400.",
+    ),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DaypartMix:
+    """Tagesmix: „Dein Montagmorgen“ … „Deine Samstagnacht“.
+
+    Half the listener's own tracks at this daypart and day class (plays of the
+    last 56 days, bucketed in `tz`), half fresh Deezer Track-mix tracks seeded
+    from the top three of them, interleaved 1 familiar : 2 fresh (≤ 30).
+    Dayparts: Morgen 05–11, Nachmittag 11–17, Abend 17–22, Nacht 22–05 (00–05
+    belongs to the previous day's night). Too little history →
+    ``available: false``. A Deezer failure is an error response naming the
+    cause, never an empty mix.
+    """
+    try:
+        zone = dm.parse_zone(tz)
+    except dm.InvalidTimeZone as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if user.id is None:
+        raise RuntimeError("Daypart mix needs a persisted user, but user.id is None")
+
+    now = _daypart_now()
+    slot = dm.daypart_slot(now, zone)
+    hidden = hidden_sets(db, user.id)
+    cache_key = (user.id, zone.key, slot.day.isoformat(), slot.daypart, slot.day_class)
+    hit, cached = _daypart_cache.peek(cache_key)
+    if hit:
+        if cached is None:
+            raise RuntimeError(f"Daypart mix cache held None for {cache_key!r}")
+        return _daypart_response(cached, hidden)
+
+    seeds = dm.load_seeds(db, user.id, now, slot, zone)
+    usable = dm.usable_seeds(seeds, hidden)
+    if len(usable) < dm.MIN_SEED_TRACKS:
+        # Not cached: a few more plays at this daypart can make it available.
+        return _daypart_response(dm.unavailable(slot), hidden)
+    try:
+        result = _daypart_cache.get(
+            cache_key,
+            lambda: dm.compose(slot, seeds, usable, hidden, deezer_discovery.track_mix_pool),
+        )
+    except (dc.DeezerClientError, DiscoveryError) as error:
+        raise to_http(error) from error
+    return _daypart_response(result, hidden)

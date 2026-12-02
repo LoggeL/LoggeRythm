@@ -18,6 +18,7 @@ import {
   decodeConnectServerFrame,
   decodeConnectState,
   decodeConnectTicket,
+  decodeDaypartMix,
   decodeDeezerPlaylistDetail,
   decodeGenreDetail,
   decodeGoogleMobileStart,
@@ -553,6 +554,34 @@ describe('API response decoders', () => {
         { key: 'weekly', title: 'Weekly', subtitle: 'For you', cover: '', tracks: [track] },
       ])[0].tracks[0].id,
     ).toBe(track.id);
+  });
+
+  it('decodes the Tagesmix strictly, available or not', () => {
+    const base = {
+      key: 'daypart',
+      title: 'Dein Freitagabend',
+      subtitle: 'Mit A, B und mehr',
+      cover: '',
+      tracks: [track],
+      available: true,
+      reason: null,
+      daypart: 'evening',
+      weekday: 5,
+      day_class: 'weekday',
+      valid_until: '2026-12-04T22:00:00+01:00',
+    };
+    expect(decodeDaypartMix(base)).toMatchObject({ key: 'daypart', available: true, weekday: 5, daypart: 'evening' });
+    const unavailable = {
+      ...base, subtitle: '', tracks: [], available: false, reason: 'Zu wenig Hörverlauf für diese Tageszeit',
+    };
+    expect(decodeDaypartMix(unavailable).reason).toBe('Zu wenig Hörverlauf für diese Tageszeit');
+    expect(() => decodeDaypartMix({ ...base, key: 'weekly' })).toThrow(/key/);
+    expect(() => decodeDaypartMix({ ...base, daypart: 'noon' })).toThrow(/daypart/);
+    expect(() => decodeDaypartMix({ ...base, weekday: 8 })).toThrow(/weekday/);
+    expect(() => decodeDaypartMix({ ...base, reason: 'why' })).toThrow(/reason/);
+    expect(() => decodeDaypartMix({ ...unavailable, reason: null })).toThrow(/reason/);
+    expect(() => decodeDaypartMix({ ...unavailable, tracks: [track] })).toThrow(/tracks/);
+    expect(() => decodeDaypartMix({ ...base, valid_until: 'soon' })).toThrow(/valid_until/);
   });
 
   it('rejects omitted response-model defaults instead of inventing client defaults', () => {

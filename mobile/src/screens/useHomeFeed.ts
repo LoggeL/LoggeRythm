@@ -6,6 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { HomeSectionState } from '../components/home/HomeSection';
 import type { RemoteFetchStatus } from '../data/remoteState';
 import { musicQueries } from '../data';
+import { daypartRailShelves } from '../data/daypart';
+import { useCurrentDaypart } from './useCurrentDaypart';
 
 /** The slice of a query result a Home section needs. */
 export interface HomeFeedQuery<T> {
@@ -42,7 +44,7 @@ export function homeFeedSection<T>(query: HomeFeedQuery<T>): HomeFeedSection<T> 
 
 /**
  * Every remote source of the personal Home feed. `moodTag === null` is the
- * "Top" view (stats, personal mixes, mixes, radar and — once scrolled near —
+ * "Top" view (stats, Tagesmix, personal mixes, mixes, radar and — once scrolled near —
  * "because you listened"); any other tag loads only that mood rail. Catalog-wide shelves
  * (charts, releases, community playlists, genres) belong to Entdecken and are
  * not loaded here. The inactive side stays disabled, so switching moods never
@@ -56,6 +58,9 @@ export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery
   // the page on their own; each section reports its own refresh state.
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const stats = useQuery({ ...musicQueries.stats(scope), enabled: top });
+  // Tagesmix: keyed by zone + daypart, so a passed boundary refetches it.
+  const { timeZone, daypartId } = useCurrentDaypart();
+  const daypartMix = useQuery({ ...musicQueries.daypartMix(scope, timeZone, daypartId), enabled: top });
   const personalMixes = useQuery({ ...musicQueries.personalMixes(scope), enabled: top });
   const mixes = useHomeShelves(scope, 'mixes', top);
   const radar = useRadarSnapshot(scope, top);
@@ -63,11 +68,12 @@ export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery
   const mood = useQuery({ ...musicQueries.mood(moodTag ?? 'inactive'), enabled: !top });
 
   const active = top
-    ? [stats, personalMixes, mixes, radar, ...(discover ? [because] : [])]
+    ? [stats, daypartMix, personalMixes, mixes, radar, ...(discover ? [because] : [])]
     : [mood];
 
   return {
     stats: homeFeedSection(stats),
+    daypartMix: homeFeedSection({ ...daypartMix, data: daypartMix.data && daypartRailShelves(daypartMix.data) }),
     personalMixes: homeFeedSection(personalMixes),
     mixes: homeFeedSection(mixes),
     radar: homeFeedSection({ ...radar, data: radar.data && releaseRadarTracks(radar.data) }),

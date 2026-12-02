@@ -21,6 +21,7 @@ import {
   type OfflineManifest,
 } from './model';
 import {
+  AUTO_OFFLINE_EXCLUDED_MIX_KEYS,
   autoMixKeptStorageKey,
   autoMixProgress,
   autoMixStorageKey,
@@ -126,6 +127,18 @@ describe('kept mixes', () => {
       { key: 'personal', shelves: [shelf('on-repeat', [2, 5])] },
       { key: 'mixes:weekly', shelves: [shelf('weekly', [3])] },
     ]);
+  });
+
+  it('never keeps the Tagesmix offline, wherever it shows up', () => {
+    expect(AUTO_OFFLINE_EXCLUDED_MIX_KEYS.has('daypart')).toBe(true);
+    const next = mergeKeptMixSources(null, {
+      sources: [
+        { key: 'personal', shelves: [shelf('daypart', [1, 2]), shelf('on-repeat', [3])] },
+        { key: 'mixes:daypart', shelves: [shelf('daypart', [4])] },
+      ],
+      retainUnlisted: false,
+    });
+    expect(next).toEqual([{ key: 'personal', shelves: [shelf('on-repeat', [3])] }]);
   });
 
   it('retains unlisted sources while the mixes index is unknown', () => {

@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 import type { HomeShelf } from '../../api/types';
 import { isRemoteOffline } from '../../data/remoteState';
 import { strings } from '../../localization';
+import { daypartMixStrings } from '../../localization/daypartMixStrings';
 import { promptMixStrings } from '../../localization/promptMixStrings';
 import { wave2Strings } from '../../localization/wave2Strings';
 import type { HomeFeedSection } from '../../screens/useHomeFeed';
@@ -14,6 +15,8 @@ import { HomeShelfRail } from './HomeRails';
 import { HomeSection } from './HomeSection';
 
 export interface ForYouHomeSectionProps {
+  /** `GET /api/home/daypart-mix` as rail shelves (`daypartRailShelves`): „Dein Freitagabend“. */
+  daypartMix: HomeFeedSection<readonly HomeShelf[]>;
   /** `GET /api/home/personal-mixes`: Auf Dauerschleife, Wiederentdeckt, Unheard Cuts. */
   personalMixes: HomeFeedSection<readonly HomeShelf[]>;
   /** The other Home mixes. */
@@ -33,13 +36,15 @@ export interface ForYouHomeSectionProps {
 }
 
 /**
- * The one "Für dich" rail on Home: the personal mixes first, then the other
+ * The one "Für dich" rail on Home: the Tagesmix first (its own source, so a
+ * Deezer failure gets its own notice), then the personal mixes, then the other
  * mixes, de-duplicated. The server leaves out a history playlist when there is
  * too little listening history, so it simply gets no card here. A source that
  * failed while the other one has cards keeps its own notice and retry below
  * the rail.
  */
 export function ForYouHomeSection({
+  daypartMix,
   personalMixes,
   mixes,
   offlineMixes = [],
@@ -55,6 +60,7 @@ export function ForYouHomeSection({
 }: ForYouHomeSectionProps) {
   const rail = mergeForYouSources(withOfflineMixSource(
     [
+      { id: 'daypart-mix', label: daypartMixStrings.source, section: daypartMix },
       { id: 'personal-mixes', label: wave2Strings.homeMixes.personalSource, section: personalMixes },
       { id: 'mixes', label: wave2Strings.homeMixes.mixesSource, section: mixes },
     ],
