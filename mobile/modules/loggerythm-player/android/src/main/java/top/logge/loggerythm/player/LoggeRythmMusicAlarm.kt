@@ -137,6 +137,110 @@ internal object LoggeRythmAlarmSchedule {
   const val SNOOZE_MS = 10 * 60_000L
 }
 
+/** What [LoggeRythmAlarmPlayback] may touch in the media service (its player, mixer, auto-resume). */
+internal interface LoggeRythmAlarmPlaybackHost {
+  fun currentMediaId(): String?
+  /** Playing, or set to start as soon as it has buffered. */
+  fun wantsToPlay(): Boolean
+  fun pause()
+  fun cancelOutputFade()
+  fun cancelAutoResume(reason: String)
+}
+
+/**
+ * The media service's alarm playback ownership. The alarm owns playback only while its own queue
+ * (media ids under [MEDIA_ID_PREFIX]) is current: once the listener replaced it (app, Assistant,
+ * car), Schlummern / Aus must leave that music alone. A start that failed for good silences the
+ * alarm queue, so a stream that finishes buffering later cannot play on top of the ringtone.
+ * Main thread only.
+ */
+internal class LoggeRythmAlarmPlayback(private val host: LoggeRythmAlarmPlaybackHost) {
+  private var active = false
+
+  fun ownsPlayback(): Boolean = active && host.currentMediaId()?.startsWith(MEDIA_ID_PREFIX) == true
+
+  /** The alarm queue was installed and asked to play. */
+  fun queueStarted() {
+    active = true
+  }
+
+  /** Schlummern / Aus. Returns whether the alarm still owned playback (and was silenced). */
+  fun stop(): Boolean = release("alarm-stopped")
+
+  /** The alarm could not start (and no fallback follows). Returns whether its queue was silenced. */
+  fun startFailed(): Boolean = release("alarm-start-failed")
+
+  private fun release(reason: String): Boolean {
+    val owned = ownsPlayback()
+    active = false
+    // The output fade only ever belongs to the alarm: whatever plays now gets full gain.
+    host.cancelOutputFade()
+    if (!owned) return false
+    // The alarm's queue may sit in a noisy pause: headphones must not restart it.
+    host.cancelAutoResume(reason)
+    if (host.wantsToPlay()) host.pause()
+    return true
+  }
+
+  companion object {
+    const val MEDIA_ID_PREFIX = "alarm:"
+  }
+}
+
+/**
+ * "Offline-Ersatz": the downloaded Lieblingstitel, resolved from the installed browse tree only
+ * (never a network source).
+ *
+ * An online-published tree has the `library:liked` node: its downloaded (file) leaves play. A tree
+ * published while offline holds only `library:downloads`; then the downloaded leaves whose track id
+ * is in the account's persisted liked snapshot (synced by the app, plus not-yet-uploaded heart
+ * toggles) play, once per track. Every miss throws with the specific cause.
+ */
+internal object LoggeRythmAlarmOfflineSelection {
+  const val DOWNLOADS_ID = "library:downloads"
+
+  fun select(
+    tree: RuntimeBrowseTree,
+    likedTrackIds: Set<String>?,
+    pendingFavorites: Map<String, Boolean>,
+    trackIdOf: (PlayerItemSpec) -> String,
+  ): List<String> {
+    val likedNode = tree.nodes[LoggeRythmAlarmConfig.LIKED_SOURCE_ID]
+    val ids = if (likedNode != null) {
+      likedNode.childIds.filter { id -> tree.nodes[id]?.source?.isDownloaded() == true }
+    } else {
+      val downloads = tree.nodes[DOWNLOADS_ID]
+        ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-downloads")
+      val known = likedTrackIds
+        ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-liked-ids-unknown")
+      val liked = known + pendingFavorites.filterValues { it }.keys - pendingFavorites.filterValues { !it }.keys
+      val seenTracks = mutableSetOf<String>()
+      downloadedLeaves(tree, downloads).filter { (_, source) ->
+        val trackId = trackIdOf(source)
+        trackId in liked && seenTracks.add(trackId)
+      }.map { (id, _) -> id }
+    }
+    if (ids.isEmpty()) {
+      throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-downloaded-liked-songs")
+    }
+    return ids
+  }
+
+  /** Depth-first, in published order. */
+  private fun downloadedLeaves(tree: RuntimeBrowseTree, container: RuntimeBrowseNode): List<Pair<String, PlayerItemSpec>> =
+    container.childIds.flatMap { id ->
+      val node = tree.nodes[id] ?: return@flatMap emptyList()
+      val source = node.source
+      when {
+        source == null -> downloadedLeaves(tree, node)
+        source.isDownloaded() -> listOf(id to source)
+        else -> emptyList()
+      }
+    }
+
+  private fun PlayerItemSpec.isDownloaded(): Boolean = url.startsWith("file:")
+}
+
 /**
  * Plain SharedPreferences (no secrets: a time, weekdays and a public browse id) in device-protected
  * storage, so the alarm can be re-armed on LOCKED_BOOT_COMPLETED and rung before the first unlock
@@ -189,6 +293,9 @@ internal class LoggeRythmAlarmStore(context: Context) {
 
     private fun meta(context: Context): SharedPreferences =
       deviceStorage(context).getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
+
+    /** Whether the one-time move to device-protected storage ran (readable while locked). */
+    fun isMigrated(context: Context): Boolean = synchronized(lock) { meta(context).getBoolean(KEY_MIGRATED, false) }
 
     private fun deviceProtectedPrefs(context: Context): SharedPreferences = synchronized(lock) {
       val device = deviceStorage(context)
@@ -246,6 +353,33 @@ internal class LoggeRythmAlarmStore(context: Context) {
         }
       }
   }
+}
+
+/** Decisions of [LoggeRythmAlarmReceiver] around a reboot, kept pure for tests. */
+internal object LoggeRythmAlarmBootPolicy {
+  enum class Resync {
+    /** Re-arm from the store. */
+    SYNC,
+
+    /**
+     * Locked, and the store was never moved to device storage: no alarm can be armed yet. An alarm
+     * is only armed by [LoggeRythmMusicAlarm.set] (or an app update's resync) while unlocked, and
+     * that moves the store first; a never-migrated store (fresh install, cleared data, alarm UI
+     * never opened) therefore holds nothing to ring. BOOT_COMPLETED after the first unlock
+     * migrates and re-arms.
+     */
+    NOTHING_ARMED_BEFORE_MIGRATION,
+  }
+
+  fun resync(unlocked: Boolean, storeMigrated: Boolean): Resync =
+    if (!unlocked && !storeMigrated) Resync.NOTHING_ARMED_BEFORE_MIGRATION else Resync.SYNC
+
+  /**
+   * A failed resync is recorded either way. Only LOCKED_BOOT_COMPLETED does not rethrow: crashing
+   * the process before the first unlock helps nobody, and BOOT_COMPLETED right after the unlock
+   * retries (and rethrows if the failure persists).
+   */
+  fun rethrowsResyncFailure(action: String): Boolean = action != Intent.ACTION_LOCKED_BOOT_COMPLETED
 }
 
 /** Arms exactly one AlarmManager.setAlarmClock trigger (the earlier of snooze and next alarm). */
@@ -420,14 +554,21 @@ class LoggeRythmAlarmReceiver : BroadcastReceiver() {
 
   private fun resync(context: Context, action: String) {
     try {
-      LoggeRythmMusicAlarm.sync(context)
+      val plan = LoggeRythmAlarmBootPolicy.resync(
+        unlocked = LoggeRythmMusicAlarm.isUserUnlocked(context),
+        storeMigrated = LoggeRythmAlarmStore.isMigrated(context),
+      )
+      when (plan) {
+        LoggeRythmAlarmBootPolicy.Resync.NOTHING_ARMED_BEFORE_MIGRATION -> return
+        LoggeRythmAlarmBootPolicy.Resync.SYNC -> LoggeRythmMusicAlarm.sync(context)
+      }
     } catch (error: Exception) {
       LoggeRythmMusicAlarm.recordFailure(
         context,
         "alarm-reschedule-failed",
         mapOf("trigger" to action.substringAfterLast('.'), "error" to describe(error)),
       )
-      throw error
+      if (LoggeRythmAlarmBootPolicy.rethrowsResyncFailure(action)) throw error
     }
   }
 

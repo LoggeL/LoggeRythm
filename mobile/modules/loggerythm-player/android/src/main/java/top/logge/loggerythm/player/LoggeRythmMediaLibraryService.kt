@@ -371,8 +371,20 @@ class LoggeRythmMediaLibraryService :
   private lateinit var soundRoutes: LoggeRythmSoundRouteManager
   /** "Weiterspielen, wenn Kopfhörer verbunden werden": only while this service is alive. */
   private lateinit var autoResume: LoggeRythmAutoResumeController
-  /** Set while the music alarm's queue plays; cleared when the alarm is stopped. */
-  private var alarmPlaybackActive = false
+  /** Whether the music alarm's queue owns playback; Schlummern / Aus touch only that queue. */
+  private val alarmPlayback = LoggeRythmAlarmPlayback(
+    object : LoggeRythmAlarmPlaybackHost {
+      override fun currentMediaId(): String? = player.currentMediaItem?.mediaId
+
+      override fun wantsToPlay(): Boolean = player.isPlaying || player.playWhenReady
+
+      override fun pause() = player.pause()
+
+      override fun cancelOutputFade() = mixer.core.cancelOutputFade()
+
+      override fun cancelAutoResume(reason: String) = autoResume.cancel(reason)
+    },
+  )
   private val mainHandler = Handler(Looper.getMainLooper())
   /**
    * One FIFO for every service-owned queue replacement (voice, car/Assistant, music alarm), so a
@@ -710,8 +722,7 @@ class LoggeRythmMediaLibraryService :
 
     override fun nativeRemoteVolumeActive(): Boolean = sessionPlayer.remoteVolumeState().active
 
-    override fun alarmOwnsPlayback(): Boolean =
-      alarmPlaybackActive && player.currentMediaItem?.mediaId?.startsWith("alarm:") == true
+    override fun alarmOwnsPlayback(): Boolean = alarmPlayback.ownsPlayback()
 
     override fun playbackContext() = LoggeRythmAutoResumeContext.snapshot()
 
@@ -2467,7 +2478,9 @@ class LoggeRythmMediaLibraryService :
     runAfterRestoreForVoice(onFailure = { callback(Result.failure(it)) }) {
       fun fail(error: Throwable) {
         alarmStartWatch?.cancel()
-        mixer.core.cancelOutputFade()
+        // The alarm service rings the system sound next: a stream that finishes buffering later
+        // must not start on top of it.
+        alarmPlayback.startFailed()
         callback(Result.failure(error))
       }
       fun fallbackOrFail(primary: Throwable) {
@@ -2524,11 +2537,8 @@ class LoggeRythmMediaLibraryService :
 
   private fun handleAlarmStop(callback: (Result<Unit>) -> Unit) {
     alarmStartWatch?.cancel()
-    // the alarm's queue may sit in a noisy pause: Schlummern / Aus must not let headphones restart it
-    alarmPlaybackActive = false
-    autoResume.cancel("alarm-stopped")
-    mixer.core.cancelOutputFade()
-    if (player.isPlaying || player.playWhenReady) player.pause()
+    // Pauses only the alarm's own queue: music the listener started since keeps playing.
+    alarmPlayback.stop()
     callback(Result.success(Unit))
   }
 
@@ -2567,13 +2577,15 @@ class LoggeRythmMediaLibraryService :
   private fun offlineLikedSelection(): RuntimeBrowseSelection {
     requireQueueReplacementReady()
     val tree = LoggeRythmPlayerRuntime.browseTree()
-    val liked = tree.nodes[LoggeRythmAlarmConfig.LIKED_SOURCE_ID]
-      ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-liked-library")
-    val items = liked.childIds.mapNotNull { id ->
-      tree.nodes[id]?.takeIf { it.source?.url?.startsWith("file:") == true }?.mediaItem
+    // The persisted liked snapshot survives a browse tree published while offline (Downloads only).
+    val (likedIds, pendingFavorites) = persistedCoordinator.currentFavoriteProjection()
+    val ids = LoggeRythmAlarmOfflineSelection.select(tree, likedIds, pendingFavorites) { source ->
+      extractTrackIdFromExtras(source.extrasJson)
+        ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-download-without-track-id")
     }
-    if (items.isEmpty()) {
-      throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-downloaded-liked-songs")
+    val items = ids.map { id ->
+      tree.nodes[id]?.mediaItem
+        ?: throw IllegalStateException("alarm-offline-selection-node-missing")
     }
     return RuntimeBrowseSelection(items, 0)
   }
@@ -2593,7 +2605,7 @@ class LoggeRythmMediaLibraryService :
     admitQueueReplacement(onFailure = { error -> onStarted(Result.failure(error)) }) {
       val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
       alarmStartWatch?.cancel()
-      alarmPlaybackActive = true
+      alarmPlayback.queueStarted()
       player.setMediaItems(mediaItems, 0, 0L)
       mixer.core.startOutputFadeIn(LoggeRythmAlarmSchedule.FADE_IN_MS)
       player.prepare()
