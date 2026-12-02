@@ -117,6 +117,11 @@ function sanitizeSectionRoute(value: unknown): SanitizedRoute | null {
       if (playlistId === null) return null;
       return route('Playlist', { kind: 'playlist', playlistId, name });
     }
+    case 'PlaylistFolder': {
+      const folderId = playlistIdFromRouteValue(params.folderId);
+      if (folderId === null) return null;
+      return route('PlaylistFolder', { folderId, name: label(params.name) ?? '' });
+    }
     case 'UserProfile': {
       const userId = playlistIdFromRouteValue(params.userId);
       if (userId === null) return null;

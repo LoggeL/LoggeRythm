@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Animated, FlatList, ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { playlistEntryId, type Playlist, type Track } from '../api/types';
@@ -20,6 +20,8 @@ import {
   type PlaylistSortKey,
 } from '../components/library/PlaylistFilterSortBar';
 import { PlaylistLeaveSheet } from '../components/library/PlaylistLeaveSheet';
+import { PlaylistFolderPickerSheet } from '../components/library/PlaylistFolderSheets';
+import { folderOfPlaylist, usePlaylistFolders } from '../components/library/usePlaylistFolders';
 import { PlaylistLiveSyncBanner } from '../components/library/PlaylistLiveSyncBanner';
 import { PlaylistQuickAddSheet } from '../components/library/PlaylistQuickAddSheet';
 import { PlaylistRecommendations } from '../components/library/PlaylistRecommendations';
@@ -37,6 +39,7 @@ import { ActionButton, AppText, EmptyState, TrackRowSkeleton } from '../componen
 import { getCurrentApiBase } from '../config';
 import { findCachedPlaylistSummary, musicCacheScope, musicQueries, musicRepository } from '../data';
 import { wave2Strings } from '../localization/wave2Strings';
+import { folderStrings } from '../localization/folderStrings';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
@@ -74,7 +77,15 @@ export { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
 
 export type PlaylistScreenProps = PlaylistScreenContract;
 
-type PlaylistSheet = 'actions' | 'delete' | 'collaborators' | 'leave' | 'quick-add' | 'duplicates' | null;
+type PlaylistSheet =
+  | 'actions'
+  | 'delete'
+  | 'collaborators'
+  | 'leave'
+  | 'quick-add'
+  | 'duplicates'
+  | 'folder'
+  | null;
 const EMPTY_TRACKS: Track[] = [];
 
 export function playlistTrackAddedByLabel(
@@ -163,6 +174,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const [filterQuery, setFilterQuery] = useState('');
   const [sortKey, setSortKey] = useState<PlaylistSortKey>('custom');
   const mutations = usePlaylistMutations(scope, { onDeleted: props.onDeleted });
+  const folders = usePlaylistFolders(scope);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const editForm = usePlaylistEditForm(mutations.update);
 
   // Android Back exits reorder mode cleanly before popping PlaylistScreen.
@@ -921,6 +934,17 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
                 }
               : undefined
           }
+          folder={
+            props.kind === 'playlist' && (isOwner || isCollaborator)
+              ? {
+                  currentName: folderOfPlaylist(folders.query.data, props.playlistId)?.name ?? null,
+                  onMove: () => {
+                    setFolderError(null);
+                    setSheet('folder');
+                  },
+                }
+              : undefined
+          }
           onShare={
             props.kind === 'playlist' && detail !== undefined
               ? () => {
@@ -996,6 +1020,47 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
             && !isCollaborator
           }
         />
+
+        {props.kind === 'playlist' && (isOwner || isCollaborator) ? (
+          <PlaylistFolderPickerSheet
+            visible={sheet === 'folder'}
+            onClose={closeSheet}
+            folders={folders.query.data ?? []}
+            currentFolderId={folderOfPlaylist(folders.query.data, props.playlistId)?.id ?? null}
+            busy={folders.move.isPending || folders.unfile.isPending}
+            error={folderError ?? (folders.query.error !== null ? folderStrings.loadFailed : null)}
+            onPick={(folder) => {
+              setFolderError(null);
+              folders.move.mutate(
+                { folderId: folder.id, playlistId: props.playlistId },
+                {
+                  onSuccess: () => {
+                    closeSheet();
+                    AccessibilityInfo.announceForAccessibility(folderStrings.moved(folder.name));
+                  },
+                  onError: () => setFolderError(folderStrings.moveFailed),
+                },
+              );
+            }}
+            onRemove={() => {
+              const current = folderOfPlaylist(folders.query.data, props.playlistId);
+              if (current === null) {
+                throw new Error(`Playlist ${props.playlistId} is in no folder to remove it from`);
+              }
+              setFolderError(null);
+              folders.unfile.mutate(
+                { folderId: current.id, playlistId: props.playlistId },
+                {
+                  onSuccess: () => {
+                    closeSheet();
+                    AccessibilityInfo.announceForAccessibility(folderStrings.removed);
+                  },
+                  onError: () => setFolderError(folderStrings.moveFailed),
+                },
+              );
+            }}
+          />
+        ) : null}
 
         {props.kind === 'playlist' && remoteDetail !== undefined && (isOwner || isCollaborator) ? (
           <PlaylistCollaboratorsSheet

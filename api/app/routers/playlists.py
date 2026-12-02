@@ -59,7 +59,12 @@ from ..schemas.playlist import (
 )
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
+<<<<<<< HEAD
 from ..services import deezer_discovery, playlist_bus, storage
+=======
+from ..services import playlist_bus, storage
+from ..services import playlist_folders as folder_service
+>>>>>>> claude/feat-playlist-folders
 from ..services.discovery import DiscoveryError
 from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
@@ -1750,6 +1755,7 @@ def remove_collaborator(
             detail="Mitwirkender nicht gefunden.",
         )
     db.delete(collab)
+    folder_service.detach_playlist_for_user(db, user_id, pl.id)
     _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1784,6 +1790,7 @@ def leave_playlist(
             f"Collaborator row vanished for user {user.id} on playlist {pl.id}"
         )
     db.delete(collab)
+    folder_service.detach_playlist_for_user(db, user.id, pl.id)
     _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1797,6 +1804,7 @@ def delete_playlist(
 ) -> Response:
     pl = _require_owner(db, playlist_id, user)
     next_rev = int(pl.revision or 0) + 1
+    folder_service.detach_playlists(db, [pl.id])
     db.delete(pl)
     db.commit()
     playlist_bus.publish_deleted(playlist_id, next_rev)

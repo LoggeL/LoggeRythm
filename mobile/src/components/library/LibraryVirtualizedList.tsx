@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import type {
   ArtistSummary,
+  PlaylistFolder,
   PlaylistSummary,
   Track,
 } from '../../api/types';
@@ -41,7 +42,14 @@ export type LibraryFilter = 'all' | LibrarySectionId;
 
 export const LIBRARY_FILTER_ORDER: readonly LibraryFilter[] = ['all', ...LIBRARY_SECTION_ORDER];
 
+export interface LibraryFolderGroup {
+  folder: PlaylistFolder;
+  playlists: readonly PlaylistSummary[];
+}
+
 export type LibraryListItem =
+  /** A playlist folder; always one full-width row, listed before loose playlists. */
+  | { kind: 'folder'; folder: PlaylistFolder; playlistCount: number }
   | { kind: 'playlist'; playlist: PlaylistSummary }
   | { kind: 'playlist-row'; playlists: readonly PlaylistSummary[] }
   | { kind: 'liked-collection' }
@@ -88,7 +96,10 @@ export interface LibrarySectionPresentations {
 }
 
 export interface LibraryCollections {
+  /** Top-level playlists: those in no folder. */
   playlists: readonly PlaylistSummary[];
+  /** Playlist folders in their saved order; omitted means none. */
+  folders?: readonly LibraryFolderGroup[];
   likedTracks: readonly Track[];
   recentTracks: readonly RecentPlay[];
   following: readonly ArtistSummary[];
@@ -209,20 +220,32 @@ export function createLibraryListSections(
       ? [{ kind: 'show-all', section, title: presentations[section].title, total }]
       : [];
 
+  // Folders lead the section and count toward the overview preview.
+  const folders = collections.folders ?? [];
+  const playlistTotal = folders.length + collections.playlists.length;
   const playlistsTruncated = cut(
     presentations.playlists.state,
-    collections.playlists.length,
+    playlistTotal,
     collectionLimit,
   );
-  const shownPlaylists = preview(collections.playlists, collectionLimit);
+  const shownFolders = preview(folders, collectionLimit);
+  const shownPlaylists = preview(
+    collections.playlists,
+    collectionLimit === null ? null : Math.max(0, collectionLimit - shownFolders.length),
+  );
   const playlistItems: LibraryListItem[] = [
+    ...shownFolders.map((group): LibraryListItem => ({
+      kind: 'folder',
+      folder: group.folder,
+      playlistCount: group.playlists.length,
+    })),
     ...(gridColumns > 1
       ? chunkItems(shownPlaylists, gridColumns).map((playlists): LibraryListItem => ({
           kind: 'playlist-row',
           playlists,
         }))
       : shownPlaylists.map((playlist): LibraryListItem => ({ kind: 'playlist', playlist }))),
-    ...showAll('playlists', playlistsTruncated, collections.playlists.length),
+    ...showAll('playlists', playlistsTruncated, playlistTotal),
   ];
 
   const followingTruncated = cut(
@@ -299,6 +322,8 @@ export function createLibraryListSections(
 /** Stable across virtualized unmount/remount; occurrence indexes preserve duplicates. */
 export function libraryListItemKey(item: LibraryListItem): string {
   switch (item.kind) {
+    case 'folder':
+      return `folder:${item.folder.id}`;
     case 'playlist':
       return `playlist:${item.playlist.id}`;
     case 'playlist-row':
@@ -412,7 +437,7 @@ export function LibraryVirtualizedList({
   gridColumns,
   onShowSection,
 }: LibraryVirtualizedListProps) {
-  const { playlists, likedTracks, recentTracks, following } = collections;
+  const { playlists, folders, likedTracks, recentTracks, following } = collections;
   const {
     playlists: playlistsPresentation,
     liked: likedPresentation,
@@ -423,7 +448,7 @@ export function LibraryVirtualizedList({
   const sections = useMemo(
     () =>
       createLibraryListSections(
-        { playlists, likedTracks, recentTracks, following },
+        { playlists, folders, likedTracks, recentTracks, following },
         {
           playlists: playlistsPresentation,
           liked: likedPresentation,
@@ -435,6 +460,7 @@ export function LibraryVirtualizedList({
       ),
     [
       playlists,
+      folders,
       likedTracks,
       recentTracks,
       following,

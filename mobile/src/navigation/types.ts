@@ -5,7 +5,10 @@ import type {
   GenreRouteParams,
 } from '../screens/catalogModel';
 import type { HomeMixRouteParams } from '../screens/homeModel';
-import type { LibraryPlaylistRouteParams } from '../screens/libraryModel';
+import type {
+  LibraryFolderRouteParams,
+  LibraryPlaylistRouteParams,
+} from '../screens/libraryModel';
 import type { UserProfileRouteParams } from '../screens/UserProfileScreen';
 
 /**
@@ -24,6 +27,7 @@ export type SectionStackParams = {
   Genre: GenreRouteParams;
   Artist: ArtistRouteParams;
   Playlist: LibraryPlaylistRouteParams;
+  PlaylistFolder: LibraryFolderRouteParams;
   UserProfile: UserProfileRouteParams;
 };
 

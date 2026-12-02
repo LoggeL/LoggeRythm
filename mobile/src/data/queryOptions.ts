@@ -395,6 +395,17 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         staleTime: 0,
       });
     },
+    playlistFolders(scope: QueryScope) {
+      return queryOptions({
+        queryKey: queryKeys.playlists.folders(scope),
+        queryFn: ({ signal }) => {
+          if (!repository.getPlaylistFolders) {
+            throw new Error('PlaylistsRepository.getPlaylistFolders is not configured');
+          }
+          return repository.getPlaylistFolders(signal);
+        },
+      });
+    },
     playlistDuplicates(scope: QueryScope, id: number) {
       return queryOptions({
         queryKey: queryKeys.playlists.duplicates(scope, id),

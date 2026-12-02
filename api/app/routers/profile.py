@@ -39,6 +39,7 @@ from ..schemas.playlist import PlaylistSummary
 from ..schemas.track import ArtistSummary
 from ..services import connect_hub, party_bus, playlist_bus, social_bus
 from ..services import diagnostics as diagnostics_service
+from ..services import playlist_folders as folder_service
 from ..uploads import image_extension, save_image_upload
 from .playlists import build_playlist_summaries
 
@@ -259,6 +260,9 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    # Folders are private; owned playlists also leave every other user's folders.
+    folder_service.purge_user_folders(db, user_id)
+    folder_service.detach_playlists(db, playlist_ids=[pl.id for pl in owned_playlists])
     diagnostics_service.delete_user_events(db, user_id)
     db.execute(delete(TrackRequest).where(TrackRequest.user_id == user_id))
     db.execute(

@@ -210,6 +210,15 @@ export interface PlaylistJoinResult {
   role: PlaylistRole;
 }
 
+/** A private grouping of library playlists; `playlist_ids` are in folder order. */
+export interface PlaylistFolder {
+  id: number;
+  name: string;
+  position: number;
+  playlist_ids: number[];
+  created_at: string;
+}
+
 export interface PlaylistSummary {
   id: number;
   name: string;

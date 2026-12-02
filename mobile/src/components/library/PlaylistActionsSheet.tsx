@@ -2,6 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { wave2Strings } from '../../localization/wave2Strings';
+import { folderStrings } from '../../localization/folderStrings';
 import { colors, spacing } from '../../theme';
 import OfflinePlaylistControl, {
   type OfflinePlaylistControlCopy,
@@ -61,6 +62,8 @@ export interface PlaylistActionsSheetProps {
   onStartRadio?: () => void;
   /** Open the duplicate inspector & deduplicator sheet (editable playlists only). */
   onFindDuplicates?: () => void;
+  /** Open the folder picker (playlists in the viewer's library only). */
+  folder?: { currentName: string | null; onMove: () => void };
 }
 
 /**
@@ -79,6 +82,7 @@ export function PlaylistActionsSheet({
   onShare,
   onStartRadio,
   onFindDuplicates,
+  folder,
 }: PlaylistActionsSheetProps) {
   return (
     <BottomSheet
@@ -131,6 +135,18 @@ export function PlaylistActionsSheet({
             icon="broom"
             label={wave2Strings.playlistTools.findDuplicates}
             onPress={onFindDuplicates}
+          />
+        )}
+
+        {folder === undefined ? null : (
+          <SheetActionRow
+            testID="playlist-move-to-folder"
+            icon="folder-move-outline"
+            label={folderStrings.moveToFolder}
+            description={folder.currentName === null
+              ? undefined
+              : folderStrings.moveToFolderCurrent(folder.currentName)}
+            onPress={folder.onMove}
           />
         )}
 

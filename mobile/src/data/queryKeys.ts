@@ -135,6 +135,8 @@ export const queryKeys = {
     /** Invitee view: pending invitations addressed to the current account. */
     incomingInvitations: (scope: QueryScope) =>
       [...queryKeys.playlists.scoped(scope), 'invitations'] as const,
+    /** The account's private playlist folders. */
+    folders: (scope: QueryScope) => [...queryKeys.playlists.scoped(scope), 'folders'] as const,
   },
   library: {
     root: (scope: QueryScope) =>

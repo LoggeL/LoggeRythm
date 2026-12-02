@@ -25,7 +25,11 @@ import GenreScreen from '../screens/GenreScreen';
 import type { HomeMixRouteParams } from '../screens/homeModel';
 import HomeScreen from '../screens/HomeScreen';
 import LibraryScreen from '../screens/LibraryScreen';
-import type { LibraryPlaylistRouteParams } from '../screens/libraryModel';
+import type {
+  LibraryFolderRouteParams,
+  LibraryPlaylistRouteParams,
+} from '../screens/libraryModel';
+import PlaylistFolderScreen from '../screens/PlaylistFolderScreen';
 import MixScreen from '../screens/MixScreen';
 import NowPlayingScreen from '../screens/NowPlayingScreen';
 import PartyScreen, { InvalidPartyLink } from '../screens/PartyScreen';
@@ -76,6 +80,10 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     (params: LibraryPlaylistRouteParams) => navigation.push('Playlist', params),
     [navigation],
   );
+  const onOpenFolder = useCallback(
+    (params: LibraryFolderRouteParams) => navigation.push('PlaylistFolder', params),
+    [navigation],
+  );
   const onOpenSummaryPlaylist = useCallback(
     (params: { playlistId: number; name: string }) =>
       navigation.push('Playlist', { kind: 'playlist', ...params }),
@@ -102,6 +110,7 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     onOpenArtist,
     onOpenGenre,
     onOpenPlaylist,
+    onOpenFolder,
     onOpenSummaryPlaylist,
     onOpenMix,
     onOpenRadar,
@@ -168,12 +177,31 @@ export function RadioRoute() {
 
 export function LibraryRoute({ navigation }: SectionProps<'Library'>) {
   useLocaleRevision();
-  const { onOpenPlaylist, onOpenAlbum, onOpenArtist } = useSectionCallbacks(navigation);
+  const { onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder } =
+    useSectionCallbacks(navigation);
   return (
     <LibraryScreen
       onOpenPlaylist={onOpenPlaylist}
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
+      onOpenFolder={onOpenFolder}
+    />
+  );
+}
+
+export function PlaylistFolderRoute({ route, navigation }: SectionProps<'PlaylistFolder'>) {
+  useLocaleRevision();
+  const { onOpenPlaylist, onDeleted } = useSectionCallbacks(navigation);
+  const folderId = playlistIdFromRouteValue(route.params?.folderId);
+  if (folderId === null) {
+    throw new Error(`PlaylistFolder route has an invalid folderId: ${String(route.params?.folderId)}`);
+  }
+  return (
+    <PlaylistFolderScreen
+      folderId={folderId}
+      name={safeRouteLabel(route.params?.name, strings.navigation.playlists)}
+      onOpenPlaylist={onOpenPlaylist}
+      onDeleted={onDeleted}
     />
   );
 }

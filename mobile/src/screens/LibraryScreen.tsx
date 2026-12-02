@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ArtistSummary, PlaylistSummary, Track } from '../api/types';
@@ -12,10 +12,20 @@ import { LibraryFilterBar } from '../components/library/LibraryFilterBar';
 import { LibraryInvitations } from '../components/library/LibraryInvitations';
 import { LibraryRecentRow } from '../components/library/LibraryRecentRow';
 import {
+  LibraryFolderRow,
   LibraryFollowingRow,
   LibraryLikedCollectionCard,
   LibraryPlaylistRow,
 } from '../components/library/LibraryRows';
+import {
+  FolderNameSheet,
+  LibraryCreateMenuSheet,
+  useFolderNameForm,
+} from '../components/library/PlaylistFolderSheets';
+import {
+  groupPlaylistsByFolder,
+  usePlaylistFolders,
+} from '../components/library/usePlaylistFolders';
 import {
   LibraryVirtualizedList,
   type LibraryContentItem,
@@ -37,6 +47,7 @@ import type { RecentPlay } from '../domain/listeningStats';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
+import { folderStrings } from '../localization/folderStrings';
 import { useOfflineDownloads } from '../offline/hooks';
 import { playTrackRow, type PlayTracksOptions } from '../player/controller';
 import { colors, layout, radii, spacing } from '../theme';
@@ -127,7 +138,7 @@ export function LibraryLikedTrackRow({
 
 export default function LibraryScreen(props: LibraryScreenProps) {
   assertLibraryRouteCallbacks(props);
-  const { onOpenPlaylist, onOpenAlbum, onOpenArtist } = props;
+  const { onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('LibraryScreen requires an authenticated user');
 
@@ -154,6 +165,9 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [recentPlaybackIndex, setRecentPlaybackIndex] = useState<number | null>(null);
   const recentPlaybackInFlight = useRef(false);
+  const folders = usePlaylistFolders(scope);
+  const folderForm = useFolderNameForm();
+  const [createMenuVisible, setCreateMenuVisible] = useState(false);
   const createForm = useCreatePlaylist(scope, (created) =>
     onOpenPlaylist({ kind: 'playlist', playlistId: created.id, name: created.name }),
   );
@@ -161,6 +175,42 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     if (tv.isTv) tvFocusRegistry.pushCheckpoint('library-create-playlist');
     createForm.open();
   }, [createForm, tv.isTv]);
+  // The + menu is the single entry point for both "create playlist" and "new folder".
+  const openCreateMenu = useCallback(() => {
+    if (tv.isTv) tvFocusRegistry.pushCheckpoint('library-create-menu');
+    setCreateMenuVisible(true);
+  }, [tv.isTv]);
+  const closeCreateMenu = useCallback(() => {
+    setCreateMenuVisible(false);
+    if (tv.isTv) tvFocusRegistry.popAndRestore();
+  }, [tv.isTv]);
+  const createFolder = folders.create;
+  const folderFormWithFocusReturn = useMemo(
+    () => ({
+      ...folderForm,
+      close: () => {
+        folderForm.close();
+        if (tv.isTv) tvFocusRegistry.popAndRestore();
+      },
+    }),
+    [folderForm, tv.isTv],
+  );
+  const submitFolder = useCallback(() => {
+    const name = folderFormWithFocusReturn.validated();
+    if (name === null) return;
+    createFolder.mutate(name, {
+      onSuccess: (created) => {
+        folderFormWithFocusReturn.close();
+        AccessibilityInfo.announceForAccessibility(folderStrings.created(created.name));
+      },
+      onError: () => folderFormWithFocusReturn.setError(folderStrings.createFailed),
+    });
+  }, [createFolder, folderFormWithFocusReturn]);
+  const openFolder = useCallback(
+    (folder: { id: number; name: string }) =>
+      onOpenFolder({ folderId: folder.id, name: folder.name }),
+    [onOpenFolder],
+  );
   const createFormWithFocusReturn = useMemo(
     () => ({
       ...createForm,
@@ -173,10 +223,13 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   );
 
   // Android Back resets an active section filter back to "All" before leaving the tab.
-  useBackHandler(isFocused && filter !== 'all' && !createForm.visible, () => {
+  useBackHandler(
+    isFocused && filter !== 'all' && !createForm.visible && !createMenuVisible && !folderForm.visible,
+    () => {
     setFilter('all');
     return true;
-  });
+  },
+  );
 
   // Explicit user pull-to-refresh state: background Like/Unlike refetches must
   // never drop Android's RefreshControl spinner.
@@ -192,10 +245,10 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         }),
     };
     void refreshLibraryQueries(
-      [playlists, likes, stats, following, invitations],
+      [playlists, folders.query, likes, stats, following, invitations],
       refreshAutoBrowse,
     ).finally(() => setManualRefreshing(false));
-  }, [following, likes, playlists, queryClient, scope, stats]);
+  }, [folders.query, following, likes, playlists, queryClient, scope, stats]);
 
   const playLiked = useCallback((tracks: readonly Track[], index: number) => {
     try {
@@ -259,7 +312,15 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     [],
   );
 
-  const ownedPlaylists = playlists.data ?? EMPTY_PLAYLISTS;
+  const allPlaylists = playlists.data ?? EMPTY_PLAYLISTS;
+  // Until folders load (or when they fail, shown as a notice) every playlist stays at the top level.
+  const folderData = folders.query.data;
+  const grouped = useMemo(
+    () => groupPlaylistsByFolder(allPlaylists, folderData ?? []),
+    [allPlaylists, folderData],
+  );
+  const ownedPlaylists = grouped.topLevel;
+  const folderGroups = grouped.folders;
   const likedTracks = likes.data ?? EMPTY_TRACKS;
   const recentTracks = stats.data?.recent ?? EMPTY_RECENT;
   const followedArtists = following.data ?? EMPTY_ARTISTS;
@@ -267,11 +328,12 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const collections = useMemo(
     () => ({
       playlists: ownedPlaylists,
+      folders: folderGroups,
       likedTracks,
       recentTracks,
       following: followedArtists,
     }),
-    [ownedPlaylists, likedTracks, recentTracks, followedArtists],
+    [ownedPlaylists, folderGroups, likedTracks, recentTracks, followedArtists],
   );
 
   const {
@@ -323,7 +385,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           isStale: playlistsStale,
           fetchStatus: playlistsFetchStatus,
         },
-        playlistsData?.length === 0,
+        playlistsData?.length === 0 && folderGroups.length === 0,
       ),
       emptyText: libraryStrings.library.noPlaylists,
       emptyIcon: 'playlist-plus' as const,
@@ -347,6 +409,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       playlistsFetchStatus,
       refetchPlaylists,
       openCreateSheet,
+      folderGroups.length,
     ],
   );
   const likedPresentation = useMemo(
@@ -469,6 +532,14 @@ export default function LibraryScreen(props: LibraryScreenProps) {
 
   const renderLibraryItem = useCallback((item: LibraryContentItem) => {
     switch (item.kind) {
+      case 'folder':
+        return (
+          <LibraryFolderRow
+            folder={item.folder}
+            playlistCount={item.playlistCount}
+            onOpenFolder={openFolder}
+          />
+        );
       case 'playlist':
         return (
           <LibraryPlaylistRow
@@ -571,6 +642,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     onOpenAlbum,
     onOpenArtist,
     onOpenPlaylist,
+    openFolder,
     playDownloadedTracks,
     playLiked,
     playRecent,
@@ -609,8 +681,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                       testID="library-create-playlist"
                       icon="plus"
                       variant="filled"
-                      accessibilityLabel={libraryStrings.library.createPlaylist}
-                      onPress={openCreateSheet}
+                      accessibilityLabel={folderStrings.createMenuTitle}
+                      onPress={openCreateMenu}
                     />
                     <TabRootProfileAction />
                   </>
@@ -622,6 +694,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                 onOpenPlaylist={onOpenPlaylist}
               />
               <LibraryFilterBar filter={filter} onChange={setFilter} />
+              {folders.query.error !== null ? (
+                <InlineNotice
+                  testID="library-folders-error"
+                  tone="danger"
+                  message={folderStrings.loadFailed}
+                  style={styles.gutter}
+                  retry={{
+                    onRetry: () => void folders.query.refetch(),
+                    busy: folders.query.isFetching,
+                  }}
+                />
+              ) : null}
               {runtimeError !== null ? (
                 <InlineNotice
                   testID="library-runtime-error"
@@ -637,6 +721,24 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         />
 
         <LibraryCreatePlaylistSheet form={createFormWithFocusReturn} />
+        <LibraryCreateMenuSheet
+          visible={createMenuVisible}
+          onClose={closeCreateMenu}
+          onCreatePlaylist={() => {
+            setCreateMenuVisible(false);
+            createForm.open();
+          }}
+          onCreateFolder={() => {
+            setCreateMenuVisible(false);
+            folderForm.open();
+          }}
+        />
+        <FolderNameSheet
+          form={folderFormWithFocusReturn}
+          mode="create"
+          busy={createFolder.isPending}
+          onSubmit={submitFolder}
+        />
       </View>
     </TvFocusScope>
   );

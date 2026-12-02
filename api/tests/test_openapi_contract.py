@@ -237,9 +237,15 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
+<<<<<<< HEAD
         self.assertEqual(len(schemas), 169)
         self.assertEqual(len(schema["paths"]), 154)
         self.assertEqual(len(operation_ids), 171)
+=======
+        self.assertEqual(len(schemas), 173)
+        self.assertEqual(len(schema["paths"]), 157)
+        self.assertEqual(len(operation_ids), 177)
+>>>>>>> claude/feat-playlist-folders
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}
