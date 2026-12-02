@@ -204,6 +204,20 @@ internal interface LoggeRythmVoiceServiceControl {
     minutes: Int,
     callback: (Result<LoggeRythmVoiceSleepTimerResult>) -> Unit,
   )
+
+  /** Music alarm: replaces the queue with [sourceId] and plays it with a fade-in. */
+  fun executePlayAlarmSource(
+    sourceId: String,
+    offlineFallback: Boolean,
+    callback: (Result<LoggeRythmAlarmPlayResult>) -> Unit,
+  ) {
+    callback(Result.failure(LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE, "alarm-playback-unsupported")))
+  }
+
+  /** Music alarm Schlummern/Aus: pauses playback and ends the fade-in. */
+  fun executeStopAlarmPlayback(callback: (Result<Unit>) -> Unit) {
+    callback(Result.failure(LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE, "alarm-playback-unsupported")))
+  }
 }
 
 /**
@@ -434,6 +448,18 @@ public object LoggeRythmVoiceBridge : LoggeRythmVoiceCommandExecutor {
     }
     return trimmed
   }
+
+  internal fun playAlarmSource(
+    context: Context,
+    sourceId: String,
+    offlineFallback: Boolean,
+  ): CompletableFuture<LoggeRythmAlarmPlayResult> =
+    executeWithService(context) { service, callback ->
+      service.executePlayAlarmSource(sourceId, offlineFallback, callback)
+    }
+
+  internal fun stopAlarmPlayback(context: Context): CompletableFuture<Unit> =
+    executeWithService(context) { service, callback -> service.executeStopAlarmPlayback(callback) }
 
   private fun <T> executeWithService(
     context: Context,

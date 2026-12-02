@@ -32,6 +32,7 @@ vi.mock('react', async (importOriginal) => {
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
+  ScrollView: 'ScrollView',
   StyleSheet: { create: <T,>(styles: T): T => styles },
   View: 'View',
 }));
@@ -50,6 +51,7 @@ vi.mock('../../screens/profileSleepTimer', () => ({
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../profile/SleepTimerPanel', () => ({ SleepTimerPanel: 'SleepTimerPanel' }));
 vi.mock('./NowPlayingAudioTools', () => ({ NowPlayingAudioTools: 'NowPlayingAudioTools' }));
+vi.mock('./MusicAlarmPanel', () => ({ MusicAlarmPanel: 'MusicAlarmPanel' }));
 vi.mock('../trackActions', () => ({ showTrackActions: mocks.showTrackActions }));
 vi.mock('../ui', () => ({
   AppText: 'AppText',

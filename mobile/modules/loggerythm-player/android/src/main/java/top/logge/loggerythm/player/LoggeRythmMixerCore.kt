@@ -293,6 +293,8 @@ internal class LoggeRythmMixerCore(
   private var pendingOffset = 0
   private var pendingCount = 0
   private var mixBuffer = FloatArray(0)
+  private var outputFadeMs = 0L
+  private var outputFadeStartFrame = -1L
   private var scratch = ShortArray(0)
   private var flushRequested = false
   private var released = false
@@ -359,6 +361,22 @@ internal class LoggeRythmMixerCore(
 
   /** Mixer frame the output has played up to (cached per tick). */
   fun playedMixerFrame(): Long = locked { playedFrames }
+
+  /**
+   * Music alarm: scales the whole mix from [LoggeRythmAlarmSchedule.FADE_FLOOR] to full over
+   * [durationMs], anchored at the next frame that is actually mixed (so buffering before the first
+   * audio does not eat the fade). Independent of player volumes (loudness, sleep fade, decks).
+   */
+  fun startOutputFadeIn(durationMs: Long) = locked {
+    require(durationMs > 0L) { "Output fade-in must be positive, was $durationMs ms" }
+    outputFadeMs = durationMs
+    outputFadeStartFrame = -1L
+  }
+
+  fun cancelOutputFade() = locked {
+    outputFadeMs = 0L
+    outputFadeStartFrame = -1L
+  }
 
   /** The running output's rate; null before the first sink and while the output is being rebuilt. */
   fun mixSampleRate(): Int? = locked { sink?.sampleRate }
@@ -950,10 +968,27 @@ internal class LoggeRythmMixerCore(
     if (mixBuffer.size < n * 2) mixBuffer = FloatArray(n * 2)
     mixBuffer.fill(0f, 0, n * 2)
     for (channel in channels) channel.mixInto(n)
+    applyOutputFade(rate, n)
     clip(n)
     mixedFrames += n
     for (channel in channels) channel.retireEnvelopes(mixedFrames)
     return n
+  }
+
+  private fun applyOutputFade(rate: Int, n: Int) {
+    if (outputFadeMs <= 0L) return
+    if (outputFadeStartFrame < 0L) outputFadeStartFrame = mixedFrames
+    val total = (rate.toLong() * outputFadeMs / 1000L).coerceAtLeast(1L)
+    for (frame in 0 until n) {
+      val progress = (mixedFrames + frame - outputFadeStartFrame).toDouble() / total
+      val gain = LoggeRythmAlarmSchedule.fadeInGain(progress)
+      mixBuffer[frame * 2] *= gain
+      mixBuffer[frame * 2 + 1] *= gain
+    }
+    if (mixedFrames + n - outputFadeStartFrame >= total) {
+      outputFadeMs = 0L
+      outputFadeStartFrame = -1L
+    }
   }
 
   private fun clip(n: Int) {

@@ -32,10 +32,12 @@ KIND_SETTING: dict[str, str] = {
     "smart": "diagnostics_transitions",
     "dj": "diagnostics_transitions",
     "mixer": "diagnostics_audio_performance",
+    # Music alarm failures are playback reliability data, like the mixer's.
+    "alarm": "diagnostics_audio_performance",
 }
 SETTING_KINDS: dict[str, tuple[str, ...]] = {
     "diagnostics_transitions": ("smart", "dj"),
-    "diagnostics_audio_performance": ("mixer",),
+    "diagnostics_audio_performance": ("mixer", "alarm"),
 }
 INCLUDE_TRACKS_SETTING = "diagnostics_include_tracks"
 

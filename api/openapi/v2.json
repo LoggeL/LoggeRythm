@@ -126,7 +126,8 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2250,7 +2251,8 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2371,7 +2373,8 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -8227,7 +8230,8 @@
                   "enum": [
                     "smart",
                     "dj",
-                    "mixer"
+                    "mixer",
+                    "alarm"
                   ],
                   "type": "string"
                 },

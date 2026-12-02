@@ -21,7 +21,7 @@ from pydantic import (
     field_validator,
 )
 
-DiagnosticKind = Literal["smart", "dj", "mixer"]
+DiagnosticKind = Literal["smart", "dj", "mixer", "alarm"]
 
 MAX_EVENTS_PER_UPLOAD = 200
 MAX_DETAIL_KEYS = 32

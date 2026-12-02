@@ -31,6 +31,8 @@ internal enum class LoggeRythmDiagnosticsKind(val wire: String) {
   SMART("smart"),
   DJ("dj"),
   MIXER("mixer"),
+  /** Music alarm failures (source not playable, fallback used, ringtone failed). */
+  ALARM("alarm"),
   ;
 
   companion object {
@@ -51,7 +53,7 @@ internal data class LoggeRythmDiagnosticsConsent(
 ) {
   fun allows(kind: LoggeRythmDiagnosticsKind): Boolean = when (kind) {
     LoggeRythmDiagnosticsKind.SMART, LoggeRythmDiagnosticsKind.DJ -> transitions
-    LoggeRythmDiagnosticsKind.MIXER -> audioPerformance
+    LoggeRythmDiagnosticsKind.MIXER, LoggeRythmDiagnosticsKind.ALARM -> audioPerformance
   }
 
   /** Only what both allow: the part of a change that withdraws something. */
