@@ -39,6 +39,7 @@ const endpoints = vi.hoisted(() => ({
   getPlaylists: vi.fn(),
   getPublicPlaylists: vi.fn(),
   getPlaylist: vi.fn(),
+  getPlaylistRecommendations: vi.fn(),
   createPlaylist: vi.fn(),
   updatePlaylist: vi.fn(),
   deletePlaylist: vi.fn(),
