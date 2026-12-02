@@ -79,9 +79,15 @@ const catalogs = {
       showSection: (title: string) => `${title}: alle anzeigen`,
       overviewEmpty: 'Deine Mediathek ist noch leer',
       overviewEmptyHint:
-        'Erstelle eine Playlist, markiere Titel mit dem Herz oder folge Künstler:innen.',
+        'Erstelle eine Playlist, speichere Alben, markiere Titel mit dem Herz oder folge Künstler:innen.',
       noLikesHint: 'Tippe bei einem Titel auf das Herz, um ihn hier zu sammeln.',
       noFollowingHint: 'Folge Künstler:innen auf ihrer Seite, um sie hier wiederzufinden.',
+      albums: 'Alben',
+      savedAlbums: 'Gespeicherte Alben',
+      noAlbums: 'Noch keine Alben gespeichert',
+      noAlbumsHint: 'Tippe auf einer Albumseite auf „Album speichern“, um es hier wiederzufinden.',
+      savedAlbumSubtitle: (artist: string, count: number) =>
+        artist.length > 0 ? `${artist} · ${count} Titel` : `${count} Titel`,
       downloadedSongs: 'Heruntergeladene Titel',
       removeTrackDownload: (title: string) => `Download von „${title}“ entfernen`,
       downloadedSongsCount: (count: number) => `${count} Titel`,
@@ -323,9 +329,17 @@ const catalogs = {
       artists: 'Artists',
       showSection: (title: string) => `Show all: ${title}`,
       overviewEmpty: 'Your library is still empty',
-      overviewEmptyHint: 'Create a playlist, heart some tracks, or follow artists.',
+      overviewEmptyHint: 'Create a playlist, save albums, heart some tracks, or follow artists.',
       noLikesHint: 'Tap the heart on any track to collect it here.',
       noFollowingHint: 'Follow artists on their page to find them here again.',
+      albums: 'Albums',
+      savedAlbums: 'Saved Albums',
+      noAlbums: 'No saved albums yet',
+      noAlbumsHint: 'Tap “Save album” on an album page to find it here again.',
+      savedAlbumSubtitle: (artist: string, count: number) => {
+        const tracks = `${count} ${count === 1 ? 'track' : 'tracks'}`;
+        return artist.length > 0 ? `${artist} · ${tracks}` : tracks;
+      },
       downloadedSongs: 'Downloaded Songs',
       removeTrackDownload: (title: string) => `Remove download for ${title}`,
       downloadedSongsCount: (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'}`,

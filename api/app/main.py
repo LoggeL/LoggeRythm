@@ -56,6 +56,7 @@ from .routers import (
     profile,
     radio,
     resolve,
+    saved_albums,
     social,
     stats,
     stream,
@@ -486,6 +487,7 @@ app.include_router(likes.router)
 app.include_router(playlists.router)
 app.include_router(playlist_folders.router)
 app.include_router(follows.router)
+app.include_router(saved_albums.router)
 app.include_router(resolve.router)
 app.include_router(lyrics.router)
 app.include_router(admin.router)

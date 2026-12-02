@@ -5,6 +5,7 @@ import type {
   PlaylistSummary,
   Track,
 } from '../../api/types';
+import type { SavedAlbum } from '../../data/savedAlbums';
 import type { RecentPlay } from '../../domain/listeningStats';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { flatStyle } from '../../test/render';
@@ -138,9 +139,21 @@ const recent = (id: string): RecentPlay => ({
 
 const artist: ArtistSummary = { id: 'artist-1', name: 'Artist', picture: '' };
 
+const savedAlbum: SavedAlbum = {
+  id: '302127',
+  title: 'Discovery',
+  artist: 'Daft Punk',
+  artist_id: '27',
+  cover: '',
+  release_date: '2001-03-07',
+  track_count: 14,
+  saved_at: '2026-12-01T10:00:00',
+};
+
 function collections(): LibraryCollections {
   return {
     playlists: [playlist],
+    savedAlbums: [savedAlbum],
     likedTracks: [track('duplicate'), track('duplicate')],
     recentTracks: [recent('duplicate'), recent('duplicate')],
     following: [artist],
@@ -148,7 +161,9 @@ function collections(): LibraryCollections {
 }
 
 function presentations(
-  overrides: Partial<Record<'playlists' | 'liked' | 'recent' | 'following', LibraryQuerySectionState>> = {},
+  overrides: Partial<
+    Record<'playlists' | 'albums' | 'liked' | 'recent' | 'following', LibraryQuerySectionState>
+  > = {},
   { downloadsEmpty = false }: { downloadsEmpty?: boolean } = {},
 ): LibrarySectionPresentations {
   return {
@@ -156,6 +171,13 @@ function presentations(
       title: libraryStrings.library.playlists,
       state: overrides.playlists ?? queryState(),
       emptyText: libraryStrings.library.noPlaylists,
+      onRetry: vi.fn(),
+    },
+    albums: {
+      title: libraryStrings.library.savedAlbums,
+      state: overrides.albums ?? queryState(),
+      emptyText: libraryStrings.library.noAlbums,
+      emptyHint: libraryStrings.library.noAlbumsHint,
       onRetry: vi.fn(),
     },
     liked: {
@@ -185,12 +207,13 @@ function presentations(
 }
 
 describe('Library virtualized presentation', () => {
-  it('builds all five sections in product order under one row data model', () => {
+  it('builds all six sections in product order under one row data model', () => {
     const sections = createLibraryListSections(collections(), presentations());
 
     expect(sections.map((section) => section.id)).toEqual(LIBRARY_SECTION_ORDER);
     expect(sections.map((section) => section.data.map((item) => item.kind))).toEqual([
       ['playlist'],
+      ['saved-album'],
       // The overview lists liked tracks only as their collection card.
       ['liked-collection'],
       ['recent-track', 'recent-track'],
@@ -230,6 +253,7 @@ describe('Library virtualized presentation', () => {
   it('leaves successfully loaded empty sections out of the overview only', () => {
     const allEmpty = presentations({
       playlists: queryState({ empty: true }),
+      albums: queryState({ empty: true }),
       liked: queryState({ empty: true }),
       recent: queryState({ empty: true, stale: true }),
       following: queryState({ empty: true, fetching: true }),
@@ -447,6 +471,7 @@ describe('Library virtualized presentation', () => {
       collections: collections(),
       presentations: presentations({
         playlists: queryState({ empty: true }),
+        albums: queryState({ empty: true }),
         liked: queryState({ empty: true }),
         recent: queryState({ empty: true }),
         following: queryState({ empty: true }),
@@ -560,5 +585,64 @@ describe('Library virtualized presentation', () => {
     expect(tvSections.find((section) => section.id === 'following')?.data[0]?.kind).toBe(
       'following-row',
     );
+  });
+
+  it('places saved albums after playlists, previews them and chunks TV grids', () => {
+    const albums = Array.from({ length: 8 }, (_, index) => ({
+      ...savedAlbum,
+      id: String(100 + index),
+    }));
+    const overview = createLibraryListSections(
+      { ...collections(), savedAlbums: albums },
+      presentations(),
+      { collectionPreviewCount: 6 },
+    );
+    expect(overview.map((section) => section.id).slice(0, 2)).toEqual(['playlists', 'albums']);
+    const albumSection = overview.find((section) => section.id === 'albums');
+    expect(albumSection?.title).toBe(libraryStrings.library.savedAlbums);
+    expect(albumSection?.data.map((item) => item.kind)).toEqual([
+      ...Array<string>(6).fill('saved-album'),
+      'show-all',
+    ]);
+    expect(albumSection?.data.at(-1)).toEqual({
+      kind: 'show-all',
+      section: 'albums',
+      title: libraryStrings.library.savedAlbums,
+      total: 8,
+    });
+    expect(libraryListItemKey(albumSection!.data[0])).toBe('album:100');
+
+    const focused = createLibraryListSections(
+      { ...collections(), savedAlbums: albums },
+      presentations(),
+      { filter: 'albums', collectionPreviewCount: 6 },
+    );
+    expect(focused.map((section) => section.id)).toEqual(['albums']);
+    expect(focused[0].data).toHaveLength(8);
+
+    const tv = createLibraryListSections(
+      { ...collections(), savedAlbums: albums.slice(0, 3) },
+      presentations(),
+      { gridColumns: 2 },
+    ).find((section) => section.id === 'albums');
+    expect(tv?.data.map((item) => item.kind)).toEqual(['saved-album-row', 'saved-album-row']);
+    expect(libraryListItemKey(tv!.data[0])).toBe('album-row:100,101');
+
+    // Loaded empty: the overview leaves it out, the focused chip keeps the empty state.
+    const empty = presentations({ albums: queryState({ empty: true }) });
+    expect(createLibraryListSections({ ...collections(), savedAlbums: [] }, empty)
+      .map((section) => section.id)).not.toContain('albums');
+    const focusedEmpty = createLibraryListSections(
+      { ...collections(), savedAlbums: [] },
+      empty,
+      { filter: 'albums' },
+    );
+    expect(focusedEmpty).toHaveLength(1);
+    expect(focusedEmpty[0]).toMatchObject({
+      id: 'albums',
+      emptyText: libraryStrings.library.noAlbums,
+      emptyHint: libraryStrings.library.noAlbumsHint,
+      data: [],
+    });
   });
 });

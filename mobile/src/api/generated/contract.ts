@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "b8fd804e7e49b5a49ec1167721f903bb5affc99efef679dd5aa819b1a114d401" as const;
+export const GENERATED_OPENAPI_SHA256 = "9e82e50e413406321425c5d7f0febf971bfcf498c85bde7f8f2cf9a3586c5920" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1136,6 +1136,24 @@ export interface RestConnectTransferInWire {
   play?: boolean | null;
   target_device_id: string;
 }
+export interface SavedAlbumInWire {
+  artist?: string;
+  artist_id?: string;
+  cover?: string;
+  release_date?: string;
+  title: string;
+  track_count?: number;
+}
+export interface SavedAlbumOutWire {
+  artist: string;
+  artist_id: string;
+  cover: string;
+  id: string;
+  release_date: string;
+  saved_at: string;
+  title: string;
+  track_count: number;
+}
 export interface SendItemRequestWire {
   cover_url?: string | null;
   item_id: string;
@@ -1583,6 +1601,8 @@ export interface GeneratedApiSchemas {
   "RestConnectCommandIn": RestConnectCommandInWire;
   "RestConnectCommandOut": RestConnectCommandOutWire;
   "RestConnectTransferIn": RestConnectTransferInWire;
+  "SavedAlbumIn": SavedAlbumInWire;
+  "SavedAlbumOut": SavedAlbumOutWire;
   "SendItemRequest": SendItemRequestWire;
   "SendItemResult": SendItemResultWire;
   "Shelf": ShelfWire;
@@ -2895,6 +2915,20 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistSummaryWire[];
   };
+  "list_saved_albums_api_me_albums_get": {
+    request: {
+      query?: {
+        sort?: "recent" | "alpha" | "artist";
+      };
+    };
+    responses: {
+      "200": SavedAlbumOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: SavedAlbumOutWire[];
+  };
   "list_users_api_admin_users_get": {
     request: Record<never, never>;
     responses: {
@@ -3509,6 +3543,21 @@ export interface GeneratedApiOperations {
     };
     response: ResolveResultWire;
   };
+  "save_album_api_me_albums__album_id__put": {
+    request: {
+      path: {
+        album_id: string;
+      };
+      body: SavedAlbumInWire;
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "save_party_as_playlist_api_party__code__save_playlist_post": {
     request: {
       path: {
@@ -3523,6 +3572,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistSummaryWire;
+  };
+  "saved_albums_contains_api_me_albums_contains_get": {
+    request: {
+      query?: {
+        ids?: string;
+      };
+    };
+    responses: {
+      "200": Record<string, boolean>;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: Record<string, boolean>;
   };
   "search_api_search_get": {
     request: {
@@ -3934,6 +3997,20 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         user_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
+  "unsave_album_api_me_albums__album_id__delete": {
+    request: {
+      path: {
+        album_id: string;
       };
     };
     responses: {
@@ -4806,6 +4883,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "list_saved_albums_api_me_albums_get": {
+    method: "GET",
+    path: "/api/me/albums",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "list_users_api_admin_users_get": {
     method: "GET",
     path: "/api/admin/users",
@@ -5135,12 +5219,26 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "save_album_api_me_albums__album_id__put": {
+    method: "PUT",
+    path: "/api/me/albums/{album_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [204],
+  },
   "save_party_as_playlist_api_party__code__save_playlist_post": {
     method: "POST",
     path: "/api/party/{code}/save-playlist",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [201],
+  },
+  "saved_albums_contains_api_me_albums_contains_get": {
+    method: "GET",
+    path: "/api/me/albums/contains",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "search_api_search_get": {
     method: "GET",
@@ -5355,6 +5453,13 @@ export const GENERATED_API_OPERATIONS = {
   "unfollow_user_api_users__user_id__follow_delete": {
     method: "DELETE",
     path: "/api/users/{user_id}/follow",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "unsave_album_api_me_albums__album_id__delete": {
+    method: "DELETE",
+    path: "/api/me/albums/{album_id}",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],

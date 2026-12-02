@@ -29,6 +29,7 @@ from ..db.models import (
     PlaylistCollaborator,
     PlaylistInvitation,
     PlaylistTrack,
+    SavedAlbum,
     StoredTrack,
     TrackRequest,
     User,
@@ -273,6 +274,7 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    db.execute(delete(SavedAlbum).where(SavedAlbum.user_id == user_id))
     # Folders are private; owned playlists also leave every other user's folders.
     folder_service.purge_user_folders(db, user_id)
     folder_service.detach_playlists(db, playlist_ids=[pl.id for pl in owned_playlists])

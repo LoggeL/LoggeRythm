@@ -11,6 +11,7 @@ import type {
   PlaylistSummary,
   Track,
 } from '../../api/types';
+import type { SavedAlbum } from '../../data/savedAlbums';
 import type { RecentPlay } from '../../domain/listeningStats';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, spacing } from '../../theme';
@@ -29,6 +30,7 @@ import {
 
 export const LIBRARY_SECTION_ORDER = [
   'playlists',
+  'albums',
   'liked',
   'recent',
   'downloads',
@@ -52,6 +54,8 @@ export type LibraryListItem =
   | { kind: 'folder'; folder: PlaylistFolder; playlistCount: number }
   | { kind: 'playlist'; playlist: PlaylistSummary }
   | { kind: 'playlist-row'; playlists: readonly PlaylistSummary[] }
+  | { kind: 'saved-album'; album: SavedAlbum }
+  | { kind: 'saved-album-row'; albums: readonly SavedAlbum[] }
   | { kind: 'liked-collection' }
   | { kind: 'liked-track'; track: Track; index: number }
   | { kind: 'recent-track'; play: RecentPlay; index: number }
@@ -89,6 +93,7 @@ interface PolicyPresentation extends SharedPresentation {
 
 export interface LibrarySectionPresentations {
   playlists: QueryPresentation;
+  albums: QueryPresentation;
   liked: QueryPresentation;
   recent: QueryPresentation;
   downloads: PolicyPresentation;
@@ -100,6 +105,8 @@ export interface LibraryCollections {
   playlists: readonly PlaylistSummary[];
   /** Playlist folders in their saved order; omitted means none. */
   folders?: readonly LibraryFolderGroup[];
+  /** Saved albums, newest save first. */
+  savedAlbums: readonly SavedAlbum[];
   likedTracks: readonly Track[];
   recentTracks: readonly RecentPlay[];
   following: readonly ArtistSummary[];
@@ -127,13 +134,13 @@ export interface LibraryListOptions {
    */
   previewCount?: number;
   /**
-   * In the `all` overview, playlists and followed artists are cut to this many
+   * In the `all` overview, playlists, saved albums and followed artists are cut to this many
    * entries and closed by a "show all" row. A focused section lists everything.
    */
   collectionPreviewCount?: number;
   /**
-   * Optional multi-column chunking for 16:9 Android TV grids (`playlists` and
-   * `following`). Defaults to 1 (single-column phone list).
+   * Optional multi-column chunking for 16:9 Android TV grids (`playlists`,
+   * `albums` and `following`). Defaults to 1 (single-column phone list).
    */
   gridColumns?: number;
 }
@@ -182,7 +189,7 @@ export function libraryOverviewHidesSection(section: LibraryListSection): boolea
 }
 
 /**
- * Builds the five production Library sections in their fixed visual order,
+ * Builds the six production Library sections in their fixed visual order,
  * optionally focused on one section. The `all` overview leaves out sections
  * that loaded empty, lists liked tracks only as their collection card and
  * previews the other collections.
@@ -212,7 +219,7 @@ export function createLibraryListSections(
   const cut = (state: LibrarySectionState, total: number, limit: number | null): boolean =>
     limit !== null && total > limit && librarySectionShowsContent(state);
   const showAll = (
-    section: 'playlists' | 'following',
+    section: 'playlists' | 'albums' | 'following',
     truncated: boolean,
     total: number,
   ): LibraryListItem[] =>
@@ -248,6 +255,22 @@ export function createLibraryListSections(
     ...showAll('playlists', playlistsTruncated, playlistTotal),
   ];
 
+  const albumsTruncated = cut(
+    presentations.albums.state,
+    collections.savedAlbums.length,
+    collectionLimit,
+  );
+  const shownAlbums = preview(collections.savedAlbums, collectionLimit);
+  const albumItems: LibraryListItem[] = [
+    ...(gridColumns > 1
+      ? chunkItems(shownAlbums, gridColumns).map((albums): LibraryListItem => ({
+          kind: 'saved-album-row',
+          albums,
+        }))
+      : shownAlbums.map((album): LibraryListItem => ({ kind: 'saved-album', album }))),
+    ...showAll('albums', albumsTruncated, collections.savedAlbums.length),
+  ];
+
   const followingTruncated = cut(
     presentations.following.state,
     collections.following.length,
@@ -277,6 +300,13 @@ export function createLibraryListSections(
       // Previewed playlists end in a "show all" row instead of a header link.
       truncated: false,
       data: visibleItems(presentations.playlists.state, playlistItems),
+    },
+    {
+      id: 'albums',
+      ...presentations.albums,
+      // Previewed albums end in a "show all" row instead of a header link.
+      truncated: false,
+      data: visibleItems(presentations.albums.state, albumItems),
     },
     {
       id: 'liked',
@@ -328,6 +358,10 @@ export function libraryListItemKey(item: LibraryListItem): string {
       return `playlist:${item.playlist.id}`;
     case 'playlist-row':
       return `playlist-row:${item.playlists.map((playlist) => playlist.id).join(',')}`;
+    case 'saved-album':
+      return `album:${item.album.id}`;
+    case 'saved-album-row':
+      return `album-row:${item.albums.map((album) => album.id).join(',')}`;
     case 'liked-collection':
       return 'liked:collection';
     case 'liked-track':
@@ -437,9 +471,10 @@ export function LibraryVirtualizedList({
   gridColumns,
   onShowSection,
 }: LibraryVirtualizedListProps) {
-  const { playlists, folders, likedTracks, recentTracks, following } = collections;
+  const { playlists, folders, savedAlbums, likedTracks, recentTracks, following } = collections;
   const {
     playlists: playlistsPresentation,
+    albums: albumsPresentation,
     liked: likedPresentation,
     recent: recentPresentation,
     downloads: downloadsPresentation,
@@ -448,9 +483,10 @@ export function LibraryVirtualizedList({
   const sections = useMemo(
     () =>
       createLibraryListSections(
-        { playlists, folders, likedTracks, recentTracks, following },
+        { playlists, folders, savedAlbums, likedTracks, recentTracks, following },
         {
           playlists: playlistsPresentation,
+          albums: albumsPresentation,
           liked: likedPresentation,
           recent: recentPresentation,
           downloads: downloadsPresentation,
@@ -461,10 +497,12 @@ export function LibraryVirtualizedList({
     [
       playlists,
       folders,
+      savedAlbums,
       likedTracks,
       recentTracks,
       following,
       playlistsPresentation,
+      albumsPresentation,
       likedPresentation,
       recentPresentation,
       downloadsPresentation,

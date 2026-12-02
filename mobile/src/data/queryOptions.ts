@@ -461,6 +461,29 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         queryFn: ({ signal }) => repository.getFollowingArtists(signal),
       });
     },
+    savedAlbums(scope: QueryScope) {
+      return queryOptions({
+        queryKey: queryKeys.savedAlbums(scope),
+        queryFn: ({ signal }) => {
+          if (!repository.getSavedAlbums) {
+            throw new Error('SavedAlbumsRepository.getSavedAlbums is not configured');
+          }
+          return repository.getSavedAlbums(signal);
+        },
+      });
+    },
+    savedAlbumsContains(scope: QueryScope, ids: readonly DeezerId[]) {
+      const canonicalIds = canonicalDeezerIds(ids);
+      return queryOptions({
+        queryKey: queryKeys.savedAlbumsContains(scope, canonicalIds),
+        queryFn: ({ signal }) => {
+          if (!repository.savedAlbumsContains) {
+            throw new Error('SavedAlbumsRepository.savedAlbumsContains is not configured');
+          }
+          return repository.savedAlbumsContains(canonicalIds, signal);
+        },
+      });
+    },
     followingContains(scope: QueryScope, ids: readonly DeezerId[]) {
       const canonicalIds = canonicalDeezerIds(ids);
       return queryOptions({

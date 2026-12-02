@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { activateLocale, getActiveLocale } from '../../localization';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { byTestId, byType } from '../../test/render';
 import { LibraryFilterBar, libraryFilterLabel } from './LibraryFilterBar';
@@ -29,6 +30,32 @@ describe('LibraryFilterBar', () => {
     expect(byType(bar, 'Pressable').map((chip) => chip.props.accessibilityLabel)).toEqual(
       LIBRARY_FILTER_ORDER.map(libraryFilterLabel),
     );
+  });
+
+  it('labels the saved-albums chip "Alben" right after playlists', () => {
+    const bar = LibraryFilterBar({ filter: 'albums', onChange: vi.fn() });
+    const ids = byType(bar, 'Pressable').map((chip) => chip.props.testID);
+
+    expect(ids.indexOf('library-filter-albums')).toBe(ids.indexOf('library-filter-playlists') + 1);
+    expect(libraryFilterLabel('albums')).toBe(libraryStrings.library.albums);
+    expect(byTestId(bar, 'library-filter-albums').props.accessibilityLabel)
+      .toBe(libraryStrings.library.albums);
+    expect(
+      (byTestId(bar, 'library-filter-albums').props.accessibilityState as { selected: boolean })
+        .selected,
+    ).toBe(true);
+  });
+
+  it('localizes the albums chip in German and English', () => {
+    const previous = getActiveLocale();
+    try {
+      activateLocale('de');
+      expect(libraryFilterLabel('albums')).toBe('Alben');
+      activateLocale('en');
+      expect(libraryFilterLabel('albums')).toBe('Albums');
+    } finally {
+      activateLocale(previous);
+    }
   });
 
   it('marks exactly the active filter as the selected tab and reports presses', () => {

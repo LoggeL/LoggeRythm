@@ -4,6 +4,12 @@ import type { Track } from '../api/types';
 import type { OfflinePlaylistBrowseSummary } from '../offline/browse';
 import { byTestId as byTestID, elements, textContent as textLines } from '../test/render';
 import { strings } from '../localization';
+import { LibraryFilterBar } from '../components/library/LibraryFilterBar';
+import { LibrarySavedAlbumRow } from '../components/library/LibraryRows';
+import { LibrarySectionHeader } from '../components/library/LibrarySection';
+import { LIBRARY_SECTION_ORDER } from '../components/library/LibraryVirtualizedList';
+import { libraryQuerySectionState } from '../components/library/librarySectionState';
+import type { SavedAlbum } from '../data/savedAlbums';
 import { LibraryDownloadsList, LibraryLikedTrackRow } from './LibraryScreen';
 import { libraryStrings } from './libraryStrings';
 
@@ -285,5 +291,69 @@ describe('LibraryDownloadsList', () => {
       .toContain(libraryStrings.library.noDownloads);
     expect(byTestID(unavailable, 'library-downloads-unavailable').props)
       .toMatchObject({ accessibilityRole: 'alert', accessibilityLiveRegion: 'polite' });
+  });
+});
+
+describe('Library saved albums', () => {
+  const album: SavedAlbum = {
+    id: '302127',
+    title: 'Discovery',
+    artist: 'Daft Punk',
+    artist_id: '27',
+    cover: 'https://cdn.example.test/discovery.jpg',
+    release_date: '2001-03-07',
+    track_count: 14,
+    saved_at: '2026-12-01T10:00:00',
+  };
+
+  it('offers an "Alben" chip right after playlists', () => {
+    const onChange = vi.fn();
+    const bar = LibraryFilterBar({ filter: 'all', onChange });
+    const chip = byTestID(bar, 'library-filter-albums');
+
+    expect(chip.props.accessibilityLabel).toBe(libraryStrings.library.albums);
+    expect(LIBRARY_SECTION_ORDER.indexOf('albums'))
+      .toBe(LIBRARY_SECTION_ORDER.indexOf('playlists') + 1);
+    (chip.props.onPress as () => void)();
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('albums');
+  });
+
+  it('shows "Noch keine Alben gespeichert" with a hint when the section loaded empty', () => {
+    const state = libraryQuerySectionState(
+      {
+        data: [],
+        error: null,
+        isPending: false,
+        isFetching: false,
+        isStale: false,
+        fetchStatus: 'idle',
+      },
+      true,
+    );
+    const header = LibrarySectionHeader({
+      id: 'albums',
+      title: libraryStrings.library.savedAlbums,
+      state,
+      emptyText: libraryStrings.library.noAlbums,
+      emptyHint: libraryStrings.library.noAlbumsHint,
+      onRetry: vi.fn(),
+    });
+    const text = textContent(header);
+
+    expect(libraryStrings.library.noAlbums).toBe('Noch keine Alben gespeichert');
+    expect(text).toContain(libraryStrings.library.noAlbums);
+    expect(text).toContain(libraryStrings.library.noAlbumsHint);
+  });
+
+  it('opens the album page when a saved album is tapped', () => {
+    const onOpenAlbum = vi.fn();
+    const row = byTestID(LibrarySavedAlbumRow({ album, onOpenAlbum }), 'library-album-302127');
+
+    expect(row.props.accessibilityLabel)
+      .toBe(libraryStrings.library.openAlbum('Discovery', 'Daft Punk'));
+    expect(textContent(row)).toContain('Discovery');
+    expect(textContent(row)).toContain(libraryStrings.library.savedAlbumSubtitle('Daft Punk', 14));
+    (row.props.onPress as () => void)();
+    expect(onOpenAlbum).toHaveBeenCalledExactlyOnceWith({ albumId: '302127', title: 'Discovery' });
   });
 });
