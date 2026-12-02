@@ -11,6 +11,10 @@ import {
 import { PLAYBACK_EVENT_HEADLESS_TASK } from './src/player/playbackEventJournal';
 import { runDiagnosticsUploadHeadlessTask } from './src/diagnostics/diagnosticsRuntime';
 import { DIAGNOSTICS_UPLOAD_HEADLESS_TASK } from './src/diagnostics/diagnosticsUploader';
+import {
+  RELEASE_NOTIFY_HEADLESS_TASK,
+  runReleaseNotifyHeadlessTask,
+} from './src/notifications/releaseNotifyRuntime';
 
 // Native owns scheduling and the durable lease. Foreground requests coalesce
 // with this same drain, so React startup cannot process one event twice.
@@ -34,6 +38,13 @@ AppRegistry.registerHeadlessTask(
 AppRegistry.registerHeadlessTask(
   DIAGNOSTICS_UPLOAD_HEADLESS_TASK,
   () => runDiagnosticsUploadHeadlessTask,
+);
+
+// Native WorkManager starts this about every 12 hours while "Benachrichtigungen bei
+// Neuerscheinungen" is on. Failures are reported to the worker (diagnostics outbox + backoff).
+AppRegistry.registerHeadlessTask(
+  RELEASE_NOTIFY_HEADLESS_TASK,
+  () => (data: unknown) => runReleaseNotifyHeadlessTask(data),
 );
 
 // Android: register before the app. Transport controls remain native,

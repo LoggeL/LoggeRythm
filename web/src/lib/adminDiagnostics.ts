@@ -14,9 +14,10 @@ export const DIAGNOSTIC_KIND_LABELS: Record<DiagnosticKind, string> = {
   smart: "Smart-Crossfade",
   dj: "DJ-Übergang",
   mixer: "Mixer",
+  background: "Hintergrund",
 };
 
-const KINDS = new Set<string>(["smart", "dj", "mixer"]);
+const KINDS = new Set<string>(["smart", "dj", "mixer", "background"]);
 
 export class AdminDiagnosticsContractError extends Error {
   readonly path: string;
@@ -71,7 +72,7 @@ function requireTimestamp(value: unknown, path: string): string {
 
 function requireKind(value: unknown, path: string): DiagnosticKind {
   if (typeof value === "string" && KINDS.has(value)) return value as DiagnosticKind;
-  fail(path, "muss „smart“, „dj“ oder „mixer“ sein");
+  fail(path, "muss „smart“, „dj“, „mixer“ oder „background“ sein");
 }
 
 function decodeDetail(value: unknown, path: string): Record<string, DiagnosticDetailValue> {

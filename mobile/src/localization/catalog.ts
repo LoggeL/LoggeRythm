@@ -374,6 +374,18 @@ export interface StringCatalog {
     crossfadeLoadFailed: string;
     djTransitionsEnabled: string;
     djTransitionsHint: string;
+    releaseNotifications: {
+      title: string;
+      label: string;
+      hint: string;
+      permissionDenied: string;
+      saveFailed: string;
+      loadFailed: string;
+      channelName: string;
+      channelDescription: string;
+      notificationTitle: (artist: string) => string;
+      summaryTitle: (count: number) => string;
+    };
     privacy: {
       title: string;
       description: string;
@@ -1734,6 +1746,18 @@ export const de: StringCatalog = {
     djTransitionsEnabled: 'DJ-Übergänge',
     djTransitionsHint:
       'Passende Titel werden im Takt ineinander gemischt, mit angeglichenem Tempo. Alle anderen Übergänge folgen der Crossfade-Einstellung.',
+    releaseNotifications: {
+      title: 'Benachrichtigungen',
+      label: 'Benachrichtigungen bei Neuerscheinungen',
+      hint: 'Zweimal täglich prüft die App, ob Künstler, denen du folgst, etwas Neues veröffentlicht haben, und meldet jede neue Veröffentlichung.',
+      permissionDenied: 'Android erlaubt LoggeRythm keine Benachrichtigungen. Erlaube sie in den Systemeinstellungen und versuche es erneut.',
+      saveFailed: 'Einstellung konnte auf diesem Gerät nicht gespeichert werden.',
+      loadFailed: 'Einstellung konnte nicht gelesen werden.',
+      channelName: 'Neuerscheinungen',
+      channelDescription: 'Neue Alben und Singles von Künstlern, denen du folgst.',
+      notificationTitle: (artist) => `Neu von ${artist}`,
+      summaryTitle: (count) => `${count} Neuerscheinungen von Künstlern, denen du folgst`,
+    },
     privacy: {
       title: 'Privatsphäre',
       description:
@@ -1750,7 +1774,7 @@ export const de: StringCatalog = {
       transitionsOff: 'Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht.',
       audioPerformanceLabel: 'Audio-Leistungsdaten senden',
       audioPerformanceHint:
-        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.',
+        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer sowie Fehler von Hintergrundaufgaben. Ausschalten löscht bereits gesendete Leistungsdaten.',
       audioPerformanceOn: 'Audio-Leistungsdaten werden gesendet.',
       audioPerformanceOff: 'Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht.',
       includeTracksLabel: 'Titel in Diagnosedaten nennen',
@@ -3055,6 +3079,18 @@ export const en: StringCatalog = {
     djTransitionsEnabled: 'DJ transitions',
     djTransitionsHint:
       'Matching tracks are mixed on the beat with their tempo aligned. All other transitions follow the crossfade setting.',
+    releaseNotifications: {
+      title: 'Notifications',
+      label: 'Notify me about new releases',
+      hint: 'Twice a day the app checks whether artists you follow released something new and notifies you about each new release.',
+      permissionDenied: 'Android does not allow LoggeRythm to post notifications. Allow them in the system settings and try again.',
+      saveFailed: 'The setting could not be saved on this device.',
+      loadFailed: 'The setting could not be read.',
+      channelName: 'New releases',
+      channelDescription: 'New albums and singles from artists you follow.',
+      notificationTitle: (artist) => `New from ${artist}`,
+      summaryTitle: (count) => `${count} new releases from artists you follow`,
+    },
     privacy: {
       title: 'Privacy',
       description:
