@@ -5,6 +5,7 @@ import { addToQueue, playNext, startRadio } from '../player/controller';
 import { reportPlayerError } from '../player/errors';
 import { activeConnectRouter } from '../connect/activeConnect';
 import { activePartyRouter } from '../party/activeParty';
+import { hideableId } from '../hidden/ids';
 import { trackActionFailureMessage } from './trackActionFeedback';
 
 export type TrackQueueAction = 'play-next' | 'add-to-queue' | 'start-radio';
@@ -17,6 +18,9 @@ export const TRACK_ACTION_ORDER = [
   'open-album',
   'open-artist',
   'share',
+  // „Nicht interessiert": hide from mixes, radio and recommendations.
+  'hide-track',
+  'hide-artist',
 ] as const;
 export type TrackActionId =
   | (typeof TRACK_ACTION_ORDER)[number]
@@ -90,8 +94,15 @@ export function trackActionIdsForRequest(
     request?.authorizedRemove !== undefined &&
     request.authorizedRemove.accountScope === currentAccountScope;
   const downloadAction: TrackActionId = individuallyDownloaded ? 'remove-download' : 'download';
-  let actions: TrackActionId[] = TRACK_ACTION_ORDER.map((action) =>
-    action === 'download' ? downloadAction : action);
+  const track = request?.track;
+  let actions: TrackActionId[] = TRACK_ACTION_ORDER
+    .filter((action) => {
+      // Hiding needs a server-accepted id; a track without one has no such row.
+      if (action === 'hide-track') return track !== undefined && hideableId(track.id) !== null;
+      if (action === 'hide-artist') return track !== undefined && hideableId(track.artist_id) !== null;
+      return true;
+    })
+    .map((action) => (action === 'download' ? downloadAction : action));
   const queueEntry = request?.queueEntry;
   if (queueEntry !== undefined) {
     actions = actions.filter((action) => action !== 'play-next' && action !== 'add-to-queue');

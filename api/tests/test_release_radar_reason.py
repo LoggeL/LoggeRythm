@@ -25,6 +25,7 @@ from app.db.session import Base, get_db
 from app.openapi_contract import build_schema
 from app.routers import home
 from app.schemas.track import RadarReason, RadarTrack, Track
+from app.services.hidden_recommendations import HiddenSets
 
 
 def _track(track_id: str, *, artist: str, artist_id: str, release_date: str) -> dict:
@@ -50,6 +51,10 @@ def setUpModule() -> None:
     patcher = patch.object(home.radar_preload, "schedule")
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+    # Nothing hidden; the per-user filter is covered by test_hidden_recommendations.
+    hidden = patch.object(home, "hidden_sets", return_value=HiddenSets())
+    hidden.start()
+    unittest.addModuleCleanup(hidden.stop)
 
 
 class RadarDatabaseTestCase(unittest.TestCase):

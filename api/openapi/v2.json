@@ -3165,6 +3165,93 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HiddenItemIn": {
+        "description": "Display snapshot stored with a hidden track or artist.",
+        "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "subtitle": {
+            "default": "",
+            "description": "Artist name for a hidden track; empty for an artist.",
+            "maxLength": 500,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "description": "Track title (kind=track) or artist name (kind=artist).",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "HiddenItemIn",
+        "type": "object"
+      },
+      "HiddenItemOut": {
+        "description": "One track or artist the user does not want recommended.",
+        "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "hidden_at": {
+            "format": "date-time",
+            "title": "Hidden At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "track",
+              "artist"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "subtitle": {
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "subtitle",
+          "cover",
+          "hidden_at"
+        ],
+        "title": "HiddenItemOut",
+        "type": "object"
+      },
       "ImportJobCreate": {
         "properties": {
           "create_playlist_name": {
@@ -11929,7 +12016,7 @@
     },
     "/api/home/because-you-listened": {
       "get": {
-        "description": "Per-artist recommendation rails seeded from the user's most-played artists.\n\nReturns up to 3 shelves (\"Weil du <Artist> gehört hast\"), each a seed artist\nplus recommended playable Deezer tracks. If the user is signed out or has no\nplays/follows to seed from, returns an empty list (explicit) — the frontend\nsimply won't render the section.",
+        "description": "Per-artist recommendation rails seeded from the user's most-played artists.\n\nReturns up to 3 shelves (\"Weil du <Artist> gehört hast\"), each a seed artist\nplus recommended playable Deezer tracks. If the user is signed out or has no\nplays/follows to seed from, returns an empty list (explicit) — the frontend\nsimply won't render the section. Hidden tracks/artists are filtered out.",
         "operationId": "because_you_listened_api_home_because_you_listened_get",
         "parameters": [
           {
@@ -12086,6 +12173,22 @@
             "schema": {
               "title": "Tag",
               "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sf_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sf Session"
             }
           }
         ],
@@ -13977,6 +14080,223 @@
         "summary": "List Friends",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/api/me/hidden": {
+      "get": {
+        "description": "Hidden tracks and artists, newest first.",
+        "operationId": "list_hidden_api_me_hidden_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HiddenItemOut"
+                  },
+                  "title": "Response List Hidden Api Me Hidden Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "List Hidden",
+        "tags": [
+          "hidden"
+        ]
+      }
+    },
+    "/api/me/hidden/{kind}/{item_id}": {
+      "delete": {
+        "description": "Show a hidden track or artist in recommendations again (idempotent).",
+        "operationId": "unhide_item_api_me_hidden__kind___item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "track",
+                "artist"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deezer track or artist id.",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Deezer track or artist id.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Unhide Item",
+        "tags": [
+          "hidden"
+        ]
+      },
+      "put": {
+        "description": "Hide a track or artist from recommendations (idempotent).\n\nHiding again refreshes the display snapshot but keeps the original time.",
+        "operationId": "hide_item_api_me_hidden__kind___item_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "track",
+                "artist"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deezer track or artist id.",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Deezer track or artist id.",
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenItemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Hide Item",
+        "tags": [
+          "hidden"
         ]
       }
     },
@@ -19514,6 +19834,7 @@
     },
     "/api/radio/{deezer_id}": {
       "get": {
+        "description": "Song radio; signed-in listeners never get their hidden tracks/artists.",
         "operationId": "radio_api_radio__deezer_id__get",
         "parameters": [
           {
@@ -19523,6 +19844,22 @@
             "schema": {
               "title": "Deezer Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sf_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sf Session"
             }
           }
         ],

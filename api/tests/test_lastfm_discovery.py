@@ -403,7 +403,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(radio, "_deezer_mix") as next_source,
                 ):
                     with self.assertRaises(HTTPException) as caught:
-                        await radio.radio("11")
+                        await radio.radio("11", user=None, db=None)
                 self.assertEqual(caught.exception.status_code, status)
                 self.assertIn("Other Similar", caught.exception.detail)
                 next_source.assert_not_called()
@@ -417,7 +417,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(lastfm_client.requests, "get") as request,
         ):
             with self.assertRaises(HTTPException) as caught:
-                await radio.radio("11")
+                await radio.radio("11", user=None, db=None)
         self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("requires artist and title", caught.exception.detail)
         request.assert_not_called()
@@ -521,7 +521,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 failure = failure_type("Radio discovery provider unavailable")
                 with patch.object(radio, "_radio", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
-                        await radio.radio("11")
+                        await radio.radio("11", user=None, db=None)
                 self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Radio discovery provider unavailable", caught.exception.detail)
 

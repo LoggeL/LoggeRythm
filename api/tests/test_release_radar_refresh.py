@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from app.routers import home
 from app.services import deezer_client as dc
+from app.services.hidden_recommendations import HiddenSets
 
 
 def _watched(artist_id: str) -> home.RadarArtist:
@@ -23,6 +24,10 @@ def setUpModule() -> None:
     patcher = patch.object(home.radar_preload, "schedule")
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+    # Nothing hidden; the per-user filter is covered by test_hidden_recommendations.
+    hidden = patch.object(home, "hidden_sets", return_value=HiddenSets())
+    hidden.start()
+    unittest.addModuleCleanup(hidden.stop)
 
 
 class ReleaseRadarRefreshTests(unittest.TestCase):

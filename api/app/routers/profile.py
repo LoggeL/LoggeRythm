@@ -14,6 +14,7 @@ from ..auth import clear_session_cookie, get_current_user, has_password, hash_pa
 from ..config import STORAGE_DIR
 from ..db.models import (
     FollowedArtist,
+    HiddenRecommendation,
     ImportJob,
     InboxItem,
     InviteCode,
@@ -292,6 +293,7 @@ def purge_user_account(db: Session, user: User) -> None:
     db.execute(delete(PasskeyChallenge).where(PasskeyChallenge.user_id == user_id))
     db.execute(delete(ImportJob).where(ImportJob.user_id == user_id))
     db.execute(delete(UserPlaybackState).where(UserPlaybackState.user_id == user_id))
+    db.execute(delete(HiddenRecommendation).where(HiddenRecommendation.user_id == user_id))
     db.execute(delete(PartyMember).where(PartyMember.user_id == user_id))
     db.execute(
         delete(InboxItem).where(

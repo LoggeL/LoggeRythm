@@ -45,6 +45,7 @@ from .routers import (
     dj,
     download_templates,
     follows,
+    hidden,
     home,
     inbox,
     likes,
@@ -496,6 +497,7 @@ app.include_router(connect.router)
 app.include_router(profile.router)
 app.include_router(download_templates.router)
 app.include_router(radio.router)
+app.include_router(hidden.router)
 app.include_router(social.router)
 app.include_router(inbox.router)
 app.include_router(stats.router)

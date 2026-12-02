@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from app.routers import home
 from app.services import deezer_client as dc
 from app.services import singleflight_cache
+from app.services.hidden_recommendations import HiddenSets
 
 
 class ChartCollectionsTests(unittest.TestCase):
@@ -95,6 +96,8 @@ class CountingFuture(Future[list[home.Shelf]]):
 
 class MixesSingleFlightTests(unittest.TestCase):
     def setUp(self) -> None:
+        # Nothing hidden; the per-user filter is covered by test_hidden_recommendations.
+        self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
         with home._mixes_cache.lock:
             home._mixes_cache.cache.clear()
             home._mixes_cache.inflight.clear()
@@ -224,6 +227,9 @@ class MixesSingleFlightTests(unittest.TestCase):
 
 
 class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
+
     def test_mix_database_reads_finish_on_caller_thread_before_provider_fanout(self) -> None:
         caller_thread = threading.get_ident()
         user, db = SimpleNamespace(id=7), object()
