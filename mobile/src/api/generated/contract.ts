@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "328f8742cb9feee05668b3ffa314cf96d8fd8e790dbddfef135c983f012bf7d6" as const;
+export const GENERATED_OPENAPI_SHA256 = "84f0e46fa2678d81d3cfea9235395b00be154fcb9df1bd3453812445657171f5" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -26,7 +26,7 @@ export interface AdminDiagnosticEventWire {
   event_id: string;
   from_track_id?: string | null;
   id: number;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   received_at: string;
   to_track_id?: string | null;
   user_display_name?: string | null;
@@ -402,7 +402,7 @@ export interface DiagnosticCodeSummaryWire {
   count: number;
   devices: number;
   first_seen: string;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   last_seen: string;
   top_app_versions: DiagnosticAppVersionCountWire[];
   users: number;
@@ -416,7 +416,7 @@ export interface DiagnosticEventInWire {
   device_model: string;
   event_id: string;
   from_track_id: string | null;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   to_track_id: string | null;
 }
 export interface DiagnosticEventsDeletedWire {
@@ -878,6 +878,22 @@ export interface PlaylistDuplicatesOutWire {
 }
 export interface PlaylistEntryReorderWire {
   entry_ids: number[];
+}
+export interface PlaylistFolderCreateWire {
+  name: string;
+}
+export interface PlaylistFolderOrderWire {
+  folder_ids?: number[];
+}
+export interface PlaylistFolderOutWire {
+  created_at: string;
+  id: number;
+  name: string;
+  playlist_ids: number[];
+  position: number;
+}
+export interface PlaylistFolderUpdateWire {
+  name: string;
 }
 export interface PlaylistIncomingInvitationWire {
   created_at: string;
@@ -1491,6 +1507,10 @@ export interface GeneratedApiSchemas {
   "PlaylistDuplicateGroup": PlaylistDuplicateGroupWire;
   "PlaylistDuplicatesOut": PlaylistDuplicatesOutWire;
   "PlaylistEntryReorder": PlaylistEntryReorderWire;
+  "PlaylistFolderCreate": PlaylistFolderCreateWire;
+  "PlaylistFolderOrder": PlaylistFolderOrderWire;
+  "PlaylistFolderOut": PlaylistFolderOutWire;
+  "PlaylistFolderUpdate": PlaylistFolderUpdateWire;
   "PlaylistIncomingInvitation": PlaylistIncomingInvitationWire;
   "PlaylistInvitationCreate": PlaylistInvitationCreateWire;
   "PlaylistInvitationPlaylist": PlaylistInvitationPlaylistWire;
@@ -1635,7 +1655,7 @@ export interface GeneratedApiOperations {
       query?: {
         before?: number | null;
         code?: string | null;
-        kind?: "smart" | "dj" | "mixer" | null;
+        kind?: "smart" | "dj" | "mixer" | "background" | "alarm" | null;
         limit?: number;
       };
     };
@@ -1885,6 +1905,18 @@ export interface GeneratedApiOperations {
     };
     response: DownloadTemplateOutWire;
   };
+  "create_folder_api_playlist_folders_post": {
+    request: {
+      body: PlaylistFolderCreateWire;
+    };
+    responses: {
+      "201": PlaylistFolderOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire;
+  };
   "create_invite_api_admin_invites_post": {
     request: Record<never, never>;
     responses: {
@@ -1983,6 +2015,20 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         template_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
+  "delete_folder_api_playlist_folders__folder_id__delete": {
+    request: {
+      path: {
+        folder_id: number;
       };
     };
     responses: {
@@ -2367,6 +2413,24 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistDuplicatesOutWire;
   };
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    request: {
+      path: {
+        playlist_id: number;
+      };
+      query?: {
+        limit?: number;
+        seed?: string;
+      };
+    };
+    responses: {
+      "200": TrackWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: TrackWire[];
+  };
   "get_settings_api_me_settings_get": {
     request: Record<never, never>;
     responses: {
@@ -2649,6 +2713,15 @@ export interface GeneratedApiOperations {
     };
     response: DownloadTemplateListWire;
   };
+  "list_folders_api_playlist_folders_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": PlaylistFolderOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: PlaylistFolderOutWire[];
+  };
   "list_following_api_me_following_artists_get": {
     request: Record<never, never>;
     responses: {
@@ -2862,6 +2935,21 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: TrackWire[];
+  };
+  "move_playlist_into_folder_api_playlist_folders__folder_id__playlists__playlist_id__put": {
+    request: {
+      path: {
+        folder_id: number;
+        playlist_id: number;
+      };
+    };
+    responses: {
+      "200": PlaylistFolderOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire[];
   };
   "new_releases_api_new_releases_get": {
     request: Record<never, never>;
@@ -3165,6 +3253,21 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "remove_playlist_from_folder_api_playlist_folders__folder_id__playlists__playlist_id__delete": {
+    request: {
+      path: {
+        folder_id: number;
+        playlist_id: number;
+      };
+    };
+    responses: {
+      "200": PlaylistFolderOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire;
+  };
   "remove_track_api_party__code__tracks__item_id__delete": {
     request: {
       path: {
@@ -3198,6 +3301,21 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "rename_folder_api_playlist_folders__folder_id__patch": {
+    request: {
+      path: {
+        folder_id: number;
+      };
+      body: PlaylistFolderUpdateWire;
+    };
+    responses: {
+      "200": PlaylistFolderOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire;
+  };
   "rename_passkey_api_auth_passkeys__passkey_id__patch": {
     request: {
       path: {
@@ -3211,6 +3329,18 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PasskeyOutWire;
+  };
+  "reorder_folders_api_playlist_folders_order_put": {
+    request: {
+      body: PlaylistFolderOrderWire;
+    };
+    responses: {
+      "200": PlaylistFolderOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire[];
   };
   "reorder_playlist_entries_api_playlists__playlist_id__tracks_entries_order_patch": {
     request: {
@@ -4030,6 +4160,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: ["application/json"],
     successStatuses: [201],
   },
+  "create_folder_api_playlist_folders_post": {
+    method: "POST",
+    path: "/api/playlist-folders",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [201],
+  },
   "create_invite_api_admin_invites_post": {
     method: "POST",
     path: "/api/admin/invites",
@@ -4089,6 +4226,13 @@ export const GENERATED_API_OPERATIONS = {
   "delete_download_template_api_me_download_templates__template_id__delete": {
     method: "DELETE",
     path: "/api/me/download-templates/{template_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "delete_folder_api_playlist_folders__folder_id__delete": {
+    method: "DELETE",
+    path: "/api/playlist-folders/{folder_id}",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
@@ -4296,6 +4440,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    method: "GET",
+    path: "/api/playlists/{playlist_id}/recommendations",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "get_settings_api_me_settings_get": {
     method: "GET",
     path: "/api/me/settings",
@@ -4457,6 +4608,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "list_folders_api_playlist_folders_get": {
+    method: "GET",
+    path: "/api/playlist-folders",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "list_following_api_me_following_artists_get": {
     method: "GET",
     path: "/api/me/following/artists",
@@ -4594,6 +4752,13 @@ export const GENERATED_API_OPERATIONS = {
     method: "GET",
     path: "/api/home/mood/{tag}",
     auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "move_playlist_into_folder_api_playlist_folders__folder_id__playlists__playlist_id__put": {
+    method: "PUT",
+    path: "/api/playlist-folders/{folder_id}/playlists/{playlist_id}",
+    auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
   },
@@ -4758,6 +4923,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [204],
   },
+  "remove_playlist_from_folder_api_playlist_folders__folder_id__playlists__playlist_id__delete": {
+    method: "DELETE",
+    path: "/api/playlist-folders/{folder_id}/playlists/{playlist_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "remove_track_api_party__code__tracks__item_id__delete": {
     method: "DELETE",
     path: "/api/party/{code}/tracks/{item_id}",
@@ -4772,9 +4944,23 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [204],
   },
+  "rename_folder_api_playlist_folders__folder_id__patch": {
+    method: "PATCH",
+    path: "/api/playlist-folders/{folder_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
   "rename_passkey_api_auth_passkeys__passkey_id__patch": {
     method: "PATCH",
     path: "/api/auth/passkeys/{passkey_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "reorder_folders_api_playlist_folders_order_put": {
+    method: "PUT",
+    path: "/api/playlist-folders/order",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],

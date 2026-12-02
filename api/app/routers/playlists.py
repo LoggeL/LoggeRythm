@@ -59,12 +59,8 @@ from ..schemas.playlist import (
 )
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
-<<<<<<< HEAD
 from ..services import deezer_discovery, playlist_bus, storage
-=======
-from ..services import playlist_bus, storage
 from ..services import playlist_folders as folder_service
->>>>>>> claude/feat-playlist-folders
 from ..services.discovery import DiscoveryError
 from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
