@@ -106,6 +106,11 @@ describe('cold discovery request deadlines', () => {
       (signal?: AbortSignal) => getPlaylistRecommendations(7, 'a b', signal),
       '/api/playlists/7/recommendations?seed=a%20b',
     ],
+    [
+      'Smart Shuffle suggestions',
+      (signal?: AbortSignal) => getPlaylistRecommendations(7, 's1', signal, 12),
+      '/api/playlists/7/recommendations?seed=s1&limit=12',
+    ],
   ] as const)('allows cold provider resolution for %s while retaining caller cancellation', async (_name, request, path) => {
     const caller = new AbortController();
 

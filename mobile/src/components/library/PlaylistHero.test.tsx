@@ -119,6 +119,24 @@ describe('PlaylistHero', () => {
     expect(props.onOpenActions).toHaveBeenCalledOnce();
   });
 
+  it('starts Smart Shuffle from a long-press on Shuffle only when offered', () => {
+    const onSmartShuffle = vi.fn();
+    const { props, tree } = render({ onSmartShuffle });
+    const shuffle = byType(byTestId(tree, 'playlist-action-row'), 'Pressable').find(
+      (button) => button.props.testID === 'playlist-shuffle',
+    );
+    expect(shuffle?.props.accessibilityHint).toBe(libraryStrings.playlist.shuffleHint);
+    (shuffle?.props.onLongPress as () => void)();
+    expect(onSmartShuffle).toHaveBeenCalledOnce();
+    expect(props.onShuffle).not.toHaveBeenCalled();
+
+    const plain = byType(byTestId(render().tree, 'playlist-action-row'), 'Pressable').find(
+      (button) => button.props.testID === 'playlist-shuffle',
+    );
+    expect(plain?.props.onLongPress).toBeUndefined();
+    expect(plain?.props.accessibilityHint).toBeUndefined();
+  });
+
   it('hides playback for an unplayable collection and the overflow without a menu', () => {
     const { tree } = render({ playable: false, onOpenActions: undefined });
 

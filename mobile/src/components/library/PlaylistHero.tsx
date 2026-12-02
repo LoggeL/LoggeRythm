@@ -83,6 +83,8 @@ export interface PlaylistHeroProps {
   playable: boolean;
   onPlay: () => void;
   onShuffle: () => void;
+  /** Long-press on Shuffle starts Smart Shuffle; undefined keeps a plain Shuffle button. */
+  onSmartShuffle?: () => void;
   download: PlaylistHeroDownload | null;
   /** Opens the overflow sheet; undefined hides the button. */
   onOpenActions?: () => void;
@@ -116,6 +118,7 @@ export function PlaylistHero({
   playable,
   onPlay,
   onShuffle,
+  onSmartShuffle,
   download,
   onOpenActions,
   reorder = null,
@@ -291,7 +294,11 @@ export function PlaylistHero({
               icon="shuffle-variant"
               variant="tonal"
               accessibilityLabel={libraryStrings.playlist.shuffle}
+              accessibilityHint={
+                onSmartShuffle === undefined ? undefined : libraryStrings.playlist.shuffleHint
+              }
               onPress={onShuffle}
+              onLongPress={onSmartShuffle}
             />
           </>
         ) : null}

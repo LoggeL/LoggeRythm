@@ -406,3 +406,94 @@ export function uniqueTracksNotInQueue<T extends { id: string }>(
   }
   return selected;
 }
+
+const QUEUE_RECOMMENDATION_EXTRA = 'queueRecommendation';
+
+/**
+ * Smart Shuffle marks the suggested songs it mixes into a playlist queue.
+ * Missing means an ordinary item; any value other than `true` is corrupt.
+ */
+export function queueIsRecommendationOf(item: MediaItem): boolean {
+  const value = item.extras?.[QUEUE_RECOMMENDATION_EXTRA];
+  if (value === undefined) return false;
+  if (value === true) return true;
+  throw new Error(
+    `Queue item ${itemLabel(item)} has invalid ${QUEUE_RECOMMENDATION_EXTRA} ${JSON.stringify(value)}`,
+  );
+}
+
+export function withQueueRecommendation(item: MediaItem): MediaItem {
+  return {
+    ...item,
+    extras: {
+      ...item.extras,
+      [QUEUE_RECOMMENDATION_EXTRA]: true,
+    },
+  };
+}
+
+/** One slot of a Smart Shuffle queue: an index into the playlist or the suggestions. */
+export type SmartShuffleSlot =
+  | { kind: 'playlist'; index: number }
+  | { kind: 'recommendation'; index: number };
+
+/** Playlist songs between two suggestions in a Smart Shuffle queue. */
+export const SMART_SHUFFLE_PLAYLIST_RUN = 3;
+
+/** Most suggestions one Smart Shuffle start asks for (the API's upper bound). */
+export const SMART_SHUFFLE_MAX_RECOMMENDATIONS = 30;
+
+/**
+ * Smart Shuffle order: the playlist shuffled (Fisher-Yates with an injected
+ * RNG) and one suggestion after every `SMART_SHUFFLE_PLAYLIST_RUN` playlist
+ * songs, as long as suggestions remain. The queue always starts with a
+ * playlist song; surplus suggestions are not queued, and a playlist shorter
+ * than one run ends with a single suggestion.
+ */
+export function smartShuffleOrder(
+  playlistCount: number,
+  recommendationCount: number,
+  random: () => number,
+): SmartShuffleSlot[] {
+  if (!Number.isInteger(playlistCount) || playlistCount < 1) {
+    throw new Error(`Smart Shuffle needs at least one playlist song, got ${playlistCount}`);
+  }
+  if (!Number.isInteger(recommendationCount) || recommendationCount < 1) {
+    throw new Error(`Smart Shuffle needs at least one suggestion, got ${recommendationCount}`);
+  }
+  const shuffled = Array.from({ length: playlistCount }, (_, index) => index);
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const sample = random();
+    if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
+      throw new Error(`Smart Shuffle random source returned ${String(sample)}`);
+    }
+    const swapIndex = Math.floor(sample * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  const slots: SmartShuffleSlot[] = [];
+  let nextRecommendation = 0;
+  shuffled.forEach((playlistIndex, position) => {
+    slots.push({ kind: 'playlist', index: playlistIndex });
+    if (
+      (position + 1) % SMART_SHUFFLE_PLAYLIST_RUN === 0
+      && nextRecommendation < recommendationCount
+    ) {
+      slots.push({ kind: 'recommendation', index: nextRecommendation });
+      nextRecommendation += 1;
+    }
+  });
+  // A playlist shorter than one run still gets its suggestion, at the end.
+  if (nextRecommendation === 0) slots.push({ kind: 'recommendation', index: 0 });
+  return slots;
+}
+
+/** Suggestions needed to fill every gap of a playlist this long (at least one). */
+export function smartShuffleRecommendationTarget(playlistCount: number): number {
+  if (!Number.isInteger(playlistCount) || playlistCount < 1) {
+    throw new Error(`Smart Shuffle needs at least one playlist song, got ${playlistCount}`);
+  }
+  return Math.min(
+    SMART_SHUFFLE_MAX_RECOMMENDATIONS,
+    Math.max(1, Math.floor(playlistCount / SMART_SHUFFLE_PLAYLIST_RUN)),
+  );
+}

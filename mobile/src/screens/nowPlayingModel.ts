@@ -1,6 +1,6 @@
 import type { NowPlayingTab } from '../components/player/NowPlayingTabs';
 import type { MediaItem } from '../player/player';
-import { queueContextOf, type QueueContextType } from '../player/queueContract';
+import { queueContextOf, queueIsRecommendationOf, type QueueContextType } from '../player/queueContract';
 
 export type NowPlayingBody = 'loading' | 'empty' | 'content';
 export type NowPlayingTabDirection = 'previous' | 'next';
@@ -67,6 +67,22 @@ export function resolveTvPanelTab(tab: NowPlayingTab): Exclude<NowPlayingTab, 'p
  * the active queue item's semantic context metadata. Throws loudly on corrupt
  * partial context metadata via `queueContextOf`.
  */
+/**
+ * The eyebrow above the context label: a Smart Shuffle suggestion says it is a
+ * recommendation for the playlist instead of "playing from" it.
+ */
+export function resolveNowPlayingEyebrow(
+  item: MediaItem | null,
+  hasContextLabel: boolean,
+  copy: { playingFrom: string; nowPlaying: string; recommendationFor: string },
+): { text: string; recommended: boolean } {
+  if (!hasContextLabel) return { text: copy.nowPlaying, recommended: false };
+  if (item !== null && queueIsRecommendationOf(item)) {
+    return { text: copy.recommendationFor, recommended: true };
+  }
+  return { text: copy.playingFrom, recommended: false };
+}
+
 export function resolveNowPlayingContextLabel(
   item: MediaItem | null,
   legacyLabel: (type: QueueContextType) => string,

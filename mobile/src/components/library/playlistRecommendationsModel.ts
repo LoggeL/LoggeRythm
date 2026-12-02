@@ -32,3 +32,31 @@ export function recommendationsQueueContext(playlistId: number, label: string): 
   }
   return { type: 'discover', id: `playlist-recommendations:${playlistId}`, label };
 }
+
+/** A Smart Shuffle start that cannot happen for a reason the user can act on. */
+export class SmartShuffleUnavailableError extends Error {
+  constructor(readonly reason: 'no-suggestions' | 'remote-device') {
+    super(
+      reason === 'no-suggestions'
+        ? 'Smart Shuffle got no suggestions that are not already in the playlist'
+        : 'Smart Shuffle only runs on this device, not on a remote Connect device',
+    );
+    this.name = 'SmartShuffleUnavailableError';
+  }
+}
+
+/**
+ * The suggestions a Smart Shuffle start mixes in: only songs not already in
+ * the playlist, each once. None left is a failure, never an unmarked shuffle.
+ */
+export function smartShuffleSuggestions(
+  fetched: readonly Track[],
+  playlistTracks: readonly Track[],
+): Track[] {
+  const suggestions = visibleRecommendations(
+    fetched,
+    new Set(playlistTracks.map((track) => track.id)),
+  );
+  if (suggestions.length === 0) throw new SmartShuffleUnavailableError('no-suggestions');
+  return suggestions;
+}

@@ -136,6 +136,21 @@ const catalogs = {
       removingDownloadAction: 'Wird entfernt',
       actionsTitle: 'Playlist-Aktionen',
       shuffle: 'Zufallswiedergabe starten',
+      shuffleHint: 'Gedrückt halten für Smart Shuffle',
+      smartShuffle: 'Smart Shuffle',
+      smartShuffleDetail: 'Zufallswiedergabe mit passenden Empfehlungen',
+      smartShuffleFailed: (detail: string) =>
+        `Smart Shuffle fehlgeschlagen, normale Zufallswiedergabe läuft: ${detail}`,
+      smartShuffleNoSuggestions: 'Keine passenden Empfehlungen gefunden',
+      smartShuffleRemote: 'Smart Shuffle läuft nur auf diesem Gerät',
+      recommendationBadge: 'Empfehlung',
+      recommendationFor: 'Empfehlung für',
+      recommendationAddTo: (title: string, playlist: string) =>
+        `„${title}“ zu „${playlist}“ hinzufügen`,
+      recommendationAdded: (title: string, playlist: string) =>
+        `„${title}“ ist jetzt in „${playlist}“`,
+      recommendationAddFailed: (title: string) =>
+        `„${title}“ konnte nicht zur Playlist hinzugefügt werden`,
       downloadStatus: 'Download-Status öffnen',
       durationMinutes: (minutes: number) => `${minutes} Min.`,
       durationHours: (hours: number, minutes: number) => `${hours} Std. ${minutes} Min.`,
@@ -369,6 +384,21 @@ const catalogs = {
       removingDownloadAction: 'Removing',
       actionsTitle: 'Playlist actions',
       shuffle: 'Start shuffle play',
+      shuffleHint: 'Long-press for Smart Shuffle',
+      smartShuffle: 'Smart Shuffle',
+      smartShuffleDetail: 'Shuffle with fitting recommendations',
+      smartShuffleFailed: (detail: string) =>
+        `Smart Shuffle failed, playing normal shuffle: ${detail}`,
+      smartShuffleNoSuggestions: 'No fitting recommendations found',
+      smartShuffleRemote: 'Smart Shuffle only runs on this device',
+      recommendationBadge: 'Recommended',
+      recommendationFor: 'Recommended for',
+      recommendationAddTo: (title: string, playlist: string) =>
+        `Add “${title}” to “${playlist}”`,
+      recommendationAdded: (title: string, playlist: string) =>
+        `“${title}” is now in “${playlist}”`,
+      recommendationAddFailed: (title: string) =>
+        `“${title}” could not be added to the playlist`,
       downloadStatus: 'Open download status',
       durationMinutes: (minutes: number) => `${minutes} min`,
       durationHours: (hours: number, minutes: number) => `${hours} hr ${minutes} min`,

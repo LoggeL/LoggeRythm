@@ -60,6 +60,8 @@ export interface PlaylistActionsSheetProps {
   onShare?: () => void;
   /** Start a seeded radio queue from the playlist's or Liked Songs' tracks. */
   onStartRadio?: () => void;
+  /** Start Smart Shuffle (playlist shuffled with suggestions); also a long-press on Shuffle. */
+  onSmartShuffle?: () => void;
   /** Open the duplicate inspector & deduplicator sheet (editable playlists only). */
   onFindDuplicates?: () => void;
   /** Open the folder picker (playlists in the viewer's library only). */
@@ -81,6 +83,7 @@ export function PlaylistActionsSheet({
   showViewerNotice,
   onShare,
   onStartRadio,
+  onSmartShuffle,
   onFindDuplicates,
   folder,
 }: PlaylistActionsSheetProps) {
@@ -118,6 +121,16 @@ export function PlaylistActionsSheet({
               onRemove={offline.onRemove}
             />
           </View>
+        )}
+
+        {onSmartShuffle === undefined ? null : (
+          <SheetActionRow
+            testID="playlist-smart-shuffle"
+            icon="creation"
+            label={libraryStrings.playlist.smartShuffle}
+            description={libraryStrings.playlist.smartShuffleDetail}
+            onPress={onSmartShuffle}
+          />
         )}
 
         {onStartRadio === undefined ? null : (

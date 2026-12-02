@@ -3,6 +3,8 @@ import type { Track } from '../../api/types';
 import {
   newRecommendationSeed,
   recommendationsQueueContext,
+  SmartShuffleUnavailableError,
+  smartShuffleSuggestions,
   visibleRecommendations,
 } from './playlistRecommendationsModel';
 
@@ -15,6 +17,15 @@ describe('playlist recommendations model', () => {
       new Set(['1']),
     );
     expect(shown.map((t) => t.id)).toEqual(['2', '3']);
+  });
+
+  it('keeps only new Smart Shuffle suggestions and fails loudly when none remain', () => {
+    expect(
+      smartShuffleSuggestions([track('1'), track('2'), track('2')], [track('1')]).map((t) => t.id),
+    ).toEqual(['2']);
+    expect(() => smartShuffleSuggestions([track('1')], [track('1')])).toThrow(
+      SmartShuffleUnavailableError,
+    );
   });
 
   it('draws distinct non-empty seeds', () => {

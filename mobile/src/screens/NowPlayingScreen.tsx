@@ -19,6 +19,7 @@ import Player, {
 } from '../player/player';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AppIcon from '../components/AppIcon';
+import { libraryStrings } from './libraryStrings';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import TrackLikeButton from '../components/TrackLikeButton';
 import PlayerNoticeBanner from '../components/PlayerNoticeBanner';
@@ -80,6 +81,7 @@ import {
   resolveNowPlayingBackAction,
   resolveNowPlayingBody,
   resolveNowPlayingContextLabel,
+  resolveNowPlayingEyebrow,
   resolveTvPanelTab,
   TV_NOW_PLAYING_PANEL_TABS,
 } from './nowPlayingModel';
@@ -283,6 +285,17 @@ export default function NowPlayingScreen({ navigation }: Props) {
     [effective.contextLabel, effective.mode, item],
   );
 
+  // Remote (Connect) queues carry no Smart Shuffle marker; only the local item can.
+  const eyebrow = resolveNowPlayingEyebrow(
+    effective.mode === 'remote' ? null : item,
+    contextLabel !== null,
+    {
+      playingFrom: strings.player.playingFrom,
+      nowPlaying: strings.player.nowPlayingHeading,
+      recommendationFor: libraryStrings.playlist.recommendationFor,
+    },
+  );
+
   const openAlbum = useCallback(() => {
     if (!track) return;
     const outcome = openNowPlayingAlbum(track);
@@ -379,15 +392,25 @@ export default function NowPlayingScreen({ navigation }: Props) {
         {...(isTvSplit ? null : fullscreenResponder.panHandlers)}
       >
         {!isTvSplit ? <View accessible={false} style={styles.grabber} /> : null}
-        <AppText
-          testID="now-playing-context-eyebrow"
-          accessibilityRole="header"
-          variant="overline"
-          color="secondary"
-          numberOfLines={1}
-        >
-          {contextLabel !== null ? strings.player.playingFrom : strings.player.nowPlayingHeading}
-        </AppText>
+        <View style={styles.eyebrow}>
+          {eyebrow.recommended ? (
+            <AppIcon
+              testID="now-playing-recommendation-icon"
+              name="creation"
+              color={colors.accentSoft}
+              size={14}
+            />
+          ) : null}
+          <AppText
+            testID="now-playing-context-eyebrow"
+            accessibilityRole="header"
+            variant="overline"
+            color={eyebrow.recommended ? 'accent' : 'secondary'}
+            numberOfLines={1}
+          >
+            {eyebrow.text}
+          </AppText>
+        </View>
         {contextLabel !== null ? (
           <AppText
             testID="now-playing-context-label"
@@ -823,6 +846,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   contextLabel: { maxWidth: '100%' },
+  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, maxWidth: '100%' },
   grabber: {
     width: GRABBER_WIDTH,
     height: spacing.xxs,

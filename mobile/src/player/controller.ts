@@ -65,11 +65,14 @@ import {
   nextOriginalContextOrder,
   queueContextOf,
   queueOriginOf,
+  queueOriginalContextOrderOf,
   queueStableIdOf,
   restoreUpcomingContext,
   shuffleUpcomingContext,
+  smartShuffleOrder,
   uniqueTracksNotInQueue,
   withQueueProductMetadata,
+  withQueueRecommendation,
   type QueueContext,
   type QueueContextMetadata,
   type QueueOrigin,
@@ -508,6 +511,70 @@ async function replaceQueueAndPlay(
   );
   Player.play();
   return generation;
+}
+
+export interface SmartShuffleOptions {
+  context: QueueContext;
+  random?: () => number;
+}
+
+/**
+ * Smart Shuffle: replace the queue with the playlist shuffled and one
+ * suggestion after every few playlist songs. Suggestions carry the
+ * recommendation marker (queue badge, Now Playing eyebrow) and the playlist
+ * context. Product shuffle starts enabled; turning it off restores the
+ * playlist order with the queued suggestions after it.
+ *
+ * Only this device's player can carry the marker, so a Connect session that
+ * controls another device is refused instead of silently losing it.
+ */
+export async function playSmartShuffle(
+  playlistTracks: readonly Track[],
+  recommendations: readonly Track[],
+  opts: SmartShuffleOptions,
+): Promise<void> {
+  if (activeConnectRouter()?.isControllingRemote() === true) {
+    throw new Error('Smart Shuffle only runs on this device, not on a remote Connect device');
+  }
+  const slots = smartShuffleOrder(
+    playlistTracks.length,
+    recommendations.length,
+    opts.random ?? Math.random,
+  );
+  const context = opts.context;
+  // Canonical (unshuffled) order: the playlist, then the queued suggestions.
+  const recommendationCount = slots.filter((slot) => slot.kind === 'recommendation').length;
+  const canonical = [...playlistTracks, ...recommendations.slice(0, recommendationCount)];
+  const canonicalOrderOf = (slot: (typeof slots)[number]) =>
+    slot.kind === 'playlist' ? slot.index : playlistTracks.length + slot.index;
+  const sources = await mediaSources(canonical);
+  assertNativeShuffleDisabledForQueueContract();
+  const generation = ++queueGeneration;
+  resetContextShuffleState();
+  clearPlayerError();
+  const items = slots.map((slot, position) => {
+    const order = canonicalOrderOf(slot);
+    const track = canonical[order];
+    const item = queueMediaItem(track, sources[order], {
+      mediaId: `queue:${generation}:${position}:${track.id}`,
+      origin: 'context',
+      radio: false,
+      context,
+      originalContextOrder: order,
+      stableId: contextStableId(context, order, track),
+    });
+    return slot.kind === 'recommendation' ? withQueueRecommendation(item) : item;
+  });
+  const activeStableId = queueStableIdOf(items[0]);
+  contextShuffleEnabled = true;
+  contextShuffleRestoreOrder = [...items]
+    .sort((left, right) =>
+      (queueOriginalContextOrderOf(left) as number) - (queueOriginalContextOrderOf(right) as number))
+    .map(queueStableIdOf)
+    .filter((stableId) => stableId !== activeStableId);
+  persistContextShuffleState();
+  Player.setMediaItems(items, 0);
+  Player.play();
 }
 
 /**
