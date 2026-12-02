@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { fmtInt } from "../format";
 import { spineHeightFactor, type Rect } from "../geometry";
 import { displayText, drawImageSlot, mono, setFont } from "../draw";
@@ -50,7 +50,7 @@ export const plattenregal: Painter = {
         : t("regal.leadPlain", { album: top.title, artist: top.artist });
     }
     const notes: string[] = [];
-    if (r.complete_count > 0) notes.push(t("regal.complete", { n: r.complete_count }));
+    if (r.complete_count > 0) notes.push(tn("regal.complete", r.complete_count, { n: r.complete_count }));
     if (r.durchgehoert && !opts.abstrakt) notes.push(t("regal.run", { album: r.albums[r.durchgehoert.album].title, runs: r.durchgehoert.runs }));
     if (r.era && !opts.abstrakt) {
       const oldest = r.albums.find((a) => a.release_year === r.era?.oldest);

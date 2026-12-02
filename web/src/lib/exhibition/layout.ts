@@ -136,6 +136,19 @@ export function wrapWords(text: string, maxWidth: number, font: FontSpec, m: Mea
   return lines;
 }
 
+/**
+ * Clamp wrapped lines to `maxLines`: the words past the last line join it and
+ * the line is cut (by code point) until it fits with an ellipsis, so a long
+ * title visibly ends in „…“ instead of losing words silently.
+ */
+export function clampLines(lines: string[], maxLines: number, maxWidth: number, font: FontSpec, m: Measurer): string[] {
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines - 1);
+  let rest = Array.from(lines.slice(maxLines - 1).join(" "));
+  while (rest.length > 1 && m.width(`${rest.join("").trimEnd()}…`, font) > maxWidth) rest = rest.slice(0, -1);
+  return [...kept, `${rest.join("").trimEnd()}…`];
+}
+
 /** Shrink a single line's font until it fits `maxWidth` (not below `minSize`), else ellipsize. */
 export function fitLine(text: string, maxWidth: number, font: FontSpec, minSize: number, m: Measurer): { text: string; font: FontSpec } {
   let f = font;
@@ -270,7 +283,7 @@ export function layoutExhibit(
     }
     if (copy.title) {
       const font = fontSpec("title", u, titleSize);
-      const lines = m.width(copy.title, font) <= T.w ? [copy.title] : wrapWords(copy.title, T.w, font, m).slice(0, 2);
+      const lines = m.width(copy.title, font) <= T.w ? [copy.title] : clampLines(wrapWords(copy.title, T.w, font, m), 2, T.w, font, m);
       blocks.push({ role: "title", lines, font, color: colors.ink, window: copy.windows.title ?? [0.6, 0.85], anim: copy.titleAnim ?? "letters", gapBefore: blocks.length ? 18 * u : 0 });
     }
     if (copy.subtitle) {
@@ -294,6 +307,12 @@ export function layoutExhibit(
   // Lead: max 2 lines — shrink to the minimum before anything else gives way.
   while (leadLines() > 2 && leadSize > minLead) {
     leadSize = Math.max(minLead, leadSize - 2 * u);
+    result = build();
+  }
+  // Title: max 2 lines — shrink to the minimum before the rest is cut with „…“.
+  const titleLines = () => (copy.title ? wrapWords(copy.title, T.w, fontSpec("title", u, titleSize), m).length : 0);
+  while (titleLines() > 2 && titleSize > minTitle) {
+    titleSize = Math.max(minTitle, titleSize - 4 * u);
     result = build();
   }
   let guard = 0;

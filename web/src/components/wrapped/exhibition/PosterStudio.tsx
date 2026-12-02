@@ -60,6 +60,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
   const thumbs = useStoryThumbnails(scene, available, 216);
   const [shareable, setShareable] = useState(false);
   const [copyable, setCopyable] = useState(false);
+  const [catalog, setCatalog] = useState<{ key: string; files: File[] } | null>(null);
 
   useEffect(() => {
     // Capabilities are browser-only; read them after mount.
@@ -131,6 +132,10 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
       return (await shareFiles([file], `Hörjahr ${data.year} – ${EXHIBIT_TITLES[exhibit]}`)) ? "Geteilt." : null;
     });
 
+  // The rendered catalog is valid only for the options it was printed with.
+  const catalogKey = `${data.snapshot_id}|${format}|${wall}|${JSON.stringify(flags)}`;
+  const readyCatalog = catalog && catalog.key === catalogKey ? catalog.files : null;
+
   const exportCatalog = () =>
     run("Katalog wird gedruckt", async () => {
       const files: File[] = [];
@@ -140,7 +145,10 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         files.push(new File([await render(id)], posterFileName(data, id, format), { type: "image/png" }));
       }
       if (shareable && navigator.canShare({ files })) {
-        return (await shareFiles(files, `Hörjahr ${data.year} – Katalog`)) ? `Katalog geteilt (${files.length} Drucke).` : null;
+        // Web Share needs a fresh user gesture; printing all posters outlasts the
+        // one from this tap. Keep the files and let the next tap share them.
+        setCatalog({ key: catalogKey, files });
+        return `Katalog bereit (${files.length} Drucke) – jetzt teilen.`;
       }
       for (const file of files) {
         downloadBlob(file, file.name);
@@ -148,6 +156,14 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
         await new Promise((resolve) => window.setTimeout(resolve, 350));
       }
       return `Katalog gespeichert (${files.length} Drucke).`;
+    });
+
+  // Called straight from the tap: navigator.share runs before any await.
+  const shareCatalog = (files: File[]) =>
+    run("Katalog wird geteilt", async () => {
+      if (!(await shareFiles(files, `Hörjahr ${data.year} – Katalog`))) return null;
+      setCatalog(null);
+      return `Katalog geteilt (${files.length} Drucke).`;
     });
 
   const colors = data.palette.walls[wall];
@@ -285,9 +301,16 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
               </button>
             )}
           </div>
-          <button type="button" disabled={busy} onClick={() => void exportCatalog()} className="action-secondary justify-center">
-            Katalog exportieren · {available.length} Drucke
-          </button>
+          {readyCatalog ? (
+            <button type="button" disabled={busy} onClick={() => void shareCatalog(readyCatalog)} className="action-secondary justify-center gap-2">
+              <SendIcon width={15} height={15} />
+              Katalog teilen · {readyCatalog.length} Drucke
+            </button>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => void exportCatalog()} className="action-secondary justify-center">
+              Katalog exportieren · {available.length} Drucke
+            </button>
+          )}
           <p role={status?.kind === "error" ? "alert" : "status"} className={`min-h-5 text-sm [overflow-wrap:anywhere] ${status?.kind === "error" ? "text-[#ff8a80]" : "text-muted"}`}>
             {status?.text ?? ""}
           </p>

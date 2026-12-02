@@ -160,6 +160,8 @@ export interface ParticleFieldProps {
   visibleCount: () => number;
   /** Drift advances (false: static dust). */
   moving: boolean;
+  /** The stage clock is paused: flight and drift hold still. */
+  paused: () => boolean;
   seed: number;
   onUnavailable: (message: string) => void;
 }
@@ -172,6 +174,10 @@ export default function ParticleField(props: ParticleFieldProps) {
   const propsRef = useRef(props);
   const timeOriginRef = useRef(0);
   const frozenTimeRef = useRef(0);
+  /** Bumped whenever new particle data is uploaded (forces a redraw). */
+  const dataVersionRef = useRef(0);
+  /** Any particle drifts in the current state (spiral and pigment do not). */
+  const hasDriftRef = useRef(false);
   const n = props.targets.n;
 
   useEffect(() => {
@@ -202,35 +208,61 @@ export default function ParticleField(props: ParticleFieldProps) {
     canvas.addEventListener("webglcontextlost", onLost);
 
     let raf = 0;
+    let lastNow = performance.now();
+    // What the canvas shows right now; an unchanged signature skips the redraw
+    // (static dust under reduced motion, settled spiral/pigment, paused stage).
+    let drawn = "";
     const frame = () => {
       raf = 0;
+      const now = performance.now();
+      const dt = now - lastNow;
+      lastNow = now;
       const s = glRef.current;
       const data = dataRef.current;
       if (s && data) {
         const p = propsRef.current;
-        const { gl, uniforms } = s;
-        const now = performance.now();
-        if (p.moving) frozenTimeRef.current = (now - timeOriginRef.current) / 1000;
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.useProgram(s.program);
-        gl.uniform1f(uniforms.u_t, now - flightStartRef.current);
-        gl.uniform1f(uniforms.u_n, data.length / FLOATS);
-        gl.uniform1f(uniforms.u_flight, FLIGHT_MS);
-        gl.uniform1f(uniforms.u_spread, MOTION.particleDelaySpreadMs);
-        gl.uniform1f(uniforms.u_time, frozenTimeRef.current);
-        gl.uniform1f(uniforms.u_visible, p.visibleCount());
-        gl.uniform2f(uniforms.u_frame, p.frameW, p.frameH);
-        gl.uniform1f(uniforms.u_px, canvas.width / p.frameW);
-        gl.bindVertexArray(s.vao);
-        gl.drawArrays(gl.POINTS, 0, data.length / FLOATS);
-        gl.bindVertexArray(null);
+        const count = data.length / FLOATS;
+        const paused = p.paused();
+        // A paused stage holds flight and drift where they are.
+        if (paused) flightStartRef.current += dt;
+        if (paused || !p.moving) timeOriginRef.current += dt;
+        else frozenTimeRef.current = (now - timeOriginRef.current) / 1000;
+        const flightT = Math.min(now - flightStartRef.current, FLIGHT_MS + MOTION.particleDelaySpreadMs);
+        const visible = Math.min(count, p.visibleCount());
+        const signature = [
+          dataVersionRef.current, canvas.width, canvas.height, flightT, visible,
+          hasDriftRef.current ? frozenTimeRef.current : 0, p.frameW, p.frameH,
+        ].join("|");
+        if (signature !== drawn) {
+          drawn = signature;
+          draw(s, data, p, flightT, visible);
+        }
       }
       if (!document.hidden) raf = requestAnimationFrame(frame);
     };
+    const draw = (s: GlState, data: Float32Array, p: ParticleFieldProps, flightT: number, visible: number) => {
+      const { gl, uniforms } = s;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(s.program);
+      gl.uniform1f(uniforms.u_t, flightT);
+      gl.uniform1f(uniforms.u_n, data.length / FLOATS);
+      gl.uniform1f(uniforms.u_flight, FLIGHT_MS);
+      gl.uniform1f(uniforms.u_spread, MOTION.particleDelaySpreadMs);
+      gl.uniform1f(uniforms.u_time, frozenTimeRef.current);
+      gl.uniform1f(uniforms.u_visible, visible);
+      gl.uniform2f(uniforms.u_frame, p.frameW, p.frameH);
+      gl.uniform1f(uniforms.u_px, canvas.width / p.frameW);
+      gl.bindVertexArray(s.vao);
+      gl.drawArrays(gl.POINTS, 0, data.length / FLOATS);
+      gl.bindVertexArray(null);
+    };
     const onVisibility = () => {
-      if (!document.hidden && raf === 0) raf = requestAnimationFrame(frame);
+      if (!document.hidden && raf === 0) {
+        lastNow = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
     raf = requestAnimationFrame(frame);
@@ -301,6 +333,8 @@ export default function ParticleField(props: ParticleFieldProps) {
       next[o + 17] = j;
     }
     dataRef.current = next;
+    dataVersionRef.current += 1;
+    hasDriftRef.current = targets.drift.some((d) => d !== 0);
     // Without a flight the particles are already at their targets.
     flightStartRef.current = prev && animate ? now : now - FLIGHT_MS - MOTION.particleDelaySpreadMs;
     const s = glRef.current;

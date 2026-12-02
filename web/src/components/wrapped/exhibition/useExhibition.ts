@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import type { WrappedExhibition, WrappedYears } from "@/lib/exhibition/contract";
 import { collectImageUrls, loadImageBank } from "@/lib/exhibition/images";
 import { readFontFamilies, type FontFamilies, type Scene } from "@/lib/exhibition/scene";
+import { releaseScenePosters } from "./thumbnails";
 
 /** The browser's IANA time zone; the exhibition is computed in it. */
 export function localTimeZone(): string {
@@ -73,6 +74,11 @@ interface SceneState {
  * Fonts + every cover/portrait, decoded once per payload. Image failures are part of
  * the scene (shown as „COVER FEHLT“ and in the footnotes); a font failure is an error.
  */
+function releaseScene(scene: Scene): void {
+  releaseScenePosters(scene);
+  scene.images.close();
+}
+
 export function useExhibitionScene(data: WrappedExhibition | undefined, attempt: number): { scene: Scene | null; error: Error | null } {
   const [state, setState] = useState<SceneState>({ data: null, attempt: -1, scene: null, error: null });
 
@@ -80,6 +86,7 @@ export function useExhibitionScene(data: WrappedExhibition | undefined, attempt:
     if (!data) return;
     const controller = new AbortController();
     let cancelled = false;
+    let built: Scene | null = null;
     (async () => {
       const fonts = readFontFamilies();
       await loadFonts(fonts);
@@ -87,7 +94,12 @@ export function useExhibitionScene(data: WrappedExhibition | undefined, attempt:
       return { data, images, fonts } satisfies Scene;
     })().then(
       (scene) => {
-        if (!cancelled) setState({ data, attempt, scene, error: null });
+        if (cancelled) {
+          releaseScene(scene);
+          return;
+        }
+        built = scene;
+        setState({ data, attempt, scene, error: null });
       },
       (error: unknown) => {
         if (cancelled) return;
@@ -99,6 +111,8 @@ export function useExhibitionScene(data: WrappedExhibition | undefined, attempt:
     return () => {
       cancelled = true;
       controller.abort(new Error("Hörjahr: Bildladen abgebrochen (Seite verlassen)."));
+      // The scene is replaced (year switch, retry) or the page is left: free its bitmaps and poster URLs.
+      if (built) releaseScene(built);
     };
   }, [data, attempt]);
 

@@ -48,13 +48,21 @@ function runStyle(run: TextRun): CSSProperties {
   };
 }
 
+/** Hebrew, Arabic, Syriac, Thaana, N'Ko, … and their presentation forms. */
+const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+const GRAPHEMES = new Intl.Segmenter("de", { granularity: "grapheme" });
+
 function RunContent({ run }: { run: TextRun }) {
   const lh = run.ascent + run.descent;
   if (run.anim === "odometer") return <Odometer text={run.text} lineHeight={lh} />;
-  if (run.anim === "letters" || run.anim === "type") {
+  // Per-letter reveal wraps each grapheme in its own inline-block. That is only
+  // correct for left-to-right text: inline-blocks are bidi-neutral, so RTL text
+  // would show reversed and lose Arabic joining — it reveals as one piece.
+  if ((run.anim === "letters" || run.anim === "type") && !RTL_SCRIPT.test(run.text)) {
+    // Graphemes, not code points: ZWJ emoji, flags and combining marks stay whole.
     return (
       <>
-        {Array.from(run.text).map((ch, i) => (
+        {Array.from(GRAPHEMES.segment(run.text), (g) => g.segment).map((ch, i) => (
           <span key={i} data-anim={run.anim} data-i={i} className="inline-block align-top" style={{ height: lh }}>
             {ch}
           </span>

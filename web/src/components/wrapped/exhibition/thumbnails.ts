@@ -13,6 +13,8 @@ import { defaultOptions, type Scene } from "@/lib/exhibition/scene";
 type Entry = Promise<string>;
 
 const caches = new WeakMap<Scene, Map<string, Entry>>();
+/** Scenes whose posters were released: their object URLs are revoked and no new ones are made. */
+const released = new WeakSet<Scene>();
 let queue: Promise<unknown> = Promise.resolve();
 
 function cacheOf(scene: Scene): Map<string, Entry> {
@@ -28,20 +30,46 @@ const nextTask = () => new Promise<void>((resolve) => window.setTimeout(resolve,
 
 /** Object URL of the default story poster of `id` at `width` px. */
 export function storyPosterUrl(scene: Scene, id: ExhibitId, width: number): Promise<string> {
+  if (released.has(scene)) throw new Error(`Hörjahr: Poster ${id} für eine freigegebene Szene angefordert.`);
   const cache = cacheOf(scene);
   const key = `${id}@${width}`;
   const existing = cache.get(key);
   if (existing) return existing;
   const job = queue.then(async () => {
     await nextTask();
+    if (released.has(scene)) throw new Error(`Hörjahr: Poster ${id} nicht mehr nötig (Szene ersetzt).`);
     const canvas = renderPosterCanvas(scene, id, "story", defaultOptions(scene.data, { mode: "poster" }), width);
     const blob = await canvasToPng(canvas);
-    return URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    // Released while encoding: nobody will show it.
+    if (released.has(scene)) URL.revokeObjectURL(url);
+    return url;
   });
   // Keep the queue going after a failure; the failure itself stays on `job`.
   queue = job.catch(() => undefined);
+  // A failed render is not cached: the next request (remount) renders again.
+  job.catch(() => {
+    if (cache.get(key) === job) cache.delete(key);
+  });
   cache.set(key, job);
   return job;
+}
+
+/**
+ * Free every poster of a scene that is being replaced (year switch, retry,
+ * page left): revoke its object URLs so the PNGs do not pile up.
+ */
+export function releaseScenePosters(scene: Scene): void {
+  released.add(scene);
+  const cache = caches.get(scene);
+  caches.delete(scene);
+  if (!cache) return;
+  for (const job of cache.values()) {
+    job.then(
+      (url) => URL.revokeObjectURL(url),
+      () => undefined, // Already reported to whoever requested it.
+    );
+  }
 }
 
 export type ThumbState = { url: string } | { error: string };

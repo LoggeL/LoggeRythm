@@ -245,12 +245,38 @@ export const STRINGS = {
 
 export type StringKey = keyof typeof STRINGS;
 
+/**
+ * Singular forms of the count templates whose plural would read „1 Tage“,
+ * „1 Alben“ … — picked by {@link tn} when the count is exactly 1.
+ */
+export const SINGULAR = {
+  "webteppich.display": "{days} Tag",
+  "webteppich.lead": "Deine längste Serie: {days} Tag, {start}.",
+  "webteppich.current": "Aktuell: {days} Tag in Folge.",
+  "webteppich.month": "Der dichteste Monat: {month} mit {n} aktiven Tag.",
+  "fries.discovery": "Die meisten Entdeckungen: {month} ({n} neuer Künstler).",
+  "sternbild.guest": "Häufigster Gast: {name} ({plays} Play als Feature).",
+  "regal.complete": "Komplett gehört: {n} Album.",
+} as const satisfies Partial<Record<StringKey, string>>;
+
+export type CountKey = keyof typeof SINGULAR;
+
 export type Vars = Record<string, string | number>;
 
 /** Fill a template; every `{placeholder}` must be provided (fail loud). */
 export function t(key: StringKey, vars: Vars = {}): string {
   const template: string = STRINGS[key];
   if (template === undefined) throw new Error(`Hörjahr-Text fehlt: ${key}`);
+  return fill(key, template, vars);
+}
+
+/** {@link t} for a count template: the singular form when `count` is 1. */
+export function tn(key: CountKey, count: number, vars: Vars = {}): string {
+  if (!Number.isFinite(count)) throw new Error(`Hörjahr-Text ${key}: ungültige Anzahl ${count}.`);
+  return count === 1 ? fill(key, SINGULAR[key], vars) : t(key, vars);
+}
+
+function fill(key: string, template: string, vars: Vars): string {
   return template.replace(/\{([a-z0-9_]+)\}/gi, (_m, name: string) => {
     const value = vars[name];
     if (value === undefined || value === null) {

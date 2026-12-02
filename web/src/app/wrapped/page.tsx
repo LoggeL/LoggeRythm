@@ -325,7 +325,8 @@ function HoerjahrContent() {
     ];
     const tabMode = params.mode === "story" ? null : params.mode;
     const wanted = params.exhibit ? data.exhibits.find((s) => s.id === params.exhibit) : null;
-    const storyBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${wanted.detail_de ?? ""}` : null;
+    // A link to an exhibit in Restaurierung (stale bookmark, other year) shows why, in story and studio alike.
+    const exhibitBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${wanted.detail_de ?? ""}` : null;
     body = (
       <>
         <nav aria-label="Ansicht" className="flex flex-wrap items-center gap-2">
@@ -389,13 +390,13 @@ function HoerjahrContent() {
           />
         )}
 
-        {tabMode === "studio" && <PosterStudio key={`${data.snapshot_id}-${params.exhibit ?? ""}`} scene={scene} initialExhibit={params.exhibit} />}
+        {tabMode === "studio" && !exhibitBlocker && <PosterStudio key={`${data.snapshot_id}-${params.exhibit ?? ""}`} scene={scene} initialExhibit={params.exhibit} />}
 
-        {params.mode === "story" && storyBlocker && (
-          <ErrorPanel title="Dieses Exponat ist in Restaurierung" message={storyBlocker} />
+        {(params.mode === "story" || params.mode === "studio") && exhibitBlocker && (
+          <ErrorPanel title="Dieses Exponat ist in Restaurierung" message={exhibitBlocker} />
         )}
 
-        {params.mode === "story" && !storyBlocker && (
+        {params.mode === "story" && !exhibitBlocker && (
           <ExhibitionStory
             key={`${data.snapshot_id}-${params.exhibit ?? ""}`}
             scene={scene}

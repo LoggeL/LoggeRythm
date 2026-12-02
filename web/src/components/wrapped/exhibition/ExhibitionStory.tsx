@@ -342,14 +342,18 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
   };
 
   // Keys work wherever focus is (it may sit on a button that just unmounted).
+  // Capture phase: the app-wide player shortcuts (usePlayerShortcuts) listen on
+  // window in the bubble phase and would otherwise take Space/←/→ for
+  // play/pause and seek. Handling here first and calling preventDefault makes
+  // the player skip the event.
   const keyRef = useRef(onKeyDown);
   useEffect(() => {
     keyRef.current = onKeyDown;
   });
   useEffect(() => {
     const listener = (event: KeyboardEvent) => keyRef.current(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
+    window.addEventListener("keydown", listener, { capture: true });
+    return () => window.removeEventListener("keydown", listener, { capture: true });
   }, []);
 
   // -------------------------------------------- progress bars + auto-advance --
@@ -512,6 +516,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
     if (activeKey !== "vernissage" || reduced) return n;
     return Math.floor(n * win(activeClock.progress(), 0, 0.7));
   }, [activeKey, activeClock, n, reduced]);
+  const particlesPaused = useCallback(() => activeClock.isPaused(), [activeClock]);
   const onParticlesUnavailable = useCallback((message: string) => setParticleNote(message), []);
 
   // ----------------------------------------------------------------- share --
@@ -609,6 +614,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
               animate={!reduced}
               visibleCount={visibleCount}
               moving={!reduced}
+              paused={particlesPaused}
               seed={data.seed}
               onUnavailable={onParticlesUnavailable}
             />

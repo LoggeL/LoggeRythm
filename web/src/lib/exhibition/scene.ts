@@ -10,6 +10,8 @@ export interface ImageBank {
   /** Load error for a URL that failed, else `null`. Throws for URLs never requested. */
   failure(url: string): string | null;
   readonly failures: readonly { url: string; error: string }[];
+  /** Free the decoded images (scene replaced); later reads throw. */
+  close(): void;
 }
 
 export interface FontFamilies {

@@ -45,7 +45,10 @@ class LoadedImageBank implements ImageBank {
     this.failures = [...errors.entries()].map(([url, error]) => ({ url, error }));
   }
 
+  private closed = false;
+
   get(url: string): CanvasImageSource | null {
+    if (this.closed) throw new Error(`Hörjahr: Bild ${url} aus einer geschlossenen Szene angefordert.`);
     const image = this.images.get(url);
     if (image) return image;
     if (this.errors.has(url)) return null;
@@ -53,9 +56,18 @@ class LoadedImageBank implements ImageBank {
   }
 
   failure(url: string): string | null {
+    if (this.closed) throw new Error(`Hörjahr: Bildstatus ${url} aus einer geschlossenen Szene angefordert.`);
     if (this.errors.has(url)) return this.errors.get(url) ?? null;
     if (this.images.has(url)) return null;
     throw new Error(`Hörjahr: Bild ${url} wurde nie angefordert (collectImageUrls unvollständig).`);
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const image of this.images.values()) {
+      if (typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap) image.close();
+    }
+    this.images.clear();
   }
 }
 
@@ -91,7 +103,10 @@ export async function loadImageBank(urls: string[], signal?: AbortSignal): Promi
       console.error(`Hörjahr: Bild nicht ladbar (${urls[i]}): ${reason}`);
     }
   });
-  if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error("Hörjahr: Bildladen abgebrochen.");
+  if (signal?.aborted) {
+    new LoadedImageBank(images, errors).close();
+    throw signal.reason instanceof Error ? signal.reason : new Error("Hörjahr: Bildladen abgebrochen.");
+  }
   return new LoadedImageBank(images, errors);
 }
 

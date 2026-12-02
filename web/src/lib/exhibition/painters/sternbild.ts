@@ -1,5 +1,5 @@
 import { EASE, win } from "../timeline";
-import { t, type StringKey } from "../strings";
+import { t, tn, type StringKey } from "../strings";
 import { fmtDate, fmtInt, yearPhrase } from "../format";
 import { line, mono } from "../draw";
 import { rgba } from "../color";
@@ -50,7 +50,7 @@ export const sternbild: Painter = {
     notes.push(t("sternbild.vielfalt", { v: s.klangvielfalt, band: t(band(s.klangvielfalt)) }));
     notes.push(t("sternbild.top10", { pct: s.top10_share_pct }));
     if (s.collaborator && !opts.abstrakt && opts.zahlen) {
-      notes.push(t("sternbild.guest", { name: s.collaborator.name, plays: fmtInt(s.collaborator.plays) }));
+      notes.push(tn("sternbild.guest", s.collaborator.plays, { name: s.collaborator.name, plays: fmtInt(s.collaborator.plays) }));
     }
     return {
       ...baseCopy("sternbild"),

@@ -1,5 +1,5 @@
 import { win } from "../timeline";
-import { t } from "../strings";
+import { t, tn } from "../strings";
 import { dateOfDayIndex, fmtDate, fmtDuration, fmtInt, monthName, monthShort, quote } from "../format";
 import { rugCell, rugStitchCount } from "../geometry";
 import { goldGradient, line, mono } from "../draw";
@@ -30,15 +30,15 @@ export const webteppich: Painter = {
     const w = need(data.webteppich, "webteppich");
     const longest = data.streaks.longest;
     if (!longest) throw new Error("Hörjahr: Webteppich verfügbar, aber ohne längste Serie.");
-    const lead = t("webteppich.lead", { days: longest.days, start: fmtDate(longest.start, data.year), end: fmtDate(longest.end, data.year) });
+    const lead = tn("webteppich.lead", longest.days, { days: longest.days, start: fmtDate(longest.start, data.year), end: fmtDate(longest.end, data.year) });
     const notes: string[] = [];
     const gap = data.streaks.longest_gap;
     if (gap && !opts.abstrakt) {
       notes.push(t("webteppich.gap", { days: gap.days, title: data.tracks[gap.comeback.track].title, date: fmtDate(gap.comeback.date, data.year) }));
     }
-    if (data.streaks.current) notes.push(t("webteppich.current", { days: data.streaks.current.days }));
-    notes.push(t("webteppich.month", { month: monthName(w.busiest_month.month), n: w.busiest_month.active_days }));
-    const display = t("webteppich.display", { days: longest.days });
+    if (data.streaks.current) notes.push(tn("webteppich.current", data.streaks.current.days, { days: data.streaks.current.days }));
+    notes.push(tn("webteppich.month", w.busiest_month.active_days, { month: monthName(w.busiest_month.month), n: w.busiest_month.active_days }));
+    const display = tn("webteppich.display", longest.days, { days: longest.days });
     return {
       ...baseCopy("webteppich"),
       display,

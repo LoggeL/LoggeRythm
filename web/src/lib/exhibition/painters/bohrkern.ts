@@ -22,12 +22,17 @@ function core(env: PaintEnv) {
   return { x, w, top, bottom, H: bottom - top };
 }
 
-function strata(env: PaintEnv): Stratum[] {
+export function strata(env: PaintEnv): Stratum[] {
   const { data, u } = env;
   const c = core(env);
-  const seam = 1.5 * u;
   const inactive = data.calendar.filter((d) => d.plays === 0).length;
+  // Spec: an inactive day is a 1.5u seam. Small formats (Quadrat, sparse
+  // Hochformat) cannot fit hundreds of 1.5u seams, which would leave a
+  // negative height for the active strata, so seams shrink until they take at
+  // most half of the core.
+  const seam = inactive > 0 ? Math.min(1.5 * u, (0.5 * c.H) / inactive) : 1.5 * u;
   const avail = c.H - seam * inactive;
+  if (!(avail > 0)) throw new Error(`Hörjahr: Bohrkern ohne Platz für aktive Tage (Kern ${c.H}px, ${inactive} Nähte).`);
   const total = data.totals.listening_sec;
   if (!(total > 0)) throw new Error("Hörjahr: Bohrkern ohne Hörzeit.");
   let y = c.top;

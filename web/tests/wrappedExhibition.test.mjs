@@ -385,6 +385,66 @@ test("strings: placeholders are checked, umlauts are real", () => {
   assert.equal(Object.keys(strings.EXHIBIT_TITLES).length, 16);
 });
 
+test("strings: count templates use the singular for 1", () => {
+  assert.equal(strings.tn("regal.complete", 1, { n: 1 }), "Komplett gehört: 1 Album.");
+  assert.equal(strings.tn("regal.complete", 2, { n: 2 }), "Komplett gehört: 2 Alben.");
+  assert.equal(strings.tn("webteppich.current", 1, { days: 1 }), "Aktuell: 1 Tag in Folge.");
+  assert.equal(strings.tn("fries.discovery", 1, { month: "Mai", n: 1 }), "Die meisten Entdeckungen: Mai (1 neuer Künstler).");
+  for (const key of Object.keys(strings.SINGULAR)) {
+    assert.deepEqual(
+      [...strings.SINGULAR[key].matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]).every((name) => strings.placeholdersOf(key).includes(name)),
+      true,
+      `${key}: singular uses only placeholders of the plural`,
+    );
+  }
+});
+
+/** Story scene and env for `format` (fixture data, optionally edited). */
+function envFor(format, edit = (d) => d) {
+  const data = edit(contract.decodeWrappedExhibition(fixture()));
+  const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
+  const frame = grid.computeFrame(format, grid.FORMAT_SIZE[format][0], { werkschild: true, footnoteLines: 1 });
+  return scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster" }));
+}
+
+test("Bohrkern: strata stay positive and fill the core when few days were active", async () => {
+  const bohrkern = await import("../src/lib/exhibition/painters/bohrkern.ts");
+  for (const format of ["story", "quadrat", "hochformat", "a4"]) {
+    for (const activeDays of [3, 25, 150, 336]) {
+      const env = envFor(format, (d) => {
+        let total = 0;
+        d.calendar.forEach((cell, i) => {
+          if (i >= activeDays) {
+            cell.plays = 0;
+            cell.sec = 0;
+          } else total += cell.sec;
+        });
+        d.totals.listening_sec = total;
+        return d;
+      });
+      const list = bohrkern.strata(env);
+      for (const s of list) assert.ok(s.h > 0, `${format}/${activeDays}: day ${s.day} has height ${s.h}`);
+      const last = list[list.length - 1];
+      const top = env.A.y + 0.06 * env.A.h;
+      close(last.y + last.h - top, env.A.y + env.A.h - top, `${format}/${activeDays}: stack fills the core`);
+    }
+  }
+});
+
+test("layout: a title longer than two lines shrinks, then ends in an ellipsis", () => {
+  const env = envFor("story");
+  const m = { width: (text, f) => Array.from(text).length * 0.5 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
+  const base = painters.PAINTERS.ohrwurm.copy(env);
+  const title = "„Ain’t No Mountain High Enough (feat. Tammi Terrell) - Remastered 2011 - Single Version Extended Mix“";
+  const { runs } = layout.layoutExhibit({ ...base, title }, env.frame, env.data, env.opts, env.colors, m);
+  const lines = runs.filter((r) => r.role === "title").map((r) => r.text);
+  assert.equal(lines.length, 2, `title lines: ${JSON.stringify(lines)}`);
+  assert.ok(lines[1].endsWith("…"), `second line ends in an ellipsis: ${lines[1]}`);
+  const short = layout.layoutExhibit({ ...base, title: "„Bohemian Rhapsody - Remastered 2011“" }, env.frame, env.data, env.opts, env.colors, m);
+  const shortLines = short.runs.filter((r) => r.role === "title").map((r) => r.text);
+  assert.equal(shortLines.join(" "), "„Bohemian Rhapsody - Remastered 2011“", "a title that fits in two lines keeps every word");
+});
+
 test("poster file name", () => {
   const data = contract.decodeWrappedExhibition(fixture());
   assert.equal(poster.posterFileName(data, "jahresuhr", "quadrat"), "loggerythm-2026-05-jahresuhr-quadrat.png");
