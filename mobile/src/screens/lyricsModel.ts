@@ -1,4 +1,5 @@
-import type { LyricsLine, LyricsResponse } from '../api/types';
+import type { LyricsLine, LyricsResponse, LyricsTranslationResponse } from '../api/types';
+import { ApiError } from '../api/error';
 import {
   resolveRemoteVisualState,
   type RemoteBody,
@@ -107,4 +108,63 @@ export function lyricsSourceKind(source: string | null): LyricsSourceKind {
 
 export function lyricLineKey(line: LyricsLine, index: number): string {
   return `${line.t}:${index}`;
+}
+
+/** What the lyrics panel shows for the "Übersetzen" toggle besides the lines. */
+export type LyricsTranslationStatus =
+  | 'off'
+  | 'loading'
+  | 'ready'
+  | 'already-in-language'
+  | 'unavailable'
+  | 'failed'
+  | 'mismatch';
+
+export interface LyricsTranslationView {
+  status: LyricsTranslationStatus;
+  /** Index-aligned with the displayed lines; only set when `status` is 'ready'. */
+  translations: readonly string[] | null;
+}
+
+const TRANSLATION_TIMESTAMP_TOLERANCE_SECONDS = 0.01;
+
+/**
+ * Align a server translation with the lines on screen. The server translates
+ * exactly the stored lyrics, so any difference in count, timestamp, or text
+ * (e.g. offline-cached lyrics that diverged) is reported as a mismatch instead
+ * of attaching translations to the wrong lines.
+ */
+export function resolveLyricsTranslation(state: {
+  enabled: boolean;
+  lines: readonly LyricsLine[];
+  data: LyricsTranslationResponse | undefined;
+  error: unknown;
+  isFetching: boolean;
+}): LyricsTranslationView {
+  if (!state.enabled) return { status: 'off', translations: null };
+  if (state.isFetching) return { status: 'loading', translations: null };
+  if (state.error) {
+    return {
+      status: state.error instanceof ApiError && state.error.status === 503 ? 'unavailable' : 'failed',
+      translations: null,
+    };
+  }
+  const data = state.data;
+  if (data === undefined) return { status: 'loading', translations: null };
+  if (data.already_in_target) return { status: 'already-in-language', translations: null };
+  const translated = data.lines;
+  if (
+    translated === null
+    || translated.length !== state.lines.length
+    || translated.some((line, index) => {
+      const shown = state.lines[index];
+      return (
+        line.text.trim() !== shown.text.trim()
+        || Math.abs(line.t - shown.t) > TRANSLATION_TIMESTAMP_TOLERANCE_SECONDS
+      );
+    })
+  ) {
+    return { status: 'mismatch', translations: null };
+  }
+  return { status: 'ready', translations: translated.map((line) => line.translation) };
 }

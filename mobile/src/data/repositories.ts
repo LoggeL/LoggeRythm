@@ -24,6 +24,8 @@ import type {
   GenreDetail,
   HomeShelf,
   LyricsResponse,
+  LyricsTranslationLanguage,
+  LyricsTranslationResponse,
   PartyReaction,
   PartyState,
   PartyVoteSkipResult,
@@ -130,6 +132,12 @@ export interface CatalogRepository {
     variant?: LyricsVariant,
     options?: LyricsLookupOptions,
   ): Promise<LyricsResponse>;
+  getLyricsTranslation(
+    deezerId: DeezerId,
+    language: LyricsTranslationLanguage,
+    variant: LyricsVariant,
+    signal?: AbortSignal,
+  ): Promise<LyricsTranslationResponse>;
   getTrackPlayCounts(
     tracks: TrackPlayQuery[],
     signal?: AbortSignal,
@@ -359,6 +367,7 @@ export const musicRepository: MusicRepository = {
   deleteImportJob: api.deleteImportJob,
   getDeezerPlaylist: api.getDeezerPlaylist,
   getLyrics: api.getLyrics,
+  getLyricsTranslation: api.getLyricsTranslation,
   getCachedTrackIds: api.getCachedTrackIds,
   preloadTrack: api.preloadTrack,
   preloadTracksBatch: api.preloadTracksBatch,

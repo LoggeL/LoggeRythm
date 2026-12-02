@@ -6,10 +6,11 @@ import { musicRepository, type MusicRepository } from './repositories';
 import type {
   AdminUsageRange, DeezerId,
   ImportJobStatus,
+  LyricsTranslationLanguage,
   StatsInsightsRange,
   TrackPlayQuery,
 } from '../api/types';
-import type { LyricsLookupOptions, ShelfGroup } from '../api/endpoints';
+import type { LyricsLookupOptions, LyricsVariant, ShelfGroup } from '../api/endpoints';
 import { readOfflineLyrics, saveOfflineLyrics } from '../offline/lyricsCache';
 import { getOfflineSnapshot, trackIsExplicitlyDownloaded } from '../offline/registry';
 
@@ -336,6 +337,22 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         staleTime: LYRICS_STALE_TIME_MS,
         // Lyrics resolution can materialize/transcribe audio server-side. Never
         // repeat that expensive request invisibly; the UI exposes explicit Retry.
+        retry: false,
+      });
+    },
+    lyricsTranslation(
+      deezerId: DeezerId,
+      language: LyricsTranslationLanguage,
+      variant: LyricsVariant,
+    ) {
+      return queryOptions({
+        queryKey: queryKeys.lyricsTranslation(deezerId, language, variant),
+        queryFn: ({ signal }) =>
+          repository.getLyricsTranslation(deezerId, language, variant, signal),
+        // The server caches translations permanently; they only change when
+        // the stored lyrics change, which also changes the lyrics query.
+        staleTime: LYRICS_STALE_TIME_MS,
+        // A miss runs a paid Groq completion; the UI exposes explicit Retry.
         retry: false,
       });
     },

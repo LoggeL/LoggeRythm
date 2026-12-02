@@ -11,9 +11,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
-from ..db.models import StoredLyrics, User
+from ..db.models import StoredLyrics, StoredLyricsTranslation, User
 from ..db.session import get_db
-from ..services import groq, storage
+from ..schemas.lyrics_translation import (
+    LyricsTranslationResponse,
+    LyricsVariant,
+    TranslatedLyricsLine,
+    TranslationLanguage,
+)
+from ..services import groq, lyrics_translation, storage
 from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
@@ -360,3 +366,154 @@ def lyrics(
         )
         db.commit()
     return result
+
+
+def _stored_source_lines(row: StoredLyrics, variant: str) -> list[dict]:
+    """The persisted lines the client displays for ``variant``, or a loud 404."""
+    if variant == "ai" and not row.ai_generated:
+        if row.whisper_lines_json is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No AI transcription stored for track {row.deezer_id}; "
+                "load /api/lyrics?variant=ai first.",
+            )
+        raw = row.whisper_lines_json
+    else:
+        raw = row.lines_json
+    lines = json.loads(raw)
+    if not isinstance(lines, list):
+        raise RuntimeError(
+            f"Stored lyrics for track {row.deezer_id} are not a JSON list."
+        )
+    return lines
+
+
+def _translation_response(
+    *,
+    deezer_id: str,
+    lang: str,
+    variant: str,
+    source_lines: list[dict],
+    entry: StoredLyricsTranslation,
+    cached: bool,
+) -> LyricsTranslationResponse:
+    lines: list[TranslatedLyricsLine] | None = None
+    if not entry.already_in_target:
+        if entry.lines_json is None:
+            raise RuntimeError(
+                f"Stored translation {deezer_id}/{lang}/{variant} has no lines "
+                "although it is not marked as already in the target language."
+            )
+        translated = json.loads(entry.lines_json)
+        if not isinstance(translated, list) or len(translated) != len(source_lines):
+            raise RuntimeError(
+                f"Stored translation {deezer_id}/{lang}/{variant} does not align "
+                "with its source lines."
+            )
+        lines = [
+            TranslatedLyricsLine(
+                t=float(line["t"]),
+                text=str(line["text"]),
+                translation=str(text),
+            )
+            for line, text in zip(source_lines, translated)
+        ]
+    return LyricsTranslationResponse(
+        deezer_id=deezer_id,
+        language=lang,
+        variant=variant,
+        source_language=entry.source_language,
+        already_in_target=entry.already_in_target,
+        lines=lines,
+        model=entry.model,
+        cached=cached,
+    )
+
+
+@router.get("/lyrics/translation", response_model=LyricsTranslationResponse)
+def lyrics_translation_endpoint(
+    deezer_id: str = Query(..., pattern=r"^\d+$"),
+    lang: TranslationLanguage = Query(default="de"),
+    variant: LyricsVariant = Query(default="default"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LyricsTranslationResponse:
+    """Translate a track's stored lyrics line by line into ``lang``.
+
+    Works on the lyrics persisted by ``/api/lyrics`` so the translation is
+    index-aligned with exactly what the client shows; synced lines keep their
+    timestamps. Cached per track, language and variant, and redone when the
+    stored source lines change.
+    """
+    row = db.get(StoredLyrics, deezer_id)
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No lyrics stored for track {deezer_id}; load /api/lyrics first.",
+        )
+    if row.instrumental:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Track {deezer_id} is instrumental; there is nothing to translate.",
+        )
+    source_lines = _stored_source_lines(row, variant)
+    texts = [str(line.get("text") or "") for line in source_lines]
+    if not any(text.strip() for text in texts):
+        raise HTTPException(
+            status_code=404,
+            detail=f"Stored lyrics for track {deezer_id} contain no text to translate.",
+        )
+    fingerprint = lyrics_translation.source_hash(texts)
+
+    entry = db.get(StoredLyricsTranslation, (deezer_id, lang, variant))
+    if entry is not None and entry.source_hash == fingerprint:
+        return _translation_response(
+            deezer_id=deezer_id,
+            lang=lang,
+            variant=variant,
+            source_lines=source_lines,
+            entry=entry,
+            cached=True,
+        )
+
+    if not groq.configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Lyrics translation unavailable: Groq is not configured "
+            "(GROQ_API_KEY missing).",
+        )
+    try:
+        result = lyrics_translation.translate_lines(texts, lang)
+    except lyrics_translation.GroqTranslationError as exc:
+        print(
+            f"Groq lyrics translation failed for deezer_id={deezer_id} "
+            f"lang={lang} variant={variant}: {exc}"
+        )
+        raise HTTPException(
+            status_code=UPSTREAM_FAILURE_STATUS,
+            detail=f"Groq lyrics translation failed: {exc}",
+        ) from exc
+
+    entry = db.merge(
+        StoredLyricsTranslation(
+            deezer_id=deezer_id,
+            language=lang,
+            variant=variant,
+            source_hash=fingerprint,
+            source_language=result.source_language,
+            already_in_target=result.already_in_target,
+            lines_json=None
+            if result.lines is None
+            else json.dumps(result.lines, ensure_ascii=False),
+            model=result.model,
+        )
+    )
+    db.commit()
+    return _translation_response(
+        deezer_id=deezer_id,
+        lang=lang,
+        variant=variant,
+        source_lines=source_lines,
+        entry=entry,
+        cached=False,
+    )

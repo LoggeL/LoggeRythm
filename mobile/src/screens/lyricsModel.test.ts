@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { LyricsLine, LyricsResponse } from '../api/types';
+import { ApiError } from '../api/error';
+import type { LyricsLine, LyricsResponse, LyricsTranslationResponse } from '../api/types';
 import {
   activeLyricIndex,
   lyricLineKey,
   lyricsFollowTarget,
   lyricsSourceKind,
+  resolveLyricsTranslation,
   resolveLyricsVisualState,
 } from './lyricsModel';
 
@@ -132,5 +134,52 @@ describe('lyrics query presentation model', () => {
     expect(lyricsSourceKind('provider stack trace secret')).toBe('external');
     expect(lyricsSourceKind(null)).toBeNull();
     expect(lyricLineKey(lines[0], 4)).toBe('10:4');
+  });
+});
+
+describe('lyrics translation model', () => {
+  const translation = (
+    overrides: Partial<LyricsTranslationResponse> = {},
+  ): LyricsTranslationResponse => ({
+    deezer_id: '12',
+    language: 'de',
+    variant: 'default',
+    source_language: 'en',
+    already_in_target: false,
+    lines: lines.map((line) => ({ ...line, translation: `${line.text} (de)` })),
+    model: 'openai/gpt-oss-120b',
+    cached: true,
+    ...overrides,
+  });
+  const base = { enabled: true, lines, data: undefined, error: null, isFetching: false };
+
+  it('aligns translations to the displayed lines only when every line matches', () => {
+    expect(resolveLyricsTranslation({ ...base, data: translation() })).toEqual({
+      status: 'ready',
+      translations: ['First (de)', 'Second (de)', 'Third (de)'],
+    });
+    const shifted = translation({
+      lines: lines.map((line) => ({ ...line, t: line.t + 1, translation: 'x' })),
+    });
+    expect(resolveLyricsTranslation({ ...base, data: shifted }).status).toBe('mismatch');
+    const shorter = translation({ lines: [{ t: 10, text: 'First', translation: 'Erste' }] });
+    expect(resolveLyricsTranslation({ ...base, data: shorter }).status).toBe('mismatch');
+  });
+
+  it('reports off, loading, already-in-language, unavailable and failed states', () => {
+    expect(resolveLyricsTranslation({ ...base, enabled: false }).status).toBe('off');
+    expect(resolveLyricsTranslation({ ...base, isFetching: true }).status).toBe('loading');
+    expect(
+      resolveLyricsTranslation({
+        ...base,
+        data: translation({ already_in_target: true, lines: null, source_language: 'de' }),
+      }).status,
+    ).toBe('already-in-language');
+    expect(
+      resolveLyricsTranslation({ ...base, error: new ApiError(503, '', 'not configured') }).status,
+    ).toBe('unavailable');
+    expect(
+      resolveLyricsTranslation({ ...base, error: new ApiError(500, '', 'groq failed') }).status,
+    ).toBe('failed');
   });
 });

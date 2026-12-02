@@ -32,6 +32,7 @@ import {
   decodeGenres,
   decodeHomeShelves,
   decodeLyricsResponse,
+  decodeLyricsTranslationResponse,
   decodeNullablePartyState,
   decodeOk,
   decodePartyReaction,
@@ -104,6 +105,8 @@ import type {
   GoogleMobileStartResponse,
   HomeShelf,
   LyricsResponse,
+  LyricsTranslationLanguage,
+  LyricsTranslationResponse,
   PartyReaction,
   PartyState,
   PartyVoteSkipResult,
@@ -740,6 +743,28 @@ export function getLyrics(
       // can return and persist the generated lyrics.
       timeoutMs: 180_000,
       decode: decodeLyricsResponse,
+    },
+  );
+}
+
+/**
+ * Line-by-line translation of the lyrics the server stored for `deezerId`
+ * (load them with {@link getLyrics} first). Synced lines keep their timestamps.
+ */
+export function getLyricsTranslation(
+  deezerId: DeezerId,
+  language: LyricsTranslationLanguage,
+  variant: LyricsVariant,
+  signal?: AbortSignal,
+): Promise<LyricsTranslationResponse> {
+  return apiRequest<LyricsTranslationResponse>(
+    `/api/lyrics/translation?deezer_id=${encodeURIComponent(deezerId)}&lang=${language}&variant=${variant}`,
+    {
+      signal,
+      // A cache miss runs one Groq chat completion over the whole song (90 s
+      // server budget); the default 20-second client budget would abort it.
+      timeoutMs: 120_000,
+      decode: decodeLyricsTranslationResponse,
     },
   );
 }

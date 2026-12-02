@@ -55,7 +55,10 @@ import type {
   InsightsStatEntry,
   LyricsLine,
   LyricsResponse,
+  LyricsTranslationLanguage,
+  LyricsTranslationResponse,
   LyricsWord,
+  TranslatedLyricsLine,
   PartyLoadState,
   PartyMember,
   PartyReaction,
@@ -1023,6 +1026,41 @@ export function decodeLyricsResponse(value: unknown): LyricsResponse {
   }
   const cached = optionalTrue(source, 'cached', 'LyricsResponse');
   return cached === undefined ? result : { ...result, cached };
+}
+
+const LYRICS_TRANSLATION_LANGUAGES: readonly LyricsTranslationLanguage[] = [
+  'de', 'en', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'tr',
+];
+
+function decodeTranslatedLyricsLine(value: unknown, path: string): TranslatedLyricsLine {
+  const source = object(value, path);
+  return {
+    t: nonNegativeNumber(source.t, `${path}.t`),
+    text: string(source.text, `${path}.text`),
+    translation: string(source.translation, `${path}.translation`),
+  };
+}
+
+export function decodeLyricsTranslationResponse(value: unknown): LyricsTranslationResponse {
+  const path = 'LyricsTranslationResponse';
+  const source = object(value, path);
+  const alreadyInTarget = boolean(source.already_in_target, `${path}.already_in_target`);
+  const lines = nullable(source.lines, `${path}.lines`, (raw, linesPath) =>
+    array(raw, linesPath, decodeTranslatedLyricsLine),
+  );
+  if (alreadyInTarget !== (lines === null)) {
+    throw new Error(`${path}.lines must be null exactly when already_in_target is true`);
+  }
+  return {
+    deezer_id: deezerStringId(source.deezer_id, `${path}.deezer_id`),
+    language: literal(source.language, `${path}.language`, LYRICS_TRANSLATION_LANGUAGES),
+    variant: literal(source.variant, `${path}.variant`, ['default', 'ai'] as const),
+    source_language: string(source.source_language, `${path}.source_language`),
+    already_in_target: alreadyInTarget,
+    lines,
+    model: string(source.model, `${path}.model`),
+    cached: boolean(source.cached, `${path}.cached`),
+  };
 }
 
 export function decodeCachedTrackIds(value: unknown): CachedTrackIds {

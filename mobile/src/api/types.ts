@@ -798,6 +798,29 @@ export interface LyricsResponse {
   cached?: true;
 }
 
+export type LyricsTranslationLanguage =
+  | 'de' | 'en' | 'es' | 'fr' | 'it' | 'pt' | 'nl' | 'pl' | 'tr';
+
+/** One original lyric line (timestamp/text unchanged) plus its translation. */
+export interface TranslatedLyricsLine {
+  t: number;
+  text: string;
+  /** Empty for empty source lines (instrumental breaks). */
+  translation: string;
+}
+
+/** `lines` is null exactly when the lyrics already are in `language`. */
+export interface LyricsTranslationResponse {
+  deezer_id: DeezerId;
+  language: LyricsTranslationLanguage;
+  variant: 'default' | 'ai';
+  source_language: string;
+  already_in_target: boolean;
+  lines: TranslatedLyricsLine[] | null;
+  model: string;
+  cached: boolean;
+}
+
 export interface CachedTrackIds {
   ids: DeezerId[];
 }

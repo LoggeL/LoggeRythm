@@ -3788,6 +3788,79 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "LyricsTranslationResponse": {
+        "properties": {
+          "already_in_target": {
+            "title": "Already In Target",
+            "type": "boolean"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "deezer_id": {
+            "title": "Deezer Id",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "de",
+              "en",
+              "es",
+              "fr",
+              "it",
+              "pt",
+              "nl",
+              "pl",
+              "tr"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranslatedLyricsLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "source_language": {
+            "title": "Source Language",
+            "type": "string"
+          },
+          "variant": {
+            "enum": [
+              "default",
+              "ai"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deezer_id",
+          "language",
+          "variant",
+          "source_language",
+          "already_in_target",
+          "lines",
+          "model",
+          "cached"
+        ],
+        "title": "LyricsTranslationResponse",
+        "type": "object"
+      },
       "MeUpdate": {
         "properties": {
           "display_name": {
@@ -7477,6 +7550,30 @@
           "analyzed_at"
         ],
         "title": "TrackAudioMeta",
+        "type": "object"
+      },
+      "TranslatedLyricsLine": {
+        "description": "One original lyric line (timestamp and text unchanged) plus its translation.",
+        "properties": {
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "translation": {
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "text",
+          "translation"
+        ],
+        "title": "TranslatedLyricsLine",
         "type": "object"
       },
       "UnmatchedTrack": {
@@ -12553,6 +12650,110 @@
           }
         ],
         "summary": "Lyrics",
+        "tags": [
+          "lyrics"
+        ]
+      }
+    },
+    "/api/lyrics/translation": {
+      "get": {
+        "description": "Translate a track's stored lyrics line by line into ``lang``.\n\nWorks on the lyrics persisted by ``/api/lyrics`` so the translation is\nindex-aligned with exactly what the client shows; synced lines keep their\ntimestamps. Cached per track, language and variant, and redone when the\nstored source lines change.",
+        "operationId": "lyrics_translation_endpoint_api_lyrics_translation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deezer_id",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d+$",
+              "title": "Deezer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "de",
+              "enum": [
+                "de",
+                "en",
+                "es",
+                "fr",
+                "it",
+                "pt",
+                "nl",
+                "pl",
+                "tr"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "enum": [
+                "default",
+                "ai"
+              ],
+              "title": "Variant",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricsTranslationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Lyrics Translation Endpoint",
         "tags": [
           "lyrics"
         ]

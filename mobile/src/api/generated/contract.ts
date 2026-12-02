@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "79cf350ad49f7e035e4a3269b950a96009e41d9cc733ac09e10c08dd6d6c3937" as const;
+export const GENERATED_OPENAPI_SHA256 = "1f658b9ea44ae300298bdb7ca8e8a665ebda9148b8365e5532baff538a54c477" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -639,6 +639,16 @@ export interface LoginRequestWire {
   email: string;
   password: string;
 }
+export interface LyricsTranslationResponseWire {
+  already_in_target: boolean;
+  cached: boolean;
+  deezer_id: string;
+  language: "de" | "en" | "es" | "fr" | "it" | "pt" | "nl" | "pl" | "tr";
+  lines: TranslatedLyricsLineWire[] | null;
+  model: string;
+  source_language: string;
+  variant: "default" | "ai";
+}
 export interface MeUpdateWire {
   display_name?: string | null;
   email?: string | null;
@@ -1230,6 +1240,11 @@ export interface TrackAudioMetaWire {
   outro_start_sec?: number;
   peaks?: number[];
 }
+export interface TranslatedLyricsLineWire {
+  t: number;
+  text: string;
+  translation: string;
+}
 export interface UnmatchedTrackWire {
   artist?: string;
   title?: string;
@@ -1477,6 +1492,7 @@ export interface GeneratedApiSchemas {
   "InviteInfo": InviteInfoWire;
   "LikesDeduplicationResult": LikesDeduplicationResultWire;
   "LoginRequest": LoginRequestWire;
+  "LyricsTranslationResponse": LyricsTranslationResponseWire;
   "MeUpdate": MeUpdateWire;
   "OfflineLyricsEntry": OfflineLyricsEntryWire;
   "OrderUpdate": OrderUpdateWire;
@@ -1559,6 +1575,7 @@ export interface GeneratedApiSchemas {
   "TimestampedPlay": TimestampedPlayWire;
   "Track": TrackWire;
   "TrackAudioMeta": TrackAudioMetaWire;
+  "TranslatedLyricsLine": TranslatedLyricsLineWire;
   "UnmatchedTrack": UnmatchedTrackWire;
   "UserOut": UserOutWire;
   "UserSearchResult": UserSearchResultWire;
@@ -2899,6 +2916,22 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: Record<string, unknown>;
+  };
+  "lyrics_translation_endpoint_api_lyrics_translation_get": {
+    request: {
+      query: {
+        deezer_id: string;
+        lang?: "de" | "en" | "es" | "fr" | "it" | "pt" | "nl" | "pl" | "tr";
+        variant?: "default" | "ai";
+      };
+    };
+    responses: {
+      "200": LyricsTranslationResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: LyricsTranslationResponseWire;
   };
   "mark_inbox_read_api_inbox_read_post": {
     request: {
@@ -4745,6 +4778,13 @@ export const GENERATED_API_OPERATIONS = {
   "lyrics_api_lyrics_get": {
     method: "GET",
     path: "/api/lyrics",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "lyrics_translation_endpoint_api_lyrics_translation_get": {
+    method: "GET",
+    path: "/api/lyrics/translation",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],

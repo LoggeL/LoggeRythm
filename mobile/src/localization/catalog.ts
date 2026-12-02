@@ -694,6 +694,14 @@ export interface StringCatalog {
       share: string;
       shareCard: string;
       shareCardFailed: (detail: string) => string;
+      translate: string;
+      showTranslation: string;
+      hideTranslation: string;
+      translating: string;
+      translationFailed: string;
+      translationUnavailable: string;
+      translationAlreadyInLanguage: string;
+      translationMismatch: string;
     };
     sleepTimer: string;
     sleepTimerActive: (label: string) => string;
@@ -2138,6 +2146,14 @@ export const de: StringCatalog = {
       share: 'Teilen',
       shareCard: 'Songtext-Karte teilen',
       shareCardFailed: (detail) => `Songtext-Karte konnte nicht geteilt werden (${detail}).`,
+      translate: 'Übersetzen',
+      showTranslation: 'Übersetzung unter jeder Zeile anzeigen',
+      hideTranslation: 'Übersetzung ausblenden',
+      translating: 'Songtext wird übersetzt…',
+      translationFailed: 'Übersetzung fehlgeschlagen.',
+      translationUnavailable: 'Übersetzung ist auf dem Server nicht eingerichtet.',
+      translationAlreadyInLanguage: 'Der Songtext ist bereits auf Deutsch.',
+      translationMismatch: 'Die Übersetzung passt nicht zum angezeigten Songtext.',
     },
     sleepTimer: 'Sleep-Timer',
     sleepTimerActive: (label) => `Sleep-Timer aktiv: ${label}`,
@@ -3503,6 +3519,14 @@ export const en: StringCatalog = {
       share: 'Share',
       shareCard: 'Share lyrics card',
       shareCardFailed: (detail) => `Could not share the lyrics card (${detail}).`,
+      translate: 'Translate',
+      showTranslation: 'Show a translation under each line',
+      hideTranslation: 'Hide translation',
+      translating: 'Translating lyrics…',
+      translationFailed: 'Translation failed.',
+      translationUnavailable: 'Translation is not set up on the server.',
+      translationAlreadyInLanguage: 'The lyrics are already in English.',
+      translationMismatch: "The translation doesn't match the lyrics shown.",
     },
     sleepTimer: 'Sleep timer',
     sleepTimerActive: (label) => `Sleep timer active: ${label}`,

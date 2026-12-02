@@ -527,6 +527,30 @@ class StoredLyrics(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
+class StoredLyricsTranslation(Base):
+    """Groq translation of one stored lyrics variant into one target language.
+
+    ``source_hash`` fingerprints the exact source line texts that were
+    translated; when the stored lyrics change (e.g. a word-timed refresh), the
+    hash no longer matches and the translation is redone instead of serving
+    lines that no longer align with the original.
+    """
+
+    __tablename__ = "stored_lyrics_translations"
+
+    deezer_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    language: Mapped[str] = mapped_column(String(8), primary_key=True)
+    variant: Mapped[str] = mapped_column(String(16), primary_key=True)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_language: Mapped[str] = mapped_column(String(16), nullable=False)
+    already_in_target: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # JSON list of translated line texts, index-aligned with the source lines.
+    # NULL when the lyrics already are in the target language.
+    lines_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
 class StoredTrack(Base):
     __tablename__ = "stored_tracks"
 
