@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "d7973a01ade5f13d7ce75a600e0af4df50eb5ab1230ab376ac2bd731752140c0" as const;
+export const GENERATED_OPENAPI_SHA256 = "328f8742cb9feee05668b3ffa314cf96d8fd8e790dbddfef135c983f012bf7d6" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -491,6 +491,13 @@ export interface DownloadTemplateUpdateWire {
   playlist_pattern?: string | null;
   track_pattern?: string | null;
 }
+export interface FriendWire {
+  avatar_url?: string | null;
+  display_name?: string | null;
+  following: boolean;
+  follows_you: boolean;
+  id: number;
+}
 export interface FriendActivityItemWire {
   avatar_url?: string | null;
   device_name?: string | null;
@@ -582,6 +589,29 @@ export interface ImportJobStatusWire {
   type?: string;
   updated_at: string;
   url: string;
+}
+export interface InboxEntryWire {
+  cover_url?: string | null;
+  created_at: string;
+  id: number;
+  item_id: string;
+  item_type: "track" | "album" | "playlist";
+  message?: string | null;
+  read: boolean;
+  sender: SocialUserWire;
+  subtitle: string;
+  title: string;
+  track?: TrackWire | null;
+}
+export interface InboxMarkReadRequestWire {
+  ids: number[];
+}
+export interface InboxResponseWire {
+  items: InboxEntryWire[];
+  unread_count: number;
+}
+export interface InboxUnreadCountWire {
+  unread_count: number;
 }
 export interface IntegrationsStatusWire {
   google_oauth_configured: boolean;
@@ -1060,6 +1090,19 @@ export interface RestConnectTransferInWire {
   play?: boolean | null;
   target_device_id: string;
 }
+export interface SendItemRequestWire {
+  cover_url?: string | null;
+  item_id: string;
+  item_type: "track" | "album" | "playlist";
+  message?: string | null;
+  recipient_ids: number[];
+  subtitle?: string;
+  title: string;
+  track?: TrackWire | null;
+}
+export interface SendItemResultWire {
+  sent: number;
+}
 export interface ShelfWire {
   cover?: string;
   key: string;
@@ -1070,6 +1113,11 @@ export interface ShelfWire {
 export interface SocialActivityResponseWire {
   items?: FriendActivityItemWire[];
   server_time: string;
+}
+export interface SocialUserWire {
+  avatar_url?: string | null;
+  display_name?: string | null;
+  id: number;
 }
 export interface StatEntryWire {
   count: number;
@@ -1386,6 +1434,7 @@ export interface GeneratedApiSchemas {
   "DownloadTemplateList": DownloadTemplateListWire;
   "DownloadTemplateOut": DownloadTemplateOutWire;
   "DownloadTemplateUpdate": DownloadTemplateUpdateWire;
+  "Friend": FriendWire;
   "FriendActivityItem": FriendActivityItemWire;
   "Genre": GenreWire;
   "GenreChart": GenreChartWire;
@@ -1397,6 +1446,10 @@ export interface GeneratedApiSchemas {
   "ImportJobCreate": ImportJobCreateWire;
   "ImportJobDetail": ImportJobDetailWire;
   "ImportJobStatus": ImportJobStatusWire;
+  "InboxEntry": InboxEntryWire;
+  "InboxMarkReadRequest": InboxMarkReadRequestWire;
+  "InboxResponse": InboxResponseWire;
+  "InboxUnreadCount": InboxUnreadCountWire;
   "IntegrationsStatus": IntegrationsStatusWire;
   "InviteInfo": InviteInfoWire;
   "LikesDeduplicationResult": LikesDeduplicationResultWire;
@@ -1464,8 +1517,11 @@ export interface GeneratedApiSchemas {
   "RestConnectCommandIn": RestConnectCommandInWire;
   "RestConnectCommandOut": RestConnectCommandOutWire;
   "RestConnectTransferIn": RestConnectTransferInWire;
+  "SendItemRequest": SendItemRequestWire;
+  "SendItemResult": SendItemResultWire;
   "Shelf": ShelfWire;
   "SocialActivityResponse": SocialActivityResponseWire;
+  "SocialUser": SocialUserWire;
   "StatEntry": StatEntryWire;
   "StatsArtistRef": StatsArtistRefWire;
   "StatusInfo": StatusInfoWire;
@@ -2092,6 +2148,20 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "follow_user_api_users__user_id__follow_put": {
+    request: {
+      path: {
+        user_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "following_contains_api_me_following_artists_contains_get": {
     request: {
       query?: {
@@ -2455,6 +2525,15 @@ export interface GeneratedApiOperations {
     };
     response: Record<string, unknown>;
   };
+  "inbox_unread_count_api_inbox_unread_count_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": InboxUnreadCountWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: InboxUnreadCountWire;
+  };
   "index__get": {
     request: Record<never, never>;
     responses: {
@@ -2579,6 +2658,15 @@ export interface GeneratedApiOperations {
     };
     response: ArtistSummaryWire[];
   };
+  "list_friends_api_me_friends_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": FriendWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: FriendWire[];
+  };
   "list_import_jobs_api_resolve_jobs_get": {
     request: Record<never, never>;
     responses: {
@@ -2587,6 +2675,20 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
     };
     response: ImportJobStatusWire[];
+  };
+  "list_inbox_api_inbox_get": {
+    request: {
+      query?: {
+        limit?: number;
+      };
+    };
+    responses: {
+      "200": InboxResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: InboxResponseWire;
   };
   "list_invites_api_admin_invites_get": {
     request: Record<never, never>;
@@ -2716,6 +2818,18 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: Record<string, unknown>;
+  };
+  "mark_inbox_read_api_inbox_read_post": {
+    request: {
+      body: InboxMarkReadRequestWire;
+    };
+    responses: {
+      "200": InboxUnreadCountWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: InboxUnreadCountWire;
   };
   "me_api_auth_me_get": {
     request: Record<never, never>;
@@ -3292,6 +3406,18 @@ export interface GeneratedApiOperations {
     };
     response: RestConnectCommandOutWire;
   };
+  "send_item_api_inbox_post": {
+    request: {
+      body: SendItemRequestWire;
+    };
+    responses: {
+      "201": SendItemResultWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: SendItemResultWire;
+  };
   "set_avatar_api_me_avatar_put": {
     request: {
       body: Body_set_avatar_api_me_avatar_putWire;
@@ -3550,6 +3676,20 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         artist_id: string;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
+  "unfollow_user_api_users__user_id__follow_delete": {
+    request: {
+      path: {
+        user_id: number;
       };
     };
     responses: {
@@ -4030,6 +4170,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: ["application/json"],
     successStatuses: [204],
   },
+  "follow_user_api_users__user_id__follow_put": {
+    method: "PUT",
+    path: "/api/users/{user_id}/follow",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
   "following_contains_api_me_following_artists_contains_get": {
     method: "GET",
     path: "/api/me/following/artists/contains",
@@ -4240,6 +4387,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "inbox_unread_count_api_inbox_unread_count_get": {
+    method: "GET",
+    path: "/api/inbox/unread-count",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "index__get": {
     method: "GET",
     path: "/",
@@ -4310,9 +4464,23 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "list_friends_api_me_friends_get": {
+    method: "GET",
+    path: "/api/me/friends",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "list_import_jobs_api_resolve_jobs_get": {
     method: "GET",
     path: "/api/resolve/jobs",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "list_inbox_api_inbox_get": {
+    method: "GET",
+    path: "/api/inbox",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -4399,6 +4567,13 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/lyrics",
     auth: "required",
     requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "mark_inbox_read_api_inbox_read_post": {
+    method: "POST",
+    path: "/api/inbox/read",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
   "me_api_auth_me_get": {
@@ -4702,6 +4877,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
+  "send_item_api_inbox_post": {
+    method: "POST",
+    path: "/api/inbox",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [201],
+  },
   "set_avatar_api_me_avatar_put": {
     method: "PUT",
     path: "/api/me/avatar",
@@ -4838,6 +5020,13 @@ export const GENERATED_API_OPERATIONS = {
   "unfollow_artist_api_me_following_artists__artist_id__delete": {
     method: "DELETE",
     path: "/api/me/following/artists/{artist_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "unfollow_user_api_users__user_id__follow_delete": {
+    method: "DELETE",
+    path: "/api/users/{user_id}/follow",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],

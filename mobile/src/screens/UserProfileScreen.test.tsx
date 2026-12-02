@@ -30,6 +30,7 @@ vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../config', () => ({ getCurrentApiBase: () => 'https://music.example.test' }));
 vi.mock('../data', () => ({ musicQueries: { publicProfile: vi.fn() } }));
 vi.mock('../hooks/useBottomInset', () => ({ useBottomInset: () => 96 }));
+vi.mock('../components/social/FollowUserButton', () => ({ FollowUserButton: 'FollowUserButton' }));
 vi.mock('../tv', () => ({ TvFocusScope: 'TvFocusScope', useTvEnvironment: () => ({ isTv: false }) }));
 
 const profile: PublicProfile = {

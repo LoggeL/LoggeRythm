@@ -12,7 +12,9 @@ import {
 } from '../components/ui/PressableScale';
 import { getCurrentApiBase } from '../config';
 import { strings } from '../localization';
+import { sendToFriendStrings } from '../localization/sendToFriendStrings';
 import { stackTransitionOptions } from '../navigationPolicy';
+import { useInboxUnreadCount, useSocialScope } from '../social/sendToFriend/queries';
 import { colors, metrics, opacity, radii, spacing, typography } from '../theme';
 import { androidUpdateAttention, useAndroidUpdateSnapshot } from '../update/androidUpdateStore';
 import { useTvEnvironment } from '../tv';
@@ -65,6 +67,8 @@ export function ProfileButton() {
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const updateAttention = androidUpdateAttention(useAndroidUpdateSnapshot());
   const updateNeedsAttention = updateAttention !== 'none';
+  // Unread "Gesendet an dich" items mark the avatar too (the update dot wins).
+  const inboxUnread = useInboxUnreadCount(useSocialScope()).data ?? 0;
   const [focusController] = useState(createFocusRingController);
   const avatarValue = user?.avatar_url ?? null;
   const avatar =
@@ -90,7 +94,9 @@ export function ProfileButton() {
           ? strings.navigation.openProfileUpdateFailed
           : updateAttention === 'update-available'
             ? strings.navigation.openProfileUpdateAvailable
-            : strings.navigation.openProfile
+            : inboxUnread > 0
+              ? sendToFriendStrings.avatar.openProfileUnread(inboxUnread)
+              : strings.navigation.openProfile
       }
       android_ripple={{
         color: colors.fillStrong,
@@ -116,6 +122,14 @@ export function ProfileButton() {
       {updateNeedsAttention ? (
         <View
           testID="profile-update-dot"
+          accessible={false}
+          importantForAccessibility="no"
+          pointerEvents="none"
+          style={styles.updateDot}
+        />
+      ) : inboxUnread > 0 ? (
+        <View
+          testID="profile-inbox-dot"
           accessible={false}
           importantForAccessibility="no"
           pointerEvents="none"

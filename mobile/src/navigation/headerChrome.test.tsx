@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   isReady: vi.fn(),
   alert: vi.fn(),
+  unread: 0,
 }));
 
 vi.mock('react', async () => {
@@ -54,6 +55,15 @@ vi.mock('../localization', () => ({
 vi.mock('./rootNavigation', () => ({
   rootNavigation: { isReady: mocks.isReady, navigate: mocks.navigate },
 }));
+vi.mock('../social/sendToFriend/queries', () => ({
+  useSocialScope: () => 'scope',
+  useInboxUnreadCount: () => ({ data: mocks.unread }),
+}));
+vi.mock('../localization/sendToFriendStrings', () => ({
+  sendToFriendStrings: {
+    avatar: { openProfileUnread: (count: number) => `Open profile, ${count} new` },
+  },
+}));
 vi.mock('../update/androidUpdateStore', () => ({
   useAndroidUpdateSnapshot: () => mocks.snapshot,
   androidUpdateAttention: mocks.attention,
@@ -70,6 +80,24 @@ describe('ProfileButton update dot', () => {
     mocks.navigate.mockReset();
     mocks.isReady.mockReset();
     mocks.alert.mockReset();
+    mocks.unread = 0;
+  });
+
+  it('marks the avatar for unread items sent to you, below an update', () => {
+    mocks.attention.mockReturnValue('none');
+    mocks.unread = 2;
+
+    const rendered = ProfileButton();
+
+    expect(byTestId(rendered, 'profile-access').props.accessibilityLabel).toBe('Open profile, 2 new');
+    expect(byTestId(rendered, 'profile-inbox-dot').props.accessible).toBe(false);
+    expect(queryByTestId(rendered, 'profile-update-dot')).toBeNull();
+
+    mocks.attention.mockReturnValue('update-available');
+    const withUpdate = ProfileButton();
+    expect(byTestId(withUpdate, 'profile-access').props.accessibilityLabel)
+      .toBe('Open profile, app update available');
+    expect(queryByTestId(withUpdate, 'profile-inbox-dot')).toBeNull();
   });
 
   it('shows no dot and the plain label while nothing waits in the profile', () => {

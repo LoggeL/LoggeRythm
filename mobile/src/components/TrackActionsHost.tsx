@@ -33,7 +33,7 @@ import {
 } from '../offline/runtime';
 import { refreshBrowseTree, refreshOfflineBrowseTree } from '../player/browseTree';
 import { reportPlayerNotice } from '../player/notices';
-import { shareTrack } from '../share/outboundShare';
+import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import { layout, spacing } from '../theme';
 import { isTvMode, tvFocusRegistry } from '../tv';
 import {
@@ -66,7 +66,6 @@ type PendingSheetAction =
   | TrackQueueAction
   | 'download'
   | 'remove-download'
-  | 'share'
   | 'remove';
 
 function autoRefreshNotice(): void {
@@ -346,29 +345,12 @@ export default function TrackActionsHost() {
       });
   };
 
+  // Teilen opens the shared share sheet: the web link or "An Freund:in senden".
   const runShareAction = () => {
     if (request === null || pending) return;
-    const actionRequest = request;
-    setRuntimeError(null);
-    setPendingAction({ requestId: actionRequest.requestId, action: 'share' });
-    void shareTrack(actionRequest.track)
-      .then(() => {
-        if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
-        AccessibilityInfo.announceForAccessibility(
-          strings.trackActions.shareSucceeded(actionRequest.track.title),
-        );
-        dismissTrackActions(actionRequest.requestId);
-      })
-      .catch((error) => {
-        if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
-          setRuntimeError(trackActionFailureMessage('share', error));
-        }
-      })
-      .finally(() => {
-        setPendingAction((current) =>
-          current?.requestId === actionRequest.requestId ? null : current,
-        );
-      });
+    const track = request.track;
+    dismissTrackActions(request.requestId);
+    openShareSheet({ kind: 'track', track });
   };
 
   const openPlaylists = () => {
@@ -523,7 +505,6 @@ export default function TrackActionsHost() {
       label: strings.trackActions.share,
       icon: 'share-variant',
       disabled: pending,
-      busy: activePendingAction === 'share',
       onPress: runShareAction,
     },
     'open-visualizer': {

@@ -737,3 +737,50 @@ class DataMigration(Base):
 
     name: Mapped[str] = mapped_column(String(120), primary_key=True)
     applied_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class UserFollow(Base):
+    """One account following another inside LoggeRythm (directed edge).
+
+    Following is what makes someone a friend for "An Freund:in senden": an
+    item may go to accounts the sender follows or that follow the sender.
+    """
+
+    __tablename__ = "user_follows"
+    __table_args__ = (
+        UniqueConstraint("follower_id", "followee_id", name="uq_user_follow_pair"),
+        Index("ix_user_follows_followee", "followee_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    followee_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class InboxItem(Base):
+    """A track, album or playlist one account sent to another ("Gesendet an dich").
+
+    Title, subtitle and cover are a snapshot taken at send time so the inbox
+    renders without catalog lookups; a sent track also keeps its full Track
+    JSON so the recipient can play it directly.
+    """
+
+    __tablename__ = "inbox_items"
+    __table_args__ = (
+        Index("ix_inbox_items_recipient_created", "recipient_id", "created_at"),
+        Index("ix_inbox_items_recipient_read", "recipient_id", "read_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    item_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    subtitle: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    cover_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    track_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message: Mapped[str | None] = mapped_column(String(280), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

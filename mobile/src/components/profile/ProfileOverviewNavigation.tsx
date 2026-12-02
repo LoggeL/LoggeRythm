@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { triggerHaptic } from '../../hooks/useHaptics';
+import { sendToFriendStrings } from '../../localization/sendToFriendStrings';
 import { accountStrings } from '../../screens/accountStrings';
+import { useInboxUnreadCount, useSocialScope } from '../../social/sendToFriend/queries';
+import InboxSheet from '../social/InboxSheet';
 import { colors, layout, metrics, radii, spacing } from '../../theme';
 import { TvFocusable, useTvEnvironment } from '../../tv';
 import {
@@ -37,8 +40,15 @@ export function profileAccountAppAttention(
   return 'none';
 }
 
+/** "Gesendet an dich" entry: unread count from the inbox, and the sheet opener. */
+export interface ProfileInboxEntry {
+  unreadCount: number;
+  onOpen: () => void;
+}
+
 export interface ProfileSettingsMenuProps {
   onOpenInsights: () => void;
+  inbox?: ProfileInboxEntry;
   onOpenPlaybackSettings: () => void;
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
@@ -55,6 +65,8 @@ interface SettingsMenuRow {
   readonly title: string;
   readonly summary: string;
   readonly attention: ProfileAccountAppAttention;
+  /** Accent dot for unread content (the inbox); its count is in `summary`. */
+  readonly unread?: boolean;
   readonly onPress: () => void;
 }
 
@@ -68,6 +80,7 @@ const ROW_SEPARATOR_INSET = spacing.sm + layout.artwork.xs + spacing.sm;
  */
 export function ProfileSettingsMenuView({
   onOpenInsights,
+  inbox,
   onOpenPlaybackSettings,
   onOpenDevicesStorageSettings,
   onOpenAccountAppSettings,
@@ -84,6 +97,20 @@ export function ProfileSettingsMenuView({
     attention: 'none',
     onPress: onOpenInsights,
   };
+  const inboxRow: SettingsMenuRow | null = inbox === undefined
+    ? null
+    : {
+        testID: 'profile-open-inbox',
+        focusKey: 'profile-open-inbox',
+        icon: 'inbox-arrow-down',
+        title: sendToFriendStrings.inbox.title,
+        summary: inbox.unreadCount > 0
+          ? sendToFriendStrings.inbox.unreadSummary(inbox.unreadCount)
+          : sendToFriendStrings.inbox.summary,
+        attention: 'none',
+        unread: inbox.unreadCount > 0,
+        onPress: inbox.onOpen,
+      };
   const rows: readonly SettingsMenuRow[] = [
     {
       testID: 'profile-nav-playback',
@@ -164,6 +191,13 @@ export function ProfileSettingsMenuView({
               row.attention === 'notice' ? styles.attentionDotNotice : null,
             ]}
           />
+        ) : row.unread === true ? (
+          <View
+            testID={`${row.testID}-unread-dot`}
+            accessible={false}
+            importantForAccessibility="no"
+            style={styles.attentionDot}
+          />
         ) : null}
         <AppIcon name="chevron-right" size={20} color={colors.textMuted} />
       </TvFocusable>
@@ -174,6 +208,12 @@ export function ProfileSettingsMenuView({
     <View style={styles.sections}>
       <Surface testID="profile-insights-entry" style={styles.menuCard}>
         {renderRow(insightsRow)}
+        {inboxRow !== null ? (
+          <>
+            <ListSeparator inset={ROW_SEPARATOR_INSET} />
+            {renderRow(inboxRow)}
+          </>
+        ) : null}
       </Surface>
       <View testID="profile-settings-section" style={styles.section}>
         <SectionHeader title={copy.settingsSectionTitle} padded={false} />
@@ -190,14 +230,23 @@ export function ProfileSettingsMenuView({
   );
 }
 
-/** Settings navigation menu wired to live Android update attention state. */
+/**
+ * Settings navigation menu wired to live Android update attention state and
+ * the "Gesendet an dich" inbox (unread count + its sheet).
+ */
 export function ProfileSettingsMenu(props: ProfileSettingsMenuProps) {
   const snapshot = useAndroidUpdateSnapshot();
+  const unread = useInboxUnreadCount(useSocialScope());
+  const [inboxOpen, setInboxOpen] = useState(false);
   return (
-    <ProfileSettingsMenuView
-      {...props}
-      accountAppAttention={profileAccountAppAttention(snapshot)}
-    />
+    <>
+      <ProfileSettingsMenuView
+        {...props}
+        inbox={{ unreadCount: unread.data ?? 0, onOpen: () => setInboxOpen(true) }}
+        accountAppAttention={profileAccountAppAttention(snapshot)}
+      />
+      <InboxSheet visible={inboxOpen} onClose={() => setInboxOpen(false)} />
+    </>
   );
 }
 
