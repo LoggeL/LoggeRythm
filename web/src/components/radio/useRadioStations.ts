@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { startTrackListRadio, startTrackRadio } from "@/lib/radio";
+import { startTrackListRadio } from "@/lib/radio";
 import { usePlayerStore } from "@/store/player";
 import type { Genre, Track } from "@/types";
 
@@ -47,6 +47,8 @@ export const stationKey = {
 export interface RadioStations {
   /** The station that is being started, or null. Every other station waits. */
   startingKey: string | null;
+  /** The queue label of the station that is being started, for the on-air line. */
+  startingLabel: string | null;
   startError: RadioStartError | null;
   dismissStartError: () => void;
   startPersonal: (track: Track) => void;
@@ -54,51 +56,76 @@ export interface RadioStations {
   startGenre: (genre: Genre) => void;
 }
 
-function playFetchedStation(tracks: unknown, title: string, session: number) {
+/**
+ * Play a fetched station. Nothing changes in the player before this point, so
+ * a failed start leaves the station that was on air playing and marked.
+ * With a `seed`, the seed track opens the station and the fetched tracks
+ * follow it without duplicates.
+ */
+function playFetchedStation(tracks: unknown, label: string, session: number, seed?: Track) {
   if (!Array.isArray(tracks)) {
-    throw new Error(`Die Antwort für ${title} enthält keine gültige Titelliste.`);
+    throw new Error(`Die Antwort für ${label} enthält keine gültige Titelliste.`);
   }
   // Explicit playback elsewhere owns the player after it changes the session.
   if (usePlayerStore.getState().radioSession !== session) return;
-  if (!tracks.length) throw new Error("Für dieses Radio wurden keine Titel gefunden.");
-  startTrackListRadio(tracks, title);
+  const seen = new Set(seed ? [String(seed.id)] : []);
+  const fresh = seed
+    ? tracks.filter((item: Track) => {
+        const id = String(item.id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+    : tracks;
+  if (!fresh.length) throw new Error("Für dieses Radio wurden keine Titel gefunden.");
+  startTrackListRadio(seed ? [seed, ...fresh] : fresh, label);
+}
+
+interface Starting {
+  key: string;
+  label: string;
 }
 
 /**
  * Everything the radio shelves on Entdecken share: one single-flight starter
  * for personal, mood and genre stations, and the last start failure together
  * with the shelf it belongs to, so the page shows it where the user tapped.
+ * A start fetches first and only then replaces the queue, so the player (and
+ * the on-air line) keep the current station until the new one is ready.
  */
 export function useRadioStations(): RadioStations {
-  const [startingKey, setStartingKey] = useState<string | null>(null);
+  const [starting, setStarting] = useState<Starting | null>(null);
   const [startError, setStartError] = useState<RadioStartError | null>(null);
   // A ref reserves the request immediately, including clicks before React rerenders.
   const startingRef = useRef<string | null>(null);
 
-  async function start(shelf: RadioShelf, key: string, title: string, run: (session: number) => void | Promise<void>) {
+  async function start(shelf: RadioShelf, key: string, label: string, run: (session: number) => Promise<void>) {
     if (startingRef.current !== null) return;
     startingRef.current = key;
-    setStartingKey(key);
+    setStarting({ key, label });
     setStartError(null);
-    usePlayerStore.getState().setRadioActive(false);
-    const session = usePlayerStore.getState().radioSession;
+    const session = usePlayerStore.getState().claimRadioSession();
     try {
       await run(session);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
-      setStartError({ shelf, key, message: `${title} konnte nicht gestartet werden: ${detail}` });
+      setStartError({ shelf, key, message: `${label} konnte nicht gestartet werden: ${detail}` });
     } finally {
       startingRef.current = null;
-      setStartingKey(null);
+      setStarting(null);
     }
   }
 
   return {
-    startingKey,
+    startingKey: starting?.key ?? null,
+    startingLabel: starting?.label ?? null,
     startError,
     dismissStartError: () => setStartError(null),
     startPersonal: (track) => {
-      void start("personal", stationKey.personal(track), `${track.title}-Radio`, () => startTrackRadio(track));
+      const label = stationLabel.personal(track);
+      void start("personal", stationKey.personal(track), label, async (session) => {
+        playFetchedStation(await api.radio(String(track.id)), label, session, track);
+      });
     },
     startMood: (station) => {
       void start("mood", stationKey.mood(station), station.title, async (session) => {
@@ -106,13 +133,13 @@ export function useRadioStations(): RadioStations {
       });
     },
     startGenre: (genre) => {
-      const title = stationLabel.genre(genre);
-      void start("genre", stationKey.genre(genre), title, async (session) => {
+      const label = stationLabel.genre(genre);
+      void start("genre", stationKey.genre(genre), label, async (session) => {
         const detail = await api.genreChart(String(genre.id));
         if (detail === null || typeof detail !== "object") {
-          throw new Error(`Die Antwort für ${title} enthält keine gültige Titelliste.`);
+          throw new Error(`Die Antwort für ${label} enthält keine gültige Titelliste.`);
         }
-        playFetchedStation(detail.tracks, title, session);
+        playFetchedStation(detail.tracks, label, session);
       });
     },
   };

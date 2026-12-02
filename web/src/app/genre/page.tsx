@@ -32,9 +32,11 @@ export default function DiscoverPage() {
   // A link to a shelf (/genre#stimmungen, or the old /radio) lands on it. The
   // app scrolls its own main column and resets it on every page change, so the
   // browser's fragment scroll alone never reaches the section. An unknown
-  // fragment stays at the top, as it would in the browser.
+  // fragment stays at the top, as it would in the browser. The section ids are
+  // plain ASCII, so the raw fragment is looked up as it is: decoding it would
+  // throw on a malformed escape such as #% and take the whole page down.
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
   }, []);
   const collections = useHomeShelves("charts", null);
@@ -47,7 +49,7 @@ export default function DiscoverPage() {
     <div className={`flex flex-col gap-9 md:gap-11 ${cardStyles.singleLineCaptions}`}>
       <header>
         <h1 className="page-title">Entdecken</h1>
-        <OnAirStatus />
+        <OnAirStatus radio={radio} />
         <nav aria-label="Bereiche auf dieser Seite" className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:px-0">
           <a href="#fuer-dich" className="filter-chip shrink-0 max-sm:min-h-11">Für dich</a>
           <a href="#stimmungen" className="filter-chip shrink-0 max-sm:min-h-11">Stimmungen</a>

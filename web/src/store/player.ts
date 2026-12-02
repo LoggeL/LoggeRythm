@@ -318,6 +318,12 @@ interface PlayerState {
   // playhead alone). No-op while nothing is loaded (index < 0).
   followHostPlayback: (isPlaying: boolean, seekTo: number | null) => void;
   setRadioActive: (v: boolean) => void;
+  /**
+   * Start a new radio request without touching `radioActive`: pending station
+   * work of the previous session is superseded, while the station that is on
+   * air keeps playing (and stays marked) until the new queue replaces it.
+   */
+  claimRadioSession: () => number;
   appendToQueue: (tracks: Track[]) => void;
   toggleQueue: () => void;
   setQueueOpen: (v: boolean) => void;
@@ -603,6 +609,10 @@ export const usePlayerStore = create<PlayerState>()(
           radioActive: v,
           radioSession: s.radioSession + 1,
         })),
+      claimRadioSession: () => {
+        set((s) => ({ radioSession: s.radioSession + 1 }));
+        return get().radioSession;
+      },
       appendToQueue: (tracks) => {
         if (!tracks.length) return;
         set((s) => {

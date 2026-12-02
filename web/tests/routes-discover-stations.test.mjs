@@ -16,8 +16,6 @@ const fixture = {
   results: {},
   api: null,
   player: null,
-  trackStart: null,
-  trackStarts: [],
   listStarts: [],
   calls: [],
 };
@@ -46,6 +44,7 @@ const imports = {
     }
     export const useDeferredValue = (value) => value;
     export const useEffect = () => {};
+    export { Fragment } from ${JSON.stringify(reactUrl)};
   `),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "next/link": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Link({href, children, ...props}) { return createElement('a', {...props, href}, children); }`),
@@ -61,13 +60,9 @@ const imports = {
   "@/lib/api": moduleUrl(`export const api = {
     homeMood: (tag) => globalThis.__stationsFixture.api.homeMood(tag),
     genreChart: (id) => globalThis.__stationsFixture.api.genre(id),
+    radio: (id) => globalThis.__stationsFixture.api.radio(id),
   };`),
   "@/lib/radio": moduleUrl(`
-    export function startTrackRadio(track) {
-      const fixture = globalThis.__stationsFixture;
-      fixture.trackStarts.push(track);
-      return fixture.trackStart(track);
-    }
     export function startTrackListRadio(tracks, title) {
       globalThis.__stationsFixture.listStarts.push({tracks, title});
     }
@@ -171,7 +166,6 @@ beforeEach(() => {
     "public-playlists": success([]),
     playlists: success([]),
   };
-  fixture.trackStarts = [];
   fixture.listStarts = [];
   fixture.calls = [];
   fixture.player = {
@@ -179,13 +173,14 @@ beforeEach(() => {
     queueContext: null,
     isPlaying: false,
     radioSession: 0,
-    setRadioActive() { this.radioSession += 1; },
+    setRadioActive() { throw new Error("A station start must not switch the radio off before its queue is ready."); },
+    claimRadioSession() { this.radioSession += 1; return this.radioSession; },
   };
   fixture.api = {
     homeMood: async (tag) => { fixture.calls.push(["mood", tag]); return [track(tag)]; },
     genre: async (id) => { fixture.calls.push(["genre", id]); return { tracks: [track(id)] }; },
+    radio: async (id) => { fixture.calls.push(["radio", id]); return [track(id), track(`${id}-similar`)]; },
   };
-  fixture.trackStart = async () => {};
 });
 
 test("Entdecken reserves a single station startup before React rerenders after competing clicks", async () => {
@@ -196,7 +191,6 @@ test("Entdecken reserves a single station startup before React rerenders after c
   station(tree, "Rock-Radio").props.onClick();
   station(tree, "Song recent").props.onClick();
   assert.deepEqual(fixture.calls, [["mood", "chill"]]);
-  assert.deepEqual(fixture.trackStarts, []);
   assert.equal(fixture.player.radioSession, 1);
   assert.ok(stationButtons(render()).every((button) => button.props.disabled));
 
@@ -208,16 +202,40 @@ test("Entdecken reserves a single station startup before React rerenders after c
 
 test("personal station startup participates in the same lock as mood and genre requests", async () => {
   const request = deferred();
-  fixture.trackStart = () => request.promise;
+  fixture.api.radio = (id) => { fixture.calls.push(["radio", id]); return request.promise; };
   const tree = render();
   station(tree, "Song recent").props.onClick();
   station(tree, "Fokus-Radio").props.onClick();
   station(tree, "Rock-Radio").props.onClick();
-  assert.deepEqual(fixture.trackStarts, [track("recent")]);
-  assert.deepEqual(fixture.calls, []);
-  request.resolve();
+  assert.deepEqual(fixture.calls, [["radio", "recent"]]);
+  // Nothing plays before the station is ready.
+  assert.deepEqual(fixture.listStarts, []);
+  request.resolve([track("recent"), track("similar"), track("similar")]);
   await settle();
+  // The seed opens the station once, followed by the similar tracks without duplicates.
+  assert.deepEqual(fixture.listStarts, [{ tracks: [track("recent"), track("similar")], title: "Radio – Song recent" }]);
   assert.ok(stationButtons(render()).every((button) => !button.props.disabled));
+});
+
+test("switching stations keeps the one on air marked and the on-air line in place while the next one loads", async () => {
+  const request = deferred();
+  fixture.api.genre = () => request.promise;
+  fixture.player.radioActive = true;
+  fixture.player.isPlaying = true;
+  fixture.player.queueContext = "Chill-Radio";
+  station(render(), "Rock-Radio").props.onClick();
+  const tree = render();
+  assert.equal(station(tree, "Chill-Radio").props["aria-pressed"], true);
+  assert.match(screen(), /Startet.*Rock-Radio/);
+  request.reject(new Error("Deezer: HTTP 502"));
+  await settle();
+  // The failed switch leaves the playing station on air.
+  assert.equal(station(render(), "Chill-Radio").props["aria-pressed"], true);
+  assert.match(screen(), /On Air.*Chill-Radio/);
+});
+
+test("the on-air line reserves its place while nothing is on air", () => {
+  assert.match(screen(), /Radio aus.*Wähle unten eine Station/);
 });
 
 for (const kind of ["mood", "genre"]) {
@@ -247,7 +265,7 @@ for (const kind of ["mood", "genre"]) {
     assert.match(own, /role="alert"/);
     assert.match(own, new RegExp(`${name} konnte nicht gestartet werden: Für dieses Radio wurden keine Titel gefunden`));
     // The tapped tile names the failure; no other shelf shows the banner.
-    assert.match(own, /[Ff]ehlgeschlagen/);
+    assert.match(own, kind === "mood" ? /Start fehlgeschlagen/ : />Fehler</);
     for (const other of ["fuer-dich", "stimmungen", "genre-radios"].filter((id) => id !== (kind === "mood" ? "stimmungen" : "genre-radios"))) {
       assert.doesNotMatch(section(other), /role="alert"/);
     }
@@ -265,14 +283,37 @@ for (const kind of ["mood", "genre"]) {
   });
 }
 
-test("a failed personal station shows its cause under the personal shelf", async () => {
-  fixture.trackStart = async () => { throw new Error("Deezer: HTTP 502"); };
+test("a failed personal station shows its cause only under the personal shelf and plays nothing", async () => {
+  fixture.api.radio = async () => { throw new Error("Deezer: HTTP 502"); };
   station(render(), "Song recent").props.onClick();
   await settle();
   const own = section("fuer-dich");
   assert.match(own, /role="alert"/);
-  assert.match(own, /Song recent-Radio konnte nicht gestartet werden: Deezer: HTTP 502/);
+  assert.match(own, /Radio – Song recent konnte nicht gestartet werden: Deezer: HTTP 502/);
   assert.match(own, /Start fehlgeschlagen/);
+  assert.equal(screen().match(/role="alert"/g).length, 1);
+  assert.deepEqual(fixture.listStarts, []);
+});
+
+test("a personal station without similar tracks reports it instead of playing the seed alone", async () => {
+  fixture.api.radio = async (id) => [track(id)];
+  station(render(), "Song recent").props.onClick();
+  await settle();
+  assert.match(section("fuer-dich"), /Für dieses Radio wurden keine Titel gefunden/);
+  assert.deepEqual(fixture.listStarts, []);
+});
+
+test("a failed genre station is told right after its own card, before the next genre", async () => {
+  fixture.results.genres = success(["pop", "rock", "jazz"].map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1), picture: "" })));
+  fixture.api.genre = async () => { throw new Error("Deezer: HTTP 502"); };
+  station(render(), "Rock-Radio").props.onClick();
+  await settle();
+  const html = section("genre-radios");
+  const order = ["Pop-Radio starten", "Rock-Radio starten", "role=\"alert\"", "Jazz-Radio starten"].map((needle) => html.indexOf(needle));
+  assert.ok(order.every((at) => at >= 0), "every card and the alert render");
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(html, /<li class="col-span-full"><div role="alert"/);
+  assert.equal(html.match(/role="alert"/g).length, 1);
 });
 
 test("a failed station releases the lock, can be dismissed and clears on the next startup", async () => {
@@ -309,7 +350,7 @@ test("the station on air is marked while other stations keep their play affordan
   assert.equal(station(tree, "Rock-Radio").props["aria-pressed"], false);
   fixture.player.queueContext = "Rock-Radio";
   assert.equal(station(render(), "Rock-Radio").props["aria-pressed"], true);
-  assert.match(section("genre-radios"), /Läuft gerade/);
+  assert.match(section("genre-radios"), /On Air/);
   fixture.player.queueContext = "Radio – Song recent";
   tree = render();
   assert.equal(station(tree, "Song recent").props["aria-pressed"], true);
