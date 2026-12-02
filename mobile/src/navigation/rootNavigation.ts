@@ -83,6 +83,7 @@ const PROFILE_FAMILY_ROUTES: ReadonlySet<string> = new Set([
   'DevicesStorageSettings',
   'AccountAppSettings',
   'Insights',
+  'ListeningHistory',
 ]);
 
 /** Resolves the active destination key for the Android TV left navigation rail. */

@@ -131,6 +131,7 @@ describe('InsightsScreenView', () => {
       onPlayTrack,
       onOpenArtist,
       onOpenAlbum,
+      onOpenHistory: vi.fn(),
     });
 
     expect(formatInsightsDuration(7500)).toContain('2');
@@ -178,6 +179,7 @@ describe('InsightsScreenView', () => {
       onPlayTrack: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenAlbum: vi.fn(),
+      onOpenHistory: vi.fn(),
     });
 
     expect(byTestId(tree, 'insights-wrapped-error')).toBeDefined();
@@ -185,5 +187,39 @@ describe('InsightsScreenView', () => {
     expect(onRetryWrapped).toHaveBeenCalledOnce();
     // Existing KPIs and charts remain visible below the Wrapped error.
     expect(byTestId(tree, 'insights-kpis')).toBeDefined();
+  });
+
+  it('opens the full listening history from the entry row with or without insights', () => {
+    const base = {
+      range: '30d' as const,
+      insights: undefined,
+      wrapped: undefined,
+      wrappedPending: false,
+      wrappedError: false,
+      isPending: true,
+      isError: false,
+      refreshing: false,
+      bottomInset: 24,
+      onSelectRange: vi.fn(),
+      onRefresh: vi.fn(),
+      onOpenWrapped: vi.fn(),
+      onRetryWrapped: vi.fn(),
+      onPlayTrack: vi.fn(),
+      onOpenArtist: vi.fn(),
+      onOpenAlbum: vi.fn(),
+    };
+    // The pending skeleton animates through hooks; error and loaded cover both branches.
+    for (const state of [
+      { isPending: false, isError: true, insights: undefined },
+      { isPending: false, isError: false, insights: sampleInsights },
+    ]) {
+      const onOpenHistory = vi.fn();
+      const tree = InsightsScreenView({ ...base, ...state, onOpenHistory });
+      const entry = byTestId(tree, 'insights-history-entry');
+      expect(textContent(entry)).toEqual(['Hörverlauf', 'Alles, was du gehört hast']);
+      expect(entry.props.accessibilityRole).toBe('button');
+      (entry.props.onPress as () => void)();
+      expect(onOpenHistory).toHaveBeenCalledOnce();
+    }
   });
 });

@@ -39,6 +39,7 @@ import {
   AccountAppSettingsRoute,
   DevicesStorageSettingsRoute,
   InsightsRoute,
+  ListeningHistoryRoute,
   NowPlayingRoute,
   PartyRoute,
   PartyStartRoute,
@@ -60,6 +61,7 @@ import { useAutoLikedOfflineSync } from './offline/useAutoLikedOfflineSync';
 import { useAutoMixOfflineSync } from './offline/useAutoMixOfflineSync';
 import { useNavigationRestoration } from './navigation/useNavigationRestoration';
 import { usePlayerBootstrap } from './navigation/usePlayerBootstrap';
+import { historyStrings } from './history/historyStrings';
 import { appLinking } from './navigationLinking';
 import {
   TAB_BACK_BEHAVIOR,
@@ -424,6 +426,11 @@ export default function RootNavigator() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
     [localeRevision],
   );
+  const listeningHistoryScreenOptions = useMemo<NativeStackNavigationOptions>(
+    () => ({ title: historyStrings.title }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
+    [localeRevision],
+  );
   const partyScreenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({ title: strings.party.defaultName }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
@@ -474,6 +481,11 @@ export default function RootNavigator() {
                 name="Insights"
                 component={InsightsRoute}
                 options={insightsScreenOptions}
+              />
+              <RootStack.Screen
+                name="ListeningHistory"
+                component={ListeningHistoryRoute}
+                options={listeningHistoryScreenOptions}
               />
               <RootStack.Screen
                 name="NowPlaying"

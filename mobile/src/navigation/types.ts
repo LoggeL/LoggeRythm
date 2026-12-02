@@ -46,6 +46,8 @@ export type RootStackParams = {
   DevicesStorageSettings: undefined;
   AccountAppSettings: undefined;
   Insights: undefined;
+  /** Full listening history ("Hörverlauf"), opened from Insights. */
+  ListeningHistory: undefined;
   NowPlaying: undefined;
   Queue: undefined;
   /** Launcher shortcut (`loggerythm://party/start`): opens active Jam or starts a new one. */

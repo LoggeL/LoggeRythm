@@ -1,12 +1,14 @@
 """Personal listening statistics for the current user."""
+import base64
+import binascii
 from datetime import date, datetime, timedelta, timezone
 import re
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
 from pydantic import BeforeValidator, WithJsonSchema
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -16,6 +18,9 @@ from ..db.models import Play, User
 from ..db.session import get_db
 from ..schemas.stats import (
     MAX_SAFE_WIRE_INTEGER,
+    HistoryEntry,
+    HistoryPage,
+    HistoryRangeDeletion,
     InsightsRange,
     RecentPlay,
     StatEntry,
@@ -70,6 +75,31 @@ PlayIdempotencyKey = Annotated[
         }
     ),
 ]
+
+
+def _recent_play_from_row(p: Play) -> RecentPlay:
+    """Project one stored play row onto the strict history wire shape."""
+    return RecentPlay(
+        id=p.deezer_id,
+        title=p.title,
+        artist=p.artist,
+        artist_id=p.artist_id,
+        artists=[
+            a.model_dump()
+            for a in load_artists(p.artists_json, p.artist, p.artist_id)
+        ][:100],
+        album=p.album,
+        album_id=p.album_id,
+        cover=p.cover_url or "",
+        # Stored rows predate the strict response contract. Preserve the
+        # history item without letting a legacy negative or JavaScript-
+        # unsafe duration turn a complete history response into a
+        # response-validation 500.
+        duration_sec=min(
+            max(p.duration_sec or 0, 0),
+            MAX_SAFE_WIRE_INTEGER,
+        ),
+    )
 
 
 def _top_tracks(db: Session, where: ColumnElement[bool]) -> list[StatEntry]:
@@ -209,30 +239,7 @@ def get_stats(
         .order_by(Play.played_at.desc())
         .limit(20)
     ).all()
-    recent = [
-        RecentPlay(
-            id=p.deezer_id,
-            title=p.title,
-            artist=p.artist,
-            artist_id=p.artist_id,
-            artists=[
-                a.model_dump()
-                for a in load_artists(p.artists_json, p.artist, p.artist_id)
-            ][:100],
-            album=p.album,
-            album_id=p.album_id,
-            cover=p.cover_url or "",
-            # Stored rows predate the strict response contract. Preserve the
-            # history item without letting a legacy negative or JavaScript-
-            # unsafe duration turn the complete stats endpoint into a
-            # response-validation 500.
-            duration_sec=min(
-                max(p.duration_sec or 0, 0),
-                MAX_SAFE_WIRE_INTEGER,
-            ),
-        )
-        for p in recent_rows
-    ]
+    recent = [_recent_play_from_row(p) for p in recent_rows]
 
     return UserStats(
         total_plays=total_plays,
@@ -243,6 +250,175 @@ def get_stats(
         top_tracks_month=top_tracks_month,
         top_artists_month=top_artists_month,
     )
+
+
+_HISTORY_CURSOR_SEPARATOR = "|"
+
+
+def _encode_history_cursor(played_at: datetime, play_id: int) -> str:
+    raw = f"{_as_utc(played_at).isoformat()}{_HISTORY_CURSOR_SEPARATOR}{play_id}"
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+
+
+def _invalid_cursor(reason: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail=f"Ungültiger Verlaufs-Cursor: {reason}",
+    )
+
+
+def _decode_history_cursor(cursor: str) -> tuple[datetime, int]:
+    """Decode an opaque cursor into ``(naive UTC played_at, play id)``.
+
+    A malformed cursor is a client bug; it must fail with 422 instead of
+    silently restarting at the first page or returning an empty page.
+    """
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("utf-8")
+    except (UnicodeError, binascii.Error, ValueError) as exc:
+        raise _invalid_cursor("kein gültiges Base64") from exc
+    played_at_raw, sep, play_id_raw = raw.rpartition(_HISTORY_CURSOR_SEPARATOR)
+    if not sep or not played_at_raw or not play_id_raw.isdigit():
+        raise _invalid_cursor("erwartet Zeitstempel und Play-ID")
+    try:
+        played_at = datetime.fromisoformat(played_at_raw)
+    except ValueError as exc:
+        raise _invalid_cursor("Zeitstempel unlesbar") from exc
+    if played_at.tzinfo is None:
+        raise _invalid_cursor("Zeitstempel ohne Zeitzone")
+    play_id = int(play_id_raw)
+    if play_id < 1:
+        raise _invalid_cursor("Play-ID muss positiv sein")
+    return played_at.astimezone(timezone.utc).replace(tzinfo=None), play_id
+
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _history_entry_from_row(p: Play) -> HistoryEntry:
+    return HistoryEntry(
+        **_recent_play_from_row(p).model_dump(),
+        play_id=p.id,
+        played_at=_as_utc(p.played_at),
+    )
+
+
+def _require_aware_utc(value: datetime, name: str) -> datetime:
+    if value.tzinfo is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"{name} braucht eine Zeitzonenangabe (z. B. 'Z').",
+        )
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+@router.get("/history", response_model=HistoryPage)
+def get_history(
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, min_length=1, max_length=200),
+    q: str | None = Query(default=None, min_length=1, max_length=200),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HistoryPage:
+    """Full listening history, newest first, keyset-paginated over (played_at, id)."""
+    where: ColumnElement[bool] = Play.user_id == user.id
+    if cursor is not None:
+        cursor_at, cursor_id = _decode_history_cursor(cursor)
+        where = where & or_(
+            Play.played_at < cursor_at,
+            and_(Play.played_at == cursor_at, Play.id < cursor_id),
+        )
+    if q is not None:
+        needle = q.strip()
+        if needle:
+            pattern = f"%{_escape_like(needle.lower())}%"
+            where = where & or_(
+                func.lower(Play.title).like(pattern, escape="\\"),
+                func.lower(Play.artist).like(pattern, escape="\\"),
+                func.lower(Play.album).like(pattern, escape="\\"),
+            )
+
+    rows = db.scalars(
+        select(Play)
+        .where(where)
+        .order_by(Play.played_at.desc(), Play.id.desc())
+        .limit(limit + 1)
+    ).all()
+    page = rows[:limit]
+    next_cursor = (
+        _encode_history_cursor(page[-1].played_at, page[-1].id)
+        if len(rows) > limit
+        else None
+    )
+    return HistoryPage(
+        items=[_history_entry_from_row(p) for p in page],
+        next_cursor=next_cursor,
+    )
+
+
+@router.delete(
+    "/history/{play_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {
+            "description": "No play with this id exists in the user's history.",
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"detail": {"type": "string"}},
+                        "required": ["detail"],
+                    }
+                }
+            },
+        },
+    },
+)
+def delete_history_entry(
+    play_id: int = Path(ge=1, le=MAX_SAFE_WIRE_INTEGER),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Remove exactly one of the user's own plays from their history."""
+    result = db.execute(
+        delete(Play).where(Play.id == play_id, Play.user_id == user.id)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Dieser Eintrag ist nicht in deinem Hörverlauf.",
+        )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/history", response_model=HistoryRangeDeletion)
+def delete_history_range(
+    since: datetime = Query(...),
+    until: datetime = Query(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HistoryRangeDeletion:
+    """Delete every own play with ``since <= played_at < until``."""
+    since_utc = _require_aware_utc(since, "since")
+    until_utc = _require_aware_utc(until, "until")
+    if until_utc <= since_utc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="until muss nach since liegen.",
+        )
+    result = db.execute(
+        delete(Play).where(
+            Play.user_id == user.id,
+            Play.played_at >= since_utc,
+            Play.played_at < until_utc,
+        )
+    )
+    deleted = int(result.rowcount)
+    db.commit()
+    return HistoryRangeDeletion(deleted=deleted)
 
 
 @router.get("/stats/insights", response_model=UserStatsInsights)
@@ -378,18 +554,7 @@ def get_stats_insights(
     ).all()
     recent_plays = [
         TimestampedPlay(
-            id=p.deezer_id,
-            title=p.title,
-            artist=p.artist,
-            artist_id=p.artist_id,
-            artists=[
-                a.model_dump()
-                for a in load_artists(p.artists_json, p.artist, p.artist_id)
-            ][:100],
-            album=p.album,
-            album_id=p.album_id,
-            cover=p.cover_url or "",
-            duration_sec=min(max(p.duration_sec or 0, 0), MAX_SAFE_WIRE_INTEGER),
+            **_recent_play_from_row(p).model_dump(),
             played_at=_as_utc(p.played_at),
         )
         for p in recent_rows
