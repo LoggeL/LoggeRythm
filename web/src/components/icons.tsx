@@ -809,6 +809,36 @@ export function UserPlusIcon(props: IconProps) {
   );
 }
 
+export function UserCheckIcon(props: IconProps) {
+  return (
+    <svg {...strokeIcon} {...props}>
+      <circle cx="9.5" cy="8" r="3.5" />
+      <path d="M3 19.5a6.5 6.5 0 0113 0" />
+      <path d="M16 10l2 2 4-4" />
+    </svg>
+  );
+}
+
+/** Paper plane: "An Freund:in senden". */
+export function SendIcon(props: IconProps) {
+  return (
+    <svg {...strokeIcon} {...props}>
+      <path d="M21 3L10 14" />
+      <path d="M21 3l-7 18-4-7-7-4 18-7z" />
+    </svg>
+  );
+}
+
+/** Tray: the "Gesendet an dich" inbox. */
+export function InboxIcon(props: IconProps) {
+  return (
+    <svg {...strokeIcon} {...props}>
+      <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+      <path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z" />
+    </svg>
+  );
+}
+
 export function LinkIcon(props: IconProps) {
   return (
     <svg {...strokeIcon} {...props}>

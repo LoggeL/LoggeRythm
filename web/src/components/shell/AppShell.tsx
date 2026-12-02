@@ -17,6 +17,7 @@ import PwaBanner from "@/components/PwaBanner";
 import QueueSidebar from "@/components/QueueSidebar";
 import CommandPalette from "@/components/CommandPalette";
 import AddToPlaylistModal from "@/components/AddToPlaylistModal";
+import SendToFriendModal from "@/components/social/SendToFriendModal";
 import SaveAsPlaylistModal from "@/components/SaveAsPlaylistModal";
 import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
 import Lyrics from "@/components/Lyrics";
@@ -206,6 +207,7 @@ function Workspace({ children }: { children: React.ReactNode }) {
           <MobileNav />
           <CommandPalette />
           <AddToPlaylistModal />
+          <SendToFriendModal />
           <SaveAsPlaylistModal />
           <DeviceSelectorHost />
           <SleepTimerHost />

@@ -10,7 +10,8 @@ import { trackDownloadUrl } from "@/lib/api";
 import { startTrackRadio } from "@/lib/radio";
 import { useMe } from "@/hooks/useAuth";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
-import { DownloadIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
+import { DownloadIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, SendIcon, TrashIcon, UserIcon } from "@/components/icons";
+import { openSendToFriend } from "@/store/sendToFriend";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 
@@ -72,6 +73,12 @@ export function useTrackMenuItems(
       label: "Zu Playlist hinzufügen…",
       icon: <PlusIcon {...ICON} />,
       onClick: () => openAddToPlaylist(track),
+    });
+  if (me?.is_approved || me?.is_admin)
+    items.push({
+      label: "An Freund:in senden…",
+      icon: <SendIcon {...ICON} />,
+      onClick: () => openSendToFriend({ kind: "track", track }),
     });
   if (track.album_id)
     items.push({

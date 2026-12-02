@@ -9,7 +9,9 @@ import { usePlayerStore } from "@/store/player";
 import TrackRow from "@/components/TrackRow";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
-import { DownloadIcon, DownloadedIcon, SpinnerIcon, UserIcon } from "@/components/icons";
+import { DownloadIcon, DownloadedIcon, SendIcon, SpinnerIcon, UserIcon } from "@/components/icons";
+import { useCanUseSocial } from "@/hooks/useSendToFriend";
+import { openSendToFriend } from "@/store/sendToFriend";
 import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionPageState from "@/app/playlist/_components/CollectionPageState";
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
@@ -56,7 +58,16 @@ function AlbumView({ album }: { album: Album }) {
   });
   const queueAll = useQueueAllItem(tracks);
   const savePlaylist = useSaveAsPlaylistItem(album.title, tracks, `Album von ${album.artist}`);
+  const canSend = useCanUseSocial();
   const menu = [queueAll, savePlaylist];
+  if (canSend) {
+    menu.push({
+      label: "An Freund:in senden…",
+      icon: <SendIcon width={18} height={18} />,
+      onClick: () =>
+        openSendToFriend({ kind: "album", albumId: album.id, title: album.title, artist: album.artist, cover: album.cover || null }),
+    });
+  }
   if (album.artist_id) {
     menu.push({ label: "Zum Künstler", icon: <UserIcon width={18} height={18} />, separated: true, onClick: () => router.push(`/artist/${album.artist_id}`) });
   }
