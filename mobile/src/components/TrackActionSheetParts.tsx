@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { strings } from '../localization';
+import type { TrackSheetStatsLine } from '../screens/personalStatsModel';
 import { colors, layout, metrics, opacity, radii, spacing, typography } from '../theme';
 import AppIcon, { type AppIconName } from './AppIcon';
 import {
@@ -107,6 +108,8 @@ export interface TrackActionsHeaderProps {
   back?: { label: string; onPress: () => void; testID: string };
   closeDisabled: boolean;
   onClose: () => void;
+  /** The listener's own plays of the track („7× gehört · zuletzt gestern"); null hides the line. */
+  statsLine?: TrackSheetStatsLine | null;
 }
 
 /** Sheet header: what the actions apply to, plus the explicit close control. */
@@ -117,6 +120,7 @@ export function TrackActionsHeader({
   back,
   closeDisabled,
   onClose,
+  statsLine = null,
 }: TrackActionsHeaderProps) {
   return (
     <View style={styles.header}>
@@ -138,6 +142,17 @@ export function TrackActionsHeader({
         <AppText variant="callout" color="secondary" numberOfLines={1}>
           {subtitle}
         </AppText>
+        {statsLine === null ? null : (
+          <AppText
+            testID="track-actions-play-stats"
+            variant="caption"
+            color={statsLine.kind === 'error' ? 'danger' : 'muted'}
+            accessibilityState={{ busy: statsLine.kind === 'loading' }}
+            numberOfLines={1}
+          >
+            {statsLine.text}
+          </AppText>
+        )}
       </View>
       <IconButton
         testID="track-actions-close"

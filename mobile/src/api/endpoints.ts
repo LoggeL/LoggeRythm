@@ -78,6 +78,14 @@ import {
   decodeUserStatsInsights,
 } from './decoders';
 import { decodeListeningStatsWire } from '../data/mappers/listeningStats';
+import {
+  decodePersonalArtistStatsWire,
+  decodePersonalTrackStatsWire,
+  mapPersonalArtistStatsWire,
+  mapPersonalTrackStatsWire,
+  requirePersonalStatsId,
+} from '../data/mappers/personalStats';
+import type { PersonalArtistStats, PersonalTrackStats } from '../domain/listeningStats';
 import { decodeWrappedReport } from '../data/mappers/wrapped';
 import type {
   AddedTracksResult,
@@ -1393,6 +1401,32 @@ export function getStatsInsights(
       decode: decodeUserStatsInsights,
     },
   );
+}
+
+/** GET /api/me/stats/artists/{artist_id}: the caller's own plays of one (primary) artist. */
+export async function getPersonalArtistStats(
+  artistId: string,
+  signal?: AbortSignal,
+): Promise<PersonalArtistStats> {
+  const id = requirePersonalStatsId(artistId, 'Personal stats artist id');
+  const wire = await requestGeneratedOperation(
+    'get_personal_artist_stats_api_me_stats_artists__artist_id__get',
+    { request: { path: { artist_id: id } }, signal, decode: decodePersonalArtistStatsWire },
+  );
+  return mapPersonalArtistStatsWire(wire, id);
+}
+
+/** GET /api/me/stats/tracks/{deezer_id}: how often and when the caller played one track. */
+export async function getPersonalTrackStats(
+  deezerId: string,
+  signal?: AbortSignal,
+): Promise<PersonalTrackStats> {
+  const id = requirePersonalStatsId(deezerId, 'Personal stats track id');
+  const wire = await requestGeneratedOperation(
+    'get_personal_track_stats_api_me_stats_tracks__deezer_id__get',
+    { request: { path: { deezer_id: id } }, signal, decode: decodePersonalTrackStatsWire },
+  );
+  return mapPersonalTrackStatsWire(wire, id);
 }
 
 export function getStatsWrapped(

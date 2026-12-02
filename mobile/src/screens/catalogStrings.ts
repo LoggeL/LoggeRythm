@@ -111,6 +111,24 @@ export interface CatalogScreenStrings {
     startTagRadio: (tag: string) => string;
     tagRadioFailed: (tag: string) => string;
     tagRadioEmpty: (tag: string) => string;
+    /** „Du & {Name}": the listener's own plays of this artist. */
+    personal: {
+      title: (name: string) => string;
+      plays: (count: number) => string;
+      listeningTime: (hours: number, minutes: number) => string;
+      listeningUnderMinute: string;
+      since: (monthYear: string) => string;
+      lastPlayed: (relative: string) => string;
+      loading: string;
+      failed: string;
+      topTracks: string;
+      showAll: string;
+      showLess: string;
+      showAllLabel: (count: number) => string;
+      trackBadge: (count: number) => string;
+      trackBadgeLabel: (count: number) => string;
+      contextLabel: (name: string) => string;
+    };
   };
 }
 
@@ -232,6 +250,26 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       startTagRadio: (tag) => `${tag}-Radio starten`,
       tagRadioFailed: (tag) => `${tag}-Radio konnte nicht gestartet werden.`,
       tagRadioEmpty: (tag) => `Für „${tag}“ wurden keine Radio-Titel gefunden.`,
+      personal: {
+        title: (name) => `Du & ${name}`,
+        plays: (count) => `${count.toLocaleString('de-DE')}× gehört`,
+        listeningTime: (hours, minutes) => {
+          if (hours === 0) return `${minutes} Min.`;
+          return minutes === 0 ? `${hours} Std.` : `${hours} Std. ${minutes} Min.`;
+        },
+        listeningUnderMinute: 'unter 1 Min.',
+        since: (monthYear) => `seit ${monthYear}`,
+        lastPlayed: (relative) => `zuletzt ${relative}`,
+        loading: 'Deine Hörstatistik wird geladen…',
+        failed: 'Deine Hörstatistik konnte nicht geladen werden.',
+        topTracks: 'Deine meistgehörten',
+        showAll: 'Alle anzeigen',
+        showLess: 'Weniger anzeigen',
+        showAllLabel: (count) => `Alle ${count} meistgehörten Titel anzeigen`,
+        trackBadge: (count) => `${count.toLocaleString('de-DE')}×`,
+        trackBadgeLabel: (count) => `${count.toLocaleString('de-DE')}-mal gehört`,
+        contextLabel: (name) => `Deine meistgehörten von ${name}`,
+      },
     },
   },
   en: {
@@ -353,6 +391,27 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       startTagRadio: (tag) => `Start ${tag} radio`,
       tagRadioFailed: (tag) => `Could not start ${tag} radio.`,
       tagRadioEmpty: (tag) => `No radio tracks found for “${tag}”.`,
+      personal: {
+        title: (name) => `You & ${name}`,
+        plays: (count) => `${count.toLocaleString('en-US')}× played`,
+        listeningTime: (hours, minutes) => {
+          if (hours === 0) return `${minutes} min`;
+          return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+        },
+        listeningUnderMinute: 'under 1 min',
+        since: (monthYear) => `since ${monthYear}`,
+        lastPlayed: (relative) => `last played ${relative}`,
+        loading: 'Loading your listening stats…',
+        failed: 'Could not load your listening stats.',
+        topTracks: 'Your most played',
+        showAll: 'Show all',
+        showLess: 'Show less',
+        showAllLabel: (count) => `Show all ${count} most played tracks`,
+        trackBadge: (count) => `${count.toLocaleString('en-US')}×`,
+        trackBadgeLabel: (count) =>
+          `played ${count.toLocaleString('en-US')} ${count === 1 ? 'time' : 'times'}`,
+        contextLabel: (name) => `Your most played by ${name}`,
+      },
     },
   },
 };

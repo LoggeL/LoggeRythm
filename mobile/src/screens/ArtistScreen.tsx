@@ -6,6 +6,7 @@ import type { Track } from '../api/types';
 import { ArtistFooter } from '../components/catalog/ArtistFooter';
 import { ArtistHero } from '../components/catalog/ArtistHero';
 import { ArtistLikedTracksHeader } from '../components/catalog/ArtistLikedTracksHeader';
+import { ArtistPersonalStatsCard } from '../components/catalog/ArtistPersonalStatsCard';
 import { ArtistSongSearchHeader } from '../components/catalog/ArtistSongSearchHeader';
 import { ArtistVirtualizedList } from '../components/catalog/ArtistVirtualizedList';
 import { CatalogTrackRow } from '../components/catalog/CatalogCards';
@@ -118,6 +119,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   // so the liked block follows a like/unlike made anywhere in the app at once.
   const likes = useQuery(musicQueries.likes(scope));
   const [likedExpanded, setLikedExpanded] = useState(false);
+  const [personalExpanded, setPersonalExpanded] = useState(false);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [busyTag, setBusyTag] = useState<string | null>(null);
   const artistLoadedName = artistName;
@@ -147,6 +149,8 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     ...musicQueries.trackPlayCounts(trackPlayRequest),
     enabled: hasPopularTracks,
   });
+  // „Du & {Name}": the listener's own plays of this artist (primary credit).
+  const personalStats = useQuery(musicQueries.personalArtistStats(scope, artistId));
 
   const likedSectionVisible = artistLikedSectionVisible(
     { hasData: likes.data !== undefined, ...catalogQueryFlags(likes) },
@@ -163,6 +167,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
       artist.refetch(), top.refetch(), albums.refetch(), related.refetch(),
       follow.state.refetch(),
       likes.refetch(),
+      personalStats.refetch(),
       ...(aboutEnabled ? [about.refetch()] : []),
       ...(hasPopularTracks ? [trackPlays.refetch()] : []),
       ...(songSearch.enabled ? [songSearch.search.refetch()] : []),
@@ -174,6 +179,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     follow.state,
     hasPopularTracks,
     likes,
+    personalStats,
     songSearch.enabled,
     songSearch.search,
     trackPlays,
@@ -229,6 +235,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
       id: artistTrackPlaybackContextId(artistId, 'popular'),
       label: contextLabel,
     });
+  const personalContextId = artistTrackPlaybackContextId(artistId, 'personal');
   const playArtistRow = (tracks: Track[], index: number, contextId: string) =>
     playRow(tracks, index, { type: 'artist', id: contextId, label: contextLabel });
 
@@ -263,6 +270,25 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         refreshIndicator={false}
         onRetry={() => void artist.refetch()}
       /> : null}
+      {artistName ? (
+        <ArtistPersonalStatsCard
+          artistName={artistName}
+          stats={personalStats}
+          expanded={personalExpanded}
+          onToggleExpanded={() => setPersonalExpanded((value) => !value)}
+          playbackContextId={personalContextId}
+          onPlayTrack={(queue, index) =>
+            playRow(queue, index, {
+              type: 'artist',
+              id: personalContextId,
+              label: catalogStrings.artist.personal.contextLabel(artistName),
+            })}
+          onTrackActions={(track) => showTrackActions(track, setRuntimeError)}
+          onOpenAlbum={props.onOpenAlbum}
+          onOpenArtist={props.onOpenArtist}
+          now={new Date()}
+        />
+      ) : null}
       {top.data && albums.data && related.data && !artistHasContent(detail) ? (
         <EmptyState
           testID="artist-empty"

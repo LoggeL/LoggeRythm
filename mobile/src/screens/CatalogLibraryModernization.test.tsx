@@ -403,6 +403,9 @@ vi.mock('../data', () => ({
     genreChart: (id: string) => ({ queryKey: ['genreChart', id] }),
     artistAbout: (name: string) => ({ queryKey: ['artistAbout', name] }),
     trackPlayCounts: () => ({ queryKey: ['trackPlayCounts'] }),
+    personalArtistStats: (scope: string, id: string) => ({
+      queryKey: ['personalArtistStats', scope, id],
+    }),
     genre: (id: string) => ({ queryKey: ['genre', id] }),
     charts: () => ({ queryKey: ['charts'] }),
     genres: () => ({ queryKey: ['genres'] }),
@@ -1113,6 +1116,45 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     expect(byTestId(tvTree, 'artist-shuffle')).toBeDefined();
     const props = (tracksPane.props.children as React.ReactElement<{ popularTracks: Track[] }>).props;
     expect(props.popularTracks).toEqual([sampleTrack]);
+  });
+
+  it('hides „Du & {Name}" for a never-played artist and shows a retryable notice on failure', () => {
+    mocks.findCachedArtistSummary.mockReturnValue({ id: '7', name: 'Solstice', picture: '' });
+    const personal = { current: queryResult() as ReturnType<typeof queryResult> };
+    mocks.useQuery.mockImplementation((options: { queryKey: readonly unknown[] }) => (
+      options.queryKey[0] === 'personalArtistStats' ? personal.current : queryResult()
+    ));
+    const header = () => {
+      resetState();
+      const tree = ArtistScreen({ artistId: '7', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+      const list = byTestId(tree, 'artist-screen').props.children as React.ReactElement<Record<string, React.ReactNode>>;
+      return list.props.header;
+    };
+
+    personal.current = queryResult({
+      data: {
+        artistId: '7', playCount: 0, listeningSec: 0,
+        firstPlayedAt: null, lastPlayedAt: null, topTracks: [],
+      },
+      isPending: false, isFetching: false, fetchStatus: 'idle',
+    });
+    expect(queryByTestId(header(), 'artist-personal-stats')).toBeNull();
+    expect(mocks.useQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ['personalArtistStats', expect.any(String), '7'] }),
+    );
+
+    const refetch = vi.fn(async () => undefined);
+    personal.current = queryResult({
+      error: new Error('HTTP 503'), isPending: false, isFetching: false, fetchStatus: 'idle', refetch,
+    });
+    const failed = header();
+    expect(textContent(failed)).toContain(catalogStrings.artist.personal.failed);
+    const retry = elements(failed).find(
+      (element) => element.props.testID === 'artist-personal-stats-retry'
+        && typeof element.props.onRetry === 'function',
+    );
+    (retry?.props.onRetry as () => void)();
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('seeds GenreScreen compact hero instantly from cacheSeed and preserves bottomInset on TV', () => {

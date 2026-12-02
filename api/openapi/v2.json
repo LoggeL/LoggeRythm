@@ -5119,6 +5119,138 @@
         "title": "PasswordResetRequest",
         "type": "object"
       },
+      "PersonalArtistStats": {
+        "description": "The caller's own listening relationship with one (primary) artist.",
+        "properties": {
+          "artist_id": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Artist Id",
+            "type": "string"
+          },
+          "first_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Played At"
+          },
+          "last_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Played At"
+          },
+          "listening_sec": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Listening Sec",
+            "type": "integer"
+          },
+          "play_count": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Play Count",
+            "type": "integer"
+          },
+          "top_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalArtistTrackStat"
+            },
+            "maxItems": 10,
+            "title": "Top Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artist_id",
+          "play_count",
+          "listening_sec",
+          "first_played_at",
+          "last_played_at",
+          "top_tracks"
+        ],
+        "title": "PersonalArtistStats",
+        "type": "object"
+      },
+      "PersonalArtistTrackStat": {
+        "description": "One of the caller's most played tracks of an artist.",
+        "properties": {
+          "play_count": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Play Count",
+            "type": "integer"
+          },
+          "track": {
+            "$ref": "#/components/schemas/RecentPlay"
+          }
+        },
+        "required": [
+          "track",
+          "play_count"
+        ],
+        "title": "PersonalArtistTrackStat",
+        "type": "object"
+      },
+      "PersonalTrackStats": {
+        "description": "How often and when the caller played one track.",
+        "properties": {
+          "deezer_id": {
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Deezer Id",
+            "type": "string"
+          },
+          "first_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Played At"
+          },
+          "last_played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Played At"
+          },
+          "play_count": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Play Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deezer_id",
+          "play_count",
+          "first_played_at",
+          "last_played_at"
+        ],
+        "title": "PersonalTrackStats",
+        "type": "object"
+      },
       "PlayQuery": {
         "properties": {
           "artist": {
@@ -15921,6 +16053,78 @@
         ]
       }
     },
+    "/api/me/stats/artists/{artist_id}": {
+      "get": {
+        "description": "The caller's own plays of one artist: totals and most played tracks.\n\nPlays are matched by their primary ``artist_id`` (the convention of the\nInsights top artists), so both screens report the same numbers. Never\nhaving played the artist is a valid state: zero, null dates, no tracks.",
+        "operationId": "get_personal_artist_stats_api_me_stats_artists__artist_id__get",
+        "parameters": [
+          {
+            "description": "Deezer artist id; matched against the primary artist of each play.",
+            "in": "path",
+            "name": "artist_id",
+            "required": true,
+            "schema": {
+              "description": "Deezer artist id; matched against the primary artist of each play.",
+              "maxLength": 19,
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Artist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalArtistStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Personal Artist Stats",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
     "/api/me/stats/insights": {
       "get": {
         "description": "Rich personal listening insights (hours, top albums, streaks, heatmaps, discovery).",
@@ -15992,6 +16196,78 @@
           }
         ],
         "summary": "Get Stats Insights",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
+    "/api/me/stats/tracks/{deezer_id}": {
+      "get": {
+        "description": "How often and when the caller played one track (zero is a valid answer).",
+        "operationId": "get_personal_track_stats_api_me_stats_tracks__deezer_id__get",
+        "parameters": [
+          {
+            "description": "Deezer track id.",
+            "in": "path",
+            "name": "deezer_id",
+            "required": true,
+            "schema": {
+              "description": "Deezer track id.",
+              "maxLength": 19,
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "title": "Deezer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalTrackStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Personal Track Stats",
         "tags": [
           "stats"
         ]

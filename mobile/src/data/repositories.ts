@@ -70,7 +70,11 @@ import type {
   WrappedReport,
 } from '../api/types';
 import type { AlbumCard } from '../domain/catalog';
-import type { UserStats } from '../domain/listeningStats';
+import type {
+  PersonalArtistStats,
+  PersonalTrackStats,
+  UserStats,
+} from '../domain/listeningStats';
 import { mapAlbumSearchWire } from './mappers/albumSearch';
 import { mapListeningStatsWire } from './mappers/listeningStats';
 import * as savedAlbumsApi from './savedAlbums';
@@ -257,6 +261,8 @@ export interface ProfileRepository {
   getStats(signal?: AbortSignal): Promise<UserStats>;
   getStatsInsights?(range?: StatsInsightsRange, signal?: AbortSignal): Promise<UserStatsInsights>;
   getStatsWrapped?(range?: StatsInsightsRange, signal?: AbortSignal): Promise<WrappedReport>;
+  getPersonalArtistStats?(artistId: string, signal?: AbortSignal): Promise<PersonalArtistStats>;
+  getPersonalTrackStats?(deezerId: string, signal?: AbortSignal): Promise<PersonalTrackStats>;
   getSocialActivity?(signal?: AbortSignal): Promise<SocialActivityResponse>;
   updateMe(patch: MeUpdateRequest): Promise<User>;
   deleteMe(): Promise<void>;
@@ -447,6 +453,8 @@ export const musicRepository: MusicRepository = {
   getStats: async (signal) => mapListeningStatsWire(await api.getStats(signal)),
   getStatsInsights: api.getStatsInsights,
   getStatsWrapped: api.getStatsWrapped,
+  getPersonalArtistStats: api.getPersonalArtistStats,
+  getPersonalTrackStats: api.getPersonalTrackStats,
   getSocialActivity: api.getSocialActivity,
   updateMe: api.updateMe,
   deleteMe: api.deleteMe,

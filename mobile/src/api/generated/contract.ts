@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "15e05d344d9c63a6e2e3a2373013e7e41a9255fdcb0297bbbeee6a8b7a9c8233" as const;
+export const GENERATED_OPENAPI_SHA256 = "2a3924f245134f0b5062d63b2e499c4d0f6b94dcbd352d381b09078269bb49d2" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -857,6 +857,24 @@ export interface PasswordResetRequestWire {
   password: string;
   token: string;
 }
+export interface PersonalArtistStatsWire {
+  artist_id: string;
+  first_played_at: string | null;
+  last_played_at: string | null;
+  listening_sec: number;
+  play_count: number;
+  top_tracks: PersonalArtistTrackStatWire[];
+}
+export interface PersonalArtistTrackStatWire {
+  play_count: number;
+  track: RecentPlayWire;
+}
+export interface PersonalTrackStatsWire {
+  deezer_id: string;
+  first_played_at: string | null;
+  last_played_at: string | null;
+  play_count: number;
+}
 export interface PlayQueryWire {
   artist?: string;
   id: string;
@@ -1641,6 +1659,9 @@ export interface GeneratedApiSchemas {
   "PasskeySignupOptionsRequest": PasskeySignupOptionsRequestWire;
   "PasswordForgotRequest": PasswordForgotRequestWire;
   "PasswordResetRequest": PasswordResetRequestWire;
+  "PersonalArtistStats": PersonalArtistStatsWire;
+  "PersonalArtistTrackStat": PersonalArtistTrackStatWire;
+  "PersonalTrackStats": PersonalTrackStatsWire;
   "PlayQuery": PlayQueryWire;
   "PlaybackSettings": PlaybackSettingsWire;
   "PlaybackSettingsUpdate": PlaybackSettingsUpdateWire;
@@ -2636,6 +2657,34 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PartyStateWire;
+  };
+  "get_personal_artist_stats_api_me_stats_artists__artist_id__get": {
+    request: {
+      path: {
+        artist_id: string;
+      };
+    };
+    responses: {
+      "200": PersonalArtistStatsWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PersonalArtistStatsWire;
+  };
+  "get_personal_track_stats_api_me_stats_tracks__deezer_id__get": {
+    request: {
+      path: {
+        deezer_id: string;
+      };
+    };
+    responses: {
+      "200": PersonalTrackStatsWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PersonalTrackStatsWire;
   };
   "get_playlist_api_playlists__playlist_id__get": {
     request: {
@@ -4916,6 +4965,20 @@ export const GENERATED_API_OPERATIONS = {
   "get_party_api_party__code__get": {
     method: "GET",
     path: "/api/party/{code}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_personal_artist_stats_api_me_stats_artists__artist_id__get": {
+    method: "GET",
+    path: "/api/me/stats/artists/{artist_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_personal_track_stats_api_me_stats_tracks__deezer_id__get": {
+    method: "GET",
+    path: "/api/me/stats/tracks/{deezer_id}",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],

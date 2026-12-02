@@ -23,6 +23,12 @@ export function isActiveImportJob(job: Pick<ImportJobStatus, 'status'>): boolean
 
 export const LYRICS_STALE_TIME_MS = 60 * 60_000;
 export const SIMILAR_TRACKS_STALE_TIME_MS = 15 * 60_000;
+/**
+ * „Du & {Künstler}" and the track sheet's play line. Recorded plays and
+ * history deletions invalidate these explicitly; the short staleTime covers
+ * plays from other devices.
+ */
+export const PERSONAL_STATS_STALE_TIME_MS = 60_000;
 
 /**
  * Pure option factory: screens can use these with useQuery, prefetchQuery, or
@@ -527,6 +533,30 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
           }
           return repository.getStatsInsights(range, signal);
         },
+      });
+    },
+    personalArtistStats(scope: QueryScope, artistId: DeezerId) {
+      return queryOptions({
+        queryKey: queryKeys.profile.artistStats(scope, artistId),
+        queryFn: ({ signal }) => {
+          if (!repository.getPersonalArtistStats) {
+            throw new Error('ProfileRepository.getPersonalArtistStats is not configured');
+          }
+          return repository.getPersonalArtistStats(artistId, signal);
+        },
+        staleTime: PERSONAL_STATS_STALE_TIME_MS,
+      });
+    },
+    personalTrackStats(scope: QueryScope, deezerId: DeezerId) {
+      return queryOptions({
+        queryKey: queryKeys.profile.trackStats(scope, deezerId),
+        queryFn: ({ signal }) => {
+          if (!repository.getPersonalTrackStats) {
+            throw new Error('ProfileRepository.getPersonalTrackStats is not configured');
+          }
+          return repository.getPersonalTrackStats(deezerId, signal);
+        },
+        staleTime: PERSONAL_STATS_STALE_TIME_MS,
       });
     },
     statsWrapped(scope: QueryScope, range: StatsInsightsRange) {

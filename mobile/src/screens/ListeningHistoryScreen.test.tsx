@@ -343,6 +343,8 @@ describe('createHistoryActions', () => {
     seedHistory(client, 'song');
     client.setQueryData(queryKeys.profile.stats(SCOPE), { total_plays: 4 });
     client.setQueryData(queryKeys.profile.insights(SCOPE, '30d'), { play_count: 4 });
+    client.setQueryData(queryKeys.profile.artistStats(SCOPE, '9'), { playCount: 4 });
+    client.setQueryData(queryKeys.profile.trackStats(SCOPE, '1'), { playCount: 4 });
     const pending = deferred<void>();
     const deleteEntry = vi.fn(() => pending.promise);
     const removal = actions({ deleteEntry }).removeEntry(ENTRIES[1]);
@@ -354,6 +356,9 @@ describe('createHistoryActions', () => {
     await expect(removal).resolves.toBe('removed');
     expect(client.getQueryState(queryKeys.profile.stats(SCOPE))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.profile.insights(SCOPE, '30d'))?.isInvalidated).toBe(true);
+    // „Du & {Künstler}" and the track sheet's „{n}× gehört" drop the play too.
+    expect(client.getQueryState(queryKeys.profile.artistStats(SCOPE, '9'))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(queryKeys.profile.trackStats(SCOPE, '1'))?.isInvalidated).toBe(true);
     expect(notify).not.toHaveBeenCalled();
   });
 

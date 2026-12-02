@@ -37,3 +37,33 @@ export interface UserStats {
   readonly top_tracks_month: StatEntry[];
   readonly top_artists_month: StatEntry[];
 }
+
+/** One of the caller's most played tracks of an artist ("Deine meistgehörten"). */
+export interface PersonalArtistTrackStat {
+  readonly track: RecentPlay;
+  readonly playCount: number;
+}
+
+/**
+ * The caller's own relationship with one artist ("Du & {Name}"), matched by
+ * the primary artist of each play. `playCount === 0` is a real state: both
+ * dates are then null and `topTracks` is empty.
+ */
+export interface PersonalArtistStats {
+  readonly artistId: string;
+  readonly playCount: number;
+  readonly listeningSec: number;
+  /** ISO-8601 UTC. */
+  readonly firstPlayedAt: string | null;
+  /** ISO-8601 UTC. */
+  readonly lastPlayedAt: string | null;
+  readonly topTracks: PersonalArtistTrackStat[];
+}
+
+/** How often and when the caller played one track. */
+export interface PersonalTrackStats {
+  readonly deezerId: string;
+  readonly playCount: number;
+  readonly firstPlayedAt: string | null;
+  readonly lastPlayedAt: string | null;
+}

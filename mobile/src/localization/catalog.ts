@@ -962,6 +962,11 @@ export interface StringCatalog {
     playNextSucceeded: (title: string) => string;
     addToQueueSucceeded: (title: string) => string;
     startRadioSucceeded: (title: string) => string;
+    /** Secondary header line: the listener's own plays of this track. */
+    playStats: (count: number, lastPlayed: string) => string;
+    neverPlayed: string;
+    playStatsLoading: string;
+    playStatsUnavailable: string;
   };
   queue: {
     title: string;
@@ -2450,6 +2455,11 @@ export const de: StringCatalog = {
     playNextSucceeded: (title) => `„${title}“ wird als Nächstes wiedergegeben.`,
     addToQueueSucceeded: (title) => `„${title}“ wurde zur Warteschlange hinzugefügt.`,
     startRadioSucceeded: (title) => `Titelradio für „${title}“ wurde gestartet.`,
+    playStats: (count, lastPlayed) =>
+      `${count.toLocaleString('de-DE')}× gehört · zuletzt ${lastPlayed}`,
+    neverPlayed: 'Noch nie gehört',
+    playStatsLoading: 'Hörstatistik wird geladen…',
+    playStatsUnavailable: 'Statistik nicht verfügbar',
   },
   queue: {
     title: 'Warteschlange',
@@ -3825,6 +3835,11 @@ export const en: StringCatalog = {
     playNextSucceeded: (title) => `${title} will play next.`,
     addToQueueSucceeded: (title) => `${title} was added to the queue.`,
     startRadioSucceeded: (title) => `Track radio for ${title} started.`,
+    playStats: (count, lastPlayed) =>
+      `${count.toLocaleString('en-US')}× played · last played ${lastPlayed}`,
+    neverPlayed: 'Never played',
+    playStatsLoading: 'Loading listening stats…',
+    playStatsUnavailable: 'Stats unavailable',
   },
   queue: {
     title: 'Queue', upcomingCount: (count) => `${count} upcoming ${count === 1 ? 'track' : 'tracks'}`,

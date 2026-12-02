@@ -198,6 +198,19 @@ describe('music query client boundaries', () => {
     expect(client.getQueryState(publicProfile)?.isInvalidated).toBe(false);
   });
 
+  it('refreshes „Du & {Künstler}" and the track sheet line after a recorded play', async () => {
+    const client = createMusicQueryClient();
+    const artistStats = queryKeys.profile.artistStats('account-a', '27');
+    const trackStats = queryKeys.profile.trackStats('account-a', '3135556');
+    client.setQueryData(artistStats, { playCount: 1 });
+    client.setQueryData(trackStats, { playCount: 1 });
+
+    await invalidateListeningStats(client);
+
+    expect(client.getQueryState(artistStats)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(trackStats)?.isInvalidated).toBe(true);
+  });
+
   it('applies web-aligned staleTime defaults across catalog, home, library, search, and party queries', () => {
     const client = createMusicQueryClient();
 

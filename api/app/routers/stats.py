@@ -17,11 +17,16 @@ from ..auth import get_current_user
 from ..db.models import Play, User
 from ..db.session import SQLITE_CASEFOLD_FUNCTION, get_db
 from ..schemas.stats import (
+    DEEZER_ID_PATTERN,
     MAX_SAFE_WIRE_INTEGER,
+    PERSONAL_ARTIST_TOP_TRACKS,
     HistoryEntry,
     HistoryPage,
     HistoryRangeDeletion,
     InsightsRange,
+    PersonalArtistStats,
+    PersonalArtistTrackStat,
+    PersonalTrackStats,
     RecentPlay,
     StatEntry,
     TimestampedPlay,
@@ -594,6 +599,112 @@ def get_stats_insights(
         weekday_distribution=weekday,
         new_artists_count=new_artists_count,
         recent_plays=recent_plays,
+    )
+
+
+def _optional_utc(value: datetime | None) -> datetime | None:
+    return None if value is None else _as_utc(value)
+
+
+@router.get("/stats/artists/{artist_id}", response_model=PersonalArtistStats)
+def get_personal_artist_stats(
+    artist_id: str = Path(
+        pattern=DEEZER_ID_PATTERN,
+        max_length=19,
+        description="Deezer artist id; matched against the primary artist of each play.",
+    ),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PersonalArtistStats:
+    """The caller's own plays of one artist: totals and most played tracks.
+
+    Plays are matched by their primary ``artist_id`` (the convention of the
+    Insights top artists), so both screens report the same numbers. Never
+    having played the artist is a valid state: zero, null dates, no tracks.
+    """
+    where = and_(Play.user_id == user.id, Play.artist_id == artist_id)
+    dur_expr = case((Play.duration_sec > 0, Play.duration_sec), else_=0)
+    summary = db.execute(
+        select(
+            func.count(Play.id).label("play_count"),
+            func.coalesce(func.sum(dur_expr), 0).label("listening_sec"),
+            func.min(Play.played_at).label("first_at"),
+            func.max(Play.played_at).label("last_at"),
+        ).where(where)
+    ).one()
+    play_count = int(summary.play_count)
+    if play_count == 0:
+        return PersonalArtistStats(
+            artist_id=artist_id,
+            play_count=0,
+            listening_sec=0,
+            first_played_at=None,
+            last_played_at=None,
+            top_tracks=[],
+        )
+
+    count_col = func.count(Play.id).label("count")
+    last_col = func.max(Play.played_at).label("last_at")
+    ranked = db.execute(
+        select(Play.deezer_id, count_col, last_col)
+        .where(where)
+        .group_by(Play.deezer_id)
+        .order_by(count_col.desc(), last_col.desc(), Play.deezer_id.asc())
+        .limit(PERSONAL_ARTIST_TOP_TRACKS)
+    ).all()
+    top_tracks: list[PersonalArtistTrackStat] = []
+    for row in ranked:
+        latest = db.scalars(
+            select(Play)
+            .where(where, Play.deezer_id == row.deezer_id)
+            .order_by(Play.played_at.desc(), Play.id.desc())
+            .limit(1)
+        ).first()
+        if latest is None:
+            raise RuntimeError(
+                f"Play rows of track {row.deezer_id!r} vanished while building "
+                f"artist {artist_id} stats for user {user.id}"
+            )
+        top_tracks.append(
+            PersonalArtistTrackStat(
+                track=_recent_play_from_row(latest),
+                play_count=int(row.count),
+            )
+        )
+
+    return PersonalArtistStats(
+        artist_id=artist_id,
+        play_count=play_count,
+        listening_sec=min(int(summary.listening_sec), MAX_SAFE_WIRE_INTEGER),
+        first_played_at=_optional_utc(summary.first_at),
+        last_played_at=_optional_utc(summary.last_at),
+        top_tracks=top_tracks,
+    )
+
+
+@router.get("/stats/tracks/{deezer_id}", response_model=PersonalTrackStats)
+def get_personal_track_stats(
+    deezer_id: str = Path(
+        pattern=DEEZER_ID_PATTERN,
+        max_length=19,
+        description="Deezer track id.",
+    ),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PersonalTrackStats:
+    """How often and when the caller played one track (zero is a valid answer)."""
+    summary = db.execute(
+        select(
+            func.count(Play.id).label("play_count"),
+            func.min(Play.played_at).label("first_at"),
+            func.max(Play.played_at).label("last_at"),
+        ).where(Play.user_id == user.id, Play.deezer_id == deezer_id)
+    ).one()
+    return PersonalTrackStats(
+        deezer_id=deezer_id,
+        play_count=int(summary.play_count),
+        first_played_at=_optional_utc(summary.first_at),
+        last_played_at=_optional_utc(summary.last_at),
     )
 
 

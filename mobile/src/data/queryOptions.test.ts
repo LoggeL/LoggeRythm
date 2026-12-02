@@ -189,6 +189,18 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => ['90d', signal],
   },
   {
+    factory: 'personalArtistStats', repositoryMethod: 'getPersonalArtistStats',
+    option: (queries) => queries.personalArtistStats('account-a', '27'),
+    expectedKey: ['music', 'profile', 'private', 'account-a', 'artist', '27', 'stats'],
+    expectedArguments: (signal) => ['27', signal],
+  },
+  {
+    factory: 'personalTrackStats', repositoryMethod: 'getPersonalTrackStats',
+    option: (queries) => queries.personalTrackStats('account-a', '3135556'),
+    expectedKey: ['music', 'profile', 'private', 'account-a', 'track', '3135556', 'stats'],
+    expectedArguments: (signal) => ['3135556', signal],
+  },
+  {
     factory: 'socialActivity', repositoryMethod: 'getSocialActivity',
     option: (queries) => queries.socialActivity('account-a'),
     expectedKey: ['music', 'social', 'account-a', 'activity'],

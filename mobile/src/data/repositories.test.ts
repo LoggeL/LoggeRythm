@@ -85,6 +85,8 @@ const endpoints = vi.hoisted(() => ({
   getStats: vi.fn(),
   getStatsInsights: vi.fn(),
   getStatsWrapped: vi.fn(),
+  getPersonalArtistStats: vi.fn(),
+  getPersonalTrackStats: vi.fn(),
   getSocialActivity: vi.fn(),
   updateMe: vi.fn(),
   deleteMe: vi.fn(),

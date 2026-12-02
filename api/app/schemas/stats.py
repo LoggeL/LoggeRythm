@@ -154,3 +154,87 @@ class UserStatsInsights(BaseModel):
     weekday_distribution: list[NonNegativeCount] = Field(min_length=7, max_length=7)
     new_artists_count: NonNegativeCount = 0
     recent_plays: list[TimestampedPlay] = Field(default_factory=list, max_length=50)
+
+
+# Deezer catalog ids are positive decimal integers (at most int64 digits).
+DEEZER_ID_PATTERN = r"^[1-9][0-9]{0,18}$"
+PERSONAL_ARTIST_TOP_TRACKS = 10
+
+
+def _validate_play_window(
+    label: str,
+    play_count: int,
+    first_played_at: datetime | None,
+    last_played_at: datetime | None,
+) -> None:
+    if play_count == 0:
+        if first_played_at is not None or last_played_at is not None:
+            raise ValueError(f"{label}: dates must be null when play_count is 0")
+        return
+    if first_played_at is None or last_played_at is None:
+        raise ValueError(f"{label}: dates are required when play_count is positive")
+    if first_played_at.tzinfo is None or last_played_at.tzinfo is None:
+        raise ValueError(f"{label}: dates must be timezone-aware UTC")
+    if first_played_at > last_played_at:
+        raise ValueError(f"{label}: first_played_at must not be after last_played_at")
+
+
+class PersonalArtistTrackStat(BaseModel):
+    """One of the caller's most played tracks of an artist."""
+
+    # Projected from the most recent stored play of this track.
+    track: RecentPlay
+    play_count: PositiveCount
+
+
+class PersonalArtistStats(BaseModel):
+    """The caller's own listening relationship with one (primary) artist."""
+
+    artist_id: str = Field(pattern=DEEZER_ID_PATTERN)
+    play_count: NonNegativeCount
+    listening_sec: NonNegativeCount
+    # Both null exactly when play_count is 0 (never played is a real state).
+    first_played_at: datetime | None
+    last_played_at: datetime | None
+    top_tracks: list[PersonalArtistTrackStat] = Field(
+        max_length=PERSONAL_ARTIST_TOP_TRACKS
+    )
+
+    @model_validator(mode="after")
+    def validate_totals(self) -> "PersonalArtistStats":
+        _validate_play_window(
+            "PersonalArtistStats",
+            self.play_count,
+            self.first_played_at,
+            self.last_played_at,
+        )
+        if self.play_count == 0:
+            if self.top_tracks or self.listening_sec != 0:
+                raise ValueError(
+                    "PersonalArtistStats: no tracks or listening time without plays"
+                )
+            return self
+        if not self.top_tracks:
+            raise ValueError("PersonalArtistStats: top_tracks required when played")
+        if sum(entry.play_count for entry in self.top_tracks) > self.play_count:
+            raise ValueError("PersonalArtistStats: top track counts exceed play_count")
+        return self
+
+
+class PersonalTrackStats(BaseModel):
+    """How often and when the caller played one track."""
+
+    deezer_id: str = Field(pattern=DEEZER_ID_PATTERN)
+    play_count: NonNegativeCount
+    first_played_at: datetime | None
+    last_played_at: datetime | None
+
+    @model_validator(mode="after")
+    def validate_window(self) -> "PersonalTrackStats":
+        _validate_play_window(
+            "PersonalTrackStats",
+            self.play_count,
+            self.first_played_at,
+            self.last_played_at,
+        )
+        return self
