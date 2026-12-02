@@ -84,14 +84,17 @@ test("Home fetches only personalized content and keeps discovery features reacha
   assert.ok(fixture.requests.every((request) => request.enabled));
   assert.equal(fixture.radarEnabled, true);
   for (const feature of [
+    "Radios",
     "Charts",
-    "Veröffentlichungen",
-    "Genres",
+    "Neuerscheinungen",
     "Playlists",
+    "Stimmungs-Radios",
   ])
     assert.match(html, new RegExp(feature));
   assert.match(html, /href="\/genre"/);
-  assert.match(html, /href="\/radio"/);
+  // Radio lives in Entdecken: the mood tile jumps to its stations, no /radio page.
+  assert.match(html, /href="\/genre#stimmungen"/);
+  assert.doesNotMatch(html, /href="\/radio"/);
 });
 
 test("anonymous Home sends no personalized requests", () => {

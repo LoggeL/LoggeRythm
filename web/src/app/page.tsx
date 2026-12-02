@@ -191,7 +191,7 @@ export default function HomePage() {
       <div ref={discoveryArea} className="flex flex-col gap-9 md:gap-11">
         {me && (becauseYouListened.isLoading || becauseYouListened.isError || (becauseYouListened.data?.length ?? 0) > 0) && (
           <section aria-labelledby="listened-heading" aria-busy={becauseYouListened.isLoading}>
-            <SectionHeader id="listened-heading" title="Weil du es gern hörst" href="/radio" linkLabel="Deine Radios" />
+            <SectionHeader id="listened-heading" title="Weil du es gern hörst" href="/genre#fuer-dich" linkLabel="Deine Radios" />
             <QueryState query={becauseYouListened} label="Empfehlungen zu deiner Musik" skeleton={<ShelfSkeleton />} empty={null}>
               {(shelves) => (
                 <Shelf label="Weil du es gern hörst">
@@ -210,14 +210,14 @@ export default function HomePage() {
             <BrowseTile
               href="/genre"
               title="Entdecken"
-              hint="Charts, neue Veröffentlichungen, Genres und Playlists."
+              hint="Radios, Charts, Neuerscheinungen und Playlists."
               icon={<CompassIcon width={88} height={88} />}
               tone={3}
             />
             <BrowseTile
-              href="/radio"
-              title="Radio"
-              hint="Deine Radios oder Musik für Fokus, Chill, Workout und Party."
+              href="/genre#stimmungen"
+              title="Stimmungs-Radios"
+              hint="Musik für Fokus, Chill, Workout und Party."
               icon={<RadioIcon width={88} height={88} />}
               tone={4}
             />

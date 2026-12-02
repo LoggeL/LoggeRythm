@@ -53,7 +53,7 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
   { id: "toggle-queue", label: "Warteschlange umschalten", keywords: ["queue", "warteschlange", "jam"], shortcut: "Q" },
   { id: "nav-liked", label: "Gelikte Titel öffnen", keywords: ["likes", "favoriten", "gelikte", "lieblingssongs"] },
   { id: "nav-radar", label: "Release Radar öffnen", detail: "Neue Releases deiner Künstler", keywords: ["radar", "release", "neu"] },
-  { id: "nav-radio", label: "Radio öffnen", detail: "Stimmungs-, Song- und Genre-Radios", keywords: ["radio", "mood", "stimmung", "chill", "fokus"] },
+  { id: "nav-discover", label: "Entdecken öffnen", detail: "Radios, Charts, Neuerscheinungen und Playlists", keywords: ["entdecken", "radio", "mood", "stimmung", "chill", "fokus", "genre", "charts"] },
   { id: "nav-stats", label: "Hörprofil & Statistiken", detail: "Deine Top-Titel, Top-Künstler und Verlauf", keywords: ["stats", "statistik", "hörprofil", "konto", "account"] },
   { id: "open-shortcuts", label: "Tastenkürzel anzeigen", keywords: ["shortcuts", "tastenkürzel", "hilfe", "keys", "tastatur"], shortcut: "?" },
 ];
@@ -237,8 +237,8 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
       case "nav-radar":
         router.push("/radar");
         break;
-      case "nav-radio":
-        router.push("/radio");
+      case "nav-discover":
+        router.push("/genre");
         break;
       case "nav-stats":
         router.push("/account?tab=stats");

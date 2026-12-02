@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
   },
+  async redirects() {
+    return [
+      // Radio is part of Entdecken now; old links and bookmarks land on its stations.
+      // Temporary (307), so browsers do not pin the move if /radio is ever reused.
+      { source: "/radio", destination: "/genre#fuer-dich", permanent: false },
+    ];
+  },
   async rewrites() {
     return [
       {

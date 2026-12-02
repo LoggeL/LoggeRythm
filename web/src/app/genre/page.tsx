@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCatalogSnapshot } from "@/hooks/useCatalogSnapshot";
 import { useHomeShelves } from "@/hooks/useHomeShelves";
@@ -10,29 +11,32 @@ import { usePlaylists } from "@/hooks/useLibrary";
 import AlbumCard from "@/components/AlbumCard";
 import ShelfCard from "@/components/ShelfCard";
 import Shelf, { ShelfSkeleton } from "@/components/browse/Shelf";
-import BrowseTile from "@/components/browse/BrowseTile";
 import cardStyles from "@/components/cards.module.css";
 import QueryState from "@/components/browse/QueryState";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
-import { CompassIcon } from "@/components/icons";
+import { GenreStations, MoodStations, OnAirStatus, PersonalStations } from "@/components/radio/RadioStations";
+import { useRadioStations } from "@/components/radio/useRadioStations";
 import type { Genre, PlaylistSummary } from "@/types";
 import { discoverPlaylistsQuery } from "./discoverPlaylists";
 
-const GENRE_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2 sm:grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] sm:gap-3";
-
-function GenreGridSkeleton() {
-  return (
-    <div aria-hidden="true" className={GENRE_GRID}>
-      {Array.from({ length: 12 }, (_, index) => (
-        <div key={index} className="skeleton h-24 rounded-[var(--radius-card)] sm:h-32" />
-      ))}
-    </div>
-  );
-}
-
+/**
+ * Entdecken: the stations first (personal, then moods), then the catalog
+ * (charts, new releases, playlists) and the genre radios last — the order of
+ * the Android app, where Radio is part of Entdecken and not a tab of its own.
+ */
 export default function DiscoverPage() {
+  // First hook: the station start lock and failure live with the page.
+  const radio = useRadioStations();
+  // A link to a shelf (/genre#stimmungen, or the old /radio) lands on it. The
+  // app scrolls its own main column and resets it on every page change, so the
+  // browser's fragment scroll alone never reaches the section. An unknown
+  // fragment stays at the top, as it would in the browser.
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, []);
   const collections = useHomeShelves("charts", null);
   const genres = useQuery<Genre[]>({ queryKey: ["genres"], queryFn: () => api.genres() });
   const releases = useCatalogSnapshot(["new-releases-state"], api.releasesState);
@@ -43,37 +47,23 @@ export default function DiscoverPage() {
     <div className={`flex flex-col gap-9 md:gap-11 ${cardStyles.singleLineCaptions}`}>
       <header>
         <h1 className="page-title">Entdecken</h1>
+        <OnAirStatus />
         <nav aria-label="Bereiche auf dieser Seite" className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:px-0">
-          <a href="#genres" className="filter-chip shrink-0 max-sm:min-h-11">Genres</a>
+          <a href="#fuer-dich" className="filter-chip shrink-0 max-sm:min-h-11">Für dich</a>
+          <a href="#stimmungen" className="filter-chip shrink-0 max-sm:min-h-11">Stimmungen</a>
           <a href="#charts" className="filter-chip shrink-0 max-sm:min-h-11">Charts</a>
-          <a href="#new-releases" className="filter-chip shrink-0 max-sm:min-h-11">Neue Alben</a>
+          <a href="#new-releases" className="filter-chip shrink-0 max-sm:min-h-11">Neuerscheinungen</a>
           <a href="#playlists" className="filter-chip shrink-0 max-sm:min-h-11">Playlists</a>
+          <a href="#genre-radios" className="filter-chip shrink-0 max-sm:min-h-11">Genre-Radios</a>
         </nav>
       </header>
 
-      <section id="genres" aria-labelledby="genres-title" aria-busy={genres.isLoading} className="scroll-mt-20">
-        <SectionHeader id="genres-title" title="Nach Genre stöbern" />
-        <QueryState
-          query={genres}
-          label="Genres"
-          skeleton={<GenreGridSkeleton />}
-          empty={
-            <EmptyState icon={<CompassIcon width={24} height={24} />} title="Zurzeit sind keine Genres verfügbar." action={<Link href="/search" className="action-secondary">Musik suchen</Link>}>
-              Über die Suche findest du trotzdem jeden Titel.
-            </EmptyState>
-          }
-        >
-          {(items) => (
-            <ul className={GENRE_GRID}>
-              {items.map((genre, index) => (
-                <li key={String(genre.id)}>
-                  <BrowseTile href={`/genre/${genre.id}`} title={genre.name} image={genre.picture} icon={<CompassIcon width={64} height={64} />} tone={index} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </QueryState>
-      </section>
+      <div className="sr-only" role="status" aria-live="polite">
+        {radio.startingKey !== null ? "Radio wird gestartet. Bitte einen Moment warten." : ""}
+      </div>
+
+      <PersonalStations radio={radio} />
+      <MoodStations radio={radio} />
 
       <section id="charts" aria-labelledby="charts-title" aria-busy={collections.isLoading} className="scroll-mt-20">
         <SectionHeader id="charts-title" title="Charts" />
@@ -82,7 +72,7 @@ export default function DiscoverPage() {
           label="Charts"
           skeleton={<ShelfSkeleton />}
           empty={
-            <EmptyState title="Zurzeit sind keine Charts verfügbar." action={<Link href="/radio" className="action-secondary">Radio starten</Link>}>
+            <EmptyState title="Zurzeit sind keine Charts verfügbar." action={<a href="#stimmungen" className="action-secondary">Zu den Stimmungs-Radios</a>}>
               Ein Radio spielt dir in der Zwischenzeit passende Musik.
             </EmptyState>
           }
@@ -98,7 +88,7 @@ export default function DiscoverPage() {
       </section>
 
       <section id="new-releases" aria-labelledby="releases-title" aria-busy={releases.isLoading} className="scroll-mt-20">
-        <SectionHeader id="releases-title" title="Neue Veröffentlichungen" />
+        <SectionHeader id="releases-title" title="Neuerscheinungen" />
         {(releases.updatedAt || releases.running) && (
           <p role="status" className="label-mono mb-2">
             {releases.updatedAt && `Stand ${new Date(releases.updatedAt).toLocaleString("de-DE")}`}
@@ -107,16 +97,16 @@ export default function DiscoverPage() {
         )}
         <QueryState
           query={releases}
-          label="Neue Veröffentlichungen"
+          label="Neuerscheinungen"
           skeleton={<ShelfSkeleton />}
           empty={
-            <EmptyState title="Zurzeit sind keine neuen Veröffentlichungen verfügbar." action={<Link href="/radar" className="action-secondary">Release Radar öffnen</Link>}>
+            <EmptyState title="Zurzeit sind keine Neuerscheinungen verfügbar." action={<Link href="/radar" className="action-secondary">Release Radar öffnen</Link>}>
               Neue Titel deiner Künstler findest du im Release Radar.
             </EmptyState>
           }
         >
           {(albums) => (
-            <Shelf label="Neue Veröffentlichungen">
+            <Shelf label="Neuerscheinungen">
               {albums.map((album) => (
                 <AlbumCard key={String(album.id)} album={album} />
               ))}
@@ -165,6 +155,8 @@ export default function DiscoverPage() {
           )}
         </QueryState>
       </section>
+
+      <GenreStations radio={radio} genres={genres} />
     </div>
   );
 }
