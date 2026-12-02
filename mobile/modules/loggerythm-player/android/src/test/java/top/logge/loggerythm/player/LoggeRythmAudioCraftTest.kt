@@ -236,6 +236,17 @@ class LoggeRythmAudioCraftTest {
   }
 
   @Test
+  fun deckReadyDeadlineCountsFromTheLaterOfPlannedStartAndRequest() {
+    // B prepared on schedule (1.5 s before the start): 1 s grace after the planned start
+    assertEquals(21_800L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 19_300L))
+    // B prepared early: still the planned start plus the grace
+    assertEquals(21_800L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 5_000L))
+    // playback started at 22 s, past the planned start: the deck gets its usual preparation time
+    // from the request instead of declining before it could load (the instrumented regression)
+    assertEquals(24_500L, LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(startAtMs = 20_800L, preparedAtPositionMs = 22_000L))
+  }
+
+  @Test
   fun volumeMathNormalizesAndValidatesRemoteVolumeBoundsStrictly() {
     assertEquals(0.5, LoggeRythmVolumeMath.normalizeStep(50, 100), 0.0001)
     assertEquals(8, LoggeRythmVolumeMath.normalizedToStep(0.5, 15))

@@ -159,7 +159,7 @@ Server responses: 401 stops until the next sign-in; 403 means the server has con
 | Code | Meaning |
 | --- | --- |
 | `smart-speed-unsupported` | Speed, pitch or skip-silence is not the default |
-| `smart-deck-not-ready` | B is not READY by `startAt` + 1 s |
+| `smart-deck-not-ready` | B is not READY 1 s after `startAt`, or, when B was only requested later (playback started or was sought close to the end of A), 2.5 s after that request |
 | `smart-deck-error` | The deck player failed |
 | `smart-deck-ended` | The deck player ended |
 | `smart-session-changed` | The audio session changed |

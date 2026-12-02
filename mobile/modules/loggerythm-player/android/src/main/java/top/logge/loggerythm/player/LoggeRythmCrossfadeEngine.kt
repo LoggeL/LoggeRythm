@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.max
 import kotlin.math.roundToLong
 import org.json.JSONObject
 
@@ -155,6 +156,19 @@ internal object LoggeRythmCrossfadePlanner {
       incomingStartPositionMs = incomingStartPositionMs,
     )
   }
+
+  /** How long the deck may still be preparing after the planned start before the run is declined. */
+  const val DECK_READY_GRACE_MS = 1_000L
+
+  /**
+   * A's position at which a deck that is still not READY declines the transition. B normally
+   * prepares [PREPARE_LEAD_MS] before [startAtMs]. When B was only requested later (playback
+   * started or was sought close to A's end), the deck gets the same preparation time counted from
+   * that request instead of failing at once; `scheduleEntry` then shortens the fade to what is left
+   * of A, or declines `smart-start-too-late`.
+   */
+  fun deckReadyDeadlineMs(startAtMs: Long, preparedAtPositionMs: Long): Long =
+    max(startAtMs, preparedAtPositionMs + PREPARE_LEAD_MS) + DECK_READY_GRACE_MS
 
   private const val MAX_INTRO_SKIP_MS = 30_000L
   private const val HANDOFF_LEAD_MS = 200L
@@ -330,6 +344,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private var failedTransition: Pair<String, String>? = null
   private var preparedTargetIndex: Int = C.INDEX_UNSET
   private var preparedTargetMediaId: String? = null
+  /** A's position when the deck was asked to prepare the current target. */
+  private var preparedAtPositionMs: Long = 0L
   private var transition: Transition? = null
   private var generation = 0
   private var monitorScheduled = false
@@ -556,6 +572,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     }
     if (preparedTargetIndex != nextIndex || preparedTargetMediaId != nextItem.mediaId) {
       prepareSecondary(nextIndex, nextItem, plan.incomingStartPositionMs)
+      preparedAtPositionMs = positionMs
     }
     if (positionMs >= plan.startAtMs - ARM_LEAD_MS) {
       arm(primaryPlayer.currentMediaItemIndex, currentItem, nextIndex, nextItem, plan, durationMs, positionMs)
@@ -586,13 +603,19 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     val pair = currentItem.mediaId to nextItem.mediaId
     val deck = ensureSecondaryPlayer()
     if (deck.playbackState != Player.STATE_READY) {
-      if (positionMs >= plan.startAtMs + DECK_READY_GRACE_MS) {
+      val deadlineMs = LoggeRythmCrossfadePlanner.deckReadyDeadlineMs(plan.startAtMs, preparedAtPositionMs)
+      if (positionMs >= deadlineMs) {
         declineTransition(
           pair,
           LoggeRythmSmartHandoff.Failure(
             "smart-deck-not-ready",
-            "the deck was not ready ${positionMs - plan.startAtMs} ms after the planned start",
-            mapOf("deck_state" to deck.playbackState, "late_ms" to positionMs - plan.startAtMs),
+            "the deck was not ready at A's position $positionMs ms (planned start ${plan.startAtMs} ms, " +
+              "requested at $preparedAtPositionMs ms, deadline $deadlineMs ms)",
+            mapOf(
+              "deck_state" to deck.playbackState,
+              "late_ms" to positionMs - plan.startAtMs,
+              "since_request_ms" to positionMs - preparedAtPositionMs,
+            ),
           ),
         )
       }
@@ -1073,7 +1096,6 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     private const val MONITOR_INTERVAL_MS = 100L
     /** Arm this long before the planned start: the held deck needs to buffer its first frames. */
     private const val ARM_LEAD_MS = 400L
-    private const val DECK_READY_GRACE_MS = 1_000L
     /** The primary's seek into B lands this far behind the deck, so it is always dropped forward. */
     private const val SEEK_BEHIND_DECK_MS = 200L
     private const val HANDOFF_TIMEOUT_MS = 4_000L
