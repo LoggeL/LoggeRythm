@@ -1151,6 +1151,33 @@ export interface StringCatalog {
     startedPlayback: (title: string) => string;
     searchContextLabel: (query: string) => string;
   };
+  alarm: {
+    title: string;
+    statusOff: string;
+    statusNext: (day: string, time: string, source: string) => string;
+    statusSnoozed: (time: string) => string;
+    today: string;
+    tomorrow: string;
+    weekdaysLong: readonly [string, string, string, string, string, string, string];
+    weekdaysShort: readonly [string, string, string, string, string, string, string];
+    time: string;
+    earlier: string;
+    later: string;
+    stepHint: string;
+    repeat: string;
+    repeatOnce: string;
+    source: string;
+    playlistsLoading: string;
+    playlistsFailed: string;
+    offlineFallback: string;
+    offlineFallbackHint: string;
+    save: string;
+    update: string;
+    disable: string;
+    notificationsBlocked: string;
+    loadFailed: (reason: string) => string;
+    saveFailed: (reason: string) => string;
+  };
   admin: {
     title: string;
     subtitle: string;
@@ -2562,6 +2589,35 @@ export const de: StringCatalog = {
     startedPlayback: (title) => `Wiedergabe von „${title}“ gestartet.`,
     searchContextLabel: (query) => `Sprachsuche: „${query}“`,
   },
+  alarm: {
+    title: 'Wecker',
+    statusOff: 'Kein Wecker gestellt',
+    statusNext: (day, time, source) => `Klingelt ${day} um ${time} · ${source}`,
+    statusSnoozed: (time) => `Schlummert bis ${time}`,
+    today: 'heute',
+    tomorrow: 'morgen',
+    weekdaysLong: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
+    weekdaysShort: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+    time: 'Weckzeit',
+    earlier: '5 Minuten früher',
+    later: '5 Minuten später',
+    stepHint: 'Lange drücken für eine Stunde',
+    repeat: 'Wiederholen',
+    repeatOnce: 'Ohne Auswahl klingelt der Wecker einmal.',
+    source: 'Musik zum Aufwachen',
+    playlistsLoading: 'Playlists werden geladen …',
+    playlistsFailed: 'Playlists konnten nicht geladen werden.',
+    offlineFallback: 'Offline-Ersatz',
+    offlineFallbackHint:
+      'Lädt die Musik beim Wecken nicht, laufen deine heruntergeladenen Lieblingstitel. Ohne Ersatz klingelt der System-Wecker.',
+    save: 'Wecker stellen',
+    update: 'Wecker aktualisieren',
+    disable: 'Wecker ausschalten',
+    notificationsBlocked:
+      'Benachrichtigungen sind aus: Schlummern und Aus erscheinen beim Wecken nicht. Erlaube sie in den Android-Einstellungen.',
+    loadFailed: (reason) => `Wecker konnte nicht gelesen werden: ${reason}`,
+    saveFailed: (reason) => `Wecker konnte nicht gespeichert werden: ${reason}`,
+  },
   admin: {
     title: 'Verwaltung',
     subtitle: 'Nutzung, Benutzer, Speicher und Systemstatus.',
@@ -3810,6 +3866,35 @@ export const en: StringCatalog = {
     resumedPlayback: 'Resuming playback.',
     startedPlayback: (title) => `Playing “${title}”.`,
     searchContextLabel: (query) => `Voice search: “${query}”`,
+  },
+  alarm: {
+    title: 'Alarm',
+    statusOff: 'No alarm set',
+    statusNext: (day, time, source) => `Rings ${day} at ${time} · ${source}`,
+    statusSnoozed: (time) => `Snoozing until ${time}`,
+    today: 'today',
+    tomorrow: 'tomorrow',
+    weekdaysLong: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    weekdaysShort: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    time: 'Wake-up time',
+    earlier: '5 minutes earlier',
+    later: '5 minutes later',
+    stepHint: 'Long press for one hour',
+    repeat: 'Repeat',
+    repeatOnce: 'With no day selected the alarm rings once.',
+    source: 'Music to wake up to',
+    playlistsLoading: 'Loading playlists …',
+    playlistsFailed: 'Playlists could not be loaded.',
+    offlineFallback: 'Offline backup',
+    offlineFallbackHint:
+      'If the music does not load at wake time, your downloaded liked songs play. Without a backup the system alarm rings.',
+    save: 'Set alarm',
+    update: 'Update alarm',
+    disable: 'Turn alarm off',
+    notificationsBlocked:
+      'Notifications are off: Snooze and Off will not appear when the alarm rings. Allow them in Android settings.',
+    loadFailed: (reason) => `Alarm could not be read: ${reason}`,
+    saveFailed: (reason) => `Alarm could not be saved: ${reason}`,
   },
   admin: {
     title: 'Administration',

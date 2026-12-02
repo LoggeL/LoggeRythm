@@ -358,6 +358,8 @@ class LoggeRythmPlayerModule(
           LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
           try {
             resetDiagnosticsForAccountBoundary()
+            // The music alarm plays a source of the old account: it must not ring into this one.
+            LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
           } catch (error: Exception) {
             reject(promise, error)
             return@withController
@@ -501,6 +503,7 @@ class LoggeRythmPlayerModule(
       LoggeRythmMediaSessionServiceBridge.resetRemoteCommands()
       try {
         resetDiagnosticsForAccountBoundary()
+        LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
           result.fold(
@@ -1096,6 +1099,38 @@ class LoggeRythmPlayerModule(
    */
   private fun resetDiagnosticsForAccountBoundary() {
     diagnostics.resetForAccountBoundary()
+  }
+
+  // ---- music alarm -----------------------------------------------------------------------------
+  // Works without the media service: the alarm lives in AlarmManager and a small preference file.
+
+  @ReactMethod
+  fun getMusicAlarm(promise: Promise) {
+    settleAlarm(promise) { LoggeRythmMusicAlarm.statusJson(reactApplicationContext) }
+  }
+
+  @ReactMethod
+  fun setMusicAlarm(configJson: String, promise: Promise) {
+    settleAlarm(promise) {
+      LoggeRythmMusicAlarm.set(reactApplicationContext, LoggeRythmAlarmConfig.parse(configJson))
+      LoggeRythmMusicAlarm.statusJson(reactApplicationContext)
+    }
+  }
+
+  @ReactMethod
+  fun disableMusicAlarm(promise: Promise) {
+    settleAlarm(promise) {
+      LoggeRythmMusicAlarm.disable(reactApplicationContext)
+      LoggeRythmMusicAlarm.statusJson(reactApplicationContext)
+    }
+  }
+
+  private fun settleAlarm(promise: Promise, block: () -> String) {
+    try {
+      promise.resolve(block())
+    } catch (error: Exception) {
+      promise.reject("E_MUSIC_ALARM", error.message ?: error.javaClass.name, error)
+    }
   }
 
   @ReactMethod

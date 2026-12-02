@@ -34,6 +34,7 @@ vi.mock('react', async (importOriginal) => {
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
+  ScrollView: 'ScrollView',
   StyleSheet: { create: <T,>(styles: T): T => styles },
   View: 'View',
 }));
@@ -55,6 +56,7 @@ vi.mock('./NowPlayingAudioTools', () => ({
   NowPlayingAudioTools: 'NowPlayingAudioTools',
   NowPlayingVisualizerModal: 'NowPlayingVisualizerModal',
 }));
+vi.mock('./MusicAlarmPanel', () => ({ MusicAlarmPanel: 'MusicAlarmPanel' }));
 vi.mock('../trackActions', () => ({ showTrackActions: mocks.showTrackActions }));
 vi.mock('../ui', () => ({
   AppText: 'AppText',

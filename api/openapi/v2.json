@@ -127,7 +127,8 @@
               "smart",
               "dj",
               "mixer",
-              "background"
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2252,7 +2253,8 @@
               "smart",
               "dj",
               "mixer",
-              "background"
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2374,7 +2376,8 @@
               "smart",
               "dj",
               "mixer",
-              "background"
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -8231,7 +8234,8 @@
                     "smart",
                     "dj",
                     "mixer",
-                    "background"
+                    "background",
+                    "alarm"
                   ],
                   "type": "string"
                 },

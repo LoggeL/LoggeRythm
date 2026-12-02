@@ -31,4 +31,18 @@
     <string name="loggerythm_qs_tile_subtitle_idle">Resume / Radio</string>
     <string name="loggerythm_qs_tile_subtitle_playing">Playing</string>
     <string name="loggerythm_qs_tile_subtitle_paused">Paused</string>
+    <string name="loggerythm_alarm_channel">Music alarm</string>
+    <string name="loggerythm_alarm_channel_description">Rings the LoggeRythm music alarm with Snooze and Off.</string>
+    <string name="loggerythm_alarm_title">Alarm · %1$s</string>
+    <string name="loggerythm_alarm_title_fallback">Music alarm</string>
+    <string name="loggerythm_alarm_text_loading">Loading %1$s …</string>
+    <string name="loggerythm_alarm_text_playing">%1$s is fading in. Good morning!</string>
+    <string name="loggerythm_alarm_text_offline">%1$s could not be played (%2$s). Playing your downloaded liked songs instead.</string>
+    <string name="loggerythm_alarm_text_failed">%1$s could not be played (%2$s). The system alarm is ringing instead.</string>
+    <string name="loggerythm_alarm_text_broken">The alarm settings could not be read (%1$s). The system alarm is ringing instead.</string>
+    <string name="loggerythm_alarm_text_ringtone_failed">The system alarm sound could not be played (%1$s).</string>
+    <string name="loggerythm_alarm_text_snooze_failed">Snooze could not be set (%1$s). Tap Off to stop the alarm.</string>
+    <string name="loggerythm_alarm_error_unknown">unknown error</string>
+    <string name="loggerythm_alarm_action_snooze">Snooze 10 min</string>
+    <string name="loggerythm_alarm_action_dismiss">Off</string>
 </resources>

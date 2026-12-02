@@ -35,10 +35,12 @@ KIND_SETTING: dict[str, str] = {
     # Failures of Android background jobs (e.g. release notifications) are app
     # health data and share the performance opt-in.
     "background": "diagnostics_audio_performance",
+    # Music alarm failures are playback reliability data, like the mixer's.
+    "alarm": "diagnostics_audio_performance",
 }
 SETTING_KINDS: dict[str, tuple[str, ...]] = {
     "diagnostics_transitions": ("smart", "dj"),
-    "diagnostics_audio_performance": ("mixer", "background"),
+    "diagnostics_audio_performance": ("mixer", "background", "alarm"),
 }
 INCLUDE_TRACKS_SETTING = "diagnostics_include_tracks"
 

@@ -64,7 +64,7 @@ export interface DiagnosticsUploader {
   runExclusive<T>(operation: () => Promise<T>): Promise<T>;
 }
 
-const KINDS: readonly DiagnosticKind[] = ['smart', 'dj', 'mixer'];
+const KINDS: readonly DiagnosticKind[] = ['smart', 'dj', 'mixer', 'alarm'];
 const EVENT_KEYS = [
   'event_id',
   'created_at_ms',

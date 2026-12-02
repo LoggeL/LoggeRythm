@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "e68c0d84c39918cd96cedf73d4255c393ff10658e1a25437761fd52895810a3f" as const;
+export const GENERATED_OPENAPI_SHA256 = "7eba6aa209888602bc07cab048de58995a4b97862acf04dd24d6caa5b5d9f456" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -26,7 +26,7 @@ export interface AdminDiagnosticEventWire {
   event_id: string;
   from_track_id?: string | null;
   id: number;
-  kind: "smart" | "dj" | "mixer" | "background";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   received_at: string;
   to_track_id?: string | null;
   user_display_name?: string | null;
@@ -402,7 +402,7 @@ export interface DiagnosticCodeSummaryWire {
   count: number;
   devices: number;
   first_seen: string;
-  kind: "smart" | "dj" | "mixer" | "background";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   last_seen: string;
   top_app_versions: DiagnosticAppVersionCountWire[];
   users: number;
@@ -416,7 +416,7 @@ export interface DiagnosticEventInWire {
   device_model: string;
   event_id: string;
   from_track_id: string | null;
-  kind: "smart" | "dj" | "mixer" | "background";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   to_track_id: string | null;
 }
 export interface DiagnosticEventsDeletedWire {
@@ -1579,7 +1579,7 @@ export interface GeneratedApiOperations {
       query?: {
         before?: number | null;
         code?: string | null;
-        kind?: "smart" | "dj" | "mixer" | "background" | null;
+        kind?: "smart" | "dj" | "mixer" | "background" | "alarm" | null;
         limit?: number;
       };
     };

@@ -308,6 +308,10 @@ export interface LoggeRythmPlayerNativeSpec {
   getVisualizerState(): Promise<VisualizerState>;
   getRollingCacheMetrics(): Promise<RollingCacheMetrics>;
   clearRollingCache(): Promise<RollingCacheClearResult>;
+  /** Music alarm: each resolves the alarm status as JSON (decoded by src/player/musicAlarm.ts). */
+  getMusicAlarm(): Promise<string>;
+  setMusicAlarm(configJson: string): Promise<string>;
+  disableMusicAlarm(): Promise<string>;
 
   addListener(eventName: string): void;
   removeListeners(count: number): void;
