@@ -11399,7 +11399,7 @@
     },
     "/api/home/personal-mixes": {
       "get": {
-        "description": "Zero-latency SQL personal mixes built purely from local history (no external API calls).\n\nProduces up to three shelves:\n- ``on-repeat``: most-played tracks over the last 30 days\n- ``forgotten-favorites``: liked or heavily played >90d ago with 0 plays in the last 60d\n- ``unheard-cuts``: tracks by followed artists in the local library/cache never played yet",
+        "description": "Zero-latency SQL personal mixes built purely from local history (no external API calls).\n\nProduces up to three shelves:\n- ``on-repeat`` (\"Auf Wiederholung\"): up to 30 tracks played at least twice\n  in the last 30 days, most-played first\n- ``forgotten-favorites`` (\"Vergessene Favoriten\"): up to 30 tracks played at\n  least three times 3–12 months ago and not at all in the last 60 days\n- ``unheard-cuts``: tracks by followed artists in the local library/cache never played yet\n\nA history mix with fewer than five qualifying tracks is omitted — the\nexplicit \"not enough history\" result. Signed-out callers get ``[]``.",
         "operationId": "personal_mixes_api_home_personal_mixes_get",
         "parameters": [
           {

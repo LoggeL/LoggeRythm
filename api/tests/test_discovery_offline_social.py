@@ -171,35 +171,38 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
 
     # --- Deliverable 8: Personal Mixes, Seeded Radio, Direct Import, Dedupe -
 
+    def _add_plays(self, db, deezer_id: str, days_ago: list[int], now: datetime) -> None:
+        for days in days_ago:
+            db.add(
+                Play(
+                    user_id=self.alice.id,
+                    deezer_id=deezer_id,
+                    title=f"Track {deezer_id}",
+                    artist="Fav Artist",
+                    cover_url=f"https://img/{deezer_id}.jpg",
+                    duration_sec=180,
+                    played_at=now - timedelta(days=days),
+                )
+            )
+
     def test_home_personal_mixes_zero_latency_shelves(self) -> None:
         now = datetime.utcnow()
         with self.SessionFactory() as db:
-            # On-repeat plays in last 30d
-            for _ in range(3):
-                db.add(
-                    Play(
-                        user_id=self.alice.id,
-                        deezer_id="10",
-                        title="Repeat Hit",
-                        artist="Fav Artist",
-                        cover_url="https://img/10.jpg",
-                        duration_sec=180,
-                        played_at=now - timedelta(days=2),
-                    )
-                )
-            # Forgotten favorite: played twice >90d ago, never in last 60d
-            for d in (120, 110):
-                db.add(
-                    Play(
-                        user_id=self.alice.id,
-                        deezer_id="20",
-                        title="Old Gem",
-                        artist="Retro",
-                        cover_url="https://img/20.jpg",
-                        duration_sec=200,
-                        played_at=now - timedelta(days=d),
-                    )
-                )
+            # Auf Wiederholung: five tracks replayed in the last 30 days; "10"
+            # most often. "19" was heard only once and does not qualify.
+            self._add_plays(db, "10", [1, 2, 3, 4], now)
+            for tid in ("11", "12", "13", "14"):
+                self._add_plays(db, tid, [5, 6], now)
+            self._add_plays(db, "19", [1], now)
+            # Vergessene Favoriten: five tracks played 3x 3–12 months ago and
+            # silent for 60 days. "25" came back last week, "26" is older than
+            # twelve months, "27" was only played twice — none qualify.
+            self._add_plays(db, "20", [100, 120, 140, 160], now)
+            for tid in ("21", "22", "23", "24"):
+                self._add_plays(db, tid, [200, 210, 220], now)
+            self._add_plays(db, "25", [100, 110, 120, 7], now)
+            self._add_plays(db, "26", [400, 410, 420], now)
+            self._add_plays(db, "27", [100, 110], now)
             # Followed artist + unheard liked track
             db.add(FollowedArtist(user_id=self.alice.id, artist_id="55", name="Followed Band"))
             db.add(
@@ -219,14 +222,48 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         shelves = {s["key"]: s for s in resp.json()}
         self.assertEqual(set(shelves), {"on-repeat", "forgotten-favorites", "unheard-cuts"})
-        self.assertEqual([t["id"] for t in shelves["on-repeat"]["tracks"]], ["10"])
-        self.assertEqual([t["id"] for t in shelves["forgotten-favorites"]["tracks"]], ["20"])
+        self.assertEqual(shelves["on-repeat"]["title"], "Auf Wiederholung")
+        self.assertEqual(
+            [t["id"] for t in shelves["on-repeat"]["tracks"]], ["10", "11", "12", "13", "14"]
+        )
+        self.assertEqual(shelves["on-repeat"]["cover"], "https://img/10.jpg")
+        self.assertEqual(shelves["forgotten-favorites"]["title"], "Vergessene Favoriten")
+        self.assertEqual(
+            [t["id"] for t in shelves["forgotten-favorites"]["tracks"]],
+            ["20", "21", "22", "23", "24"],
+        )
         self.assertEqual([t["id"] for t in shelves["unheard-cuts"]["tracks"]], ["30"])
 
         # Signed-out returns empty list
         anon = self.client.get("/api/home/personal-mixes")
         self.assertEqual(anon.status_code, 200)
         self.assertEqual(anon.json(), [])
+
+    def test_home_personal_mixes_omit_history_mixes_without_enough_history(self) -> None:
+        now = datetime.utcnow()
+        with self.SessionFactory() as db:
+            # Four qualifying tracks each — one short of a playlist.
+            for tid in ("10", "11", "12", "13"):
+                self._add_plays(db, tid, [1, 2], now)
+            for tid in ("20", "21", "22", "23"):
+                self._add_plays(db, tid, [100, 120, 140], now)
+            db.commit()
+
+        resp = self.client.get("/api/home/personal-mixes", headers=self.alice_headers)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), [])
+
+    def test_home_on_repeat_caps_at_thirty_tracks(self) -> None:
+        now = datetime.utcnow()
+        with self.SessionFactory() as db:
+            for index in range(40):
+                self._add_plays(db, str(100 + index), [1, 2], now)
+            db.commit()
+
+        resp = self.client.get("/api/home/personal-mixes", headers=self.alice_headers)
+        self.assertEqual(resp.status_code, 200)
+        shelves = {s["key"]: s for s in resp.json()}
+        self.assertEqual(len(shelves["on-repeat"]["tracks"]), 30)
 
     def test_seeded_radio_excludes_recent_7d_plays_and_explicit_excludes(self) -> None:
         now = datetime.utcnow()
