@@ -40,6 +40,52 @@ class LoggeRythmWrappedModelTest {
     assertEquals(5, model.track(23).pigment)
   }
 
+  /**
+   * The API's generated fixtures (api/tests/fixtures/wrapped_exhibition_{example,sparse}.json), copied
+   * byte-for-byte into test resources; api/tests/test_wrapped_exhibition.py fails when a copy drifts.
+   */
+  @Test
+  fun parsesTheApiFixture() {
+    val model = LoggeRythmWrappedModel.parse(resource("wrappedExhibitionApi.json"))
+    assertEquals(2026, model.year)
+    assertTrue(model.vorpremiere)
+    assertEquals(125, model.tracks.size)
+    assertEquals(24, model.artists.size)
+    assertEquals(2733, model.totals.playCount)
+    assertEquals(16, model.availableCount)
+    assertEquals(listOf(5, 1, 2), model.dieFuenf!!.guessRanks)
+    assertEquals("covers", model.palette.source)
+    assertEquals("measured", model.tempo.source)
+    assertEquals(336, model.calendar.size)
+    assertEquals("Lena Ö.", model.displayName)
+  }
+
+  @Test
+  fun parsesTheApiSparseFixtureWithUnavailableExhibits() {
+    val model = LoggeRythmWrappedModel.parse(resource("wrappedExhibitionApiSparse.json"))
+    assertEquals(6, model.totals.playCount)
+    assertEquals("monochrome", model.palette.source)
+    assertEquals("default", model.tempo.source)
+    assertEquals(60.0, model.tempo.bpm, 0.0)
+    val available = model.exhibits.filter { it.available }.map { it.id }
+    assertEquals(listOf("vernissage", "erster_ton", "bohrkern", "fries", "finissage"), available)
+    assertEquals(5, model.availableCount)
+    assertNull(model.pigment)
+    assertNull(model.dieFuenf)
+    assertNull(model.salon)
+    val pigment = model.state("pigment")
+    assertEquals("no_covers", pigment.reason)
+    assertEquals("Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.", pigment.detailDe)
+    assertEquals(
+      "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.",
+      model.state("webteppich").detailDe,
+    )
+    for (state in model.exhibits.filter { !it.available }) {
+      assertTrue(state.id, state.reason != null && state.detailDe != null && state.detailEn != null)
+    }
+    assertTrue(model.tracks.all { it.cover == null && it.pigment == 5 })
+  }
+
   @Test
   fun rejectsMissingFieldsWithTheirPath() {
     val message = parseError(mutated { it.remove("year") })

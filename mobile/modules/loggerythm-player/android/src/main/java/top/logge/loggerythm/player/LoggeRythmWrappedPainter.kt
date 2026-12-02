@@ -2147,7 +2147,12 @@ internal class LoggeRythmWrappedPainter(
       }
       val state = m.state(id)
       val label = "${state.number.toString().padStart(2, '0')} ${s.t("catLabel.$id")}"
-      val value = if (state.available) catalogValue(id) else s.t("finissage.restoration", "detail" to ((if (de) state.detailDe else state.detailEn) ?: "").uppercase())
+      val value = if (state.available) {
+        catalogValue(id)
+      } else {
+        val detail = checkNotNull(if (de) state.detailDe else state.detailEn) { "wrapped.exhibits.$id: unavailable without detail" }
+        s.t("finissage.restoration", "detail" to detail.uppercase())
+      }
       paint.alpha = (255 * local).roundToInt()
       dots.alpha = (150 * local).roundToInt()
       val labelW = paint.measureText(label)

@@ -11,6 +11,8 @@ on:
       # API changes reach the app through the regenerated contract under mobile/src/api/generated;
       # the API suite itself runs in the API Contract workflow.
       - "api/openapi/**"
+      # The Hörjahr decoders (TS + Kotlin) run against byte-identical copies of the API fixtures.
+      - "api/tests/fixtures/wrapped_exhibition_*.json"
       - "web/public/Logo.svg"
       - "web/src/store/player.ts"
       - "web/src/store/queuePolicy.ts"
@@ -23,6 +25,8 @@ on:
       # API changes reach the app through the regenerated contract under mobile/src/api/generated;
       # the API suite itself runs in the API Contract workflow.
       - "api/openapi/**"
+      # The Hörjahr decoders (TS + Kotlin) run against byte-identical copies of the API fixtures.
+      - "api/tests/fixtures/wrapped_exhibition_*.json"
       - "web/public/Logo.svg"
       - "web/src/store/player.ts"
       - "web/src/store/queuePolicy.ts"

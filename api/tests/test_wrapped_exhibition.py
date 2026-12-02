@@ -64,6 +64,21 @@ from wrapped_exhibition_data import (
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc)
 TZ = "Europe/Berlin"
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "wrapped_exhibition_example.json"
+SPARSE_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "wrapped_exhibition_sparse.json"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# Client copies of the API fixtures: their decoders run against these, so they must stay byte-identical.
+CLIENT_FIXTURE_COPIES = {
+    FIXTURE_PATH: [
+        REPO_ROOT / "web" / "tests" / "fixtures" / "wrapped-exhibition-api.json",
+        REPO_ROOT / "mobile" / "src" / "test" / "fixtures" / "wrappedExhibitionApi.json",
+        REPO_ROOT / "mobile" / "modules" / "loggerythm-player" / "android" / "src" / "test" / "resources" / "wrappedExhibitionApi.json",
+    ],
+    SPARSE_FIXTURE_PATH: [
+        REPO_ROOT / "web" / "tests" / "fixtures" / "wrapped-exhibition-api-sparse.json",
+        REPO_ROOT / "mobile" / "src" / "test" / "fixtures" / "wrappedExhibitionApiSparse.json",
+        REPO_ROOT / "mobile" / "modules" / "loggerythm-player" / "android" / "src" / "test" / "resources" / "wrappedExhibitionApiSparse.json",
+    ],
+}
 
 
 def _album_meta(album_id: str) -> dict:
@@ -1047,6 +1062,54 @@ class FixtureTests(_Base):
             ex.snapshot_id,
             "Seeded build changed: regenerate with WRAPPED_EXHIBITION_FIXTURE_UPDATE=1",
         )
+
+    def _seed_sparse(self) -> None:
+        """Six cover-less plays on four days in three months, two artists: 11 of 16 exhibits unavailable."""
+        plays = [
+            (datetime(2026, 1, 5, 7, 10, tzinfo=timezone.utc), "1", "Erster Song", "Anna Ö", "10", "100"),
+            (datetime(2026, 1, 5, 7, 14, tzinfo=timezone.utc), "1", "Erster Song", "Anna Ö", "10", "100"),
+            (datetime(2026, 1, 6, 21, 30, tzinfo=timezone.utc), "2", "Zweiter Song", "Bruno", "20", "200"),
+            (datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc), "1", "Erster Song", "Anna Ö", "10", "100"),
+            (datetime(2026, 3, 2, 12, 4, tzinfo=timezone.utc), "3", "Dritter Song", "Bruno", "20", "200"),
+            (datetime(2026, 11, 30, 23, 50, tzinfo=timezone.utc), "2", "Zweiter Song", "Bruno", "20", "200"),
+        ]
+        for at, deezer_id, title, artist, artist_id, album_id in plays:
+            self.add_play(at, deezer_id=deezer_id, title=title, artist=artist, artist_id=artist_id,
+                          album=f"Album {artist}", album_id=album_id, cover=None)
+        self.db.commit()
+
+    def test_sparse_fixture_round_trips_and_matches_the_seeded_build(self) -> None:
+        self._seed_sparse()
+        ex = self.build()
+        if os.environ.get("WRAPPED_EXHIBITION_FIXTURE_UPDATE") == "1":
+            SPARSE_FIXTURE_PATH.write_text(
+                json.dumps(json.loads(ex.model_dump_json()), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+            )
+        raw = SPARSE_FIXTURE_PATH.read_text(encoding="utf-8")
+        parsed = WrappedExhibition.model_validate_json(raw)
+        self.assertEqual(json.loads(parsed.model_dump_json()), json.loads(raw))
+        self.assertEqual(
+            parsed.snapshot_id,
+            ex.snapshot_id,
+            "Seeded sparse build changed: regenerate with WRAPPED_EXHIBITION_FIXTURE_UPDATE=1",
+        )
+        self.assertEqual(parsed.palette.source, "monochrome")
+        unavailable = {s.id for s in parsed.exhibits if not s.available}
+        self.assertTrue({"pigment", "jahresuhr", "webteppich", "fluss", "sternbild", "plattenregal",
+                         "salon", "relief", "die_fuenf", "ohrwurm", "selbstportraet"} <= unavailable, unavailable)
+        self.assertTrue(unavailable.isdisjoint({"vernissage", "erster_ton", "finissage"}))
+
+    def test_client_fixture_copies_are_identical(self) -> None:
+        for source, copies in CLIENT_FIXTURE_COPIES.items():
+            expected = source.read_bytes()
+            for copy in copies:
+                with self.subTest(copy=str(copy.relative_to(REPO_ROOT))):
+                    self.assertTrue(copy.exists(), f"missing client fixture copy {copy}; cp {source} {copy}")
+                    self.assertEqual(
+                        copy.read_bytes(),
+                        expected,
+                        f"client fixture copy {copy} drifted from {source}; cp {source} {copy}",
+                    )
 
 
 if __name__ == "__main__":

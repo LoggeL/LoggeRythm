@@ -1,0 +1,3124 @@
+{
+ "schema_version": 1,
+ "snapshot_id": "396ef20983b525cb3935e742970efd5355d51e332ff39556340b2e154d59e5a5",
+ "year": 2026,
+ "tz": "Europe/Berlin",
+ "edition": "vorpremiere",
+ "period_start": "2026-01-01T00:00:00+01:00",
+ "period_end": "2027-01-01T00:00:00+01:00",
+ "generated_at": "2026-12-02T12:00:00Z",
+ "cutoff_local": "2026-12-02T13:00:00+01:00",
+ "unikat": "3256",
+ "seed": 844538396,
+ "user": {
+  "display_name": "Lena Ö.",
+  "avatar_url": "/api/users/1/avatar?v=1"
+ },
+ "palette": {
+  "source": "monochrome",
+  "default_wall": "tag",
+  "walls": {
+   "nacht": {
+    "bg": "#0F0E0C",
+    "ink": "#F1ECE3",
+    "muted": "#A39E94",
+    "grisaille": "#6B6862"
+   },
+   "tag": {
+    "bg": "#F1ECE3",
+    "ink": "#1A1815",
+    "muted": "#5E594F",
+    "grisaille": "#8A857B"
+   },
+   "pigment": {
+    "bg": "#1D191A",
+    "ink": "#F1ECE3",
+    "muted": "#B0A0A4",
+    "grisaille": "#6B6862"
+   }
+  },
+  "gold": [
+   "#8A6A12",
+   "#E9C85A",
+   "#B8901C"
+  ],
+  "pigments": [
+   {
+    "idx": 0,
+    "role": "leit",
+    "pigment_id": "paynes_grau",
+    "name_de": "Payne's Grau",
+    "name_en": "Payne's Grey",
+    "hex": "#536878",
+    "oklch": [
+     0.5063,
+     0.0359,
+     241.25
+    ],
+    "on_wall": {
+     "nacht": "#536878",
+     "tag": "#536878",
+     "pigment": "#536878"
+    },
+    "text": {
+     "nacht": "#687E8E",
+     "tag": "#536878",
+     "pigment": "#6F8596"
+    },
+    "clamped": false,
+    "share": 0.2,
+    "share_pct": 20,
+    "dominant_month": null,
+    "top_cover_track": null
+   },
+   {
+    "idx": 1,
+    "role": "gegen",
+    "pigment_id": "davygrau",
+    "name_de": "Davygrau",
+    "name_en": "Davy's Grey",
+    "hex": "#555555",
+    "oklch": [
+     0.4495,
+     0.0,
+     89.88
+    ],
+    "on_wall": {
+     "nacht": "#5F5F5F",
+     "tag": "#555555",
+     "pigment": "#666666"
+    },
+    "text": {
+     "nacht": "#7B7B7B",
+     "tag": "#555555",
+     "pigment": "#838383"
+    },
+    "clamped": true,
+    "share": 0.2,
+    "share_pct": 20,
+    "dominant_month": null,
+    "top_cover_track": null
+   },
+   {
+    "idx": 2,
+    "role": "akzent",
+    "pigment_id": "silbergrau",
+    "name_de": "Silbergrau",
+    "name_en": "Silver Grey",
+    "hex": "#B4B2AD",
+    "oklch": [
+     0.7637,
+     0.0074,
+     88.66
+    ],
+    "on_wall": {
+     "nacht": "#B4B2AD",
+     "tag": "#898782",
+     "pigment": "#B4B2AD"
+    },
+    "text": {
+     "nacht": "#B4B2AD",
+     "tag": "#6D6B67",
+     "pigment": "#B4B2AD"
+    },
+    "clamped": true,
+    "share": 0.2,
+    "share_pct": 20,
+    "dominant_month": null,
+    "top_cover_track": null
+   },
+   {
+    "idx": 3,
+    "role": "tiefe",
+    "pigment_id": "elfenbeinschwarz",
+    "name_de": "Elfenbeinschwarz",
+    "name_en": "Ivory Black",
+    "hex": "#231F20",
+    "oklch": [
+     0.2442,
+     0.0064,
+     0.59
+    ],
+    "on_wall": {
+     "nacht": "#635F60",
+     "tag": "#231F20",
+     "pigment": "#6B6667"
+    },
+    "text": {
+     "nacht": "#7F7A7B",
+     "tag": "#231F20",
+     "pigment": "#868183"
+    },
+    "clamped": true,
+    "share": 0.2,
+    "share_pct": 20,
+    "dominant_month": null,
+    "top_cover_track": null
+   },
+   {
+    "idx": 4,
+    "role": "licht",
+    "pigment_id": "bleiweiss",
+    "name_de": "Bleiweiß",
+    "name_en": "Lead White",
+    "hex": "#F4F1E8",
+    "oklch": [
+     0.958,
+     0.0124,
+     91.52
+    ],
+    "on_wall": {
+     "nacht": "#F4F1E8",
+     "tag": "#8B8880",
+     "pigment": "#F4F1E8"
+    },
+    "text": {
+     "nacht": "#F4F1E8",
+     "tag": "#6E6B63",
+     "pigment": "#F4F1E8"
+    },
+    "clamped": true,
+    "share": 0.2,
+    "share_pct": 20,
+    "dominant_month": null,
+    "top_cover_track": null
+   }
+  ],
+  "covers_sampled": 0
+ },
+ "tempo_clock": {
+  "bpm": 60.0,
+  "source": "default",
+  "coverage_pct": 0
+ },
+ "totals": {
+  "play_count": 6,
+  "listening_sec": 1200,
+  "unique_recordings": 3,
+  "unique_artists": 2,
+  "unique_albums": 2,
+  "new_artists": 2,
+  "active_days": 4,
+  "total_days": 336,
+  "days_in_year": 365,
+  "avg_active_day_sec": 300,
+  "sessions": 4,
+  "avg_session_sec": 320,
+  "sessions_over_3h": 0,
+  "jan1_weekday": 3
+ },
+ "streaks": {
+  "longest": {
+   "days": 2,
+   "start": "2026-01-05",
+   "end": "2026-01-06",
+   "start_index": 4,
+   "end_index": 5
+  },
+  "current": {
+   "days": 1,
+   "start": "2026-12-01",
+   "end": "2026-12-01",
+   "start_index": 334,
+   "end_index": 334
+  },
+  "longest_gap": {
+   "days": 273,
+   "start": "2026-03-03",
+   "end": "2026-11-30",
+   "start_index": 61,
+   "end_index": 333,
+   "comeback": {
+    "at_local": "2026-12-01T00:50:00+01:00",
+    "date": "2026-12-01",
+    "day_index": 334,
+    "minute_of_day": 50,
+    "track": 1
+   }
+  }
+ },
+ "tracks": [
+  {
+   "key": "10|erster song",
+   "deezer_id": "1",
+   "deezer_ids": [
+    "1"
+   ],
+   "title": "Erster Song",
+   "artist": "Anna Ö",
+   "artist_id": "10",
+   "album": "Album Anna Ö",
+   "album_id": "100",
+   "cover": null,
+   "duration_sec": 200,
+   "pigment": 5
+  },
+  {
+   "key": "20|zweiter song",
+   "deezer_id": "2",
+   "deezer_ids": [
+    "2"
+   ],
+   "title": "Zweiter Song",
+   "artist": "Bruno",
+   "artist_id": "20",
+   "album": "Album Bruno",
+   "album_id": "200",
+   "cover": null,
+   "duration_sec": 200,
+   "pigment": 5
+  },
+  {
+   "key": "20|dritter song",
+   "deezer_id": "3",
+   "deezer_ids": [
+    "3"
+   ],
+   "title": "Dritter Song",
+   "artist": "Bruno",
+   "artist_id": "20",
+   "album": "Album Bruno",
+   "album_id": "200",
+   "cover": null,
+   "duration_sec": 200,
+   "pigment": 5
+  }
+ ],
+ "artists": [
+  {
+   "key": "10",
+   "artist_id": "10",
+   "name": "Anna Ö",
+   "pigment": 5
+  },
+  {
+   "key": "20",
+   "artist_id": "20",
+   "name": "Bruno",
+   "pigment": 5
+  }
+ ],
+ "calendar": [
+  {
+   "day_index": 0,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 1,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 2,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 3,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 4,
+   "sec": 400,
+   "plays": 2,
+   "pigment": 5,
+   "top_track": 0
+  },
+  {
+   "day_index": 5,
+   "sec": 200,
+   "plays": 1,
+   "pigment": 5,
+   "top_track": 1
+  },
+  {
+   "day_index": 6,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 7,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 8,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 9,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 10,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 11,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 12,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 13,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 14,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 15,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 16,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 17,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 18,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 19,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 20,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 21,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 22,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 23,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 24,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 25,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 26,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 27,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 28,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 29,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 30,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 31,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 32,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 33,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 34,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 35,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 36,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 37,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 38,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 39,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 40,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 41,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 42,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 43,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 44,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 45,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 46,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 47,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 48,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 49,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 50,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 51,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 52,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 53,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 54,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 55,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 56,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 57,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 58,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 59,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 60,
+   "sec": 400,
+   "plays": 2,
+   "pigment": 5,
+   "top_track": 0
+  },
+  {
+   "day_index": 61,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 62,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 63,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 64,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 65,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 66,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 67,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 68,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 69,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 70,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 71,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 72,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 73,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 74,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 75,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 76,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 77,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 78,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 79,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 80,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 81,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 82,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 83,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 84,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 85,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 86,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 87,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 88,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 89,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 90,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 91,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 92,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 93,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 94,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 95,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 96,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 97,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 98,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 99,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 100,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 101,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 102,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 103,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 104,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 105,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 106,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 107,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 108,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 109,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 110,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 111,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 112,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 113,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 114,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 115,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 116,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 117,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 118,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 119,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 120,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 121,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 122,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 123,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 124,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 125,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 126,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 127,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 128,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 129,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 130,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 131,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 132,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 133,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 134,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 135,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 136,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 137,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 138,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 139,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 140,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 141,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 142,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 143,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 144,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 145,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 146,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 147,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 148,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 149,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 150,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 151,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 152,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 153,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 154,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 155,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 156,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 157,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 158,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 159,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 160,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 161,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 162,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 163,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 164,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 165,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 166,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 167,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 168,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 169,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 170,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 171,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 172,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 173,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 174,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 175,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 176,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 177,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 178,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 179,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 180,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 181,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 182,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 183,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 184,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 185,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 186,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 187,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 188,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 189,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 190,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 191,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 192,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 193,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 194,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 195,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 196,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 197,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 198,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 199,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 200,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 201,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 202,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 203,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 204,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 205,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 206,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 207,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 208,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 209,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 210,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 211,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 212,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 213,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 214,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 215,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 216,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 217,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 218,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 219,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 220,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 221,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 222,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 223,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 224,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 225,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 226,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 227,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 228,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 229,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 230,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 231,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 232,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 233,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 234,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 235,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 236,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 237,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 238,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 239,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 240,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 241,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 242,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 243,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 244,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 245,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 246,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 247,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 248,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 249,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 250,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 251,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 252,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 253,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 254,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 255,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 256,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 257,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 258,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 259,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 260,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 261,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 262,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 263,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 264,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 265,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 266,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 267,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 268,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 269,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 270,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 271,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 272,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 273,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 274,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 275,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 276,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 277,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 278,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 279,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 280,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 281,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 282,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 283,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 284,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 285,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 286,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 287,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 288,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 289,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 290,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 291,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 292,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 293,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 294,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 295,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 296,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 297,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 298,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 299,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 300,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 301,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 302,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 303,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 304,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 305,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 306,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 307,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 308,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 309,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 310,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 311,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 312,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 313,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 314,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 315,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 316,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 317,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 318,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 319,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 320,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 321,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 322,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 323,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 324,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 325,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 326,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 327,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 328,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 329,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 330,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 331,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 332,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 333,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  },
+  {
+   "day_index": 334,
+   "sec": 200,
+   "plays": 1,
+   "pigment": 5,
+   "top_track": 1
+  },
+  {
+   "day_index": 335,
+   "sec": 0,
+   "plays": 0,
+   "pigment": null,
+   "top_track": null
+  }
+ ],
+ "months": [
+  {
+   "month": 1,
+   "elapsed": true,
+   "sec": 600,
+   "plays": 3,
+   "active_days": 2,
+   "pigment": 5,
+   "top": [
+    {
+     "track": 0,
+     "plays": 2
+    },
+    {
+     "track": 1,
+     "plays": 1
+    }
+   ],
+   "new_artists": 2
+  },
+  {
+   "month": 2,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 3,
+   "elapsed": true,
+   "sec": 400,
+   "plays": 2,
+   "active_days": 1,
+   "pigment": 5,
+   "top": [
+    {
+     "track": 0,
+     "plays": 1
+    },
+    {
+     "track": 2,
+     "plays": 1
+    }
+   ],
+   "new_artists": 0
+  },
+  {
+   "month": 4,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 5,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 6,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 7,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 8,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 9,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 10,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 11,
+   "elapsed": true,
+   "sec": 0,
+   "plays": 0,
+   "active_days": 0,
+   "pigment": null,
+   "top": [],
+   "new_artists": 0
+  },
+  {
+   "month": 12,
+   "elapsed": true,
+   "sec": 200,
+   "plays": 1,
+   "active_days": 1,
+   "pigment": 5,
+   "top": [
+    {
+     "track": 1,
+     "plays": 1
+    }
+   ],
+   "new_artists": 0
+  }
+ ],
+ "exhibits": [
+  {
+   "id": "vernissage",
+   "number": 1,
+   "hall": null,
+   "available": true,
+   "reason": null,
+   "detail_de": null,
+   "detail_en": null
+  },
+  {
+   "id": "erster_ton",
+   "number": 2,
+   "hall": "saal_1",
+   "available": true,
+   "reason": null,
+   "detail_de": null,
+   "detail_en": null
+  },
+  {
+   "id": "pigment",
+   "number": 3,
+   "hall": "saal_1",
+   "available": false,
+   "reason": "no_covers",
+   "detail_de": "Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.",
+   "detail_en": "None of your plays has a cover – without covers there are no pigments."
+  },
+  {
+   "id": "bohrkern",
+   "number": 4,
+   "hall": "saal_1",
+   "available": true,
+   "reason": null,
+   "detail_de": null,
+   "detail_en": null
+  },
+  {
+   "id": "jahresuhr",
+   "number": 5,
+   "hall": "saal_1",
+   "available": false,
+   "reason": "too_few_plays",
+   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 30.",
+   "detail_en": "Only 6 plays so far – this exhibit needs at least 30."
+  },
+  {
+   "id": "webteppich",
+   "number": 6,
+   "hall": "saal_1",
+   "available": false,
+   "reason": "too_few_active_days",
+   "detail_de": "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.",
+   "detail_en": "Only 4 active days so far – this exhibit needs at least 7."
+  },
+  {
+   "id": "fries",
+   "number": 7,
+   "hall": "saal_1",
+   "available": true,
+   "reason": null,
+   "detail_de": null,
+   "detail_en": null
+  },
+  {
+   "id": "fluss",
+   "number": 8,
+   "hall": "saal_2",
+   "available": false,
+   "reason": "too_few_artists",
+   "detail_de": "Erst 2 Künstler in mindestens zwei Monaten – dieses Exponat braucht mindestens 3.",
+   "detail_en": "Only 2 artists across at least two months so far – this exhibit needs at least 3."
+  },
+  {
+   "id": "sternbild",
+   "number": 9,
+   "hall": "saal_2",
+   "available": false,
+   "reason": "too_few_artists",
+   "detail_de": "Erst 2 Künstler mit mindestens zwei Plays – dieses Exponat braucht mindestens 8.",
+   "detail_en": "Only 2 artists with at least two plays so far – this exhibit needs at least 8."
+  },
+  {
+   "id": "plattenregal",
+   "number": 10,
+   "hall": "saal_2",
+   "available": false,
+   "reason": "too_few_albums",
+   "detail_de": "Erst 2 Alben mit mindestens drei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_en": "Only 2 albums with at least three plays so far – this exhibit needs at least 3."
+  },
+  {
+   "id": "salon",
+   "number": 11,
+   "hall": "saal_2",
+   "available": false,
+   "reason": "too_few_artists",
+   "detail_de": "Erst 2 Künstler – dieses Exponat braucht mindestens 3.",
+   "detail_en": "Only 2 artists so far – this exhibit needs at least 3."
+  },
+  {
+   "id": "relief",
+   "number": 12,
+   "hall": "saal_3",
+   "available": false,
+   "reason": "tempo_coverage_low",
+   "detail_de": "Nur 0 % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).",
+   "detail_en": "Only 0% of your plays have a measured tempo (needed: 25%)."
+  },
+  {
+   "id": "die_fuenf",
+   "number": 13,
+   "hall": "saal_3",
+   "available": false,
+   "reason": "too_few_tracks",
+   "detail_de": "Erst 2 Songs mit mindestens zwei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_en": "Only 2 songs with at least two plays so far – this exhibit needs at least 3."
+  },
+  {
+   "id": "ohrwurm",
+   "number": 14,
+   "hall": "saal_3",
+   "available": false,
+   "reason": "too_few_plays",
+   "detail_de": "Dein meistgehörter Song hat erst 3 Plays – dieses Exponat braucht mindestens 5.",
+   "detail_en": "Your most-played song has only 3 plays so far – this exhibit needs at least 5."
+  },
+  {
+   "id": "selbstportraet",
+   "number": 15,
+   "hall": "saal_3",
+   "available": false,
+   "reason": "too_few_plays",
+   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 50.",
+   "detail_en": "Only 6 plays so far – this exhibit needs at least 50."
+  },
+  {
+   "id": "finissage",
+   "number": 16,
+   "hall": null,
+   "available": true,
+   "reason": null,
+   "detail_de": null,
+   "detail_en": null
+  }
+ ],
+ "vernissage": {
+  "points": [
+   4,
+   490,
+   5,
+   1,
+   4,
+   494,
+   5,
+   1,
+   5,
+   1350,
+   5,
+   1,
+   60,
+   780,
+   5,
+   1,
+   60,
+   784,
+   5,
+   0,
+   334,
+   50,
+   5,
+   1
+  ],
+  "point_count": 6,
+  "sampled": false,
+  "plays_per_point": 1.0,
+  "grisaille_pct": 100
+ },
+ "erster_ton": {
+  "first": {
+   "at_local": "2026-01-05T08:10:00+01:00",
+   "date": "2026-01-05",
+   "day_index": 4,
+   "minute_of_day": 490,
+   "track": 0
+  },
+  "first_track_plays_in_year": 3,
+  "last": {
+   "at_local": "2026-12-01T00:50:00+01:00",
+   "date": "2026-12-01",
+   "day_index": 334,
+   "minute_of_day": 50,
+   "track": 1
+  },
+  "first_is_last": false,
+  "first_like": null
+ },
+ "pigment": null,
+ "bohrkern": {
+  "heaviest_day": {
+   "date": "2026-01-05",
+   "day_index": 4,
+   "sec": 400,
+   "plays": 2,
+   "top_track": 0
+  },
+  "longest_session": {
+   "start_local": "2026-01-05T08:10:00+01:00",
+   "end_local": "2026-01-05T08:17:20+01:00",
+   "date": "2026-01-05",
+   "duration_sec": 440,
+   "track_count": 2,
+   "tracks": [
+    0,
+    0
+   ]
+  },
+  "equivalents": [
+   {
+    "kind": "top_track_loops",
+    "times": 6,
+    "unit_sec": 200,
+    "track": 0,
+    "album_title": null,
+    "album_artist": null
+   },
+   {
+    "kind": "top_album_runs",
+    "times": 6,
+    "unit_sec": 200,
+    "track": null,
+    "album_title": "Album Anna Ö",
+    "album_artist": "Anna Ö"
+   }
+  ]
+ },
+ "jahresuhr": null,
+ "webteppich": null,
+ "fries": {
+  "seasons": [
+   {
+    "season": "winter",
+    "months": [
+     1,
+     2,
+     12
+    ],
+    "top_track": 0,
+    "sec": 800
+   },
+   {
+    "season": "fruehling",
+    "months": [
+     3,
+     4,
+     5
+    ],
+    "top_track": 0,
+    "sec": 400
+   },
+   {
+    "season": "sommer",
+    "months": [
+     6,
+     7,
+     8
+    ],
+    "top_track": null,
+    "sec": 0
+   },
+   {
+    "season": "herbst",
+    "months": [
+     9,
+     10,
+     11
+    ],
+    "top_track": null,
+    "sec": 0
+   }
+  ],
+  "busiest_month": 1,
+  "discovery_month": {
+   "month": 1,
+   "new_artists": 2
+  }
+ },
+ "fluss": null,
+ "sternbild": null,
+ "plattenregal": null,
+ "salon": null,
+ "relief": null,
+ "die_fuenf": null,
+ "ohrwurm": null,
+ "selbstportraet": null,
+ "finissage": {
+  "last": {
+   "at_local": "2026-12-01T00:50:00+01:00",
+   "date": "2026-12-01",
+   "day_index": 334,
+   "minute_of_day": 50,
+   "track": 1
+  }
+ },
+ "diagnostics": {
+  "tz": "Europe/Berlin",
+  "cutoff_local": "2026-12-02T13:00:00+01:00",
+  "signatur_sampled": false,
+  "plays_per_point": 1.0,
+  "grisaille_pct": 100,
+  "covers_considered": 0,
+  "covers_failed": [],
+  "plays_without_cover": 6,
+  "artist_pictures_failed": [],
+  "album_meta_failed": [],
+  "bpm_coverage_pct": 0,
+  "snapshot": {
+   "cache_hit": false,
+   "built_ms": 13,
+   "watermark_max_id": 6,
+   "watermark_count": 6,
+   "built_at": "2026-12-02T12:00:00Z"
+  }
+ }
+}

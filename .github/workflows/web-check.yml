@@ -6,11 +6,15 @@ on:
     paths:
       - "web/**"
       - "contracts/**"
+      # The Hörjahr decoder runs against byte-identical copies of the API fixtures (drift must fail here too).
+      - "api/tests/fixtures/wrapped_exhibition_*.json"
       - ".github/workflows/web-check.yml"
   pull_request:
     paths:
       - "web/**"
       - "contracts/**"
+      # The Hörjahr decoder runs against byte-identical copies of the API fixtures (drift must fail here too).
+      - "api/tests/fixtures/wrapped_exhibition_*.json"
       - ".github/workflows/web-check.yml"
   workflow_dispatch:
 
