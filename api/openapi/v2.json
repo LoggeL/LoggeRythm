@@ -6778,7 +6778,7 @@
       "PromptMixResponse": {
         "properties": {
           "matched": {
-            "description": "Number of suggested pairs found on Deezer by the requested artist (before de-duplication, hidden filtering and the 30-track cap).",
+            "description": "Number of suggested pairs found on Deezer by the requested artist within the limit of 3 tracks per artist (before de-duplication, hidden filtering and the 30-track cap); matched + len(unmatched) == requested.",
             "title": "Matched",
             "type": "integer"
           },
@@ -6806,7 +6806,7 @@
             "type": "array"
           },
           "unmatched": {
-            "description": "Suggested pairs with no Deezer recording by the requested artist.",
+            "description": "Suggested pairs not in the mix: no Deezer recording by the requested artist, or beyond the limit of 3 tracks per artist.",
             "items": {
               "$ref": "#/components/schemas/PromptMixPair"
             },

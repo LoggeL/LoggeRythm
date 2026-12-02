@@ -124,6 +124,15 @@ export function libraryPinsMutationKey(scope: QueryScope) {
 }
 
 /**
+ * The one TanStack mutation scope of the account's pin list. Pin toggles and reorders run in it,
+ * and so does every mutation the server answers by changing the pins (an album unsave unpins it):
+ * mutations in one scope run one after another, so a pin PUT never races an unsave DELETE.
+ */
+export function libraryPinsMutationScope(scope: QueryScope): { id: string } {
+  return { id: JSON.stringify(libraryPinsMutationKey(scope)) };
+}
+
+/**
  * Optimistic pin/unpin: the Library block and every pin toggle flip at once;
  * a failure restores the snapshot and reports through `onMutationError`.
  */
@@ -139,7 +148,7 @@ export function createLibraryPinToggleMutationOptions({
   return mutationOptions<LibraryPin[], unknown, LibraryPinToggle, PinsSnapshot>({
     mutationKey,
     // Pins share one ordered list: serialise every pin change of the account.
-    scope: { id: JSON.stringify(mutationKey) },
+    scope: libraryPinsMutationScope(scope),
     mutationFn: ({ ref, pinned }) =>
       pinned ? api.pinLibraryItem(ref) : api.unpinLibraryItem(ref),
     onMutate: async ({ ref, pinned, snapshot }) => {
@@ -174,7 +183,7 @@ export function createLibraryPinOrderMutationOptions({
   const mutationKey = libraryPinsMutationKey(scope);
   return mutationOptions<LibraryPin[], unknown, readonly LibraryPinRef[], PinsSnapshot>({
     mutationKey,
-    scope: { id: JSON.stringify(mutationKey) },
+    scope: libraryPinsMutationScope(scope),
     mutationFn: (order) => api.reorderLibraryPins(order),
     onMutate: async (order) => {
       await queryClient.cancelQueries({ queryKey: listKey });

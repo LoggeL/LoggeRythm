@@ -29,7 +29,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db.models import Play
@@ -167,8 +167,86 @@ class _SeedStats:
     latest: datetime
 
 
-def load_seeds(db: Session, user_id: int, now_utc: datetime, slot: DaypartSlot, zone: ZoneInfo) -> DaypartSeeds:
-    """Plays of the last 56 days, bucketed by local daypart and day class."""
+@dataclass(frozen=True)
+class HistoryRevision:
+    """Fingerprint of a listener's play history up to its newest row.
+
+    A cached Tagesmix stores the revision its seeds were loaded at and is
+    served only while :func:`history_unchanged` holds, so a history delete
+    (single entry, range, everything) takes effect on the next request. Plays
+    recorded *after* the composition do not invalidate it: the mix stays
+    stable for the daypart while the listener keeps listening.
+
+    SQLite reuses the highest rowid after a delete, so a deleted newest play
+    and a new play can share ``max_play_id``; ``newest`` (track and time of
+    that row) tells them apart. ``max_play_id == 0`` means no plays at all.
+    """
+
+    max_play_id: int
+    plays_up_to_max: int
+    newest: tuple[str, datetime] | None
+
+
+def _plays_up_to(db: Session, user_id: int, max_play_id: int) -> int:
+    return int(
+        db.execute(
+            select(func.count(Play.id)).where(Play.user_id == user_id, Play.id <= max_play_id)
+        ).scalar_one()
+    )
+
+
+def _play_fingerprint(db: Session, user_id: int, play_id: int) -> tuple[str, datetime] | None:
+    row = db.execute(
+        select(Play.deezer_id, Play.played_at).where(Play.user_id == user_id, Play.id == play_id)
+    ).first()
+    if row is None:
+        return None
+    return (str(row.deezer_id), row.played_at)
+
+
+def history_revision(db: Session, user_id: int) -> HistoryRevision:
+    """The current revision; read it *before* :func:`load_seeds`."""
+    max_play_id = db.execute(
+        select(func.max(Play.id)).where(Play.user_id == user_id)
+    ).scalar_one()
+    if max_play_id is None:
+        return HistoryRevision(max_play_id=0, plays_up_to_max=0, newest=None)
+    max_play_id = int(max_play_id)
+    newest = _play_fingerprint(db, user_id, max_play_id)
+    if newest is None:
+        # Deleted between the two reads: take the revision again.
+        return history_revision(db, user_id)
+    return HistoryRevision(
+        max_play_id=max_play_id,
+        plays_up_to_max=_plays_up_to(db, user_id, max_play_id),
+        newest=newest,
+    )
+
+
+def history_unchanged(db: Session, user_id: int, revision: HistoryRevision) -> bool:
+    """True while no play up to ``revision.max_play_id`` was deleted or replaced."""
+    if revision.max_play_id == 0:
+        return _plays_up_to(db, user_id, 0) == 0
+    return (
+        _play_fingerprint(db, user_id, revision.max_play_id) == revision.newest
+        and _plays_up_to(db, user_id, revision.max_play_id) == revision.plays_up_to_max
+    )
+
+
+def load_seeds(
+    db: Session,
+    user_id: int,
+    now_utc: datetime,
+    slot: DaypartSlot,
+    zone: ZoneInfo,
+    *,
+    revision: HistoryRevision,
+) -> DaypartSeeds:
+    """Plays of the last 56 days, bucketed by local daypart and day class.
+
+    Only plays up to ``revision.max_play_id`` count, so the seeds never
+    include a play the revision (and thus the cache check) does not cover.
+    """
     if now_utc.tzinfo is None:
         raise ValueError("load_seeds needs an aware UTC `now_utc`")
     since = (now_utc - SEED_WINDOW).astimezone(timezone.utc).replace(tzinfo=None)
@@ -184,7 +262,12 @@ def load_seeds(db: Session, user_id: int, now_utc: datetime, slot: DaypartSlot, 
             Play.cover_url,
             Play.duration_sec,
             Play.played_at,
-        ).where(Play.user_id == user_id, Play.deezer_id != "", Play.played_at >= since)
+        ).where(
+            Play.user_id == user_id,
+            Play.id <= revision.max_play_id,
+            Play.deezer_id != "",
+            Play.played_at >= since,
+        )
     ).all()
     window_ids: set[str] = set()
     stats: dict[str, _SeedStats] = {}

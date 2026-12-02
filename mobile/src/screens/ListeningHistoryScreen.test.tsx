@@ -403,6 +403,8 @@ describe('createHistoryActions', () => {
     seedHistory(client);
     client.setQueryData(queryKeys.profile.stats(SCOPE), { total_plays: 4 });
     client.setQueryData(queryKeys.home.personalMixes(SCOPE), []);
+    const daypartKey = queryKeys.home.daypartMix(SCOPE, 'Europe/Berlin', '2026-12-02:midday');
+    client.setQueryData(daypartKey, { available: true });
     confirm.mockResolvedValueOnce(true);
     const deleteRange = vi.fn(async () => 3);
     await expect(actions({ deleteRange }).clearRange('week')).resolves.toBe('cleared');
@@ -414,6 +416,8 @@ describe('createHistoryActions', () => {
     expect(client.getQueryData(historyQueryKeys.list(SCOPE, ''))).toBeUndefined();
     expect(client.getQueryState(queryKeys.profile.stats(SCOPE))?.isInvalidated).toBe(true);
     expect(client.getQueryState(queryKeys.home.personalMixes(SCOPE))?.isInvalidated).toBe(true);
+    // The Tagesmix is a sibling of the personal mixes, not below it.
+    expect(client.getQueryState(daypartKey)?.isInvalidated).toBe(true);
     expect(notify).toHaveBeenCalledWith({ kind: 'info', message: '3 Einträge gelöscht.' });
   });
 

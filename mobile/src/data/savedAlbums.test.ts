@@ -9,6 +9,7 @@ vi.mock('../api/generatedOperationClient', () => ({
 }));
 
 import type { AlbumDetail } from '../api/types';
+import { createLibraryPinToggleMutationOptions, type LibraryPinsApi } from './libraryPins';
 import { queryKeys } from './queryKeys';
 import {
   createSavedAlbumToggleMutationOptions,
@@ -240,6 +241,40 @@ describe('saved album toggle mutation', () => {
 
     expect(onMutationSuccess).toHaveBeenCalledExactlyOnceWith(true);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: listKey });
+  });
+
+  it('runs after a pending pin toggle of the account instead of racing it', async () => {
+    const client = queryClient();
+    let finishPin: (() => void) | undefined;
+    const pinsApi: LibraryPinsApi = {
+      getLibraryPins: vi.fn(async () => []),
+      pinLibraryItem: vi.fn(() => new Promise<[]>((resolve) => { finishPin = () => resolve([]); })),
+      unpinLibraryItem: vi.fn(async () => []),
+      reorderLibraryPins: vi.fn(async () => []),
+    };
+    const api: SavedAlbumsApi = {
+      saveAlbum: vi.fn(async () => undefined),
+      unsaveAlbum: vi.fn(async () => undefined),
+    };
+    const pin = client.getMutationCache().build(
+      client,
+      createLibraryPinToggleMutationOptions({ queryClient: client, scope: 'account-7', api: pinsApi }),
+    ).execute({
+      ref: { kind: 'album', item_id: '302127' },
+      pinned: true,
+      snapshot: { title: 'Discovery', subtitle: 'Daft Punk', cover: null, item_count: 14 },
+    });
+    await vi.waitFor(() => expect(pinsApi.pinLibraryItem).toHaveBeenCalledOnce());
+
+    const unsave = mutation(client, api).execute(false);
+    // The PUT pin is still open: the DELETE save must wait in the shared scope.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.unsaveAlbum).not.toHaveBeenCalled();
+
+    finishPin?.();
+    await pin;
+    await unsave;
+    expect(api.unsaveAlbum).toHaveBeenCalledExactlyOnceWith('302127');
   });
 
   it('rolls the list and toggle back and reports the failed unsave', async () => {

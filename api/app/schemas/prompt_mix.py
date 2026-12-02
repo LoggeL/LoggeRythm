@@ -57,9 +57,14 @@ class PromptMixResponse(BaseModel):
     matched: int = Field(
         description=(
             "Number of suggested pairs found on Deezer by the requested artist "
-            "(before de-duplication, hidden filtering and the 30-track cap)."
+            "within the limit of 3 tracks per artist (before de-duplication, "
+            "hidden filtering and the 30-track cap); matched + len(unmatched) "
+            "== requested."
         )
     )
     unmatched: list[PromptMixPair] = Field(
-        description="Suggested pairs with no Deezer recording by the requested artist."
+        description=(
+            "Suggested pairs not in the mix: no Deezer recording by the requested "
+            "artist, or beyond the limit of 3 tracks per artist."
+        )
     )

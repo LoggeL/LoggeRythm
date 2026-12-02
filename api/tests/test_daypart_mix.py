@@ -309,6 +309,114 @@ class DaypartMixEndpointTests(unittest.TestCase):
         self.assertIn("700", [t["id"] for t in first.json()["tracks"]])
         self.assertNotIn("700", [t["id"] for t in second.json()["tracks"]])
 
+    def _get(self) -> dict:
+        resp = self.client.get("/api/home/daypart-mix?tz=Europe/Berlin", headers=self.headers)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def _play_ids(self, track_id: str | None = None) -> list[int]:
+        with self.SessionFactory() as db:
+            query = db.query(Play.id).filter(Play.user_id == self.user.id)
+            if track_id is not None:
+                query = query.filter(Play.deezer_id == track_id)
+            return [row.id for row in query.order_by(Play.id)]
+
+    def test_deleting_history_entries_recomposes_the_cached_mix(self) -> None:
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]) as pool:
+            first = self._get()
+            self.assertEqual(pool.call_args.args[0], ["1", "2", "3"])
+            for play_id in self._play_ids("1"):
+                resp = self.client.delete(f"/api/me/history/{play_id}", headers=self.headers)
+                self.assertEqual(resp.status_code, 204, resp.text)
+            second = self._get()
+        self.assertEqual(pool.call_count, 2)
+        self.assertEqual(pool.call_args.args[0], ["2", "3", "4"])
+        self.assertIn("1", [t["id"] for t in first["tracks"]])
+        self.assertNotIn("1", [t["id"] for t in second["tracks"]])
+        self.assertEqual(second["subtitle"], "Mit Artist 2, Artist 3 und mehr")
+
+    def test_emptied_history_is_unavailable_right_away(self) -> None:
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]):
+            self.assertTrue(self._get()["available"])
+        resp = self.client.delete(
+            "/api/me/history",
+            params={"since": "2026-01-01T00:00:00Z", "until": "2027-01-01T00:00:00Z"},
+            headers=self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertGreater(resp.json()["deleted"], 0)
+        with patch.object(deezer_discovery, "track_mix_pool") as pool:
+            body = self._get()
+        pool.assert_not_called()
+        self.assertFalse(body["available"])
+        self.assertEqual(body["tracks"], [])
+        self.assertEqual(home._daypart_cache.cache, {})
+
+    def test_new_plays_keep_the_cached_mix(self) -> None:
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]) as pool:
+            first = self._get()
+            self._play("50", self._weekday_evening(1), artist="Artist 50")
+            second = self._get()
+        self.assertEqual(pool.call_count, 1)
+        self.assertEqual(first["tracks"], second["tracks"])
+
+    def test_deleted_newest_play_with_a_reused_id_still_recomposes(self) -> None:
+        # SQLite hands the deleted newest rowid to the next play.
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]) as pool:
+            self._get()
+            newest = self._play_ids()[-1]
+            resp = self.client.delete(f"/api/me/history/{newest}", headers=self.headers)
+            self.assertEqual(resp.status_code, 204, resp.text)
+            self._play("50", self._weekday_evening(2), artist="Artist 50")
+            self.assertEqual(self._play_ids()[-1], newest)
+            self._get()
+        self.assertEqual(pool.call_count, 2)
+
+    def test_hiding_an_artist_recomposes_subtitle_and_fresh_half(self) -> None:
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]) as pool:
+            first = self._get()
+            with self.SessionFactory() as db:
+                db.add(HiddenRecommendation(user_id=self.user.id, kind="artist", item_id="a1", title="Artist 1"))
+                db.commit()
+            hidden = self._get()
+            with self.SessionFactory() as db:
+                db.query(HiddenRecommendation).delete()
+                db.commit()
+            unhidden = self._get()
+        self.assertEqual(first["subtitle"], "Mit Artist 1, Artist 2 und mehr")
+        self.assertEqual(hidden["subtitle"], "Mit Artist 2, Artist 3 und mehr")
+        self.assertEqual([call.args[0] for call in pool.call_args_list], [["1", "2", "3"], ["2", "3", "4"]])
+        # Unhiding returns to the first composition, still cached.
+        self.assertEqual(unhidden, first)
+
+    def test_account_deletion_drops_the_cached_mix(self) -> None:
+        from app.routers.profile import purge_user_account
+
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]):
+            self._get()
+        other_key = (self.user.id + 1, None, "Europe/Berlin", "2026-12-04", "evening", "weekday", frozenset())
+        home._daypart_cache.put(other_key, next(iter(home._daypart_cache.cache.values()))[1])
+        self.assertEqual(len(home._daypart_cache.cache), 2)
+        with self.SessionFactory() as db:
+            purge_user_account(db, db.get(User, self.user.id))
+        self.assertEqual(list(home._daypart_cache.cache), [other_key])
+
+    def test_cache_key_is_unique_per_account_not_per_reused_id(self) -> None:
+        self._seed_evening_history(8)
+        with patch.object(deezer_discovery, "track_mix_pool", return_value=[_fresh("700")]) as pool:
+            self._get()
+            with self.SessionFactory() as db:
+                db.get(User, self.user.id).created_at = datetime(2030, 1, 1)
+                db.commit()
+            self._get()
+        self.assertEqual(pool.call_count, 2)
+
     def test_after_midnight_plays_count_for_the_previous_days_night(self) -> None:
         # Request: Saturday 00:30 Berlin = Friday 23:30 UTC → Freitagnacht (weekday night).
         request_at = datetime(2026, 12, 4, 23, 30, tzinfo=timezone.utc)

@@ -62,7 +62,7 @@ export function useHistoryPages(scope: string, q: string) {
 /**
  * Everything derived from plays: stats (Library "Zuletzt gehört", Home quick
  * grid), Insights and Wrapped for every range, and the play-based Home mixes
- * ("On Repeat", "Vergessene Favoriten").
+ * ("On Repeat", "Vergessene Favoriten", and the Tagesmix for every zone/daypart).
  */
 export function invalidatePlayDerivedQueries(queryClient: QueryClient, scope: string): void {
   const profile = queryKeys.profile.private(scope);
@@ -70,6 +70,7 @@ export function invalidatePlayDerivedQueries(queryClient: QueryClient, scope: st
   void queryClient.invalidateQueries({ queryKey: [...profile, 'insights'] });
   void queryClient.invalidateQueries({ queryKey: [...profile, 'wrapped'] });
   void queryClient.invalidateQueries({ queryKey: queryKeys.home.personalMixes(scope) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.home.daypartMixes(scope) });
 }
 
 export interface HistoryConfirmRequest {

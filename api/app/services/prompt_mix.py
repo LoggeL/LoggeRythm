@@ -2,8 +2,9 @@
 
 A Groq chat model turns the description into artist/title pairs; each pair is
 resolved through the public Deezer search and accepted only when a hit is by
-the requested artist. Pairs that resolve to nothing are reported back as
-``unmatched`` instead of being dropped silently.
+the requested artist. Pairs that resolve to nothing, and pairs beyond
+:data:`MAX_PER_ARTIST` resolved tracks of one primary artist, are reported
+back as ``unmatched`` instead of being dropped silently.
 
 Every failure is loud: a missing key, a provider/transport error or a reply of
 the wrong shape raises a named error; too few playable tracks raises
@@ -21,6 +22,7 @@ import time
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable
 
 import requests
@@ -100,8 +102,12 @@ class ResolvedMix:
 
     title: str
     pairs: tuple[Pair, ...]
-    # De-duplicated hits by the requested artist, in the model's order.
+    # De-duplicated hits by the requested artist, in the model's order, at
+    # most MAX_PER_ARTIST per normalized primary artist.
     tracks: tuple[dict, ...]
+    # Pairs without a Deezer hit by the requested artist, plus pairs whose hit
+    # would exceed MAX_PER_ARTIST (both are not in the mix; the response
+    # reports them as unmatched so matched + len(unmatched) == requested).
     unmatched: tuple[Pair, ...]
 
     @property
@@ -382,8 +388,30 @@ def _resolve_pair(pair: Pair) -> dict | None:
     return None
 
 
+def _primary_artist_key(hit: dict) -> str:
+    artist = hit.get("artist")
+    if not isinstance(artist, str):
+        raise dc.DeezerClientError(
+            f"Deezer search hit {hit.get('id')!r} has a non-string artist {artist!r}"
+        )
+    key = normalize_text(artist)
+    if not key:
+        raise dc.DeezerClientError(
+            f"Deezer search hit {hit.get('id')!r} has an empty artist name {artist!r}"
+        )
+    return key
+
+
 def resolve_pairs(title: str, pairs: list[Pair]) -> ResolvedMix:
-    """Search every pair (all failures surface via run_jobs) and keep order."""
+    """Search every pair (all failures surface via run_jobs) and keep order.
+
+    The system prompt asks for at most :data:`MAX_PER_ARTIST` songs per
+    artist; the model does not always comply, so the cap is enforced here on
+    the resolved tracks' normalized primary artist (a repeated recording does
+    not count). Pairs over the cap go to ``unmatched`` together with the
+    not-found ones, in the model's order, never dropped silently; then
+    :data:`MIN_TRACKS` applies to what is left.
+    """
     hits = run_jobs(
         {str(index): (lambda pair=pair: _resolve_pair(pair)) for index, pair in enumerate(pairs)},
         max_workers=8,
@@ -391,6 +419,7 @@ def resolve_pairs(title: str, pairs: list[Pair]) -> ResolvedMix:
     tracks: list[dict] = []
     seen: list[TrackDescriptor] = []
     unmatched: list[Pair] = []
+    per_artist: dict[str, int] = {}
     for index, pair in enumerate(pairs):
         hit = hits[str(index)]
         if hit is None:
@@ -399,6 +428,11 @@ def resolve_pairs(title: str, pairs: list[Pair]) -> ResolvedMix:
         descriptor = descriptor_from_mapping(hit)
         if any(same_recording(existing, descriptor) for existing in seen):
             continue
+        artist_key = _primary_artist_key(hit)
+        if per_artist.get(artist_key, 0) >= MAX_PER_ARTIST:
+            unmatched.append(pair)
+            continue
+        per_artist[artist_key] = per_artist.get(artist_key, 0) + 1
         seen.append(descriptor)
         tracks.append(hit)
     return ResolvedMix(
@@ -449,9 +483,18 @@ class SlidingWindowRateLimiter:
 rate_limiter = SlidingWindowRateLimiter(
     limit=RATE_LIMIT_REQUESTS, window_sec=RATE_LIMIT_WINDOW_SEC
 )
-mix_cache: SingleFlightTtlCache[tuple[int, str], ResolvedMix] = SingleFlightTtlCache(
-    ttl_seconds=CACHE_TTL_SEC, max_entries=512, max_inflight=8
+# Keyed by (user id, account created_at, normalized prompt): SQLite reuses a
+# deleted user's id, so created_at keeps a late in-flight load of a deleted
+# account from reaching the next account with that id; account deletion also
+# drops the entries (discard_user).
+mix_cache: SingleFlightTtlCache[tuple[int, datetime | None, str], ResolvedMix] = (
+    SingleFlightTtlCache(ttl_seconds=CACHE_TTL_SEC, max_entries=512, max_inflight=8)
 )
+
+
+def discard_user(user_id: int) -> int:
+    """Drop every cached mix of ``user_id`` (account deletion)."""
+    return mix_cache.discard_where(lambda key: key[0] == user_id)
 
 
 def reset_for_tests() -> None:
@@ -462,14 +505,19 @@ def reset_for_tests() -> None:
 
 
 def build_prompt_mix(
-    *, user_id: int, prompt: str, reroll: bool, hidden: HiddenSets
+    *,
+    user_id: int,
+    account_created_at: datetime | None,
+    prompt: str,
+    reroll: bool,
+    hidden: HiddenSets,
 ) -> PromptMixResult:
     """Generate (or reuse) the mix for ``prompt`` and filter it for this user."""
     if not GROQ_API_KEY:
         raise PromptMixNotConfigured("GROQ_API_KEY is not configured.")
     trimmed = prompt.strip()
     rate_limiter.acquire(user_id)
-    key = (user_id, normalize_prompt(trimmed))
+    key = (user_id, account_created_at, normalize_prompt(trimmed))
 
     avoid: tuple[Pair, ...] = ()
     if reroll:

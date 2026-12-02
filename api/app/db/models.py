@@ -918,7 +918,7 @@ class LibraryPin(Base):
     the playlist/folder id, the Deezer album/artist id, or ``"liked"`` for the
     liked-tracks collection. Every path that removes the target from the
     user's library deletes the pin in the same transaction; the listing treats
-    a leftover pin as a bug and fails loudly.
+    a leftover pin as a bug, deletes it and logs it at ERROR level.
     """
 
     __tablename__ = "library_pins"

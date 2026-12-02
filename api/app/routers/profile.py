@@ -47,6 +47,7 @@ from ..services import diagnostics as diagnostics_service
 from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services import private_session as private_session_service
+from ..services import prompt_mix as prompt_mix_service
 from ..uploads import image_extension, save_image_upload
 from .playlists import build_playlist_summaries
 
@@ -249,6 +250,7 @@ def delete_me(
 
 def purge_user_account(db: Session, user: User) -> None:
     """Delete a user plus all rows, files, and in-memory live state."""
+    from . import home as home_router
     from . import party as party_router
 
     user_id = user.id
@@ -344,6 +346,11 @@ def purge_user_account(db: Session, user: User) -> None:
 
     # Evict live in-memory state after commit so no zombie WS/SSE state lingers.
     connect_hub.hub.evict_user(user_id)
+    # SQLite reuses a deleted user's id: the next account must not inherit
+    # this one's cached Tagesmix or KI-Mixe (the keys also carry created_at,
+    # which covers a load still in flight right now).
+    home_router.discard_daypart_mixes(user_id)
+    prompt_mix_service.discard_user(user_id)
     social_bus.notify()
     for code, terminal_frame in hosted_party_frames:
         party_bus.clear_party_ephemeral(code)

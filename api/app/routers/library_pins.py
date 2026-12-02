@@ -3,10 +3,26 @@
 Pins sync across devices. A pin only ever points at something in the user's
 library (an owned or collaborated playlist, a folder, a saved album, a
 followed artist or the liked collection); the removal paths unpin in the same
-transaction, so a pin whose target is gone is a bug and the listing raises.
+transaction.
+
+Pinning checks the target, inserts the pin and checks the target again inside
+the same write transaction before it commits (on SQLite the INSERT holds the
+database write lock, so no removal can commit between that re-check and the
+commit, and a removal committing later deletes the new pin with its target).
+A removal that won the race makes the pin a 404 instead of an orphan.
+
+A pin whose target is gone anyway (a removal path that forgot to unpin) is a
+bug. Raising on every listing would brick the pins row until someone edits the
+database, so the listing is loud but recoverable instead: it re-checks the
+candidates under the write lock, deletes the pins that are still orphaned,
+logs each one at ERROR level naming user, kind and item id, and returns the
+remaining pins. Nothing is hidden: the bug shows in the server log every time
+it produces an orphan.
 """
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Path, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
@@ -24,6 +40,8 @@ from ..schemas.library_pin import (
 from ..services.library_pins import resolve_targets
 
 router = APIRouter(prefix="/api/me/library/pins", tags=["library-pins"])
+
+logger = logging.getLogger(__name__)
 
 _ITEM_ID = Path(
     min_length=1,
@@ -51,18 +69,53 @@ def _ordered_pins(db: Session, user: User) -> list[LibraryPin]:
     )
 
 
+def _remove_orphans(db: Session, user: User, candidate_ids: list[int]) -> None:
+    """Delete pins whose target is gone, after re-checking under the write lock.
+
+    The listing reads pins and targets without a transaction, so a removal
+    path that deleted a target *and* its pin between those reads looks like an
+    orphan. The no-op UPDATE takes the write lock first; only pins that still
+    exist and still miss their target afterwards are real orphans. Each one is
+    logged at ERROR level: an orphan means a removal path did not unpin.
+    """
+    db.execute(
+        update(LibraryPin)
+        .where(LibraryPin.id.in_(candidate_ids))
+        .values(position=LibraryPin.position)
+    )
+    pins = list(
+        db.scalars(
+            select(LibraryPin).where(
+                LibraryPin.id.in_(candidate_ids), LibraryPin.user_id == user.id
+            )
+        ).all()
+    )
+    targets = resolve_targets(db, user, [(pin.kind, pin.item_id) for pin in pins])
+    orphans = [pin for pin in pins if (pin.kind, pin.item_id) not in targets]
+    if orphans:
+        db.execute(delete(LibraryPin).where(LibraryPin.id.in_([pin.id for pin in orphans])))
+    db.commit()
+    for pin in orphans:
+        logger.error(
+            "Deleted orphaned library pin %s of user %s: %s %r is no longer in the "
+            "user's library, so a removal path did not unpin it",
+            pin.id,
+            user.id,
+            pin.kind,
+            pin.item_id,
+        )
+
+
 def _pins_out(db: Session, user: User) -> list[LibraryPinOut]:
     pins = _ordered_pins(db, user)
     targets = resolve_targets(db, user, [(pin.kind, pin.item_id) for pin in pins])
+    candidates = [pin.id for pin in pins if (pin.kind, pin.item_id) not in targets]
+    if candidates:
+        _remove_orphans(db, user, candidates)
+        return _pins_out(db, user)
     out: list[LibraryPinOut] = []
     for position, pin in enumerate(pins):
-        target = targets.get((pin.kind, pin.item_id))
-        if target is None:
-            raise RuntimeError(
-                f"Library pin {pin.id} of user {user.id} references {pin.kind} "
-                f"{pin.item_id!r}, which is no longer in the user's library; a "
-                "removal path did not unpin it"
-            )
+        target = targets[(pin.kind, pin.item_id)]
         out.append(
             LibraryPinOut(
                 kind=pin.kind,  # type: ignore[arg-type]
@@ -170,6 +223,26 @@ def pin_item(
             position=0 if last is None else int(last) + 1,
         )
     )
+    # The INSERT takes the write lock; re-check under it so an unsave,
+    # unfollow, delete or leave that committed after the check above makes
+    # this a 404 instead of an orphaned pin (and a concurrent pin cannot push
+    # the count past the limit).
+    db.flush()
+    if (kind, item_id) not in resolve_targets(db, user, [(kind, item_id)]):
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{_KIND_LABELS[kind]} {item_id} ist nicht in deiner Bibliothek.",
+        )
+    count = db.execute(
+        select(func.count(LibraryPin.id)).where(LibraryPin.user_id == user.id)
+    ).scalar_one()
+    if count > MAX_LIBRARY_PINS:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Du kannst höchstens {MAX_LIBRARY_PINS} Einträge anheften",
+        )
     db.commit()
     return _pins_out(db, user)
 

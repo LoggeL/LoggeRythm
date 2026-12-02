@@ -290,6 +290,16 @@ class SingleFlightCacheTests(unittest.TestCase):
         self.assertEqual(list(cache.cache), ["a", "d"])
         self.assertEqual(loads, ["a", "b", "c"])
 
+    def test_discard_and_discard_where_drop_matching_entries(self) -> None:
+        cache = SingleFlightTtlCache[tuple, str](ttl_seconds=10, max_entries=8, max_inflight=1)
+        for key in ((1, "a"), (1, "b"), (2, "a")):
+            cache.put(key, f"{key}")
+        self.assertTrue(cache.discard((2, "a")))
+        self.assertFalse(cache.discard((2, "a")))
+        self.assertEqual(cache.discard_where(lambda key: key[0] == 1), 2)
+        self.assertEqual(cache.cache, {})
+        self.assertEqual(cache.get((1, "a"), lambda: "fresh"), "fresh")
+
     def test_failed_loads_are_not_cached(self) -> None:
         cache = SingleFlightTtlCache[str, str](ttl_seconds=10, max_entries=2, max_inflight=1)
 

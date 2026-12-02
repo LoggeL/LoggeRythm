@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { InteractionManager } from 'react-native';
+import { AppState, InteractionManager } from 'react-native';
 import { presentError, type UserFacingError } from '../auth/presentationError';
 import { startDiagnosticsForegroundUploads } from '../diagnostics/diagnosticsRuntime';
 import { strings } from '../localization';
 import { initializeOfflineDownloads } from '../offline/runtime';
 import { cancelBrowseTreePublication, refreshBrowseTree } from '../player/browseTree';
+import { startDaypartBrowseRefresh } from '../player/daypartBrowseRefresh';
 import { reportPlayerNotice } from '../player/notices';
 import { hydrateAccountPlaybackSettings } from '../player/playbackSettingsSync';
 import { ensurePlayer } from '../player/setup';
@@ -81,6 +82,30 @@ export function usePlayerBootstrap(accountScope: string): PlayerBootstrap {
   useEffect(() => {
     if (!ready) return undefined;
     return startDiagnosticsForegroundUploads();
+  }, [ready, accountScope]);
+
+  // The car's Tagesmix node follows the daypart: republish the mixes at every boundary. A failure
+  // is logged and shown as the same car-library notice as the startup refresh.
+  useEffect(() => {
+    if (!ready) return undefined;
+    return startDaypartBrowseRefresh({
+      refresh: () => refreshBrowseTree('mixes'),
+      onError: (refreshError) => {
+        console.error('[LoggeRythm] Android Auto Tagesmix refresh at a daypart boundary failed:', refreshError);
+        reportPlayerNotice(
+          'bookkeeping',
+          'auto-library-refresh',
+          strings.player.autoLibraryFailed,
+          strings.player.autoLibraryRefreshFailedMessage,
+        );
+      },
+      subscribeForeground: (listener) => {
+        const subscription = AppState.addEventListener('change', (state) => {
+          if (state === 'active') listener();
+        });
+        return () => subscription.remove();
+      },
+    });
   }, [ready, accountScope]);
 
   const retry = () => {

@@ -3,7 +3,8 @@
 SQLite runs without ``PRAGMA foreign_keys`` and pins reference their target by
 ``(kind, item_id)`` only, so nothing cascades. Every path that removes an item
 from someone's library unpins it explicitly in the same transaction; the pin
-listing treats a leftover pin as a bug and fails loudly instead of hiding it.
+listing treats a leftover pin as a bug: it deletes it and logs it at ERROR
+level (see routers/library_pins.py), never serves or skips it quietly.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass

@@ -306,6 +306,88 @@ class PromptMixFailureTests(PromptMixApiTestCase):
         self.assertIn("finish_reason='length'", response.json()["detail"])
 
 
+class PromptMixArtistCapTests(PromptMixApiTestCase):
+    def test_more_than_three_tracks_per_artist_are_reported_as_unmatched(self) -> None:
+        # The model ignores the cap: six songs by Hozier (spelled two ways,
+        # one with a guest), the rest by distinct artists.
+        pairs = [{"artist": "Hozier", "title": f"Song {i}"} for i in range(4)]
+        pairs += [{"artist": "HOZIER feat. Mavis Staples", "title": "Song 4"}]
+        pairs += [{"artist": "Hozier", "title": "Song 5"}]
+        pairs += _pairs(35)[6:]
+        reply = _groq_reply({"title": "Hozier-Abend", "tracks": pairs})
+        deezer = FakeDeezer({
+            ("HOZIER feat. Mavis Staples", "Song 4"): [_hit("1004", "Hozier", "Song 4")],
+        })
+        response, _ = self.mix(groq=reply, deezer=deezer)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        ids = [t["id"] for t in body["tracks"]]
+        self.assertEqual(ids[:4], ["1000", "1001", "1002", "1006"])
+        self.assertEqual(sum(1 for t in body["tracks"] if t["artist"] == "Hozier"), 3)
+        self.assertEqual(
+            body["unmatched"],
+            [
+                {"artist": "Hozier", "title": "Song 3"},
+                {"artist": "HOZIER feat. Mavis Staples", "title": "Song 4"},
+                {"artist": "Hozier", "title": "Song 5"},
+            ],
+        )
+        self.assertEqual(body["requested"], 35)
+        self.assertEqual(body["matched"], 32)
+        self.assertEqual(body["matched"] + len(body["unmatched"]), body["requested"])
+
+    def test_cap_applies_before_the_minimum_track_check(self) -> None:
+        # 12 suggestions over 3 artists resolve to 12 hits, but only 9 fit the cap.
+        pairs = [{"artist": f"Band {i % 3}", "title": f"Song {i}"} for i in range(12)]
+        reply = _groq_reply({"title": "Drei Bands", "tracks": pairs})
+        response, _ = self.mix(groq=reply)
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(
+            response.json()["detail"], "Zu wenige passende Titel gefunden (9 von 12)"
+        )
+        self.assertEqual(prompt_mix.mix_cache.cache, {})
+
+    def test_cap_counts_the_normalized_primary_artist_of_the_hit(self) -> None:
+        pairs = [
+            prompt_mix.Pair(artist=name, title=f"Song {i}")
+            for i, name in enumerate(["Beyoncé", "Beyonce", "BEYONCÉ", "beyonce"])
+        ]
+        fake = {
+            (p.artist, p.title): [_hit(str(2000 + i), "Beyoncé", p.title)]
+            for i, p in enumerate(pairs)
+        }
+        with patch.object(prompt_mix.dc, "search_tracks_public", FakeDeezer(fake)):
+            resolved = prompt_mix.resolve_pairs("Mix", pairs)
+        self.assertEqual([t["id"] for t in resolved.tracks], ["2000", "2001", "2002"])
+        self.assertEqual(resolved.unmatched, (pairs[3],))
+        self.assertEqual(resolved.matched, 3)
+
+
+class PromptMixAccountDeletionTests(PromptMixApiTestCase):
+    def test_account_deletion_drops_the_users_cached_mixes(self) -> None:
+        from app.routers.profile import purge_user_account
+
+        self.assertEqual(self.mix()[0].status_code, 200)
+        self.assertEqual(self.mix(headers=self.bob_h)[0].status_code, 200)
+        self.assertEqual(
+            sorted(key[0] for key in prompt_mix.mix_cache.cache), sorted([self.alice.id, self.bob.id])
+        )
+        with self.SessionFactory() as db:
+            purge_user_account(db, db.get(User, self.alice.id))
+        self.assertEqual([key[0] for key in prompt_mix.mix_cache.cache], [self.bob.id])
+
+    def test_reused_user_id_does_not_inherit_a_late_cached_mix(self) -> None:
+        # A load still in flight during the purge lands under the old
+        # account's created_at; the next account with the same id misses it.
+        self.assertEqual(self.mix()[0].status_code, 200)
+        with self.SessionFactory() as db:
+            user = db.get(User, self.alice.id)
+            user.created_at = datetime(2030, 1, 1)
+            db.commit()
+        _, post = self.mix()
+        post.assert_called_once()
+
+
 class PromptMixRateLimitAndCacheTests(PromptMixApiTestCase):
     def test_cache_hit_skips_groq_and_reroll_bypasses_it(self) -> None:
         first, post = self.mix()

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -23,6 +24,9 @@ from app.db.models import (
 )
 from app.db.session import Base, get_db
 from app.main import app
+from app.routers import library_pins as pins_router
+from app.schemas.library_pin import MAX_LIBRARY_PINS
+from app.services.library_pins import unpin
 
 
 class LibraryPinTests(unittest.TestCase):
@@ -359,12 +363,102 @@ class LibraryPinTests(unittest.TestCase):
         )
         self.assertEqual(self._keys(self.bob), [("playlist", str(self.shared.id))])
 
-    def test_orphaned_pin_fails_loudly(self) -> None:
+    def test_orphaned_pin_is_deleted_and_logged_on_read(self) -> None:
+        self._pin("artist", "27")
         self.db.add(LibraryPin(user_id=self.alice.id, kind="album", item_id="555", position=0))
         self.db.commit()
-        client = TestClient(app, raise_server_exceptions=True)
-        with self.assertRaisesRegex(RuntimeError, "Library pin .* album '555'.*did not unpin"):
-            client.get("/api/me/library/pins", headers=self._headers())
+        with self.assertLogs("app.routers.library_pins", level="ERROR") as logs:
+            keys = self._keys()
+        self.assertEqual(keys, [("artist", "27")])
+        self.assertEqual(len(logs.output), 1)
+        self.assertRegex(
+            logs.output[0],
+            rf"orphaned library pin \d+ of user {self.alice.id}: album '555' .*did not unpin",
+        )
+        self.assertEqual(
+            [(pin.kind, pin.item_id) for pin in self._stored_pins()], [("artist", "27")]
+        )
+        # Recovered: the next read is clean and quiet.
+        with self.assertNoLogs("app.routers.library_pins", level="ERROR"):
+            self.assertEqual(self._keys(), [("artist", "27")])
+
+    def test_pin_removed_with_its_target_between_reads_is_not_an_orphan(self) -> None:
+        self._pin("album", "302127")
+        real = pins_router.resolve_targets
+        calls = 0
+
+        def unsave_then_resolve(db, user, refs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                # A concurrent unsave commits target and pin removal together
+                # after the listing read the pins but before it read targets.
+                with Session(self.engine) as other:
+                    other.execute(delete(SavedAlbum).where(SavedAlbum.album_id == "302127"))
+                    unpin(other, "album", ["302127"], user_id=self.alice.id)
+                    other.commit()
+            return real(db, user, refs)
+
+        with (
+            patch.object(pins_router, "resolve_targets", side_effect=unsave_then_resolve),
+            self.assertNoLogs("app.routers.library_pins", level="ERROR"),
+        ):
+            self.assertEqual(self._list(), [])
+        self.assertEqual(self._stored_pins(), [])
+
+    def test_target_removed_between_check_and_insert_is_404_not_an_orphan(self) -> None:
+        real = pins_router.resolve_targets
+        calls = 0
+
+        def resolve_then_unsave(db, user, refs):
+            nonlocal calls
+            calls += 1
+            found = real(db, user, refs)
+            if calls == 1:
+                # The unsave commits right after pin_item's existence check.
+                with Session(self.engine) as other:
+                    other.execute(delete(SavedAlbum).where(SavedAlbum.album_id == "302127"))
+                    unpin(other, "album", ["302127"], user_id=self.alice.id)
+                    other.commit()
+            return found
+
+        with patch.object(pins_router, "resolve_targets", side_effect=resolve_then_unsave):
+            res = self._pin("album", "302127")
+        self.assertEqual(res.status_code, 404, res.text)
+        self.assertIn("nicht in deiner Bibliothek", res.json()["detail"])
+        self.assertEqual(calls, 2)
+        self.assertEqual(self._stored_pins(), [])
+        with self.assertNoLogs("app.routers.library_pins", level="ERROR"):
+            self.assertEqual(self._list(), [])
+
+    def test_concurrent_pin_cannot_exceed_the_limit(self) -> None:
+        playlists = [
+            Playlist(user_id=self.alice.id, name=f"P{index}")
+            for index in range(MAX_LIBRARY_PINS - 1)
+        ]
+        self.db.add_all(playlists)
+        self.db.commit()
+        for pl in playlists:
+            self.assertEqual(self._pin("playlist", pl.id).status_code, 200)
+        real = pins_router.resolve_targets
+        calls = 0
+
+        def resolve_then_pin_elsewhere(db, user, refs):
+            nonlocal calls
+            calls += 1
+            found = real(db, user, refs)
+            if calls == 1:
+                with Session(self.engine) as other:
+                    other.add(LibraryPin(
+                        user_id=self.alice.id, kind="liked", item_id="liked", position=99,
+                    ))
+                    other.commit()
+            return found
+
+        with patch.object(pins_router, "resolve_targets", side_effect=resolve_then_pin_elsewhere):
+            res = self._pin("artist", "27")
+        self.assertEqual(res.status_code, 409, res.text)
+        self.assertEqual(len(self._stored_pins()), MAX_LIBRARY_PINS)
 
 
 if __name__ == "__main__":

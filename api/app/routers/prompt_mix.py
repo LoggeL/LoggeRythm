@@ -49,7 +49,11 @@ def create_prompt_mix(
     hidden = hidden_sets(db, user.id)
     try:
         result = prompt_mix.build_prompt_mix(
-            user_id=user.id, prompt=body.prompt, reroll=body.reroll, hidden=hidden
+            user_id=user.id,
+            account_created_at=user.created_at,
+            prompt=body.prompt,
+            reroll=body.reroll,
+            hidden=hidden,
         )
     except prompt_mix.PromptMixNotConfigured as exc:
         raise HTTPException(

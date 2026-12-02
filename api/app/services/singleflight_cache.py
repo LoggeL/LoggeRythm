@@ -55,6 +55,30 @@ class SingleFlightTtlCache(Generic[K, V]):
             del self.cache[key]
             return False, None
 
+    def discard(self, key: K) -> bool:
+        """Drop the cached value of ``key``; True when there was one.
+
+        An in-flight load of ``key`` is not cancelled and still stores its
+        result when it completes; callers whose keys can be reused must make
+        them unique (see :meth:`discard_where`).
+        """
+        with self._capacity:
+            return self.cache.pop(key, None) is not None
+
+    def discard_where(self, predicate: Callable[[K], bool]) -> int:
+        """Drop every cached value whose key matches; returns how many.
+
+        Like :meth:`discard`, in-flight loads are left alone: a key that may
+        be reused after the discard (e.g. a deleted account's SQLite id) needs
+        a component that is unique to its owner, so a late load lands under a
+        key nobody asks for again.
+        """
+        with self._capacity:
+            doomed = [key for key in self.cache if predicate(key)]
+            for key in doomed:
+                del self.cache[key]
+            return len(doomed)
+
     def _touch(self, key: K) -> None:
         """Mark `key` as most recently used. Caller holds the lock."""
         self.cache[key] = self.cache.pop(key)

@@ -1088,14 +1088,27 @@ def personal_mixes(
     return _filter_shelves(shelves, hidden_sets(db, user.id))
 
 
-# Tagesmix: one composition per listener, zone, local day, daypart and day
-# class. The key changes when the daypart ends (valid_until), so an entry is
-# never served after it; the TTL only bounds memory (the longest daypart,
-# night across a DST fall-back, lasts 8 hours).
+# Tagesmix: one composition per account, zone, local day, daypart, day class
+# and set of hidden artists. The key changes when the daypart ends
+# (valid_until), so an entry is never served after it; the TTL only bounds
+# memory (the longest daypart, night across a DST fall-back, lasts 8 hours).
+# Hidden artist ids are part of the key because they shape the subtitle and
+# the fresh half (hidden tracks are filtered per request). The account's
+# created_at is part of it because SQLite reuses a deleted user's id; account
+# deletion also drops the entries (discard_daypart_mixes). Each entry carries
+# the history revision its seeds were loaded at and is served only while that
+# history is unchanged (dm.history_unchanged), so history deletes apply at once.
 _DAYPART_TTL_SEC = 8 * 3600
-_daypart_cache = SingleFlightTtlCache[tuple, dm.DaypartMixResult](
+_daypart_cache = SingleFlightTtlCache[
+    tuple, tuple[dm.DaypartMixResult, dm.HistoryRevision]
+](
     ttl_seconds=_DAYPART_TTL_SEC, max_entries=1024, max_inflight=8,
 )
+
+
+def discard_daypart_mixes(user_id: int) -> int:
+    """Drop every cached Tagesmix of ``user_id`` (account deletion)."""
+    return _daypart_cache.discard_where(lambda key: key[0] == user_id)
 
 
 def _daypart_now() -> datetime:
@@ -1151,22 +1164,38 @@ def daypart_mix(
     now = _daypart_now()
     slot = dm.daypart_slot(now, zone)
     hidden = hidden_sets(db, user.id)
-    cache_key = (user.id, zone.key, slot.day.isoformat(), slot.daypart, slot.day_class)
+    cache_key = (
+        user.id,
+        user.created_at,
+        zone.key,
+        slot.day.isoformat(),
+        slot.daypart,
+        slot.day_class,
+        hidden.artist_ids,
+    )
     hit, cached = _daypart_cache.peek(cache_key)
     if hit:
         if cached is None:
             raise RuntimeError(f"Daypart mix cache held None for {cache_key!r}")
-        return _daypart_response(cached, hidden)
+        cached_result, cached_revision = cached
+        if dm.history_unchanged(db, user.id, cached_revision):
+            return _daypart_response(cached_result, hidden)
+        # History up to the cached revision changed (a delete): recompose.
+        _daypart_cache.discard(cache_key)
 
-    seeds = dm.load_seeds(db, user.id, now, slot, zone)
+    revision = dm.history_revision(db, user.id)
+    seeds = dm.load_seeds(db, user.id, now, slot, zone, revision=revision)
     usable = dm.usable_seeds(seeds, hidden)
     if len(usable) < dm.MIN_SEED_TRACKS:
         # Not cached: a few more plays at this daypart can make it available.
         return _daypart_response(dm.unavailable(slot), hidden)
     try:
-        result = _daypart_cache.get(
+        result, _revision = _daypart_cache.get(
             cache_key,
-            lambda: dm.compose(slot, seeds, usable, hidden, deezer_discovery.track_mix_pool),
+            lambda: (
+                dm.compose(slot, seeds, usable, hidden, deezer_discovery.track_mix_pool),
+                revision,
+            ),
         )
     except (dc.DeezerClientError, DiscoveryError) as error:
         raise to_http(error) from error

@@ -5,6 +5,7 @@ import type {
   SavedAlbumInWire,
 } from '../api/generated/contract';
 import type { AlbumDetail, DeezerId } from '../api/types';
+import { libraryPinsMutationScope } from './libraryPins';
 import { queryKeys, type QueryScope } from './queryKeys';
 
 /** One album in the account's library ("Gespeicherte Alben"), newest first by default. */
@@ -259,8 +260,9 @@ export function createSavedAlbumToggleMutationOptions({
 
   return mutationOptions<void, unknown, boolean, SavedAlbumSnapshot>({
     mutationKey,
-    // Serialise rapid double taps for the same account/album.
-    scope: { id: JSON.stringify(mutationKey) },
+    // Unsaving also unpins the album on the server, so saves share the account's pin scope:
+    // double taps and an AlbumScreen pin toggle run one after another, never as racing requests.
+    scope: libraryPinsMutationScope(scope),
     mutationFn: async (nextSaved: boolean) => {
       if (nextSaved) await api.saveAlbum(album);
       else await api.unsaveAlbum(albumId);
