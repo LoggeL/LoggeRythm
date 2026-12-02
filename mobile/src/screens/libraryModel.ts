@@ -45,6 +45,8 @@ export interface LibraryRouteCallbacks {
   onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
   onOpenArtist: (params: LibraryArtistRouteParams) => void;
   onOpenFolder: (params: LibraryFolderRouteParams) => void;
+  /** "Alle anzeigen" on "Zuletzt gehört" opens the full listening history route. */
+  onOpenHistory: () => void;
 }
 
 export function libraryFollowArtistRoute(artist: ArtistSummary): LibraryArtistRouteParams {
@@ -78,10 +80,11 @@ export function assertLibraryRouteCallbacks(
     !isCallback(candidate.onOpenPlaylist) ||
     !isCallback(candidate.onOpenAlbum) ||
     !isCallback(candidate.onOpenArtist) ||
-    !isCallback(candidate.onOpenFolder)
+    !isCallback(candidate.onOpenFolder) ||
+    !isCallback(candidate.onOpenHistory)
   ) {
     throw new Error(
-      'LibraryScreen requires onOpenPlaylist, onOpenAlbum, onOpenArtist, and onOpenFolder route callbacks',
+      'LibraryScreen requires onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder, and onOpenHistory route callbacks',
     );
   }
 }

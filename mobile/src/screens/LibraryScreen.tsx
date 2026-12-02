@@ -32,6 +32,7 @@ import {
   LibraryVirtualizedList,
   type LibraryContentItem,
   type LibraryFilter,
+  type LibrarySectionId,
   type LibrarySectionPresentations,
 } from '../components/library/LibraryVirtualizedList';
 import {
@@ -140,9 +141,21 @@ export function LibraryLikedTrackRow({
   );
 }
 
+/**
+ * "Alle anzeigen" in a section header: "Zuletzt gehört" has no filter chip of its own and
+ * opens the full listening history; every other section focuses its filter.
+ */
+export function showLibrarySection(
+  id: LibrarySectionId,
+  handlers: { setFilter: (filter: LibraryFilter) => void; onOpenHistory: () => void },
+): void {
+  if (id === 'recent') handlers.onOpenHistory();
+  else handlers.setFilter(id);
+}
+
 export default function LibraryScreen(props: LibraryScreenProps) {
   assertLibraryRouteCallbacks(props);
-  const { onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder } = props;
+  const { onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder, onOpenHistory } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('LibraryScreen requires an authenticated user');
 
@@ -166,6 +179,10 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const following = useQuery(musicQueries.following(scope));
   const savedAlbums = useQuery(musicQueries.savedAlbums(scope));
   const [filter, setFilter] = useState<LibraryFilter>('all');
+  const onShowSection = useCallback(
+    (id: LibrarySectionId) => showLibrarySection(id, { setFilter, onOpenHistory }),
+    [onOpenHistory],
+  );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [recentPlaybackIndex, setRecentPlaybackIndex] = useState<number | null>(null);
@@ -746,7 +763,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           previewCount={OVERVIEW_TRACK_PREVIEW}
           collectionPreviewCount={OVERVIEW_COLLECTION_PREVIEW}
           gridColumns={tvGridColumns}
-          onShowSection={setFilter}
+          onShowSection={onShowSection}
           refreshing={manualRefreshing}
           onRefresh={refresh}
           bottomInset={bottomInset}

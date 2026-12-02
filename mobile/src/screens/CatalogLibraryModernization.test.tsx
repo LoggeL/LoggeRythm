@@ -786,6 +786,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenAlbum,
       onOpenArtist: vi.fn(),
       onOpenFolder: vi.fn(),
+      onOpenHistory: vi.fn(),
     });
     expect(mocks.useQuery).toHaveBeenCalledWith({
       queryKey: ['savedAlbums', 'https://music.example.test::user:7'],
@@ -830,16 +831,28 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       .mockReturnValueOnce(settled)
       .mockReturnValueOnce(settled);
 
+    const onOpenHistory = vi.fn();
     const tree = LibraryScreen({
       onOpenPlaylist: vi.fn(),
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenFolder: vi.fn(),
+      onOpenHistory,
     });
 
     // Background likes refetch must NOT activate RefreshControl.
     const list = (tree.props.children as React.ReactElement<{ children: React.ReactElement[] }>).props.children[0];
     expect((list.props as { refreshing: boolean }).refreshing).toBe(false);
+
+    // "Alle anzeigen" on "Zuletzt gehört" opens the listening history; other sections filter.
+    const onShowSection = (list.props as { onShowSection: (id: string) => void }).onShowSection;
+    onShowSection('recent');
+    expect(onOpenHistory).toHaveBeenCalledOnce();
+    expect(mocks.stateSetters[0]).not.toHaveBeenCalled();
+    onShowSection('playlists');
+    expect(mocks.stateSetters[0]).toHaveBeenCalledExactlyOnceWith('playlists');
+    expect(onOpenHistory).toHaveBeenCalledOnce();
+    mocks.stateSetters[0].mockClear();
 
     // Android Back resets filter !== 'all' back to 'all' while focused.
     expect(mocks.useBackHandler).toHaveBeenLastCalledWith(true, expect.any(Function));
@@ -861,6 +874,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenFolder: vi.fn(),
+      onOpenHistory: vi.fn(),
     });
     expect(mocks.useBackHandler).toHaveBeenLastCalledWith(false, expect.any(Function));
     expect(mocks.useTvFocusReturn).toHaveBeenLastCalledWith({
@@ -884,6 +898,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
       onOpenFolder: vi.fn(),
+      onOpenHistory: vi.fn(),
     });
     const tvList = (tvLibrary.props.children as React.ReactElement<{ children: React.ReactElement[] }>).props.children[0];
     expect((tvList.props as { gridColumns: number }).gridColumns).toBe(2);

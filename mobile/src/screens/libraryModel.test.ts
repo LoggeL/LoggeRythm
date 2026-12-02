@@ -51,6 +51,15 @@ describe('library screen model', () => {
         onOpenArtist: vi.fn(),
         onOpenFolder: vi.fn(),
       }),
+    ).toThrow('onOpenHistory');
+    expect(() =>
+      assertLibraryRouteCallbacks({
+        onOpenPlaylist: vi.fn(),
+        onOpenAlbum: vi.fn(),
+        onOpenArtist: vi.fn(),
+        onOpenFolder: vi.fn(),
+        onOpenHistory: vi.fn(),
+      }),
     ).not.toThrow();
     expect(() =>
       assertPlaylistScreenContract({
