@@ -15,6 +15,7 @@ from app.auth import create_token
 from app.db.models import Play, PrivateSessionInterval, User
 from app.db.session import Base, get_db
 from app.main import app
+from app.routers import profile
 from app.schemas.connect import RegisterMessage
 from app.services import connect_hub
 from app.services import private_session
@@ -284,6 +285,92 @@ class PrivateSessionTests(unittest.TestCase):
         self._set_private(False)
         back = self.client.get("/api/social/activity", headers=self.alice_headers)
         self.assertEqual([i["user_id"] for i in back.json()["items"]], [self.bob.id])
+
+
+    # --- Offline-queued plays: privacy is decided by when the play was heard ---
+
+    def _post_play_at(self, played_at: datetime) -> int:
+        response = self.client.post(
+            "/api/me/plays",
+            params={"played_at": played_at.isoformat()},
+            json=_TRACK,
+            headers=self.bob_headers,
+        )
+        return response.status_code
+
+    def _bob_played_at(self) -> list[datetime]:
+        with self.SessionFactory() as db:
+            return list(
+                db.scalars(
+                    select(Play.played_at).where(Play.user_id == self.bob.id).order_by(Play.id)
+                )
+            )
+
+    def _session(self, start: datetime, end: datetime | None) -> None:
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            private_session.start_private_session(db, bob, start)
+            if end is not None:
+                private_session.end_private_session(db, bob, end)
+            db.commit()
+
+    def test_play_heard_in_a_since_ended_session_is_not_recorded_on_upload(self) -> None:
+        now = datetime.now(timezone.utc)
+        self._session(now - timedelta(hours=2), now - timedelta(hours=1))
+        self.assertFalse(private_session.private_session_active(self.bob))
+
+        self.assertEqual(self._post_play_at(now - timedelta(minutes=90)), 204)
+        self.assertEqual(self._bob_play_count(), 0)
+
+        heard = (now - timedelta(minutes=30)).replace(microsecond=0)
+        self.assertEqual(self._post_play_at(heard), 204)
+        self.assertEqual(self._bob_played_at(), [heard.replace(tzinfo=None)])
+
+    def test_play_heard_in_a_session_that_expired_on_its_own_stays_private(self) -> None:
+        now = datetime.now(timezone.utc)
+        self._session(now - timedelta(hours=7), None)  # expired an hour ago
+        self.assertEqual(self._post_play_at(now - timedelta(hours=3)), 204)
+        self.assertEqual(self._bob_play_count(), 0)
+        self.assertEqual(self._post_play_at(now - timedelta(minutes=30)), 204)
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_play_heard_before_a_session_started_is_recorded_during_it(self) -> None:
+        now = datetime.now(timezone.utc)
+        self._set_private(True)
+        heard = (now - timedelta(hours=1)).replace(microsecond=0)
+        self.assertEqual(self._post_play_at(heard), 204)
+        self.assertEqual(self._bob_played_at(), [heard.replace(tzinfo=None)])
+        # A live play (no played_at) is heard now, inside the session.
+        self._post_play()
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_session_without_interval_row_still_covers_its_last_six_hours(self) -> None:
+        now = datetime.now(timezone.utc)
+        with self.SessionFactory() as db:
+            bob = db.get(User, self.bob.id)
+            # Started before intervals were recorded: only the expiry is stored.
+            bob.private_session_until = (now + timedelta(hours=1)).replace(tzinfo=None)
+            db.commit()
+        self.assertEqual(self._post_play_at(now - timedelta(hours=4)), 204)
+        self.assertEqual(self._bob_play_count(), 0)
+        self.assertEqual(self._post_play_at(now - timedelta(hours=6)), 204)
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_old_intervals_are_pruned_and_account_deletion_removes_them(self) -> None:
+        now = datetime.now(timezone.utc)
+        self._session(now - timedelta(days=9), now - timedelta(days=8, hours=23))
+        self._session(now - timedelta(hours=1), None)
+        with self.SessionFactory() as db:
+            starts = db.scalars(
+                select(PrivateSessionInterval.started_at).where(
+                    PrivateSessionInterval.user_id == self.bob.id
+                )
+            ).all()
+            self.assertEqual(len(starts), 1)
+            profile.purge_user_account(db, db.get(User, self.bob.id))
+            self.assertEqual(
+                db.scalar(select(func.count()).select_from(PrivateSessionInterval)), 0
+            )
 
 
 if __name__ == "__main__":

@@ -53,6 +53,7 @@ from ..services.wrapped import (
     render_wrapped_card_svg,
 )
 from ..http_failure import UPSTREAM_FAILURE_STATUS
+from . import home as home_router
 
 router = APIRouter(prefix="/api/me", tags=["stats"])
 
@@ -460,6 +461,8 @@ def delete_history_entry(
             detail="Dieser Eintrag ist nicht in deinem Hörverlauf.",
         )
     db.commit()
+    # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
+    home_router.discard_personal_mixes(user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -487,6 +490,9 @@ def delete_history_range(
     )
     deleted = int(result.rowcount)
     db.commit()
+    if deleted > 0:
+        # „Mix der Woche“/„Entdecke Neues“ are seeded from the plays: recompose.
+        home_router.discard_personal_mixes(user.id)
     return HistoryRangeDeletion(deleted=deleted)
 
 

@@ -239,7 +239,7 @@ describe('durable playback-event drainer', () => {
     expect(authorizeBinding).not.toHaveBeenCalled();
   });
 
-  it('records PLAY with its event UUID, then acknowledges and refreshes stats', async () => {
+  it('records PLAY with its event UUID and play time, then acknowledges and refreshes stats', async () => {
     const native = nativePort(claim([playEvent()]));
     const recordPlay = vi.fn(async () => undefined);
     const onPlayRecorded = vi.fn(async () => undefined);

@@ -62,7 +62,8 @@ export function useHistoryPages(scope: string, q: string) {
 /**
  * Everything derived from plays: stats (Library "Zuletzt gehört", Home quick
  * grid), Insights and Wrapped for every range, and the play-based Home mixes
- * ("On Repeat", "Vergessene Favoriten", and the Tagesmix for every zone/daypart).
+ * ("On Repeat", "Vergessene Favoriten", the Tagesmix for every zone/daypart,
+ * „Für dich" with "Mix der Woche"/"Entdecke Neues", and "Weil du … gehört hast").
  */
 export function invalidatePlayDerivedQueries(queryClient: QueryClient, scope: string): void {
   const profile = queryKeys.profile.private(scope);
@@ -74,6 +75,9 @@ export function invalidatePlayDerivedQueries(queryClient: QueryClient, scope: st
   void queryClient.invalidateQueries({ queryKey: queryKeys.profile.trackStatsRoot(scope) });
   void queryClient.invalidateQueries({ queryKey: queryKeys.home.personalMixes(scope) });
   void queryClient.invalidateQueries({ queryKey: queryKeys.home.daypartMixes(scope) });
+  // Seeded from the most played tracks and artists (the server drops its cache on delete).
+  void queryClient.invalidateQueries({ queryKey: queryKeys.home.mixes(scope) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.home.becauseYouListened(scope) });
 }
 
 export interface HistoryConfirmRequest {

@@ -253,7 +253,12 @@ class HomeFilterTests(HiddenApiTestCase):
         self.assertEqual(alice_again.json(), body)
         self.assertEqual(build.call_count, 1)
         # The cached entry still holds the full, unfiltered shelves.
-        cached = home._mixes_cache.get((str(self.alice.id), frozenset()), lambda: self.fail("cache was rebuilt"))
+        [alice_key] = [
+            key for key in home._mixes_cache.cache
+            if key[0] is not None and key[0][0] == self.alice.id
+        ]
+        self.assertEqual(alice_key[1], frozenset())
+        cached = home._mixes_cache.get(alice_key, lambda: self.fail("cache was rebuilt"))
         self.assertEqual([t.id for t in cached[0].tracks], ["100", "200", "300", "400"])
         self.assertEqual(len(cached), 2)
 

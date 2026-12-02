@@ -410,6 +410,9 @@ describe('createHistoryActions', () => {
     client.setQueryData(queryKeys.home.personalMixes(SCOPE), []);
     const daypartKey = queryKeys.home.daypartMix(SCOPE, 'Europe/Berlin', '2026-12-02:midday');
     client.setQueryData(daypartKey, { available: true });
+    client.setQueryData(queryKeys.home.mixes(SCOPE), []);
+    client.setQueryData(queryKeys.home.becauseYouListened(SCOPE), []);
+    client.setQueryData(queryKeys.home.releaseRadar(SCOPE), []);
     confirm.mockResolvedValueOnce(true);
     const deleteRange = vi.fn(async () => 3);
     await expect(actions({ deleteRange }).clearRange('week')).resolves.toBe('cleared');
@@ -423,6 +426,13 @@ describe('createHistoryActions', () => {
     expect(client.getQueryState(queryKeys.home.personalMixes(SCOPE))?.isInvalidated).toBe(true);
     // The Tagesmix is a sibling of the personal mixes, not below it.
     expect(client.getQueryState(daypartKey)?.isInvalidated).toBe(true);
+    // „Für dich" and "Weil du … gehört hast" are seeded from the deleted plays.
+    expect(client.getQueryState(queryKeys.home.mixes(SCOPE))?.isInvalidated).toBe(true);
+    expect(
+      client.getQueryState(queryKeys.home.becauseYouListened(SCOPE))?.isInvalidated,
+    ).toBe(true);
+    // Not play-seeded: left alone.
+    expect(client.getQueryState(queryKeys.home.releaseRadar(SCOPE))?.isInvalidated).toBe(false);
     expect(notify).toHaveBeenCalledWith({ kind: 'info', message: '3 Einträge gelöscht.' });
   });
 

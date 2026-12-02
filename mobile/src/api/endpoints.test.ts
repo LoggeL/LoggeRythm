@@ -241,6 +241,15 @@ describe('API endpoint URL construction', () => {
     expect(() => recordPlay(track, 4_000, eventId, undefined, Number.NaN)).toThrow(/playedAtMs/);
   });
 
+  it.each([0, -1, 1.5, Number.NaN, 2 ** 53])(
+    'rejects an invalid playedAtMs %s before any request',
+    (playedAtMs) => {
+      expect(() => recordPlay({ id: '42' } as Track, 4_000, undefined, undefined, playedAtMs))
+        .toThrow(/playedAtMs/);
+      expect(mocks.apiRequest).not.toHaveBeenCalled();
+    },
+  );
+
   it('threads one opaque journal authority through PLAY and RADIO requests', () => {
     const authority = Object.freeze({}) as AuthenticatedRequestAuthority;
     const track = { id: '42' } as Track;

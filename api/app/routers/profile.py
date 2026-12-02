@@ -351,10 +351,11 @@ def purge_user_account(db: Session, user: User) -> None:
     # Evict live in-memory state after commit so no zombie WS/SSE state lingers.
     connect_hub.hub.evict_user(user_id)
     # SQLite reuses a deleted user's id: the next account must not inherit
-    # this one's cached Tagesmix or KI-Mixe (the keys also carry created_at,
-    # which covers a load still in flight right now).
+    # this one's cached Tagesmix, „Für dich" mixes or KI-Mixe (the keys also
+    # carry created_at, which covers a load still in flight right now).
     home_router.discard_daypart_mixes(user_id)
     home_router.discard_release_radar(user_id)
+    home_router.discard_personal_mixes(user_id)
     prompt_mix_service.discard_user(user_id)
     social_bus.notify()
     for code, terminal_frame in hosted_party_frames:

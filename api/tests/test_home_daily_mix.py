@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import unittest
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -595,7 +595,7 @@ class ChillMixShelfTests(DeezerDataTestCase):
             (hit_without_user_name, "Deezer playlist search for 'chill': data[1] has no valid user.name"),
             (editor_playlist_without_id, "Deezer playlist search for 'chill': data[1] has no playlist id"),
         ]
-        user = SimpleNamespace(id=7)
+        user = SimpleNamespace(id=7, created_at=datetime(2026, 1, 1))
         for corrupt, message in cases:
             with self.subTest(case=corrupt.__name__):
                 data = _chill_data()

@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,6 +14,16 @@ from app.routers import home
 from app.services import deezer_client as dc
 from app.services import singleflight_cache
 from app.services.hidden_recommendations import HiddenSets
+
+_CREATED_AT = datetime(2026, 1, 1, 12, 0)
+
+
+def _fake_user(id: int) -> SimpleNamespace:
+    return SimpleNamespace(id=id, created_at=_CREATED_AT)
+
+
+def _owner(id: int) -> tuple[int, datetime, int]:
+    return (id, _CREATED_AT, home._personal_cache_generations.get(id, 0))
 
 
 class ChartCollectionsTests(unittest.TestCase):
@@ -156,9 +167,9 @@ class MixesSingleFlightTests(unittest.TestCase):
             ThreadPoolExecutor(max_workers=3) as pool,
         ):
             dbs = [object() for _ in range(3)]
-            leader = pool.submit(home.mixes, SimpleNamespace(id=7), dbs[0])
+            leader = pool.submit(home.mixes, _fake_user(7), dbs[0])
             self.assertTrue(entered.wait(timeout=3))
-            waiters = [pool.submit(home.mixes, SimpleNamespace(id=7), db) for db in dbs[1:]]
+            waiters = [pool.submit(home.mixes, _fake_user(7), db) for db in dbs[1:]]
             self.assertTrue(CountingFuture.all_waiting.wait(timeout=3))
             release.set()
             self.assertEqual(leader.result(timeout=3), [shelf])
@@ -177,8 +188,8 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            one = pool.submit(home.mixes, SimpleNamespace(id=1), object())
-            two = pool.submit(home.mixes, SimpleNamespace(id=2), object())
+            one = pool.submit(home.mixes, _fake_user(1), object())
+            two = pool.submit(home.mixes, _fake_user(2), object())
             barrier.wait(timeout=3)
             self.assertEqual(one.result(timeout=3)[0].key, "1")
             self.assertEqual(two.result(timeout=3)[0].key, "2")
@@ -203,16 +214,16 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
             ThreadPoolExecutor(max_workers=3) as pool,
         ):
-            leader = pool.submit(home.mixes, SimpleNamespace(id=7), object())
+            leader = pool.submit(home.mixes, _fake_user(7), object())
             self.assertTrue(entered.wait(timeout=3))
-            waiters = [pool.submit(home.mixes, SimpleNamespace(id=7), object()) for _ in range(2)]
+            waiters = [pool.submit(home.mixes, _fake_user(7), object()) for _ in range(2)]
             self.assertTrue(CountingFuture.all_waiting.wait(timeout=3))
             release.set()
             for pending in [leader, *waiters]:
                 with self.assertRaises(ValueError) as caught:
                     pending.result(timeout=3)
                 self.assertIs(caught.exception, failure)
-            self.assertEqual(home.mixes(SimpleNamespace(id=7), object()), [])
+            self.assertEqual(home.mixes(_fake_user(7), object()), [])
 
         self.assertEqual(calls, 2)
 
@@ -230,7 +241,7 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home._mixes_cache, "_clock", lambda: clock[0]),
             patch.object(home, "_build_mixes", side_effect=build),
         ):
-            user = SimpleNamespace(id=7)
+            user = _fake_user(7)
             self.assertEqual(home.mixes(user, object())[0].key, "1")
             clock[0] = 200.0 + home._MIXES_TTL_SEC - 1
             self.assertEqual(home.mixes(user, object())[0].key, "1")
@@ -243,16 +254,16 @@ class MixesSingleFlightTests(unittest.TestCase):
         now = time.monotonic()
         with home._mixes_cache.lock:
             for index in range(home._MIXES_CACHE_MAX):
-                home._mixes_cache.cache[(str(index), frozenset())] = (now - 256 + index, [])
+                home._mixes_cache.cache[(_owner(index), frozenset())] = (now - 256 + index, [])
 
         with patch.object(home, "_build_mixes", return_value=[]):
-            home.mixes(SimpleNamespace(id=999), object())
+            home.mixes(_fake_user(999), object())
 
         with home._mixes_cache.lock:
             self.assertEqual(len(home._mixes_cache.cache), home._MIXES_CACHE_MAX)
-            self.assertNotIn(("0", frozenset()), home._mixes_cache.cache)
-            self.assertIn(("1", frozenset()), home._mixes_cache.cache)
-            self.assertIn(("999", frozenset()), home._mixes_cache.cache)
+            self.assertNotIn((_owner(0), frozenset()), home._mixes_cache.cache)
+            self.assertIn((_owner(1), frozenset()), home._mixes_cache.cache)
+            self.assertIn((_owner(999), frozenset()), home._mixes_cache.cache)
 
 
 class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
@@ -261,7 +272,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
 
     def test_mix_database_reads_finish_on_caller_thread_before_provider_fanout(self) -> None:
         caller_thread = threading.get_ident()
-        user, db = SimpleNamespace(id=7), object()
+        user, db = _fake_user(7), object()
         reads: list[str] = []
         started: list[str] = []
         started_lock = threading.Lock()
@@ -359,7 +370,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
             ThreadPoolExecutor(max_workers=1) as caller,
         ):
-            pending = caller.submit(home.because_you_listened, SimpleNamespace(id=7), object())
+            pending = caller.submit(home.because_you_listened, _fake_user(7), object())
             try:
                 started.wait(timeout=3)  # All three rails are in flight at once.
                 for _name, artist_id in reversed(artists):
@@ -396,7 +407,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
         ):
             with self.assertRaises(HTTPException) as caught:
-                home.because_you_listened(SimpleNamespace(id=7), object())
+                home.because_you_listened(_fake_user(7), object())
 
         self.assertCountEqual(calls, ["1", "2", "3"])
         self.assertEqual(caught.exception.status_code, 500)
@@ -416,7 +427,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
                 side_effect=[dc.DeezerClientError("Deezer track mix failed"), success],
             ) as build,
         ):
-            user = SimpleNamespace(id=7)
+            user = _fake_user(7)
             with self.assertRaises(HTTPException) as caught:
                 home.mixes(user, object())
             self.assertEqual(caught.exception.status_code, 500)
@@ -455,7 +466,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home, "_user_top_artists", return_value=[]),
             patch.object(home.deezer_discovery, "related_artists_tracks") as related,
         ):
-            self.assertEqual(home.because_you_listened(SimpleNamespace(id=7), object()), [])
+            self.assertEqual(home.because_you_listened(_fake_user(7), object()), [])
         related.assert_not_called()
 
 
