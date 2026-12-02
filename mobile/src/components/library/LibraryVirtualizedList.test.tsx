@@ -199,6 +199,23 @@ describe('Library virtualized presentation', () => {
     ]);
   });
 
+  it('leads the playlists section with folders that share the overview preview', () => {
+    const base = collections();
+    const folderGroup = {
+      folder: { id: 9, name: 'Chill', position: 0, playlist_ids: [], created_at: '2026-12-02' },
+      playlists: [],
+    };
+    const sections = createLibraryListSections(
+      { ...base, folders: [folderGroup, { ...folderGroup, folder: { ...folderGroup.folder, id: 10 } }] },
+      presentations(),
+      { collectionPreviewCount: 2 },
+    );
+    const playlistSection = sections.find((section) => section.id === 'playlists');
+    expect(playlistSection?.data.map((item) => item.kind)).toEqual(['folder', 'folder', 'show-all']);
+    expect(playlistSection?.data.at(-1)).toMatchObject({ kind: 'show-all', total: 3 });
+    expect(libraryListItemKey(playlistSection!.data[0])).toBe('folder:9');
+  });
+
   it('lists every liked track below the collection card when the liked chip is selected', () => {
     const sections = createLibraryListSections(collections(), presentations(), {
       filter: 'liked',

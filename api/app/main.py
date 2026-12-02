@@ -50,6 +50,7 @@ from .routers import (
     lyrics,
     party,
     passkeys,
+    playlist_folders,
     playlists,
     profile,
     radio,
@@ -480,6 +481,7 @@ app.include_router(passkeys.router)
 app.include_router(passkeys.well_known_router)
 app.include_router(likes.router)
 app.include_router(playlists.router)
+app.include_router(playlist_folders.router)
 app.include_router(follows.router)
 app.include_router(resolve.router)
 app.include_router(lyrics.router)

@@ -49,6 +49,8 @@ import {
   decodePlaylistJoinResult,
   decodePlaylistOutgoingInvitation,
   decodePlaylistOutgoingInvitations,
+  decodePlaylistFolder,
+  decodePlaylistFolders,
   decodePlaylistSummary,
   decodePlaylistSearchResults,
   decodePlaylistSummaries,
@@ -120,6 +122,7 @@ import type {
   PlaylistOutgoingInvitation,
   PlaylistListScope,
   PlaylistSearchResult,
+  PlaylistFolder,
   PlaylistSummary,
   PlaylistSyncManifest,
   PlaylistUpdateRequest,
@@ -817,6 +820,56 @@ export function updatePlaylist(
 
 export function deletePlaylist(id: number): Promise<void> {
   return apiRequest<void>(`/api/playlists/${pathSegment(id)}`, { method: 'DELETE' });
+}
+
+// --- Playlist folders ---
+export function getPlaylistFolders(signal?: AbortSignal): Promise<PlaylistFolder[]> {
+  return apiRequest<PlaylistFolder[]>('/api/playlist-folders', {
+    signal,
+    decode: decodePlaylistFolders,
+  });
+}
+
+export function createPlaylistFolder(name: string): Promise<PlaylistFolder> {
+  return apiRequest<PlaylistFolder>('/api/playlist-folders', {
+    method: 'POST',
+    body: { name },
+    decode: decodePlaylistFolder,
+  });
+}
+
+export function renamePlaylistFolder(id: number, name: string): Promise<PlaylistFolder> {
+  return apiRequest<PlaylistFolder>(`/api/playlist-folders/${pathSegment(id)}`, {
+    method: 'PATCH',
+    body: { name },
+    decode: decodePlaylistFolder,
+  });
+}
+
+export function deletePlaylistFolder(id: number): Promise<void> {
+  return apiRequest<void>(`/api/playlist-folders/${pathSegment(id)}`, { method: 'DELETE' });
+}
+
+/** Files the playlist into the folder, taking it out of any other folder. */
+export function movePlaylistToFolder(
+  folderId: number,
+  playlistId: number,
+): Promise<PlaylistFolder[]> {
+  return apiRequest<PlaylistFolder[]>(
+    `/api/playlist-folders/${pathSegment(folderId)}/playlists/${pathSegment(playlistId)}`,
+    { method: 'PUT', decode: decodePlaylistFolders },
+  );
+}
+
+/** Returns the playlist to the top level of the library. */
+export function removePlaylistFromFolder(
+  folderId: number,
+  playlistId: number,
+): Promise<PlaylistFolder> {
+  return apiRequest<PlaylistFolder>(
+    `/api/playlist-folders/${pathSegment(folderId)}/playlists/${pathSegment(playlistId)}`,
+    { method: 'DELETE', decode: decodePlaylistFolder },
+  );
 }
 
 export function addToPlaylist(id: number, track: TrackInput): Promise<void> {

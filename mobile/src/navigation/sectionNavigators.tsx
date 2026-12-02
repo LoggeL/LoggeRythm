@@ -20,6 +20,7 @@ import {
   HomeRoute,
   LibraryRoute,
   MixRoute,
+  PlaylistFolderRoute,
   PlaylistRoute,
   RadarRoute,
   RadioRoute,
@@ -53,6 +54,9 @@ function createDetailOptionBuilders() {
       title: route.params.name || strings.navigation.artist,
     }),
     playlist: ({ route }: { route: { params?: SectionStackParams['Playlist'] } }): NativeStackNavigationOptions => ({
+      title: route.params?.name || strings.navigation.playlists,
+    }),
+    playlistFolder: ({ route }: { route: { params?: SectionStackParams['PlaylistFolder'] } }): NativeStackNavigationOptions => ({
       title: route.params?.name || strings.navigation.playlists,
     }),
     userProfile: ({ route }: { route: { params?: SectionStackParams['UserProfile'] } }): NativeStackNavigationOptions => ({
@@ -132,6 +136,11 @@ function createSectionNavigator<Name extends SectionRootName>(
           name="Playlist"
           component={PlaylistRoute}
           options={detailOptions.playlist}
+        />
+        <SectionStack.Screen
+          name="PlaylistFolder"
+          component={PlaylistFolderRoute}
+          options={detailOptions.playlistFolder}
         />
         <SectionStack.Screen
           name="UserProfile"

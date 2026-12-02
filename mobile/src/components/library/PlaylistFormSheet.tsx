@@ -17,7 +17,8 @@ export interface PlaylistFormSheetProps {
   testIDPrefix: string;
   title: string;
   name: string;
-  description: string;
+  /** Omit (with `onDescriptionChange`) for a name-only form such as a folder. */
+  description?: string;
   /** Localized validation or failure copy; null hides the alert. */
   error: string | null;
   busy: boolean;
@@ -25,7 +26,7 @@ export interface PlaylistFormSheetProps {
   busyLabel: string;
   submitIcon: AppIconName;
   onNameChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
+  onDescriptionChange?: (value: string) => void;
   /** Optional collaborative switch shown when creating a playlist. */
   collaborative?: {
     value: boolean;
@@ -90,6 +91,7 @@ export function PlaylistFormSheet({
             style={styles.input}
           />
         </View>
+        {description === undefined || onDescriptionChange === undefined ? null : (
         <View style={styles.field}>
           <AppText variant="label" color="secondary">
             {libraryStrings.library.description}
@@ -107,6 +109,7 @@ export function PlaylistFormSheet({
             style={[styles.input, styles.descriptionInput]}
           />
         </View>
+        )}
         {collaborative === undefined ? null : (
           <SheetActionRow
             icon="account-multiple-outline"

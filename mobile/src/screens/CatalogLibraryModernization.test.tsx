@@ -291,6 +291,36 @@ vi.mock('../components/library/useCreatePlaylist', () => ({
 vi.mock('../components/library/usePlaylistMutations', () => ({
   usePlaylistMutations: mocks.usePlaylistMutations,
 }));
+vi.mock('../components/library/usePlaylistFolders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../components/library/usePlaylistFolders')>();
+  const idle = () => ({ mutate: vi.fn(), isPending: false });
+  return {
+    ...actual,
+    usePlaylistFolders: () => ({
+      query: { data: [], error: null, isFetching: false, refetch: vi.fn() },
+      create: idle(),
+      rename: idle(),
+      remove: idle(),
+      move: idle(),
+      unfile: idle(),
+    }),
+  };
+});
+vi.mock('../components/library/PlaylistFolderSheets', () => ({
+  FolderNameSheet: 'FolderNameSheet',
+  LibraryCreateMenuSheet: 'LibraryCreateMenuSheet',
+  PlaylistFolderPickerSheet: 'PlaylistFolderPickerSheet',
+  useFolderNameForm: () => ({
+    visible: false,
+    name: '',
+    error: null,
+    setName: vi.fn(),
+    setError: vi.fn(),
+    open: vi.fn(),
+    close: vi.fn(),
+    validated: vi.fn(),
+  }),
+}));
 vi.mock('../components/library/usePlaylistOffline', () => ({
   usePlaylistOffline: mocks.usePlaylistOffline,
 }));
@@ -730,6 +760,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenPlaylist: vi.fn(),
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
+      onOpenFolder: vi.fn(),
     });
 
     // Background likes refetch must NOT activate RefreshControl.
@@ -754,6 +785,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenPlaylist: vi.fn(),
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
+      onOpenFolder: vi.fn(),
     });
     expect(mocks.useBackHandler).toHaveBeenLastCalledWith(false, expect.any(Function));
     expect(mocks.useTvFocusReturn).toHaveBeenLastCalledWith({
@@ -775,6 +807,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       onOpenPlaylist: vi.fn(),
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
+      onOpenFolder: vi.fn(),
     });
     const tvList = (tvLibrary.props.children as React.ReactElement<{ children: React.ReactElement[] }>).props.children[0];
     expect((tvList.props as { gridColumns: number }).gridColumns).toBe(2);

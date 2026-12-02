@@ -259,6 +259,52 @@ class PlaylistInvitation(Base):
     playlist: Mapped["Playlist"] = relationship(back_populates="invitations")
 
 
+class PlaylistFolder(Base):
+    """A user's own grouping of library playlists (owned or collaborated).
+
+    Folders are private to their owner and never change the playlists they
+    hold: deleting a folder only returns its playlists to the top level.
+    """
+
+    __tablename__ = "playlist_folders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
+class PlaylistFolderEntry(Base):
+    """Membership of one library playlist in one of the user's folders.
+
+    ``user_id`` repeats the folder owner so a playlist sits in at most one
+    folder per user (``uq_playlist_folder_entry_user_playlist``).
+    """
+
+    __tablename__ = "playlist_folder_entries"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "playlist_id", name="uq_playlist_folder_entry_user_playlist"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    folder_id: Mapped[int] = mapped_column(
+        ForeignKey("playlist_folders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    playlist_id: Mapped[int] = mapped_column(
+        ForeignKey("playlists.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    added_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
+
+
 class Like(Base):
     __tablename__ = "likes"
     __table_args__ = (

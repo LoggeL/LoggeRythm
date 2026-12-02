@@ -83,6 +83,7 @@ import type {
   PlaylistLiveEventType,
   PlaylistRole,
   PlaylistSearchResult,
+  PlaylistFolder,
   PlaylistSummary,
   PlaylistSyncManifest,
   PlaylistSyncTrackItem,
@@ -2307,4 +2308,38 @@ export function decodeSocialActivityResponse(value: unknown): SocialActivityResp
     items: array(source.items, 'SocialActivityResponse.items', decodeFriendActivityItem),
     server_time: string(source.server_time, 'SocialActivityResponse.server_time'),
   };
+}
+
+function decodePlaylistFolderItem(value: unknown, path: string): PlaylistFolder {
+  const source = object(value, path);
+  const playlistIds = array(source.playlist_ids, `${path}.playlist_ids`, positiveInteger);
+  if (new Set(playlistIds).size !== playlistIds.length) {
+    throw new Error(`${path}.playlist_ids must be unique`);
+  }
+  return {
+    id: positiveInteger(source.id, `${path}.id`),
+    name: string(source.name, `${path}.name`),
+    position: nonNegativeInteger(source.position, `${path}.position`),
+    playlist_ids: playlistIds,
+    created_at: nonEmptyTimestamp(source.created_at, `${path}.created_at`),
+  };
+}
+
+export function decodePlaylistFolder(value: unknown): PlaylistFolder {
+  return decodePlaylistFolderItem(value, 'PlaylistFolder');
+}
+
+/** Every playlist sits in at most one folder; a duplicate is a server bug. */
+export function decodePlaylistFolders(value: unknown): PlaylistFolder[] {
+  const folders = array(value, 'PlaylistFolder[]', decodePlaylistFolderItem);
+  const seen = new Set<number>();
+  for (const folder of folders) {
+    for (const playlistId of folder.playlist_ids) {
+      if (seen.has(playlistId)) {
+        throw new Error(`PlaylistFolder[] lists playlist ${playlistId} in more than one folder`);
+      }
+      seen.add(playlistId);
+    }
+  }
+  return folders;
 }

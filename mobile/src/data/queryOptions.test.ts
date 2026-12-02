@@ -165,6 +165,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => [7, signal],
   },
   {
+    factory: 'playlistFolders', repositoryMethod: 'getPlaylistFolders',
+    option: (queries) => queries.playlistFolders('account-a'),
+    expectedKey: ['music', 'playlists', 'scope', 'account-a', 'folders'],
+    expectedArguments: (signal) => [signal],
+  },
+  {
     factory: 'statsInsights', repositoryMethod: 'getStatsInsights',
     option: (queries) => queries.statsInsights('account-a', '30d'),
     expectedKey: ['music', 'profile', 'private', 'account-a', 'insights', '30d'],

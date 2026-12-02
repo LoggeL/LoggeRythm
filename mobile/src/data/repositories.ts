@@ -33,6 +33,7 @@ import type {
   DiagnosticEventsDeleted,
   Playlist,
   PlaylistBlendResult,
+  PlaylistFolder,
   PlaylistDeduplicateResult,
   PlaylistDuplicatesResponse,
   PlaylistEntryId,
@@ -185,6 +186,12 @@ export interface PlaylistsRepository {
   getPlaylistDuplicates?(id: number, signal?: AbortSignal): Promise<PlaylistDuplicatesResponse>;
   deduplicatePlaylist?(id: number): Promise<PlaylistDeduplicateResult>;
   createPlaylistBlend?(otherUserId: number): Promise<PlaylistBlendResult>;
+  getPlaylistFolders?(signal?: AbortSignal): Promise<PlaylistFolder[]>;
+  createPlaylistFolder?(name: string): Promise<PlaylistFolder>;
+  renamePlaylistFolder?(id: number, name: string): Promise<PlaylistFolder>;
+  deletePlaylistFolder?(id: number): Promise<void>;
+  movePlaylistToFolder?(folderId: number, playlistId: number): Promise<PlaylistFolder[]>;
+  removePlaylistFromFolder?(folderId: number, playlistId: number): Promise<PlaylistFolder>;
 }
 
 export interface LibraryRepository {
@@ -377,6 +384,12 @@ export const musicRepository: MusicRepository = {
   getPlaylistDuplicates: api.getPlaylistDuplicates,
   deduplicatePlaylist: api.deduplicatePlaylist,
   createPlaylistBlend: api.createPlaylistBlend,
+  getPlaylistFolders: api.getPlaylistFolders,
+  createPlaylistFolder: api.createPlaylistFolder,
+  renamePlaylistFolder: api.renamePlaylistFolder,
+  deletePlaylistFolder: api.deletePlaylistFolder,
+  movePlaylistToFolder: api.movePlaylistToFolder,
+  removePlaylistFromFolder: api.removePlaylistFromFolder,
   getLikes: api.getLikes,
   likeTrack: api.likeTrack,
   unlikeTrack: api.unlikeTrack,

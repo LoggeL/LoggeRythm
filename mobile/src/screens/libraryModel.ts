@@ -35,10 +35,16 @@ export interface LibraryAlbumRouteParams {
   title?: string;
 }
 
+export interface LibraryFolderRouteParams {
+  folderId: number;
+  name: string;
+}
+
 export interface LibraryRouteCallbacks {
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
   onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
   onOpenArtist: (params: LibraryArtistRouteParams) => void;
+  onOpenFolder: (params: LibraryFolderRouteParams) => void;
 }
 
 export function libraryFollowArtistRoute(artist: ArtistSummary): LibraryArtistRouteParams {
@@ -71,10 +77,11 @@ export function assertLibraryRouteCallbacks(
     typeof candidate !== 'object' ||
     !isCallback(candidate.onOpenPlaylist) ||
     !isCallback(candidate.onOpenAlbum) ||
-    !isCallback(candidate.onOpenArtist)
+    !isCallback(candidate.onOpenArtist) ||
+    !isCallback(candidate.onOpenFolder)
   ) {
     throw new Error(
-      'LibraryScreen requires onOpenPlaylist, onOpenAlbum, and onOpenArtist route callbacks',
+      'LibraryScreen requires onOpenPlaylist, onOpenAlbum, onOpenArtist, and onOpenFolder route callbacks',
     );
   }
 }

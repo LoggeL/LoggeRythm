@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import type { ArtistSummary, PlaylistSummary } from '../../api/types';
+import type { ArtistSummary, PlaylistFolder, PlaylistSummary } from '../../api/types';
+import { folderStrings } from '../../localization/folderStrings';
 import {
   libraryFollowArtistRoute,
   libraryTestIdSegment,
@@ -130,6 +131,33 @@ export function LibraryPlaylistRow({
           </View>
         ) : undefined
       }
+      style={style}
+    />
+  );
+}
+
+export interface LibraryFolderRowProps {
+  folder: PlaylistFolder;
+  /** Playlists of the folder that are in the loaded library list. */
+  playlistCount: number;
+  onOpenFolder: (folder: PlaylistFolder) => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** A playlist folder in the Library's playlists section; opens the folder screen. */
+export function LibraryFolderRow({ folder, playlistCount, onOpenFolder, style }: LibraryFolderRowProps) {
+  return (
+    <LibraryRow
+      testID={`library-folder-${folder.id}`}
+      accessibilityLabel={folderStrings.openFolder(folder.name, playlistCount)}
+      onPress={() => onOpenFolder(folder)}
+      artwork={
+        <View style={styles.folderGlyph}>
+          <AppIcon name="folder-outline" color={colors.textPrimary} size={28} />
+        </View>
+      }
+      title={folder.name}
+      subtitle={folderStrings.playlistCount(playlistCount)}
       style={style}
     />
   );
@@ -273,6 +301,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   pressed: { opacity: opacity.pressed },
+  folderGlyph: {
+    width: layout.artwork.md,
+    height: layout.artwork.md,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.fill,
+  },
   playlistTrailing: {
     flexDirection: 'row',
     alignItems: 'center',

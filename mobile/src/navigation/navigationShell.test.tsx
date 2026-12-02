@@ -190,6 +190,7 @@ vi.mock('../screens/GenreScreen', () => ({ default: 'GenreScreen' }));
 vi.mock('../screens/MixScreen', () => ({ default: 'MixScreen' }));
 vi.mock('../screens/RadarScreen', () => ({ default: 'RadarScreen' }));
 vi.mock('../screens/PlaylistScreen', () => ({ default: 'PlaylistScreen' }));
+vi.mock('../screens/PlaylistFolderScreen', () => ({ default: 'PlaylistFolderScreen' }));
 vi.mock('../screens/ProfileScreen', () => ({ default: 'ProfileScreen' }));
 vi.mock('../screens/PlaybackSettingsScreen', () => ({ default: 'PlaybackSettingsScreen' }));
 vi.mock('../screens/DevicesStorageSettingsScreen', () => ({ default: 'DevicesStorageSettingsScreen' }));
