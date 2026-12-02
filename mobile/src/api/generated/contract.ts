@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "15e05d344d9c63a6e2e3a2373013e7e41a9255fdcb0297bbbeee6a8b7a9c8233" as const;
+export const GENERATED_OPENAPI_SHA256 = "63a9aa66ddea85688b76c8d8c9084c290903c2e783ad20ac4287aa4822b551dc" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -697,6 +697,9 @@ export interface LikesDeduplicationResultWire {
   unresolved_tracks: string[];
   users_processed: number;
 }
+export interface LikesRemoveWire {
+  deezer_ids: string[];
+}
 export interface LoginRequestWire {
   email: string;
   password: string;
@@ -964,6 +967,9 @@ export interface PlaylistDuplicatesOutWire {
   groups?: PlaylistDuplicateGroupWire[];
   playlist_id: number;
   total_duplicates: number;
+}
+export interface PlaylistEntriesRemoveWire {
+  entry_ids: number[];
 }
 export interface PlaylistEntryReorderWire {
   entry_ids: number[];
@@ -1616,6 +1622,7 @@ export interface GeneratedApiSchemas {
   "LibraryPinOut": LibraryPinOutWire;
   "LibraryPinRef": LibraryPinRefWire;
   "LikesDeduplicationResult": LikesDeduplicationResultWire;
+  "LikesRemove": LikesRemoveWire;
   "LoginRequest": LoginRequestWire;
   "LyricsTranslationResponse": LyricsTranslationResponseWire;
   "MeUpdate": MeUpdateWire;
@@ -1656,6 +1663,7 @@ export interface GeneratedApiSchemas {
   "PlaylistDetail": PlaylistDetailWire;
   "PlaylistDuplicateGroup": PlaylistDuplicateGroupWire;
   "PlaylistDuplicatesOut": PlaylistDuplicatesOutWire;
+  "PlaylistEntriesRemove": PlaylistEntriesRemoveWire;
   "PlaylistEntryReorder": PlaylistEntryReorderWire;
   "PlaylistFolderCreate": PlaylistFolderCreateWire;
   "PlaylistFolderOrder": PlaylistFolderOrderWire;
@@ -3576,6 +3584,33 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "remove_likes_api_me_likes_remove_post": {
+    request: {
+      body: LikesRemoveWire;
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
+  "remove_playlist_entries_api_playlists__playlist_id__tracks_entries_remove_post": {
+    request: {
+      path: {
+        playlist_id: number;
+      };
+      body: PlaylistEntriesRemoveWire;
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "remove_playlist_entry_api_playlists__playlist_id__tracks_entries__entry_id__delete": {
     request: {
       path: {
@@ -5450,6 +5485,20 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/me/likes/{deezer_id}",
     auth: "required",
     requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "remove_likes_api_me_likes_remove_post": {
+    method: "POST",
+    path: "/api/me/likes/remove",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [204],
+  },
+  "remove_playlist_entries_api_playlists__playlist_id__tracks_entries_remove_post": {
+    method: "POST",
+    path: "/api/playlists/{playlist_id}/tracks/entries/remove",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
     successStatuses: [204],
   },
   "remove_playlist_entry_api_playlists__playlist_id__tracks_entries__entry_id__delete": {

@@ -1,8 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { DeezerId, Track } from '../../api/types';
 import {
   invalidatePlaylistCaches,
   musicMutations,
   optimisticallyRemovePlaylistTrack,
+  optimisticallyRemovePlaylistTracks,
+  queryKeys,
   optimisticallyReorderPlaylistTracks,
   optimisticallySetPlaylistCollaborative,
   optimisticallySetPlaylistVisibility,
@@ -12,6 +15,7 @@ import {
   type PlaylistCacheSnapshot,
   type PlaylistCollaborativeVariables,
   type PlaylistVisibilityVariables,
+  type RemovePlaylistEntriesVariables,
   type RemovePlaylistTrackVariables,
   type ReorderPlaylistVariables,
   type UpdatePlaylistVariables,
@@ -76,6 +80,46 @@ export function usePlaylistMutations(
     ...optimistic(({ id, entryId }: RemovePlaylistTrackVariables) =>
       optimisticallyRemovePlaylistTrack(queryClient, scope, id, entryId)),
   });
+  // Selection mode "Entfernen": one atomic request, one live-sync revision.
+  const removeEntries = useMutation({
+    ...musicMutations.removePlaylistEntries(scope),
+    ...optimistic(({ id, entryIds }: RemovePlaylistEntriesVariables) =>
+      optimisticallyRemovePlaylistTracks(queryClient, scope, id, entryIds)),
+  });
+  // Selection mode "Entfernen" on Lieblingstitel. The liked list drives the
+  // liked-songs download job and "Lieblingstitel automatisch offline", so
+  // refetching it (exactly like a single unlike) releases those downloads.
+  const likesKey = queryKeys.library.likes(scope);
+  const invalidateLikes = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: likesKey, exact: true }),
+    // A pinned Lieblingstitel tile shows the liked-tracks count.
+    queryClient.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
+  ]);
+  const unlikeTracks = useMutation({
+    ...musicMutations.unlikeTracks(scope),
+    onMutate: async (deezerIds: DeezerId[]) => {
+      await queryClient.cancelQueries({ queryKey: likesKey, exact: true });
+      const previous = queryClient.getQueryData<Track[]>(likesKey);
+      if (previous !== undefined) {
+        const doomed = new Set(deezerIds.map(String));
+        queryClient.setQueryData<Track[]>(
+          likesKey,
+          previous.filter((track) => !doomed.has(String(track.id))),
+        );
+      }
+      return { previous };
+    },
+    onError: (_error, _ids, context) => {
+      if (context?.previous !== undefined) queryClient.setQueryData(likesKey, context.previous);
+    },
+    onSuccess: async () => {
+      void refreshAutoBrowse();
+      await invalidateLikes();
+    },
+    onSettled: async (_result, error) => {
+      if (error !== null) await invalidateLikes();
+    },
+  });
   const reorder = useMutation({
     ...musicMutations.reorderPlaylist(scope),
     ...optimistic(({ id, entryIds }: ReorderPlaylistVariables) =>
@@ -106,6 +150,10 @@ export function usePlaylistMutations(
     visibility,
     collaborative,
     removeTrack,
+    // The selection bar owns these two failures (shown above the bar, selection kept),
+    // so they stay out of `error` and `pending`.
+    removeEntries,
+    unlikeTracks,
     reorder,
     remove,
     leave,

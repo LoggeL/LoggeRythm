@@ -68,6 +68,20 @@ const MUTATION_FACTORY_CASES: readonly MutationFactoryCase[] = [
     expectedArguments: [4, 91],
   },
   {
+    factory: 'removePlaylistEntries', repositoryMethod: 'removePlaylistEntries',
+    option: (mutations) => mutations.removePlaylistEntries('  account-a  '),
+    variables: { id: 4, entryIds: [91, 93] },
+    expectedKey: ['music', 'mutation', 'account-a', 'playlist', 'remove-entries'],
+    expectedArguments: [4, [91, 93]],
+  },
+  {
+    factory: 'unlikeTracks', repositoryMethod: 'unlikeTracks',
+    option: (mutations) => mutations.unlikeTracks('  account-a  '),
+    variables: ['12', '13'],
+    expectedKey: ['music', 'mutation', 'account-a', 'library', 'unlike-tracks'],
+    expectedArguments: [['12', '13']],
+  },
+  {
     factory: 'reorderPlaylist', repositoryMethod: 'reorderPlaylistEntries',
     option: (mutations) => mutations.reorderPlaylist('  account-a  '),
     variables: { id: 4, entryIds: [92, 91] },

@@ -41,11 +41,34 @@ import {
   resolvePlaylistRemoteVisualState,
 } from '../components/library/PlaylistRemoteStates';
 import { PlaylistTrackRow } from '../components/library/PlaylistTrackRow';
+import {
+  SELECTION_ACTION_BAR_HEIGHT,
+  SelectionActionBar,
+  SelectionHeader,
+  SelectionRemoveSheet,
+  type SelectionAction,
+} from '../components/library/SelectionActionBar';
+import { SelectionAddToPlaylistSheet } from '../components/library/SelectionAddToPlaylistSheet';
+import {
+  allVisibleSelected,
+  EMPTY_SELECTION,
+  pruneSelection,
+  QueueBatchError,
+  runQueueBatch,
+  SELECTION_REMOVE_LIMIT,
+  selectAllVisible,
+  selectedTracksInOrder,
+  selectionKey,
+  selectionRemoval,
+  toggleSelection,
+  type QueueBatchMode,
+  type Selection,
+} from '../components/library/selectionModel';
 import { usePlaylistMutations } from '../components/library/usePlaylistMutations';
 import { usePlaylistOffline } from '../components/library/usePlaylistOffline';
 import type { OfflinePlaylistControlCopy } from '../components/offline/OfflinePlaylistControl';
 import { showTrackActions } from '../components/trackActions';
-import { ActionButton, AppText, EmptyState, TrackRowSkeleton } from '../components/ui';
+import { ActionButton, AppText, EmptyState, IconButton, TrackRowSkeleton } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import {
   findCachedPlaylistSummary,
@@ -62,7 +85,15 @@ import { strings } from '../localization';
 import { useOfflineDownloads } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
 import { activeConnectRouter } from '../connect/activeConnect';
-import { playSmartShuffle, playTrackRow, playTracks, toggleShuffle } from '../player/controller';
+import {
+  addToQueue,
+  getQueueSnapshot,
+  playNext,
+  playSmartShuffle,
+  playTrackRow,
+  playTracks,
+  toggleShuffle,
+} from '../player/controller';
 import { smartShuffleRecommendationTarget } from '../player/queueContract';
 import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import { colors, elevation, layout, radii, spacing } from '../theme';
@@ -105,6 +136,10 @@ type PlaylistSheet =
   | 'folder'
   | null;
 const EMPTY_TRACKS: Track[] = [];
+
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function playlistTrackAddedByLabel(
   track: Pick<Track, 'added_by'>,
@@ -196,7 +231,27 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const folders = usePlaylistFolders(scope);
   const [folderError, setFolderError] = useState<string | null>(null);
   const editForm = usePlaylistEditForm(mutations.update);
+  // Selection mode ("Auswählen"): a tap toggles a row; the bottom bar acts on all of them.
+  const [selecting, setSelecting] = useState(false);
+  const [rawSelection, setSelection] = useState<Selection>(EMPTY_SELECTION);
+  const [selectionPending, setSelectionPending] = useState<SelectionAction | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  const [selectionSheet, setSelectionSheet] = useState<
+    { kind: 'add'; tracks: Track[] } | { kind: 'remove' } | null
+  >(null);
 
+  // Android Back leaves selection mode before it leaves the screen (open sheets close first).
+  useBackHandler(
+    isFocused && selecting && sheet === null && selectionSheet === null && !editForm.visible,
+    () => {
+      if (selectionPending !== null) return true;
+      setSelecting(false);
+      setSelection(EMPTY_SELECTION);
+      setSelectionError(null);
+      return true;
+    },
+  );
   // Android Back exits reorder mode cleanly before popping PlaylistScreen.
   useBackHandler(isFocused && reordering && sheet === null && !editForm.visible, () => {
     setReordering(false);
@@ -489,7 +544,126 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     activeSortKey,
   );
   const existingTrackIds = new Set(tracks.map((track) => track.id));
+
+  // Selection needs the server copy (stable entry ids, and the actions need the network).
+  const selectionAvailable =
+    !tv.isTv
+    && !localFallback
+    && (props.kind === 'liked' ? likedQuery.data !== undefined : remoteDetail !== undefined)
+    && tracks.length > 0;
+  const selectionActive = selecting && selectionAvailable;
+  const selectionKind = props.kind;
+  const selection = selectionActive
+    ? pruneSelection(rawSelection, tracks.map((track) => selectionKey(selectionKind, track)))
+    : EMPTY_SELECTION;
+  const visibleSelectionKeys = selectionActive
+    ? displayedTracks.map((entry) => selectionKey(selectionKind, entry.track))
+    : [];
+  const canRemoveSelection = props.kind === 'liked' || canEditTracks;
+  const selectedTracks = (): Track[] =>
+    selectedTracksInOrder(
+      selectionKind,
+      filterAndSortPlaylistTracks(tracks, '', activeSortKey).map((entry) => entry.track),
+      selection,
+    );
+
+  const enterSelection = () => {
+    setReordering(false);
+    setSelection(EMPTY_SELECTION);
+    setSelectionError(null);
+    setSelectionNotice(null);
+    setSelecting(true);
+  };
+  const exitSelection = () => {
+    if (selectionPending !== null) return;
+    setSelecting(false);
+    setSelection(EMPTY_SELECTION);
+    setSelectionError(null);
+    setSelectionSheet(null);
+  };
+  /** A selection action succeeded: leave the mode and say what happened. */
+  const finishSelection = (message: string) => {
+    setSelecting(false);
+    setSelection(EMPTY_SELECTION);
+    setSelectionError(null);
+    setSelectionSheet(null);
+    setSelectionNotice(message);
+    AccessibilityInfo.announceForAccessibility(message);
+  };
+
+  const queueSelection = (mode: QueueBatchMode) => {
+    if (selectionPending !== null || selection.size === 0) return;
+    const batch = selectedTracks();
+    setSelectionError(null);
+    setSelectionPending(mode === 'next' ? 'next' : 'append');
+    runQueueBatch(mode, batch, {
+      playNext,
+      addToQueue,
+      queueIdle: () => getQueueSnapshot().activeIndex === null,
+    })
+      .then((count) => {
+        finishSelection(
+          mode === 'next'
+            ? libraryStrings.selection.queuedNext(count)
+            : libraryStrings.selection.queued(count),
+        );
+      })
+      .catch((error: unknown) => {
+        // A partial batch is reported with its count, never silently.
+        setSelectionError(
+          error instanceof QueueBatchError
+            ? libraryStrings.selection.queueFailed(error.done, error.total, errorDetail(error.cause))
+            : libraryStrings.selection.queueFailed(0, batch.length, errorDetail(error)),
+        );
+      })
+      .finally(() => setSelectionPending(null));
+  };
+
+  const openSelectionAdd = () => {
+    if (selectionPending !== null || selection.size === 0) return;
+    setSelectionError(null);
+    setSelectionSheet({ kind: 'add', tracks: selectedTracks() });
+  };
+
+  const openSelectionRemove = () => {
+    if (selectionPending !== null || selection.size === 0 || !canRemoveSelection) return;
+    if (selection.size > SELECTION_REMOVE_LIMIT) {
+      setSelectionError(libraryStrings.selection.tooMany(SELECTION_REMOVE_LIMIT));
+      return;
+    }
+    setSelectionError(null);
+    setSelectionSheet({ kind: 'remove' });
+  };
+
+  const confirmSelectionRemove = () => {
+    if (selectionPending !== null) return;
+    const removal = selectionRemoval(selectionKind, selectedTracks());
+    const count = removal.kind === 'playlist' ? removal.entryIds.length : removal.deezerIds.length;
+    setSelectionPending('remove');
+    const request = removal.kind === 'playlist'
+      ? (() => {
+          if (props.kind !== 'playlist' || !canEditTracks) {
+            throw new Error(libraryStrings.playlist.ownerOnly);
+          }
+          return mutations.removeEntries.mutateAsync({
+            id: props.playlistId,
+            entryIds: removal.entryIds,
+          });
+        })()
+      : mutations.unlikeTracks.mutateAsync(removal.deezerIds);
+    request
+      .then(() => finishSelection(libraryStrings.selection.removed(count)))
+      .catch((error: unknown) => {
+        // The endpoints are atomic: nothing was removed, so the selection stays.
+        setSelectionSheet(null);
+        setSelectionError(libraryStrings.selection.removeFailed(errorDetail(error)));
+      })
+      .finally(() => setSelectionPending(null));
+  };
+
   const toggleReordering = () => {
+    setSelecting(false);
+    setSelection(EMPTY_SELECTION);
     setReordering((current) => {
       const next = !current;
       if (next) {
@@ -505,7 +679,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const { attachFrame, attachList, attachRow, ...drag } = useQueueDrag({
     rows: dragRows,
     activeIndex: null,
-    disabled: !(canEditTracks && reordering) || mutations.pending || tv.isTv,
+    disabled: !(canEditTracks && reordering) || selectionActive || mutations.pending || tv.isTv,
     onDrop: moveTrackByDrag,
     onTap: () => undefined,
   });
@@ -516,8 +690,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     && (props.kind === 'liked' || seededSummary !== null);
 
   const listContentStyle = useMemo(
-    () => ({ paddingBottom: bottomInset }),
-    [bottomInset],
+    () => ({ paddingBottom: bottomInset + (selectionActive ? SELECTION_ACTION_BAR_HEIGHT : 0) }),
+    [bottomInset, selectionActive],
   );
 
   if (
@@ -689,11 +863,22 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         }
         pinAction={
           props.kind === 'liked' ? (
-            <LibraryPinButton
-              testID="playlist-liked-pin"
-              state={pin}
-              title={libraryStrings.library.likedTracks}
-            />
+            <>
+              {selectionAvailable && !selectionActive ? (
+                <IconButton
+                  testID="playlist-liked-select"
+                  icon="checkbox-multiple-marked-outline"
+                  variant="tonal"
+                  accessibilityLabel={libraryStrings.selection.enter}
+                  onPress={enterSelection}
+                />
+              ) : null}
+              <LibraryPinButton
+                testID="playlist-liked-pin"
+                state={pin}
+                title={libraryStrings.library.likedTracks}
+              />
+            </>
           ) : null
         }
       />
@@ -720,6 +905,14 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           tone="danger"
           live="assertive"
           message={runtimeError}
+        />
+      ) : null}
+
+      {selectionNotice !== null ? (
+        <InlineNotice
+          testID="playlist-selection-notice"
+          tone="neutral"
+          message={selectionNotice}
         />
       ) : null}
 
@@ -865,6 +1058,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         }
         testID="playlist-list"
         data={displayedTracks}
+        // Rows re-render when a checkbox toggles; the data array does not change then.
+        extraData={selectionActive ? selection : null}
         keyExtractor={(entry) => keyExtractor(entry.track, entry.sourceIndex)}
         scrollEnabled={drag.draggingId === null}
         onScroll={drag.onScroll}
@@ -918,6 +1113,20 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               // The rejection is already on the remove mutation and rendered as
               // `playlist-mutation-error`; only the unhandled promise is settled here.
               onRemove={() => void removeTrack(track).catch(() => undefined)}
+              selection={
+                selectionActive
+                  ? {
+                      selected: selection.has(selectionKey(selectionKind, track)),
+                      onToggle: () => {
+                        if (selectionPending !== null) return;
+                        setSelectionError(null);
+                        setSelection(
+                          toggleSelection(selection, selectionKey(selectionKind, track)),
+                        );
+                      },
+                    }
+                  : undefined
+              }
             />
           );
         }}
@@ -927,6 +1136,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           && canEditTracks
           && !localFallback
           && !reordering
+          && !selectionActive
           && activeFilterQuery.trim() === ''
           && tracks.length > 0 ? (
             <PlaylistRecommendations
@@ -988,6 +1198,24 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           tv.isTv ? [styles.tvSplit, { gap: tv.gridGap }] : null,
         ]}
       >
+        {selectionActive ? (
+          <SelectionHeader
+            count={selection.size}
+            allVisibleSelected={allVisibleSelected(selection, visibleSelectionKeys)}
+            selectAllDisabled={visibleSelectionKeys.length === 0}
+            busy={selectionPending !== null}
+            onSelectAll={() => {
+              setSelectionError(null);
+              setSelection(selectAllVisible(selection, visibleSelectionKeys));
+            }}
+            onClearSelection={() => {
+              setSelectionError(null);
+              setSelection(EMPTY_SELECTION);
+            }}
+            onClose={exitSelection}
+          />
+        ) : null}
+
         {tv.isTv ? (
           <>
             <ScrollView
@@ -1009,6 +1237,44 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         ) : (
           trackList
         )}
+
+        {selectionActive ? (
+          <SelectionActionBar
+            count={selection.size}
+            canRemove={canRemoveSelection}
+            pending={selectionPending}
+            error={selectionError}
+            // Directly above the MiniPlayer: its footprint is the inset minus the scroll-end gap.
+            bottom={Math.max(0, bottomInset - layout.scrollEndGap)}
+            onPlayNext={() => queueSelection('next')}
+            onAddToQueue={() => queueSelection('append')}
+            onAddToPlaylist={openSelectionAdd}
+            onRemove={openSelectionRemove}
+          />
+        ) : null}
+
+        {selectionActive && selectionSheet?.kind === 'add' ? (
+          <SelectionAddToPlaylistSheet
+            scope={scope}
+            tracks={selectionSheet.tracks}
+            currentPlaylistId={props.kind === 'playlist' ? props.playlistId : null}
+            onClose={() => setSelectionSheet(null)}
+            onAdded={(added, playlistName) =>
+              finishSelection(libraryStrings.selection.addedToPlaylist(added, playlistName))
+            }
+          />
+        ) : null}
+
+        {selectionActive && canRemoveSelection ? (
+          <SelectionRemoveSheet
+            visible={selectionSheet?.kind === 'remove'}
+            count={selection.size}
+            playlistName={props.kind === 'playlist' ? title : null}
+            busy={selectionPending === 'remove'}
+            onCancel={() => setSelectionSheet(null)}
+            onConfirm={confirmSelectionRemove}
+          />
+        ) : null}
 
         <PlaylistActionsSheet
           visible={sheet === 'actions'}
@@ -1048,6 +1314,14 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
                   })().catch(() => {
                     setRuntimeError(wave2Strings.playlistTools.radioFailed);
                   });
+                }
+              : undefined
+          }
+          onSelect={
+            props.kind === 'playlist' && selectionAvailable && !selectionActive
+              ? () => {
+                  closeSheet();
+                  enterSelection();
                 }
               : undefined
           }

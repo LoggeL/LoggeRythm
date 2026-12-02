@@ -44,6 +44,12 @@ export interface RemovePlaylistTrackVariables {
   entryId: PlaylistEntryId;
 }
 
+export interface RemovePlaylistEntriesVariables {
+  id: number;
+  /** Stable occurrences; duplicates of one catalog track are addressed independently. */
+  entryIds: PlaylistEntryId[];
+}
+
 export interface ReorderPlaylistVariables {
   id: number;
   entryIds: PlaylistEntryId[];
@@ -133,6 +139,28 @@ export function createMusicMutationOptions(repository: MusicRepository = musicRe
         mutationKey: mutationKeys.playlist(scope, 'remove-track'),
         mutationFn: ({ id, entryId }: RemovePlaylistTrackVariables) =>
           repository.removePlaylistEntry(id, entryId),
+      });
+    },
+    removePlaylistEntries(scope: QueryScope) {
+      return mutationOptions({
+        mutationKey: mutationKeys.playlist(scope, 'remove-entries'),
+        mutationFn: ({ id, entryIds }: RemovePlaylistEntriesVariables) => {
+          if (repository.removePlaylistEntries === undefined) {
+            throw new Error('PlaylistsRepository.removePlaylistEntries is not configured');
+          }
+          return repository.removePlaylistEntries(id, entryIds);
+        },
+      });
+    },
+    unlikeTracks(scope: QueryScope) {
+      return mutationOptions({
+        mutationKey: ['music', 'mutation', scopeKey(scope), 'library', 'unlike-tracks'] as const,
+        mutationFn: (deezerIds: DeezerId[]) => {
+          if (repository.unlikeTracks === undefined) {
+            throw new Error('LibraryRepository.unlikeTracks is not configured');
+          }
+          return repository.unlikeTracks(deezerIds);
+        },
       });
     },
     reorderPlaylist(scope: QueryScope) {

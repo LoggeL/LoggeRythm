@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .track import Track
 
@@ -111,6 +111,23 @@ class PlaylistEntryReorder(BaseModel):
     """
 
     entry_ids: list[PlaylistEntryId]
+
+
+class PlaylistEntriesRemove(BaseModel):
+    """Stable playlist occurrences to remove in one atomic request.
+
+    Every ID must belong to the playlist; duplicate occurrences of the same
+    track are addressed independently by their own entry ID.
+    """
+
+    entry_ids: list[PlaylistEntryId] = Field(min_length=1, max_length=500)
+
+    @field_validator("entry_ids")
+    @classmethod
+    def _unique_entry_ids(cls, value: list[int]) -> list[int]:
+        if len(set(value)) != len(value):
+            raise ValueError("entry_ids must not repeat an entry")
+        return value
 
 
 class PlaylistTrackEntry(Track):

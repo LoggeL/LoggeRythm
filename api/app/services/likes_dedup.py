@@ -345,6 +345,43 @@ def remove_deduped_like(
     return len(matches)
 
 
+class LikesNotFound(LookupError):
+    """Some requested IDs are not liked by the user; nothing was removed."""
+
+    def __init__(self, missing: list[str]) -> None:
+        if not missing:
+            raise ValueError("LikesNotFound needs at least one missing ID")
+        self.missing = missing
+        super().__init__("Nicht in den Lieblingssongs: " + ", ".join(missing))
+
+
+def remove_deduped_likes(db: Session, user_id: int, deezer_ids: list[str]) -> int:
+    """Atomically unlike several liked tracks, each with its alternate releases.
+
+    Unlike :func:`remove_deduped_like` this only accepts IDs that are liked
+    directly (the IDs a client shows in its liked-songs list). If any ID is not
+    liked, :class:`LikesNotFound` names them and nothing is deleted. All rows
+    are removed in one commit.
+    """
+    if not deezer_ids:
+        raise ValueError("remove_deduped_likes needs at least one Deezer ID")
+    direct = db.scalars(
+        select(Like).where(Like.user_id == user_id, Like.deezer_id.in_(deezer_ids))
+    ).all()
+    liked_ids = {row.deezer_id for row in direct}
+    missing = [deezer_id for deezer_id in deezer_ids if deezer_id not in liked_ids]
+    if missing:
+        raise LikesNotFound(missing)
+    to_delete: dict[int, Like] = {row.id: row for row in direct}
+    for row in direct:
+        for alias in find_matching_likes(db, user_id, like_descriptor(row)):
+            to_delete[alias.id] = alias
+    for row in to_delete.values():
+        db.delete(row)
+    db.commit()
+    return len(to_delete)
+
+
 def likes_contains_deduped(
     db: Session,
     user_id: int,

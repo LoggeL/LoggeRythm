@@ -1,11 +1,12 @@
 """Liked tracks for the current user."""
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
 from ..db.models import Like, StoredTrack, User
 from ..db.session import get_db
+from ..schemas.like import LikesRemove
 from ..schemas.track import Track, load_artists
 from ..services import deezer_client as dc
 from ..services import likes_dedup
@@ -75,6 +76,23 @@ def likes_contains(
         return likes_dedup.likes_contains_deduped(db, user.id, wanted)
     except dc.DeezerClientError as exc:
         raise to_http(exc) from exc
+
+
+@router.post("/remove", status_code=status.HTTP_204_NO_CONTENT)
+def remove_likes(
+    body: LikesRemove,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Atomically unlike several liked tracks (and their alternate releases).
+
+    If any ID is not liked, nothing is removed and the 404 names those IDs.
+    """
+    try:
+        likes_dedup.remove_deduped_likes(db, user.id, body.deezer_ids)
+    except likes_dedup.LikesNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.put("/{deezer_id}", status_code=status.HTTP_204_NO_CONTENT)

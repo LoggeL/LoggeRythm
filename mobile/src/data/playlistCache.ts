@@ -206,6 +206,39 @@ export function optimisticallyRemovePlaylistTrack(
   );
 }
 
+/** Optimistic multi-select removal; every entry must be in the cached playlist. */
+export function optimisticallyRemovePlaylistTracks(
+  client: QueryClient,
+  scope: QueryScope,
+  id: number,
+  entryIds: readonly number[],
+): Promise<PlaylistCacheSnapshot> {
+  const doomed = new Set(entryIds);
+  if (doomed.size !== entryIds.length) {
+    throw new Error('Playlist removal repeats an entry');
+  }
+  let removed = 0;
+  return beginOptimisticPlaylistChange(
+    client,
+    scope,
+    id,
+    (playlist) => {
+      const tracks = playlist.tracks.filter((track) => !doomed.has(playlistEntryId(track)));
+      removed = playlist.tracks.length - tracks.length;
+      if (removed !== doomed.size) {
+        throw new Error(
+          `Playlist does not contain ${doomed.size - removed} of ${doomed.size} entries to remove`,
+        );
+      }
+      return { ...playlist, tracks };
+    },
+    (summary) => ({
+      ...summary,
+      track_count: Math.max(0, summary.track_count - removed),
+    }),
+  );
+}
+
 /** Reorder by stable occurrence identity; duplicate catalog IDs stay independent. */
 export function tracksInPlaylistEntryOrder(
   tracks: readonly Track[],

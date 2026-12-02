@@ -45,6 +45,7 @@ from ..schemas.playlist import (
     PlaylistDetail,
     PlaylistDuplicateGroup,
     PlaylistDuplicatesOut,
+    PlaylistEntriesRemove,
     PlaylistEntryReorder,
     PlaylistIncomingInvitation,
     PlaylistInvitationCreate,
@@ -2120,6 +2121,41 @@ def reorder_playlist_entries(
     by_id = {track.id: track for track in tracks}
     for position, entry_id in enumerate(requested_ids):
         by_id[entry_id].position = position
+    _bump_revision(pl)
+    _commit_and_publish(db, pl)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{playlist_id}/tracks/entries/remove",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_playlist_entries(
+    playlist_id: int,
+    body: PlaylistEntriesRemove,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Atomically remove several stable playlist occurrences ("Entfernen" in selection mode).
+
+    Every ID must belong to this playlist; otherwise nothing is removed and the
+    404 names the missing IDs. The playlist gets exactly one new revision, so
+    live sync sees one change instead of one per removed entry.
+    """
+    pl = _require_track_editor(db, playlist_id, user)
+    tracks = _ordered_tracks(pl)
+    by_id = {track.id: track for track in tracks}
+    missing = [entry_id for entry_id in body.entry_ids if entry_id not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail="Playlist-Einträge nicht gefunden: "
+            + ", ".join(str(entry_id) for entry_id in missing),
+        )
+    doomed = set(body.entry_ids)
+    for entry_id in body.entry_ids:
+        db.delete(by_id[entry_id])
+    _normalize_positions([track for track in tracks if track.id not in doomed])
     _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

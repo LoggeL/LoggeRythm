@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
+import { trackArtistLabel } from '../../api/trackArtists';
 import {
   libraryTestIdSegment,
   type LibraryAlbumRouteParams,
@@ -10,10 +11,16 @@ import {
 } from '../../screens/libraryModel';
 import { libraryStrings } from '../../screens/libraryStrings';
 import type { QueueDragHandlers } from '../../screens/useQueueDrag';
-import { colors, metrics, opacity, radii, spacing } from '../../theme';
+import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import StandardTrackRow from '../track/StandardTrackRow';
-import { IconButton } from '../ui';
+import { AppText, Artwork, IconButton } from '../ui';
+
+/** Selection mode: the row is a checkbox and a tap toggles it instead of playing. */
+export interface PlaylistTrackRowSelection {
+  selected: boolean;
+  onToggle: () => void;
+}
 
 export interface PlaylistTrackRowProps {
   track: Track;
@@ -38,6 +45,58 @@ export interface PlaylistTrackRowProps {
   onOpenArtist: (params: LibraryArtistRouteParams) => void;
   onMove: (direction: TrackMoveDirection) => void;
   onRemove: () => void;
+  /** Set while the screen is in selection mode; hides play, drag and edit controls. */
+  selection?: PlaylistTrackRowSelection;
+}
+
+/**
+ * The selection-mode row: leading checkbox, cover and identity. No play
+ * affordance, drag handle, swipe-to-queue or overflow menu, so a tap can
+ * only toggle the row.
+ */
+function SelectableTrackRow({
+  track,
+  rowId,
+  index,
+  selection,
+}: {
+  track: Track;
+  rowId: string;
+  index: number;
+  selection: PlaylistTrackRowSelection;
+}) {
+  const artist = trackArtistLabel(track);
+  return (
+    <Pressable
+      testID={`${rowId}-select`}
+      accessibilityRole="checkbox"
+      accessibilityLabel={libraryStrings.selection.toggleRow(track.title)}
+      accessibilityState={{ checked: selection.selected }}
+      android_ripple={{ color: colors.fillStrong, borderless: false }}
+      onPress={selection.onToggle}
+      style={({ pressed }) => [
+        styles.selectRow,
+        selection.selected ? styles.selectRowSelected : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <AppIcon
+        testID={`${rowId}-checkbox`}
+        name={selection.selected ? 'checkbox-marked' : 'checkbox-blank-outline'}
+        size={24}
+        color={selection.selected ? colors.accent : colors.textSecondary}
+      />
+      <Artwork uri={track.cover} size={layout.artwork.sm} />
+      <View style={styles.selectCopy}>
+        <AppText variant="bodyStrong" numberOfLines={1}>
+          {track.title}
+        </AppText>
+        <AppText variant="caption" color="secondary" numberOfLines={1}>
+          {artist.length > 0 ? `${index + 1} · ${artist}` : String(index + 1)}
+        </AppText>
+      </View>
+    </Pressable>
+  );
 }
 
 /** One playlist occurrence on the shared track row, with the owner's reorder controls. */
@@ -57,8 +116,12 @@ export function PlaylistTrackRow({
   onOpenArtist,
   onMove,
   onRemove,
+  selection,
 }: PlaylistTrackRowProps) {
   const rowId = `playlist-track-${libraryTestIdSegment(track.id)}-${index}`;
+  if (selection !== undefined) {
+    return <SelectableTrackRow track={track} rowId={rowId} index={index} selection={selection} />;
+  }
   const content = (
     <StandardTrackRow
       track={track}
@@ -126,6 +189,18 @@ export function PlaylistTrackRow({
 }
 
 const styles = StyleSheet.create({
+  selectRow: {
+    minHeight: layout.rowHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+  },
+  selectRowSelected: { backgroundColor: colors.fill },
+  pressed: { opacity: opacity.pressed },
+  selectCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
