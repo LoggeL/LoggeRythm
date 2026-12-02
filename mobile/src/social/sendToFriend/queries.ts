@@ -3,7 +3,7 @@ import { ApiError } from '../../api/error';
 import { useAuth } from '../../auth/AuthContext';
 import { getCurrentApiBase } from '../../config';
 import { musicCacheScope } from '../../data';
-import { getFriends, getInbox, getInboxUnreadCount } from './api';
+import { getFriends, getInbox, getInboxUnreadCount, searchUsers } from './api';
 
 /** Not persisted: queryPersistence only keeps allowlisted `music` domains. */
 export const socialQueryKeys = {
@@ -11,6 +11,9 @@ export const socialQueryKeys = {
   friends: (scope: string) => [...socialQueryKeys.root(scope), 'friends'] as const,
   inbox: (scope: string) => [...socialQueryKeys.root(scope), 'inbox'] as const,
   unread: (scope: string) => [...socialQueryKeys.root(scope), 'inbox-unread'] as const,
+  /** Under the social root so a follow change refreshes the shown follow state. */
+  people: (scope: string, query: string) =>
+    [...socialQueryKeys.root(scope), 'people', query] as const,
 };
 
 const UNREAD_POLL_MS = 60_000;
@@ -34,6 +37,15 @@ export function useFriends(scope: string | null, enabled: boolean) {
       return getFriends(signal);
     },
     enabled: enabled && scope !== null,
+  });
+}
+
+/** Profile search of the Suche tab; `query` is the published, normalized search text. */
+export function usePeopleSearch(scope: string, query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: socialQueryKeys.people(scope, query),
+    queryFn: ({ signal }) => searchUsers(query, signal),
+    enabled: enabled && query.length > 0,
   });
 }
 

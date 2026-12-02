@@ -46,7 +46,7 @@ const stubs = {
     `export function useQuery(options) { const fixture = globalThis.__searchScreenFixture; fixture.requests.push(options); const entity = options.queryKey[1]; const rawError = fixture.errors[entity]; const error = !rawError ? null : rawError instanceof Error ? rawError : typeof rawError === 'object' ? Object.assign(new Error(rawError.message ?? 'HTTP ' + rawError.status), rawError) : new Error(rawError); const loading = fixture.loading.includes(entity); return {data: fixture.data[entity] ?? [], isError: !!error, error, isLoading: loading, isFetching: loading, isSuccess: options.enabled && !error && !loading, refetch: async () => {fixture.retries.push(entity);}}; }`,
   ),
   "@/lib/catalogQueries": moduleUrl(
-    `export const SEARCH_MIN_LENGTH = 2; const options = (entity) => (query) => ({queryKey: ['search', entity, query.trim()]}); export const searchTracksOptions = options('track'); export const searchAlbumsOptions = options('album'); export const searchArtistsOptions = options('artist'); export const searchPlaylistsOptions = options('playlist');`,
+    `export const SEARCH_MIN_LENGTH = 2; const options = (entity) => (query) => ({queryKey: ['search', entity, query.trim()]}); export const searchTracksOptions = options('track'); export const searchAlbumsOptions = options('album'); export const searchArtistsOptions = options('artist'); export const searchPlaylistsOptions = options('playlist'); export const peopleSearchOptions = (query) => ({queryKey: ['people-search', 'profile', query.trim()]});`,
   ),
   "@/store/player": moduleUrl(
     "export const usePlayerStore = (selector) => selector(globalThis.__searchScreenFixture.player); usePlayerStore.getState = () => globalThis.__searchScreenFixture.player;",
@@ -80,6 +80,9 @@ const stubs = {
   ),
   "@/components/ArtistCard": moduleUrl(
     `import {createElement} from ${JSON.stringify(reactUrl)}; export default function ArtistCard({artist}) {return createElement('a', {href: '/artist/' + artist.id}, artist.name);}`,
+  ),
+  "@/components/ProfileCard": moduleUrl(
+    `import {createElement} from ${JSON.stringify(reactUrl)}; export default function ProfileCard({profile}) {return createElement('a', {href: '/users/' + profile.id}, profile.display_name);}`,
   ),
   "@/components/ImportPanel": moduleUrl(
     `import {createElement} from ${JSON.stringify(reactUrl)}; export default function ImportPanel() {return createElement('p', null, 'Importformular');}`,
@@ -120,6 +123,7 @@ await compileInto(stubs, [
   ["./_components/ArtistResults", "src/app/search/_components/ArtistResults.tsx"],
   ["./_components/AlbumResults", "src/app/search/_components/AlbumResults.tsx"],
   ["./_components/PlaylistResults", "src/app/search/_components/PlaylistResults.tsx"],
+  ["./_components/ProfileResults", "src/app/search/_components/ProfileResults.tsx"],
 ]);
 const { default: SearchPage } = await import(
   await compileSource("src/app/search/page.tsx", stubs),
@@ -205,7 +209,7 @@ function requestedEntities() {
 test("empty search makes no catalog requests and directs browsing to Discover", () => {
   const html = screen();
   assert.deepEqual(requestedEntities(), []);
-  assert.equal(fixture.requests.length, 4);
+  assert.equal(fixture.requests.length, 5);
   assert.doesNotMatch(html, /<input|role="search"/);
   assert.match(html, /href="\/genre"/);
   assert.match(html, /href="\/radio"/);
@@ -221,7 +225,20 @@ test("search fetches just the selected entity while All includes each entity", (
     "album",
     "artist",
     "playlist",
+    "profile",
   ]);
+  screen({ query: "Jörg", tab: "profile" });
+  assert.deepEqual(requestedEntities(), ["profile"]);
+});
+
+test("profile results link to the listener's public profile", () => {
+  const html = screen({
+    query: "Jö",
+    tab: "profile",
+    data: { profile: [{ id: 7, display_name: "Jörg", avatar_url: null, following: false, follows_you: true }] },
+  });
+  assert.match(html, /href="\/users\/7"/);
+  assert.match(html, /Jörg/);
 });
 
 test("Spotify import disables hidden catalog requests and hides cached search results", () => {
@@ -534,6 +551,7 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
       ["album", "", false],
       ["artist", "", false],
       ["playlist", "", false],
+      ["profile", "", false],
     ],
   );
   screen({ query: "Queen", tab: "track" });
@@ -544,6 +562,7 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
       ["album", "", false],
       ["artist", "", false],
       ["playlist", "", false],
+      ["profile", "", false],
     ],
   );
   screen({ query: "Queen", importing: true });

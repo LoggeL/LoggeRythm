@@ -43,6 +43,30 @@ vi.mock('../data', () => {
   };
 });
 
+vi.mock('../social/sendToFriend/queries', () => ({
+  usePeopleSearch: (scope: string, query: string, enabled: boolean) => {
+    harness.requests.push({ name: 'peopleSearch', args: [scope, query, enabled] });
+    const data = enabled ? harness.data.get('peopleSearch') : undefined;
+    return {
+      data,
+      error: null,
+      isPending: data === undefined,
+      isFetching: false,
+      isStale: false,
+      fetchStatus: 'idle',
+      refetch: vi.fn(async () => undefined),
+    };
+  },
+}));
+
+const profile = (id: number) => ({
+  id,
+  display_name: `Listener ${id}`,
+  avatar_url: null,
+  following: false,
+  follows_you: id % 2 === 0,
+});
+
 const track = (id: string): Track => ({
   id,
   title: `Track ${id}`,
@@ -61,7 +85,7 @@ const track = (id: string): Track => ({
 const ids = (tracks: readonly Track[]) => tracks.map(({ id }) => id);
 const found = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(track);
 
-function useSearch(libraryTrackIds: ReadonlySet<string>, tab: 'all' | 'track' = 'all') {
+function useSearch(libraryTrackIds: ReadonlySet<string>, tab: 'all' | 'track' | 'profile' = 'all') {
   return useSearchResults({
     accountScope: 'https://music.test::user:7',
     query: 'track',
@@ -80,6 +104,7 @@ beforeEach(() => {
   harness.data.set('searchAlbums', []);
   harness.data.set('searchArtists', []);
   harness.data.set('searchPlaylists', []);
+  harness.data.set('peopleSearch', []);
 });
 
 describe('useSearchResults library dedupe', () => {
@@ -125,5 +150,30 @@ describe('useSearchResults library dedupe', () => {
     harness.data.set('searchTracks', []);
 
     expect(useSearch(new Set(['1']), 'track').state.body).toBe('empty');
+  });
+});
+
+describe('useSearchResults profiles', () => {
+  it('shows three profiles under "all" and every profile in the profile tab', () => {
+    harness.data.set('peopleSearch', [1, 2, 3, 4, 5].map(profile));
+
+    expect(useSearch(new Set()).shownProfiles.map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(harness.requests.find(({ name }) => name === 'peopleSearch')?.args)
+      .toEqual(['https://music.test::user:7', 'track', true]);
+
+    const onlyProfiles = useSearch(new Set(), 'profile');
+    expect(onlyProfiles.shownProfiles.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5]);
+    expect(onlyProfiles.wanted).toEqual({
+      track: false, album: false, artist: false, playlist: false, profile: true,
+    });
+    expect(onlyProfiles.state.body).toBe('content');
+  });
+
+  it('reports an empty profile tab and never asks for profiles in a catalog tab', () => {
+    expect(useSearch(new Set(), 'profile').state.body).toBe('empty');
+
+    harness.requests = [];
+    useSearch(new Set(), 'track');
+    expect(harness.requests.find(({ name }) => name === 'peopleSearch')?.args[2]).toBe(false);
   });
 });

@@ -55,6 +55,24 @@ describe('search vertical-list model', () => {
     ]);
   });
 
+  it('puts listener profiles right below the artists', () => {
+    const rows = createSearchListRows({
+      artists: [artist],
+      tracks: [track('1')],
+      albums: [],
+      playlists: [],
+      profiles: [{ id: 4, display_name: 'Jörg', avatar_url: null, following: false, follows_you: true }],
+    });
+
+    expect(rows.map(({ kind }) => kind)).toEqual([
+      'artist-section',
+      'profile-section',
+      'track-header',
+      'track',
+    ]);
+    expect(searchListRowKey(rows[1])).toBe('section:profiles');
+  });
+
   it('uses occurrence-aware keys for duplicate search tracks', () => {
     const duplicate = track('7');
     const rows = createSearchListRows({

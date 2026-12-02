@@ -1,6 +1,6 @@
 import type { Track } from "../../types";
 
-export type SearchTab = "all" | "track" | "album" | "artist" | "playlist";
+export type SearchTab = "all" | "track" | "album" | "artist" | "playlist" | "profile";
 export type SearchSort = "relevance" | "title" | "dur-asc" | "dur-desc";
 
 export function sortSearchTracks(tracks: Track[], sort: SearchSort): Track[] {

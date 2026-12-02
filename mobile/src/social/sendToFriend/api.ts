@@ -176,6 +176,22 @@ export async function getFriends(signal?: AbortSignal): Promise<Friend[]> {
   return decoded;
 }
 
+/** Approved accounts whose display name contains `query` (at least 2 characters), with follow state. */
+export async function searchUsers(query: string, signal?: AbortSignal): Promise<Friend[]> {
+  const q = query.trim();
+  if (Array.from(q).length < 2) {
+    throw new Error(`People search needs at least 2 characters, got "${q}"`);
+  }
+  let decoded: Friend[] | null = null;
+  await requestGeneratedOperation('search_users_api_users_get', {
+    request: { query: { q } },
+    signal,
+    decode: (value) => (decoded = decodeFriends(value)),
+  });
+  if (decoded === null) throw new Error('GET /api/users finished without a decoded body');
+  return decoded;
+}
+
 export function followUser(userId: number): Promise<void> {
   return requestGeneratedOperation('follow_user_api_users__user_id__follow_put', {
     request: { path: { user_id: userId } },

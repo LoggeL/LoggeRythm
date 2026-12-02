@@ -5,6 +5,8 @@ import type { SearchIssueOwner } from '../components/search/SearchFeedback';
 import { musicQueries } from '../data';
 import type { AlbumCard } from '../domain/catalog';
 import type { AppLocale } from '../localization';
+import type { Friend } from '../social/sendToFriend/api';
+import { usePeopleSearch } from '../social/sendToFriend/queries';
 import { withoutLibraryTracks } from './searchLibraryModel';
 import {
   resultLimit,
@@ -24,6 +26,7 @@ const EMPTY_TRACKS: readonly Track[] = [];
 const EMPTY_ALBUMS: readonly AlbumCard[] = [];
 const EMPTY_ARTISTS: readonly ArtistSummary[] = [];
 const EMPTY_PLAYLISTS: readonly PlaylistSearchResult[] = [];
+const EMPTY_PROFILES: readonly Friend[] = [];
 
 interface SearchResultsInput {
   /** Server-origin + account cache boundary for remote search queries. */
@@ -55,8 +58,8 @@ function limited<T>(items: readonly T[], tab: SearchTab, entity: SearchEntity): 
 }
 
 /**
- * Every server read behind a result page: the four entity searches of the
- * active tab plus the optional track details. TanStack Query stays the only
+ * Every server read behind a result page: the entity searches of the active
+ * tab (catalog plus listener profiles) plus the optional track details. TanStack Query stays the only
  * owner of server state; this hook only derives what the screen shows.
  */
 export function useSearchResults({
@@ -87,6 +90,7 @@ export function useSearchResults({
     ...musicQueries.searchPlaylists(accountScope, query),
     enabled: ready && wanted.playlist,
   });
+  const profilesQuery = usePeopleSearch(accountScope, query, ready && wanted.profile);
 
   /** Every found track in display order, library tracks included. */
   const foundTracks = useMemo(
@@ -108,6 +112,8 @@ export function useSearchResults({
   const shownAlbums = useMemo(() => limited(albums, tab, 'album'), [albums, tab]);
   const shownArtists = useMemo(() => limited(artists, tab, 'artist'), [artists, tab]);
   const shownPlaylists = useMemo(() => limited(playlists, tab, 'playlist'), [playlists, tab]);
+  const profiles = profilesQuery.data ?? EMPTY_PROFILES;
+  const shownProfiles = useMemo(() => limited(profiles, tab, 'profile'), [profiles, tab]);
 
   const trackPlayRequest = useMemo(
     () => shownTracks.map(({ id, artist, title }) => ({ id, artist, title })),
@@ -148,6 +154,12 @@ export function useSearchResults({
       query: playlistsQuery,
       itemCount: playlists.length,
       retry: () => { void playlistsQuery.refetch(); },
+    }] : []),
+    ...(wanted.profile ? [{
+      key: 'profile' as const,
+      query: profilesQuery,
+      itemCount: profiles.length,
+      retry: () => { void profilesQuery.refetch(); },
     }] : []),
   ];
   const state = resolveSearchAggregateRemoteState(
@@ -191,6 +203,7 @@ export function useSearchResults({
     shownAlbums,
     shownArtists,
     shownPlaylists,
+    shownProfiles,
     trackPlays: trackPlaysQuery.data,
     state,
     owners,

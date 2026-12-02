@@ -1,12 +1,16 @@
 import React from 'react';
 import { StyleSheet, View, type TextStyle } from 'react-native';
 import type { ArtistSummary, PlaylistSearchResult } from '../../api/types';
+import { resolveServerUrl } from '../../api/url';
 import type { AlbumCard } from '../../domain/catalog';
 import { strings } from '../../localization';
-import type {
-  SearchAlbumRouteParams,
-  SearchArtistRouteParams,
+import {
+  searchProfileFollowLabel,
+  type SearchAlbumRouteParams,
+  type SearchArtistRouteParams,
+  type SearchProfileRouteParams,
 } from '../../screens/searchModel';
+import type { Friend } from '../../social/sendToFriend/api';
 import { layout, spacing } from '../../theme';
 import { SectionHeader } from '../ui';
 import { SearchEntityCard, SearchResultRail } from './SearchResults';
@@ -85,6 +89,65 @@ export function SearchArtistSection({
               titleStyle={titleStyle}
               onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
               onPress={() => onOpenArtist({ artistId: artist.id, name: artist.name })}
+            />
+          );
+        }}
+      />
+    </SearchResultSection>
+  );
+}
+
+interface SearchProfileSectionProps extends SearchSectionTvProps {
+  profiles: readonly Friend[];
+  /** Server origin that relative avatar URLs resolve against. */
+  apiBase: string;
+  onOpenProfile: (params: SearchProfileRouteParams) => void;
+}
+
+/** Listener accounts on this server; a card opens their public profile. */
+export function SearchProfileSection({
+  profiles,
+  apiBase,
+  onOpenProfile,
+  cardSize,
+  paddingHorizontal,
+  gap,
+  titleStyle,
+  subtitleStyle,
+  onCardFocus,
+}: SearchProfileSectionProps) {
+  return (
+    <SearchResultSection
+      id="profiles"
+      title={strings.search.sections.profiles}
+      paddingHorizontal={paddingHorizontal}
+    >
+      <SearchResultRail
+        id="profiles"
+        data={profiles}
+        paddingHorizontal={paddingHorizontal}
+        gap={gap}
+        keyExtractor={(profile) => String(profile.id)}
+        renderItem={(profile) => {
+          const name = profile.display_name?.trim();
+          if (!name) {
+            throw new Error(`Profile search returned account ${profile.id} without a display name`);
+          }
+          const cardTestId = `search-profile-${profile.id}`;
+          return (
+            <SearchEntityCard
+              testID={cardTestId}
+              accessibilityLabel={strings.search.openProfile(name)}
+              title={name}
+              subtitle={searchProfileFollowLabel(profile) ?? undefined}
+              imageUri={profile.avatar_url ? resolveServerUrl(profile.avatar_url, apiBase) : null}
+              icon="account"
+              round
+              cardSize={cardSize}
+              titleStyle={titleStyle}
+              subtitleStyle={subtitleStyle}
+              onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
+              onPress={() => onOpenProfile({ userId: profile.id, name })}
             />
           );
         }}

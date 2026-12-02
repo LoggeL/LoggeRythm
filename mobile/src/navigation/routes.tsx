@@ -136,7 +136,7 @@ export function SearchRoute({ navigation }: SectionProps<'Search'>) {
   useLocaleRevision();
   const accountScope = useApprovedAccountScope();
   const focused = useIsFocused();
-  const { onOpenAlbum, onOpenArtist, onOpenGenre } = useSectionCallbacks(navigation);
+  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenUser } = useSectionCallbacks(navigation);
 
   useEffect(() => {
     if (!focused) return undefined;
@@ -148,6 +148,7 @@ export function SearchRoute({ navigation }: SectionProps<'Search'>) {
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
       onOpenGenre={onOpenGenre}
+      onOpenProfile={onOpenUser}
     />
   );
 }

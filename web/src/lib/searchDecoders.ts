@@ -1,4 +1,4 @@
-import type { ArtistSummary, PlaylistSearchResult, Track } from "@/types";
+import type { ArtistSummary, PlaylistSearchResult, Track, UserSearchResult } from "@/types";
 
 type SearchRecord = Record<string, unknown>;
 
@@ -76,6 +76,17 @@ export function decodeSearchArtists(value: unknown): ArtistSummary[] {
     text(row.name, `${path}.name`, true);
     text(row.picture, `${path}.picture`);
   }) as unknown as ArtistSummary[];
+}
+
+export function decodeSearchUsers(value: unknown): UserSearchResult[] {
+  return rows(value, (row, path) => {
+    identifier(row.id, `${path}.id`);
+    text(row.display_name, `${path}.display_name`, true);
+    if (row.avatar_url !== null) text(row.avatar_url, `${path}.avatar_url`);
+    for (const field of ["following", "follows_you"]) {
+      if (typeof row[field] !== "boolean") invalid(`${path}.${field}`, "ein Wahrheitswert");
+    }
+  }) as unknown as UserSearchResult[];
 }
 
 export function decodeSearchPlaylists(value: unknown): PlaylistSearchResult[] {

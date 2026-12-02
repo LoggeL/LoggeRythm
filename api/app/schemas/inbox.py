@@ -27,6 +27,17 @@ class Friend(SocialUser):
     follows_you: bool = Field(description="This account follows the viewer.")
 
 
+USER_SEARCH_MIN_LENGTH = 2
+USER_SEARCH_LIMIT = 20
+
+
+class UserSearchResult(Friend):
+    """An approved account whose display name matches a people search.
+
+    Same shape as ``Friend``; both follow flags may be false here.
+    """
+
+
 class SendItemRequest(BaseModel):
     """Send one track, album or playlist to one or more friends."""
 

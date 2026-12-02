@@ -7555,6 +7555,54 @@
         "title": "UserOut",
         "type": "object"
       },
+      "UserSearchResult": {
+        "description": "An approved account whose display name matches a people search.\n\nSame shape as ``Friend``; both follow flags may be false here.",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "following": {
+            "description": "The viewer follows this account.",
+            "title": "Following",
+            "type": "boolean"
+          },
+          "follows_you": {
+            "description": "This account follows the viewer.",
+            "title": "Follows You",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "following",
+          "follows_you"
+        ],
+        "title": "UserSearchResult",
+        "type": "object"
+      },
       "UserStats": {
         "properties": {
           "recent": {
@@ -19820,6 +19868,80 @@
         "summary": "Stream",
         "tags": [
           "stream"
+        ]
+      }
+    },
+    "/api/users": {
+      "get": {
+        "description": "Search approved accounts by display name (case-insensitive substring, at least 2 characters, at most 20 results). Prefix matches come first; the caller is never listed. Each result carries the follow state in both directions.",
+        "operationId": "search_users_api_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserSearchResult"
+                  },
+                  "title": "Response Search Users Api Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Search Users",
+        "tags": [
+          "inbox"
         ]
       }
     },

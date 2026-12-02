@@ -28,6 +28,7 @@ import {
   SearchAlbumSection,
   SearchArtistSection,
   SearchPlaylistSection,
+  SearchProfileSection,
 } from '../components/search/SearchResultSections';
 import {
   SearchTrackResultRow,
@@ -83,6 +84,7 @@ export type {
   SearchAlbumRouteParams,
   SearchArtistRouteParams,
   SearchGenreRouteParams,
+  SearchProfileRouteParams,
 } from './searchModel';
 
 const EMPTY_GENRES: readonly Genre[] = [];
@@ -92,7 +94,7 @@ const SEARCH_TV_SCOPE = 'search';
 export default function SearchScreen(props: Partial<SearchScreenProps>) {
   assertSearchRouteCallbacks(props);
   const locale = useLocaleRevision();
-  const { onOpenAlbum, onOpenArtist, onOpenGenre } = props;
+  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenProfile } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('SearchScreen requires an authenticated user');
 
@@ -100,7 +102,8 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const tv = useTvEnvironment();
   const queryClient = useQueryClient();
   const bottomInset = useBottomInset();
-  const accountScope = musicCacheScope(getCurrentApiBase(), user.id);
+  const apiBase = getCurrentApiBase();
+  const accountScope = musicCacheScope(apiBase, user.id);
   const [{ input, publishedQuery: debouncedQuery }, dispatchSearchInput] = useReducer(
     searchInputReducer,
     { input: '', publishedQuery: '' },
@@ -263,6 +266,14 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       onOpenArtist(params);
     },
     [onOpenArtist, rememberCurrentQuery],
+  );
+
+  const openSearchProfile = useCallback(
+    (params: Parameters<SearchRouteCallbacks['onOpenProfile']>[0]) => {
+      rememberCurrentQuery();
+      onOpenProfile(params);
+    },
+    [onOpenProfile, rememberCurrentQuery],
   );
 
   const openSearchGenre = useCallback(
@@ -628,6 +639,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             tracks: showRemoteRows && wanted.track ? results.shownTracks : EMPTY_TRACKS,
             albums: showRemoteRows && wanted.album ? results.shownAlbums : [],
             playlists: showRemoteRows && wanted.playlist ? results.shownPlaylists : [],
+            profiles: showRemoteRows && wanted.profile ? results.shownProfiles : [],
             topResult:
               showRemoteRows && tab === 'all' && sort === 'relevance'
                 ? pickSearchTopResult({
@@ -650,6 +662,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       results.shownAlbums,
       results.shownArtists,
       results.shownPlaylists,
+      results.shownProfiles,
       results.shownTracks,
       showRemoteRows,
       sort,
@@ -657,6 +670,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       wanted.album,
       wanted.artist,
       wanted.playlist,
+      wanted.profile,
       wanted.track,
     ],
   );
@@ -728,6 +742,20 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           <SearchArtistSection
             artists={row.artists}
             onOpenArtist={openSearchArtist}
+            cardSize={tvCardSize}
+            paddingHorizontal={tvPaddingHorizontal}
+            gap={tvGap}
+            titleStyle={tvLabelStyle}
+            subtitleStyle={tvSubtitleStyle}
+            onCardFocus={recordSearchFocus}
+          />
+        );
+      case 'profile-section':
+        return (
+          <SearchProfileSection
+            profiles={row.profiles}
+            apiBase={apiBase}
+            onOpenProfile={openSearchProfile}
             cardSize={tvCardSize}
             paddingHorizontal={tvPaddingHorizontal}
             gap={tvGap}

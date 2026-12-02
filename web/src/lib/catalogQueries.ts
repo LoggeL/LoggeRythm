@@ -20,6 +20,20 @@ export function catalogSearchKey(entity: SearchEntity, query: string) {
   return ["search", entity, normalizeCatalogQuery(query)] as const;
 }
 
+/**
+ * Listeners on this server by display name. Not a catalog entity: results carry
+ * the viewer's follow state, so the key root is private (dropped on user change).
+ */
+export function peopleSearchOptions(query: string) {
+  const term = normalizeCatalogQuery(query);
+  return queryOptions({
+    queryKey: ["people-search", term] as const,
+    queryFn: ({ signal }) => api.searchUsers(term, signal),
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 const searchPolicy = {
   staleTime: SEARCH_STALE_TIME,
   retry: false,

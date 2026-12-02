@@ -17,6 +17,8 @@ from ..auth import get_current_user
 from ..db.models import InboxItem, Playlist, PlaylistCollaborator, User, UserFollow
 from ..db.session import get_db
 from ..schemas.inbox import (
+    USER_SEARCH_LIMIT,
+    USER_SEARCH_MIN_LENGTH,
     Friend,
     InboxEntry,
     InboxMarkReadRequest,
@@ -25,6 +27,7 @@ from ..schemas.inbox import (
     SendItemRequest,
     SendItemResult,
     SocialUser,
+    UserSearchResult,
 )
 from ..schemas.track import Track
 
@@ -101,6 +104,69 @@ def list_friends(
             follows_you=u.id in followers,
         )
         for u in users
+    ]
+
+
+def _search_rank(name: str, needle: str) -> int:
+    """0 = the name starts with the query, 1 = a later word does, 2 = it occurs inside."""
+    if name.startswith(needle):
+        return 0
+    if any(word.startswith(needle) for word in name.split()):
+        return 1
+    return 2
+
+
+@router.get(
+    "/users",
+    response_model=list[UserSearchResult],
+    description=(
+        "Search approved accounts by display name (case-insensitive substring, "
+        f"at least {USER_SEARCH_MIN_LENGTH} characters, at most {USER_SEARCH_LIMIT} "
+        "results). Prefix matches come first; the caller is never listed. Each "
+        "result carries the follow state in both directions."
+    ),
+)
+def search_users(
+    q: str = Query(min_length=1, max_length=120),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[UserSearchResult]:
+    needle = " ".join(q.split()).casefold()
+    if len(needle) < USER_SEARCH_MIN_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Suche nach mindestens {USER_SEARCH_MIN_LENGTH} Zeichen.",
+        )
+    # Matched in Python: SQLite's lower() only folds ASCII, so "Jörg" would not
+    # match "jö" there. A private server has few accounts, so this stays cheap.
+    candidates = db.execute(
+        select(User.id, User.display_name, User.avatar_url).where(
+            User.id != user.id,
+            User.display_name.is_not(None),
+            or_(User.is_approved.is_(True), User.is_admin.is_(True)),
+        )
+    ).all()
+    ranked: list[tuple[int, str, int, str, str | None]] = []
+    for row in candidates:
+        folded = " ".join(row.display_name.split()).casefold()
+        if needle in folded:
+            ranked.append(
+                (_search_rank(folded, needle), folded, row.id, row.display_name, row.avatar_url)
+            )
+    ranked.sort(key=lambda hit: (hit[0], hit[1], hit[2]))
+    hits = ranked[:USER_SEARCH_LIMIT]
+    if not hits:
+        return []
+    following, followers = _friend_flags(db, user.id)
+    return [
+        UserSearchResult(
+            id=hit_id,
+            display_name=display_name,
+            avatar_url=avatar_url,
+            following=hit_id in following,
+            follows_you=hit_id in followers,
+        )
+        for _, _, hit_id, display_name, avatar_url in hits
     ]
 
 

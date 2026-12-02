@@ -1,7 +1,7 @@
 import type { SearchSort, SearchTab } from "../app/search/results";
 
 export type SearchLocation = { query: string; tab: SearchTab; sort: SearchSort };
-const tabs: SearchTab[] = ["all", "track", "album", "artist", "playlist"];
+const tabs: SearchTab[] = ["all", "track", "album", "artist", "playlist", "profile"];
 const sorts: SearchSort[] = ["relevance", "title", "dur-asc", "dur-desc"];
 
 export function readSearchLocation(params: URLSearchParams): SearchLocation {
