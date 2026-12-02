@@ -57,6 +57,7 @@ import {
   decodePlaylistSearchResults,
   decodePlaylistSummaries,
   decodePlaylistSyncManifest,
+  decodePromptMixResponse,
   decodePublicProfile,
   decodeReleaseRadar,
   decodeGoogleMobileStart,
@@ -130,6 +131,7 @@ import type {
   PlaylistSearchResult,
   PlaylistFolder,
   PlaylistSummary,
+  PromptMixResponse,
   PlaylistSyncManifest,
   PlaylistUpdateRequest,
   PublicProfile,
@@ -773,6 +775,20 @@ export function getLyricsTranslation(
       decode: decodeLyricsTranslationResponse,
     },
   );
+}
+
+/**
+ * „Mix beschreiben": a playable mix from a free-text mood or scene. A cache
+ * miss runs one Groq chat completion plus ~35 Deezer searches, so it gets a
+ * longer budget than the default 20 seconds.
+ */
+export function createPromptMix(prompt: string, reroll = false): Promise<PromptMixResponse> {
+  return apiRequest<PromptMixResponse>('/api/me/prompt-mix', {
+    method: 'POST',
+    body: { prompt, reroll },
+    timeoutMs: 90_000,
+    decode: decodePromptMixResponse,
+  });
 }
 
 export function getCachedTrackIds(signal?: AbortSignal): Promise<CachedTrackIds> {

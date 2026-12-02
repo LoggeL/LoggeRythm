@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "16284038017725cfe09bda1c2d152958d8cace3fc21834dd4b82cc11387fabdd" as const;
+export const GENERATED_OPENAPI_SHA256 = "d6b98d0d547d7628cbdf4f7ae1ed3c980af180ac76857a5537c59e7ac70cc8ef" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1086,6 +1086,22 @@ export interface PrivacySettingsUpdateWire {
   diagnostics_transitions?: boolean | null;
   share_listening_activity?: boolean | null;
 }
+export interface PromptMixPairWire {
+  artist: string;
+  title: string;
+}
+export interface PromptMixRequestWire {
+  prompt: string;
+  reroll?: boolean;
+}
+export interface PromptMixResponseWire {
+  matched: number;
+  prompt: string;
+  requested: number;
+  title: string;
+  tracks: TrackWire[];
+  unmatched: PromptMixPairWire[];
+}
 export interface PublicProfileWire {
   avatar_url?: string | null;
   display_name?: string | null;
@@ -1629,6 +1645,9 @@ export interface GeneratedApiSchemas {
   "PlaysRequest": PlaysRequestWire;
   "PrivacySettings": PrivacySettingsWire;
   "PrivacySettingsUpdate": PrivacySettingsUpdateWire;
+  "PromptMixPair": PromptMixPairWire;
+  "PromptMixRequest": PromptMixRequestWire;
+  "PromptMixResponse": PromptMixResponseWire;
   "PublicProfile": PublicProfileWire;
   "RadarReason": RadarReasonWire;
   "RadarTrack": RadarTrackWire;
@@ -2076,6 +2095,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistSummaryWire;
+  };
+  "create_prompt_mix_api_me_prompt_mix_post": {
+    request: {
+      body: PromptMixRequestWire;
+    };
+    responses: {
+      "200": PromptMixResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": undefined;
+      "429": undefined;
+      "503": undefined;
+    };
+    response: PromptMixResponseWire;
   };
   "decline_playlist_invitation_api_playlists_invitations__invitation_id__decline_post": {
     request: {
@@ -4515,6 +4548,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [201],
+  },
+  "create_prompt_mix_api_me_prompt_mix_post": {
+    method: "POST",
+    path: "/api/me/prompt-mix",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
   },
   "decline_playlist_invitation_api_playlists_invitations__invitation_id__decline_post": {
     method: "POST",

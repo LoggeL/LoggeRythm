@@ -203,6 +203,7 @@ vi.mock('../screens/DevicesStorageSettingsScreen', () => ({ default: 'DevicesSto
 vi.mock('../screens/AccountAppSettingsScreen', () => ({ default: 'AccountAppSettingsScreen' }));
 vi.mock('../screens/InsightsScreen', () => ({ default: 'InsightsScreen' }));
 vi.mock('../screens/ListeningHistoryScreen', () => ({ default: 'ListeningHistoryScreen' }));
+vi.mock('../screens/PromptMixScreen', () => ({ default: 'PromptMixScreen' }));
 vi.mock('../screens/UserProfileScreen', () => ({ default: 'UserProfileScreen' }));
 vi.mock('../screens/NowPlayingScreen', () => ({ default: 'NowPlayingScreen' }));
 vi.mock('../screens/QueueScreen', () => ({ default: 'QueueScreen' }));
@@ -316,6 +317,9 @@ describe('navigation shell & TV rail integration', () => {
     expect(second.props.onOpenArtist).toBe(first.props.onOpenArtist);
     expect(second.props.onOpenMix).toBe(first.props.onOpenMix);
     expect(second.props.onOpenRadar).toBe(first.props.onOpenRadar);
+    expect(second.props.onOpenPromptMix).toBe(first.props.onOpenPromptMix);
+    (second.props.onOpenPromptMix as () => void)();
+    expect((navigation as unknown as { push: ReturnType<typeof vi.fn> }).push).toHaveBeenCalledWith('PromptMix');
     // Home is the personal page: search lives in its tab, catalog shelves on Entdecken.
     expect(second.props).not.toHaveProperty('onOpenSearch');
     expect(second.props).not.toHaveProperty('onOpenGenre');

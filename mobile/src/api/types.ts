@@ -752,6 +752,28 @@ export interface AddedTracksResult {
   added: number;
 }
 
+/** „Mix beschreiben": one artist/title pair the model suggested. */
+export interface PromptMixPair {
+  artist: string;
+  title: string;
+}
+
+/** `POST /api/me/prompt-mix`: a playable mix built from a free-text description. */
+export interface PromptMixResponse {
+  /** Short German title the model gave the mix. */
+  title: string;
+  /** The trimmed prompt the mix was built from. */
+  prompt: string;
+  /** Playable tracks (de-duplicated, hidden items removed, at most 30). */
+  tracks: Track[];
+  /** Pairs the model suggested. */
+  requested: number;
+  /** Pairs found on Deezer by the requested artist; `matched + unmatched.length === requested`. */
+  matched: number;
+  /** Pairs with no Deezer recording by the requested artist. */
+  unmatched: PromptMixPair[];
+}
+
 export type ResolveKind = 'playlist' | 'album' | 'track';
 
 export interface UnmatchedTrack {

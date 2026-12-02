@@ -62,6 +62,9 @@ GROQ_TRANSCRIPTION_MODEL: str = os.getenv(
 GROQ_TRANSLATION_MODEL: str = os.getenv(
     "GROQ_TRANSLATION_MODEL", "openai/gpt-oss-120b"
 ).strip()
+# Chat model that turns a free-text mood/scene into a track list
+# („Mix beschreiben", POST /api/me/prompt-mix).
+GROQ_MIX_MODEL: str = os.getenv("GROQ_MIX_MODEL", "openai/gpt-oss-120b").strip()
 
 # --- Resend (optional transactional mail: password reset, admin notices) ---
 # Without RESEND_API_KEY mail features are off: password reset answers 503 and

@@ -64,7 +64,7 @@ const TV_QUICK_GRID_COLUMNS = 3;
  */
 export default function HomeScreen(props: HomeScreenProps) {
   assertHomeRouteCallbacks(props);
-  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar } = props;
+  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar, onOpenPromptMix } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('HomeScreen requires an authenticated user');
 
@@ -255,6 +255,7 @@ export default function HomeScreen(props: HomeScreenProps) {
         subtitleStyle={tvSubtitleStyle}
         onCardFocus={recordHomeFocus}
         onOpenMix={openMixRoute}
+        onOpenPromptMix={onOpenPromptMix}
       />
 
       <HomeSection

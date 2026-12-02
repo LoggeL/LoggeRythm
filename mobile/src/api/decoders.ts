@@ -67,6 +67,8 @@ import type {
   PartyVoteSkipResult,
   PlaybackSettings,
   PrivacySettings,
+  PromptMixPair,
+  PromptMixResponse,
   DiagnosticEventsDeleted,
   DiagnosticEventsUploadResult,
   Playlist,
@@ -1078,6 +1080,41 @@ export function decodeLyricsTranslationResponse(value: unknown): LyricsTranslati
     lines,
     model: string(source.model, `${path}.model`),
     cached: boolean(source.cached, `${path}.cached`),
+  };
+}
+
+function decodePromptMixPair(value: unknown, path: string): PromptMixPair {
+  const source = object(value, path);
+  return {
+    artist: string(source.artist, `${path}.artist`),
+    title: string(source.title, `${path}.title`),
+  };
+}
+
+export function decodePromptMixResponse(value: unknown): PromptMixResponse {
+  const path = 'PromptMixResponse';
+  const source = object(value, path);
+  const requested = nonNegativeInteger(source.requested, `${path}.requested`);
+  const matched = nonNegativeInteger(source.matched, `${path}.matched`);
+  const unmatched = array(source.unmatched, `${path}.unmatched`, decodePromptMixPair);
+  if (matched + unmatched.length !== requested) {
+    throw new Error(
+      `${path}: matched (${matched}) + unmatched (${unmatched.length}) must equal requested (${requested})`,
+    );
+  }
+  const tracks = array(source.tracks, `${path}.tracks`, (item, itemPath) => decodeTrack(item, itemPath));
+  if (tracks.length > matched) {
+    throw new Error(`${path}: ${tracks.length} tracks exceed the ${matched} matched pairs`);
+  }
+  const title = string(source.title, `${path}.title`);
+  if (title.trim().length === 0) throw new Error(`${path}.title must not be empty`);
+  return {
+    title,
+    prompt: string(source.prompt, `${path}.prompt`),
+    tracks,
+    requested,
+    matched,
+    unmatched,
   };
 }
 

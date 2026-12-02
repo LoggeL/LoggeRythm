@@ -7,6 +7,7 @@ import {
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
+import { promptMixStrings } from '../localization/promptMixStrings';
 import {
   TabRootFrame,
   buildSectionScreenOptions,
@@ -22,6 +23,7 @@ import {
   MixRoute,
   PlaylistFolderRoute,
   PlaylistRoute,
+  PromptMixRoute,
   RadarRoute,
   RadioRoute,
   SearchRoute,
@@ -43,6 +45,9 @@ function createDetailOptionBuilders() {
     }),
     radar: {
       title: strings.home.releaseRadar,
+    } satisfies NativeStackNavigationOptions,
+    promptMix: {
+      title: promptMixStrings.title,
     } satisfies NativeStackNavigationOptions,
     album: ({ route }: { route: { params: SectionStackParams['Album'] } }): NativeStackNavigationOptions => ({
       title: route.params.title || strings.navigation.album,
@@ -116,6 +121,11 @@ function createSectionNavigator<Name extends SectionRootName>(
           name="Radar"
           component={RadarRoute}
           options={detailOptions.radar}
+        />
+        <SectionStack.Screen
+          name="PromptMix"
+          component={PromptMixRoute}
+          options={detailOptions.promptMix}
         />
         <SectionStack.Screen
           name="Album"

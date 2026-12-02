@@ -6541,6 +6541,95 @@
         "title": "PrivacySettingsUpdate",
         "type": "object"
       },
+      "PromptMixPair": {
+        "description": "An artist/title pair the model suggested.",
+        "properties": {
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artist",
+          "title"
+        ],
+        "title": "PromptMixPair",
+        "type": "object"
+      },
+      "PromptMixRequest": {
+        "properties": {
+          "prompt": {
+            "description": "Mood or scene to build the mix from, e.g. „Regenabend mit Indie-Folk“. 3–200 characters after trimming.",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "reroll": {
+            "default": false,
+            "description": "Bypass the cached mix for this prompt and ask for a different selection.",
+            "title": "Reroll",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptMixRequest",
+        "type": "object"
+      },
+      "PromptMixResponse": {
+        "properties": {
+          "matched": {
+            "description": "Number of suggested pairs found on Deezer by the requested artist (before de-duplication, hidden filtering and the 30-track cap).",
+            "title": "Matched",
+            "type": "integer"
+          },
+          "prompt": {
+            "description": "The trimmed prompt the mix was built from.",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "requested": {
+            "description": "Number of artist/title pairs the model suggested.",
+            "title": "Requested",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Short German title the model gave the mix.",
+            "title": "Title",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "Playable tracks in the model's order: de-duplicated, without the listener's hidden tracks/artists, at most 30.",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "unmatched": {
+            "description": "Suggested pairs with no Deezer recording by the requested artist.",
+            "items": {
+              "$ref": "#/components/schemas/PromptMixPair"
+            },
+            "title": "Unmatched",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "prompt",
+          "tracks",
+          "requested",
+          "matched",
+          "unmatched"
+        ],
+        "title": "PromptMixResponse",
+        "type": "object"
+      },
       "PublicProfile": {
         "properties": {
           "avatar_url": {
@@ -15029,6 +15118,72 @@
         "summary": "Record Play",
         "tags": [
           "stats"
+        ]
+      }
+    },
+    "/api/me/prompt-mix": {
+      "post": {
+        "description": "Turn a mood or scene into a playable mix of up to 30 tracks.\n\nA Groq chat model suggests artist/title pairs, each resolved through the\nDeezer search and accepted only when the hit is by the requested artist.\nResults are cached per user and prompt for 6 hours; ``reroll`` asks for a\nfresh selection.",
+        "operationId": "create_prompt_mix_api_me_prompt_mix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptMixRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptMixResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "description": "Too few playable tracks found for the description."
+          },
+          "429": {
+            "description": "Per-user limit of 20 mixes per hour reached (Retry-After)."
+          },
+          "503": {
+            "description": "GROQ_API_KEY is not configured on this server."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Create Prompt Mix",
+        "tags": [
+          "prompt-mix"
         ]
       }
     },

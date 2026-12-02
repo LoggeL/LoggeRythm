@@ -88,8 +88,17 @@ describe('home model', () => {
         onOpenArtist: () => undefined,
         onOpenMix: () => undefined,
         onOpenRadar: () => undefined,
+        onOpenPromptMix: () => undefined,
       }),
     ).not.toThrow();
+    expect(() =>
+      assertHomeRouteCallbacks({
+        onOpenAlbum: () => undefined,
+        onOpenArtist: () => undefined,
+        onOpenMix: () => undefined,
+        onOpenRadar: () => undefined,
+      }),
+    ).toThrow('onOpenPromptMix');
   });
 
   it('routes recent history to exact album and primary-artist catalog identities', () => {

@@ -85,6 +85,7 @@ function sanitizeSectionRoute(value: unknown): SanitizedRoute | null {
     case 'Radio':
     case 'Library':
     case 'Radar':
+    case 'PromptMix':
       return route(candidate.name);
     case 'Mix': {
       const mixKey = mixKeyFromRouteValue(params.mixKey);

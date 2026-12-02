@@ -23,6 +23,8 @@ export type SectionStackParams = {
   Library: undefined;
   Mix: HomeMixRouteParams;
   Radar: undefined;
+  /** „Mix beschreiben": a mix from a free-text description. */
+  PromptMix: undefined;
   Album: AlbumRouteParams;
   Genre: GenreRouteParams;
   Artist: ArtistRouteParams;

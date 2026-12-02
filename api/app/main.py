@@ -55,6 +55,7 @@ from .routers import (
     playlist_folders,
     playlists,
     profile,
+    prompt_mix,
     radio,
     resolve,
     saved_albums,
@@ -497,6 +498,7 @@ app.include_router(connect.router)
 app.include_router(profile.router)
 app.include_router(download_templates.router)
 app.include_router(radio.router)
+app.include_router(prompt_mix.router)
 app.include_router(hidden.router)
 app.include_router(social.router)
 app.include_router(inbox.router)

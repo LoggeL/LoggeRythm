@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 import type { HomeShelf } from '../../api/types';
 import { isRemoteOffline } from '../../data/remoteState';
 import { strings } from '../../localization';
+import { promptMixStrings } from '../../localization/promptMixStrings';
 import { wave2Strings } from '../../localization/wave2Strings';
 import type { HomeFeedSection } from '../../screens/useHomeFeed';
 import { layout } from '../../theme';
@@ -27,6 +28,8 @@ export interface ForYouHomeSectionProps {
   subtitleStyle?: TextStyle;
   onCardFocus?: (focusKey: string) => void;
   onOpenMix: (shelf: HomeShelf) => void;
+  /** „Mix beschreiben" link in the rail header. */
+  onOpenPromptMix: () => void;
 }
 
 /**
@@ -48,6 +51,7 @@ export function ForYouHomeSection({
   subtitleStyle,
   onCardFocus,
   onOpenMix,
+  onOpenPromptMix,
 }: ForYouHomeSectionProps) {
   const rail = mergeForYouSources(withOfflineMixSource(
     [
@@ -64,6 +68,12 @@ export function ForYouHomeSection({
     <HomeSection
       id="mixes"
       title={strings.home.mixes}
+      headerAction={{
+        label: promptMixStrings.title,
+        accessibilityLabel: promptMixStrings.entryAccessibility,
+        testID: 'home-section-mixes-prompt-mix',
+        onPress: onOpenPromptMix,
+      }}
       {...rail.state}
       skeletonVariant="card"
       skeletonCardSize={cardSize}
