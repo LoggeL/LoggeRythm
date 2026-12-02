@@ -1,14 +1,8 @@
 /**
  * Motion model of the exhibition (spec §4.5/§4.6): easings, layer windows, beat
- * quantisation, draw/dwell table and the walk sequence (exhibits + hall interstitials).
+ * quantisation, draw/dwell table and the walk sequence (the 14 shown pictures).
  */
-import {
-  EXHIBIT_HALL,
-  EXHIBIT_IDS,
-  type ExhibitId,
-  type HallId,
-  type WrappedExhibition,
-} from "./contract";
+import type { ExhibitId, HallId, WrappedExhibition } from "./contract";
 
 // ------------------------------------------------------------------ easing --
 
@@ -101,7 +95,7 @@ export function breathScale(tMs: number, beat: number): number {
 
 // ------------------------------------------------------------- timing table --
 
-export type StageId = ExhibitId | HallId;
+export type StageId = ExhibitId;
 
 /** Web draw time per exhibit (ms); Die Fünf is per step. */
 export const DRAW_MS: Record<StageId, number> = {
@@ -121,9 +115,6 @@ export const DRAW_MS: Record<StageId, number> = {
   ohrwurm: 3800,
   selbstportraet: 3200,
   finissage: 3000,
-  saal_1: 900,
-  saal_2: 900,
-  saal_3: 900,
 };
 
 /** Black lead-in before the Vernissage draw starts. */
@@ -147,9 +138,6 @@ export const DWELL_S: Record<StageId, number | null> = {
   ohrwurm: 13,
   selbstportraet: 11,
   finissage: null,
-  saal_1: 1.6,
-  saal_2: 1.6,
-  saal_3: 1.6,
 };
 
 export const MOTION = {
@@ -191,9 +179,41 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
 
 // ---------------------------------------------------------------- sequence --
 
-export type StageItem =
-  | { kind: "exhibit"; id: ExhibitId; number: number; step: number; steps: number; guessBoard: boolean }
-  | { kind: "hall"; hall: HallId; numbers: number[] };
+/**
+ * The pictures the exhibition shows, in walk order (both platforms identical). The
+ * Salon comes before the Fluss: the artist of the year first, then the year around them.
+ * Sternbild and Tempo-Relief are retired from every walk, picker and catalogue (the
+ * server still sends them; their painters stay unreachable).
+ */
+export const SHOWN_ORDER = [
+  "vernissage", "erster_ton", "pigment", "bohrkern", "jahresuhr", "webteppich", "fries",
+  "salon", "fluss", "plattenregal", "die_fuenf", "ohrwurm", "selbstportraet", "finissage",
+] as const satisfies readonly ExhibitId[];
+
+export type ShownId = (typeof SHOWN_ORDER)[number];
+
+/** Number of pictures in the exhibition (the Finissage is always the last). */
+export const SHOWN_TOTAL = SHOWN_ORDER.length;
+
+export function isShown(id: ExhibitId): id is ShownId {
+  return (SHOWN_ORDER as readonly ExhibitId[]).includes(id);
+}
+
+/** 1-based position of a shown picture (fixed, independent of availability). */
+export function displayNumber(id: ExhibitId): number {
+  const index = (SHOWN_ORDER as readonly ExhibitId[]).indexOf(id);
+  if (index < 0) throw new Error(`Hörjahr: ${id} wird nicht mehr ausgestellt und hat keine Bildnummer.`);
+  return index + 1;
+}
+
+/** Section headings of the Rundgang and the Übersicht (Vernissage and Finissage stand outside). */
+export const SHOWN_HALLS: readonly { hall: HallId; ids: readonly ShownId[] }[] = [
+  { hall: "saal_1", ids: ["erster_ton", "pigment", "bohrkern", "jahresuhr", "webteppich", "fries"] },
+  { hall: "saal_2", ids: ["salon", "fluss", "plattenregal"] },
+  { hall: "saal_3", ids: ["die_fuenf", "ohrwurm", "selbstportraet"] },
+];
+
+export type StageItem = { kind: "exhibit"; id: ShownId; number: number; step: number; steps: number; guessBoard: boolean };
 
 /** Number of steps of an exhibit in the walk (Die Fünf: guess board + countdown #n…#2, or #n…#1 without the guess). */
 export function stepsOf(data: WrappedExhibition, id: ExhibitId): number {
@@ -202,46 +222,46 @@ export function stepsOf(data: WrappedExhibition, id: ExhibitId): number {
   return data.die_fuenf.entries.length; // the guess board + (n − 1) countdown steps (or #n…#1 without the Ohrwurm)
 }
 
-/** The walk: every available exhibit in number order, a hall interstitial before each hall's first one. */
+function stateOf(data: WrappedExhibition, id: ExhibitId) {
+  const state = data.exhibits.find((s) => s.id === id);
+  if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Ausstellung.`);
+  return state;
+}
+
+/** The walk: every available shown picture in {@link SHOWN_ORDER}; no hall interstitials. */
 export function buildSequence(data: WrappedExhibition): StageItem[] {
   const items: StageItem[] = [];
-  const seenHall = new Set<HallId>();
-  for (const state of data.exhibits) {
-    if (!state.available) continue;
-    const hall = EXHIBIT_HALL[state.id];
-    if (hall && !seenHall.has(hall)) {
-      seenHall.add(hall);
-      const numbers = data.exhibits.filter((s) => s.available && EXHIBIT_HALL[s.id] === hall).map((s) => s.number);
-      items.push({ kind: "hall", hall, numbers });
-    }
-    const steps = stepsOf(data, state.id);
+  for (const id of availableExhibits(data)) {
+    const steps = stepsOf(data, id);
     for (let step = 0; step < steps; step++) {
       items.push({
         kind: "exhibit",
-        id: state.id,
-        number: state.number,
+        id,
+        number: displayNumber(id),
         step,
         steps,
         // The guess comes first, before anything is revealed (so #1 cannot be found by elimination).
         // Without the Ohrwurm nothing could answer it: the countdown then runs on to #1.
-        guessBoard: state.id === "die_fuenf" && data.ohrwurm !== null && step === 0,
+        guessBoard: id === "die_fuenf" && data.ohrwurm !== null && step === 0,
       });
     }
   }
   return items;
 }
 
-export function availableExhibits(data: WrappedExhibition): ExhibitId[] {
-  return data.exhibits.filter((s) => s.available).map((s) => s.id);
+/** Shown pictures that are available, in walk order. */
+export function availableExhibits(data: WrappedExhibition): ShownId[] {
+  return SHOWN_ORDER.filter((id) => stateOf(data, id).available);
+}
+
+/** Shown pictures the server marked unavailable (listed on the Finissage). */
+export function missingExhibits(data: WrappedExhibition): ShownId[] {
+  return SHOWN_ORDER.filter((id) => !stateOf(data, id).available);
 }
 
 /** Index of the first walk item of an exhibit (for „Hier einsteigen“). */
 export function sequenceIndexOf(sequence: StageItem[], id: ExhibitId): number {
-  const index = sequence.findIndex((item) => item.kind === "exhibit" && item.id === id);
+  const index = sequence.findIndex((item) => item.id === id);
   if (index < 0) throw new Error(`Hörjahr: Exponat ${id} ist nicht im Rundgang (nicht verfügbar).`);
   return index;
-}
-
-export function exhibitNumber(id: ExhibitId): number {
-  return EXHIBIT_IDS.indexOf(id) + 1;
 }

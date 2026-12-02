@@ -6,6 +6,7 @@ import { mono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import { monthShort } from "../format";
+import { t } from "../strings";
 
 export interface SignaturPoints {
   n: number;
@@ -21,6 +22,23 @@ export interface SignaturPoints {
 }
 
 const cache = new Map<string, SignaturPoints>();
+
+/**
+ * Square, centred in the art box, that leaves room around the spiral for the dial labels
+ * („0 UHR“, 6, 12, 18 sit up to ~50u outside the rim): spiralRadius(rect)·1.03 + 50u ≤ half the box.
+ */
+export function vernissageRect(env: PaintEnv): Rect {
+  const { A, u } = env;
+  const min = Math.min(A.w, A.h);
+  const side = Math.min(min, (min - 100 * u) / (2 * 0.46 * 1.03));
+  if (side <= 0) throw new Error(`Hörjahr: Die Vernissage hat kein Platz für die Spirale (${Math.round(min / u)}u).`);
+  return { x: A.x + (A.w - side) / 2, y: A.y + (A.h - side) / 2, w: side, h: side };
+}
+
+/** Dot unit for a Signatur drawn into `rect` (dots shrink with the square root of the width). */
+export function signaturUnit(env: PaintEnv, rect: Rect): number {
+  return env.u * Math.sqrt(rect.w / env.A.w);
+}
 
 /** Positions of every Signatur point inside `rect` (cached per payload + rect). */
 export function signaturPoints(data: WrappedExhibition, rect: Rect, u: number): SignaturPoints {
@@ -61,21 +79,26 @@ export function drawSignaturGuide(ctx: Ctx, env: PaintEnv, pts: SignaturPoints, 
   ctx.strokeStyle = rgba(env.colors.muted, 0.16);
   ctx.lineWidth = 1 * u;
   ctx.setLineDash([2 * u, 7 * u]);
-  for (const month of [1, 4, 7, 10]) {
+  // Quarter rings (April, July, October); only April and July are labelled — JAN sits in the
+  // centre and DEZ at the rim, an OKT label would collide with DEZ.
+  for (const month of [4, 7, 10]) {
     const dayStart = Math.round((new Date(Date.UTC(env.data.year, month - 1, 1)).getTime() - Date.UTC(env.data.year, 0, 1)) / 86400000);
     const r = pts.R * Math.sqrt((dayStart + 0.5) / env.data.totals.days_in_year);
-    if (r < 6 * u) continue;
     ctx.beginPath();
     ctx.arc(pts.cx, pts.cy, r, 0, Math.PI * 2);
     ctx.stroke();
-    mono(ctx, env, monthShort(month), pts.cx + 6 * u, pts.cy - r - 6 * u, { size: 16, color: rgba(env.colors.muted, 0.55) });
+    if (month !== 10) mono(ctx, env, monthShort(month), pts.cx + 8 * u, pts.cy - r - 8 * u, { size: 24, color: rgba(env.colors.muted, 0.75) });
   }
   ctx.setLineDash([]);
+  // The year runs outwards along the midnight radius: January in the centre, December at the rim.
+  mono(ctx, env, monthShort(1), pts.cx + 8 * u, pts.cy - 8 * u, { size: 24, color: rgba(env.colors.muted, 0.75) });
+  const decR = pts.R * Math.sqrt((env.data.totals.days_in_year - 31 + 0.5) / env.data.totals.days_in_year);
+  mono(ctx, env, monthShort(12), pts.cx + 8 * u, pts.cy - decR - 8 * u, { size: 24, color: rgba(env.colors.muted, 0.75) });
   ctx.strokeStyle = rgba(env.colors.muted, 0.28);
   ctx.beginPath();
   ctx.arc(pts.cx, pts.cy, pts.R * 1.03, 0, Math.PI * 2);
   ctx.stroke();
-  const labels = ["00", "06", "12", "18"];
+  const labels = [t("dial.hour0"), "6", "12", "18"];
   labels.forEach((label, i) => {
     const a = -Math.PI / 2 + (i * Math.PI) / 2;
     const r0 = pts.R * 1.03;
@@ -83,8 +106,9 @@ export function drawSignaturGuide(ctx: Ctx, env: PaintEnv, pts: SignaturPoints, 
     ctx.moveTo(pts.cx + Math.cos(a) * r0, pts.cy + Math.sin(a) * r0);
     ctx.lineTo(pts.cx + Math.cos(a) * (r0 + 10 * u), pts.cy + Math.sin(a) * (r0 + 10 * u));
     ctx.stroke();
-    mono(ctx, env, label, pts.cx + Math.cos(a) * (r0 + 28 * u), pts.cy + Math.sin(a) * (r0 + 28 * u), {
-      size: 18, color: rgba(env.colors.muted, 0.7), align: "center", baseline: "middle",
+    const off = i % 2 === 0 ? 34 * u : 30 * u;
+    mono(ctx, env, label, pts.cx + Math.cos(a) * (r0 + off), pts.cy + Math.sin(a) * (r0 + off), {
+      size: 26, color: rgba(env.colors.muted, 0.85), align: "center", baseline: "middle",
     });
   });
   ctx.restore();

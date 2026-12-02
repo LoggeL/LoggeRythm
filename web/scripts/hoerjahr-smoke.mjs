@@ -217,7 +217,7 @@ async function main() {
 
     await page.goto(`${base}/wrapped`, { waitUntil: "networkidle" });
     await page.getByRole("heading", { name: "Dein Hörjahr 2026" }).waitFor();
-    await page.locator('img[alt^="Die Signatur deines Hörjahrs"]').waitFor();
+    await page.locator('img[alt="Dein Hörjahr 2026 auf einen Blick."]').waitFor();
     await wait(400);
     await shot(page, "00-uebersicht");
 
@@ -235,12 +235,12 @@ async function main() {
       seen.push(alt);
       const slug = alt.split(":")[0].replace(/[^A-Za-zÄÖÜäöüß0-9]+/g, "-").replace(/-+$/, "");
       await shot(page, `story-${String(station).padStart(2, "0")}-${slug}`);
-      if (alt.startsWith("Exponat 16")) break;
+      if (alt.startsWith("Bild 14")) break;
       if (station > 40) throw new Error("Rundgang endet nicht bei der Finissage.");
-      const guess = page.getByRole("group", { name: "Was war deine Nummer 1?" });
+      const guess = page.getByRole("group", { name: "Was war dein meistgehörter Song?" });
       if (await guess.count()) {
         // The guess opens Die Fünf, before any rank is revealed.
-        const fuenfBefore = seen.slice(0, -1).filter((a) => a.startsWith("Exponat 13"));
+        const fuenfBefore = seen.slice(0, -1).filter((a) => a.startsWith("Bild 11"));
         if (fuenfBefore.length) throw new Error(`Die Fünf zeigt Ränge vor dem Tipp: ${fuenfBefore.join(" | ")}`);
         // Guess the first candidate; the countdown #n…#2 starts after 600 ms.
         await guess.getByRole("button", { name: /^Kandidat A/ }).click();
@@ -250,14 +250,14 @@ async function main() {
       }
       station += 1;
     }
-    if (!seen.some((a) => a.startsWith("Exponat 14"))) throw new Error("Ohrwurm wurde nicht gezeigt.");
+    if (!seen.some((a) => a.startsWith("Bild 12"))) throw new Error("Ohrwurm wurde nicht gezeigt.");
     // Die Fünf: the guess first, then the countdown down to #2; #1 is the Ohrwurm's reveal.
-    const fuenf = seen.filter((a) => a.startsWith("Exponat 13"));
-    if (!fuenf.length || !fuenf[0].includes("Was war deine Nummer 1?")) {
+    const fuenf = seen.filter((a) => a.startsWith("Bild 11"));
+    if (!fuenf.length || !fuenf[0].includes("Was war dein meistgehörter Song?")) {
       throw new Error(`Die Fünf beginnt nicht mit dem Tipp: ${fuenf[0] ?? "(keine Station)"}`);
     }
     const ranks = fuenf.slice(1).map((a) => {
-      const m = a.match(/: #(\d):/);
+      const m = a.match(/: PLATZ (\d) /);
       if (!m) throw new Error(`Die-Fünf-Station ohne Rang: ${a}`);
       return Number(m[1]);
     });
@@ -265,7 +265,11 @@ async function main() {
     if (ranks.join() !== expected.join() || ranks.at(-1) !== 2) {
       throw new Error(`Die-Fünf-Countdown ${ranks.join(",")} statt ${expected.join(",")} (bis #2).`);
     }
-    for (const label of ["Druckstudio öffnen", "Signatur teilen", "Noch einmal ansehen", "Rundgang"]) {
+    // 14 pictures, no hall interstitials, never a retired picture.
+    const numbers = [...new Set(seen.map((a) => Number(/^Bild (\d+),/.exec(a)?.[1] ?? NaN)))];
+    if (numbers.some((n) => !Number.isInteger(n) || n < 1 || n > 14)) throw new Error(`Station ohne Bildnummer 01–14: ${seen.join(" | ")}`);
+    if (seen.some((a) => /Sternbild|Tempo-Relief|^Saal/.test(a))) throw new Error(`Rundgang zeigt Säle oder ausgemusterte Bilder: ${seen.join(" | ")}`);
+    for (const label of ["Druckstudio öffnen", "Übersicht teilen", "Noch einmal ansehen", "Alle Bilder"]) {
       await stage.getByRole("button", { name: label, exact: true }).waitFor();
     }
     await page.keyboard.press("Escape");
@@ -280,7 +284,6 @@ async function main() {
     await shot(page, "live-01-vernissage-fertig");
     const particleNote = await page.getByText("Partikelfeld nicht verfügbar").count();
     if (particleNote) problems.push("Partikelfeld meldet: WebGL2 nicht verfügbar (headless).");
-    await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await wait(900);
@@ -298,11 +301,11 @@ async function main() {
 
     // ------------------------------------------------------- Rundgang --
     await page.goto(`${base}/wrapped?mode=rundgang`, { waitUntil: "networkidle" });
-    await page.getByRole("list", { name: "Exponate" }).waitFor();
+    await page.getByRole("list", { name: "Bilder" }).waitFor();
     await page.locator('[role=listitem] img').nth(10).waitFor();
     await wait(600);
     await shot(page, "rundgang");
-    await page.getByRole("button", { name: /Exponat 05, Jahresuhr/ }).click();
+    await page.getByRole("button", { name: /Bild 05, Jahresuhr/ }).click();
     await page.getByRole("button", { name: "Hier einsteigen" }).waitFor();
     await wait(1100);
     await shot(page, "rundgang-zoom");
@@ -327,7 +330,7 @@ async function main() {
       const [w, h] = pngSize(await readFile(file));
       const [ew, eh] = FORMAT_SIZE[format];
       if (w !== ew || h !== eh) throw new Error(`Export ${format}: ${w}×${h} statt ${ew}×${eh}.`);
-      if (!download.suggestedFilename().startsWith(`loggerythm-2026-16-finissage-${format}`)) {
+      if (!download.suggestedFilename().startsWith(`loggerythm-2026-14-finissage-${format}`)) {
         throw new Error(`Export ${format}: unerwarteter Dateiname ${download.suggestedFilename()}.`);
       }
       exportsChecked.push(`${download.suggestedFilename()} ${w}×${h}`);

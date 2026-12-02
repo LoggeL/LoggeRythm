@@ -1,11 +1,11 @@
 /** Painter interface and copy helpers shared by all exhibits. */
 import type { ExhibitId } from "../contract";
-import { EXHIBIT_IDS } from "../contract";
 import type { Ctx } from "../draw";
 import type { ExhibitCopy } from "../layout";
 import type { PaintEnv } from "../scene";
 import { EXHIBIT_TITLES, t } from "../strings";
 import { exhibitNo } from "../format";
+import { displayNumber } from "../timeline";
 
 export interface Hit {
   key: string;
@@ -28,9 +28,11 @@ export interface Painter {
   goldFrame?: boolean;
 }
 
-export function baseCopy(id: ExhibitId): Pick<ExhibitCopy, "number" | "werkTitle" | "eyebrow" | "display" | "title" | "subtitle" | "lead" | "notes" | "footnotes" | "windows"> {
+export function baseCopy(
+  id: ExhibitId,
+): Pick<ExhibitCopy, "id" | "werkTitle" | "eyebrow" | "display" | "title" | "subtitle" | "lead" | "notes" | "legend" | "footnotes" | "windows"> {
   return {
-    number: EXHIBIT_IDS.indexOf(id) + 1,
+    id,
     werkTitle: EXHIBIT_TITLES[id],
     eyebrow: null,
     display: null,
@@ -38,14 +40,16 @@ export function baseCopy(id: ExhibitId): Pick<ExhibitCopy, "number" | "werkTitle
     subtitle: null,
     lead: null,
     notes: [],
+    legend: null,
     footnotes: [],
     windows: {},
   };
 }
 
+/** „Bild 04, Bohrkern: …“ — numbered by the shown walk ({@link displayNumber}). */
 export function altText(id: ExhibitId, parts: (string | null | undefined)[]): string {
   return t("alt.exhibit", {
-    nn: exhibitNo(EXHIBIT_IDS.indexOf(id) + 1),
+    nn: exhibitNo(displayNumber(id)),
     title: EXHIBIT_TITLES[id],
     text: parts.filter((p): p is string => Boolean(p && p.trim())).join(" "),
   });

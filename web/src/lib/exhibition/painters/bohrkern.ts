@@ -1,7 +1,7 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtHoursNumber, fmtInt, quote, yearPhrase } from "../format";
-import { line, measureMono, mono } from "../draw";
+import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, quote, yearPhrase } from "../format";
+import { line, mono, wrapMono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, need, type Painter } from "./common";
@@ -45,10 +45,6 @@ export function strata(env: PaintEnv): Stratum[] {
   });
 }
 
-function numeralBottom(env: PaintEnv): number {
-  return env.A.y + 0.06 * env.A.h + 240 * env.u * 0.86 + 70 * env.u;
-}
-
 function callouts(env: PaintEnv): { day: number; text: string }[] {
   const { data, opts } = env;
   const b = need(data.bohrkern, "bohrkern");
@@ -73,7 +69,7 @@ function callouts(env: PaintEnv): { day: number; text: string }[] {
     items.push({
       day,
       text: opts.zahlen
-        ? t("bohrkern.calloutSession", { date: fmtDateMono(s.date, data.year), dur: fmtDuration(s.duration_sec).toUpperCase(), n: s.track_count })
+        ? tn("bohrkern.calloutSession", s.track_count, { date: fmtDateMono(s.date, data.year), dur: fmtDuration(s.duration_sec).toUpperCase(), n: s.track_count })
         : t("bohrkern.calloutSessionPlain", { date: fmtDateMono(s.date, data.year) }),
     });
   }
@@ -82,37 +78,45 @@ function callouts(env: PaintEnv): { day: number; text: string }[] {
 
 export const bohrkern: Painter = {
   copy(env) {
-    const { data, opts, A } = env;
+    const { data, opts } = env;
     const b = need(data.bohrkern, "bohrkern");
     const tot = data.totals;
+    const totalDays = tot.total_days;
     const notes: string[] = [];
-    if (opts.zahlen && !opts.abstrakt) {
-      for (const eq of b.equivalents) {
-        if (eq.kind === "top_track_loops" && eq.track !== null) {
-          notes.push(t("bohrkern.eqTrack", { title: data.tracks[eq.track].title, times: fmtInt(eq.times) }));
-        } else if (eq.kind === "top_album_runs" && eq.album_title !== null) {
-          notes.push(t("bohrkern.eqAlbum", { album: eq.album_title, times: fmtInt(eq.times), len: fmtDuration(eq.unit_sec) }));
-        }
+    let display: string | null = null;
+    let title: string | null = null;
+    let lead: string;
+    if (opts.zahlen) {
+      const hours = Math.round(tot.listening_sec / 3600);
+      display = tn("bohrkern.display", hours, { hours: fmtHoursNumber(tot.listening_sec) });
+      lead = t("bohrkern.lead", { year_phrase: yearPhrase(data.edition, data.year) });
+      notes.push(t("bohrkern.days", {
+        active_days: fmtInt(tot.active_days),
+        total_days: fmtInt(totalDays),
+        avg: fmtDurationLong(tot.listening_sec / Math.max(1, tot.active_days)),
+      }));
+      if (!opts.abstrakt) {
+        const eq = b.equivalents.find((e) => e.kind === "top_track_loops" && e.track !== null);
+        if (eq && eq.track !== null) notes.push(t("bohrkern.eqTrack", { title: data.tracks[eq.track].title, times: fmtInt(eq.times) }));
       }
+    } else {
+      title = t("bohrkern.titleNoNumbers");
+      lead = t("bohrkern.leadNoNumbers", { pct: Math.round((100 * tot.active_days) / Math.max(1, totalDays)) });
     }
-    const lead = opts.zahlen
-      ? t("bohrkern.lead", { year_phrase: yearPhrase(data.edition, data.year) })
-      : null;
-    const hours = fmtHoursNumber(tot.listening_sec);
     return {
       ...baseCopy("bohrkern"),
       eyebrow: t("bohrkern.eyebrow"),
-      display: opts.zahlen ? hours : null,
+      display,
       displayAnim: "odometer",
-      displayAt: opts.zahlen ? { x: A.x + 0.5 * A.w, y: A.y + 0.06 * A.h, w: 0.5 * A.w } : null,
-      title: opts.zahlen ? null : "Bohrkern",
+      title,
       lead,
       notes,
-      material: t("bohrkern.material", { hours }),
+      legend: t("bohrkern.legend"),
+      material: t("bohrkern.material", { hours: fmtHoursNumber(tot.listening_sec) }),
       masse: t("bohrkern.masse", { active_days: fmtInt(tot.active_days) }),
       footnotes: [t("bohrkern.footnote")],
-      windows: { display: [0, 0.55], title: [0.6, 0.85], eyebrow: [0.5, 0.75], lead: [0.75, 1], notes: [0.8, 1], werk: [0.8, 1] },
-      alt: altText("bohrkern", [opts.zahlen ? `${hours} Stunden.` : null, lead, ...notes]),
+      windows: { eyebrow: [0.5, 0.7], display: [0.55, 0.8], title: [0.6, 0.85], lead: [0.75, 1], notes: [0.8, 1], werk: [0.8, 1] },
+      alt: altText("bohrkern", [display ? `${display}.` : title, lead, ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -171,26 +175,27 @@ export const bohrkern: Painter = {
         if (!s) continue;
         line(ctx, c.x - 18 * u, s.y, c.x - 6 * u, s.y, 1 * u, rgba(colors.muted, 0.6 * tickA));
         if (m % 3 === 1) {
-          mono(ctx, env, ["JAN", "APR", "JUL", "OKT"][(m - 1) / 3], c.x - 24 * u, s.y + 6 * u, { size: 16, color: colors.muted, align: "right", alpha: tickA });
+          mono(ctx, env, ["JAN", "APR", "JUL", "OKT"][(m - 1) / 3], c.x - 24 * u, s.y + 8 * u, { size: 24, color: colors.muted, align: "right", alpha: tickA });
         }
       }
     }
 
-    // Unit label under the numeral
-    if (env.opts.zahlen) {
-      mono(ctx, env, t("bohrkern.unit"), A.x + 0.5 * A.w + 6 * u, A.y + 0.06 * A.h + 240 * u * 0.86 + 24 * u, { size: 22, color: colors.muted, alpha: win(p, 0.3, 0.55) });
-    }
-
-    // Callouts
+    // Callouts in the right half of the art (the numeral sits in the text block)
     const items = callouts(env);
     const lx = A.x + 0.5 * A.w + 6 * u;
-    const y0 = numeralBottom(env) + 30 * u;
+    const maxW = A.x + A.w - lx;
+    const SIZE = 26;
+    const LINE = 34 * u;
+    let ly = A.y + 0.1 * A.h;
     items.forEach((item, i) => {
+      const lines = wrapMono(ctx, env, item.text, maxW, SIZE);
+      const top = ly;
+      ly += lines.length * LINE + 30 * u;
       const lp = win(p, 0.55 + i * 0.07, 0.68 + i * 0.07);
       if (lp <= 0) return;
       const s = list[Math.min(item.day, list.length - 1)];
       const sy = s.y + s.h / 2;
-      const ly = y0 + i * 74 * u;
+      const anchorY = top - 9 * u;
       const x1 = c.x + c.w + 8 * u;
       const xm = lx - 30 * u;
       const pathLen = Math.min(1, lp * 1.6);
@@ -200,8 +205,8 @@ export const bohrkern: Painter = {
       ctx.beginPath();
       ctx.moveTo(x1, sy);
       const midX = x1 + (xm - x1) * Math.min(1, pathLen * 2);
-      ctx.lineTo(midX, sy + (ly - 8 * u - sy) * Math.max(0, Math.min(1, pathLen * 2 - 0.6)));
-      if (pathLen > 0.5) ctx.lineTo(xm + (lx - 6 * u - xm) * (pathLen - 0.5) * 2, ly - 8 * u);
+      ctx.lineTo(midX, sy + (anchorY - sy) * Math.max(0, Math.min(1, pathLen * 2 - 0.6)));
+      if (pathLen > 0.5) ctx.lineTo(xm + (lx - 6 * u - xm) * (pathLen - 0.5) * 2, anchorY);
       ctx.stroke();
       ctx.fillStyle = colors.ink;
       ctx.beginPath();
@@ -210,19 +215,11 @@ export const bohrkern: Painter = {
       ctx.restore();
       const te = win(p, 0.62 + i * 0.07, 0.8);
       if (te > 0) {
-        // Wrap inside the art box; the callout never runs past the passe-partout.
-        const maxW = A.x + A.w - lx;
-        const lines: string[] = [];
-        for (const word of item.text.split(" ")) {
-          const last = lines[lines.length - 1];
-          if (last !== undefined && measureMono(ctx, env, `${last} ${word}`, 21) <= maxW) lines[lines.length - 1] = `${last} ${word}`;
-          else lines.push(word);
-        }
         let shown = Math.round(item.text.length * te);
         lines.forEach((text, li) => {
           if (shown <= 0) return;
-          mono(ctx, env, text.slice(0, shown), lx, ly + li * 27 * u, { size: 21, color: colors.ink });
-          shown -= text.length + 1;
+          mono(ctx, env, text.slice(0, shown), lx, top + li * LINE, { size: SIZE, color: li === 0 ? colors.ink : rgba(colors.ink, 0.85) });
+          shown -= text.length + 3;
         });
       }
     });
@@ -245,9 +242,9 @@ export const bohrkern: Painter = {
     const cell = env.data.calendar[s.day];
     const date = dateOfDayIndex(env.data.year, s.day);
     const lines = [fmtDate(date, env.data.year)];
-    if (cell.plays === 0) lines.push("Stille");
+    if (cell.plays === 0) lines.push("Keine Musik");
     else {
-      if (env.opts.zahlen) lines.push(`${fmtDuration(cell.sec)} · ${fmtInt(cell.plays)} Plays`);
+      if (env.opts.zahlen) lines.push(`${fmtDuration(cell.sec)} · ${tn("count.plays", cell.plays, { n: fmtInt(cell.plays) })}`);
       if (cell.top_track !== null && !env.opts.abstrakt) lines.push(quote(env.data.tracks[cell.top_track].title));
     }
     return { key: `day-${s.day}`, lines, x: c.x + c.w, y: s.y + s.h / 2 };

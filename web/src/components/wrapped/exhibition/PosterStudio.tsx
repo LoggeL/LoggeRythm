@@ -2,7 +2,7 @@
 
 /**
  * Das Druckstudio (spec §7.4): pick an exhibit, a format and a wall, decide what the
- * print reveals (Werkschild, Zahlen, Name, Abstrakt) and take it home — as PNG, via the
+ * print reveals (Museumsschild, Zahlen, Name, Abstrakt) and take it home — as PNG, via the
  * clipboard, the share sheet, or the whole catalogue at once. Posters carry no URLs or
  * QR codes.
  */
@@ -14,7 +14,8 @@ import { exhibitNo } from "@/lib/exhibition/format";
 import { FORMAT_LABEL, FORMAT_SIZE, type Format } from "@/lib/exhibition/grid";
 import { canvasToPng, posterFileName, renderPosterCanvas } from "@/lib/exhibition/poster";
 import { defaultOptions, type PaintOptions, type Scene } from "@/lib/exhibition/scene";
-import { EXHIBIT_TITLES } from "@/lib/exhibition/strings";
+import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
+import { availableExhibits, displayNumber } from "@/lib/exhibition/timeline";
 import { canCopyImages, canShareFiles, copyPng, downloadBlob, errorMessage, shareFiles } from "./share";
 import { useMediaQuery } from "./useExhibition";
 import { useStoryThumbnails } from "./thumbnails";
@@ -22,8 +23,8 @@ import { useStoryThumbnails } from "./thumbnails";
 const FORMATS: Format[] = ["story", "quadrat", "hochformat", "a4"];
 const WALL_LABEL: Record<WallId, string> = { nacht: "Nacht", tag: "Tag", pigment: "Pigment" };
 const TOGGLES: { key: "werkschild" | "zahlen" | "name" | "abstrakt"; label: string; hint: string }[] = [
-  { key: "werkschild", label: "Werkschild", hint: "Exponatnummer, Material, Maße, Unikat" },
-  { key: "zahlen", label: "Zahlen", hint: "Plays, Stunden und Minuten zeigen" },
+  { key: "werkschild", label: t("studio.museumsschild"), hint: t("studio.museumsschildHint") },
+  { key: "zahlen", label: "Zahlen", hint: t("studio.zahlenHint") },
   { key: "name", label: "Name", hint: "Deinen Namen auf dem Druck zeigen" },
   { key: "abstrakt", label: "Abstrakt", hint: "Keine Titel, Künstler, Cover oder Fotos" },
 ];
@@ -42,7 +43,8 @@ function previewWidth(format: Format): number {
 
 export default function PosterStudio({ scene, initialExhibit }: PosterStudioProps) {
   const { data } = scene;
-  const available = useMemo(() => data.exhibits.filter((s) => s.available).map((s) => s.id), [data]);
+  // The shown pictures (Sternbild and Tempo-Relief are retired), in walk order.
+  const available: ExhibitId[] = useMemo(() => availableExhibits(data), [data]);
   const coarse = useMediaQuery("(pointer: coarse)");
   const [exhibit, setExhibit] = useState<ExhibitId>(() => {
     const wanted = initialExhibit ?? "finissage";
@@ -52,7 +54,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
   const [formatChoice, setFormat] = useState<Format>("story");
   const format: Format = coarse && formatChoice === "a4" ? "story" : formatChoice;
   const [wall, setWall] = useState<WallId>(data.palette.default_wall);
-  const [flags, setFlags] = useState({ werkschild: true, zahlen: true, name: true, abstrakt: false });
+  const [flags, setFlags] = useState({ werkschild: false, zahlen: true, name: true, abstrakt: false });
   const [status, setStatus] = useState<Status>(null);
   const [busy, setBusy] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -179,7 +181,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
           <canvas
             ref={previewRef}
             role="img"
-            aria-label={`Vorschau: Exponat ${exhibitNo(data.exhibits.find((s) => s.id === exhibit)?.number ?? 0)}, ${EXHIBIT_TITLES[exhibit]}, ${FORMAT_LABEL[format]}`}
+            aria-label={`Vorschau: Bild ${exhibitNo(displayNumber(exhibit))}, ${EXHIBIT_TITLES[exhibit]}, ${FORMAT_LABEL[format]}`}
             className="block h-auto max-h-[72vh] w-auto max-w-full transition-[aspect-ratio] duration-500"
             style={{ aspectRatio: `${fw} / ${fh}`, boxShadow: "0 30px 90px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.3)" }}
           />
@@ -195,12 +197,11 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
       </div>
 
       <div className="flex min-w-0 flex-col gap-6">
-        <Field label="Exponat">
-          <div role="radiogroup" aria-label="Exponat" className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
+        <Field label="Bild">
+          <div role="radiogroup" aria-label="Bild" className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-2 [scrollbar-width:thin]">
             {available.map((id) => {
               const thumb = thumbs[id];
-              const state = data.exhibits.find((s) => s.id === id);
-              if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt.`);
+              const nn = exhibitNo(displayNumber(id));
               const selected = id === exhibit;
               return (
                 <button
@@ -208,7 +209,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-label={`${exhibitNo(state.number)} ${EXHIBIT_TITLES[id]}`}
+                  aria-label={`${nn} ${EXHIBIT_TITLES[id]}`}
                   onClick={() => setExhibit(id)}
                   className={`relative shrink-0 snap-start overflow-hidden rounded-md outline-none transition-[box-shadow,transform] duration-300 focus-visible:ring-2 focus-visible:ring-accent ${selected ? "ring-2 ring-foreground" : "opacity-75 hover:opacity-100"}`}
                   style={{ width: 72, height: 128 }}
@@ -221,7 +222,7 @@ export default function PosterStudio({ scene, initialExhibit }: PosterStudioProp
                   ) : (
                     <span className="skeleton block h-full w-full" />
                   )}
-                  <span className="absolute left-1 top-1 rounded bg-black/60 px-1 font-mono text-[9px] text-white">{exhibitNo(state.number)}</span>
+                  <span className="absolute left-1 top-1 rounded bg-black/60 px-1 font-mono text-[9px] text-white">{nn}</span>
                 </button>
               );
             })}

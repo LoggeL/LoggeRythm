@@ -1,20 +1,20 @@
 "use client";
 
 /**
- * Der Rundgang (spec §7.3): all sixteen exhibits hang on one long wall, grouped by
- * hall, each under its own light. Exhibits that are not available hang as empty frames
- * „IN RESTAURIERUNG“. Click (or Enter) takes a poster off the wall — it settles into
+ * Der Rundgang (spec §7.3): all fourteen pictures hang on one long wall, grouped by
+ * topic, each under its own light. Pictures that are not available hang as empty frames
+ * „Fehlt dieses Jahr“. Click (or Enter) takes a poster off the wall — it settles into
  * the centre — with „Hier einsteigen“ and „Drucken“. On phones the wall becomes a list.
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { CloseIcon } from "@/components/icons";
-import { EXHIBIT_HALL, EXHIBIT_IDS, type ExhibitId, type HallId } from "@/lib/exhibition/contract";
+import type { ExhibitId, HallId } from "@/lib/exhibition/contract";
 import { rgba } from "@/lib/exhibition/color";
 import { exhibitNo } from "@/lib/exhibition/format";
 import type { Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
-import { EASE_CSS, MOTION } from "@/lib/exhibition/timeline";
+import { displayNumber, EASE_CSS, MOTION, SHOWN_HALLS, SHOWN_ORDER, type ShownId } from "@/lib/exhibition/timeline";
 import { storyPosterUrl, useStoryThumbnails, type ThumbState } from "./thumbnails";
 import { errorMessage } from "./share";
 import { usePrefersReducedMotion } from "./useExhibition";
@@ -31,15 +31,16 @@ const THUMB_H = 480;
 
 interface Group {
   hall: HallId | null;
-  ids: ExhibitId[];
+  ids: ShownId[];
 }
 
+/** Vernissage, the three topic groups (plain headings), Finissage — the shown walk order. */
 function groups(): Group[] {
   const out: Group[] = [];
-  for (const id of EXHIBIT_IDS) {
-    const hall = EXHIBIT_HALL[id] ?? null;
+  for (const id of SHOWN_ORDER) {
+    const hall = SHOWN_HALLS.find((h) => h.ids.includes(id))?.hall ?? null;
     const last = out[out.length - 1];
-    if (last && last.hall === hall) last.ids.push(id);
+    if (last && last.hall === hall && hall !== null) last.ids.push(id);
     else out.push({ hall, ids: [id] });
   }
   return out;
@@ -50,7 +51,7 @@ const GROUPS = groups();
 export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: RundgangProps) {
   const { data } = scene;
   const colors = data.palette.walls[data.palette.default_wall];
-  const available = data.exhibits.filter((s) => s.available).map((s) => s.id);
+  const available = SHOWN_ORDER.filter((id) => data.exhibits.some((s) => s.id === id && s.available));
   const thumbs = useStoryThumbnails(scene, available, THUMB_W * 2);
   const [zoom, setZoom] = useState<{ id: ExhibitId; from: DOMRect } | null>(null);
   const tileRefs = useRef(new Map<ExhibitId, HTMLButtonElement>());
@@ -64,9 +65,9 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
   }, [focusExhibit]);
 
   const move = (delta: number) => {
-    const idx = EXHIBIT_IDS.indexOf(current);
-    const nextIdx = Math.max(0, Math.min(EXHIBIT_IDS.length - 1, idx + delta));
-    const id = EXHIBIT_IDS[nextIdx];
+    const idx = (SHOWN_ORDER as readonly ExhibitId[]).indexOf(current);
+    const nextIdx = Math.max(0, Math.min(SHOWN_ORDER.length - 1, idx + delta));
+    const id = SHOWN_ORDER[nextIdx];
     setCurrent(id);
     const el = tileRefs.current.get(id);
     el?.focus({ preventScroll: true });
@@ -82,10 +83,10 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
       move(-1);
     } else if (event.key === "Home") {
       event.preventDefault();
-      move(-EXHIBIT_IDS.length);
+      move(-SHOWN_ORDER.length);
     } else if (event.key === "End") {
       event.preventDefault();
-      move(EXHIBIT_IDS.length);
+      move(SHOWN_ORDER.length);
     }
   };
 
@@ -111,7 +112,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
       />
       <div
         role="list"
-        aria-label="Exponate"
+        aria-label="Bilder"
         onKeyDown={onKeyDown}
         className="relative flex flex-col gap-10 px-5 py-10 md:snap-x md:snap-mandatory md:flex-row md:items-end md:gap-0 md:overflow-x-auto md:px-[max(2rem,calc(50vw-170px))] md:pb-14 md:pt-16 [scrollbar-width:thin]"
       >
@@ -147,7 +148,7 @@ export default function Rundgang({ scene, focusExhibit, onEnter, onPrint }: Rund
         ))}
       </div>
       <p className="relative px-5 pb-6 font-mono text-[10px] uppercase tracking-[0.16em] md:text-center" style={{ color: rgba(colors.muted, 0.9) }}>
-        ← → durch die Säle · Enter nimmt ein Exponat von der Wand
+        ← → durch alle Bilder · Enter nimmt ein Bild von der Wand
       </p>
       {zoom && <ZoomView scene={scene} id={zoom.id} from={zoom.from} onClose={closeZoom} onEnter={onEnter} onPrint={onPrint} />}
     </section>
@@ -175,7 +176,7 @@ function Tile({
   const colors = data.palette.walls[data.palette.default_wall];
   const state = data.exhibits.find((s) => s.id === id);
   if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
-  const number = exhibitNo(state.number);
+  const number = exhibitNo(displayNumber(id));
   const title = EXHIBIT_TITLES[id];
   const label = (
     <span className="mt-4 flex items-baseline gap-2 font-mono text-[11px] uppercase tracking-[0.14em]">
@@ -192,12 +193,12 @@ function Tile({
           type="button"
           tabIndex={current ? 0 : -1}
           aria-disabled="true"
-          aria-label={`Exponat ${number}, ${title}: In Restaurierung. ${state.detail_de ?? ""}`}
+          aria-label={`Bild ${number}, ${title}: ${t("chrome.restoration", { detail: state.detail_de ?? "" })}`}
           className="relative mx-auto flex flex-col items-center justify-center gap-3 border border-dashed p-6 text-center outline-none focus-visible:ring-2 md:mx-0"
           style={{ width: THUMB_W, height: THUMB_H, borderColor: rgba(colors.muted, 0.45), background: rgba(colors.ink, 0.015), ["--tw-ring-color" as string]: colors.ink }}
         >
           <span className="font-mono text-[11px] uppercase tracking-[0.2em]" style={{ color: colors.ink }}>
-            In Restaurierung
+            Fehlt dieses Jahr
           </span>
           <span className="text-xs leading-relaxed" style={{ color: colors.muted }}>
             {state.detail_de}
@@ -215,7 +216,7 @@ function Tile({
         type="button"
         tabIndex={current ? 0 : -1}
         onClick={onOpen}
-        aria-label={`Exponat ${number}, ${title} – von der Wand nehmen`}
+        aria-label={`Bild ${number}, ${title} – von der Wand nehmen`}
         className="relative mx-auto block outline-none transition-transform duration-500 hover:-translate-y-1 focus-visible:-translate-y-1 md:mx-0"
         style={{ width: THUMB_W, height: THUMB_H, transitionTimingFunction: EASE_CSS.settle, visibility: zoomed ? "hidden" : undefined }}
       >
@@ -357,7 +358,7 @@ function ZoomView({
   if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`Exponat ${exhibitNo(state.number)}, ${EXHIBIT_TITLES[id]}`} className="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-5 p-4 sm:p-8">
+    <div role="dialog" aria-modal="true" aria-label={`Bild ${exhibitNo(displayNumber(id))}, ${EXHIBIT_TITLES[id]}`} className="fixed inset-0 z-[110] flex flex-col items-center justify-center gap-5 p-4 sm:p-8">
       <div ref={backdropRef} className="absolute inset-0" style={{ background: rgba(colors.bg, 0.94) }} onClick={close} />
       <div
         ref={posterRef}
@@ -366,7 +367,7 @@ function ZoomView({
       >
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated object URL
-          <img src={src} alt={`Poster: Exponat ${exhibitNo(state.number)}, ${EXHIBIT_TITLES[id]}`} className="h-full w-full" draggable={false} />
+          <img src={src} alt={`Poster: Bild ${exhibitNo(displayNumber(id))}, ${EXHIBIT_TITLES[id]}`} className="h-full w-full" draggable={false} />
         ) : (
           <span className="skeleton block h-full w-full" />
         )}

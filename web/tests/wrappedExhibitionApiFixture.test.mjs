@@ -28,6 +28,7 @@ const scene = await import("../src/lib/exhibition/scene.ts");
 const images = await import("../src/lib/exhibition/images.ts");
 const painters = await import("../src/lib/exhibition/painters/index.ts");
 const layout = await import("../src/lib/exhibition/layout.ts");
+const poster = await import("../src/lib/exhibition/poster.ts");
 const finissage = await import("../src/lib/exhibition/painters/finissage.ts");
 const { api, ApiError } = await import("../src/lib/api.ts");
 resolver.deregister();
@@ -148,12 +149,12 @@ test("an exhibition without revision (or an older one) fails loud with the revis
   assert.throws(() => contract.decodeWrappedExhibition(badPicture), /exactly one of picture and picture_error/);
 });
 
-test("sparse walk skips unavailable exhibits and empty halls", async () => {
+test("sparse walk skips unavailable pictures and keeps their fixed numbers", async () => {
   const data = contract.decodeWrappedExhibition(await load("sparse"));
   const seq = timeline.buildSequence(data);
   assert.deepEqual(
-    seq.map((i) => (i.kind === "hall" ? `${i.hall}:${i.numbers.join(",")}` : i.id)),
-    ["vernissage", "saal_1:2,4,7", "erster_ton", "bohrkern", "fries", "finissage"],
+    seq.map((i) => `${i.id}:${i.number}`),
+    ["vernissage:1", "erster_ton:2", "bohrkern:4", "fries:7", "finissage:14"],
   );
   assert.throws(() => timeline.sequenceIndexOf(seq, "salon"), /nicht verfügbar/);
 });
@@ -179,23 +180,32 @@ for (const name of Object.keys(FIXTURES)) {
       const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 2 });
       for (const wall of ["nacht", "tag", "pigment"]) {
         for (const item of timeline.buildSequence(data)) {
-          const key = item.kind === "hall" ? item.hall : item.id;
-          const step = item.kind === "hall" ? 0 : item.step;
-          const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step }));
-          const painter = painters.PAINTERS[key];
+          const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step: item.step }));
+          const painter = painters.PAINTERS[item.id];
           const copy = painter.copy(env);
           layout.werkLines(copy, data, env.opts);
           for (const p of [0, 0.35, 1]) painter.paint(fakeContext(), env, p);
         }
       }
+      // Every poster format, composed as the Druckstudio does (legend and footnotes narrow the art box).
+      const m = { width: (text, f) => Array.from(text).length * 0.55 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
+      for (const format of ["story", "quadrat", "hochformat", "a4"]) {
+        for (const item of timeline.buildSequence(data)) {
+          const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step: item.step });
+          const comp = poster.compose(s, item.id, format, grid.FORMAT_SIZE[format][0], opts, m);
+          comp.painter.paint(fakeContext(), comp.env, 1);
+        }
+      }
       if (name === "sparse") {
         const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster" }));
-        assert.match(finissage.honestyNote(env), /TAKT: STANDARD – ZU WENIG TEMPODATEN/);
-        const catalog = finissage.catalogLines(env);
-        assert.equal(catalog.length, 15, "the Finissage catalog lists exhibits 01–15, available or not");
-        const salon = catalog[10];
-        assert.equal(salon.available, false);
-        assert.equal(salon.value, "FEHLT DIESES JAHR: ERST 2 KÜNSTLER – DIESES EXPONAT BRAUCHT MINDESTENS 3.");
+        const small = finissage.smallPrint(env);
+        assert.match(small, /TAKT: STANDARD/);
+        assert.ok(!/STERNBILD|TEMPO-RELIEF/.test(small), `retired pictures are never listed as missing: ${small}`);
+        assert.match(small, /OHNE: [^·]*SALONHÄNGUNG/);
+        // Without counts the summary keeps four tiles; never a placeholder tile.
+        assert.equal(finissage.finissageTiles(env).length, 6);
+        const plain = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", zahlen: false }));
+        assert.equal(finissage.finissageTiles(plain).length, 4);
       }
     } finally {
       globalThis.OffscreenCanvas = previous.OffscreenCanvas;

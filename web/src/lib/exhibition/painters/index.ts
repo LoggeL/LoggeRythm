@@ -16,7 +16,6 @@ import { dieFuenf } from "./dieFuenf";
 import { ohrwurm } from "./ohrwurm";
 import { selbstportraet } from "./selbstportraet";
 import { finissage } from "./finissage";
-import { saalPainter } from "./saal";
 
 export const PAINTERS: Record<StageKey, Painter> = {
   vernissage,
@@ -35,9 +34,6 @@ export const PAINTERS: Record<StageKey, Painter> = {
   ohrwurm,
   selbstportraet,
   finissage,
-  saal_1: saalPainter("saal_1"),
-  saal_2: saalPainter("saal_2"),
-  saal_3: saalPainter("saal_3"),
 };
 
 export type { Painter, Hit } from "./common";

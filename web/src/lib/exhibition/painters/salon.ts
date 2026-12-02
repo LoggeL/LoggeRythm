@@ -1,18 +1,94 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { fmtDate, fmtDuration, fmtInt, quote } from "../format";
+import { fmtDate, fmtDurationLong, fmtInt, quote } from "../format";
 import { developMatrix, salonFrame, type Rect } from "../geometry";
-import { drawCropped, drawImageSlot, goldGradient, matrixImage, measureMono, mono } from "../draw";
+import { drawCropped, drawImageSlot, goldGradient, matrixImage, measureMono, mono, setFont, textPx } from "../draw";
+import { fontSpec } from "../layout";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import type { ExPortrait } from "../contract";
 import type { Ctx } from "../draw";
 import { altText, baseCopy, inRect, need, type Painter } from "./common";
 
+/** Plaque sizes (u): Platz 1 and the rest; two lines at most. */
+const PLAQUE_U = [28, 24] as const;
+const PLAQUE_GAP_U = 34;
+const plaqueSize = (i: number) => (i === 0 ? PLAQUE_U[0] : PLAQUE_U[1]);
+
+/**
+ * Art boxes wider than tall (Quadrat, Hochformat, A4) pack the frames too closely for plaques
+ * under them: the frames carry a rank badge and the names stand in a ranked list to the right.
+ * Tall boxes (story) keep the plaques under the frames.
+ */
+function isWide(env: PaintEnv): boolean {
+  return env.A.w / env.A.h >= 1.2;
+}
+
+/** Share of the art box width the wall takes in the wide layout (the list takes the rest). */
+const WIDE_WALL = 0.58;
+
+/** The wall the frames hang on: the art box minus room for the plaques under the lowest frames. */
+function wall(env: PaintEnv): Rect {
+  const { A, u } = env;
+  if (isWide(env)) return { x: A.x, y: A.y, w: WIDE_WALL * A.w, h: A.h };
+  const room = (PLAQUE_GAP_U + 2 * (PLAQUE_U[1] + 8)) * u;
+  return { x: A.x, y: A.y, w: A.w, h: A.h - room };
+}
+
 function frames(env: PaintEnv): Rect[] {
   const s = need(env.data.salon, "salon");
   const maxSec = s.artists[0].sec;
-  return s.artists.map((a) => salonFrame(env.A, a.rank, a.sec, maxSec));
+  const area = wall(env);
+  return s.artists.map((a) => salonFrame(area, a.rank, a.sec, maxSec));
+}
+
+/** Short plaque duration: „97 STD.“ (whole hours), below one hour „43 MIN.“. */
+function plaqueDuration(sec: number): string {
+  return sec >= 3600 ? `${fmtInt(Math.round(sec / 3600))} STD.` : `${Math.max(1, Math.round(sec / 60))} MIN.`;
+}
+
+/**
+ * Width a plaque may take, centred under its frame: it stops short of neighbouring plaques
+ * on the same height, of frames beside it and of the art box.
+ */
+function plaqueWidths(env: PaintEnv, rects: Rect[]): number[] {
+  const { A, u } = env;
+  const band = rects.map((r, i) => {
+    const top = r.y + r.h + PLAQUE_GAP_U * u - plaqueSize(i) * u;
+    return { top, bottom: top + 2 * (plaqueSize(i) + 8) * u, cx: r.x + r.w / 2 };
+  });
+  return rects.map((r, i) => {
+    const b = band[i];
+    let half = Math.min(b.cx - A.x, A.x + A.w - b.cx);
+    rects.forEach((o, j) => {
+      if (j === i) return;
+      const ob = band[j];
+      // A neighbouring plaque on the same height: each keeps to its side of the midpoint.
+      if (ob.top < b.bottom && ob.bottom > b.top) half = Math.min(half, Math.abs(ob.cx - b.cx) / 2 - 8 * u);
+      // A frame beside the plaque.
+      if (o.y < b.bottom && o.y + o.h > b.top) {
+        if (o.x >= b.cx) half = Math.min(half, o.x - b.cx - 12 * u);
+        else if (o.x + o.w <= b.cx) half = Math.min(half, b.cx - (o.x + o.w) - 12 * u);
+      }
+    });
+    return Math.max(2 * half, r.w);
+  });
+}
+
+/** Plaque lines that fit under each frame before the next frame below it (or the art box's bottom). */
+function plaqueLineCounts(env: PaintEnv, rects: Rect[], widths: number[]): number[] {
+  const { A, u } = env;
+  return rects.map((r, i) => {
+    const size = plaqueSize(i);
+    const top = r.y + r.h + PLAQUE_GAP_U * u - size * u;
+    const x0 = r.x + r.w / 2 - widths[i] / 2;
+    const x1 = x0 + widths[i];
+    let limit = A.y + A.h;
+    rects.forEach((o, j) => {
+      if (j !== i && o.y >= r.y + r.h && o.x < x1 && o.x + o.w > x0) limit = Math.min(limit, o.y - 6 * u);
+    });
+    return Math.max(1, Math.min(3, Math.floor((limit - top) / ((size + 8) * u))));
+  });
 }
 
 function pictureFailed(env: PaintEnv, a: ExPortrait): boolean {
@@ -65,12 +141,7 @@ function drawFrame(ctx: Ctx, env: PaintEnv, a: ExPortrait, rect: Rect, develop: 
     const q = Math.round(develop * 30) / 30;
     drawCropped(ctx, matrixImage(img, a.picture as string, 360, developMatrix(q)), inner);
   } else {
-    drawImageSlot(ctx, env, opts.abstrakt ? null : a.picture, inner, "portrait", artist.pigment, { label: !pictureFailed(env, a) || opts.abstrakt });
-    if (!opts.abstrakt && pictureFailed(env, a) && inner.w > 60 * u) {
-      mono(ctx, env, artist.name.toUpperCase().slice(0, 18), inner.x + inner.w / 2, inner.y + inner.h / 2, {
-        size: Math.min(20, inner.w / u / 9), color: "#F1ECE3", align: "center", baseline: "middle",
-      });
-    }
+    drawImageSlot(ctx, env, opts.abstrakt ? null : a.picture, inner, "portrait", artist.pigment);
   }
   // inner bevel
   ctx.strokeStyle = rgba("#000000", 0.35);
@@ -78,26 +149,45 @@ function drawFrame(ctx: Ctx, env: PaintEnv, a: ExPortrait, rect: Rect, develop: 
   ctx.strokeRect(inner.x, inner.y, inner.w, inner.h);
 }
 
+/** Greedy word wrap into lines of at most `maxW` (a single over-long word stays on its own line). */
+function wordLines(fits: (line: string) => boolean, words: string[]): string[] {
+  const lines: string[] = [];
+  for (const word of words) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && fits(`${last} ${word}`)) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 /**
- * Plaque lines under a frame, kept within `maxW`: one line when it fits, else name and
- * figure on two lines, each shortened with an ellipsis as a last resort.
+ * Plaque lines under a frame, kept within `maxW` and `maxLines`: one line when it fits; else the
+ * name (wrapped between words) above the figure („6 STD.“); an ellipsis only as a last resort.
  */
-function plaqueLines(ctx: Ctx, env: PaintEnv, text: string, size: number, maxW: number): string[] {
-  if (measureMono(ctx, env, text, size) <= maxW) return [text];
+function plaqueLines(ctx: Ctx, env: PaintEnv, text: string, size: number, maxW: number, maxLines: number): string[] {
+  const fits = (line: string) => measureMono(ctx, env, line, size) <= maxW;
+  if (fits(text)) return [text];
   const parts = text.split(" · ");
-  const lines = parts.length > 1 ? [parts.slice(0, -1).join(" · "), parts[parts.length - 1]] : [text];
-  return lines.map((line) => {
+  const figure = parts.length > 1 ? parts[parts.length - 1] : null;
+  const name = figure ? parts.slice(0, -1).join(" · ") : text;
+  const nameRoom = Math.max(1, maxLines - (figure ? 1 : 0));
+  let nameLines = wordLines(fits, name.split(" "));
+  if (nameLines.length > nameRoom) nameLines = [...nameLines.slice(0, nameRoom - 1), nameLines.slice(nameRoom - 1).join(" ")];
+  const cut = (line: string) => {
+    if (fits(line)) return line;
     let out = line;
-    while (out.length > 3 && measureMono(ctx, env, out, size) > maxW) out = out.slice(0, -1);
-    return out === line ? line : `${out.slice(0, -1).trimEnd()}…`;
-  });
+    while (out.length > 3 && !fits(`${out}…`)) out = out.slice(0, -1);
+    return `${out.trimEnd()}…`;
+  };
+  return [...nameLines.map(cut), ...(figure ? [cut(figure)] : [])];
 }
 
 function plaque(env: PaintEnv, a: ExPortrait): string {
-  if (!env.opts.abstrakt && pictureFailed(env, a)) return t("salon.missing");
-  const name = env.opts.abstrakt ? `RANG ${a.rank}` : env.data.artists[a.artist].name.toUpperCase();
-  if (env.opts.abstrakt) return name;
-  return env.opts.zahlen ? t("salon.plaque", { rank: a.rank, name, dur: fmtDuration(a.sec) }) : t("salon.plaqueRank", { name, rank: a.rank });
+  if (env.opts.abstrakt) return `${a.rank}.`;
+  const name = env.data.artists[a.artist].name.toUpperCase();
+  return env.opts.zahlen
+    ? t("salon.plaque", { rank: a.rank, name, dur: plaqueDuration(a.sec) })
+    : t("salon.plaqueRank", { name, rank: a.rank });
 }
 
 export const salon: Painter = {
@@ -106,17 +196,15 @@ export const salon: Painter = {
     const s = need(data.salon, "salon");
     const first = s.artists[0];
     const name = data.artists[first.artist].name;
-    const distinct = tn("salon.distinct", first.distinct_tracks, { n: first.distinct_tracks });
-    const lead = opts.zahlen
-      ? t("salon.lead", { plays: tn("count.plays", first.plays, { n: fmtInt(first.plays) }), dur: fmtDuration(first.sec), distinct })
-      : t("salon.leadNoNumbers", { distinct, share: first.share_pct });
+    const lead = opts.zahlen ? t("salon.lead", { dur: fmtDurationLong(first.sec) }) : t("salon.leadNoNumbers");
     const notes: string[] = [];
-    if (!opts.abstrakt) notes.push(t("salon.top", { title: data.tracks[first.top_track].title }));
-    notes.push(t("salon.first", { date: fmtDate(first.first_local.slice(0, 10), data.year) }));
-    if (s.deepest !== 0 && !opts.abstrakt) {
-      const deep = s.artists[s.deepest];
-      notes.push(t("salon.deepest", { distinct: deep.distinct_tracks, artist: data.artists[deep.artist].name }));
+    if (opts.zahlen) {
+      notes.push(t("salon.count", {
+        plays: tn("count.times", first.plays, { n: fmtInt(first.plays) }),
+        distinct: tn("salon.distinct", first.distinct_tracks, { n: fmtInt(first.distinct_tracks) }),
+      }));
     }
+    if (!opts.abstrakt) notes.push(t("salon.top", { title: data.tracks[first.top_track].title }));
     const failed = s.artists.filter((a) => pictureFailed(env, a));
     const footnotes = failed.length && !opts.abstrakt
       ? [tn("salon.footnote", failed.length, { n: failed.length, names: failed.map((a) => data.artists[a.artist].name.toUpperCase()).join(", ") })]
@@ -124,15 +212,16 @@ export const salon: Painter = {
     return {
       ...baseCopy("salon"),
       eyebrow: t("salon.eyebrow"),
-      title: opts.abstrakt ? "Salonhängung" : name,
+      title: opts.abstrakt ? null : name,
       titleAnim: "cut",
       lead,
       notes,
+      legend: t("salon.legend"),
       material: t("salon.material", { n: s.artists.length }),
       masse: t("salon.masse"),
       footnotes,
       windows: { eyebrow: [0.5, 0.7], title: [0.55, 0.55], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
-      alt: altText("salon", [opts.abstrakt ? null : `${name}.`, lead, ...notes]),
+      alt: altText("salon", [t("salon.eyebrow") + ":", opts.abstrakt ? null : `${name}.`, lead, ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -178,13 +267,60 @@ export const salon: Painter = {
 
     // Plaques
     const pa = win(p, 0.8, 1);
-    if (pa > 0) {
+    if (pa > 0 && isWide(env)) {
+      // Rank badge in each frame's corner; names and hours as a list beside the wall.
       s.artists.forEach((a, i) => {
         const r = rects[i];
-        const size = i === 0 ? 22 : 16;
-        const lines = plaqueLines(ctx, env, plaque(env, a), size, Math.max(r.w + 16 * u, 120 * u));
+        const label = `${a.rank}`;
+        const bw = measureMono(ctx, env, label, 24) + 12 * u;
+        ctx.save();
+        ctx.globalAlpha = pa;
+        ctx.fillStyle = rgba(colors.bg, 0.85);
+        ctx.fillRect(r.x, r.y + r.h - 32 * u, bw, 32 * u);
+        ctx.restore();
+        mono(ctx, env, label, r.x + 6 * u, r.y + r.h - 8 * u, { size: 24, color: colors.ink, alpha: pa });
+      });
+      const x = A.x + (WIDE_WALL + 0.04) * A.w;
+      const right = A.x + A.w;
+      const pitch = Math.min(48 * u, A.h / s.artists.length);
+      const sans = (size: number, weight: number) => ({ ...fontSpec("note", u, textPx(env, size)), weight });
+      const widthOf = (text: string, size: number, weight: number) => {
+        setFont(ctx, env, sans(size, weight));
+        return ctx.measureText(text).width;
+      };
+      ctx.save();
+      ctx.globalAlpha = pa;
+      s.artists.forEach((a, i) => {
+        const size = i === 0 ? 28 : 26;
+        const weight = i === 0 ? 600 : 400;
+        const baseline = A.y + (A.h - pitch * s.artists.length) / 2 + i * pitch + size * 0.9 * u;
+        const rankW = 34 * u;
+        mono(ctx, env, `${a.rank}`, x, baseline, { size: 24, color: colors.muted });
+        const dur = env.opts.zahlen ? plaqueDuration(a.sec) : "";
+        const durW = dur ? measureMono(ctx, env, dur, 24) : 0;
+        if (dur) mono(ctx, env, dur, right, baseline, { size: 24, color: colors.muted, align: "right" });
+        if (env.opts.abstrakt) return;
+        const room = right - x - rankW - (dur ? durW + 14 * u : 0);
+        let name = env.data.artists[a.artist].name;
+        if (widthOf(name, size, weight) > room) {
+          while (name.length > 1 && widthOf(`${name}…`, size, weight) > room) name = name.slice(0, -1);
+          name = `${name.trimEnd()}…`;
+        }
+        setFont(ctx, env, sans(size, weight));
+        ctx.fillStyle = i === 0 ? colors.ink : rgba(colors.ink, 0.85);
+        ctx.textAlign = "left";
+        ctx.fillText(name, x + rankW, baseline);
+      });
+      ctx.restore();
+    } else if (pa > 0) {
+      const widths = plaqueWidths(env, rects);
+      const counts = plaqueLineCounts(env, rects, widths);
+      s.artists.forEach((a, i) => {
+        const r = rects[i];
+        const size = plaqueSize(i);
+        const lines = plaqueLines(ctx, env, plaque(env, a), size, widths[i], counts[i]);
         lines.forEach((text, li) => {
-          mono(ctx, env, text, r.x + r.w / 2, r.y + r.h + 30 * u + li * (size + 6) * u, { size, color: colors.muted, align: "center", alpha: pa });
+          mono(ctx, env, text, r.x + r.w / 2, r.y + r.h + PLAQUE_GAP_U * u + li * (size + 8) * u, { size, color: i === 0 ? colors.ink : colors.muted, align: "center", alpha: pa });
         });
       });
     }
@@ -199,7 +335,7 @@ export const salon: Painter = {
       const side = Math.min(A.w, A.h) * 0.62;
       const zr = { x: A.x + (A.w - side) / 2, y: A.y + (A.h - side) / 2 - 30 * u, w: side, h: side };
       drawFrame(ctx, env, a, zr, null);
-      mono(ctx, env, plaque(env, a), zr.x + side / 2, zr.y + side + 34 * u, { size: 20, color: colors.ink, align: "center" });
+      mono(ctx, env, plaque(env, a), zr.x + side / 2, zr.y + side + 38 * u, { size: 26, color: colors.ink, align: "center" });
     }
   },
   hit(env, x, y) {
@@ -211,8 +347,8 @@ export const salon: Painter = {
     const lines = [env.opts.abstrakt ? `Rang ${a.rank}` : env.data.artists[a.artist].name];
     lines.push(`${a.distinct_tracks} verschiedene Songs`);
     if (!env.opts.abstrakt) lines.push(`Top: ${quote(env.data.tracks[a.top_track].title)}`);
-    lines.push(`Erster Play: ${fmtDate(a.first_local.slice(0, 10), env.data.year)}`);
-    if (a.picture_error) lines.push(`Porträt: ${a.picture_error}`);
+    lines.push(`Zuerst gehört: ${fmtDate(a.first_local.slice(0, 10), env.data.year)}`);
+    if (a.picture_error) lines.push(`Kein Bild: ${a.picture_error}`);
     return { key: `frame-${i}`, lines, x: rects[i].x + rects[i].w / 2, y: rects[i].y };
   },
 };

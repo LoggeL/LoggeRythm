@@ -3,9 +3,19 @@
  * the painter's art and the laid-out text. Used for posters (PNG export, thumbnails)
  * and, minus the text, for the story stage.
  */
-import { EXHIBIT_IDS, type ExhibitId, type WrappedExhibition } from "./contract";
+import type { ExhibitId, WrappedExhibition } from "./contract";
 import { computeFrame, FORMAT_SIZE, type Format, type Frame } from "./grid";
-import { canvasMeasurer, drawRuns, layoutExhibit, type ExhibitCopy, type LayoutResult } from "./layout";
+import {
+  artRect,
+  canvasMeasurer,
+  drawRuns,
+  footnoteLines,
+  layoutExhibit,
+  legendLayout,
+  type ExhibitCopy,
+  type LayoutResult,
+  type Measurer,
+} from "./layout";
 import { makeEnv, type PaintEnv, type PaintOptions, type Scene, type StageKey } from "./scene";
 import { PAINTERS, type Painter } from "./painters";
 import { fuenfPosterStep } from "./painters/dieFuenf";
@@ -13,6 +23,7 @@ import { goldGradient, type Ctx } from "./draw";
 import { drawGrain } from "./grain";
 import { rgba } from "./color";
 import { exhibitNo } from "./format";
+import { displayNumber } from "./timeline";
 
 export interface Composition {
   env: PaintEnv;
@@ -21,21 +32,26 @@ export interface Composition {
   frame: Frame;
 }
 
-/** Halls and the story Finissage carry no Werkschild. */
+/**
+ * The Museumsschild is a poster option only: the story never shows it, and the Finissage
+ * (a summary card) never carries one.
+ */
 function werkschildFor(key: StageKey, opts: PaintOptions): boolean {
-  if (key.startsWith("saal_")) return false;
-  if (key === "finissage" && opts.mode === "story") return false;
+  if (key === "finissage" || opts.mode === "story") return false;
   return opts.werkschild;
 }
 
-export function compose(scene: Scene, key: StageKey, format: Format, width: number, opts: PaintOptions): Composition {
+export function compose(scene: Scene, key: StageKey, format: Format, width: number, opts: PaintOptions, m: Measurer = canvasMeasurer(scene.fonts)): Composition {
   const painter = PAINTERS[key];
   const werkschild = werkschildFor(key, opts);
   const o = { ...opts, werkschild };
   const frame0 = computeFrame(format, width, { werkschild, footnoteLines: 0 });
   const copy0 = painter.copy(makeEnv(scene, frame0, o));
-  const frame = computeFrame(format, width, { werkschild, footnoteLines: copy0.footnotes.length });
-  const env = makeEnv(scene, frame, o);
+  const footLines = footnoteLines(copy0.footnotes, frame0.foot.w, frame0.u, o.minTextPx, m).length;
+  const frame = computeFrame(format, width, { werkschild, footnoteLines: footLines });
+  // The painter draws into the art box minus its legend (the legend is a text run under it).
+  const legend = legendLayout(copy0.legend, frame.A.w, frame.u, o.minTextPx, m);
+  const env = makeEnv(scene, frame, o, artRect(frame.A, legend, frame.u));
   const copy = painter.copy(env);
   return { env, painter, copy, frame };
 }
@@ -117,5 +133,5 @@ export async function renderPoster(scene: Scene, id: ExhibitId, format: Format, 
 }
 
 export function posterFileName(data: WrappedExhibition, id: ExhibitId, format: Format): string {
-  return `loggerythm-${data.year}-${exhibitNo(EXHIBIT_IDS.indexOf(id) + 1)}-${id}-${format}.png`;
+  return `loggerythm-${data.year}-${exhibitNo(displayNumber(id))}-${id}-${format}.png`;
 }

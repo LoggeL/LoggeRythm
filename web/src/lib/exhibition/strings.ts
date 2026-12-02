@@ -28,11 +28,6 @@ export const STRINGS = {
   "vernissage.material": "{play_count} · {active_days}",
   "vernissage.masse": "{days_in_year} TAGE × 24 STUNDEN",
   "vernissage.footnote": "GRAUE PUNKTE ({grisaille_pct} %): KEIN COVER, KEINE FARBE",
-  // Retired by the clarity plan; still read by the current painter until its rewrite, then delete.
-  "vernissage.title": "{display_name}",
-  "vernissage.titleAnonymous": "Hörjahr {year}",
-  "vernissage.subtitle": "Dein Jahr in {available_count} Bildern",
-  "vernissage.leadSampled": "So oft hast du {year_phrase} auf Play gedrückt.",
 
   // 02 Der erste Ton
   "ersterTon.eyebrow": "DEIN ERSTER SONG · {date}, {time} UHR",
@@ -45,8 +40,6 @@ export const STRINGS = {
   "ersterTon.alsoLast": "Er war auch dein bisher letzter Song.",
   "ersterTon.material": "1 WIEDERGABE · {time}",
   "ersterTon.masse": "1 COVER",
-  // Retired: the art no longer repeats the eyebrow.
-  "ersterTon.stamp": "TAG {day} · {time}",
 
   // 03 Pigment
   "pigment.eyebrow": "DIE FARBEN DEINES JAHRES",
@@ -59,8 +52,6 @@ export const STRINGS = {
   "pigment.failuresUntitled": "{failed} VON {attempted} COVERN NICHT GELADEN",
   "pigment.material": "{covers} COVER · {pixels} PIXEL",
   "pigment.masse": "5 FARBEN",
-  // Retired: the bare percentage display.
-  "pigment.display": "{share_pct} %",
 
   // 04 Bohrkern
   "bohrkern.eyebrow": "DEINE HÖRZEIT",
@@ -79,9 +70,6 @@ export const STRINGS = {
   "bohrkern.footnote": "GEZÄHLT WIRD DIE VOLLE LÄNGE JEDES GESTARTETEN SONGS.",
   "bohrkern.material": "{hours} STD. GESTARTETE SONGS",
   "bohrkern.masse": "{active_days} SCHICHTEN",
-  // Retired: unit under the old in-art numeral, second equivalence note.
-  "bohrkern.unit": "STUNDEN",
-  "bohrkern.eqAlbum": "…oder „{album}“ {times}-mal durchzuhören (gehörte Länge {len}).",
 
   // 05 Jahresuhr
   "jahresuhr.eyebrow": "DEINE LIEBLINGSSTUNDE",
@@ -109,8 +97,6 @@ export const STRINGS = {
   "webteppich.legend": "JEDES KÄSTCHEN EIN TAG · FARBE = COVER DEINES MEISTGEHÖRTEN SONGS · LEER = KEINE MUSIK",
   "webteppich.material": "{active_days} STICHE",
   "webteppich.masse": "{weeks} WOCHEN × 7 TAGE",
-  // Retired: the busiest-month note.
-  "webteppich.month": "Der dichteste Monat: {month} mit {n} aktiven Tagen.",
 
   // 07 Jahresfries
   "fries.eyebrow": "DEIN STÄRKSTER MONAT",
@@ -129,10 +115,6 @@ export const STRINGS = {
   "fries.legend": "JEDE TAFEL EIN MONAT · GRÖSSE = HÖRZEIT · TITEL = MEISTGEHÖRTER SONG",
   "fries.material": "12 MONATSHYMNEN",
   "fries.masse": "{elapsed} TAFELN",
-  // Retired: first/last stone drawings.
-  "fries.firstStone": "GRUNDSTEIN · {date} · „{title}“",
-  "fries.lastStone": "SCHLUSSSTEIN · {date} · „{title}“",
-  "fries.lastStoneSoFar": "BISHER ZULETZT · {date} · „{title}“",
 
   // 08 Der Fluss (shown after the Salon)
   "fluss.eyebrow": "DEINE KÜNSTLER IM JAHRESVERLAUF",
@@ -181,9 +163,6 @@ export const STRINGS = {
   "regal.legend": "HÖHE = HÖRZEIT · 6/11 = 6 VON 11 SONGS GEHÖRT · ✓ = KOMPLETT",
   "regal.material": "{albums_count} ALBEN",
   "regal.masse": "{n} RÜCKEN",
-  // Retired: complete-count and era notes.
-  "regal.complete": "Komplett gehört: {n} Alben.",
-  "regal.era": "Ältestes Album im Regal: „{album}“ ({year}).",
 
   // 11 Salonhängung (shown before the Fluss)
   "salon.eyebrow": "DEIN KÜNSTLER DES JAHRES",
@@ -200,9 +179,6 @@ export const STRINGS = {
   "salon.legend": "RAHMENGRÖSSE = HÖRZEIT · GOLD = PLATZ 1",
   "salon.material": "{n} PORTRÄTS",
   "salon.masse": "SALONHÄNGUNG",
-  // Retired: first-heard and deepest-dive notes.
-  "salon.first": "Dieses Jahr zuerst am {date}.",
-  "salon.deepest": "Tiefster Tauchgang: {distinct} Songs von {artist}.",
 
   // 12 Tempo-Relief — retired from every walk; its median BPM is the Finissage accent.
   "relief.display": "{median} BPM",
@@ -244,10 +220,6 @@ export const STRINGS = {
   "ohrwurm.legend": "WIEDERGABEN PRO TAG · JANUAR → DEZEMBER",
   "ohrwurm.material": "{plays} WIEDERGABEN · {days} TAGE",
   "ohrwurm.masse": "{days_in_year} TAGE",
-  // Retired: guess result moved from the eyebrow into the first note; outplayed fact.
-  "ohrwurm.eyebrowCorrect": "DEIN SONG DES JAHRES",
-  "ohrwurm.eyebrowWrong": "DEIN SONG DES JAHRES",
-  "ohrwurm.factOutplayed": "Öfter gehört als {k} deiner Künstler mit allen ihren Songs.",
 
   // 15 Selbstporträt
   "selbst.eyebrow": "DEIN HÖRTYP",
@@ -267,8 +239,6 @@ export const STRINGS = {
   "selbst.formula.wochenende": "Wochenende = Wochenend-Hörzeit ÷ gesamte Hörzeit × 1,75",
   "selbst.material": "6 ACHSEN · 40 KONTUREN",
   "selbst.masse": "ÖL AUF OHR",
-  // Retired: ungrammatical „ZWISCHEN … UND …“ line.
-  "selbst.between": "ZWISCHEN {archetype} UND {neighbour}",
 
   // 14 Finissage — the at-a-glance summary card
   "fin.eyebrow": "DEIN JAHR AUF EINEN BLICK",
@@ -283,13 +253,16 @@ export const STRINGS = {
   "fin.statStreak": "Tage am Stück",
   "fin.statHour": "Lieblingsstunde",
   "fin.statNew": "neue Künstler entdeckt",
+  "fin.statNewShort": "neue Künstler",
   "fin.statDays": "Tage mit Musik",
   "fin.statDaysOf": "von {total_days}",
   "fin.listArtists": "MEISTGEHÖRTE KÜNSTLER",
   "fin.listSongs": "MEISTGEHÖRTE SONGS",
   "fin.songSub": "{plays}-mal · {artist}",
   "fin.colors": "FARBEN DEINES JAHRES",
+  "fin.colorsShort": "FARBEN",
   "fin.tempo": "TYPISCHES TEMPO",
+  "fin.tempoShort": "TEMPO",
   "fin.tempoValue": "{bpm} BPM",
   "fin.noteStand": "STAND {date} {time}",
   "fin.noteHours": "STUNDEN = VOLLE LÄNGE GESTARTETER SONGS",
@@ -306,18 +279,6 @@ export const STRINGS = {
   "finissage.actionShare": "Übersicht teilen",
   "finissage.actionReplay": "Noch einmal ansehen",
   "finissage.actionRundgang": "Alle Bilder",
-  "finissage.restoration": "FEHLT DIESES JAHR: {detail}",
-  // Retired: the old catalogue Finissage (replaced by fin.*); delete with its painter.
-  "finissage.eyebrow": "FINISSAGE",
-  "finissage.title": "Hörjahr {year}",
-  "finissage.last": "ZULETZT GEHÖRT · {date} {time} · „{title}“ — Fortsetzung folgt …",
-  "finissage.lastPast": "ZULETZT GEHÖRT · {date} {time} · „{title}“",
-  "finissage.noteStand": "STAND {cutoff}. ZEITZONE {tz}.",
-  "finissage.noteSampling": "1 PUNKT ≈ {ppp} WIEDERGABEN.",
-  "finissage.noteTempo": "TEMPO GEMESSEN: {bpm_coverage} %.",
-  "finissage.noteDefaultBeat": "TAKT: STANDARD – ZU WENIG TEMPODATEN.",
-  "finissage.noteFailures": "{parts} NICHT GELADEN.",
-  "finissage.noteDuration": "STUNDEN = VOLLE LÄNGE GESTARTETER SONGS.",
   "finissage.material": "{exhibits} BILDER · {play_count} WIEDERGABEN",
   "finissage.masse": "KATALOG",
 
@@ -325,8 +286,6 @@ export const STRINGS = {
   "saal.saal_1": "ZEIT · WANN DU GEHÖRT HAST",
   "saal.saal_2": "MENSCHEN · WEN DU GEHÖRT HAST",
   "saal.saal_3": "HÖHEPUNKTE · DEINE LIEBLINGE",
-  "saal.range": "BILDER {a}–{b}",
-  "saal.single": "BILD {a}",
 
   // Übersicht, Druckstudio and share copy
   "overview.eyebrow": "{n} BILDER · STAND {date}",
@@ -360,7 +319,6 @@ export const STRINGS = {
 
   // Accessibility
   "alt.exhibit": "Bild {nn}, {title}: {text}",
-  "alt.hall": "{hall}, {range}",
 } as const;
 
 export type StringKey = keyof typeof STRINGS;
@@ -391,13 +349,11 @@ export const SINGULAR = {
   "webteppich.gap": "Längste Pause: 1 Tag. Danach kam „{title}“ ({date}).",
   "webteppich.gapAbstract": "Längste Pause: 1 Tag, bis zum {date}.",
   "webteppich.streakLabel": "{days} TAG AM STÜCK",
-  "webteppich.month": "Der dichteste Monat: {month} mit {n} aktiven Tag.",
   "sternbild.breakout":
     "Am {date} zum ersten Mal „{first_track}“ von {artist}. {days} Tag später spielte {artist} in der Liga deiner Top 10.",
   "sternbild.guest": "Häufigster Gast: {name} ({plays} Play als Feature).",
   "sternbild.masse": "{constellations} STERNBILD",
   "regal.lead": "von {artist} – einmal gehört.",
-  "regal.complete": "Komplett gehört: {n} Album.",
   "regal.footMetaCount": "SONGANZAHL UNBEKANNT: {n} ALBUM",
   "salon.distinct": "{n} Song",
   "salon.footnote": "1 BILD NICHT GELADEN: {names}",
@@ -411,6 +367,7 @@ export const SINGULAR = {
   "fin.statPlays": "Wiedergabe",
   "fin.statStreak": "Tag am Stück",
   "fin.statNew": "neuer Künstler entdeckt",
+  "fin.statNewShort": "neuer Künstler",
   "fin.statDays": "Tag mit Musik",
 } as const satisfies Partial<Record<StringKey, string>>;
 
@@ -463,23 +420,4 @@ export const EXHIBIT_TITLES = {
   ohrwurm: "Biografie eines Ohrwurms",
   selbstportraet: "Selbstporträt",
   finissage: "Finissage",
-} as const;
-
-/** Finissage catalog line labels of the retired catalogue Finissage; delete with its painter. */
-export const CATALOG_LABELS = {
-  vernissage: "VERNISSAGE",
-  erster_ton: "DER ERSTE TON",
-  pigment: "PIGMENT",
-  bohrkern: "BOHRKERN",
-  jahresuhr: "JAHRESUHR",
-  webteppich: "WEBTEPPICH",
-  fries: "JAHRESFRIES",
-  fluss: "DER FLUSS",
-  sternbild: "STERNBILD",
-  plattenregal: "PLATTENREGAL",
-  salon: "SALONHÄNGUNG",
-  relief: "TEMPO-RELIEF",
-  die_fuenf: "DIE FÜNF",
-  ohrwurm: "OHRWURM",
-  selbstportraet: "SELBSTPORTRÄT",
 } as const;

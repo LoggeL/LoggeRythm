@@ -35,6 +35,7 @@ export const WERK_SIZE_U = 28;
 export const WERK_LINES = 5;
 export const FOOT_SIZE_U = 24;
 export const FOOT_LINE_U = 32;
+export const PLATE_SIZE_U = 24;
 export const CHIP_U = 22;
 export const CHIP_GAP_U = 6;
 
@@ -53,8 +54,10 @@ export interface Frame {
   T: Rect;
   /** Werkschild block (5 lines), top = rule; height 0 when hidden. */
   werk: Rect;
-  /** Footnote area above the rule. */
+  /** Footnote area: above the Werkschild rule, or above the plate when the Werkschild is off. */
   foot: Rect;
+  /** One-line plate „04 · BOHRKERN“ (bottom-left, on the brand baseline); `null` with the Werkschild. */
+  plate: Rect | null;
   /** Pigment chip row (bottom-right). */
   chips: Rect;
   /** Baseline of „LOGGERYTHM“ under the chips. */
@@ -84,13 +87,27 @@ export function computeFrame(format: Format, W: number = FORMAT_SIZE[format][0],
   const brandBaseline = Bbottom - 2 * u;
   const chips: Rect = { x: B.x + B.w - chipsW, y: brandBaseline - 28 * u - 14 * u - CHIP_U * u, w: chipsW, h: CHIP_U * u };
 
-  const footLines = options.werkschild ? Math.max(0, Math.min(2, options.footnoteLines)) : 0;
+  // Footnotes are always drawn when present (no silent failures), with or without the Werkschild.
+  const footLines = Math.max(0, Math.min(2, options.footnoteLines));
+  const footH = footLines * FOOT_LINE_U * u;
   const werkH = options.werkschild ? 12 * u + WERK_LINES * WERK_LINE_U * u : 0;
   const werk: Rect = { x: B.x, y: Bbottom - werkH, w: 0.62 * B.w, h: werkH };
-  const footH = footLines * FOOT_LINE_U * u;
-  const foot: Rect = { x: B.x, y: werk.y - 10 * u - footH, w: 0.62 * B.w, h: footH };
-  const textBottom = options.werkschild ? foot.y - 32 * u + (footH === 0 ? 10 * u : 0) : chips.y - 32 * u;
-
+  let foot: Rect;
+  let plate: Rect | null;
+  let textBottom: number;
+  if (options.werkschild) {
+    plate = null;
+    foot = { x: B.x, y: werk.y - 10 * u - footH, w: 0.62 * B.w, h: footH };
+    textBottom = foot.y - 32 * u + (footH === 0 ? 10 * u : 0);
+  } else {
+    const plateTop = brandBaseline - 28 * u;
+    // Plate and footnotes run up to the pigment chips (they share the bottom band).
+    const w = chips.x - 24 * u - B.x;
+    plate = { x: B.x, y: plateTop, w, h: 28 * u };
+    foot = { x: B.x, y: plateTop - 10 * u - footH, w, h: footH };
+    // The text block also stays clear of the pigment chips on the right.
+    textBottom = Math.min(footH > 0 ? foot.y : plateTop, chips.y) - 24 * u;
+  }
   const artTop = B.y + 72 * u;
   let artH = B.h * ART_RATIO[format];
   const tMin = T_MIN_U[format] * u;
@@ -102,7 +119,7 @@ export function computeFrame(format: Format, W: number = FORMAT_SIZE[format][0],
   const T: Rect = { x: B.x, y: tTop(), w: B.w, h: Math.max(0, textBottom - tTop()) };
 
   return {
-    format, W, H, u, m, B, A, T, werk, foot, chips, brandBaseline,
+    format, W, H, u, m, B, A, T, werk, foot, plate, chips, brandBaseline,
     headerBaseline: B.y + 26 * u,
     werkschild: options.werkschild,
   };

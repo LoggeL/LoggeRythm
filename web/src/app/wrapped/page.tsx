@@ -18,8 +18,9 @@ import {
 } from "@/components/wrapped/exhibition/useExhibition";
 import { useMe } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
-import { EXHIBIT_HALL, EXHIBIT_IDS, HALL_IDS, type ExhibitId, type WrappedExhibition } from "@/lib/exhibition/contract";
-import { editionLabel, exhibitNo, fmtInt } from "@/lib/exhibition/format";
+import { EXHIBIT_IDS, type ExhibitId, type WrappedExhibition } from "@/lib/exhibition/contract";
+import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtHoursNumber, fmtInt } from "@/lib/exhibition/format";
+import { availableExhibits, displayNumber, isShown, SHOWN_HALLS } from "@/lib/exhibition/timeline";
 import type { Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
 
@@ -59,8 +60,9 @@ function parseParams(params: URLSearchParams, currentYear: number | null): Parse
   }
   const rawExhibit = params.get("exponat");
   if (rawExhibit !== null) {
-    if ((EXHIBIT_IDS as readonly string[]).includes(rawExhibit)) out.exhibit = rawExhibit as ExhibitId;
-    else out.problem = `Unbekanntes Exponat „${rawExhibit}“ in der Adresse.`;
+    if (!(EXHIBIT_IDS as readonly string[]).includes(rawExhibit)) out.problem = `Unbekanntes Bild „${rawExhibit}“ in der Adresse.`;
+    else if (!isShown(rawExhibit as ExhibitId)) out.problem = `Das Bild „${rawExhibit}“ wird nicht mehr ausgestellt.`;
+    else out.exhibit = rawExhibit as ExhibitId;
   }
   return out;
 }
@@ -109,12 +111,12 @@ function HeroPoster({ scene }: { scene: Scene }) {
   const [state, setState] = useState<{ scene: Scene; url: string } | { scene: Scene; error: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    storyPosterUrl(scene, "vernissage", 840).then(
+    storyPosterUrl(scene, "finissage", 840).then(
       (url) => {
         if (!cancelled) setState({ scene, url });
       },
       (error: unknown) => {
-        console.error("Hörjahr: Signatur-Poster konnte nicht gerendert werden:", error);
+        console.error("Hörjahr: Übersichts-Poster konnte nicht gerendert werden:", error);
         if (!cancelled) setState({ scene, error: error instanceof Error ? error.message : String(error) });
       },
     );
@@ -134,13 +136,13 @@ function HeroPoster({ scene }: { scene: Scene }) {
           // eslint-disable-next-line @next/next/no-img-element -- generated object URL
           <img
             src={current.url}
-            alt={`Die Signatur deines Hörjahrs ${scene.data.year}: jeder Punkt ein Play, von innen nach außen durch das Jahr.`}
+            alt={`Dein Hörjahr ${scene.data.year} auf einen Blick.`}
             className="h-full w-full"
             draggable={false}
           />
         ) : current && "error" in current ? (
           <p role="alert" className="error-panel absolute inset-0 m-0 text-sm">
-            Signatur nicht darstellbar: {current.error}
+            Übersicht nicht darstellbar: {current.error}
           </p>
         ) : (
           <span className="skeleton block h-full w-full" />
@@ -153,8 +155,7 @@ function HeroPoster({ scene }: { scene: Scene }) {
 function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: ExhibitId) => void }) {
   return (
     <ol className="grid gap-x-8 gap-y-5 sm:grid-cols-3">
-      {HALL_IDS.map((hall) => {
-        const ids = EXHIBIT_IDS.filter((id) => EXHIBIT_HALL[id] === hall);
+      {SHOWN_HALLS.map(({ hall, ids }) => {
         const [head, name] = t(`saal.${hall}`).split(" · ");
         return (
           <li key={hall} className="flex flex-col gap-2">
@@ -172,9 +173,9 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
                       onClick={() => onOpen(id)}
                       className="group flex w-full items-baseline gap-2 border-b border-hairline py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      <span className="font-mono text-[11px] tabular-nums text-muted">{exhibitNo(state.number)}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-muted">{exhibitNo(displayNumber(id))}</span>
                       <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_TITLES[id]}</span>
-                      {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Restaurierung</span>}
+                      {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Fehlt</span>}
                     </button>
                   </li>
                 );
@@ -317,22 +318,25 @@ function HoerjahrContent() {
     body = <ErrorPanel title="Die Ausstellung konnte nicht aufgebaut werden" message={sceneError.message} onRetry={() => setSceneAttempt((n) => n + 1)} />;
   } else if (!data || !scene) body = <PageSkeleton />;
   else {
-    const availableCount = data.exhibits.filter((s) => s.available).length;
+    const availableCount = availableExhibits(data).length;
+    const overviewEyebrow = data.edition === "vorpremiere"
+      ? t("overview.eyebrow", { n: availableCount, date: fmtDateMono(dateOfLocal(data.cutoff_local), data.year) })
+      : t("overview.eyebrowFinal", { n: availableCount });
     const tabs: { mode: Mode | null; label: string }[] = [
       { mode: null, label: "Übersicht" },
-      { mode: "rundgang", label: "Rundgang" },
+      { mode: "rundgang", label: t("finissage.actionRundgang") },
       { mode: "studio", label: "Druckstudio" },
     ];
     const tabMode = params.mode === "story" ? null : params.mode;
     const wanted = params.exhibit ? data.exhibits.find((s) => s.id === params.exhibit) : null;
-    // A link to an exhibit in Restaurierung (stale bookmark, other year) shows why, in story and studio alike.
+    // A link to a picture missing this year (stale bookmark, other year) shows why, in story and studio alike.
     const exhibitBlocker = wanted && !wanted.available ? `${EXHIBIT_TITLES[wanted.id]}: ${wanted.detail_de ?? ""}` : null;
     body = (
       <>
         <nav aria-label="Ansicht" className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
             <PlayIcon width={15} height={15} />
-            Ausstellung betreten
+            {t("overview.open")}
           </button>
           <div className="flex items-center gap-1 rounded-full border border-hairline p-1">
             {tabs.map((tab) => (
@@ -355,22 +359,20 @@ function HoerjahrContent() {
             <div className="flex min-w-0 flex-col gap-6">
               <div className="flex flex-col gap-3">
                 <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted">
-                  {availableCount} von 16 Exponaten · 3 Säle · Unikat {data.unikat}
+                  {overviewEyebrow}
                 </p>
                 <p className="font-display text-3xl font-bold leading-[1.05] tracking-[-0.025em] text-foreground sm:text-4xl">
-                  {fmtInt(data.totals.play_count)} Plays, zu sechzehn Bildern verdichtet.
+                  {t("overview.headline", { hours: fmtHoursNumber(data.totals.listening_sec), plays: fmtInt(data.totals.play_count) })}
                 </p>
-                <p className="max-w-xl text-[15px] leading-relaxed text-muted">
-                  Jeder Punkt der Signatur ist ein Play – von innen nach außen durch dein Jahr, die Uhrzeit als Winkel. Die Farben stammen aus deinen Covern. Tritt ein, lass dir die Säle zeigen und nimm Drucke mit nach Hause.
-                </p>
+                <p className="max-w-xl text-[15px] leading-relaxed text-muted">{t("overview.body", { n: availableCount })}</p>
               </div>
               <div className="flex flex-wrap gap-2.5">
                 <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
                   <PlayIcon width={15} height={15} />
-                  Ausstellung betreten
+                  {t("overview.open")}
                 </button>
                 <button type="button" onClick={() => openMode("rundgang")} className="action-secondary">
-                  Rundgang
+                  {t("finissage.actionRundgang")}
                 </button>
                 <button type="button" onClick={() => openMode("studio")} className="action-secondary">
                   Druckstudio
@@ -393,7 +395,7 @@ function HoerjahrContent() {
         {tabMode === "studio" && !exhibitBlocker && <PosterStudio key={`${data.snapshot_id}-${params.exhibit ?? ""}`} scene={scene} initialExhibit={params.exhibit} />}
 
         {(params.mode === "story" || params.mode === "studio") && exhibitBlocker && (
-          <ErrorPanel title="Dieses Exponat ist in Restaurierung" message={exhibitBlocker} />
+          <ErrorPanel title="Dieses Bild fehlt dieses Jahr" message={exhibitBlocker} />
         )}
 
         {params.mode === "story" && !exhibitBlocker && (

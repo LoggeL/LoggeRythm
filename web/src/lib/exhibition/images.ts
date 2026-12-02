@@ -31,6 +31,11 @@ export function collectImageUrls(data: WrappedExhibition): string[] {
   data.salon?.artists.forEach((a) => {
     if (a.picture) urls.add(a.picture);
   });
+  // The Finissage summary: portraits of the top artists, covers of the top songs.
+  data.finissage.summary.top_artists.forEach((a) => {
+    if (a.picture) urls.add(a.picture);
+  });
+  data.finissage.summary.top_tracks.forEach((tr) => addTrack(tr.track));
   return [...urls];
 }
 
