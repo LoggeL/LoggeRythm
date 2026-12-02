@@ -30,6 +30,7 @@ from .deezer_rate_limit import (
     RateLimitBudgetExceeded,
     parse_retry_after,
 )
+from .loudness import gain_db_for_lufs
 from .singleflight_cache import SingleFlightTtlCache
 from .track_identity import dedupe_tracks, normalize_isrc
 
@@ -128,25 +129,29 @@ def _optional_float(*values: object) -> float | None:
 
 
 def _loudness_fields(item: dict) -> dict:
-    """Extract ReplayGain/R128-style fields when an upstream payload has them.
+    """Extract loudness fields when an upstream payload has them.
 
-    Deezer's public ``/track/{id}`` payload exposes lowercase ``gain`` (in dB),
-    while private website payloads expose uppercase ``GAIN`` / ``REPLAYGAIN_*``.
-    Preserve real values without inventing defaults so clients normalize
-    consistently across the catalog.
+    Deezer's ``GAIN`` / ``gain`` is the track's integrated loudness (LUFS), not
+    a ReplayGain adjustment — see :mod:`app.services.loudness`. It fills
+    ``loudness_lufs`` and the gain is derived from it, exactly like a locally
+    measured track. Real ReplayGain fields still win for the gain.
     """
+    lufs = _optional_float(
+        item.get("loudness_lufs"),
+        item.get("integrated_loudness_lufs"),
+        item.get("GAIN"),
+        item.get("gain"),
+    )
+    gain_db = _optional_float(
+        item.get("loudness_gain_db"),
+        item.get("replaygain_track_gain_db"),
+        item.get("REPLAYGAIN_TRACK_GAIN"),
+    )
+    if gain_db is None and lufs is not None:
+        gain_db = gain_db_for_lufs(lufs)
     return {
-        "loudness_gain_db": _optional_float(
-            item.get("loudness_gain_db"),
-            item.get("replaygain_track_gain_db"),
-            item.get("REPLAYGAIN_TRACK_GAIN"),
-            item.get("GAIN"),
-            item.get("gain"),
-        ),
-        "loudness_lufs": _optional_float(
-            item.get("loudness_lufs"),
-            item.get("integrated_loudness_lufs"),
-        ),
+        "loudness_gain_db": gain_db,
+        "loudness_lufs": lufs,
         "loudness_peak": _optional_float(
             item.get("loudness_peak"),
             item.get("replaygain_track_peak"),

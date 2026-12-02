@@ -61,6 +61,7 @@ from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
 from ..services import playlist_bus, storage
 from ..services.discovery import DiscoveryError
+from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
     PlaylistExportError,
     PlaylistExportTrack,
@@ -1813,6 +1814,7 @@ def add_track(
         track = dc.hydrate_track_for_persistence(track)
     except dc.DeezerClientError as exc:
         raise to_http(exc) from exc
+    track = with_server_loudness(db, track)
     next_pos = db.scalar(
         select(func.coalesce(func.max(PlaylistTrack.position), -1)).where(
             PlaylistTrack.playlist_id == pl.id
@@ -1867,7 +1869,7 @@ def add_tracks_bulk(
         if track.id in existing:
             continue
         existing.add(track.id)
-        track = dc.enrich_track_from_cache(track)
+        track = with_server_loudness(db, dc.enrich_track_from_cache(track))
         pos += 1
         db.add(
             PlaylistTrack(

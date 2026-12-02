@@ -61,7 +61,9 @@ class NormalizeGwSongTests(unittest.TestCase):
         self.assertEqual(track["duration_sec"], 242)
         self.assertEqual(track["rank"], 738557)
         self.assertEqual(track["isrc"], "FR0NT0700420")
-        self.assertEqual(track["loudness_gain_db"], -7.8)
+        # gw GAIN is integrated loudness (LUFS); the gain targets -14 LUFS.
+        self.assertEqual(track["loudness_lufs"], -7.8)
+        self.assertAlmostEqual(track["loudness_gain_db"], -6.2)
         self.assertIs(track["explicit"], False)
         self.assertEqual(track["release_date"], "2007-06-11")
         self.assertEqual(track["preview_url"], "https://cdnt-preview.dzcdn.net/x.mp3")
