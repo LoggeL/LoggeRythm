@@ -3,6 +3,7 @@ package top.logge.loggerythm.player
 import android.content.ComponentName
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -259,6 +260,18 @@ class LoggeRythmPlayerModule(
   reactContext: ReactApplicationContext,
 ) : ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
   private val mainHandler = Handler(Looper.getMainLooper())
+
+  /**
+   * App-side queue edits that land while the service journals a track transition wait their turn
+   * (FIFO, bounded, loud `playback-event-queue-commit-active` on timeout) instead of failing.
+   * Main thread only; closed on [invalidate].
+   */
+  private val queueAdmission = LoggeRythmQueueCommitAdmission(
+    isBlocked = { LoggeRythmPersistedServiceBridge.isQueueMutationBlocked() },
+    postDelayed = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
+    nowMs = SystemClock::elapsedRealtime,
+    timeoutError = { PlayerProtocolException("playback-event-queue-commit-active") },
+  )
   private val worker = Executors.newSingleThreadExecutor()
   private val artworkExecutor = Executors.newSingleThreadExecutor()
   private val invalidated = AtomicBoolean(false)
@@ -402,25 +415,40 @@ class LoggeRythmPlayerModule(
           }
           return@withController
         }
-        if (
-          parsed.mutatesQueueStructure() &&
-          LoggeRythmPersistedServiceBridge.isQueueMutationBlocked()
-        ) {
-          reject(promise, PlayerProtocolException("playback-event-queue-commit-active"))
+        if (!parsed.mutatesQueueStructure()) {
+          applyParsedCommand(promise, active, parsed)
           return@withController
         }
-        settleOnMain(promise) {
-          if (!LoggeRythmPersistedServiceBridge.isReady()) {
-            throw LoggeRythmPersistedPlayerException("player-session-not-ready")
-          }
-          val handled = LoggeRythmPersistedServiceBridge.applyAuxiliaryCommand(parsed)
-          if (!handled) {
-            applyCommand(active, parsed)
-            LoggeRythmPersistedServiceBridge.onCommandApplied(parsed)
-          }
-          snapshotResult(active)
-        }
+        // The JS port awaits each command before sending the next, so waiting here keeps order.
+        queueAdmission.runWhenAdmitted(
+          onAdmitted = { applyParsedCommand(promise, active, parsed) },
+          onRejected = { error -> reject(promise, error) },
+        )
       }
+    }
+  }
+
+  /** Main thread; for queue edits, called in the admitted turn (no journal commit blocks it). */
+  private fun applyParsedCommand(promise: Promise, active: MediaController, parsed: PlayerCommand) {
+    // Re-checked: an admitted queue edit may have waited while the module or cleanup changed.
+    if (invalidated.get()) {
+      reject(promise, PlayerProtocolException("player-module-invalidated"))
+      return
+    }
+    if (cleanupInProgress.get()) {
+      reject(promise, PlayerProtocolException("player-cleanup-active"))
+      return
+    }
+    settleOnMain(promise) {
+      if (!LoggeRythmPersistedServiceBridge.isReady()) {
+        throw LoggeRythmPersistedPlayerException("player-session-not-ready")
+      }
+      val handled = LoggeRythmPersistedServiceBridge.applyAuxiliaryCommand(parsed)
+      if (!handled) {
+        applyCommand(active, parsed)
+        LoggeRythmPersistedServiceBridge.onCommandApplied(parsed)
+      }
+      snapshotResult(active)
     }
   }
 
@@ -529,44 +557,53 @@ class LoggeRythmPlayerModule(
   @ReactMethod
   fun clearCache(promise: Promise) {
     withController(promise) { active ->
-      if (LoggeRythmPersistedServiceBridge.isQueueMutationBlocked()) {
-        reject(promise, PlayerProtocolException("playback-event-queue-commit-active"))
-        return@withController
-      }
-      if (!cleanupInProgress.compareAndSet(false, true)) {
-        reject(promise, PlayerProtocolException("player-cleanup-active"))
-        return@withController
-      }
-      try {
-        active.stop()
-        active.clearMediaItems()
-        artworkPaletteExtractor.clearCache()
-        LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
-        resetDiagnosticsForAccountBoundary()
-        // Cache invalidation and credential-vault invalidation share this main-thread
-        // admission point, so no new playback request can observe stale credentials.
-        LoggeRythmPlayerRuntime.clearAllHeadersAndBrowseTree()
-        LoggeRythmCacheServiceBridge.clearCache { result ->
-          cleanupInProgress.set(false)
-          result.fold(
-            onSuccess = { cleared ->
-              val payload = snapshotResult(active).apply {
-                putBoolean("cleared", true)
-                putDouble("cacheBytesBefore", cleared.bytesBefore.toDouble())
-                putDouble("cacheBytesAfter", cleared.bytesAfter.toDouble())
-                putInt("cacheResourcesRemoved", cleared.resourcesRemoved)
-                putBoolean("cacheVerified", cleared.verified)
-              }
-              LoggeRythmPersistedServiceBridge.onLiveQueueCleared()
-              promise.resolve(payload)
-            },
-            onFailure = { reject(promise, it) },
-          )
-        }
-      } catch (error: Exception) {
+      // Clearing empties the live queue: wait out an in-flight journal commit, in FIFO order.
+      queueAdmission.runWhenAdmitted(
+        onAdmitted = { clearCacheAdmitted(promise, active) },
+        onRejected = { error -> reject(promise, error) },
+      )
+    }
+  }
+
+  /** Main thread, admitted turn of [clearCache]. */
+  private fun clearCacheAdmitted(promise: Promise, active: MediaController) {
+    if (invalidated.get()) {
+      reject(promise, PlayerProtocolException("player-module-invalidated"))
+      return
+    }
+    if (!cleanupInProgress.compareAndSet(false, true)) {
+      reject(promise, PlayerProtocolException("player-cleanup-active"))
+      return
+    }
+    try {
+      active.stop()
+      active.clearMediaItems()
+      artworkPaletteExtractor.clearCache()
+      LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+      resetDiagnosticsForAccountBoundary()
+      // Cache invalidation and credential-vault invalidation share this main-thread
+      // admission point, so no new playback request can observe stale credentials.
+      LoggeRythmPlayerRuntime.clearAllHeadersAndBrowseTree()
+      LoggeRythmCacheServiceBridge.clearCache { result ->
         cleanupInProgress.set(false)
-        reject(promise, error)
+        result.fold(
+          onSuccess = { cleared ->
+            val payload = snapshotResult(active).apply {
+              putBoolean("cleared", true)
+              putDouble("cacheBytesBefore", cleared.bytesBefore.toDouble())
+              putDouble("cacheBytesAfter", cleared.bytesAfter.toDouble())
+              putInt("cacheResourcesRemoved", cleared.resourcesRemoved)
+              putBoolean("cacheVerified", cleared.verified)
+            }
+            LoggeRythmPersistedServiceBridge.onLiveQueueCleared()
+            promise.resolve(payload)
+          },
+          onFailure = { reject(promise, it) },
+        )
       }
+    } catch (error: Exception) {
+      cleanupInProgress.set(false)
+      reject(promise, error)
     }
   }
 
@@ -1489,6 +1526,7 @@ class LoggeRythmPlayerModule(
     artworkPaletteExtractor.clearCache()
     reactApplicationContext.removeLifecycleEventListener(this)
     mainHandler.post {
+      queueAdmission.close(PlayerProtocolException("player-module-invalidated"))
       stopProgressTicker()
       controller?.let { active ->
         if (playerListenerAttached) active.removeListener(playerListener)

@@ -369,7 +369,11 @@ class LoggeRythmMediaLibraryService :
   private val audioEffects = LoggeRythmAudioEffectsController()
   private lateinit var soundRoutes: LoggeRythmSoundRouteManager
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val voiceQueueAdmission = LoggeRythmQueueCommitAdmission(
+  /**
+   * One FIFO for every service-owned queue replacement (voice, car/Assistant, music alarm), so a
+   * request landing during a playback-journal commit waits its turn instead of failing.
+   */
+  private val queueAdmission = LoggeRythmQueueCommitAdmission(
     isBlocked = { persistedCoordinator.isQueueMutationBlocked() },
     postDelayed = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
     nowMs = SystemClock::elapsedRealtime,
@@ -848,7 +852,7 @@ class LoggeRythmMediaLibraryService :
 
   override fun onDestroy() {
     serviceDestroyed = true
-    voiceQueueAdmission.close(
+    queueAdmission.close(
       LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE, "voice-service-destroyed"),
     )
     failedLegacySearchErrors.clear()
@@ -1261,34 +1265,60 @@ class LoggeRythmMediaLibraryService :
   }
 
   /**
-   * Voice form of [requireQueueReplacementAdmitted]. Every track transition durably journals its
-   * PLAY event and blocks structural queue edits across that encrypted commit; a voice command
-   * landing in that window waits (FIFO, bounded) instead of failing. [mutate] runs in the same
-   * main-thread turn as the final admission check, and any failure (including a commit that
-   * outlasts the bounded wait) is reported through [callback].
+   * Waiting form of [requireQueueReplacementAdmitted]. Every track transition durably journals its
+   * PLAY event and blocks structural queue edits across that encrypted commit; a queue replacement
+   * landing in that window waits (FIFO, bounded by
+   * [LoggeRythmQueueCommitAdmission.DEFAULT_TIMEOUT_MS]) instead of failing. [mutate] runs in the
+   * same main-thread turn as the final admission check; any failure, including a commit that
+   * outlasts the bounded wait (QUEUE_COMMIT_ACTIVE), goes to [onFailure]. Main thread only.
    */
+  private fun admitQueueReplacement(onFailure: (Throwable) -> Unit, mutate: () -> Unit) {
+    check(Looper.myLooper() == Looper.getMainLooper()) { "queue-admission-off-main-thread" }
+    queueAdmission.runWhenAdmitted(
+      onAdmitted = {
+        try {
+          requireAdmittedTurn()
+          mutate()
+        } catch (error: Throwable) {
+          onFailure(error)
+        }
+      },
+      onRejected = onFailure,
+    )
+  }
+
+  /**
+   * Media3 callback form: [produce] runs in the admitted main-thread turn and completes the
+   * returned future there, so Media3 applies the result before a new journal commit can begin.
+   * Chains on the admission; never blocks the calling (main) thread.
+   */
+  private fun <T> admitQueueReplacementFuture(produce: () -> T): ListenableFuture<T> {
+    check(Looper.myLooper() == Looper.getMainLooper()) { "queue-admission-off-main-thread" }
+    return queueAdmission.admit {
+      requireAdmittedTurn()
+      produce()
+    }
+  }
+
+  /** Re-checked inside the admitted turn: the service or session may have changed while waiting. */
+  private fun requireAdmittedTurn() {
+    if (serviceDestroyed) {
+      throw LoggeRythmVoiceException(
+        LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE,
+        "voice-service-destroyed",
+      )
+    }
+    requireQueueReplacementAdmitted()
+  }
+
+  /** Voice form of [admitQueueReplacement]: failures reach [callback] as voice errors. */
   private fun <T> admitVoiceQueueMutation(
     callback: (Result<T>) -> Unit,
     mutate: () -> Unit,
   ) {
-    voiceQueueAdmission.runWhenAdmitted(
-      onAdmitted = {
-        try {
-          if (serviceDestroyed) {
-            throw LoggeRythmVoiceException(
-              LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE,
-              "voice-service-destroyed",
-            )
-          }
-          requireQueueReplacementAdmitted()
-          mutate()
-        } catch (error: Throwable) {
-          callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
-        }
-      },
-      onRejected = { error ->
-        callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
-      },
+    admitQueueReplacement(
+      onFailure = { error -> callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error))) },
+      mutate = mutate,
     )
   }
 
@@ -1296,11 +1326,15 @@ class LoggeRythmMediaLibraryService :
    * Resolves a car/library play request from IDs or a voice query against the local browse tree
    * first, then explicitly falls back to authenticated live catalog search when a session cookie
    * is vaulted. Caller-supplied URIs, metadata, start index and position are never used.
+   *
+   * The future yields a finisher instead of the items: the caller runs it inside the queue
+   * admission turn ([admitQueueReplacementFuture]), so catalog reads and voice staging happen only
+   * once no playback-journal commit blocks the queue replacement Media3 performs next.
    */
   private fun resolveLibraryPlayRequestAsync(
     profile: RemoteControllerProfile,
     mediaItems: List<MediaItem>,
-  ): ListenableFuture<MediaItemsWithStartPosition> {
+  ): ListenableFuture<() -> MediaItemsWithStartPosition> {
     return try {
       when (profile) {
         RemoteControllerProfile.NOTIFICATION ->
@@ -1319,22 +1353,25 @@ class LoggeRythmMediaLibraryService :
       if (mediaId != MediaItem.DEFAULT_MEDIA_ID) {
         if (mediaId.startsWith("catalog:")) {
           return Futures.transform(loadBrowseFolder(mediaId), {
-            requireQueueReplacementAdmitted()
-            val selection = LoggeRythmPlayerRuntime.playableBrowseChildren(mediaId)
-              ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.NOTHING_TO_PLAY)
-            validatedCarSelection(selection)
+            requireQueueReplacementReady()
+            val finish: () -> MediaItemsWithStartPosition = {
+              val selection = LoggeRythmPlayerRuntime.playableBrowseChildren(mediaId)
+                ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.NOTHING_TO_PLAY)
+              validatedCarSelection(selection)
+            }
+            finish
           }, MoreExecutors.directExecutor())
         }
         val localBrowse = LoggeRythmPlayerRuntime.playableBrowseSiblings(mediaId)
           ?: LoggeRythmPlayerRuntime.playableBrowseChildren(mediaId)
         if (localBrowse != null) {
-          return Futures.immediateFuture(validatedCarSelection(localBrowse))
+          val selection = validatedCarSelection(localBrowse)
+          return Futures.immediateFuture { selection }
         }
         val voiceSearch = LoggeRythmPlayerRuntime.playableVoiceSearchSelection(mediaId)
           ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.MEDIA_ITEM_UNAVAILABLE)
-        return Futures.immediateFuture(
-          MediaItemsWithStartPosition(voiceSearch.mediaItems, voiceSearch.startIndex, 0L),
-        )
+        val selection = MediaItemsWithStartPosition(voiceSearch.mediaItems, voiceSearch.startIndex, 0L)
+        return Futures.immediateFuture { selection }
       }
 
       val voiceQuery = LoggeRythmVoiceQuery.fromMedia3(
@@ -1345,16 +1382,18 @@ class LoggeRythmMediaLibraryService :
         throw LoggeRythmCarRequestException(LoggeRythmCarError.UNSUPPORTED_REQUEST)
       }
       if (voiceQuery.isBlank()) {
-        return Futures.immediateFuture(resumableQueue())
+        // Read in the admitted turn: the live queue it may resume can change while waiting.
+        return Futures.immediateFuture(::resumableQueue)
       }
 
       val tree = LoggeRythmPlayerRuntime.browseTree()
       val localSelection = LoggeRythmLibrarySearch.resolveStructuredLocalPlay(tree, voiceQuery)
       if (localSelection != null) {
-        return Futures.immediateFuture(validatedCarSelection(localSelection))
+        val selection = validatedCarSelection(localSelection)
+        return Futures.immediateFuture { selection }
       }
 
-      val future = SettableFuture.create<MediaItemsWithStartPosition>()
+      val future = SettableFuture.create<() -> MediaItemsWithStartPosition>()
       resolveLiveCatalogPlaySelection(
         request = voiceQuery,
         tree = tree,
@@ -1363,9 +1402,12 @@ class LoggeRythmMediaLibraryService :
         result.fold(
           onSuccess = { selection ->
             try {
-              requireQueueReplacementAdmitted()
-              val stagedItems = LoggeRythmPlayerRuntime.stageVoiceSelection(selection.items)
-              future.set(MediaItemsWithStartPosition(stagedItems, selection.startIndex, 0L))
+              requireQueueReplacementReady()
+              // Staging bumps the queue generation, so it belongs to the admitted turn.
+              future.set {
+                val stagedItems = LoggeRythmPlayerRuntime.stageVoiceSelection(selection.items)
+                MediaItemsWithStartPosition(stagedItems, selection.startIndex, 0L)
+              }
             } catch (error: Throwable) {
               future.setException(error)
             }
@@ -2409,7 +2451,8 @@ class LoggeRythmMediaLibraryService :
   private fun resolveAlarmSource(sourceId: String, done: (Result<RuntimeBrowseSelection>) -> Unit) {
     try {
       rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
-      requireQueueReplacementAdmitted()
+      // Only the non-transient half: a journal commit is waited out in [startAlarmQueue].
+      requireQueueReplacementReady()
       if (!sourceId.startsWith("catalog:")) {
         done(Result.success(alarmChildren(sourceId)))
         return
@@ -2438,7 +2481,7 @@ class LoggeRythmMediaLibraryService :
 
   /** Liked songs whose browse leaf points at a downloaded file; never a network source. */
   private fun offlineLikedSelection(): RuntimeBrowseSelection {
-    requireQueueReplacementAdmitted()
+    requireQueueReplacementReady()
     val tree = LoggeRythmPlayerRuntime.browseTree()
     val liked = tree.nodes[LoggeRythmAlarmConfig.LIKED_SOURCE_ID]
       ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-liked-library")
@@ -2451,20 +2494,27 @@ class LoggeRythmMediaLibraryService :
     return RuntimeBrowseSelection(items, 0)
   }
 
+  /**
+   * Installs the alarm queue once no playback-journal commit blocks it: an alarm firing right
+   * after a track transition waits out that commit (bounded, loud on timeout) instead of failing.
+   * Every failure, including the admission timeout, reaches [onStarted].
+   */
   private fun startAlarmQueue(
     selection: RuntimeBrowseSelection,
     prefix: String,
     onStarted: (Result<Int>) -> Unit,
   ) {
-    requireQueueReplacementAdmitted()
+    requireQueueReplacementReady()
     val specs = specsFromLocalBrowseSelection(selection, "$prefix:${voiceItemSequence.incrementAndGet()}").shuffled()
-    val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
-    alarmStartWatch?.cancel()
-    player.setMediaItems(mediaItems, 0, 0L)
-    mixer.core.startOutputFadeIn(LoggeRythmAlarmSchedule.FADE_IN_MS)
-    player.prepare()
-    player.play()
-    AlarmStartWatch { result -> onStarted(result.map { specs.size }) }.also { alarmStartWatch = it }.arm()
+    admitQueueReplacement(onFailure = { error -> onStarted(Result.failure(error)) }) {
+      val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
+      alarmStartWatch?.cancel()
+      player.setMediaItems(mediaItems, 0, 0L)
+      mixer.core.startOutputFadeIn(LoggeRythmAlarmSchedule.FADE_IN_MS)
+      player.prepare()
+      player.play()
+      AlarmStartWatch { result -> onStarted(result.map { specs.size }) }.also { alarmStartWatch = it }.arm()
+    }
   }
 
   private fun alarmFailureCode(error: Throwable): String = when (error) {
@@ -2517,6 +2567,28 @@ class LoggeRythmMediaLibraryService :
     val admitted = serviceOnlyRestoreWaiters.toList()
     serviceOnlyRestoreWaiters.clear()
     admitted.forEach { waiter -> runCatching(waiter) }
+  }
+
+  /** Surfaces a car-request failure of [future] to the controller, keeping the failure itself. */
+  private fun <T> reportingCarFailures(
+    future: ListenableFuture<T>,
+    session: MediaSession,
+    controller: MediaSession.ControllerInfo,
+  ): ListenableFuture<T> {
+    Futures.addCallback(
+      future,
+      object : FutureCallback<T> {
+        override fun onSuccess(result: T) = Unit
+
+        override fun onFailure(error: Throwable) {
+          if (error is LoggeRythmCarRequestException) {
+            reportCarError(session, controller, error.error, error.messageArgument)
+          }
+        }
+      },
+      MoreExecutors.directExecutor(),
+    )
+    return future
   }
 
   private fun <T> afterServiceOnlyRestore(action: () -> T): ListenableFuture<T> {
@@ -2897,43 +2969,48 @@ class LoggeRythmMediaLibraryService :
       controller: MediaSession.ControllerInfo,
       mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
-      return afterServiceOnlyRestore {
+      val restored = afterServiceOnlyRestore {
         if (playerCache.isClearing()) throw IllegalStateException("player-cache-clearing")
         if (!persistedCoordinator.isReady()) throw IllegalStateException("player-session-not-ready")
-        if (persistedCoordinator.isQueueMutationBlocked()) {
-          throw IllegalStateException("playback-event-queue-commit-active")
-        }
-        if (LoggeRythmControllerPolicy.isSelf(
-            controller,
-            applicationInfo.uid,
-            packageName,
-          ) && mediaItems.all { it.localConfiguration != null }) {
-          mediaItems
-        } else {
-          mediaItems.map { requested ->
-            LoggeRythmPlayerRuntime.browseItem(requested.mediaId)
-              ?: throw SecurityException("media-item-not-available")
+      }
+      // A journal commit in flight is waited out (FIFO, bounded) instead of rejecting the add.
+      return Futures.transformAsync(restored, {
+        admitQueueReplacementFuture {
+          if (LoggeRythmControllerPolicy.isSelf(
+              controller,
+              applicationInfo.uid,
+              packageName,
+            ) && mediaItems.all { it.localConfiguration != null }) {
+            mediaItems
+          } else {
+            mediaItems.map { requested ->
+              LoggeRythmPlayerRuntime.browseItem(requested.mediaId)
+                ?: throw SecurityException("media-item-not-available")
+            }
           }
         }
-      }
+      }, MoreExecutors.directExecutor())
     }
 
     override fun onPlaybackResumption(
       mediaSession: MediaSession,
       controller: MediaSession.ControllerInfo,
       isForPlayback: Boolean,
-    ): ListenableFuture<MediaItemsWithStartPosition> = afterServiceOnlyRestore {
-      try {
-        requireQueueReplacementAdmitted()
+    ): ListenableFuture<MediaItemsWithStartPosition> {
+      val restored = afterServiceOnlyRestore {
+        requireQueueReplacementReady()
         val profile = controllerProfile(mediaSession, controller)
         if (!remoteCommandPolicy.permits(profile, Player.COMMAND_PLAY_PAUSE)) {
           throw LoggeRythmCarRequestException(LoggeRythmCarError.CONTROLS_NOT_READY)
         }
-        resumableQueue()
-      } catch (error: LoggeRythmCarRequestException) {
-        reportCarError(mediaSession, controller, error.error, error.messageArgument)
-        throw error
       }
+      // Media3 installs the resumed queue right after this future completes: admit it first.
+      val resumed = Futures.transformAsync(
+        restored,
+        { admitQueueReplacementFuture(::resumableQueue) },
+        MoreExecutors.directExecutor(),
+      )
+      return reportingCarFailures(resumed, mediaSession, controller)
     }
 
     override fun onSetMediaItems(
@@ -2950,18 +3027,26 @@ class LoggeRythmMediaLibraryService :
           override fun onSuccess(ignored: Unit?) {
             val profile = controllerProfile(mediaSession, controller)
             try {
-              requireQueueReplacementAdmitted()
-              if (
+              requireQueueReplacementReady()
+              val resolved: ListenableFuture<() -> MediaItemsWithStartPosition> = if (
                 profile == RemoteControllerProfile.INTERNAL &&
                 mediaItems.all { it.localConfiguration != null }
               ) {
-                resultFuture.set(MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs))
-                return
+                Futures.immediateFuture { MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs) }
+              } else {
+                // A browse/voice request selects one published ID or query. Every caller-owned
+                // URI/metadata field is ignored; native library + authenticated catalog supply items.
+                resolveLibraryPlayRequestAsync(profile, mediaItems)
               }
-              // A browse/voice request selects one published ID or query. Every caller-owned
-              // URI/metadata field is ignored; native library + authenticated catalog supply items.
+              // Media3 replaces the queue right after this future completes, so the resolved
+              // selection is finished and handed over only inside the queue admission turn.
+              val admitted = Futures.transformAsync(
+                resolved,
+                { finish -> admitQueueReplacementFuture(checkNotNull(finish)) },
+                MoreExecutors.directExecutor(),
+              )
               Futures.addCallback(
-                resolveLibraryPlayRequestAsync(profile, mediaItems),
+                admitted,
                 object : FutureCallback<MediaItemsWithStartPosition> {
                   override fun onSuccess(result: MediaItemsWithStartPosition) {
                     resultFuture.set(result)
