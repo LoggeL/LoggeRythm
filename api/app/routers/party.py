@@ -1433,14 +1433,46 @@ def set_playback(
             status_code=status.HTTP_409_CONFLICT,
             detail="Select a party track before starting playback",
         )
+    now = _utcnow()
+    if _playback_update_is_noop(session, body, actor_key=actor.key, now=now):
+        # The host's keep-alive confirms what listeners already extrapolate:
+        # no commit, no revision bump and no full-party fan-out to every member.
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     session.is_playing = body.is_playing
     session.position_sec = body.position_sec
-    session.playback_updated_at = _utcnow()
+    session.playback_updated_at = now
     session.playback_changed_by = actor.key
     session.playback_revision = (session.playback_revision or 0) + 1
     _touch_session(db, session)
     _commit_state(db, session)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Same tolerance as the clients' MAX_PARTY_DRIFT_SEC: below it no listener
+# would correct its position anyway.
+_PLAYBACK_NOOP_TOLERANCE_SEC = 1.5
+
+
+def _playback_update_is_noop(
+    session: PartySession, body: PlaybackUpdate, *, actor_key: str, now: datetime
+) -> bool:
+    """True when ``body`` only restates the stored, extrapolated playback.
+
+    Only the same actor's restatement counts: a change by someone else must
+    still bump the revision so the host sees who last controlled playback.
+    """
+    if session.playback_updated_at is None:
+        return False
+    if session.is_playing != body.is_playing or session.playback_changed_by != actor_key:
+        return False
+    updated_at = session.playback_updated_at
+    if updated_at.tzinfo is None:
+        # SQLite returns naive datetimes for values written by _utcnow().
+        updated_at = updated_at.replace(tzinfo=timezone.utc)
+    expected = session.position_sec
+    if session.is_playing:
+        expected += max(0.0, (now - updated_at).total_seconds())
+    return abs(body.position_sec - expected) < _PLAYBACK_NOOP_TOLERANCE_SEC
 
 
 @router.get(

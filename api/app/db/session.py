@@ -39,6 +39,44 @@ def _register_sqlite_functions(dbapi_connection, _connection_record) -> None:
 
 
 engine = create_engine(DATABASE_URL, connect_args=_connect_args, future=True)
+
+
+def _sqlite_is_file_backed(database: str | None) -> bool:
+    return bool(database) and database != ":memory:" and "mode=memory" not in database
+
+
+# Production runs on a single SQLite file shared by threadpool request handlers,
+# Connect persistence and daemon threads. The default rollback journal lets one
+# writer lock out every reader and fsyncs several times per commit. WAL lets
+# readers run during writes; synchronous=NORMAL under WAL survives app crashes
+# (only an OS crash/power loss can drop the last commits); busy_timeout waits
+# instead of failing with "database is locked" after pysqlite's 5 s default.
+# Bound to the app engine only: test engines (often :memory:) keep their defaults.
+_SQLITE_FILE_BACKED = engine.dialect.name == "sqlite" and _sqlite_is_file_backed(
+    engine.url.database
+)
+
+
+@event.listens_for(engine, "connect")
+def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+    if not isinstance(dbapi_connection, sqlite3.Connection):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        if _SQLITE_FILE_BACKED:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            row = cursor.fetchone()
+            mode = row[0] if row else None
+            if not isinstance(mode, str) or mode.lower() != "wal":
+                raise RuntimeError(
+                    f"SQLite refused WAL journal mode (got {mode!r}) for "
+                    f"{engine.url.render_as_string(hide_password=True)}"
+                )
+            cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=15000")
+        cursor.execute("PRAGMA temp_store=MEMORY")
+    finally:
+        cursor.close()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

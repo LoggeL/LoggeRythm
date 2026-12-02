@@ -246,7 +246,7 @@ _PORTABLE_INDEX_MIGRATIONS = (
     *(
         index
         for index in Play.__table__.indexes
-        if index.name == "uq_play_user_event_id"
+        if index.name in {"uq_play_user_event_id", "ix_plays_user_played_at"}
     ),
     *(
         index

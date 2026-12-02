@@ -57,8 +57,16 @@ def setUpModule() -> None:
     unittest.addModuleCleanup(hidden.stop)
 
 
+def _clear_radar_caches() -> None:
+    for cache in (home._radar_cache, home._radar_album_cache):
+        with cache.lock:
+            cache.cache.clear()
+
+
 class RadarDatabaseTestCase(unittest.TestCase):
     def setUp(self) -> None:
+        _clear_radar_caches()
+        self.addCleanup(_clear_radar_caches)
         self.engine = create_engine(
             "sqlite+pysqlite:///:memory:",
             connect_args={"check_same_thread": False},
@@ -243,6 +251,10 @@ class RadarWatchListTests(RadarDatabaseTestCase):
 
 
 class RadarReasonTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _clear_radar_caches()
+        self.addCleanup(_clear_radar_caches)
+
     def radar(self, artists: list[home.RadarArtist], produced: dict[str, list[dict]]) -> list[dict]:
         def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
             return [dict(track) for track in produced[artist_id]]

@@ -16,6 +16,35 @@ from app.services.hidden_recommendations import HiddenSets
 
 
 class ChartCollectionsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        with home._charts_collections_cache.lock:
+            home._charts_collections_cache.cache.clear()
+        self.addCleanup(home._charts_collections_cache.cache.clear)
+
+    def test_serves_repeat_requests_from_cache_and_never_caches_failures(self) -> None:
+        calls: list[int] = []
+
+        def failing(chart_id: int) -> list[dict]:
+            calls.append(chart_id)
+            raise dc.DeezerClientError(f"upstream {chart_id} unavailable")
+
+        with patch.object(home, "_chart_tracks", side_effect=failing):
+            with self.assertRaises(HTTPException):
+                home.charts_collections()
+        self.assertEqual(len(calls), len(home._CHART_COLLECTIONS))
+
+        calls.clear()
+
+        def chart_tracks(chart_id: int) -> list[dict]:
+            calls.append(chart_id)
+            return [{"id": str(chart_id), "title": str(chart_id)}]
+
+        with patch.object(home, "_chart_tracks", side_effect=chart_tracks):
+            first = home.charts_collections()
+            second = home.charts_collections()
+
+        self.assertEqual(len(calls), len(home._CHART_COLLECTIONS))
+        self.assertEqual([s.key for s in first], [s.key for s in second])
     def test_fetches_all_charts_concurrently_and_keeps_curated_order(self) -> None:
         chart_ids = [int(chart["id"]) for chart in home._CHART_COLLECTIONS]
         started = threading.Barrier(len(chart_ids) + 1)
@@ -428,6 +457,41 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
         ):
             self.assertEqual(home.because_you_listened(SimpleNamespace(id=7), object()), [])
         related.assert_not_called()
+
+
+class DeezerChartsAndGenresCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        for cache in (dc._charts_flights, dc._genres_flights):
+            with cache.lock:
+                cache.cache.clear()
+            self.addCleanup(cache.cache.clear)
+
+    def test_charts_are_fetched_once_and_returned_as_copies(self) -> None:
+        payload = {"tracks": {"data": []}}
+        with (
+            patch.object(dc, "_public_get", return_value=payload) as public_get,
+            patch.object(dc, "normalize_public_tracks", return_value=[{"id": "1"}]),
+            patch.object(dc, "dedupe_public_tracks", side_effect=lambda tracks, **_: tracks),
+        ):
+            first = dc.charts()
+            first[0]["id"] = "mutated"
+            second = dc.charts()
+        self.assertEqual(public_get.call_count, 1)
+        self.assertEqual(second, [{"id": "1"}])
+
+    def test_genres_are_fetched_once_and_failures_are_not_cached(self) -> None:
+        payload = {"data": [{"id": 0, "name": "All"}, {"id": 132, "name": "Pop"}]}
+        with patch.object(
+            dc, "_public_get",
+            side_effect=[dc.DeezerClientError("upstream down"), payload],
+        ) as public_get:
+            with self.assertRaises(dc.DeezerClientError):
+                dc.genres()
+            first = dc.genres()
+            second = dc.genres()
+        self.assertEqual(public_get.call_count, 2)
+        self.assertEqual([g["id"] for g in first], ["132"])
+        self.assertEqual(first, second)
 
 
 if __name__ == "__main__":

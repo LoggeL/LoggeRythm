@@ -7,8 +7,11 @@ import type { PartyQueueSyncResult, PartyQueueTarget } from '../player/controlle
 import type { PartyStreamHandlers } from './partyStream';
 import {
   PARTY_BROADCAST_INTERVAL_MS,
+  PARTY_BROADCAST_KEEPALIVE_MS,
   PARTY_FOLLOW_INTERVAL_MS,
   PARTY_RECONNECT_DELAYS_MS,
+  PARTY_STREAM_SILENCE_MS,
+  PARTY_STREAM_WATCHDOG_INTERVAL_MS,
   PartySession,
   type PartySessionDependencies,
 } from './partySession';
@@ -100,6 +103,7 @@ function harness(initialActive: number | null = 1) {
   const state = {
     snapshot: snapshot(),
     activeItemId: initialActive,
+    now: NOW,
   };
   const onTracksStored = vi.fn();
   const onPartyCodeChange = vi.fn();
@@ -135,7 +139,7 @@ function harness(initialActive: number | null = 1) {
     releaseQueue: vi.fn(async () => undefined),
     syncQueue: vi.fn(async (_target: PartyQueueTarget): Promise<PartyQueueSyncResult> => 'replaced'),
     activePartyItemId: vi.fn(() => state.activeItemId),
-    now: vi.fn(() => NOW),
+    now: vi.fn(() => state.now),
     setTimeout: vi.fn((callback: () => void, ms: number) => {
       const timer = { callback, ms, interval: false, cleared: false };
       timers.push(timer);
@@ -271,6 +275,99 @@ describe('PartySession', () => {
     h.state.activeItemId = 1;
     h.tick(PARTY_BROADCAST_INTERVAL_MS);
     expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+  });
+
+  it('as host stays quiet while guests can extrapolate and speaks up on seeks, stalls and keep-alive', async () => {
+    const h = harness(1);
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    const position = (seconds: number, overrides: Partial<PlayerSnapshot> = {}) =>
+      snapshot({ progress: { position: seconds, duration: 200, buffered: 0, cached: 0 }, ...overrides });
+
+    // The first tick establishes the baseline.
+    h.state.snapshot = position(15);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+
+    // Playing on as extrapolated: no request.
+    for (let second = 3; second <= 27; second += 3) {
+      h.state.now = NOW + second * 1000;
+      h.state.snapshot = position(15 + second);
+      h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    }
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+
+    // Keep-alive after 30 s of nothing new.
+    h.state.now = NOW + PARTY_BROADCAST_KEEPALIVE_MS;
+    h.state.snapshot = position(15 + PARTY_BROADCAST_KEEPALIVE_MS / 1000);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+
+    // A seek is a discontinuity the intent check never sees.
+    h.state.now += 3_000;
+    h.state.snapshot = position(120);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenLastCalledWith('ABC123', {
+      is_playing: true,
+      position_sec: 120,
+    });
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(3);
+
+    // A buffering stall: still "playing", but the position stops advancing.
+    h.state.now += 3_000;
+    h.state.snapshot = position(120, { isPlaying: false, playbackState: PlaybackState.Buffering });
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(4);
+
+    // Paused: a paused position does not drift, so nothing until the keep-alive.
+    h.state.snapshot = position(120, { isPlaying: false });
+    h.playerChanged();
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(5);
+    h.state.now += 20_000;
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(5);
+  });
+
+  it('as host resends after a failed broadcast instead of waiting for the keep-alive', async () => {
+    const h = harness(1);
+    h.deps.repository.partySetPlayback.mockRejectedValueOnce(new ApiError(0, '', 'offline'));
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    await h.settle();
+    h.state.now += 3_000;
+    h.state.snapshot = snapshot({ progress: { position: 18, duration: 200, buffered: 0, cached: 0 } });
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+  });
+
+  it('never polls a healthy stream and reopens one that went silent', async () => {
+    const h = harness();
+    h.session.enter('ABC123');
+    await h.settle();
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
+
+    // Heartbeats keep the stream alive; no full GET is ever made for it.
+    for (let elapsed = 15_000; elapsed <= 120_000; elapsed += 15_000) {
+      h.state.now = NOW + elapsed;
+      h.streams[0].onActivity();
+      h.tick(PARTY_STREAM_WATCHDOG_INTERVAL_MS);
+    }
+    expect(h.deps.repository.getParty).not.toHaveBeenCalled();
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
+
+    // Silent for longer than two heartbeats: reopen and say so.
+    h.state.now += PARTY_STREAM_SILENCE_MS;
+    h.tick(PARTY_STREAM_WATCHDOG_INTERVAL_MS);
+    expect(h.session.getSnapshot()).toMatchObject({
+      phase: 'stale',
+      error: strings.party.loadFailed(strings.party.streamTimeout),
+    });
+    await h.settle();
+    expect(h.deps.openStream).toHaveBeenCalledTimes(2);
+    h.streams[1].onState(party());
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'live', error: null });
+    expect(h.deps.repository.getParty).not.toHaveBeenCalled();
   });
 
   it('surfaces a failed host broadcast', async () => {

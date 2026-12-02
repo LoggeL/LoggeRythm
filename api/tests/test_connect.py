@@ -374,6 +374,68 @@ class ConnectModeTests(unittest.TestCase):
         self.assertEqual(empty_state["devices"], [])
         self.assertIsNone(empty_state["active_device_id"])
 
+    def test_position_ticks_are_not_echoed_to_the_active_device(self) -> None:
+        headers = self._cookie_header(self.alice.id)
+        track = _sample_track("101", "Song One")
+
+        def tick(position: float, *, playing: bool = True) -> dict:
+            return {
+                "type": "playback_state",
+                "claim_active": False,
+                "state": {
+                    "queue": [track],
+                    "current_index": 0,
+                    "is_playing": playing,
+                    "position_sec": position,
+                    "duration_sec": 210.0,
+                },
+            }
+
+        with self.client.websocket_connect("/api/connect/ws", headers=headers) as ws_phone:
+            ws_phone.send_json(
+                _register_payload(
+                    "phone-1",
+                    "Pixel 9",
+                    "mobile",
+                    playback={
+                        "queue": [track],
+                        "current_index": 0,
+                        "is_playing": True,
+                        "position_sec": 10.0,
+                        "duration_sec": 210.0,
+                    },
+                )
+            )
+            self.assertEqual(ws_phone.receive_json()["type"], "welcome")
+
+            # Alone in the room: a plain tick sends nothing back. The next frame
+            # the phone sees is the echo of its pause, not of the tick.
+            ws_phone.send_json(tick(13.0))
+            ws_phone.send_json(tick(14.0, playing=False))
+            paused = ws_phone.receive_json()
+            self.assertEqual(paused["type"], "state")
+            self.assertFalse(paused["state"]["playback"]["is_playing"])
+            self.assertEqual(paused["state"]["playback"]["position_sec"], 14.0)
+
+            ws_phone.send_json(tick(14.0))  # resume: echoed
+            self.assertTrue(ws_phone.receive_json()["state"]["playback"]["is_playing"])
+
+            with self.client.websocket_connect("/api/connect/ws", headers=headers) as ws_web:
+                ws_web.send_json(_register_payload("web-1", "Chrome", "web"))
+                self.assertEqual(ws_web.receive_json()["type"], "welcome")
+                self.assertEqual(ws_phone.receive_json()["type"], "state")  # web joined
+
+                # A listening device still gets the full state for every tick.
+                ws_phone.send_json(tick(17.0))
+                for_web = ws_web.receive_json()
+                self.assertEqual(for_web["type"], "state")
+                self.assertEqual(for_web["state"]["playback"]["position_sec"], 17.0)
+                self.assertEqual(len(for_web["state"]["playback"]["queue"]), 1)
+
+                ws_phone.send_json(tick(18.0, playing=False))
+                self.assertFalse(ws_phone.receive_json()["state"]["playback"]["is_playing"])
+                self.assertFalse(ws_web.receive_json()["state"]["playback"]["is_playing"])
+
     def test_active_device_disconnect_pauses_and_preserves_queue(self) -> None:
         headers = self._cookie_header(self.alice.id)
         track1 = _sample_track("101")

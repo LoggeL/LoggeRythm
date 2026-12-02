@@ -362,7 +362,8 @@ class PlayIdempotencyMigrationTests(unittest.TestCase):
                 "CREATE TABLE plays ("
                 "id INTEGER PRIMARY KEY, "
                 "user_id INTEGER NOT NULL, "
-                "deezer_id VARCHAR(32) NOT NULL"
+                "deezer_id VARCHAR(32) NOT NULL, "
+                "played_at DATETIME"
                 ")"
             )
             connection.exec_driver_sql(
@@ -383,6 +384,13 @@ class PlayIdempotencyMigrationTests(unittest.TestCase):
         self.assertEqual(len(matching_indexes), 1)
         self.assertTrue(matching_indexes[0]["unique"])
         self.assertEqual(matching_indexes[0]["column_names"], ["user_id", "event_id"])
+        history_indexes = [
+            index
+            for index in inspector.get_indexes("plays")
+            if index["name"] == "ix_plays_user_played_at"
+        ]
+        self.assertEqual(len(history_indexes), 1)
+        self.assertEqual(history_indexes[0]["column_names"], ["user_id", "played_at"])
 
         event_id = uuid4().hex
         with engine.begin() as connection:

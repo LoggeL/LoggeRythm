@@ -9,6 +9,7 @@ blocking DB session with blocking network calls.
 from __future__ import annotations
 
 import random
+from copy import deepcopy
 from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -312,6 +313,28 @@ def _radar_reason(artist: RadarArtist) -> dict:
 _RADAR_TRACKS_PER_ARTIST = 2
 _RADAR_MAX_WORKERS = 2
 
+# A released album's first tracks do not change within hours, and every
+# listener watching the same artist asks for the same album. Radar-scoped so
+# album pages (full track lists, fresh contributors) never see these entries.
+_RADAR_ALBUM_TTL_SEC = 12 * 3600
+_radar_album_cache = SingleFlightTtlCache[tuple[str, int], dict](
+    ttl_seconds=_RADAR_ALBUM_TTL_SEC, max_entries=2048, max_inflight=8,
+)
+
+
+def _radar_album_detail(album_id: str, track_limit: int, *, refresh: bool) -> dict:
+    """``dc.album_detail`` for the radar, shared across listeners for 12 h.
+
+    Returns a deep copy: the radar tags each track with ``release_date``.
+    Failures propagate and are never cached.
+    """
+    detail = _radar_album_cache.get(
+        (str(album_id), track_limit),
+        lambda: dc.album_detail(album_id, track_limit=track_limit),
+        refresh=refresh,
+    )
+    return deepcopy(detail)
+
 
 def _artist_new_tracks(
     artist_id: str,
@@ -342,7 +365,9 @@ def _artist_new_tracks(
     for al in recent:
         # Full albums can have dozens of songs. Only the remaining radar slots
         # need performer-credit lookups, so trim before normalizing metadata.
-        detail = dc.album_detail(al["id"], track_limit=_RADAR_TRACKS_PER_ARTIST - len(tracks))
+        detail = _radar_album_detail(
+            al["id"], _RADAR_TRACKS_PER_ARTIST - len(tracks), refresh=refresh,
+        )
         for t in detail.get("tracks", []):
             desc = descriptor_from_mapping(t)
             if any(same_recording(existing, desc) for existing in collected_descs):
@@ -377,9 +402,32 @@ def release_radar(
     """
     if user is None:
         return []
-    hidden = hidden_sets(db, user.id)
+    user_id = user.id
+    hidden = hidden_sets(db, user_id)
+    # Hiding a watched artist changes `artists` and so the key; hidden tracks
+    # are filtered per request below, never inside the shared entry.
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
-    return filter_tracks(_assemble_radar(user.id, artists, refresh, hidden=hidden), hidden)
+    radar = _radar_cache.get(
+        (user_id, date.today(), tuple(artists)),
+        lambda: _assemble_radar(user_id, artists, refresh, hidden=hidden),
+        refresh=refresh,
+    )
+    return filter_tracks(radar, hidden)
+
+
+# The unfiltered radar per listener and watch list. Android Auto's radar folder,
+# the release-notify job and the web home all hit /release-radar; without this
+# each call repeated the per-artist Deezer fan-out. A failed assembly raises
+# (DiscoveryError via to_http) and is never cached.
+_RADAR_TTL_SEC = 6 * 3600
+_radar_cache = SingleFlightTtlCache[tuple, list[dict]](
+    ttl_seconds=_RADAR_TTL_SEC, max_entries=512, max_inflight=4,
+)
+
+
+def discard_release_radar(user_id: int) -> int:
+    """Drop every cached radar of ``user_id`` (account deletion)."""
+    return _radar_cache.discard_where(lambda key: key[0] == user_id)
 
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
@@ -503,8 +551,22 @@ def releases_state(refresh: bool = False):
                            refresh=refresh)
 
 
+# Global (never hidden-filtered) and identical for every listener; Home loads it
+# on every cold start. Failures raise and are never cached.
+_CHARTS_COLLECTIONS_TTL_SEC = 1800
+_charts_collections_cache = SingleFlightTtlCache[tuple, list[Shelf]](
+    ttl_seconds=_CHARTS_COLLECTIONS_TTL_SEC, max_entries=4, max_inflight=1,
+)
+
+
 @router.get("/charts-collections", response_model=list[Shelf])
 def charts_collections() -> list[Shelf]:
+    return _charts_collections_cache.get(
+        ("charts", date.today()), _build_chart_collections
+    )
+
+
+def _build_chart_collections() -> list[Shelf]:
     charts = _CHART_COLLECTIONS
     if not charts:
         raise RuntimeError("No chart collections are configured")

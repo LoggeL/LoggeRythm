@@ -295,5 +295,73 @@ class PartyQueueTests(unittest.TestCase):
         self.publish.assert_not_called()
 
 
+class PartyPlaybackKeepAliveTests(unittest.TestCase):
+    """The host's keep-alive restating extrapolated playback is a no-op."""
+
+    # Same fixture as PartyQueueTests without re-running its tests.
+    add_track = PartyQueueTests.add_track
+    tearDown = PartyQueueTests.tearDown
+
+    def setUp(self) -> None:
+        PartyQueueTests.setUp(self)  # type: ignore[arg-type]
+        self.session.playback_changed_by = f"u:{self.host.id}"
+        self.session.playback_revision = 5
+        self.db.commit()
+
+    def patch_now(self, seconds_after_stamp: float):
+        from datetime import timedelta
+
+        return patch.object(
+            party, "_utcnow",
+            return_value=self.stamp + timedelta(seconds=seconds_after_stamp),
+        )
+
+    def send(self, *, is_playing: bool, position_sec: float, user=None):
+        return party.set_playback(
+            self.session.code,
+            party.PlaybackUpdate(is_playing=is_playing, position_sec=position_sec),
+            PartyActor(user=user or self.host),
+            self.db,
+        )
+
+    def test_restating_extrapolated_position_neither_commits_nor_publishes(self):
+        with self.patch_now(30.0):
+            response = self.send(is_playing=True, position_sec=72.9)
+        self.assertEqual(response.status_code, 204)
+        self.publish.assert_not_called()
+        self.db.refresh(self.session)
+        self.assertEqual(self.session.playback_revision, 5)
+        self.assertEqual(self.session.position_sec, 42.0)
+
+    def test_paused_restatement_is_a_no_op(self):
+        self.session.is_playing = False
+        self.db.commit()
+        with self.patch_now(30.0):
+            self.send(is_playing=False, position_sec=42.5)
+        self.publish.assert_not_called()
+
+    def test_seek_beyond_tolerance_commits_and_publishes(self):
+        with self.patch_now(30.0):
+            self.send(is_playing=True, position_sec=120.0)
+        self.publish.assert_called_once()
+        self.db.refresh(self.session)
+        self.assertEqual(self.session.playback_revision, 6)
+        self.assertEqual(self.session.position_sec, 120.0)
+
+    def test_play_state_change_commits(self):
+        with self.patch_now(30.0):
+            self.send(is_playing=False, position_sec=72.0)
+        self.publish.assert_called_once()
+        self.assertFalse(self.session.is_playing)
+
+    def test_other_actor_restating_playback_still_commits(self):
+        self.session.guests_can_control = True
+        self.db.commit()
+        with self.patch_now(30.0):
+            self.send(is_playing=True, position_sec=72.0, user=self.guest)
+        self.publish.assert_called_once()
+        self.assertEqual(self.session.playback_changed_by, f"u:{self.guest.id}")
+
+
 if __name__ == "__main__":
     unittest.main()

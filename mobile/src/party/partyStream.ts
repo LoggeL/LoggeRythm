@@ -61,6 +61,8 @@ export function decodePartyFrame(data: string): PartyState {
 }
 
 export interface PartyStreamHandlers {
+  /** Any bytes arrived, heartbeat comments included: the stream is alive. */
+  onActivity(): void;
   onState(state: PartyState): void;
   /** The connection ended or failed; the caller decides when to reconnect. */
   onClosed(error: Error): void;
@@ -121,6 +123,7 @@ export async function openPartyStream(
     if (text.length <= consumed) return;
     const chunk = text.slice(consumed);
     consumed = text.length;
+    handlers.onActivity();
     parser.push(chunk);
     if (!closed && consumed >= PARTY_STREAM_RENEW_AFTER_CHARS) {
       closed = true;

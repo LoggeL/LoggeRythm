@@ -553,6 +553,9 @@ class LikesDeduplicationDatabaseTests(unittest.TestCase):
 class DiscoveryDedupeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
+        for cache in (home._radar_cache, home._radar_album_cache):
+            with cache.lock:
+                cache.cache.clear()
 
     def test_release_radar_merges_single_and_album_keeping_album_and_first_reason(self) -> None:
         single = _track_dict(

@@ -61,7 +61,7 @@ class FakeRequest {
 
 async function open() {
   const request = new FakeRequest();
-  const handlers = { onState: vi.fn(), onClosed: vi.fn(), onRenew: vi.fn() };
+  const handlers = { onActivity: vi.fn(), onState: vi.fn(), onClosed: vi.fn(), onRenew: vi.fn() };
   const close = await openPartyStream('ABC123', handlers, {
     createRequest: () => request as unknown as XMLHttpRequest,
     apiBase: async () => 'https://music.test',
@@ -99,6 +99,19 @@ describe('openPartyStream', () => {
     request.receive(`data: ${JSON.stringify({ ...frame, current_index: -1, name: 'B' })}\n\n`);
     expect(handlers.onState).toHaveBeenCalledTimes(2);
     expect(handlers.onState.mock.calls[1][0].name).toBe('B');
+  });
+
+  it('reports every received chunk as activity, heartbeat-only ones included', async () => {
+    const { request, handlers } = await open();
+    request.receive(': ping\n\n');
+    expect(handlers.onActivity).toHaveBeenCalledOnce();
+    expect(handlers.onState).not.toHaveBeenCalled();
+    request.receive(`data: ${JSON.stringify(frame)}\n\n`);
+    expect(handlers.onActivity).toHaveBeenCalledTimes(2);
+    expect(handlers.onState).toHaveBeenCalledOnce();
+    // A progress event without new text is not activity.
+    request.onprogress?.();
+    expect(handlers.onActivity).toHaveBeenCalledTimes(2);
   });
 
   it('reports a rejected or ended stream with its cause', async () => {

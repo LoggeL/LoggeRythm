@@ -350,6 +350,7 @@ def purge_user_account(db: Session, user: User) -> None:
     # this one's cached Tagesmix or KI-Mixe (the keys also carry created_at,
     # which covers a load still in flight right now).
     home_router.discard_daypart_mixes(user_id)
+    home_router.discard_release_radar(user_id)
     prompt_mix_service.discard_user(user_id)
     social_bus.notify()
     for code, terminal_frame in hosted_party_frames:
