@@ -118,13 +118,14 @@ jobs:
           packages: platform-tools
 
       # GitHub-hosted runners start without a Gradle home. Restore dependencies and the
-      # local build cache (the gradlew calls pass --build-cache); master pushes seed it
-      # through the Gradle Cache Seed workflow. The Homebox keeps its Gradle home in
-      # the runner volume, so it neither restores nor uploads.
+      # local build cache (the gradlew calls pass --build-cache) that the Gradle Cache Seed
+      # workflow writes on master. Read-only: per-PR copies (~1-2 GB each) would evict the
+      # master entries from the repository's 10 GB cache. The Homebox keeps its Gradle home
+      # in the runner volume, so it neither restores nor uploads.
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: ${{ runner.environment == 'self-hosted' }}
-          cache-read-only: false
+          cache-read-only: true
 
       - name: Install dependencies
         working-directory: mobile
@@ -529,13 +530,14 @@ jobs:
           packages: platform-tools
 
       # GitHub-hosted runners start without a Gradle home. Restore dependencies and the
-      # local build cache (the gradlew calls pass --build-cache); master pushes seed it
-      # through the Gradle Cache Seed workflow. The Homebox keeps its Gradle home in
-      # the runner volume, so it neither restores nor uploads.
+      # local build cache (the gradlew calls pass --build-cache) that the Gradle Cache Seed
+      # workflow writes on master. Read-only: per-PR copies (~1-2 GB each) would evict the
+      # master entries from the repository's 10 GB cache. The Homebox keeps its Gradle home
+      # in the runner volume, so it neither restores nor uploads.
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: ${{ runner.environment == 'self-hosted' }}
-          cache-read-only: false
+          cache-read-only: true
 
       - name: Install dependencies
         working-directory: mobile
@@ -563,31 +565,18 @@ jobs:
             exit 1
           fi
 
-      # GitHub-hosted runners keep a booted AVD snapshot in the Actions cache, so the QA
-      # run below loads it instead of cold-booting (it never saves back into it). The
-      # Homebox keeps its AVDs in the runner volume and still boots cold.
+      # GitHub-hosted runners load the booted AVD snapshot that the Gradle Cache Seed workflow
+      # stores on master (3 GB, so pull requests only read it). Without it (first run after a
+      # key change, or evicted) and on the Homebox the AVD is created fresh and boots cold.
       - name: Restore the cached AVD snapshot
         if: ${{ runner.environment == 'github-hosted' }}
         id: avd-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
           key: avd-36-google_apis-x86_64-pixel_7_pro-v1
-
-      - name: Create the AVD snapshot
-        if: ${{ runner.environment == 'github-hosted' && steps.avd-cache.outputs.cache-hit != 'true' }}
-        uses: reactivecircus/android-emulator-runner@v2.38.0
-        with:
-          api-level: 36
-          target: google_apis
-          arch: x86_64
-          profile: pixel_7_pro
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Created the AVD snapshot for the cache."
 
       - name: Standalone x86_64 cold/warm release QA
         uses: reactivecircus/android-emulator-runner@v2.38.0
@@ -599,12 +588,12 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
-          # GitHub-hosted: reuse the cached AVD and its snapshot (never written back).
-          # Homebox: a fresh AVD and a cold boot, as before.
-          force-avd-creation: ${{ runner.environment == 'self-hosted' }}
+          # Reuse the restored AVD and load its snapshot without saving back (-no-snapshot-save);
+          # otherwise create the AVD and boot cold (-no-snapshot).
+          force-avd-creation: ${{ steps.avd-cache.outputs.cache-hit != 'true' }}
           # SwiftShader's GLES renderer segfaults in its RenderThread on the
           # Homebox CPU (Ryzen 7 8845HS); ANGLE on SwiftShader Vulkan boots.
-          emulator-options: ${{ runner.environment == 'self-hosted' && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none' }}
+          emulator-options: ${{ runner.environment == 'self-hosted' && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || (steps.avd-cache.outputs.cache-hit == 'true' && '-no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim') }}
           working-directory: mobile/android
           # The action invokes each `script` line through a separate POSIX-sh
           # process. Keep state and multiline Gradle commands inside one Bash
