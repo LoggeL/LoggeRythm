@@ -1,5 +1,8 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ConnectDevice } from '../api/types';
+import { showDevicePicker } from '../components/connect/devicePicker';
+import { IDLE_CONNECT_SNAPSHOT, type ConnectSessionSnapshot } from '../connect/connectModel';
 import { strings } from '../localization';
 import NowPlayingScreen from './NowPlayingScreen';
 
@@ -21,6 +24,7 @@ const harness = vi.hoisted(() => {
     popAndRestore: vi.fn(),
     useProgress: vi.fn(),
     reportPlayerError: vi.fn(),
+    connect: null as unknown,
     animatedSetValue,
     animatedSpringStart,
     backHandlers,
@@ -153,19 +157,7 @@ vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../components/connect/devicePicker', () => ({ showDevicePicker: vi.fn() }));
 vi.mock('../connect/activeConnect', async (importOriginal) => ({
   ...await importOriginal<typeof import('../connect/activeConnect')>(),
-  useActiveConnectSnapshot: () => ({
-    phase: 'idle',
-    enabled: true,
-    selfDeviceId: null,
-    selfDeviceName: '',
-    selfDeviceType: 'mobile',
-    state: null,
-    activeDevice: null,
-    isSelfActive: false,
-    isControllingRemote: false,
-    transferringToDeviceId: null,
-    error: null,
-  }),
+  useActiveConnectSnapshot: () => harness.connect,
   activeConnectRouter: () => null,
   transferActiveConnectPlayback: vi.fn(async () => undefined),
 }));
@@ -228,6 +220,50 @@ function paths(node: React.ReactNode, ancestors: Element[] = []): RenderedPath[]
   ];
 }
 
+const kitchenSpeaker: ConnectDevice = {
+  device_id: 'web-1',
+  name: 'Küche',
+  device_type: 'web',
+  capabilities: { can_play_audio: true, can_control_volume: true },
+  volume: 0.7,
+  muted: false,
+  is_active: true,
+  party_code: null,
+  connected_at: '2026-12-01T00:00:00Z',
+  last_seen_at: '2026-12-01T00:00:01Z',
+};
+
+function remoteConnectSnapshot(): ConnectSessionSnapshot {
+  return {
+    ...IDLE_CONNECT_SNAPSHOT,
+    phase: 'connected',
+    selfDeviceId: 'phone-1',
+    selfDeviceName: 'Pixel 9',
+    activeDevice: kitchenSpeaker,
+    isControllingRemote: true,
+    state: {
+      revision: 1,
+      active_device_id: kitchenSpeaker.device_id,
+      devices: [kitchenSpeaker],
+      playback: {
+        queue: [harness.track as never],
+        origins: [],
+        queue_context: null,
+        current_index: 0,
+        is_playing: true,
+        position_sec: 0,
+        duration_sec: 300,
+        shuffle: false,
+        repeat: 'off',
+        volume: 0.7,
+        muted: false,
+        updated_at: null,
+      },
+      server_time: '2026-12-01T00:00:01Z',
+    },
+  };
+}
+
 function screen() {
   return NowPlayingScreen({
     navigation: {
@@ -274,6 +310,8 @@ describe('fullscreen player gesture ownership, progress isolation, Back, context
     harness.popAndRestore.mockClear();
     harness.useProgress.mockClear();
     harness.reportPlayerError.mockClear();
+    harness.connect = IDLE_CONNECT_SNAPSHOT;
+    vi.mocked(showDevicePicker).mockClear();
     harness.animatedSetValue.mockClear();
     harness.animatedSpringStart.mockClear();
     harness.track = {
@@ -305,6 +343,23 @@ describe('fullscreen player gesture ownership, progress isolation, Back, context
         ? ['now-playing-gesture-header', 'now-playing-artwork-gesture-surface']
         : ['now-playing-gesture-header'],
     );
+  });
+
+  it('shows remote playback only through the devices pill, which names the device for TalkBack and opens the picker', () => {
+    harness.connect = remoteConnectSnapshot();
+    const rendered = screen();
+    expect(paths(rendered).some(({ element }) => element.props.testID === 'now-playing-remote-banner')).toBe(false);
+    expect(paths(rendered).some(({ element }) => element.props.testID === 'now-playing-play-here')).toBe(false);
+
+    const pill = byId(rendered, 'now-playing-devices').element;
+    expect(pill.props.accessibilityLabel).toBe('Wiedergabe auf Küche');
+    (pill.props.onPress as () => void)();
+    expect(showDevicePicker).toHaveBeenCalledWith('devices');
+  });
+
+  it('keeps the generic devices label on the pill while playing locally', () => {
+    const pill = byId(screen(), 'now-playing-devices').element;
+    expect(pill.props.accessibilityLabel).toBe(strings.connect.devicesButton(null));
   });
 
   it('displays the queue context header ("Playing from ...") when present', () => {

@@ -42,10 +42,7 @@ import { PlayerErrorBanner } from '../components/player/PlayerErrorBanner';
 import { PlayerToggleButton } from '../components/player/PlayerToggleButton';
 import SimilarPanel from '../components/player/SimilarPanel';
 import { QueueSurface } from './QueueScreen';
-import {
-  transferActiveConnectPlayback,
-  useActiveConnectSnapshot,
-} from '../connect/activeConnect';
+import { useActiveConnectSnapshot } from '../connect/activeConnect';
 import { deviceTypeIcon } from '../connect/connectModel';
 import {
   effectiveCycleRepeat,
@@ -509,7 +506,11 @@ export default function NowPlayingScreen({ navigation }: Props) {
       <Pressable
         testID="now-playing-devices"
         accessibilityRole="button"
-        accessibilityLabel={strings.connect.devicesButton(effective.activeDevice?.name ?? null)}
+        accessibilityLabel={
+          isRemote && effective.activeDevice !== null
+            ? strings.connect.listeningOn(effective.activeDevice.name)
+            : strings.connect.devicesButton(effective.activeDevice?.name ?? null)
+        }
         focusable
         onPress={() => {
           haptics.trigger('tap');
@@ -565,46 +566,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
       ) : null}
     </View>
   );
-
-  const remoteOutputBanner = isRemote && effective.activeDevice !== null ? (
-    <View testID="now-playing-remote-banner" style={styles.remoteBanner}>
-      <Pressable
-        testID="now-playing-remote-banner-open"
-        accessibilityRole="button"
-        accessibilityLabel={strings.connect.listeningOn(effective.activeDevice.name)}
-        focusable
-        onPress={() => showDevicePicker('devices')}
-        style={({ pressed }) => [styles.remoteBannerMain, pressed ? styles.pressed : null]}
-      >
-        <AppIcon
-          name={deviceTypeIcon(effective.activeDevice.device_type)}
-          size={16}
-          color={colors.accentSoft}
-        />
-        <AppText variant="label" color="accent" numberOfLines={1} style={styles.connectPillText}>
-          {strings.connect.listeningOn(effective.activeDevice.name)}
-        </AppText>
-      </Pressable>
-      {connect.selfDeviceId !== null ? (
-        <Pressable
-          testID="now-playing-play-here"
-          accessibilityRole="button"
-          accessibilityLabel={strings.connect.playHere}
-          focusable
-          onPress={() => {
-            const selfId = connect.selfDeviceId;
-            if (selfId === null) return;
-            void transferActiveConnectPlayback(selfId).catch((cause) => {
-              reportPlayerError(strings.connect.transferFailed(String(cause)), cause);
-            });
-          }}
-          style={({ pressed }) => [styles.playHereChip, pressed ? styles.pressed : null]}
-        >
-          <AppText variant="micro" color="onAccent">{strings.connect.playHere}</AppText>
-        </Pressable>
-      ) : null}
-    </View>
-  ) : null;
 
   const shuffleButton = (
     <PlayerToggleButton
@@ -669,7 +630,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
             style={styles.playerError}
           />
         ) : null}
-        {remoteOutputBanner}
         <PlayerNoticeBanner />
 
         {isTvSplit ? (
@@ -943,29 +903,6 @@ const styles = StyleSheet.create({
   connectPillText: {
     flexShrink: 1,
     minWidth: 0,
-  },
-  remoteBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.md,
-    backgroundColor: colors.accentSubtle,
-  },
-  remoteBannerMain: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  playHereChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs,
-    borderRadius: radii.pill,
-    backgroundColor: colors.accent,
   },
   pressed: { opacity: opacity.pressed },
 });

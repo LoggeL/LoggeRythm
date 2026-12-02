@@ -203,7 +203,6 @@ describe('catalog screen model', () => {
     const callbacks = {
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
-      onOpenGenre: vi.fn(),
       onOpenPlaylist: vi.fn(),
     };
     expect(() => assertDiscoverRouteCallbacks(callbacks)).not.toThrow();

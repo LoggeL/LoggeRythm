@@ -75,7 +75,7 @@ SAFE_DYNAMIC_INTERACTIONS: tuple[Pattern[str], ...] = tuple(
     for pattern in (
         r"^home-(?:album|genre)-[a-z0-9-]+$",
         r"^search-genre-[0-9]+$",
-        r"^discover-(?:genre|album|playlist)-[a-z0-9-]+$",
+        r"^discover-(?:album|playlist)-[a-z0-9-]+$",
         r"^library-playlist-[0-9]+$",
     )
 )
@@ -84,7 +84,6 @@ DETAIL_TARGETS: tuple[tuple[Pattern[str], tuple[str, ...]], ...] = (
     (re.compile(r"^home-album-[a-z0-9-]+$"), ("album-screen", "album-loading", "album-error")),
     (re.compile(r"^home-genre-[a-z0-9-]+$"), ("genre-screen", "genre-loading", "genre-error")),
     (re.compile(r"^search-genre-[0-9]+$"), ("genre-screen", "genre-loading", "genre-error")),
-    (re.compile(r"^discover-genre-[a-z0-9-]+$"), ("genre-screen", "genre-loading", "genre-error")),
     (re.compile(r"^discover-album-[a-z0-9-]+$"), ("album-screen", "album-loading", "album-error")),
     (
         re.compile(r"^discover-playlist-[a-z0-9-]+$"),
@@ -720,7 +719,7 @@ class AndroidSessionQa:
         result = self.find_and_open_detail(
             "discover",
             "discover-screen",
-            (re.compile(r"^discover-(?:genre|album|playlist)-[a-z0-9-]+$"),),
+            (re.compile(r"^discover-(?:album|playlist)-[a-z0-9-]+$"),),
             max_swipes=10,
         )
         self.summary["flows"]["discover"] = result  # type: ignore[index]

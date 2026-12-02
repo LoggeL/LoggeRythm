@@ -996,11 +996,10 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       .toBeUndefined();
   });
 
-  it('respects useReducedMotion on DiscoverScreen jumpToSection', () => {
-    mocks.reducedMotion = true;
+  it('renders Discover as charts, new releases and playlists without genre grid or jump chips', () => {
     const settledList = queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' });
+    // charts, releases (useReleasesSnapshot), ownPlaylists, communityPlaylists
     mocks.useQuery
-      .mockReturnValueOnce(settledList)
       .mockReturnValueOnce(settledList)
       .mockReturnValueOnce(settledList)
       .mockReturnValueOnce(settledList)
@@ -1009,19 +1008,16 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     const tree = DiscoverScreen({
       onOpenAlbum: vi.fn(),
       onOpenArtist: vi.fn(),
-      onOpenGenre: vi.fn(),
       onOpenPlaylist: vi.fn(),
     });
-    const chartsSection = byTestId(tree, 'catalog-section-charts');
-    (chartsSection.props.onLayout as (e: { nativeEvent: { layout: { y: number } } }) => void)({
-      nativeEvent: { layout: { y: 240 } },
-    });
-    const jumpChip = byTestId(tree, 'discover-jump-charts');
-    (jumpChip.props.onPress as () => void)();
-    expect(mocks.scrollRef.current.scrollTo).toHaveBeenCalledWith({
-      y: expect.any(Number),
-      animated: false,
-    });
+    expect(mocks.useQuery).toHaveBeenCalledTimes(4);
+    expect(queryByTestId(tree, 'catalog-section-charts')).not.toBeNull();
+    expect(queryByTestId(tree, 'catalog-section-new-releases')).not.toBeNull();
+    expect(queryByTestId(tree, 'catalog-section-playlists')).not.toBeNull();
+    expect(queryByTestId(tree, 'discover-shortcuts')).toBeNull();
+    expect(queryByTestId(tree, 'discover-jump-charts')).toBeNull();
+    expect(queryByTestId(tree, 'catalog-section-genres')).toBeNull();
+    expect(queryByTestId(tree, 'discover-genre-grid')).toBeNull();
   });
 
   it('gates PartyScreen BackHandler on isFocused and applies bottomInset without double overscan on PartyScreen and RadioScreen TV layouts', () => {

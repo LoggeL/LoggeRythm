@@ -158,14 +158,12 @@ export function DiscoverRoute({ navigation }: SectionProps<'Discover'>) {
   const {
     onOpenAlbum,
     onOpenArtist,
-    onOpenGenre,
     onOpenSummaryPlaylist,
   } = useSectionCallbacks(navigation);
   return (
     <DiscoverScreen
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
-      onOpenGenre={onOpenGenre}
       onOpenPlaylist={onOpenSummaryPlaylist}
     />
   );
