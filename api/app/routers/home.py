@@ -696,6 +696,111 @@ def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_c
         raise to_http(error) from error
 
 
+# Automatic history playlists ("Auf Wiederholung", "Vergessene Favoriten").
+# Both are pure SQL over the user's own `plays` rows — no provider calls.
+_HISTORY_MIX_SIZE = 30
+# Below this many qualifying tracks the history is too thin for a playlist:
+# the mix is left out of the response and clients simply do not show it.
+_HISTORY_MIX_MIN_TRACKS = 5
+_ON_REPEAT_WINDOW = timedelta(days=30)
+_ON_REPEAT_MIN_PLAYS = 2
+_FORGOTTEN_WINDOW_START = timedelta(days=365)
+_FORGOTTEN_WINDOW_END = timedelta(days=90)
+_FORGOTTEN_QUIET_PERIOD = timedelta(days=60)
+_FORGOTTEN_MIN_PLAYS = 3
+
+
+def _play_track_rows(db: Session, user_id: int, *where, min_plays: int):
+    """Per-track play aggregates for `user_id`, most-played first.
+
+    Ties break on the most recent play, then the Deezer id, so the order is
+    stable across requests.
+    """
+    return db.execute(
+        select(
+            Play.deezer_id,
+            func.max(Play.title).label("title"),
+            func.max(Play.artist).label("artist"),
+            func.max(Play.artist_id).label("artist_id"),
+            func.max(Play.artists_json).label("artists_json"),
+            func.max(Play.album).label("album"),
+            func.max(Play.album_id).label("album_id"),
+            func.max(Play.cover_url).label("cover_url"),
+            func.max(Play.duration_sec).label("duration_sec"),
+            func.count(Play.id).label("plays"),
+        )
+        .where(Play.user_id == user_id, Play.deezer_id != "", *where)
+        .group_by(Play.deezer_id)
+        .having(func.count(Play.id) >= min_plays)
+        .order_by(func.count(Play.id).desc(), func.max(Play.played_at).desc(), Play.deezer_id)
+    ).all()
+
+
+def _track_from_play_row(row) -> Track:
+    return Track(
+        id=row.deezer_id,
+        title=row.title or "",
+        artist=row.artist or "",
+        artist_id=row.artist_id or "",
+        artists=load_artists(row.artists_json, row.artist or "", row.artist_id or ""),
+        album=row.album or "",
+        album_id=row.album_id or "",
+        cover=row.cover_url or "",
+        duration_sec=max(int(row.duration_sec or 0), 0),
+    )
+
+
+def _history_shelf(key: str, title: str, subtitle: str, tracks: list[Track]) -> Shelf | None:
+    """The shelf, or None when the history is too thin to make a playlist."""
+    if len(tracks) < _HISTORY_MIX_MIN_TRACKS:
+        return None
+    return Shelf(
+        key=key,
+        title=title,
+        subtitle=subtitle,
+        cover=next((t.cover for t in tracks if t.cover), ""),
+        tracks=tracks,
+    )
+
+
+def _on_repeat_shelf(db: Session, user_id: int, now: datetime) -> Shelf | None:
+    """Auf Wiederholung: the user's most-played tracks of the last 30 days."""
+    rows = _play_track_rows(
+        db, user_id, Play.played_at >= now - _ON_REPEAT_WINDOW, min_plays=_ON_REPEAT_MIN_PLAYS,
+    )[:_HISTORY_MIX_SIZE]
+    return _history_shelf(
+        "on-repeat",
+        "Auf Wiederholung",
+        "Deine meistgehörten Songs der letzten 30 Tage",
+        [_track_from_play_row(r) for r in rows],
+    )
+
+
+def _forgotten_favorites_shelf(db: Session, user_id: int, now: datetime) -> Shelf | None:
+    """Vergessene Favoriten: played a lot 3–12 months ago, silent for 60 days."""
+    recently_played = set(
+        db.scalars(
+            select(Play.deezer_id)
+            .where(Play.user_id == user_id, Play.played_at >= now - _FORGOTTEN_QUIET_PERIOD)
+            .distinct()
+        ).all()
+    )
+    rows = _play_track_rows(
+        db,
+        user_id,
+        Play.played_at >= now - _FORGOTTEN_WINDOW_START,
+        Play.played_at <= now - _FORGOTTEN_WINDOW_END,
+        min_plays=_FORGOTTEN_MIN_PLAYS,
+    )
+    tracks = [_track_from_play_row(r) for r in rows if r.deezer_id not in recently_played]
+    return _history_shelf(
+        "forgotten-favorites",
+        "Vergessene Favoriten",
+        "Songs, die du vor Monaten oft gehört hast – seit 60 Tagen nicht mehr",
+        tracks[:_HISTORY_MIX_SIZE],
+    )
+
+
 @router.get("/personal-mixes", response_model=list[Shelf])
 def personal_mixes(
     user: User | None = Depends(get_current_user_optional),
@@ -704,155 +809,29 @@ def personal_mixes(
     """Zero-latency SQL personal mixes built purely from local history (no external API calls).
 
     Produces up to three shelves:
-    - ``on-repeat``: most-played tracks over the last 30 days
-    - ``forgotten-favorites``: liked or heavily played >90d ago with 0 plays in the last 60d
+    - ``on-repeat`` ("Auf Wiederholung"): up to 30 tracks played at least twice
+      in the last 30 days, most-played first
+    - ``forgotten-favorites`` ("Vergessene Favoriten"): up to 30 tracks played at
+      least three times 3–12 months ago and not at all in the last 60 days
     - ``unheard-cuts``: tracks by followed artists in the local library/cache never played yet
+
+    A history mix with fewer than five qualifying tracks is omitted — the
+    explicit "not enough history" result. Signed-out callers get ``[]``.
     """
     if user is None:
         return []
+    if user.id is None:
+        raise RuntimeError("Personal mixes need a persisted user, but user.id is None")
 
     now = datetime.utcnow()
-    since_30d = now - timedelta(days=30)
-    since_60d = now - timedelta(days=60)
-    before_90d = now - timedelta(days=90)
-    shelves: list[Shelf] = []
-
-    # 1) On Repeat — top played tracks in the last 30 days.
-    repeat_rows = db.execute(
-        select(
-            Play.deezer_id,
-            func.max(Play.title).label("title"),
-            func.max(Play.artist).label("artist"),
-            func.max(Play.artist_id).label("artist_id"),
-            func.max(Play.artists_json).label("artists_json"),
-            func.max(Play.album).label("album"),
-            func.max(Play.album_id).label("album_id"),
-            func.max(Play.cover_url).label("cover_url"),
-            func.max(Play.duration_sec).label("duration_sec"),
-            func.count(Play.id).label("plays"),
+    shelves: list[Shelf] = [
+        shelf
+        for shelf in (
+            _on_repeat_shelf(db, user.id, now),
+            _forgotten_favorites_shelf(db, user.id, now),
         )
-        .where(Play.user_id == user.id, Play.played_at >= since_30d, Play.deezer_id != "")
-        .group_by(Play.deezer_id)
-        .order_by(func.count(Play.id).desc(), func.max(Play.played_at).desc())
-        .limit(30)
-    ).all()
-    multi_play = [r for r in repeat_rows if int(r.plays) >= 2]
-    chosen_repeat = multi_play if multi_play else repeat_rows
-    if chosen_repeat:
-        on_repeat_tracks = [
-            Track(
-                id=r.deezer_id,
-                title=r.title or "",
-                artist=r.artist or "",
-                artist_id=r.artist_id or "",
-                artists=load_artists(r.artists_json, r.artist or "", r.artist_id or ""),
-                album=r.album or "",
-                album_id=r.album_id or "",
-                cover=r.cover_url or "",
-                duration_sec=max(int(r.duration_sec or 0), 0),
-            )
-            for r in chosen_repeat
-        ]
-        shelves.append(
-            Shelf(
-                key="on-repeat",
-                title="Auf Dauerschleife",
-                subtitle="Deine meistgehörten Songs der letzten 30 Tage",
-                cover=next((t.cover for t in on_repeat_tracks if t.cover), ""),
-                tracks=on_repeat_tracks,
-            )
-        )
-
-    # 2) Forgotten Favorites — liked or >=2 plays older than 90d, 0 plays in last 60d.
-    recent_played_ids = set(
-        db.scalars(
-            select(Play.deezer_id)
-            .where(Play.user_id == user.id, Play.played_at >= since_60d)
-            .distinct()
-        ).all()
-    )
-    forgotten_tracks: list[Track] = []
-    seen_forgotten: set[str] = set()
-
-    old_heavy_rows = db.execute(
-        select(
-            Play.deezer_id,
-            func.max(Play.title).label("title"),
-            func.max(Play.artist).label("artist"),
-            func.max(Play.artist_id).label("artist_id"),
-            func.max(Play.artists_json).label("artists_json"),
-            func.max(Play.album).label("album"),
-            func.max(Play.album_id).label("album_id"),
-            func.max(Play.cover_url).label("cover_url"),
-            func.max(Play.duration_sec).label("duration_sec"),
-            func.count(Play.id).label("plays"),
-        )
-        .where(Play.user_id == user.id, Play.played_at <= before_90d, Play.deezer_id != "")
-        .group_by(Play.deezer_id)
-        .having(func.count(Play.id) >= 2)
-        .order_by(func.count(Play.id).desc())
-        .limit(40)
-    ).all()
-    for r in old_heavy_rows:
-        if r.deezer_id in recent_played_ids or r.deezer_id in seen_forgotten:
-            continue
-        seen_forgotten.add(r.deezer_id)
-        forgotten_tracks.append(
-            Track(
-                id=r.deezer_id,
-                title=r.title or "",
-                artist=r.artist or "",
-                artist_id=r.artist_id or "",
-                artists=load_artists(r.artists_json, r.artist or "", r.artist_id or ""),
-                album=r.album or "",
-                album_id=r.album_id or "",
-                cover=r.cover_url or "",
-                duration_sec=max(int(r.duration_sec or 0), 0),
-            )
-        )
-        if len(forgotten_tracks) >= 30:
-            break
-
-    if len(forgotten_tracks) < 30:
-        old_likes = db.scalars(
-            select(Like)
-            .where(Like.user_id == user.id, Like.created_at <= before_90d)
-            .order_by(Like.created_at.desc())
-            .limit(40)
-        ).all()
-        for lk in old_likes:
-            if lk.deezer_id in recent_played_ids or lk.deezer_id in seen_forgotten:
-                continue
-            seen_forgotten.add(lk.deezer_id)
-            artists = load_artists(lk.artists_json, lk.artist)
-            forgotten_tracks.append(
-                Track(
-                    id=lk.deezer_id,
-                    title=lk.title,
-                    artist=lk.artist,
-                    artist_id=artists[0].id if artists else "",
-                    artists=artists,
-                    album=lk.album,
-                    album_id=lk.album_id,
-                    cover=lk.cover_url or "",
-                    duration_sec=lk.duration_sec,
-                    isrc=lk.isrc or "",
-                    loudness_gain_db=lk.loudness_gain_db,
-                )
-            )
-            if len(forgotten_tracks) >= 30:
-                break
-
-    if forgotten_tracks:
-        shelves.append(
-            Shelf(
-                key="forgotten-favorites",
-                title="Wiederentdeckt",
-                subtitle="Frühere Favoriten, die du lange nicht gehört hast",
-                cover=next((t.cover for t in forgotten_tracks if t.cover), ""),
-                tracks=forgotten_tracks,
-            )
-        )
+        if shelf is not None
+    ]
 
     # 3) Unheard Cuts — tracks by followed artists in local library/cache never played by user.
     followed_names = {

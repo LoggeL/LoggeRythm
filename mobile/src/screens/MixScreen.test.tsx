@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   useState: vi.fn(),
   isFocused: true,
   useTvFocusReturn: vi.fn(),
+  findHomeMix: vi.fn(),
+  playbackSelection: vi.fn(),
+  playTracks: vi.fn(),
+  toggleShuffle: vi.fn(),
   tvEnv: {
     isTv: false,
     contentWidth: 360,
@@ -63,18 +67,21 @@ vi.mock('../localization', () => ({
   activeLocale: 'en',
   createRuntimeCatalog: <T extends object>(catalogs: { en: T }) => catalogs.en,
   strings: {
-    common: { retry: 'Retry' },
+    common: { retry: 'Retry', play: 'Play', shuffleAll: 'Shuffle play', trackCount: (n: number) => `${n} tracks` },
+    navigation: { playlists: 'Playlists' },
     home: {
       mixNotFound: 'Mix not found',
       mixes: 'Mixes',
       sectionLoading: (title: string) => `Loading ${title}`,
+      sectionRefreshing: 'Refreshing',
+      sectionEmpty: (title: string) => `${title} is empty`,
     },
   },
 }));
 vi.mock('../player/controller', () => ({
-  playTracks: vi.fn(),
+  playTracks: mocks.playTracks,
   playTrackRow: vi.fn(),
-  toggleShuffle: vi.fn(),
+  toggleShuffle: mocks.toggleShuffle,
 }));
 // The screen is built from the shared scaffold and primitives now. They are
 // only instantiated here, never called, so they stay opaque host elements.
@@ -92,11 +99,11 @@ vi.mock('../components/ui', () => ({
 }));
 vi.mock('./catalogModel', () => ({
   assertTrackCatalogRouteCallbacks: vi.fn(),
-  playbackSelection: vi.fn(),
+  playbackSelection: mocks.playbackSelection,
   trackContextKey: vi.fn(),
 }));
 vi.mock('./homeModel', () => ({
-  findHomeMix: () => null,
+  findHomeMix: mocks.findHomeMix,
 }));
 
 type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
@@ -120,6 +127,7 @@ describe('MixScreen missing-route query state', () => {
     };
     mocks.useAuth.mockReturnValue({ user: { id: 7 } });
     mocks.useState.mockReturnValue([null, vi.fn()]);
+    mocks.findHomeMix.mockReturnValue(null);
   });
 
   it('keeps collection refresh/offline/error state attached when the requested key is absent', () => {
@@ -236,4 +244,40 @@ describe('MixScreen missing-route query state', () => {
       );
     },
   );
+
+  it('offers shuffle beside play on a history mix and starts the queue shuffled', async () => {
+    const tracks = [
+      { id: '10', title: 'A' },
+      { id: '11', title: 'B' },
+    ];
+    const mix = { key: 'on-repeat', title: 'Auf Wiederholung', subtitle: '', cover: '', tracks };
+    mocks.findHomeMix.mockReturnValue(mix);
+    mocks.playbackSelection.mockImplementation((selected: unknown[], startIndex: number) => ({
+      tracks: selected,
+      startIndex,
+    }));
+    mocks.playTracks.mockResolvedValue(undefined);
+    mocks.toggleShuffle.mockResolvedValue(undefined);
+    mocks.useQuery.mockReturnValue({
+      data: [mix],
+      error: null,
+      isPending: false,
+      isFetching: false,
+      isStale: false,
+      fetchStatus: 'idle',
+      refetch: mocks.refetch,
+    });
+
+    const tree = MixScreen({ mixKey: 'on-repeat', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+    const hero = tree.props.hero as React.ReactElement<ElementProps>;
+    const shuffle = hero.props.shuffle as { testID: string; disabled: boolean; onPress: () => void };
+
+    expect(shuffle).toMatchObject({ testID: 'mix-shuffle', disabled: false });
+    expect(hero.props.play).toMatchObject({ testID: 'mix-play-all' });
+    shuffle.onPress();
+    await vi.waitFor(() => expect(mocks.toggleShuffle).toHaveBeenCalledOnce());
+    expect(mocks.playTracks).toHaveBeenCalledWith(tracks, expect.any(Number), {
+      context: { type: 'home', id: 'mix:on-repeat', label: 'Auf Wiederholung' },
+    });
+  });
 });

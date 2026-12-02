@@ -71,7 +71,7 @@ export default function MixScreen(props: MixScreenProps) {
     enabled: validRoute,
   });
   // Hook order (useAuth → useQuery → one useState inside this hook) is pinned by MixScreen.test.
-  const { runtimeError, setRuntimeError, play, playRow } = useCatalogPlayback();
+  const { runtimeError, setRuntimeError, play, playRow, shuffle } = useCatalogPlayback();
   const refetch = () => void mixes.refetch();
 
   if (!validRoute) {
@@ -124,6 +124,12 @@ export default function MixScreen(props: MixScreenProps) {
           eyebrow={strings.navigation.playlists}
           title={mix.title}
           titleTestID="mix-title"
+          shuffle={{
+            testID: 'mix-shuffle',
+            accessibilityLabel: strings.common.shuffleAll,
+            disabled: mix.tracks.length === 0,
+            onPress: () => shuffle(mix.tracks, context),
+          }}
           play={{
             testID: 'mix-play-all',
             accessibilityLabel: strings.common.play,

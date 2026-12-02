@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   getPlaylists: vi.fn(),
   getPlaylist: vi.fn(),
   getStats: vi.fn(),
+  getPersonalMixes: vi.fn(),
   getHomeMixes: vi.fn(),
   getReleaseRadar: vi.fn(),
   getMood: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('../data/repositories', () => ({
     getPlaylists: mocks.getPlaylists,
     getPlaylist: mocks.getPlaylist,
     getStats: mocks.getStats,
+    getPersonalMixes: mocks.getPersonalMixes,
     getHomeMixes: mocks.getHomeMixes,
     getReleaseRadar: mocks.getReleaseRadar,
     getMood: mocks.getMood,
@@ -168,6 +170,7 @@ describe('Android Auto browse-tree publication', () => {
     mocks.getPlaylists.mockResolvedValue([]);
     mocks.getPlaylist.mockRejectedValue(new Error('getPlaylist should not be called'));
     mocks.getStats.mockResolvedValue({ recent: [] });
+    mocks.getPersonalMixes.mockResolvedValue([]);
     mocks.getHomeMixes.mockResolvedValue([]);
     mocks.getReleaseRadar.mockResolvedValue([]);
     mocks.getMood.mockResolvedValue([]);
@@ -592,6 +595,29 @@ describe('Android Auto browse-tree publication', () => {
     for (const fetch of [mocks.getPlaylist, mocks.getHomeMixes, mocks.getReleaseRadar, mocks.getMood]) {
       expect(fetch).not.toHaveBeenCalled();
     }
+  });
+
+  it('inlines the history playlists the server returned after recent plays and skips missing ones', async () => {
+    mocks.getStats.mockResolvedValueOnce({ recent: [{ ...track, played_at: offlineTime }] });
+    mocks.getPersonalMixes.mockResolvedValueOnce([
+      { key: 'unheard-cuts', title: 'Ungehört', subtitle: '', cover: '', tracks: [track] },
+      { key: 'on-repeat', title: 'Auf Wiederholung', subtitle: '', cover: '/api/tracks/3135556/cover', tracks: [track] },
+    ]);
+    await publishBrowseTree();
+    const home = category('library:home');
+    expect(home?.items.map((item) => item.mediaId)).toEqual([
+      'home:recent', 'home:history:on-repeat',
+      'catalog:mix:weekly', 'catalog:mix:chill', 'catalog:mix:discover', 'catalog:radar',
+    ]);
+    expect(home?.items[1]).toMatchObject({
+      title: 'Auf Wiederholung',
+      mediaType: 'playlist',
+      artworkUrl: 'https://music.example.test/api/tracks/3135556/cover',
+      children: [{
+        mediaId: `history:on-repeat:0:${track.id}`,
+        url: { uri: `https://music.example.test/api/tracks/${track.id}/stream` },
+      }],
+    });
   });
 
   it('reports independent index failures while keeping healthy categories', async () => {

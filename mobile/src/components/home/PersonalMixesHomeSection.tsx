@@ -20,7 +20,9 @@ export interface PersonalMixesHomeSectionProps {
 
 /**
  * Dynamic personal mixes shelf on Home (`GET /api/home/personal-mixes`:
- * On Repeat, Forgotten Favorites, Unheard Cuts).
+ * Auf Wiederholung, Vergessene Favoriten, Unheard Cuts). The server leaves out
+ * a history playlist when there is too little listening history, so it simply
+ * gets no card here.
  */
 export function PersonalMixesHomeSection({
   scope,

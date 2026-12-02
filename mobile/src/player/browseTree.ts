@@ -1,7 +1,7 @@
 import Player, { type BrowseCategory, type BrowseItem, type BrowseCatalogSession } from './player';
 import { authenticatedHeadersFor } from '../api/client';
 import { resolveServerUrl } from '../api/url';
-import type { Track } from '../api/types';
+import type { HomeShelf, Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
@@ -223,6 +223,32 @@ function offlineCategoryForScope(scope: string | null): BrowseCategory | null {
   );
 }
 
+const HISTORY_MIX_PREFIX = 'home:history:';
+/** Server keys of the history playlists ("Auf Wiederholung", "Vergessene Favoriten"), in car order. */
+const HISTORY_MIX_KEYS = ['on-repeat', 'forgotten-favorites'] as const;
+
+/**
+ * Inline car folders for the history playlists the server returned. A mix the
+ * server left out (too little history) gets no folder at all.
+ */
+export function historyMixBrowseItems(
+  shelves: readonly HomeShelf[],
+  toItem: (track: Track, mediaId: string) => BrowseItem,
+  artworkUrl: (cover: string) => string | undefined,
+): BrowseItem[] {
+  return HISTORY_MIX_KEYS.flatMap((key) => {
+    const shelf = shelves.find((candidate) => candidate.key === key);
+    if (shelf === undefined || shelf.tracks.length === 0) return [];
+    return [{
+      mediaId: `${HISTORY_MIX_PREFIX}${key}`,
+      title: shelf.title,
+      mediaType: 'playlist' as const,
+      artworkUrl: artworkUrl(shelf.cover),
+      children: shelf.tracks.map((track, i) => toItem(track, `history:${key}:${i}:${track.id}`)),
+    }];
+  });
+}
+
 /** Only the index is fetched on the phone. Media3 loads a remote folder when opened. */
 export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChange = 'all'): Promise<void> {
   const revision = ++publicationRevision;
@@ -249,16 +275,22 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     if (retained.length === 0) change = 'all';
     const categories = new Map(retained.map((category) => [category.mediaId, category]));
     const folder = (mediaId: string, title: string): BrowseItem => ({ mediaId, title, mediaType: 'playlist', children: [] });
-    const previousRecent = categories.get('library:home')?.items.find((item) => item.mediaId === 'home:recent');
-    const homeItems = [
-      ...(previousRecent ? [previousRecent] : []),
+    const previousHome = categories.get('library:home')?.items ?? [];
+    // Recent plays and the history playlists are inlined (their tracks come
+    // with the index); the remaining mixes are folders Media3 loads on open.
+    let recentItem = previousHome.find((item) => item.mediaId === 'home:recent');
+    let historyMixItems = previousHome.filter((item) => item.mediaId.startsWith(HISTORY_MIX_PREFIX));
+    const remoteMixFolders = [
       folder('catalog:mix:weekly', strings.player.autoWeekly),
       folder('catalog:mix:chill', strings.player.autoChill),
       folder('catalog:mix:discover', strings.player.autoDiscover),
       folder('catalog:radar', strings.player.autoReleaseRadar),
     ];
-    categories.set('library:home', { mediaId: 'library:home', title: strings.player.autoHome,
-      contentStyle: 'grid', mediaType: 'folder_mixed', items: homeItems });
+    const setHome = () => categories.set('library:home', {
+      mediaId: 'library:home', title: strings.player.autoHome, contentStyle: 'grid', mediaType: 'folder_mixed',
+      items: [...(recentItem ? [recentItem] : []), ...historyMixItems, ...remoteMixFolders],
+    });
+    setHome();
     categories.set('library:radio', { mediaId: 'library:radio', title: strings.player.autoRadio,
       contentStyle: 'grid', mediaType: 'folder_radio_stations',
       items: (['chill', 'focus', 'workout', 'party'] as const).map((tag) => ({
@@ -349,12 +381,19 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       const stats = await musicRepository.getStats(signal);
       const children = stats.recent.map((play, i) =>
         toItem({ ...play, preview_url: null, rank: 0, release_date: '' }, `recent:${i}:${play.id}`));
-      const items = homeItems.filter((item) => item.mediaId !== 'home:recent');
-      if (children.length) items.unshift({
+      recentItem = children.length ? {
         mediaId: 'home:recent', title: strings.player.autoRecent, mediaType: 'playlist',
         artworkUrl: children[0].artworkUrl, children,
-      });
-      categories.set('library:home', { ...categories.get('library:home')!, items });
+      } : undefined;
+      setHome();
+    }));
+    if (change === 'all') pending.push(update('History playlists', async () => {
+      if (!musicRepository.getPersonalMixes) {
+        throw new Error('HomeRepository.getPersonalMixes is not configured');
+      }
+      const shelves = await musicRepository.getPersonalMixes(signal);
+      historyMixItems = historyMixBrowseItems(shelves, toItem, (cover) => browseArtworkUrl(cover, base));
+      setHome();
     }));
     const outcomes = await Promise.allSettled(pending);
     for (const result of outcomes) {
