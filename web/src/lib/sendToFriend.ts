@@ -7,7 +7,10 @@ import type { Track } from "@/types";
  * shape so a contract drift surfaces instead of rendering placeholder rows.
  */
 
-export type SharedItemType = "track" | "album" | "playlist";
+/** What can be sent now; playlists can no longer be sent to friends. */
+export type SendableItemType = "track" | "album";
+/** What the inbox lists: playlist items received before sending them was removed still show. */
+export type InboxItemType = SendableItemType | "playlist";
 
 export interface SocialUser {
   id: number;
@@ -23,7 +26,7 @@ export interface Friend extends SocialUser {
 export interface InboxEntry {
   id: number;
   sender: SocialUser;
-  item_type: SharedItemType;
+  item_type: InboxItemType;
   item_id: string;
   title: string;
   subtitle: string;
@@ -41,7 +44,7 @@ export interface Inbox {
 
 export interface SendItemRequest {
   recipient_ids: number[];
-  item_type: SharedItemType;
+  item_type: SendableItemType;
   item_id: string;
   title: string;
   subtitle: string;
@@ -50,11 +53,10 @@ export interface SendItemRequest {
   message: string | null;
 }
 
-/** What the send dialog sends: one track, album or LoggeRythm playlist. */
+/** What the send dialog sends: one track or album (playlists can no longer be sent). */
 export type ShareTarget =
   | { kind: "track"; track: Track }
-  | { kind: "album"; albumId: string | number; title: string; artist: string; cover: string | null }
-  | { kind: "playlist"; playlistId: string | number; title: string; owner: string; cover: string | null };
+  | { kind: "album"; albumId: string | number; title: string; artist: string; cover: string | null };
 
 /** Same limit as the server (`MESSAGE_MAX_LENGTH`). */
 /**
@@ -123,14 +125,14 @@ function array<T>(value: unknown, path: string, decode: (item: unknown, path: st
   return value.map((item, index) => decode(item, `${path}[${index}]`));
 }
 
-const ITEM_TYPES: readonly SharedItemType[] = ["track", "album", "playlist"];
+const INBOX_ITEM_TYPES: readonly InboxItemType[] = ["track", "album", "playlist"];
 
-function itemType(value: unknown, path: string): SharedItemType {
+function itemType(value: unknown, path: string): InboxItemType {
   const parsed = string(value, path);
-  if (!ITEM_TYPES.includes(parsed as SharedItemType)) {
-    throw new Error(`${path} muss einer von ${ITEM_TYPES.join(", ")} sein, war „${parsed}“`);
+  if (!INBOX_ITEM_TYPES.includes(parsed as InboxItemType)) {
+    throw new Error(`${path} muss einer von ${INBOX_ITEM_TYPES.join(", ")} sein, war „${parsed}“`);
   }
-  return parsed as SharedItemType;
+  return parsed as InboxItemType;
 }
 
 function decodeSentTrack(value: unknown, path: string): Track {
@@ -223,8 +225,6 @@ export function shareTargetSummary(target: ShareTarget): { title: string; subtit
     }
     case "album":
       return { title: target.title, subtitle: target.artist, cover: target.cover || null };
-    case "playlist":
-      return { title: target.title, subtitle: target.owner, cover: target.cover || null };
   }
 }
 
@@ -261,12 +261,10 @@ export function buildSendRequest(
       return { ...base, item_type: "track", item_id: String(target.track.id), track: target.track };
     case "album":
       return { ...base, item_type: "album", item_id: numericId(target.albumId, "Album"), track: null };
-    case "playlist":
-      return { ...base, item_type: "playlist", item_id: numericId(target.playlistId, "Playlist"), track: null };
   }
 }
 
-export function inboxKindLabel(type: SharedItemType): string {
+export function inboxKindLabel(type: InboxItemType): string {
   return type === "track" ? "Titel" : type === "album" ? "Album" : "Playlist";
 }
 

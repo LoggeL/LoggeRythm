@@ -20,7 +20,7 @@ export interface FollowUserButtonProps {
 
 /**
  * Folgen / Gefolgt on someone else's profile. Following makes them a friend
- * you can send tracks, albums and playlists to (and vice versa).
+ * you can send tracks and albums to (and vice versa).
  */
 export function FollowUserButton({ userId, name }: FollowUserButtonProps) {
   const { user } = useAuth();

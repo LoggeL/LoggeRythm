@@ -7,7 +7,10 @@ import type {
 } from '../../api/generated/contract';
 import type { Track } from '../../api/types';
 
-export type SharedItemType = 'track' | 'album' | 'playlist';
+/** What can be sent now; playlists can no longer be sent to friends. */
+export type SendableItemType = 'track' | 'album';
+/** What the inbox lists: playlist items received before sending them was removed still show. */
+export type InboxItemType = SendableItemType | 'playlist';
 
 export interface SocialUser {
   id: number;
@@ -23,7 +26,7 @@ export interface Friend extends SocialUser {
 export interface InboxEntry {
   id: number;
   sender: SocialUser;
-  item_type: SharedItemType;
+  item_type: InboxItemType;
   item_id: string;
   title: string;
   subtitle: string;
@@ -41,7 +44,7 @@ export interface Inbox {
 
 export interface SendItemRequest {
   recipient_ids: number[];
-  item_type: SharedItemType;
+  item_type: SendableItemType;
   item_id: string;
   title: string;
   subtitle: string;
@@ -92,14 +95,14 @@ function array<T>(value: unknown, path: string, decode: (item: unknown, path: st
   return value.map((item, index) => decode(item, `${path}[${index}]`));
 }
 
-const ITEM_TYPES: readonly SharedItemType[] = ['track', 'album', 'playlist'];
+const INBOX_ITEM_TYPES: readonly InboxItemType[] = ['track', 'album', 'playlist'];
 
-function itemType(value: unknown, path: string): SharedItemType {
+function itemType(value: unknown, path: string): InboxItemType {
   const parsed = string(value, path);
-  if (!ITEM_TYPES.includes(parsed as SharedItemType)) {
-    throw new Error(`${path} must be one of: ${ITEM_TYPES.join(', ')}`);
+  if (!INBOX_ITEM_TYPES.includes(parsed as InboxItemType)) {
+    throw new Error(`${path} must be one of: ${INBOX_ITEM_TYPES.join(', ')}`);
   }
-  return parsed as SharedItemType;
+  return parsed as InboxItemType;
 }
 
 export function decodeSocialUser(value: unknown, path = 'SocialUser'): SocialUser {

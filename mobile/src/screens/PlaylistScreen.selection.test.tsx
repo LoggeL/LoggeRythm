@@ -175,7 +175,7 @@ vi.mock('../components/library/SelectionAddToPlaylistSheet', () => ({
 }));
 vi.mock('../components/PlaylistArtwork', () => ({ resolveBlendMembers: () => null }));
 vi.mock('../components/trackActions', () => ({ showTrackActions: vi.fn() }));
-vi.mock('../social/sendToFriend/shareSheetStore', () => ({ openShareSheet: vi.fn() }));
+vi.mock('../share/outboundShare', () => ({ sharePlaylist: vi.fn() }));
 vi.mock('../connect/activeConnect', () => ({ activeConnectRouter: () => null }));
 vi.mock('../player/queueContract', () => ({ smartShuffleRecommendationTarget: () => 30 }));
 vi.mock('../player/browseTree', () => ({

@@ -92,7 +92,7 @@ import {
   toggleShuffle,
 } from '../player/controller';
 import { smartShuffleRecommendationTarget } from '../player/queueContract';
-import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
+import { sharePlaylist } from '../share/outboundShare';
 import { colors, elevation, layout, radii, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
@@ -1355,12 +1355,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               ? () => {
                   closeSheet();
                   setRuntimeError(null);
-                  openShareSheet({
-                    kind: 'playlist',
-                    playlistId: props.playlistId,
-                    title,
-                    owner: ownerName ?? '',
-                    cover: rawCoverUrl ?? null,
+                  void sharePlaylist(props.playlistId, title).catch(() => {
+                    setRuntimeError(libraryStrings.playlist.shareFailed);
                   });
                 }
               : undefined

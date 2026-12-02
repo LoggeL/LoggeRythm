@@ -6,7 +6,15 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .track import Track
 
-SharedItemType = Literal["track", "album", "playlist"]
+# Items that can be sent now. Playlists can no longer be sent, but playlist
+# items received before that stay in the inbox, so the inbox output keeps them.
+SendableItemType = Literal["track", "album"]
+InboxItemType = Literal["track", "album", "playlist"]
+
+PLAYLIST_SEND_REMOVED = (
+    "Playlists können nicht mehr an Freund:innen gesendet werden; "
+    "sende einzelne Titel oder Alben."
+)
 
 MESSAGE_MAX_LENGTH = 280
 MAX_RECIPIENTS = 20
@@ -39,10 +47,10 @@ class UserSearchResult(Friend):
 
 
 class SendItemRequest(BaseModel):
-    """Send one track, album or playlist to one or more friends."""
+    """Send one track or album to one or more friends."""
 
     recipient_ids: list[int] = Field(min_length=1, max_length=MAX_RECIPIENTS)
-    item_type: SharedItemType
+    item_type: SendableItemType
     item_id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=300)
     subtitle: str = Field(default="", max_length=300)
@@ -52,6 +60,15 @@ class SendItemRequest(BaseModel):
         description="The full track; required when item_type is 'track', else absent.",
     )
     message: str | None = Field(default=None, max_length=MESSAGE_MAX_LENGTH)
+
+    @field_validator("item_type", mode="before")
+    @classmethod
+    def _reject_playlist(cls, value: object) -> object:
+        # Older clients still offer "An Freund:innen senden" for playlists; name
+        # the removal instead of a bare "Input should be 'track' or 'album'".
+        if value == "playlist":
+            raise ValueError(PLAYLIST_SEND_REMOVED)
+        return value
 
     @field_validator("item_id", "title")
     @classmethod
@@ -87,8 +104,8 @@ class SendItemRequest(BaseModel):
                 raise ValueError("track.id must equal item_id")
         elif self.track is not None:
             raise ValueError("track is only allowed when item_type is 'track'")
-        if self.item_type in ("album", "playlist") and not self.item_id.isdigit():
-            raise ValueError(f"{self.item_type} item_id must be numeric")
+        if self.item_type == "album" and not self.item_id.isdigit():
+            raise ValueError("album item_id must be numeric")
         return self
 
 
@@ -99,7 +116,12 @@ class SendItemResult(BaseModel):
 class InboxEntry(BaseModel):
     id: int
     sender: SocialUser
-    item_type: SharedItemType
+    item_type: InboxItemType = Field(
+        description=(
+            "'playlist' only appears on items received before playlists could no "
+            "longer be sent."
+        ),
+    )
     item_id: str
     title: str
     subtitle: str

@@ -18,15 +18,12 @@ import {
   LockIcon,
   LogOutIcon,
   RadioIcon,
-  SendIcon,
   SparklesIcon,
   SpinnerIcon,
   TrashIcon,
   UsersIcon,
 } from "@/components/icons";
 import type { Playlist } from "@/types";
-import { useCanUseSocial } from "@/hooks/useSendToFriend";
-import { openSendToFriend } from "@/store/sendToFriend";
 import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem } from "./CollectionActions";
 import { usePlaylistOffline } from "./usePlaylistOffline";
 import { useSmartShuffle } from "./useSmartShuffle";
@@ -127,7 +124,6 @@ export default function PlaylistActions({
   const visibility = usePlaylistVisibility(id, !!playlist.is_public);
   const queueAll = useQueueAllItem(tracks);
   const smartShuffle = useSmartShuffle(id, tracks, playlist.name);
-  const canSend = useCanUseSocial();
   const exportItems = useDownloadMenuItems(
     "Als MP3-ZIP exportieren",
     (templateId) => playlistExportUrl(id, templateId),
@@ -161,20 +157,6 @@ export default function PlaylistActions({
       icon: <RadioIcon width={18} height={18} />,
       disabled: startingRadio,
       onClick: () => void handleStartRadio(),
-    });
-  }
-  if (canSend) {
-    items.push({
-      label: "An Freund:in senden…",
-      icon: <SendIcon width={18} height={18} />,
-      onClick: () =>
-        openSendToFriend({
-          kind: "playlist",
-          playlistId: playlist.id,
-          title: playlist.name,
-          owner: playlist.owner_name ?? "",
-          cover: playlist.cover_url || null,
-        }),
     });
   }
   if (canEdit && tracks.length > 1 && onDeduplicate) {

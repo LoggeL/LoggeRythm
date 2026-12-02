@@ -161,7 +161,7 @@ describe('ProfileOverviewNavigation', () => {
       accountStrings.profile.insightsTitle,
       accountStrings.profile.insightsSummary,
       'Gesendet an dich',
-      'Titel, Alben und Playlists von Freund:innen',
+      'Titel und Alben von Freund:innen',
     ]);
     expect(queryByTestId(read, 'profile-open-inbox-unread-dot')).toBeNull();
 

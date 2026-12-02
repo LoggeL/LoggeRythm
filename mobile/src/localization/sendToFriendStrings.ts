@@ -36,7 +36,7 @@ const catalogs = {
     },
     inbox: {
       title: 'Gesendet an dich',
-      summary: 'Titel, Alben und Playlists von Freund:innen',
+      summary: 'Titel und Alben von Freund:innen',
       unreadSummary: (count: number) => `${count} neu`,
       empty: 'Noch nichts erhalten',
       emptyBody: 'Wenn dir jemand Musik sendet, erscheint sie hier.',
@@ -61,7 +61,7 @@ const catalogs = {
       saveFailed: 'Einstellung konnte auf diesem Gerät nicht gespeichert werden.',
       loadFailed: 'Einstellung konnte nicht gelesen werden.',
       channelName: 'Von Freund:innen',
-      channelDescription: 'Titel, Alben und Playlists, die dir Freund:innen senden.',
+      channelDescription: 'Titel und Alben, die dir Freund:innen senden.',
       notificationTitle: (name: string, title: string) => `${name} hat dir ${title} geschickt`,
       summaryTitle: (count: number) =>
         count === 1 ? '1 neue Empfehlung von Freund:innen' : `${count} neue Empfehlungen von Freund:innen`,
@@ -113,7 +113,7 @@ const catalogs = {
     },
     inbox: {
       title: 'Sent to you',
-      summary: 'Tracks, albums and playlists from friends',
+      summary: 'Tracks and albums from friends',
       unreadSummary: (count: number) => `${count} new`,
       empty: 'Nothing received yet',
       emptyBody: 'When someone sends you music, it shows up here.',
@@ -138,7 +138,7 @@ const catalogs = {
       saveFailed: 'The setting could not be saved on this device.',
       loadFailed: 'The setting could not be read.',
       channelName: 'From friends',
-      channelDescription: 'Tracks, albums and playlists friends send you.',
+      channelDescription: 'Tracks and albums friends send you.',
       notificationTitle: (name: string, title: string) => `${name} sent you ${title}`,
       summaryTitle: (count: number) =>
         count === 1 ? '1 new recommendation from friends' : `${count} new recommendations from friends`,

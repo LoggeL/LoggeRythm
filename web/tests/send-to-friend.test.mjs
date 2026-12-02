@@ -33,16 +33,13 @@ test("a track request carries the full track, trimmed message and multi-artist c
   assert.equal(request.track.title, "Über den Wolken");
 });
 
-test("album and playlist requests have no track, numeric ids and drop an empty message", () => {
+test("album requests have no track, numeric ids and drop an empty message", () => {
   const album = buildSendRequest({ kind: "album", albumId: 302127, title: "Discovery", artist: "Daft Punk", cover: "" }, [2], "   ");
   assert.equal(album.item_type, "album");
   assert.equal(album.item_id, "302127");
   assert.equal(album.track, null);
   assert.equal(album.cover_url, null);
   assert.equal(album.message, null);
-  const playlist = buildSendRequest({ kind: "playlist", playlistId: "42", title: "Sommer", owner: "Jo", cover: null }, [2], "");
-  assert.equal(playlist.item_id, "42");
-  assert.equal(playlist.subtitle, "Jo");
 });
 
 test("building a request fails loudly instead of sending something broken", () => {

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "99b74f3da590eb3fc7df5aa32a838726e61a91577a7e5f65ce9c0de3d662207e" as const;
+export const GENERATED_OPENAPI_SHA256 = "5512d38c9185b977f7ba96ac77dc9cb4a7f8584e530f050e4545e1e5fadb71cb" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1262,7 +1262,7 @@ export interface SavedAlbumOutWire {
 export interface SendItemRequestWire {
   cover_url?: string | null;
   item_id: string;
-  item_type: "track" | "album" | "playlist";
+  item_type: "track" | "album";
   message?: string | null;
   recipient_ids: number[];
   subtitle?: string;
