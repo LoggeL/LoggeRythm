@@ -235,11 +235,7 @@ export interface StringCatalog {
       monthsAgo: (months: number) => string;
     };
     becauseYouListened: string;
-    chartCollections: string;
     charts: string;
-    newReleases: string;
-    communityPlaylists: string;
-    genres: string;
     lastUpdated: (date: string) => string;
     sectionLoading: (title: string) => string;
     sectionEmpty: (title: string) => string;
@@ -253,15 +249,9 @@ export interface StringCatalog {
     playTrack: (title: string, artist: string) => string;
     playShelf: (title: string, count: number) => string;
     openShelf: (title: string, count: number) => string;
-    openAlbum: (title: string, artist: string) => string;
     openArtist: (name: string) => string;
-    openGenre: (name: string) => string;
-    albumBy: (artist: string) => string;
     playFailed: string;
     continueListening: string;
-    continueEmptyTitle: string;
-    continueEmptyMessage: string;
-    continueEmptyAction: string;
     radarEmptyTitle: string;
   };
   radio: {
@@ -908,8 +898,6 @@ export interface StringCatalog {
     loading: string;
     emptyTitle: string;
     emptyDetail: string;
-    shuffle: string;
-    restoreOrder: string;
     clearUpcoming: string;
     clearUpcomingHint: string;
     clearUpcomingFailed: string;
@@ -1593,11 +1581,7 @@ export const de: StringCatalog = {
       monthsAgo: (months) => `vor ${months} Monaten`,
     },
     becauseYouListened: 'Weil du das gehört hast',
-    chartCollections: 'Chart-Sammlungen',
     charts: 'Charts',
-    newReleases: 'Neue Veröffentlichungen',
-    communityPlaylists: 'Playlists der Community',
-    genres: 'Genres',
     lastUpdated: (date) => `Stand ${date}`,
     sectionLoading: (title) => `${title} wird geladen…`,
     sectionEmpty: (title) => `Für „${title}“ sind gerade keine Inhalte verfügbar.`,
@@ -1611,15 +1595,9 @@ export const de: StringCatalog = {
     playTrack: (title, artist) => `${title} von ${artist} abspielen`,
     playShelf: (title, count) => `${title} abspielen, ${count} Titel`,
     openShelf: (title, count) => `${title} öffnen, ${count} Titel`,
-    openAlbum: (title, artist) => `Album „${title}“ von ${artist} öffnen`,
     openArtist: (name) => `${name} öffnen`,
-    openGenre: (name) => `Genre ${name} öffnen`,
-    albumBy: (artist) => `von ${artist}`,
     playFailed: 'Wiedergabe der Startseite fehlgeschlagen',
     continueListening: 'Weiterhören',
-    continueEmptyTitle: 'Noch nichts gehört',
-    continueEmptyMessage: 'Starte einen Titel – hier geht es danach direkt weiter.',
-    continueEmptyAction: 'Musik suchen',
     radarEmptyTitle: 'Dein Radar ist noch leer',
   },
   radio: {
@@ -2295,8 +2273,6 @@ export const de: StringCatalog = {
     loading: 'Warteschlange wird geladen…',
     emptyTitle: 'Deine Warteschlange ist leer.',
     emptyDetail: 'Füge einen Titel aus der Suche oder Mediathek hinzu.',
-    shuffle: 'Mischen',
-    restoreOrder: 'Reihenfolge',
     clearUpcoming: 'Nächste löschen',
     clearUpcomingHint: 'Entfernt alle Titel nach dem aktuell wiedergegebenen Titel',
     clearUpcomingFailed: 'Die nächsten Titel konnten nicht gelöscht werden',
@@ -2945,8 +2921,7 @@ export const en: StringCatalog = {
       oneWeekAgo: '1 week ago', weeksAgo: (weeks) => `${weeks} weeks ago`,
       oneMonthAgo: '1 month ago', monthsAgo: (months) => `${months} months ago`,
     },
-    becauseYouListened: 'Because you listened', chartCollections: 'Chart collections', charts: 'Charts',
-    newReleases: 'New releases', communityPlaylists: 'Community playlists', genres: 'Genres',
+    becauseYouListened: 'Because you listened', charts: 'Charts',
     lastUpdated: (date) => `Updated ${date}`,
     sectionLoading: (title) => `Loading ${title}…`,
     sectionEmpty: (title) => `There is nothing available for “${title}” right now.`,
@@ -2959,14 +2934,9 @@ export const en: StringCatalog = {
     playTrack: (title, artist) => `Play ${title} by ${artist}`,
     playShelf: (title, count) => `Play ${title}, ${count} tracks`,
     openShelf: (title, count) => `Open ${title}, ${count} tracks`,
-    openAlbum: (title, artist) => `Open album ${title} by ${artist}`,
     openArtist: (name) => `Open artist ${name}`,
-    openGenre: (name) => `Open ${name} genre`, albumBy: (artist) => `by ${artist}`,
     playFailed: 'Home playback failed',
     continueListening: 'Jump back in',
-    continueEmptyTitle: 'Nothing played yet',
-    continueEmptyMessage: 'Play a track and pick up right here afterwards.',
-    continueEmptyAction: 'Find music',
     radarEmptyTitle: 'Your radar is still empty',
   },
   radio: {
@@ -3561,7 +3531,7 @@ export const en: StringCatalog = {
     title: 'Queue', upcomingCount: (count) => `${count} upcoming ${count === 1 ? 'track' : 'tracks'}`,
     close: 'Close queue', done: 'Done', loading: 'Loading the native queue…',
     emptyTitle: 'Your queue is empty.', emptyDetail: 'Add a track from Search or Library.',
-    shuffle: 'Shuffle', restoreOrder: 'Restore order', clearUpcoming: 'Clear upcoming',
+    clearUpcoming: 'Clear upcoming',
     clearUpcomingHint: 'Removes every track after the currently playing track',
     clearUpcomingFailed: 'Clearing upcoming tracks failed', manualPriority: 'MANUALLY QUEUED',
     shuffleEnabled: 'Context tracks shuffled. Manually queued tracks remain first.',

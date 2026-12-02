@@ -886,12 +886,28 @@ class _SafeAdb:
             interactive=False,
             direction="up",
         )
+        # The server origin lives in Profile -> Konto & App (account details
+        # card), not on the compact overview header.
+        self.tap("profile-nav-account-app", "open-account-app", direction="up")
+        self._find_with_scroll(
+            "profile-account-app-screen",
+            "profile-account-app-screen",
+            interactive=False,
+            direction="up",
+        )
         if not self._field_text_contains(
             "profile-server-origin",
             origin,
             "profile-origin",
         ):
-            raise CandidateFailure("Profile did not render the full custom origin")
+            raise CandidateFailure("Konto & App did not render the full custom origin")
+        self._adb(("shell", "input", "keyevent", "KEYCODE_BACK"), timeout=20)
+        self._find_with_scroll(
+            "profile-screen",
+            "profile-back-from-account-app",
+            interactive=False,
+            direction="down",
+        )
         self._adb(("shell", "input", "keyevent", "KEYCODE_BACK"), timeout=20)
         self.wait_authenticated("profile-back")
 

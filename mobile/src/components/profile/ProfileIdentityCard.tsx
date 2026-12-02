@@ -10,7 +10,10 @@ export interface ProfileIdentityCardProps {
   user: User;
   avatarUri: string | null;
   serverOrigin: string;
-  /** Compact horizontal header for the Profile overview; secondary metadata lives in Account & App. */
+  /**
+   * Compact horizontal header for the Profile overview; secondary metadata
+   * (including the server origin) lives in Account & App.
+   */
   compact?: boolean;
 }
 
@@ -44,9 +47,10 @@ function Badge({
  * ProfileIdentityCard is the hero of the profile screen: the avatar (the
  * uploaded picture, or the initials when none is set), name, email, and the
  * server this account lives on. In compact mode (used on the Profile overview)
- * it renders a tight horizontal header so the quick actions and all settings
- * destinations remain visible above the MiniPlayer; secondary account metadata
- * (role/approval badges and the web-only avatar note) moves to
+ * it renders a tight horizontal header (avatar, name, email) so the quick actions
+ * and all settings destinations remain visible above the MiniPlayer; secondary
+ * account metadata (role/approval badges, server origin and the web-only avatar
+ * note) moves to
  * `ProfileAccountDetailsCard` inside Account & App.
  */
 export function ProfileIdentityCard({
@@ -92,10 +96,6 @@ export function ProfileIdentityCard({
             numberOfLines={1}
           >
             {user.email}
-          </AppText>
-          {/* Never truncated: on-device QA asserts the full origin. */}
-          <AppText testID="profile-server-origin" variant="caption" color="muted">
-            {strings.profile.serverOrigin(serverOrigin)}
           </AppText>
         </View>
       </View>

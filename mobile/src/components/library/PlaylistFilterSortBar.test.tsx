@@ -1,15 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../api/types';
-import { filterAndSortPlaylistTracks } from './PlaylistFilterSortBar';
+import { libraryStrings } from '../../screens/libraryStrings';
+import { byTestId, queryByTestId } from '../../test/render';
+import {
+  PLAYLIST_SORT_OPTIONS,
+  PlaylistFilterSortBarView,
+  filterAndSortPlaylistTracks,
+  playlistSortLabel,
+} from './PlaylistFilterSortBar';
 
 vi.mock('react-native', () => ({
+  ActivityIndicator: 'ActivityIndicator',
+  Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
+  Text: 'Text',
   TextInput: 'TextInput',
   View: 'View',
 }));
-vi.mock('../ui', () => ({
-  ActionButton: 'ActionButton',
-  FilterChip: 'FilterChip',
+vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../ui', async (original) => ({
+  ...(await original<typeof import('../ui')>()),
+  BottomSheet: 'BottomSheet',
 }));
 
 const makeTrack = (
@@ -58,5 +69,73 @@ describe('filterAndSortPlaylistTracks', () => {
       filterAndSortPlaylistTracks(tracks, '', 'duration').map((row) => row.track.id),
     ).toEqual(['2', '3', '1']);
     expect(tracks.map((track) => track.id)).toEqual(['1', '2', '3']);
+  });
+});
+
+describe('PlaylistFilterSortBarView', () => {
+  const baseProps = {
+    query: '',
+    onChangeQuery: vi.fn(),
+    canQuickAdd: false,
+  };
+
+  it('shows one chip for the active sort and offers every sort in a sheet', () => {
+    const onChangeSort = vi.fn();
+    const onOpenSortSheet = vi.fn();
+    const onCloseSortSheet = vi.fn();
+    const rendered = PlaylistFilterSortBarView({
+      ...baseProps,
+      sort: 'artist',
+      onChangeSort,
+      sortSheetOpen: true,
+      onOpenSortSheet,
+      onCloseSortSheet,
+    });
+
+    const chip = byTestId(rendered, 'playlist-sort-open');
+    expect(chip.props.accessibilityState).toEqual({ selected: true, disabled: false });
+    expect(chip.props.accessibilityLabel).toBe(
+      `${libraryStrings.playlist.sortLabel}: ${libraryStrings.playlist.sortArtist}`,
+    );
+    (chip.props.onPress as () => void)();
+    expect(onOpenSortSheet).toHaveBeenCalledOnce();
+
+    const sheet = byTestId(rendered, 'playlist-sort-sheet');
+    expect(sheet.props).toMatchObject({
+      visible: true,
+      title: libraryStrings.playlist.sortLabel,
+      closeLabel: libraryStrings.playlist.sortSheetClose,
+      onClose: onCloseSortSheet,
+    });
+    for (const option of PLAYLIST_SORT_OPTIONS) {
+      expect(byTestId(rendered, `playlist-sort-${option}`).props).toMatchObject({
+        accessibilityRole: 'radio',
+        accessibilityLabel: playlistSortLabel(option),
+        accessibilityState: { checked: option === 'artist', disabled: false },
+      });
+    }
+
+    (byTestId(rendered, 'playlist-sort-duration').props.onPress as () => void)();
+    expect(onChangeSort).toHaveBeenCalledExactlyOnceWith('duration');
+    expect(onCloseSortSheet).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the sort options out of the bar itself and marks the default sort unselected', () => {
+    const rendered = PlaylistFilterSortBarView({
+      ...baseProps,
+      sort: 'custom',
+      onChangeSort: vi.fn(),
+      sortSheetOpen: false,
+      onOpenSortSheet: vi.fn(),
+      onCloseSortSheet: vi.fn(),
+    });
+
+    expect(byTestId(rendered, 'playlist-sort-sheet').props.visible).toBe(false);
+    const chip = byTestId(rendered, 'playlist-sort-open');
+    expect(chip.props.accessibilityState).toEqual({ selected: false, disabled: false });
+    expect(chip.props.accessibilityLabel).toBe(
+      `${libraryStrings.playlist.sortLabel}: ${libraryStrings.playlist.sortCustom}`,
+    );
+    expect(queryByTestId(rendered, 'playlist-quick-add')).toBeNull();
   });
 });

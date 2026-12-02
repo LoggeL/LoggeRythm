@@ -1,11 +1,4 @@
-import type {
-  AlbumSummary,
-  DeezerId,
-  Genre,
-  HomeShelf,
-  PlaylistSummary,
-  ReleaseRadarEntry,
-} from '../api/types';
+import type { DeezerId, HomeShelf, ReleaseRadarEntry } from '../api/types';
 import type { RecentPlay } from '../domain/listeningStats';
 import { deezerReferenceIdFromRouteValue } from '../navigationLinks';
 import type { QueueContext } from '../player/queueContract';
@@ -34,16 +27,6 @@ export interface HomeArtistRouteParams {
   name?: string;
 }
 
-export interface HomeGenreRouteParams {
-  genreId: DeezerId;
-  name: string;
-}
-
-export interface HomePlaylistRouteParams {
-  playlistId: number;
-  name: string;
-}
-
 export interface HomeMixRouteParams {
   mixKey: string;
   title?: string;
@@ -52,11 +35,8 @@ export interface HomeMixRouteParams {
 export interface HomeRouteCallbacks {
   onOpenAlbum: (params: HomeAlbumRouteParams) => void;
   onOpenArtist: (params: HomeArtistRouteParams) => void;
-  onOpenGenre: (params: HomeGenreRouteParams) => void;
-  onOpenPlaylist: (params: HomePlaylistRouteParams) => void;
   onOpenMix: (params: HomeMixRouteParams) => void;
   onOpenRadar: () => void;
-  onOpenSearch: () => void;
 }
 
 export interface RadarRelativeDateCopy {
@@ -100,27 +80,7 @@ export interface RecentCatalogRoutes {
 export type HomePlaybackSource =
   | { kind: 'mood'; moodKey: HomeMoodKey; label: string }
   | { kind: 'release-radar'; label: string }
-  | { kind: 'because'; shelf: Pick<HomeShelf, 'key' | 'title'> }
-  | { kind: 'chart-collection'; shelf: Pick<HomeShelf, 'key' | 'title'> }
-  | { kind: 'charts'; label: string };
-
-/** Preserve catalog identities instead of deriving a destination from display text. */
-export function homeAlbumRoute(
-  album: Pick<AlbumSummary, 'id' | 'title'>,
-): HomeAlbumRouteParams {
-  const albumId = normalizedId(album.id);
-  if (albumId === null) throw new Error('Home album id must not be empty');
-  const title = optionalLabel(album.title);
-  return { albumId, ...(title === undefined ? {} : { title }) };
-}
-
-export function homeGenreRoute(genre: Pick<Genre, 'id' | 'name'>): HomeGenreRouteParams {
-  const genreId = normalizedId(genre.id);
-  if (genreId === null) throw new Error('Home genre id must not be empty');
-  const name = genre.name.trim();
-  if (name.length === 0) throw new Error('Home genre name must not be empty');
-  return { genreId, name };
-}
+  | { kind: 'because'; shelf: Pick<HomeShelf, 'key' | 'title'> };
 
 function requiredContextLabel(value: string): string {
   const label = value.trim();
@@ -152,31 +112,7 @@ export function homeQueueContext(source: HomePlaybackSource): QueueContext {
         id: `because:${requireHomeMixKey(source.shelf.key)}`,
         label: requiredContextLabel(source.shelf.title),
       };
-    case 'chart-collection':
-      return {
-        type: 'chart',
-        id: `collection:${requireHomeMixKey(source.shelf.key)}`,
-        label: requiredContextLabel(source.shelf.title),
-      };
-    case 'charts':
-      return {
-        type: 'chart',
-        id: 'home',
-        label: requiredContextLabel(source.label),
-      };
   }
-}
-
-/** Preserve the public-playlist identity used by the shared detail route. */
-export function homePlaylistRoute(
-  playlist: Pick<PlaylistSummary, 'id' | 'name'>,
-): HomePlaylistRouteParams {
-  if (!Number.isSafeInteger(playlist.id) || playlist.id <= 0) {
-    throw new Error(`Home public playlist id must be a positive integer; received ${playlist.id}`);
-  }
-  const name = playlist.name.trim();
-  if (name.length === 0) throw new Error('Home public playlist name must not be empty');
-  return { playlistId: playlist.id, name };
 }
 
 export function requireHomeMixKey(value: string): string {
@@ -391,14 +327,11 @@ export function assertHomeRouteCallbacks(value: unknown): asserts value is HomeR
     value === null ||
     typeof (value as Partial<HomeRouteCallbacks>).onOpenAlbum !== 'function' ||
     typeof (value as Partial<HomeRouteCallbacks>).onOpenArtist !== 'function' ||
-    typeof (value as Partial<HomeRouteCallbacks>).onOpenGenre !== 'function' ||
-    typeof (value as Partial<HomeRouteCallbacks>).onOpenPlaylist !== 'function' ||
     typeof (value as Partial<HomeRouteCallbacks>).onOpenMix !== 'function' ||
-    typeof (value as Partial<HomeRouteCallbacks>).onOpenRadar !== 'function' ||
-    typeof (value as Partial<HomeRouteCallbacks>).onOpenSearch !== 'function'
+    typeof (value as Partial<HomeRouteCallbacks>).onOpenRadar !== 'function'
   ) {
     throw new Error(
-      'HomeScreen requires onOpenAlbum, onOpenArtist, onOpenGenre, onOpenPlaylist, onOpenMix, onOpenRadar, and onOpenSearch route callbacks',
+      'HomeScreen requires onOpenAlbum, onOpenArtist, onOpenMix, and onOpenRadar route callbacks',
     );
   }
 }

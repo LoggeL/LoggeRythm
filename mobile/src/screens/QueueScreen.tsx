@@ -40,7 +40,6 @@ import {
   effectiveMoveQueueItem,
   effectiveRemoveQueueItem,
   effectiveSkipToIndex,
-  effectiveToggleShuffle,
 } from '../connect/effectivePlayback';
 import { usePartySession } from '../party/partyRuntime';
 import { useTrackPresentationResolver } from '../components/player/TrackPresentationProvider';
@@ -261,26 +260,23 @@ interface QueueToolProps {
   label: string;
   accessibilityLabel: string;
   accessibilityHint?: string;
-  /** Present for mode toggles only; reported as `checked`. */
-  checked?: boolean;
   busy: boolean;
   disabled: boolean;
   onPress: () => void;
 }
 
-/** Labelled queue command pill. A toggle reports `checked`, which ActionButton cannot. */
+/** Labelled queue command pill. */
 function QueueTool({
   testID,
   icon,
   label,
   accessibilityLabel,
   accessibilityHint,
-  checked,
   busy,
   disabled,
   onPress,
 }: QueueToolProps) {
-  const foreground = checked === true ? colors.accentSoft : colors.textPrimary;
+  const foreground = colors.textPrimary;
   const focusController = useMemo(() => createFocusRingController(), []);
   return (
     <Pressable
@@ -288,7 +284,7 @@ function QueueTool({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={checked === undefined ? { busy, disabled } : { checked, busy, disabled }}
+      accessibilityState={{ busy, disabled }}
       disabled={disabled}
       focusable={!disabled}
       onFocus={() => focusController.setFocused(true)}
@@ -299,7 +295,6 @@ function QueueTool({
       }}
       style={({ pressed }) => [
         styles.tool,
-        checked === true ? styles.toolChecked : null,
         pressed ? styles.pressed : null,
         disabled ? styles.disabled : null,
       ]}
@@ -310,6 +305,35 @@ function QueueTool({
       </AppText>
       <FocusRingOverlay controller={focusController} borderRadius={radii.pill} disabled={disabled} />
     </Pressable>
+  );
+}
+
+/**
+ * Queue commands. Shuffle lives only on the Now Playing transport, so the
+ * queue offers just "clear upcoming" here.
+ */
+export function QueueSurfaceTools({
+  busy,
+  clearDisabled,
+  onClearUpcoming,
+}: {
+  busy: boolean;
+  clearDisabled: boolean;
+  onClearUpcoming: () => void;
+}) {
+  return (
+    <View testID="queue-tools" style={styles.tools}>
+      <QueueTool
+        testID="queue-clear-upcoming"
+        icon="playlist-remove"
+        label={strings.queue.clearUpcoming}
+        accessibilityLabel={strings.queue.clearUpcoming}
+        accessibilityHint={strings.queue.clearUpcomingHint}
+        busy={busy}
+        disabled={clearDisabled}
+        onPress={onClearUpcoming}
+      />
+    </View>
   );
 }
 
@@ -447,7 +471,7 @@ export function QueueSurface({
       : null;
   const playerError = usePlayerError();
   const { presentationFor } = useTrackPresentationResolver();
-  const { queue: localQueue, status: snapshotStatus, shuffle: localShuffle, setShuffle, refresh: refreshQueue } =
+  const { queue: localQueue, status: snapshotStatus, setShuffle, refresh: refreshQueue } =
     useQueueSnapshot();
   const queue = useMemo(() => {
     if (remotePlayback === null) return localQueue;
@@ -468,7 +492,6 @@ export function QueueSurface({
         : null;
     return { rows: remoteRows, activeIndex: activeIdx };
   }, [localQueue, remotePlayback]);
-  const shuffle = remotePlayback !== null ? remotePlayback.shuffle : localShuffle;
   const [mutationPending, setMutationPending] = useState(false);
   const mutationLock = useRef(false);
   const autoRadioEnabled = useAutoRadioEnabled();
@@ -738,9 +761,6 @@ export function QueueSurface({
       : rows.findIndex((candidate) => candidate.stableId === draggingId);
 
   const upcomingCount = presentation.upcomingCount;
-  const upcomingContextCount = presentation.sections
-    .filter((section) => section.kind === 'context')
-    .reduce((total, section) => total + section.data.length, 0);
   const lastRow = rows.length === 0 ? null : rows[rows.length - 1];
   const tailContinuation = queueTailContinuation({
     lastRowIsRadio: lastRow === null || queue.activeIndex === null ? null : lastRow.radio,
@@ -766,7 +786,6 @@ export function QueueSurface({
       setAutoplayBusy(false);
     });
   };
-  const canToggleShuffle = queue.activeIndex !== null && (shuffle || upcomingContextCount > 1);
   const canClearUpcoming = upcomingCount > 0;
   const transparent = embedded ? styles.transparent : null;
 
@@ -810,42 +829,17 @@ export function QueueSurface({
         tvPreferredCloseFocus={!embedded && tv.isTv && isFocused}
       />
 
-      <View testID="queue-tools" style={styles.tools}>
-        <QueueTool
-          testID="queue-shuffle"
-          icon="shuffle-variant"
-          label={shuffle ? strings.queue.restoreOrder : strings.queue.shuffle}
-          accessibilityLabel={
-            shuffle ? strings.player.disableShuffle : strings.player.enableShuffle
-          }
-          checked={shuffle}
-          busy={mutationPending}
-          disabled={editLocked || !canToggleShuffle}
-          onPress={() =>
-            void runMutation(strings.player.shuffleFailed, async () => {
-              const enabled = await effectiveToggleShuffle(expectedStableIds);
-              setShuffle(enabled);
-              return enabled ? strings.queue.shuffleEnabled : strings.queue.orderRestored;
-            })
-          }
-        />
-        <QueueTool
-          testID="queue-clear-upcoming"
-          icon="playlist-remove"
-          label={strings.queue.clearUpcoming}
-          accessibilityLabel={strings.queue.clearUpcoming}
-          accessibilityHint={strings.queue.clearUpcomingHint}
-          busy={mutationPending}
-          disabled={editLocked || !canClearUpcoming}
-          onPress={() =>
-            void runMutation(strings.queue.clearUpcomingFailed, async () => {
-              await effectiveClearUpcoming(expectedStableIds);
-              setShuffle(isContextShuffleEnabled());
-              return strings.queue.clearedUpcoming(upcomingCount);
-            })
-          }
-        />
-      </View>
+      <QueueSurfaceTools
+        busy={mutationPending}
+        clearDisabled={editLocked || !canClearUpcoming}
+        onClearUpcoming={() =>
+          void runMutation(strings.queue.clearUpcomingFailed, async () => {
+            await effectiveClearUpcoming(expectedStableIds);
+            setShuffle(isContextShuffleEnabled());
+            return strings.queue.clearedUpcoming(upcomingCount);
+          })
+        }
+      />
 
       {remoteActiveDevice !== null ? (
         <PartyNotice
@@ -1023,7 +1017,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   tool: {
-    flex: 1,
     minHeight: metrics.minimumTouchTarget,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1033,7 +1026,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colors.fill,
   },
-  toolChecked: { backgroundColor: colors.accentSubtle },
   toolLabel: { flexShrink: 1 },
   pressed: { opacity: opacity.pressed },
   disabled: { opacity: opacity.disabled },

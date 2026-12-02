@@ -306,11 +306,12 @@ describe('navigation shell & TV rail integration', () => {
 
     expect(second.props.onOpenAlbum).toBe(first.props.onOpenAlbum);
     expect(second.props.onOpenArtist).toBe(first.props.onOpenArtist);
-    expect(second.props.onOpenGenre).toBe(first.props.onOpenGenre);
-    expect(second.props.onOpenPlaylist).toBe(first.props.onOpenPlaylist);
     expect(second.props.onOpenMix).toBe(first.props.onOpenMix);
     expect(second.props.onOpenRadar).toBe(first.props.onOpenRadar);
-    expect(second.props.onOpenSearch).toBe(first.props.onOpenSearch);
+    // Home is the personal page: search lives in its tab, catalog shelves on Entdecken.
+    expect(second.props).not.toHaveProperty('onOpenSearch');
+    expect(second.props).not.toHaveProperty('onOpenGenre');
+    expect(second.props).not.toHaveProperty('onOpenPlaylist');
   });
 
   it('memoizes ProfileRoute callbacks and routes cleanly to all thematic settings pages and Insights', () => {

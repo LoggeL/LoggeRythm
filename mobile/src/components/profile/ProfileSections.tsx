@@ -9,4 +9,3 @@ export {
   type ProfileAccountDetailsCardProps,
   type ProfileIdentityCardProps,
 } from './ProfileIdentityCard';
-export { SleepTimerPanel } from './SleepTimerPanel';

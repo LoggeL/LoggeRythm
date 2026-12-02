@@ -9,11 +9,8 @@ import {
   formatRadarReason,
   formatRadarReleaseDate,
   greetingKeyForHour,
-  homeAlbumRoute,
   homeDisplayName,
-  homeGenreRoute,
   homeMixRoute,
-  homePlaylistRoute,
   homeQueueContext,
   homeRecentShelf,
   joinRadarFacts,
@@ -89,11 +86,8 @@ describe('home model', () => {
       assertHomeRouteCallbacks({
         onOpenAlbum: () => undefined,
         onOpenArtist: () => undefined,
-        onOpenGenre: () => undefined,
-        onOpenPlaylist: () => undefined,
         onOpenMix: () => undefined,
         onOpenRadar: () => undefined,
-        onOpenSearch: () => undefined,
       }),
     ).not.toThrow();
   });
@@ -109,32 +103,6 @@ describe('home model', () => {
       album: { albumId: '00017', title: 'Night Drive' },
       artist: { artistId: '00042', name: 'Primary Artist' },
     });
-  });
-
-  it('routes a public Home playlist to the shared detail screen without a slug guess', () => {
-    expect(homePlaylistRoute({ id: 17, name: '  Community Signals  ' })).toEqual({
-      playlistId: 17,
-      name: 'Community Signals',
-    });
-    expect(() => homePlaylistRoute({ id: 0, name: 'Invalid' })).toThrow('positive integer');
-    expect(() => homePlaylistRoute({ id: 17, name: ' ' })).toThrow('must not be empty');
-  });
-
-  it('routes album and genre cards by canonical catalog identity', () => {
-    expect(homeAlbumRoute({ id: ' 313 ', title: '  Parity  ' })).toEqual({
-      albumId: '313',
-      title: 'Parity',
-    });
-    expect(homeGenreRoute({ id: ' 8 ', name: '  Jazz  ' })).toEqual({
-      genreId: '8',
-      name: 'Jazz',
-    });
-    expect(() => homeAlbumRoute({ id: ' ', title: 'No identity' })).toThrow(
-      'album id must not be empty',
-    );
-    expect(() => homeGenreRoute({ id: '8', name: ' ' })).toThrow(
-      'genre name must not be empty',
-    );
   });
 
   it('builds a stable mix route and resolves only the exact returned shelf key', () => {
@@ -165,16 +133,6 @@ describe('home model', () => {
       type: 'home',
       id: 'because:artist-42',
       label: 'Because Ada',
-    });
-    expect(homeQueueContext({ kind: 'chart-collection', shelf })).toEqual({
-      type: 'chart',
-      id: 'collection:artist-42',
-      label: 'Because Ada',
-    });
-    expect(homeQueueContext({ kind: 'charts', label: ' Charts ' })).toEqual({
-      type: 'chart',
-      id: 'home',
-      label: 'Charts',
     });
     expect(() => homeQueueContext({ kind: 'mood', moodKey: 'top', label: 'Top' })).toThrow(
       'not a playable mood',

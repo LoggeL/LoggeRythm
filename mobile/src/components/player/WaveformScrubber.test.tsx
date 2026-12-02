@@ -2,13 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
 import {
   isExpectedAudioMetaAbsence,
-  LiveWaveformScrubber,
   sampleWaveformPeaks,
   unexpectedAudioMetaErrorMessage,
   WaveformScrubberView,
 } from './WaveformScrubber';
-
-const queryMock = vi.hoisted(() => ({ useQuery: vi.fn() }));
 
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -23,7 +20,7 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
 }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: queryMock.useQuery }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
 vi.mock('../../hooks/useHaptics', () => ({ triggerHaptic: vi.fn() }));
 vi.mock('../../data', () => ({ musicQueries: { audioMeta: vi.fn() } }));
 
@@ -134,31 +131,5 @@ describe('WaveformScrubber', () => {
     expect(unexpectedAudioMetaErrorMessage(new Error('HTTP 502 Bad Gateway'))).toContain(
       'HTTP 502 Bad Gateway',
     );
-
-    queryMock.useQuery.mockReturnValueOnce({ data: undefined, error: { status: 404 } });
-    expect(
-      LiveWaveformScrubber({
-        trackId: '42',
-        position: 10,
-        duration: 180,
-        onPositionChange: vi.fn(),
-        onSeek: vi.fn(),
-      }),
-    ).toBeNull();
-
-    queryMock.useQuery.mockReturnValueOnce({
-      data: undefined,
-      error: new Error('Invalid JSON payload'),
-    });
-    const errorTree = LiveWaveformScrubber({
-      trackId: '42',
-      position: 10,
-      duration: 180,
-      onPositionChange: vi.fn(),
-      onSeek: vi.fn(),
-    });
-    const alert = byTestId(errorTree, 'now-playing-waveform-error');
-    expect(alert.props.accessibilityRole).toBe('alert');
-    expect(textContent(alert).join(' ')).toContain('Invalid JSON payload');
   });
 });

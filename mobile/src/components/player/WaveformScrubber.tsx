@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   PanResponder,
   StyleSheet,
@@ -221,17 +221,6 @@ export function WaveformScrubberView({
   );
 }
 
-export interface LiveWaveformScrubberProps {
-  trackId: DeezerId;
-  position: number;
-  duration: number;
-  compact?: boolean;
-  isTv?: boolean;
-  testIDPrefix?: string;
-  onPositionChange: (seconds: number) => void;
-  onSeek: (seconds: number) => void;
-}
-
 /**
  * Expected absence statuses from `/api/tracks/{id}/audio-meta`:
  * 404 (track not yet analyzed) or 503 (analysis worker unavailable).
@@ -261,56 +250,6 @@ export function useTrackAudioMeta(trackId: DeezerId) {
     ...musicQueries.audioMeta(trackId),
     enabled: trackId.trim().length > 0,
   });
-}
-
-export function LiveWaveformScrubber({
-  trackId,
-  position,
-  duration,
-  compact = false,
-  isTv = false,
-  testIDPrefix = 'now-playing',
-  onPositionChange,
-  onSeek,
-}: LiveWaveformScrubberProps) {
-  const query = useTrackAudioMeta(trackId);
-  const unexpectedError = unexpectedAudioMetaErrorMessage(query.error);
-
-  useEffect(() => {
-    if (unexpectedError !== null) {
-      console.error(
-        `[LoggeRythm] Unexpected waveform audio-meta failure for track ${trackId}:`,
-        query.error,
-      );
-    }
-  }, [query.error, trackId, unexpectedError]);
-
-  const meta = query.data;
-  if (meta === undefined || meta.peaks.length === 0) {
-    if (unexpectedError === null) return null;
-    return (
-      <AppText
-        testID={`${testIDPrefix}-waveform-error`}
-        accessibilityRole="alert"
-        variant="micro"
-        color="warning"
-      >
-        {unexpectedError}
-      </AppText>
-    );
-  }
-  return (
-    <WaveformScrubberView
-      meta={meta}
-      position={position}
-      duration={duration}
-      compact={compact}
-      isTv={isTv}
-      testIDPrefix={testIDPrefix}
-      onPositionChange={onPositionChange}
-      onSeek={onSeek}
-    />
-  );
 }
 
 const styles = StyleSheet.create({

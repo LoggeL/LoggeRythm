@@ -1,11 +1,8 @@
 import { useIsFocused } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import type { AlbumSummary, Genre, HomeShelf, PlaylistSummary, Track } from '../api/types';
+import { RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import type { HomeShelf, Track } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import AppIcon from '../components/AppIcon';
-import { CatalogPlaylistCard } from '../components/catalog/CatalogCards';
-import { MemoHomeAlbumCard, MemoHomeGenreCard } from '../components/home/HomeCards';
 import {
   HomeQuickGrid,
   HomeQuickGridSkeleton,
@@ -17,33 +14,22 @@ import { FriendsListeningSection } from '../components/home/FriendsListeningSect
 import { PersonalMixesHomeSection } from '../components/home/PersonalMixesHomeSection';
 import { HomeShelfRail, HomeTrackRail } from '../components/home/HomeRails';
 import { HomeSection, type HomeSectionSkeletonProps } from '../components/home/HomeSection';
-import { HorizontalShelf } from '../components/home/HorizontalShelf';
-import {
-  ActionButton,
-  AppText,
-  FilterChip,
-  FocusRingOverlay,
-  ScreenHeader,
-  createFocusRingController,
-} from '../components/ui';
+import { AppText, FilterChip, ScreenHeader } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope } from '../data';
 import type { RecentPlay } from '../domain/listeningStats';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
 import { rootNavigation } from '../navigation/rootNavigation';
-import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
+import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
   HOME_MOODS,
   HOME_QUICK_GRID_LIMIT,
   assertHomeRouteCallbacks,
   greetingKeyForHour,
-  homeAlbumRoute,
   homeDisplayName,
-  homeGenreRoute,
   homeMixRoute,
-  homePlaylistRoute,
   homeQueueContext,
   homeRecentShelf,
   playableHomeShelves,
@@ -60,35 +46,24 @@ export type HomeScreenProps = HomeRouteCallbacks;
 export type {
   HomeAlbumRouteParams,
   HomeArtistRouteParams,
-  HomeGenreRouteParams,
   HomeMixRouteParams,
-  HomePlaylistRouteParams,
 } from './homeModel';
 
 const EMPTY_RECENT: readonly RecentPlay[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
-const EMPTY_ALBUMS: readonly AlbumSummary[] = [];
-const EMPTY_PLAYLISTS: readonly PlaylistSummary[] = [];
-const EMPTY_GENRES: readonly Genre[] = [];
 const HOME_TV_SCOPE = 'home';
 const TV_QUICK_GRID_COLUMNS = 3;
 
 /**
- * Home: greeting with the search shortcut (the profile avatar sits in the
- * stack header right above it), the mood switcher, then either the mood rail
- * or the discovery feed — a quick grid to jump back in, followed by rails.
+ * Home is the personal page: greeting with the profile avatar, the mood
+ * switcher, then either the mood rail or the personal feed — a quick grid to
+ * jump back in, friends, mixes, the release radar and "because you listened".
+ * Catalog-wide shelves (charts, new releases, community playlists, genres)
+ * live only on Entdecken, and search only in the Suche tab.
  */
 export default function HomeScreen(props: HomeScreenProps) {
   assertHomeRouteCallbacks(props);
-  const {
-    onOpenAlbum,
-    onOpenArtist,
-    onOpenGenre,
-    onOpenPlaylist,
-    onOpenMix,
-    onOpenRadar,
-    onOpenSearch,
-  } = props;
+  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('HomeScreen requires an authenticated user');
 
@@ -158,14 +133,6 @@ export default function HomeScreen(props: HomeScreenProps) {
     () => playableHomeShelves(feed.because.data),
     [feed.because.data],
   );
-  const chartShelves = useMemo(
-    () => playableHomeShelves(feed.collections.data),
-    [feed.collections.data],
-  );
-  const chartTracks = feed.charts.data ?? EMPTY_TRACKS;
-  const releaseAlbums = feed.releases.data ?? EMPTY_ALBUMS;
-  const publicPlaylists = feed.publicPlaylists.data ?? EMPTY_PLAYLISTS;
-  const genres = feed.genres.data ?? EMPTY_GENRES;
   const moodTracks = feed.mood.data ?? EMPTY_TRACKS;
 
   const quickGridColumns = tv.isTv ? TV_QUICK_GRID_COLUMNS : QUICK_GRID_COLUMNS;
@@ -175,7 +142,6 @@ export default function HomeScreen(props: HomeScreenProps) {
   const tvPaddingHorizontal = tv.isTv ? tv.contentPaddingHorizontal : undefined;
   const tvRailGap = tv.isTv ? tv.gridGap : undefined;
   const tvCardSize = tv.isTv ? tv.cardSize : undefined;
-  const tvGenreHeight = tv.isTv ? Math.round(layout.artwork.lg * 1.2) : undefined;
   const tvTitleStyle = tv.isTv ? tv.typography.bodyStrong : undefined;
   const tvSubtitleStyle = tv.isTv ? tv.typography.callout : undefined;
   const tvCaptionStyle = tv.isTv ? tv.typography.caption : undefined;
@@ -187,10 +153,6 @@ export default function HomeScreen(props: HomeScreenProps) {
   const recentOccurrence = useMemo(
     () => ({ queueContext: { type: 'recent' as const, id: String(user.id) } }),
     [user.id],
-  );
-  const chartsContext = useMemo(
-    () => homeQueueContext({ kind: 'charts', label: strings.home.charts }),
-    [],
   );
   const moodContext = useMemo(
     () =>
@@ -209,8 +171,6 @@ export default function HomeScreen(props: HomeScreenProps) {
     }),
     [radarTracks],
   );
-
-  const [searchFocusController] = useState(createFocusRingController);
 
   const renderQuickGridSkeleton = useCallback(
     (skeletonProps: HomeSectionSkeletonProps) => (
@@ -232,27 +192,6 @@ export default function HomeScreen(props: HomeScreenProps) {
     [tvPaddingHorizontal],
   );
 
-  const openAlbumRoute = useCallback(
-    (album: AlbumSummary) => {
-      onOpenAlbum(homeAlbumRoute(album));
-    },
-    [onOpenAlbum],
-  );
-
-  const openPlaylistRoute = useCallback(
-    (playlist: PlaylistSummary) => {
-      onOpenPlaylist(homePlaylistRoute(playlist));
-    },
-    [onOpenPlaylist],
-  );
-
-  const openGenreRoute = useCallback(
-    (genre: Genre) => {
-      onOpenGenre(homeGenreRoute(genre));
-    },
-    [onOpenGenre],
-  );
-
   const openMixRoute = useCallback(
     (shelf: HomeShelf) => {
       onOpenMix(homeMixRoute(shelf));
@@ -270,18 +209,6 @@ export default function HomeScreen(props: HomeScreenProps) {
         skeleton={renderQuickGridSkeleton}
         paddingHorizontal={tvPaddingHorizontal}
         tvMode={tv.isTv}
-        emptyIcon="headphones"
-        emptyTitle={strings.home.continueEmptyTitle}
-        emptyMessage={strings.home.continueEmptyMessage}
-        emptyAction={
-          <ActionButton
-            testID="home-recently-heard-empty-search"
-            variant="secondary"
-            icon="magnify"
-            label={strings.home.continueEmptyAction}
-            onPress={onOpenSearch}
-          />
-        }
       >
         <HomeQuickGrid
           id="recently-heard"
@@ -358,9 +285,6 @@ export default function HomeScreen(props: HomeScreenProps) {
         skeleton={renderRadarSkeleton}
         paddingHorizontal={tvPaddingHorizontal}
         tvMode={tv.isTv}
-        emptyIcon="radar"
-        emptyTitle={strings.home.radarEmptyTitle}
-        emptyMessage={strings.home.radarEmpty}
       >
         <MemoHomeRadarCard
           shelf={radarShelf}
@@ -419,153 +343,6 @@ export default function HomeScreen(props: HomeScreenProps) {
           onPress={(shelf) =>
             playback.playContext(shelf.tracks, 0, homeQueueContext({ kind: 'because', shelf }))
           }
-        />
-      </HomeSection>
-
-      <HomeSection
-        id="chart-collections"
-        title={strings.home.chartCollections}
-        {...feed.collections.state}
-        skeletonVariant="card"
-        skeletonCardSize={tvCardSize}
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.collections.data !== undefined && chartShelves.length === 0}
-      >
-        <HomeShelfRail
-          id="chart-collections"
-          testIdPrefix="home-shelf-card-chart"
-          shelves={chartShelves}
-          action="play"
-          cardSize={tvCardSize}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          titleStyle={tvTitleStyle}
-          subtitleStyle={tvSubtitleStyle}
-          onCardFocus={recordHomeFocus}
-          onPress={(shelf) =>
-            playback.playContext(
-              shelf.tracks,
-              0,
-              homeQueueContext({ kind: 'chart-collection', shelf }),
-            )
-          }
-        />
-      </HomeSection>
-
-      <HomeSection
-        id="charts"
-        title={strings.home.charts}
-        {...feed.charts.state}
-        skeletonVariant="track"
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.charts.data?.length === 0}
-      >
-        <HomeTrackRail
-          id="charts"
-          testIdPrefix="home-track-charts"
-          tracks={chartTracks}
-          context={chartsContext}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          onPlay={(index) => playback.playTrackContext(chartTracks, index, chartsContext)}
-          onActions={playback.showActions}
-          onOpenAlbum={onOpenAlbum}
-          onOpenArtist={onOpenArtist}
-        />
-      </HomeSection>
-
-      <HomeSection
-        id="new-releases"
-        title={strings.home.newReleases}
-        {...feed.releases.state}
-        skeletonVariant="card"
-        skeletonCardSize={tvCardSize}
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.releases.data?.length === 0}
-      >
-        <HorizontalShelf
-          id="new-releases"
-          data={releaseAlbums}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          keyExtractor={(album) => album.id}
-          renderItem={(album) => {
-            const albumTestId = `home-album-${testIdSegment(album.id)}`;
-            return (
-              <MemoHomeAlbumCard
-                album={album}
-                testID={albumTestId}
-                cardSize={tvCardSize}
-                titleStyle={tvTitleStyle}
-                subtitleStyle={tvSubtitleStyle}
-                onFocus={() => recordHomeFocus(albumTestId)}
-                onPress={() => openAlbumRoute(album)}
-              />
-            );
-          }}
-        />
-      </HomeSection>
-
-      <HomeSection
-        id="community-playlists"
-        title={strings.home.communityPlaylists}
-        {...feed.publicPlaylists.state}
-        skeletonVariant="playlist"
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.publicPlaylists.data?.length === 0}
-      >
-        <HorizontalShelf
-          id="community-playlists"
-          data={publicPlaylists}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          keyExtractor={(playlist) => String(playlist.id)}
-          renderItem={(playlist) => (
-            <CatalogPlaylistCard
-              playlist={playlist}
-              apiBase={apiBase}
-              testID={`home-community-playlist-${testIdSegment(playlist.id)}`}
-              onPress={() => openPlaylistRoute(playlist)}
-            />
-          )}
-        />
-      </HomeSection>
-
-      <HomeSection
-        id="genres"
-        title={strings.home.genres}
-        {...feed.genres.state}
-        skeletonVariant="genre"
-        skeletonCardSize={tvCardSize}
-        skeletonCardHeight={tvGenreHeight}
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.genres.data?.length === 0}
-      >
-        <HorizontalShelf
-          id="genres"
-          data={genres}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          keyExtractor={(genre) => genre.id}
-          renderItem={(genre) => {
-            const genreTestId = `home-genre-${testIdSegment(genre.id)}`;
-            return (
-              <MemoHomeGenreCard
-                genre={genre}
-                testID={genreTestId}
-                cardWidth={tvCardSize}
-                cardHeight={tvGenreHeight}
-                titleStyle={tvTitleStyle}
-                onFocus={() => recordHomeFocus(genreTestId)}
-                onPress={() => openGenreRoute(genre)}
-              />
-            );
-          }}
         />
       </HomeSection>
     </>
@@ -643,30 +420,7 @@ export default function HomeScreen(props: HomeScreenProps) {
                   ? styles.header
                   : [styles.header, { paddingHorizontal: tvPaddingHorizontal }]
               }
-              action={
-                <>
-                  <Pressable
-                    testID="home-search-action"
-                    accessibilityRole="button"
-                    accessibilityLabel={strings.navigation.search}
-                    focusable
-                    onFocus={() => {
-                      searchFocusController.setFocused(true);
-                      recordHomeFocus('home-search-action');
-                    }}
-                    onBlur={() => searchFocusController.setFocused(false)}
-                    onPress={onOpenSearch}
-                    style={({ pressed }) => [styles.searchAction, pressed ? styles.pressed : null]}
-                  >
-                    <AppIcon name="magnify" color={colors.textPrimary} size={24} />
-                    <FocusRingOverlay
-                      controller={searchFocusController}
-                      borderRadius={radii.pill}
-                    />
-                  </Pressable>
-                  <TabRootProfileAction />
-                </>
-              }
+              action={<TabRootProfileAction />}
             />
             <ScrollView
               horizontal
@@ -718,14 +472,5 @@ const styles = StyleSheet.create({
   intro: { gap: layout.stackGap },
   header: { alignItems: 'flex-start', paddingHorizontal: layout.pagePadding },
   gutter: { paddingHorizontal: layout.pagePadding },
-  searchAction: {
-    width: metrics.minimumTouchTarget,
-    height: metrics.minimumTouchTarget,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.fill,
-  },
   chips: { gap: spacing.xs, paddingHorizontal: layout.pagePadding },
-  pressed: { opacity: opacity.pressed },
 });

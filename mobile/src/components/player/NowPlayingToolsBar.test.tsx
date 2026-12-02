@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId, queryByTestId } from '../../test/render';
+import { byTestId, byType, queryByTestId } from '../../test/render';
 import { NowPlayingToolsBar } from './NowPlayingToolsBar';
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   setSleepSheetOpen: vi.fn(),
   timer: null as { type: 'time'; remainingSeconds: number; fadeOutSeconds: number } | { type: 'mediaItem'; index: number } | null,
   setTimer: vi.fn(),
+  visualizerOpen: false,
+  setVisualizerOpen: vi.fn(),
   showTrackActions: vi.fn(),
   reportPlayerError: vi.fn(),
   hapticTrigger: vi.fn(),
@@ -22,10 +24,10 @@ vi.mock('react', async (importOriginal) => {
     default: actual,
     useEffect: vi.fn(),
     useState: () => {
-      const slot = stateCall++ % 2;
-      return slot === 0
-        ? [mocks.sleepSheetOpen, mocks.setSleepSheetOpen]
-        : [mocks.timer, mocks.setTimer];
+      const slot = stateCall++ % 3;
+      if (slot === 0) return [mocks.sleepSheetOpen, mocks.setSleepSheetOpen];
+      if (slot === 1) return [mocks.timer, mocks.setTimer];
+      return [mocks.visualizerOpen, mocks.setVisualizerOpen];
     },
   };
 });
@@ -49,7 +51,10 @@ vi.mock('../../screens/profileSleepTimer', () => ({
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../profile/SleepTimerPanel', () => ({ SleepTimerPanel: 'SleepTimerPanel' }));
-vi.mock('./NowPlayingAudioTools', () => ({ NowPlayingAudioTools: 'NowPlayingAudioTools' }));
+vi.mock('./NowPlayingAudioTools', () => ({
+  NowPlayingAudioTools: 'NowPlayingAudioTools',
+  NowPlayingVisualizerModal: 'NowPlayingVisualizerModal',
+}));
 vi.mock('../trackActions', () => ({ showTrackActions: mocks.showTrackActions }));
 vi.mock('../ui', () => ({
   AppText: 'AppText',
@@ -76,6 +81,7 @@ describe('NowPlayingToolsBar', () => {
   beforeEach(() => {
     mocks.sleepSheetOpen = false;
     mocks.timer = null;
+    mocks.visualizerOpen = false;
     vi.clearAllMocks();
   });
 
@@ -90,7 +96,27 @@ describe('NowPlayingToolsBar', () => {
 
     const moreBtn = byTestId(tree, 'now-playing-more');
     (moreBtn.props.onPress as () => void)();
-    expect(mocks.showTrackActions).toHaveBeenCalledWith(track, expect.any(Function));
+    expect(mocks.showTrackActions).toHaveBeenCalledWith(track, expect.any(Function), {
+      openVisualizer: expect.any(Function),
+    });
+  });
+
+  it('opens the full-screen Visualizer from the ⋯ sheet instead of its own toolbar button', () => {
+    const tree = NowPlayingToolsBar({ track });
+    expect(queryByTestId(tree, 'now-playing-visualizer')).toBeNull();
+
+    (byTestId(tree, 'now-playing-more').props.onPress as () => void)();
+    const options = mocks.showTrackActions.mock.calls[0]?.[2] as { openVisualizer: () => void };
+    options.openVisualizer();
+    expect(mocks.setVisualizerOpen).toHaveBeenCalledExactlyOnceWith(true);
+
+    mocks.visualizerOpen = true;
+    const openTree = NowPlayingToolsBar({ track });
+    const modal = byType(openTree, 'NowPlayingVisualizerModal');
+    expect(modal).toHaveLength(1);
+    expect(modal[0]?.props).toMatchObject({ track, visible: true });
+    (modal[0]?.props.onClose as () => void)();
+    expect(mocks.setVisualizerOpen).toHaveBeenLastCalledWith(false);
   });
 
   it('renders an active remaining-time badge when a sleep timer is running', () => {

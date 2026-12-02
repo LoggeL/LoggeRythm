@@ -21,6 +21,7 @@ export const TRACK_ACTION_ORDER = [
 export type TrackActionId =
   | (typeof TRACK_ACTION_ORDER)[number]
   | 'remove-download'
+  | 'open-visualizer'
   | 'remove';
 
 export interface AuthorizedTrackRemoval {
@@ -32,6 +33,8 @@ export interface AuthorizedTrackRemoval {
 export interface TrackActionOptions {
   /** Omitted everywhere except a caller that has verified edit ownership. */
   authorizedRemove?: AuthorizedTrackRemoval;
+  /** Only Now Playing passes this: the sheet then lists the full-screen Visualizer. */
+  openVisualizer?: () => void;
 }
 
 export interface TrackActionRequest {
@@ -39,6 +42,7 @@ export interface TrackActionRequest {
   track: Track;
   onError: (message: string) => void;
   authorizedRemove?: AuthorizedTrackRemoval;
+  openVisualizer?: () => void;
 }
 
 export type TrackRemovalResult =
@@ -75,6 +79,7 @@ export function trackActionIdsForRequest(
   const downloadAction: TrackActionId = individuallyDownloaded ? 'remove-download' : 'download';
   const actions: TrackActionId[] = TRACK_ACTION_ORDER.map((action) =>
     action === 'download' ? downloadAction : action);
+  if (request?.openVisualizer !== undefined) actions.push('open-visualizer');
   return canRemove ? [...actions, 'remove'] : actions;
 }
 
@@ -91,11 +96,16 @@ export function showTrackActions(
   ) {
     throw new Error('Authorized track removal requires an account scope and callback');
   }
+  const openVisualizer = options.openVisualizer;
+  if (openVisualizer !== undefined && typeof openVisualizer !== 'function') {
+    throw new Error('Track actions openVisualizer option must be a function');
+  }
   activeRequest = {
     requestId: ++requestSequence,
     track,
     onError,
     ...(authorizedRemove === undefined ? {} : { authorizedRemove }),
+    ...(openVisualizer === undefined ? {} : { openVisualizer }),
   };
   publish();
 }

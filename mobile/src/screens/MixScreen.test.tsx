@@ -40,7 +40,6 @@ vi.mock('react-native', () => ({
 vi.mock('@tanstack/react-query', () => ({ useQuery: mocks.useQuery }));
 vi.mock('../auth/AuthContext', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../components/catalog/CatalogCards', () => ({
-  CatalogActionButton: 'CatalogActionButton',
   CatalogHeroArtwork: 'CatalogHeroArtwork',
   CatalogTrackRow: 'CatalogTrackRow',
 }));

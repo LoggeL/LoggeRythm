@@ -70,7 +70,6 @@ vi.mock('../tv', () => ({
 vi.mock('../components/profile/ProfileSections', () => ({
   ProfileAccountDetailsCard: 'ProfileAccountDetailsCard',
   ProfileEditForm: 'ProfileEditForm',
-  SleepTimerPanel: 'SleepTimerPanel',
 }));
 vi.mock('../components/profile/AutoplayPanel', () => ({ default: 'AutoplayPanel' }));
 vi.mock('../components/profile/PlaybackSettingsPanel', () => ({ default: 'PlaybackSettingsPanel' }));
@@ -176,13 +175,15 @@ describe('thematic profile settings screens', () => {
     mocks.useQueryClient.mockReturnValue({ invalidateQueries: mocks.invalidateQueries });
   });
 
-  it('mounts PlaybackSettingsPanel (without duplicate heading) and SleepTimerPanel on PlaybackSettingsScreen', () => {
+  it('mounts PlaybackSettingsPanel (without duplicate heading) and Autoplay, but no player tools, on PlaybackSettingsScreen', () => {
     const nodes = expandTree(PlaybackSettingsScreen());
     expect(nodes.some((el) => el.props.testID === 'profile-playback-screen')).toBe(true);
     const playbackPanel = nodes.find((el) => el.type === 'PlaybackSettingsPanel');
     expect(playbackPanel?.props.hideHeader).toBe(true);
     expect(nodes.some((el) => el.type === 'AutoplayPanel')).toBe(true);
-    expect(nodes.some((el) => el.type === 'SleepTimerPanel')).toBe(true);
+    // Sleep timer and Equalizer & Effects live in the Now Playing player only.
+    expect(nodes.some((el) => el.type === 'SleepTimerPanel')).toBe(false);
+    expect(nodes.some((el) => el.type === 'AudioEffectsSheet')).toBe(false);
     expect(nodes.some((el) => el.props.testID === 'profile-bottom-safe-spacer')).toBe(true);
   });
 

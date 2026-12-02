@@ -167,15 +167,12 @@ describe('PlaylistActionsSheet', () => {
     expect(queryByTestId(actions({ owner: owner() }), 'playlist-viewer-permissions')).toBeNull();
   });
 
-  it('wires owner collaboration switch and collaborators sheet entry', () => {
+  it('wires the owner collaboration switch; collaborators open from the hero, not the sheet', () => {
     const onCollaborativeChange = vi.fn();
-    const onOpenCollaborators = vi.fn();
     const sheet = actions({
       owner: owner({
         isCollaborative: true,
-        collaboratorCount: 2,
         onCollaborativeChange,
-        onOpenCollaborators,
       }),
     });
 
@@ -188,19 +185,17 @@ describe('PlaylistActionsSheet', () => {
     (collabSwitch.props.onValueChange as (value: boolean) => void)(false);
     expect(onCollaborativeChange).toHaveBeenCalledExactlyOnceWith(false);
 
-    (byTestId(sheet, 'playlist-collaborators').props.onPress as () => void)();
-    expect(onOpenCollaborators).toHaveBeenCalledOnce();
+    expect(queryByTestId(sheet, 'playlist-collaborators')).toBeNull();
+    expect(textContent(sheet)).not.toContain(libraryStrings.playlist.collaborators);
   });
 
   it('shows collaborator actions for active and paused collaborators without owner controls', () => {
     const activeCollab: PlaylistActionsCollaborator = {
       isCollaborative: true,
       canEditTracks: true,
-      collaboratorCount: 3,
       busy: false,
       canReorder: true,
       reordering: false,
-      onOpenCollaborators: vi.fn(),
       onToggleReorder: vi.fn(),
       onLeave: vi.fn(),
     };
@@ -209,10 +204,9 @@ describe('PlaylistActionsSheet', () => {
     expect(queryByTestId(activeSheet, 'playlist-owner-controls')).toBeNull();
     expect(queryByTestId(activeSheet, 'playlist-collaborator-controls')).not.toBeNull();
     expect(queryByTestId(activeSheet, 'playlist-frozen-notice')).toBeNull();
-    (byTestId(activeSheet, 'playlist-collaborators').props.onPress as () => void)();
+    expect(queryByTestId(activeSheet, 'playlist-collaborators')).toBeNull();
     (byTestId(activeSheet, 'playlist-reorder').props.onPress as () => void)();
     (byTestId(activeSheet, 'playlist-leave').props.onPress as () => void)();
-    expect(activeCollab.onOpenCollaborators).toHaveBeenCalledOnce();
     expect(activeCollab.onToggleReorder).toHaveBeenCalledOnce();
     expect(activeCollab.onLeave).toHaveBeenCalledOnce();
 

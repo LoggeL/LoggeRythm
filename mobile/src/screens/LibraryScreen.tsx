@@ -18,8 +18,8 @@ import {
 } from '../components/library/LibraryRows';
 import {
   LibraryVirtualizedList,
+  type LibraryContentItem,
   type LibraryFilter,
-  type LibraryListItem,
   type LibrarySectionPresentations,
 } from '../components/library/LibraryVirtualizedList';
 import {
@@ -76,8 +76,10 @@ export type {
   OwnedPlaylistRouteParams,
 } from './libraryModel';
 
-/** Liked and recent tracks shown per section in the "All" overview. */
+/** Recent tracks shown in the "All" overview. */
 const OVERVIEW_TRACK_PREVIEW = 5;
+/** Playlists and followed artists shown in the "All" overview before "show all". */
+const OVERVIEW_COLLECTION_PREVIEW = 6;
 const EMPTY_PLAYLISTS: readonly PlaylistSummary[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
 const EMPTY_RECENT: readonly RecentPlay[] = [];
@@ -404,12 +406,17 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       refetchStats,
     ],
   );
+  const downloadsEmpty =
+    offlineAvailability === 'ready'
+    && offlinePlaylists.length === 0
+    && offlineTracks.length === 0;
   const downloadsPresentation = useMemo(
     () => ({
       title: libraryStrings.library.downloads,
       state: LIBRARY_POLICY_SECTION_STATE,
+      empty: downloadsEmpty,
     }),
-    [],
+    [downloadsEmpty],
   );
   const followingPresentation = useMemo(
     () => ({
@@ -460,7 +467,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   // Horizontal playlist/artist cards need ~290dp+ width on 16:9 TVs so titles stay readable at 10 feet.
   const tvGridColumns = tv.isTv ? Math.min(tv.gridColumns, 2) : 1;
 
-  const renderLibraryItem = useCallback((item: LibraryListItem) => {
+  const renderLibraryItem = useCallback((item: LibraryContentItem) => {
     switch (item.kind) {
       case 'playlist':
         return (
@@ -584,6 +591,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           presentations={presentations}
           filter={filter}
           previewCount={OVERVIEW_TRACK_PREVIEW}
+          collectionPreviewCount={OVERVIEW_COLLECTION_PREVIEW}
           gridColumns={tvGridColumns}
           onShowSection={setFilter}
           refreshing={manualRefreshing}

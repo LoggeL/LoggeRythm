@@ -34,7 +34,6 @@ export interface Wave2Strings {
     loadFailed: string;
     updateFailed: string;
     nativeUnavailable: string;
-    openFromProfile: string;
   };
   audioOutput: {
     title: string;
@@ -108,7 +107,6 @@ export interface Wave2Strings {
   };
   insights: {
     title: string;
-    openButton: string;
     ranges: Record<StatsInsightsRange, string>;
     listeningTime: string;
     formatDuration: (hours: number, minutes: number) => string;
@@ -126,7 +124,6 @@ export interface Wave2Strings {
     weekdayTitle: string;
     weekdays: readonly [string, string, string, string, string, string, string];
     recentPlays: string;
-    shareButton: string;
     shareMessage: (rangeLabel: string, duration: string, plays: number, topArtist: string) => string;
     shareFailed: string;
     emptyTitle: string;
@@ -394,7 +391,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       loadFailed: 'Klangeinstellungen konnten nicht geladen werden.',
       updateFailed: 'Klangeinstellung konnte nicht übernommen werden.',
       nativeUnavailable: 'Native Audio-Effekte sind auf dieser Plattform nicht verfügbar.',
-      openFromProfile: 'Equalizer & Effekte öffnen',
     },
     audioOutput: {
       title: 'Audio-Ausgabe',
@@ -472,7 +468,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     },
     insights: {
       title: 'Deine Hör-Insights',
-      openButton: 'Alle Hör-Insights öffnen',
       ranges: {
         '7d': '7 Tage',
         '30d': '30 Tage',
@@ -497,7 +492,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       weekdayTitle: 'Nach Wochentag',
       weekdays: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
       recentPlays: 'Verlauf',
-      shareButton: 'Rückblick teilen',
       shareMessage: (rangeLabel, duration, plays, topArtist) =>
         `Mein LoggeRythm-Rückblick (${rangeLabel}): ${duration} gehört, ${plays} Wiedergaben${topArtist ? `, Top-Artist: ${topArtist}` : ''}.`,
       shareFailed: 'Rückblick konnte nicht geteilt werden.',
@@ -774,7 +768,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       loadFailed: 'Could not load audio settings.',
       updateFailed: 'Could not apply audio setting.',
       nativeUnavailable: 'Native audio effects are unavailable on this platform.',
-      openFromProfile: 'Open Equalizer & Effects',
     },
     audioOutput: {
       title: 'Audio Output',
@@ -852,7 +845,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     },
     insights: {
       title: 'Listening Insights',
-      openButton: 'Open Listening Insights',
       ranges: {
         '7d': '7 Days',
         '30d': '30 Days',
@@ -877,7 +869,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       weekdayTitle: 'By Day of Week',
       weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
       recentPlays: 'Recent Plays',
-      shareButton: 'Share Recap',
       shareMessage: (rangeLabel, duration, plays, topArtist) =>
         `My LoggeRythm recap (${rangeLabel}): ${duration} listened, ${plays} plays${topArtist ? `, top artist: ${topArtist}` : ''}.`,
       shareFailed: 'Could not share recap.',

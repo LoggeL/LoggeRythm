@@ -15,7 +15,7 @@ import AppIcon from '../AppIcon';
 import { SleepTimerPanel } from '../profile/SleepTimerPanel';
 import { showTrackActions } from '../trackActions';
 import { AppText, BottomSheet, IconButton } from '../ui';
-import { NowPlayingAudioTools } from './NowPlayingAudioTools';
+import { NowPlayingAudioTools, NowPlayingVisualizerModal } from './NowPlayingAudioTools';
 
 export interface NowPlayingToolsBarProps {
   track: Track;
@@ -29,13 +29,14 @@ function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
 
 /**
  * Secondary utility row on Now Playing: quick Sleep Timer sheet with live
- * remaining badge, Audio Craft & Visualizer tools, and the full TrackActions
- * overflow (which also holds Share).
+ * remaining badge, Audio Craft tools, and the full TrackActions overflow
+ * (which also holds Share and, only here, the full-screen Visualizer).
  */
 export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
   const haptics = useHaptics();
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [timer, setTimer] = useState<ProfileSleepTimerState>(null);
+  const [visualizerOpen, setVisualizerOpen] = useState(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -62,9 +63,13 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
 
   const handleMore = () => {
     haptics.trigger('tap');
-    showTrackActions(track, (message) => {
-      reportPlayerError(message, new Error(message));
-    });
+    showTrackActions(
+      track,
+      (message) => {
+        reportPlayerError(message, new Error(message));
+      },
+      { openVisualizer: () => setVisualizerOpen(true) },
+    );
   };
 
   return (
@@ -105,7 +110,7 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
           </AppText>
         </Pressable>
 
-        <NowPlayingAudioTools track={track} />
+        <NowPlayingAudioTools />
 
         <IconButton
           testID="now-playing-more"
@@ -126,6 +131,12 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
       >
         <SleepTimerPanel />
       </BottomSheet>
+
+      <NowPlayingVisualizerModal
+        track={track}
+        visible={visualizerOpen}
+        onClose={() => setVisualizerOpen(false)}
+      />
     </>
   );
 }
@@ -138,7 +149,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     marginTop: spacing.xs,
   },
-  // The row holds five controls and does not wrap. The timer pill is the one
+  // The row holds three controls and does not wrap. The timer pill is the one
   // that gives way (its label ellipsizes), so on a narrow phone the row stays
   // inside the page instead of being clipped on both sides.
   pill: {

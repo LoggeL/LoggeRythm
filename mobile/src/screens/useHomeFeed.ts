@@ -1,4 +1,4 @@
-import { useRadarSnapshot, useReleasesSnapshot } from './useCatalogSnapshot';
+import { useRadarSnapshot } from './useCatalogSnapshot';
 import { releaseRadarTracks } from '../data/releaseRadar';
 import { useHomeShelves } from './useHomeShelves';
 import { useState } from 'react';
@@ -41,10 +41,12 @@ export function homeFeedSection<T>(query: HomeFeedQuery<T>): HomeFeedSection<T> 
 }
 
 /**
- * Every remote source of the Home feed. `moodTag === null` is the "Top"
- * discovery view (nine sections); any other tag loads only that mood rail.
- * The inactive side stays disabled, so switching moods never fetches the
- * whole feed and pull-to-refresh only refetches what is on screen.
+ * Every remote source of the personal Home feed. `moodTag === null` is the
+ * "Top" view (stats, mixes, radar and — once scrolled near — "because you
+ * listened"); any other tag loads only that mood rail. Catalog-wide shelves
+ * (charts, releases, community playlists, genres) belong to Entdecken and are
+ * not loaded here. The inactive side stays disabled, so switching moods never
+ * fetches the whole feed and pull-to-refresh only refetches what is on screen.
  */
 export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery = true) {
   const top = moodTag === null;
@@ -57,15 +59,10 @@ export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery
   const mixes = useHomeShelves(scope, 'mixes', top);
   const radar = useRadarSnapshot(scope, top);
   const because = useHomeShelves(scope, 'because', discover);
-  const collections = useHomeShelves(scope, 'charts', discover);
-  const charts = useQuery({ ...musicQueries.charts(), enabled: discover });
-  const releases = useReleasesSnapshot(discover);
-  const publicPlaylists = useQuery({ ...musicQueries.publicPlaylists(scope), enabled: discover });
-  const genres = useQuery({ ...musicQueries.genres(), enabled: discover });
   const mood = useQuery({ ...musicQueries.mood(moodTag ?? 'inactive'), enabled: !top });
 
   const active = top
-    ? [stats, mixes, radar, ...(discover ? [because, collections, charts, releases, publicPlaylists, genres] : [])]
+    ? [stats, mixes, radar, ...(discover ? [because] : [])]
     : [mood];
 
   return {
@@ -73,11 +70,6 @@ export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery
     mixes: homeFeedSection(mixes),
     radar: homeFeedSection({ ...radar, data: radar.data && releaseRadarTracks(radar.data) }),
     because: homeFeedSection(because),
-    collections: homeFeedSection(collections),
-    charts: homeFeedSection(charts),
-    releases: homeFeedSection(releases),
-    publicPlaylists: homeFeedSection(publicPlaylists),
-    genres: homeFeedSection(genres),
     mood: homeFeedSection(mood),
     refreshing: manualRefreshing,
     refresh: () => {

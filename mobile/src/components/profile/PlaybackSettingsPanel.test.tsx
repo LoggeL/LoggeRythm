@@ -24,7 +24,6 @@ vi.mock('../../api/client', () => ({ captureSessionGuard: mocks.captureSessionGu
 vi.mock('../../player/playbackSettingsSync', () => ({
   syncNativePlaybackSettings: mocks.syncNativePlaybackSettings,
 }));
-vi.mock('../player/AudioEffectsSheet', () => ({ AudioEffectsSheet: 'AudioEffectsSheet' }));
 
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
@@ -134,7 +133,6 @@ describe('PlaybackSettingsPanelView', () => {
       saveError: null,
       onRetry: vi.fn(),
       onUpdate: vi.fn(),
-      onOpenAudioEffects: vi.fn(),
       hideHeader: true,
     });
 
@@ -145,7 +143,8 @@ describe('PlaybackSettingsPanelView', () => {
     expect(byTestId(tree, 'profile-quality-high')).toBeDefined();
     // listening activity moved to the Privacy section of Account & App
     expect(queryByTestId(tree, 'profile-share-activity-toggle')).toBeNull();
-    expect(byTestId(tree, 'profile-open-audio-effects')).toBeDefined();
+    // Equalizer & Effects lives in the Now Playing player (Klang pill), not in settings.
+    expect(queryByTestId(tree, 'profile-open-audio-effects')).toBeNull();
   });
 });
 

@@ -264,6 +264,33 @@ describe('track action sheet contract', () => {
     );
   });
 
+  it('lists the Visualizer only for a caller that passes openVisualizer (Now Playing)', () => {
+    showTrackActions(track, vi.fn());
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).not.toContain(
+      'open-visualizer',
+    );
+
+    const openVisualizer = vi.fn();
+    showTrackActions(track, vi.fn(), { openVisualizer });
+    expect(getTrackActionRequest()?.openVisualizer).toBe(openVisualizer);
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toEqual([
+      'play-next',
+      'add-to-queue',
+      'start-radio',
+      'add-to-playlist',
+      'download',
+      'open-album',
+      'open-artist',
+      'share',
+      'open-visualizer',
+    ]);
+    expect(() =>
+      showTrackActions(track, vi.fn(), {
+        openVisualizer: 'nope' as unknown as () => void,
+      }),
+    ).toThrow('openVisualizer option must be a function');
+  });
+
   it('removes, announces, and closes for the exact active account scope', async () => {
     const onRemove = vi.fn(async () => undefined);
     showTrackActions(track, vi.fn(), {

@@ -10,7 +10,6 @@ import { ActionButton } from '../components/ui/ActionButton';
 import { AppText } from '../components/ui/AppText';
 import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
-import { navigateToSearch } from '../navigationActions';
 import { playlistIdFromRouteValue, safeRouteLabel } from '../navigationLinks';
 import AccountAppSettingsScreen from '../screens/AccountAppSettingsScreen';
 import AlbumScreen from '../screens/AlbumScreen';
@@ -90,10 +89,6 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     () => navigation.push('Radar'),
     [navigation],
   );
-  const onOpenSearch = useCallback(
-    () => navigateToSearch(rootNavigation),
-    [],
-  );
   const onOpenUser = useCallback(
     (params: UserProfileRouteParams) => navigation.push('UserProfile', params),
     [navigation],
@@ -110,7 +105,6 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     onOpenSummaryPlaylist,
     onOpenMix,
     onOpenRadar,
-    onOpenSearch,
     onOpenUser,
     onDeleted,
   };
@@ -118,24 +112,13 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
 
 export function HomeRoute({ navigation }: SectionProps<'Home'>) {
   useLocaleRevision();
-  const {
-    onOpenAlbum,
-    onOpenArtist,
-    onOpenGenre,
-    onOpenSummaryPlaylist,
-    onOpenMix,
-    onOpenRadar,
-    onOpenSearch,
-  } = useSectionCallbacks(navigation);
+  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar } = useSectionCallbacks(navigation);
   return (
     <HomeScreen
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
-      onOpenGenre={onOpenGenre}
-      onOpenPlaylist={onOpenSummaryPlaylist}
       onOpenMix={onOpenMix}
       onOpenRadar={onOpenRadar}
-      onOpenSearch={onOpenSearch}
     />
   );
 }

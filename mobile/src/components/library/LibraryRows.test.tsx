@@ -7,7 +7,9 @@ import {
   LibraryFollowingRow,
   LibraryLikedCollectionCard,
   LibraryPlaylistRow,
+  LibraryShowAllRow,
 } from './LibraryRows';
+import { strings } from '../../localization';
 
 vi.mock('react-native', () => ({
   Image: 'Image',
@@ -175,5 +177,28 @@ describe('LibraryFollowingRow', () => {
     (button.props.onPress as () => void)();
     expect(onOpenArtist).toHaveBeenCalledOnce();
     expect(onOpenArtist.mock.calls[0][0]).toMatchObject({ artistId: 'artist-1' });
+  });
+});
+
+describe('LibraryShowAllRow', () => {
+  it('names the section for screen readers and focuses it on press', () => {
+    const onPress = vi.fn();
+    const row = LibraryShowAllRow({
+      sectionId: 'following',
+      title: libraryStrings.library.following,
+      total: 14,
+      onPress,
+    });
+    const button = byTestId(row, 'library-section-following-show-all');
+
+    expect(button.props).toMatchObject({
+      accessibilityRole: 'button',
+      accessibilityLabel: libraryStrings.library.showSection(libraryStrings.library.following),
+    });
+    expect(flatStyle(button.props.style).minHeight)
+      .toBeGreaterThanOrEqual(metrics.minimumTouchTarget);
+    expect(textContent(row)).toEqual([strings.common.showAll, '14']);
+    (button.props.onPress as () => void)();
+    expect(onPress).toHaveBeenCalledOnce();
   });
 });

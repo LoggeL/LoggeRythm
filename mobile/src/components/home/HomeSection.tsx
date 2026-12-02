@@ -5,12 +5,11 @@ import {
   type RemoteFetchStatus,
 } from '../../data/remoteState';
 import { strings } from '../../localization';
-import { colors, layout, radii, spacing } from '../../theme';
-import AppIcon, { type AppIconName } from '../AppIcon';
+import { colors, layout, spacing } from '../../theme';
+import AppIcon from '../AppIcon';
 import {
   AppText,
   CardRailSkeleton,
-  EmptyState,
   ErrorState,
   RetryButton,
   SectionHeader,
@@ -40,7 +39,7 @@ export interface HomeSectionProps extends HomeSectionState {
   id: string;
   title: string;
   subtitle?: string;
-  /** The successful response has nothing to show. */
+  /** The successful response has nothing to show; the section then renders nothing. */
   empty: boolean;
   /** Placeholder shaped like the content. Defaults to a card rail. */
   skeleton?: (props: HomeSectionSkeletonProps) => React.ReactElement;
@@ -54,12 +53,6 @@ export interface HomeSectionProps extends HomeSectionState {
   paddingHorizontal?: number;
   /** On Android TV, decorative status markers stay non-accessible so Fabric never makes them D-Pad focusable. */
   tvMode?: boolean;
-  /** Empty-state copy; defaults to the generic "nothing for <title>" line. */
-  emptyTitle?: string;
-  emptyMessage?: string;
-  emptyIcon?: AppIconName;
-  /** The next step out of the empty state, usually one ActionButton. */
-  emptyAction?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -84,9 +77,13 @@ function railSkeleton(
 /**
  * One titled block of the Home feed. It owns the whole remote-state contract
  * (`resolveRemoteVisualState`): a content-shaped skeleton, an offline or hard
- * error with the shared retry, a successful empty state with a next step, and
- * the cached-content notices. Refreshing and stale are quiet markers in the
- * header's trailing slot, so a background refetch never moves the feed.
+ * error with the shared retry, and the cached-content notices. A section whose
+ * data loaded successfully but is empty renders nothing — Home is the personal
+ * page and an empty shelf is no information. Loading and failures always stay
+ * visible: an empty cached response whose refresh failed (or that is offline)
+ * keeps its header and the notice with the retry. Refreshing and stale are
+ * quiet markers in the header's trailing slot, so a background refetch never
+ * moves the feed.
  */
 export function HomeSection({
   id,
@@ -107,12 +104,8 @@ export function HomeSection({
   skeletonCardHeight,
   paddingHorizontal,
   tvMode = false,
-  emptyTitle,
-  emptyMessage,
-  emptyIcon,
-  emptyAction,
   children,
-}: HomeSectionProps) {
+}: HomeSectionProps): React.ReactElement | null {
   const visual = resolveRemoteVisualState({
     hasData,
     empty,
@@ -127,10 +120,6 @@ export function HomeSection({
   const retryTestID = `home-section-${id}-retry`;
   const gutterStyle =
     paddingHorizontal === undefined ? styles.gutter : { marginHorizontal: paddingHorizontal };
-  const emptyStyle =
-    paddingHorizontal === undefined
-      ? styles.empty
-      : [styles.empty, { marginHorizontal: paddingHorizontal }];
   const cachedNoticeStyle =
     paddingHorizontal === undefined
       ? styles.cachedNotice
@@ -177,6 +166,9 @@ export function HomeSection({
           }
         : null;
 
+  // Successful and empty: nothing to show and nothing to act on.
+  if (visual.body === 'empty' && cachedNotice === null) return null;
+
   const loadingProps: HomeSectionSkeletonProps = {
     testID: `home-section-${id}-loading`,
     accessibilityLabel: strings.home.sectionLoading(title),
@@ -219,16 +211,6 @@ export function HomeSection({
           style={gutterStyle}
         />
       ) : null}
-      {visual.body === 'empty' ? (
-        <EmptyState
-          testID={`home-section-${id}-empty`}
-          title={emptyTitle ?? strings.home.sectionEmpty(title)}
-          message={emptyMessage}
-          icon={emptyIcon}
-          action={emptyAction}
-          style={emptyStyle}
-        />
-      ) : null}
       {visual.body === 'content' ? children : null}
       {cachedNotice ? (
         <View
@@ -258,11 +240,6 @@ export function HomeSection({
 const styles = StyleSheet.create({
   section: { gap: layout.headerGap },
   gutter: { marginHorizontal: layout.pagePadding },
-  empty: {
-    marginHorizontal: layout.pagePadding,
-    borderRadius: radii.panel,
-    backgroundColor: colors.surface,
-  },
   marker: {
     width: spacing.xl,
     height: spacing.xl,

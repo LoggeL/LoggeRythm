@@ -2,6 +2,7 @@ import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
 import { strings } from '../localization';
+import { wave2Strings } from '../localization/wave2Strings';
 import TrackActionsHost from './TrackActionsHost';
 import type { TrackActionRequest } from './trackActions';
 
@@ -200,7 +201,7 @@ vi.mock('./trackActions', () => ({
   runAuthorizedTrackRemoval: vi.fn(),
   runTrackQueueAction: vi.fn(),
   subscribeTrackActions: () => () => undefined,
-  trackActionIdsForRequest: () => [
+  trackActionIdsForRequest: (request: TrackActionRequest | null) => [
     'play-next',
     'add-to-queue',
     'start-radio',
@@ -208,6 +209,7 @@ vi.mock('./trackActions', () => ({
     'download',
     'open-album',
     'open-artist',
+    ...(request?.openVisualizer === undefined ? [] : ['open-visualizer']),
   ],
 }));
 
@@ -301,6 +303,19 @@ describe('TrackActionsHost', () => {
     // Back #3: actions -> closes the sheet!
     (backToActions.props.onBack as () => void)();
     expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('closes the sheet and opens the Visualizer when the request grants it', () => {
+    expect(byTestId(renderHost(), 'track-action-open-visualizer')).toBeNull();
+
+    const openVisualizer = vi.fn();
+    mocks.request = { requestId: 1, track, onError: vi.fn(), openVisualizer };
+    const tree = renderHost();
+    const row = byTestId(tree, 'track-action-open-visualizer');
+    expect(row?.props.label).toBe(wave2Strings.visualizer.openButton);
+    (row?.props.onPress as () => void)();
+    expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
+    expect(openVisualizer).toHaveBeenCalledOnce();
   });
 
   it('blocks Back while a playlist mutation is pending', () => {

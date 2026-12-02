@@ -8,7 +8,8 @@ import {
   type LibraryPlaylistRouteParams,
 } from '../../screens/libraryModel';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { colors, layout, opacity, radii, spacing } from '../../theme';
+import { strings } from '../../localization';
+import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { PlaylistArtwork } from '../PlaylistArtwork';
 import {
@@ -196,7 +197,51 @@ export function LibraryFollowingRow({ artist, onOpenArtist, style }: LibraryFoll
   );
 }
 
+export interface LibraryShowAllRowProps {
+  /** Section id, used for the `library-section-<id>-show-all` test id. */
+  sectionId: string;
+  /** Section title, named in the screen-reader label. */
+  title: string;
+  /** Number of entries the focused section lists. */
+  total: number;
+  onPress: () => void;
+}
+
+/** Closes an overview preview: "Alle anzeigen" focuses the complete section. */
+export function LibraryShowAllRow({ sectionId, title, total, onPress }: LibraryShowAllRowProps) {
+  const focusController = createFocusRingController();
+  return (
+    <Pressable
+      testID={`library-section-${sectionId}-show-all`}
+      focusable
+      accessibilityRole="button"
+      accessibilityLabel={libraryStrings.library.showSection(title)}
+      onFocus={() => focusController.setFocused(true)}
+      onBlur={() => focusController.setFocused(false)}
+      onPress={onPress}
+      style={({ pressed }) => [styles.showAll, pressed ? styles.pressed : null]}
+    >
+      <View style={styles.copy}>
+        <AppText variant="label" color="secondary" numberOfLines={1}>
+          {strings.common.showAll}
+        </AppText>
+      </View>
+      <AppText variant="caption" color="muted">{String(total)}</AppText>
+      <AppIcon name="chevron-right" color={colors.textMuted} size={CHEVRON_SIZE} />
+      <FocusRingOverlay controller={focusController} borderRadius={radii.md} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  showAll: {
+    minHeight: metrics.minimumTouchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: layout.pagePadding,
+    paddingVertical: spacing.xs,
+  },
   row: {
     minHeight: layout.rowHeight + spacing.xs,
     flexDirection: 'row',

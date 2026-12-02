@@ -20,7 +20,7 @@ vi.mock('../ui', async (original) => ({
 const title = strings.home.recentlyHeard;
 const retryLabel = strings.home.retrySection(title);
 
-function section(overrides: Partial<Parameters<typeof HomeSection>[0]> = {}): React.ReactElement {
+function section(overrides: Partial<Parameters<typeof HomeSection>[0]> = {}): React.ReactElement | null {
   return HomeSection({
     id: 'recently-heard',
     title,
@@ -53,7 +53,7 @@ describe('HomeSection state contract', () => {
     expect(header?.props.children).toBe(title);
   });
 
-  it('renders deterministic loading and empty states without leaking cached content', () => {
+  it('renders a deterministic loading state without leaking cached content', () => {
     const loading = section({
       hasData: false,
       pending: true,
@@ -66,15 +66,23 @@ describe('HomeSection state contract', () => {
     const loadingState = byTestId(loading, 'home-section-recently-heard-loading');
     expect(loadingState.type).toBe('CardRailSkeleton');
     expect(loadingState.props.accessibilityLabel).toBe(strings.home.sectionLoading(title));
-    expect(queryByTestId(loading, 'home-section-recently-heard-empty')).toBeNull();
     expect(queryByTestId(loading, 'recent-content')).toBeNull();
+  });
 
-    const empty = section({ empty: true });
-    const emptyState = byTestId(empty, 'home-section-recently-heard-empty');
-    expect(emptyState.props.accessibilityLiveRegion).toBe('polite');
-    expect(textContent(emptyState)).toContain(strings.home.sectionEmpty(title));
-    expect(queryByTestId(empty, 'home-section-recently-heard-loading')).toBeNull();
-    expect(queryByTestId(empty, 'recent-content')).toBeNull();
+  it('renders nothing for a section whose data loaded successfully but is empty', () => {
+    expect(section({ empty: true })).toBeNull();
+    expect(section({ empty: true, stale: true })).toBeNull();
+    expect(section({ empty: true, fetching: true, fetchStatus: 'fetching', stale: true })).toBeNull();
+  });
+
+  it('keeps loading and failures visible even when the content would be empty', () => {
+    // `empty` describes a successful response; without one the section still loads or fails visibly.
+    const loading = section({ hasData: false, pending: true, fetching: true, empty: true });
+    expect(queryByTestId(loading, 'home-section-recently-heard-loading')).not.toBeNull();
+
+    const failed = section({ hasData: false, empty: true, error: new Error('down') });
+    expect(queryByTestId(failed, 'home-section-recently-heard-error')).not.toBeNull();
+    expect(queryByTestId(failed, 'home-section-recently-heard-retry')).not.toBeNull();
   });
 
   it('lets a section supply a content-shaped skeleton that keeps the loading contract', () => {
@@ -106,19 +114,6 @@ describe('HomeSection state contract', () => {
     expect(skeletonNode.props.style).toEqual({ paddingHorizontal: 32 });
   });
 
-  it('offers the next step of an empty section', () => {
-    const empty = section({
-      empty: true,
-      emptyTitle: 'Nothing yet',
-      emptyMessage: 'Play something',
-      emptyAction: React.createElement('NextStep', { testID: 'next-step' }),
-    });
-    const emptyState = byTestId(empty, 'home-section-recently-heard-empty');
-
-    expect(textContent(emptyState)).toEqual(['Nothing yet', 'Play something']);
-    expect(queryByTestId(emptyState, 'next-step')).not.toBeNull();
-  });
-
   it('renders a hard error with a working localized retry control', () => {
     const onRetry = vi.fn();
     const failed = section({
@@ -133,7 +128,6 @@ describe('HomeSection state contract', () => {
     expect(error.props.accessibilityLiveRegion).toBe('assertive');
     expect(textContent(error)).toContain(strings.home.sectionLoadFailed);
     expect(textContent(failed)).not.toContain('stats unavailable');
-    expect(queryByTestId(failed, 'home-section-recently-heard-empty')).toBeNull();
     const retry = retryControl(failed);
     expect(retry?.props.testID).toBe('home-section-recently-heard-retry');
     expect(retry?.props.accessibilityRole).toBe('button');
@@ -213,22 +207,19 @@ describe('HomeSection state contract', () => {
     }
   });
 
-  it('keeps a successful empty response mounted under refresh and offline failures', () => {
-    const refreshing = section({ empty: true, fetching: true, stale: true });
-    expect(queryByTestId(refreshing, 'home-section-recently-heard-empty')).not.toBeNull();
-    expect(queryByTestId(refreshing, 'home-section-recently-heard-refreshing')).not.toBeNull();
-    expect(queryByTestId(refreshing, 'home-section-recently-heard-stale')).toBeNull();
-
+  it('keeps an empty cached section visible while its refresh failure or offline notice stands', () => {
     const refreshFailed = section({ empty: true, error: new Error('refresh failed') });
-    expect(queryByTestId(refreshFailed, 'home-section-recently-heard-empty')).not.toBeNull();
+    expect(refreshFailed).not.toBeNull();
     expect(queryByTestId(refreshFailed, 'home-section-recently-heard-cached-error')).not.toBeNull();
+    expect(queryByTestId(refreshFailed, 'home-section-recently-heard-retry')).not.toBeNull();
     expect(queryByTestId(refreshFailed, 'home-section-recently-heard-error')).toBeNull();
     expect(queryByTestId(refreshFailed, 'recent-content')).toBeNull();
 
     const offline = section({ empty: true, fetchStatus: 'paused' });
-    expect(queryByTestId(offline, 'home-section-recently-heard-empty')).not.toBeNull();
+    expect(offline).not.toBeNull();
     expect(queryByTestId(offline, 'home-section-recently-heard-cached-offline')).not.toBeNull();
     expect(queryByTestId(offline, 'home-section-recently-heard-offline')).toBeNull();
+    expect(queryByTestId(offline, 'recent-content')).toBeNull();
   });
 
   it('disables the owned retry while a failed refresh is already fetching', () => {

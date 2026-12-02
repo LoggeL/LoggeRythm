@@ -88,7 +88,6 @@ vi.mock('../tv', () => ({
 vi.mock('../components/profile/ProfileSections', () => ({
   ListeningStatsPanel: 'ListeningStatsPanel',
   ProfileIdentityCard: 'ProfileIdentityCard',
-  SleepTimerPanel: 'SleepTimerPanel',
 }));
 vi.mock('../components/profile/AdminHubPanel', () => ({ default: 'AdminHubPanel' }));
 vi.mock('../components/profile/ProfileOverviewNavigation', () => ({

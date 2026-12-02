@@ -5,14 +5,14 @@ import { strings } from '../../localization';
 import { partyErrorDetail } from '../../party/partyErrors';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
-import { showDevicePicker } from '../connect/devicePicker';
 import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
 import { ActionButton, AppText } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 
 /**
  * Isolated Profile section for personal multi-device Connect settings:
- * enable/disable WebSocket sync, rename this device, view connected devices.
+ * enable/disable WebSocket sync and rename this device. Picking a playback
+ * device lives in the player's device picker, not here.
  */
 export default function ConnectSettingsPanel() {
   const connect = useConnectSession();
@@ -27,8 +27,6 @@ export default function ConnectSettingsPanel() {
     setLastKnownName(connect.selfDeviceName);
     setDraftName(connect.selfDeviceName);
   }
-
-  const deviceCount = connect.state?.devices.length ?? 0;
 
   const handleToggle = () => {
     if (toggling) return;
@@ -124,19 +122,6 @@ export default function ConnectSettingsPanel() {
           {feedback}
         </AppText>
       ) : null}
-
-      <ActionButton
-        testID="profile-connect-open-devices"
-        icon="speaker-wireless"
-        label={
-          connect.phase === 'connected'
-            ? `${strings.connect.connectToDevice} (${deviceCount})`
-            : strings.connect.connectToDevice
-        }
-        variant="secondary"
-        fullWidth
-        onPress={() => showDevicePicker('devices')}
-      />
     </ProfileGroup>
   );
 }

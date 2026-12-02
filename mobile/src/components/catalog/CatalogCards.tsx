@@ -3,7 +3,6 @@ import { FlatList, StyleSheet, View, type StyleProp, type ViewStyle } from 'reac
 import type {
   AlbumSummary,
   ArtistSummary,
-  Genre,
   PlaylistSummary,
   Track,
   TrackPlayCount,
@@ -11,17 +10,15 @@ import type {
 import { catalogStrings } from '../../screens/catalogStrings';
 import type { AlbumRouteParams, ArtistRouteParams } from '../../screens/catalogModel';
 import { colors, layout, radii, spacing } from '../../theme';
-import AppIcon, { type AppIconName } from '../AppIcon';
+import AppIcon from '../AppIcon';
 import { PlaylistArtwork } from '../PlaylistArtwork';
-import { ActionButton, AppText, Artwork, PressableScale } from '../ui';
+import { AppText, Artwork, PressableScale } from '../ui';
 import StandardTrackRow, {
   type TrackOccurrenceTarget,
 } from '../track/StandardTrackRow';
 import TrackShelfCard from '../track/TrackShelfCard';
 import type { TrackPopularityPolicy } from '../track/trackMetadata';
 
-/** Genre tiles are landscape: card width, large-artwork height. */
-const GENRE_TILE_HEIGHT = layout.artwork.lg;
 /** A playlist card holds a large cover plus one card width of copy. */
 const PLAYLIST_CARD_WIDTH = layout.artwork.lg + layout.artwork.card + spacing.xxl;
 
@@ -144,37 +141,6 @@ export function CatalogAlbumCard({
       <View>
         <AppText variant="bodyStrong" numberOfLines={1}>{album.title}</AppText>
         <AppText variant="callout" color="secondary" numberOfLines={1}>{album.artist}</AppText>
-      </View>
-    </PressableScale>
-  );
-}
-
-export function CatalogGenreCard({
-  genre,
-  testID,
-  onPress,
-}: {
-  genre: Genre;
-  testID: string;
-  onPress: () => void;
-}) {
-  return (
-    <PressableScale
-      testID={testID}
-      focusable
-      accessibilityRole="button"
-      accessibilityLabel={catalogStrings.common.openGenre(genre.name)}
-      onPress={onPress}
-      style={styles.genreCard}
-    >
-      <Artwork
-        uri={genre.picture}
-        size={layout.artwork.card}
-        icon="shape-outline"
-        style={styles.genreArtwork}
-      />
-      <View style={styles.genreOverlay}>
-        <AppText variant="section" numberOfLines={2}>{genre.name}</AppText>
       </View>
     </PressableScale>
   );
@@ -338,59 +304,9 @@ export function CatalogTrackRow({
   );
 }
 
-export function CatalogActionButton({
-  testID,
-  label,
-  accessibilityLabel = label,
-  disabled = false,
-  secondary = false,
-  busy = false,
-  icon,
-  onPress,
-}: {
-  testID: string;
-  label: string;
-  accessibilityLabel?: string;
-  disabled?: boolean;
-  secondary?: boolean;
-  busy?: boolean;
-  icon?: AppIconName;
-  onPress: () => void;
-}) {
-  return (
-    <ActionButton
-      testID={testID}
-      label={label}
-      accessibilityLabel={accessibilityLabel}
-      disabled={disabled}
-      busy={busy}
-      icon={icon}
-      variant={secondary ? 'secondary' : 'primary'}
-      onPress={onPress}
-    />
-  );
-}
-
 const styles = StyleSheet.create({
   rail: { gap: layout.railGap, paddingHorizontal: layout.pagePadding },
   tileCard: { width: layout.artwork.card, gap: spacing.xs },
-  genreCard: {
-    width: layout.artwork.card,
-    height: GENRE_TILE_HEIGHT,
-    borderRadius: radii.card,
-    overflow: 'hidden',
-  },
-  genreArtwork: { height: GENRE_TILE_HEIGHT },
-  genreOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    justifyContent: 'flex-end',
-    padding: spacing.sm,
-    backgroundColor: colors.scrim,
-  },
   playlistCard: {
     width: PLAYLIST_CARD_WIDTH,
     flexDirection: 'row',

@@ -927,16 +927,11 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               ? {
                   isPublic: remoteDetail.is_public,
                   isCollaborative: remoteDetail.is_collaborative,
-                  collaboratorCount: remoteDetail.collaborator_count,
                   busy: mutations.pending,
                   canReorder: tracks.length > 0,
                   reordering,
                   onVisibilityChange: changeVisibility,
                   onCollaborativeChange: changeCollaborative,
-                  onOpenCollaborators: () => {
-                    mutations.resetErrors();
-                    setSheet('collaborators');
-                  },
                   onEdit: () => {
                     mutations.resetErrors();
                     setSheet(null);
@@ -958,14 +953,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
               ? {
                   isCollaborative: remoteDetail.is_collaborative,
                   canEditTracks,
-                  collaboratorCount: remoteDetail.collaborator_count,
                   busy: mutations.pending,
                   canReorder: tracks.length > 0,
                   reordering,
-                  onOpenCollaborators: () => {
-                    mutations.resetErrors();
-                    setSheet('collaborators');
-                  },
                   onToggleReorder: () => {
                     closeSheet();
                     toggleReordering();

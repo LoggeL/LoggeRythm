@@ -6,8 +6,18 @@ import QueueScreen, {
   QueueSurfaceGlobalFeedback,
   QueueHistoryToggle,
   QueueSurfaceHeader,
+  QueueSurfaceTools,
   queueSurfacePadding,
 } from './QueueScreen';
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    default: actual,
+    useMemo: <T,>(factory: () => T): T => factory(),
+  };
+});
 
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: vi.fn() },
@@ -244,6 +254,23 @@ describe('Queue surface standalone and embedded contracts', () => {
     });
     (close?.props.onPress as () => void)();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('offers only "clear upcoming" in the queue tools; shuffle stays on the Now Playing transport', () => {
+    const onClearUpcoming = vi.fn();
+    const tools = QueueSurfaceTools({ busy: false, clearDisabled: false, onClearUpcoming });
+
+    expect(byTestId(tools, 'queue-shuffle')).toBeNull();
+    const clear = byTestId(tools, 'queue-clear-upcoming');
+    expect(clear?.props).toMatchObject({
+      accessibilityLabel: strings.queue.clearUpcoming,
+      accessibilityState: { busy: false, disabled: false },
+    });
+    (clear?.props.onPress as () => void)();
+    expect(onClearUpcoming).toHaveBeenCalledOnce();
+    const testIDs = new Set(elements(tools).map((element) => element.props.testID)
+      .filter((testID) => testID !== undefined));
+    expect([...testIDs]).toEqual(['queue-tools', 'queue-clear-upcoming']);
   });
 
   it('keeps standalone global errors/notices and suppresses both for an embedded owner', () => {

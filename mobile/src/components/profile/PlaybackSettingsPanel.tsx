@@ -11,8 +11,7 @@ import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { syncNativePlaybackSettings } from '../../player/playbackSettingsSync';
 import { colors, layout, spacing } from '../../theme';
-import { AudioEffectsSheet } from '../player/AudioEffectsSheet';
-import { ActionButton, AppText, BottomSheet, ErrorState, FilterChip, ListSeparator, Skeleton, Surface } from '../ui';
+import { AppText, ErrorState, FilterChip, ListSeparator, Skeleton, Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 
 export const CROSSFADE_PRESETS_SECONDS = [0, 2, 4, 6, 8, 12] as const;
@@ -32,7 +31,6 @@ export interface PlaybackSettingsPanelViewProps {
   saveError: string | null;
   onRetry: () => void;
   onUpdate: (patch: PlaybackSettingsUpdate) => void;
-  onOpenAudioEffects?: () => void;
   hideHeader?: boolean;
 }
 
@@ -45,7 +43,6 @@ export function PlaybackSettingsPanelView({
   saveError,
   onRetry,
   onUpdate,
-  onOpenAudioEffects,
   hideHeader = false,
 }: PlaybackSettingsPanelViewProps) {
   const enabled = settings?.crossfade_enabled === true;
@@ -148,15 +145,6 @@ export function PlaybackSettingsPanelView({
         </View>
       </View>
 
-      {onOpenAudioEffects !== undefined ? (
-        <ActionButton
-          testID="profile-open-audio-effects"
-          label={wave2Strings.audioEffects.openFromProfile}
-          variant="secondary"
-          onPress={onOpenAudioEffects}
-        />
-      ) : null}
-
       {savedNotice ? (
         <AppText
           testID="profile-crossfade-saved"
@@ -219,7 +207,6 @@ export default function PlaybackSettingsPanel({
   const scope = user === null ? null : musicCacheScope(getCurrentApiBase(), user.id);
   const [savedNotice, setSavedNotice] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [effectsOpen, setEffectsOpen] = useState(false);
 
   const query = useQuery({
     ...musicQueries.playbackSettings(scope ?? 'signed-out'),
@@ -261,28 +248,17 @@ export default function PlaybackSettingsPanel({
   });
 
   return (
-    <>
-      <PlaybackSettingsPanelView
-        settings={query.data}
-        isPending={query.isPending}
-        isError={query.isError}
-        saving={mutation.isPending}
-        savedNotice={savedNotice}
-        saveError={saveError}
-        onRetry={() => void query.refetch()}
-        onUpdate={(patch) => mutation.mutate(patch)}
-        onOpenAudioEffects={() => setEffectsOpen(true)}
-        hideHeader={hideHeader}
-      />
-      <BottomSheet
-        visible={effectsOpen}
-        onClose={() => setEffectsOpen(false)}
-        closeLabel={wave2Strings.audioEffects.closeButton}
-        testID="profile-audio-effects-sheet"
-      >
-        <AudioEffectsSheet onClose={() => setEffectsOpen(false)} />
-      </BottomSheet>
-    </>
+    <PlaybackSettingsPanelView
+      settings={query.data}
+      isPending={query.isPending}
+      isError={query.isError}
+      saving={mutation.isPending}
+      savedNotice={savedNotice}
+      saveError={saveError}
+      onRetry={() => void query.refetch()}
+      onUpdate={(patch) => mutation.mutate(patch)}
+      hideHeader={hideHeader}
+    />
   );
 }
 

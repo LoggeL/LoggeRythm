@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlbumSummary, Genre, HomeShelf, Track } from '../../api/types';
+import type { HomeShelf, Track } from '../../api/types';
 import { strings } from '../../localization';
 import { layout } from '../../theme';
 import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../../test/render';
-import { HomeAlbumCard, HomeGenreCard, HomeShelfCard, HomeTrackCard } from './HomeCards';
+import { HomeShelfCard, HomeTrackCard } from './HomeCards';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -138,38 +138,5 @@ describe('HomeShelfCard', () => {
     expect(title.props.numberOfLines).toBe(2);
     expect(subtitle.props.numberOfLines).toBe(1);
     expect(flatStyle(byTestId(bare, 'home-shelf-bare').props.style).width).toBe(layout.artwork.card);
-  });
-});
-
-describe('HomeAlbumCard', () => {
-  it('opens the album as one labelled button and renders the placeholder without a cover', () => {
-    const album = { id: '12', title: 'Parity', artist: 'LoggeRythm', cover: '' } as AlbumSummary;
-    const onPress = vi.fn();
-    const tree = HomeAlbumCard({ album, testID: 'home-album-12', onPress });
-    const card = byTestId(tree, 'home-album-12');
-
-    expect(card.props.accessibilityRole).toBe('button');
-    expect(card.props.accessibilityLabel).toBe(strings.home.openAlbum('Parity', 'LoggeRythm'));
-    expect(byType(tree, 'Image')).toHaveLength(0);
-    expect(textContent(tree)).toEqual(['Parity', strings.home.albumBy('LoggeRythm')]);
-    (card.props.onPress as () => void)();
-    expect(onPress).toHaveBeenCalledOnce();
-  });
-});
-
-describe('HomeGenreCard', () => {
-  it('opens the genre as one labelled button with a one-line name', () => {
-    const genre = { id: '152', name: 'Rock', picture: 'https://example.test/rock.jpg' } as Genre;
-    const onPress = vi.fn();
-    const tree = HomeGenreCard({ genre, testID: 'home-genre-152', onPress });
-    const card = byTestId(tree, 'home-genre-152');
-
-    expect(card.props.accessibilityRole).toBe('button');
-    expect(card.props.accessibilityLabel).toBe(strings.home.openGenre('Rock'));
-    expect(flatStyle(card.props.style).height).toBeGreaterThanOrEqual(48);
-    expect(byType(tree, 'Image')[0].props.source).toEqual({ uri: genre.picture });
-    expect(byType(tree, 'Text')[0].props.numberOfLines).toBe(1);
-    (card.props.onPress as () => void)();
-    expect(onPress).toHaveBeenCalledOnce();
   });
 });

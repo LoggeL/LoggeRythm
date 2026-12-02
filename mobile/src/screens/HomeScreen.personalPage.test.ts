@@ -1,0 +1,39 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const homeSource = readFileSync(fileURLToPath(new URL('./HomeScreen.tsx', import.meta.url)), 'utf8');
+const feedSource = readFileSync(fileURLToPath(new URL('./useHomeFeed.ts', import.meta.url)), 'utf8');
+const modelSource = readFileSync(fileURLToPath(new URL('./homeModel.ts', import.meta.url)), 'utf8');
+
+describe('HomeScreen is the personal page', () => {
+  it('keeps the personal sections', () => {
+    for (const id of ['recently-heard', 'mixes', 'release-radar', 'because-you-listened', 'mood']) {
+      expect(homeSource).toContain(`id="${id}"`);
+    }
+    expect(homeSource).toContain('<FriendsListeningSection');
+    expect(homeSource).toContain('<PersonalMixesHomeSection');
+  });
+
+  it('does not repeat the Entdecken shelves', () => {
+    for (const id of ['chart-collections', 'charts', 'new-releases', 'community-playlists', 'genres']) {
+      expect(homeSource).not.toContain(`id="${id}"`);
+    }
+    for (const source of ['musicQueries.charts', 'useReleasesSnapshot', 'musicQueries.publicPlaylists', 'musicQueries.genres', "'charts'"]) {
+      expect(feedSource).not.toContain(source);
+    }
+  });
+
+  it('has no search shortcut of its own; search lives in the Suche tab', () => {
+    expect(homeSource).not.toContain('home-search-action');
+    expect(homeSource).not.toContain('onOpenSearch');
+    expect(homeSource).not.toContain('name="magnify"');
+    expect(modelSource).not.toContain('onOpenSearch');
+  });
+
+  it('registers TV fallback focus targets, gates preferredFocus on isFocused, and avoids unmatched checkpoint pushes', () => {
+    expect(homeSource).toContain('tvFocusRegistry.register(');
+    expect(homeSource).toContain('tv.isTv && isFocused && requestedFocusKey === chipTestId');
+    expect(homeSource).not.toContain('pushCheckpoint(');
+  });
+});

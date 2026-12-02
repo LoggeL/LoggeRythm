@@ -1,14 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { trackArtistLabel } from '../../api/trackArtists';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, metrics, radii, spacing, typography } from '../../theme';
-import { ActionButton, FilterChip } from '../ui';
+import { ActionButton, BottomSheet, FilterChip } from '../ui';
 
 export type PlaylistSortKey = 'custom' | 'title' | 'artist' | 'duration';
 
-const SORT_OPTIONS: readonly PlaylistSortKey[] = ['custom', 'title', 'artist', 'duration'];
+export const PLAYLIST_SORT_OPTIONS: readonly PlaylistSortKey[] = ['custom', 'title', 'artist', 'duration'];
 
 export interface IndexedPlaylistTrack {
   readonly track: Track;
@@ -58,7 +58,7 @@ export interface PlaylistFilterSortBarProps {
   onOpenQuickAdd?: () => void;
 }
 
-function sortLabel(key: PlaylistSortKey): string {
+export function playlistSortLabel(key: PlaylistSortKey): string {
   switch (key) {
     case 'custom':
       return libraryStrings.playlist.sortCustom;
@@ -71,14 +71,28 @@ function sortLabel(key: PlaylistSortKey): string {
   }
 }
 
-export function PlaylistFilterSortBar({
+export interface PlaylistFilterSortBarViewProps extends PlaylistFilterSortBarProps {
+  sortSheetOpen: boolean;
+  onOpenSortSheet: () => void;
+  onCloseSortSheet: () => void;
+}
+
+/**
+ * Filter field plus one chip naming the active sort; the sort choices live in
+ * a sheet (the same pattern Search uses), so the playlist chrome keeps a single
+ * control for a rarely used option.
+ */
+export function PlaylistFilterSortBarView({
   query,
   onChangeQuery,
   sort,
   onChangeSort,
   canQuickAdd,
   onOpenQuickAdd,
-}: PlaylistFilterSortBarProps) {
+  sortSheetOpen,
+  onOpenSortSheet,
+  onCloseSortSheet,
+}: PlaylistFilterSortBarViewProps) {
   return (
     <View testID="playlist-filter-sort-bar" style={styles.container}>
       <View style={styles.inputRow}>
@@ -104,18 +118,53 @@ export function PlaylistFilterSortBar({
           />
         ) : null}
       </View>
-      <View style={styles.chips}>
-        {SORT_OPTIONS.map((option) => (
-          <FilterChip
-            key={option}
-            testID={`playlist-sort-${option}`}
-            label={sortLabel(option)}
-            selected={sort === option}
-            onPress={() => onChangeSort(option)}
-          />
-        ))}
+      <View style={styles.sortRow}>
+        <FilterChip
+          testID="playlist-sort-open"
+          icon="sort"
+          label={playlistSortLabel(sort)}
+          selected={sort !== 'custom'}
+          accessibilityLabel={`${libraryStrings.playlist.sortLabel}: ${playlistSortLabel(sort)}`}
+          onPress={onOpenSortSheet}
+        />
       </View>
+      <BottomSheet
+        testID="playlist-sort-sheet"
+        visible={sortSheetOpen}
+        title={libraryStrings.playlist.sortLabel}
+        closeLabel={libraryStrings.playlist.sortSheetClose}
+        onClose={onCloseSortSheet}
+      >
+        <View accessibilityRole="radiogroup" style={styles.sortOptions}>
+          {PLAYLIST_SORT_OPTIONS.map((option) => (
+            <FilterChip
+              key={option}
+              testID={`playlist-sort-${option}`}
+              accessibilityRole="radio"
+              label={playlistSortLabel(option)}
+              selected={sort === option}
+              onPress={() => {
+                onChangeSort(option);
+                onCloseSortSheet();
+              }}
+            />
+          ))}
+        </View>
+      </BottomSheet>
     </View>
+  );
+}
+
+/** Stateful wrapper owning the sort sheet's visibility. */
+export function PlaylistFilterSortBar(props: PlaylistFilterSortBarProps) {
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
+  return (
+    <PlaylistFilterSortBarView
+      {...props}
+      sortSheetOpen={sortSheetOpen}
+      onOpenSortSheet={() => setSortSheetOpen(true)}
+      onCloseSortSheet={() => setSortSheetOpen(false)}
+    />
   );
 }
 
@@ -134,9 +183,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: spacing.xs,
+  sortRow: { flexDirection: 'row' },
+  // The sheet's content inset is spacing.xs (for full-width rows); chips line
+  // up with the sheet title, which sits at spacing.lg.
+  sortOptions: {
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg - spacing.xs,
   },
 });

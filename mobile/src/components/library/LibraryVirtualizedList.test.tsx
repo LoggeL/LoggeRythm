@@ -149,6 +149,7 @@ function collections(): LibraryCollections {
 
 function presentations(
   overrides: Partial<Record<'playlists' | 'liked' | 'recent' | 'following', LibraryQuerySectionState>> = {},
+  { downloadsEmpty = false }: { downloadsEmpty?: boolean } = {},
 ): LibrarySectionPresentations {
   return {
     playlists: {
@@ -172,6 +173,7 @@ function presentations(
     downloads: {
       title: libraryStrings.library.downloads,
       state: LIBRARY_POLICY_SECTION_STATE,
+      empty: downloadsEmpty,
     },
     following: {
       title: libraryStrings.library.following,
@@ -189,17 +191,56 @@ describe('Library virtualized presentation', () => {
     expect(sections.map((section) => section.id)).toEqual(LIBRARY_SECTION_ORDER);
     expect(sections.map((section) => section.data.map((item) => item.kind))).toEqual([
       ['playlist'],
-      ['liked-collection', 'liked-track', 'liked-track'],
+      // The overview lists liked tracks only as their collection card.
+      ['liked-collection'],
       ['recent-track', 'recent-track'],
       ['downloads-policy'],
       ['following-artist'],
     ]);
   });
 
+  it('lists every liked track below the collection card when the liked chip is selected', () => {
+    const sections = createLibraryListSections(collections(), presentations(), {
+      filter: 'liked',
+      previewCount: 1,
+    });
+
+    expect(sections.map((section) => section.id)).toEqual(['liked']);
+    expect(sections[0].data.map((item) => item.kind))
+      .toEqual(['liked-collection', 'liked-track', 'liked-track']);
+  });
+
+  it('leaves successfully loaded empty sections out of the overview only', () => {
+    const allEmpty = presentations({
+      playlists: queryState({ empty: true }),
+      liked: queryState({ empty: true }),
+      recent: queryState({ empty: true, stale: true }),
+      following: queryState({ empty: true, fetching: true }),
+    }, { downloadsEmpty: true });
+
+    expect(createLibraryListSections(collections(), allEmpty)).toEqual([]);
+    for (const id of LIBRARY_SECTION_ORDER) {
+      // A focused chip keeps its empty state (e.g. "create playlist").
+      expect(createLibraryListSections(collections(), allEmpty, { filter: id })
+        .map((section) => section.id)).toEqual([id]);
+    }
+  });
+
+  it('keeps loading, failed and cached-error sections visible in the overview', () => {
+    const sections = createLibraryListSections(collections(), presentations({
+      playlists: queryState({ hasData: false, pending: true, fetching: true }),
+      liked: queryState({ hasData: false, error: new Error('unavailable') }),
+      recent: queryState({ empty: true, error: new Error('refresh failed') }),
+      following: queryState({ empty: true, paused: true }),
+    }));
+
+    expect(sections.map((section) => section.id)).toEqual(LIBRARY_SECTION_ORDER);
+  });
+
   it('withholds rows for loading/empty/error bodies but preserves last-good cached rows', () => {
     const sections = createLibraryListSections(collections(), presentations({
       playlists: queryState({ hasData: false, pending: true, fetching: true }),
-      liked: queryState({ empty: true }),
+      liked: queryState({ empty: true, error: new Error('refresh failed') }),
       recent: queryState({ hasData: false, error: new Error('unavailable') }),
       following: queryState({ error: new Error('refresh failed'), stale: true }),
     }));
@@ -216,9 +257,11 @@ describe('Library virtualized presentation', () => {
   });
 
   it('uses occurrence-aware keys for duplicate play and history rows', () => {
-    const sections = createLibraryListSections(collections(), presentations());
-    const liked = sections.find((section) => section.id === 'liked')?.data ?? [];
-    const recentItems = sections.find((section) => section.id === 'recent')?.data ?? [];
+    const liked = createLibraryListSections(collections(), presentations(), { filter: 'liked' })[0]
+      .data;
+    const recentItems = createLibraryListSections(collections(), presentations(), {
+      filter: 'recent',
+    })[0].data;
     const keys = [...liked, ...recentItems].map(libraryListItemKey);
 
     expect(keys).toEqual([
@@ -247,18 +290,63 @@ describe('Library virtualized presentation', () => {
 
   it('previews tracks in the overview without renumbering occurrences', () => {
     const sections = createLibraryListSections(collections(), presentations({
-      recent: queryState({ hasData: false, error: new Error('unavailable') }),
+      liked: queryState({ hasData: false, error: new Error('unavailable') }),
     }), { previewCount: 1 });
-    const liked = sections.find((section) => section.id === 'liked');
+    const likedSection = sections.find((section) => section.id === 'liked');
     const recentSection = sections.find((section) => section.id === 'recent');
 
-    expect(liked?.data.map(libraryListItemKey)).toEqual(['liked:collection', 'liked:duplicate:0']);
-    expect(liked?.truncated).toBe(true);
+    expect(recentSection?.data.map(libraryListItemKey)).toEqual(['recent:duplicate:0']);
+    expect(recentSection?.truncated).toBe(true);
     // A failed section has no rows, so there is nothing to "show all" of.
-    expect(recentSection?.truncated).toBe(false);
+    expect(likedSection?.truncated).toBe(false);
     expect(sections.find((section) => section.id === 'playlists')?.truncated).toBe(false);
     expect(() => createLibraryListSections(collections(), presentations(), { previewCount: 0 }))
       .toThrow('previewCount');
+    expect(() => createLibraryListSections(collections(), presentations(), {
+      collectionPreviewCount: 1.5,
+    })).toThrow('collectionPreviewCount');
+  });
+
+  it('caps playlists and followed artists in the overview and ends them in a show-all row', () => {
+    const many = {
+      ...collections(),
+      playlists: Array.from({ length: 9 }, (_, index) => ({ ...playlist, id: index + 1 })),
+      following: Array.from({ length: 4 }, (_, index) => ({ ...artist, id: `artist-${index}` })),
+    };
+    const sections = createLibraryListSections(many, presentations(), {
+      collectionPreviewCount: 6,
+    });
+    const playlistsSection = sections.find((section) => section.id === 'playlists');
+    const followingSection = sections.find((section) => section.id === 'following');
+
+    expect(playlistsSection?.data.map((item) => item.kind)).toEqual([
+      ...Array<string>(6).fill('playlist'),
+      'show-all',
+    ]);
+    expect(playlistsSection?.data.at(-1)).toEqual({
+      kind: 'show-all',
+      section: 'playlists',
+      title: libraryStrings.library.playlists,
+      total: 9,
+    });
+    expect(libraryListItemKey(playlistsSection!.data.at(-1)!)).toBe('playlists:show-all');
+    // Four artists fit the preview: no show-all row.
+    expect(followingSection?.data.map((item) => item.kind))
+      .toEqual(Array<string>(4).fill('following-artist'));
+
+    const tv = createLibraryListSections(many, presentations(), {
+      collectionPreviewCount: 6,
+      gridColumns: 2,
+    }).find((section) => section.id === 'playlists');
+    expect(tv?.data.map((item) => item.kind))
+      .toEqual(['playlist-row', 'playlist-row', 'playlist-row', 'show-all']);
+
+    const focused = createLibraryListSections(many, presentations(), {
+      filter: 'playlists',
+      collectionPreviewCount: 6,
+    });
+    expect(focused[0].data).toHaveLength(9);
+    expect(focused[0].data.every((item) => item.kind === 'playlist')).toBe(true);
   });
 
   it('offers "show all" only for a previewed section and focuses it', () => {
@@ -282,8 +370,83 @@ describe('Library virtualized presentation', () => {
 
     expect(header(sections.find((section) => section.id === 'playlists')).onShowAll)
       .toBeUndefined();
-    (header(sections.find((section) => section.id === 'liked')).onShowAll as () => void)();
-    expect(onShowSection).toHaveBeenCalledExactlyOnceWith('liked');
+    expect(header(sections.find((section) => section.id === 'liked')).onShowAll)
+      .toBeUndefined();
+    (header(sections.find((section) => section.id === 'recent')).onShowAll as () => void)();
+    expect(onShowSection).toHaveBeenCalledExactlyOnceWith('recent');
+  });
+
+  it('renders the show-all row itself and switches to the matching filter', () => {
+    const onShowSection = vi.fn();
+    const renderItem = vi.fn(() => React.createElement('LibraryRow'));
+    const rendered = LibraryVirtualizedList({
+      collections: { ...collections(), playlists: [playlist, { ...playlist, id: 8 }] },
+      presentations: presentations(),
+      refreshing: false,
+      onRefresh: vi.fn(),
+      header: React.createElement('LibraryHero'),
+      renderItem,
+      bottomInset: 0,
+      collectionPreviewCount: 1,
+      onShowSection,
+    });
+    const props = propsOf(rendered);
+    const playlistsSection = (props.sections as { id: string; data: LibraryListItem[] }[])
+      .find((section) => section.id === 'playlists');
+    const item = playlistsSection?.data.at(-1);
+    expect(item?.kind).toBe('show-all');
+    const row = (props.renderItem as (info: { item: LibraryListItem }) => React.ReactElement)({
+      item: item!,
+    });
+
+    expect(renderItem).not.toHaveBeenCalled();
+    expect(propsOf(row)).toMatchObject({
+      sectionId: 'playlists',
+      title: libraryStrings.library.playlists,
+      total: 2,
+    });
+    (propsOf(row).onPress as () => void)();
+    expect(onShowSection).toHaveBeenCalledExactlyOnceWith('playlists');
+
+    const withoutHandler = propsOf(LibraryVirtualizedList({
+      collections: { ...collections(), playlists: [playlist, { ...playlist, id: 8 }] },
+      presentations: presentations(),
+      refreshing: false,
+      onRefresh: vi.fn(),
+      header: React.createElement('LibraryHero'),
+      renderItem,
+      bottomInset: 0,
+      collectionPreviewCount: 1,
+    }));
+    expect(() =>
+      (withoutHandler.renderItem as (info: { item: LibraryListItem }) => React.ReactElement)({
+        item: item!,
+      }),
+    ).toThrow('onShowSection');
+  });
+
+  it('shows one overview empty state when every section loaded empty', () => {
+    const rendered = LibraryVirtualizedList({
+      collections: collections(),
+      presentations: presentations({
+        playlists: queryState({ empty: true }),
+        liked: queryState({ empty: true }),
+        recent: queryState({ empty: true }),
+        following: queryState({ empty: true }),
+      }, { downloadsEmpty: true }),
+      refreshing: false,
+      onRefresh: vi.fn(),
+      header: React.createElement('LibraryHero'),
+      renderItem: () => React.createElement('LibraryRow'),
+      bottomInset: 0,
+    });
+    const props = propsOf(rendered);
+
+    expect(props.sections).toEqual([]);
+    expect(propsOf(props.ListEmptyComponent as React.ReactNode)).toMatchObject({
+      testID: 'library-overview-empty',
+      title: libraryStrings.library.overviewEmpty,
+    });
   });
 
   it('renders one bounded SectionList owner with the shared refresh and section presenters', () => {

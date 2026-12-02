@@ -19,6 +19,7 @@ import {
 } from '../data';
 import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
+import { wave2Strings } from '../localization/wave2Strings';
 import {
   openTrackAlbum,
   openTrackArtist,
@@ -276,6 +277,16 @@ export default function TrackActionsHost() {
     dismissTrackActions(request.requestId);
   };
 
+  const runOpenVisualizer = () => {
+    if (request === null || pending) return;
+    const openVisualizer = request.openVisualizer;
+    if (openVisualizer === undefined) {
+      throw new Error('Visualizer track action pressed on a request that did not grant it');
+    }
+    dismissTrackActions(request.requestId);
+    openVisualizer();
+  };
+
   const runRemove = () => {
     if (
       request === null ||
@@ -514,6 +525,13 @@ export default function TrackActionsHost() {
       disabled: pending,
       busy: activePendingAction === 'share',
       onPress: runShareAction,
+    },
+    'open-visualizer': {
+      testID: 'track-action-open-visualizer',
+      label: wave2Strings.visualizer.openButton,
+      icon: 'equalizer',
+      disabled: pending,
+      onPress: runOpenVisualizer,
     },
     remove: {
       testID: 'track-action-remove',

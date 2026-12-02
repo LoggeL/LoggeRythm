@@ -73,7 +73,7 @@ describe('ProfileIdentityCard', () => {
     expect(byTestId(tree, 'profile-name').props.children).toBe('person@example.test');
   });
 
-  it('renders a compact horizontal overview header while preserving the untruncated server origin', () => {
+  it('renders a compact horizontal overview header without the server origin (it lives in Account & App)', () => {
     const origin = 'https://a-very-long-self-hosted-music-server.example.test';
     const tree = ProfileIdentityCard({
       user,
@@ -85,10 +85,7 @@ describe('ProfileIdentityCard', () => {
     expect(byTestId(tree, 'profile-avatar').props.accessibilityLabel).toBe('Ada Lovelace');
     expect(byTestId(tree, 'profile-name').props.children).toBe('Ada Lovelace');
     expect(byTestId(tree, 'profile-email-value').props.children).toBe('person@example.test');
-    expect(byTestId(tree, 'profile-server-origin').props.children).toBe(
-      strings.profile.serverOrigin(origin),
-    );
-    expect(byTestId(tree, 'profile-server-origin').props.numberOfLines).toBeUndefined();
+    expect(queryByTestId(tree, 'profile-server-origin')).toBeNull();
     expect(queryByTestId(tree, 'profile-role')).toBeNull();
     expect(queryByTestId(tree, 'profile-approval')).toBeNull();
     expect(queryByTestId(tree, 'profile-avatar-deferred')).toBeNull();

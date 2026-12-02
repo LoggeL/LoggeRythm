@@ -22,7 +22,6 @@ export interface PlaylistActionsOffline {
 export interface PlaylistActionsOwner {
   isPublic: boolean;
   isCollaborative?: boolean;
-  collaboratorCount?: number;
   /** A mutation is in flight: every owner action is disabled. */
   busy: boolean;
   /** Reordering needs at least one track. */
@@ -30,7 +29,6 @@ export interface PlaylistActionsOwner {
   reordering: boolean;
   onVisibilityChange: (isPublic: boolean) => void;
   onCollaborativeChange?: (isCollaborative: boolean) => void;
-  onOpenCollaborators?: () => void;
   onEdit: () => void;
   onToggleReorder: () => void;
   onDelete: () => void;
@@ -39,11 +37,9 @@ export interface PlaylistActionsOwner {
 export interface PlaylistActionsCollaborator {
   isCollaborative: boolean;
   canEditTracks: boolean;
-  collaboratorCount: number;
   busy: boolean;
   canReorder: boolean;
   reordering: boolean;
-  onOpenCollaborators: () => void;
   onToggleReorder: () => void;
   onLeave: () => void;
 }
@@ -69,8 +65,9 @@ export interface PlaylistActionsSheetProps {
 
 /**
  * The playlist's overflow menu: offline download with live status,
- * owner management (visibility, collaboration, collaborators, edit, reorder, delete),
- * or collaborator actions (collaborators, reorder when active, leave).
+ * owner management (visibility, collaboration, edit, reorder, delete),
+ * or collaborator actions (reorder when active, leave). The collaborators sheet
+ * opens from the hero's avatar row, its single entry point.
  */
 export function PlaylistActionsSheet({
   visible,
@@ -195,20 +192,6 @@ export function PlaylistActionsSheet({
                 }
               />
             )}
-            {owner.onOpenCollaborators === undefined ? null : (
-              <SheetActionRow
-                testID="playlist-collaborators"
-                icon="account-group-outline"
-                label={libraryStrings.playlist.collaborators}
-                description={
-                  owner.collaboratorCount !== undefined && owner.collaboratorCount > 0
-                    ? libraryStrings.playlist.collaboratorCount(owner.collaboratorCount)
-                    : undefined
-                }
-                disabled={owner.busy}
-                onPress={owner.onOpenCollaborators}
-              />
-            )}
             <SheetActionRow
               testID="playlist-edit"
               icon="pencil-outline"
@@ -240,18 +223,6 @@ export function PlaylistActionsSheet({
         {collaborator === null ? null : (
           <View testID="playlist-collaborator-controls">
             {offline === null ? null : <ListSeparator style={styles.separator} />}
-            <SheetActionRow
-              testID="playlist-collaborators"
-              icon="account-group-outline"
-              label={libraryStrings.playlist.collaborators}
-              description={
-                collaborator.collaboratorCount > 0
-                  ? libraryStrings.playlist.collaboratorCount(collaborator.collaboratorCount)
-                  : undefined
-              }
-              disabled={collaborator.busy}
-              onPress={collaborator.onOpenCollaborators}
-            />
             {collaborator.canEditTracks && collaborator.canReorder ? (
               <SheetActionRow
                 testID="playlist-reorder"

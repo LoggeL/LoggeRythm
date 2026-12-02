@@ -14,12 +14,17 @@ import type { RecentPlay } from '../../domain/listeningStats';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, spacing } from '../../theme';
 import type { AppIconName } from '../AppIcon';
+import { EmptyState } from '../ui';
+import { LibraryShowAllRow } from './LibraryRows';
 import {
   LibrarySectionFooter,
   LibrarySectionHeader,
   librarySectionShowsContent,
 } from './LibrarySection';
-import type { LibrarySectionState } from './librarySectionState';
+import {
+  resolveLibrarySectionVisualState,
+  type LibrarySectionState,
+} from './librarySectionState';
 
 export const LIBRARY_SECTION_ORDER = [
   'playlists',
@@ -44,7 +49,12 @@ export type LibraryListItem =
   | { kind: 'recent-track'; play: RecentPlay; index: number }
   | { kind: 'downloads-policy' }
   | { kind: 'following-artist'; artist: ArtistSummary }
-  | { kind: 'following-row'; artists: readonly ArtistSummary[] };
+  | { kind: 'following-row'; artists: readonly ArtistSummary[] }
+  /** Last row of an overview preview; focuses the complete section. */
+  | { kind: 'show-all'; section: LibrarySectionId; title: string; total: number };
+
+/** Rows the screen renders; `show-all` rows are owned by the list itself. */
+export type LibraryContentItem = Exclude<LibraryListItem, { kind: 'show-all' }>;
 
 interface SharedPresentation {
   title: string;
@@ -62,6 +72,11 @@ interface QueryPresentation extends SharedPresentation {
 
 interface PolicyPresentation extends SharedPresentation {
   state: Extract<LibrarySectionState, { kind: 'policy' }>;
+  /**
+   * The local collection loaded successfully and holds nothing. Only then is
+   * the section left out of the overview; loading/unavailable stay visible.
+   */
+  empty: boolean;
 }
 
 export interface LibrarySectionPresentations {
@@ -96,10 +111,15 @@ export interface LibraryListOptions {
   /** Defaults to `all`. */
   filter?: LibraryFilter;
   /**
-   * In the `all` overview, liked and recent tracks are cut to this many rows
-   * (occurrence indexes are unchanged). A focused section always lists everything.
+   * In the `all` overview, recent tracks are cut to this many rows (occurrence
+   * indexes are unchanged). A focused section always lists everything.
    */
   previewCount?: number;
+  /**
+   * In the `all` overview, playlists and followed artists are cut to this many
+   * entries and closed by a "show all" row. A focused section lists everything.
+   */
+  collectionPreviewCount?: number;
   /**
    * Optional multi-column chunking for 16:9 Android TV grids (`playlists` and
    * `following`). Defaults to 1 (single-column phone list).
@@ -124,70 +144,133 @@ function visibleItems(
   return librarySectionShowsContent(state) ? items : [];
 }
 
+function assertPreviewCount(name: string, value: number | undefined): void {
+  if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+    throw new Error(`Library ${name} must be a positive integer`);
+  }
+}
+
+/**
+ * Whether the overview may leave a section out: only a successful, empty
+ * response without a pending refresh failure. Loading, failed and cached-error
+ * states always stay visible.
+ */
+export function libraryOverviewHidesSection(section: LibraryListSection): boolean {
+  if (section.state.kind === 'policy') {
+    if (section.id !== 'downloads') {
+      throw new Error(`Library section ${section.id} has an unexpected policy state`);
+    }
+    return section.empty;
+  }
+  const visual = resolveLibrarySectionVisualState(section.state);
+  return (
+    visual.body === 'empty'
+    && visual.notice !== 'cached-offline'
+    && visual.notice !== 'cached-refresh-error'
+  );
+}
+
 /**
  * Builds the five production Library sections in their fixed visual order,
- * optionally focused on one section or with track previews in the overview.
+ * optionally focused on one section. The `all` overview leaves out sections
+ * that loaded empty, lists liked tracks only as their collection card and
+ * previews the other collections.
  */
 export function createLibraryListSections(
   collections: LibraryCollections,
   presentations: LibrarySectionPresentations,
-  { filter = 'all', previewCount, gridColumns = 1 }: LibraryListOptions = {},
+  {
+    filter = 'all',
+    previewCount,
+    collectionPreviewCount,
+    gridColumns = 1,
+  }: LibraryListOptions = {},
 ): LibraryListSection[] {
-  if (previewCount !== undefined && (!Number.isInteger(previewCount) || previewCount < 1)) {
-    throw new Error('Library previewCount must be a positive integer');
-  }
+  assertPreviewCount('previewCount', previewCount);
+  assertPreviewCount('collectionPreviewCount', collectionPreviewCount);
   if (!Number.isInteger(gridColumns) || gridColumns < 1) {
     throw new Error('Library gridColumns must be a positive integer');
   }
-  const limit = filter === 'all' && previewCount !== undefined ? previewCount : null;
-  const preview = <T,>(items: readonly T[]): readonly T[] =>
+  const overview = filter === 'all';
+  const limitOf = (count: number | undefined): number | null =>
+    overview && count !== undefined ? count : null;
+  const trackLimit = limitOf(previewCount);
+  const collectionLimit = limitOf(collectionPreviewCount);
+  const preview = <T,>(items: readonly T[], limit: number | null): readonly T[] =>
     limit === null ? items : items.slice(0, limit);
-  const cut = (state: LibrarySectionState, total: number): boolean =>
+  const cut = (state: LibrarySectionState, total: number, limit: number | null): boolean =>
     limit !== null && total > limit && librarySectionShowsContent(state);
+  const showAll = (
+    section: 'playlists' | 'following',
+    truncated: boolean,
+    total: number,
+  ): LibraryListItem[] =>
+    truncated
+      ? [{ kind: 'show-all', section, title: presentations[section].title, total }]
+      : [];
 
-  const playlistItems: LibraryListItem[] =
-    gridColumns > 1
-      ? chunkItems(collections.playlists, gridColumns).map((playlists) => ({
+  const playlistsTruncated = cut(
+    presentations.playlists.state,
+    collections.playlists.length,
+    collectionLimit,
+  );
+  const shownPlaylists = preview(collections.playlists, collectionLimit);
+  const playlistItems: LibraryListItem[] = [
+    ...(gridColumns > 1
+      ? chunkItems(shownPlaylists, gridColumns).map((playlists): LibraryListItem => ({
           kind: 'playlist-row',
           playlists,
         }))
-      : collections.playlists.map((playlist) => ({ kind: 'playlist', playlist }));
+      : shownPlaylists.map((playlist): LibraryListItem => ({ kind: 'playlist', playlist }))),
+    ...showAll('playlists', playlistsTruncated, collections.playlists.length),
+  ];
 
-  const followingItems: LibraryListItem[] =
-    gridColumns > 1
-      ? chunkItems(collections.following, gridColumns).map((artists) => ({
+  const followingTruncated = cut(
+    presentations.following.state,
+    collections.following.length,
+    collectionLimit,
+  );
+  const shownFollowing = preview(collections.following, collectionLimit);
+  const followingItems: LibraryListItem[] = [
+    ...(gridColumns > 1
+      ? chunkItems(shownFollowing, gridColumns).map((artists): LibraryListItem => ({
           kind: 'following-row',
           artists,
         }))
-      : collections.following.map((artist) => ({ kind: 'following-artist', artist }));
+      : shownFollowing.map((artist): LibraryListItem => ({ kind: 'following-artist', artist }))),
+    ...showAll('following', followingTruncated, collections.following.length),
+  ];
+
+  // The overview lists liked tracks only as the collection card; the focused
+  // section lists every liked track below it.
+  const likedTrackItems: LibraryListItem[] = overview
+    ? []
+    : collections.likedTracks.map((track, index) => ({ kind: 'liked-track', track, index }));
 
   const sections: LibraryListSection[] = [
     {
       id: 'playlists',
       ...presentations.playlists,
+      // Previewed playlists end in a "show all" row instead of a header link.
       truncated: false,
       data: visibleItems(presentations.playlists.state, playlistItems),
     },
     {
       id: 'liked',
       ...presentations.liked,
-      truncated: cut(presentations.liked.state, collections.likedTracks.length),
+      truncated: false,
       data: visibleItems(presentations.liked.state, [
         { kind: 'liked-collection' },
-        ...preview(collections.likedTracks).map((track, index) => ({
-          kind: 'liked-track' as const,
-          track,
-          index,
-        })),
+        ...likedTrackItems,
       ]),
     },
     {
       id: 'recent',
       ...presentations.recent,
-      truncated: cut(presentations.recent.state, collections.recentTracks.length),
+      truncated: cut(presentations.recent.state, collections.recentTracks.length, trackLimit),
       data: visibleItems(
         presentations.recent.state,
-        preview(collections.recentTracks).map((play, index) => ({
+        preview(collections.recentTracks, trackLimit).map((play, index) => ({
           kind: 'recent-track',
           play,
           index,
@@ -208,7 +291,9 @@ export function createLibraryListSections(
     },
   ];
 
-  return filter === 'all' ? sections : sections.filter((section) => section.id === filter);
+  return overview
+    ? sections.filter((section) => !libraryOverviewHidesSection(section))
+    : sections.filter((section) => section.id === filter);
 }
 
 /** Stable across virtualized unmount/remount; occurrence indexes preserve duplicates. */
@@ -230,6 +315,8 @@ export function libraryListItemKey(item: LibraryListItem): string {
       return `following:${item.artist.id}`;
     case 'following-row':
       return `following-row:${item.artists.map((artist) => artist.id).join(',')}`;
+    case 'show-all':
+      return `${item.section}:show-all`;
   }
 }
 
@@ -303,10 +390,10 @@ export interface LibraryVirtualizedListProps extends LibraryListOptions {
   refreshing: boolean;
   onRefresh: () => void;
   header: React.ReactElement;
-  renderItem: (item: LibraryListItem) => React.ReactElement;
+  renderItem: (item: LibraryContentItem) => React.ReactElement;
   /** `paddingBottom` that clears the mini player: pass `useBottomInset()`. */
   bottomInset: number;
-  /** Focuses a previewed section when its "show all" link is pressed. */
+  /** Focuses a previewed section when its "show all" link or row is pressed. */
   onShowSection?: (id: LibrarySectionId) => void;
 }
 
@@ -321,6 +408,7 @@ export function LibraryVirtualizedList({
   bottomInset,
   filter,
   previewCount,
+  collectionPreviewCount,
   gridColumns,
   onShowSection,
 }: LibraryVirtualizedListProps) {
@@ -343,7 +431,7 @@ export function LibraryVirtualizedList({
           downloads: downloadsPresentation,
           following: followingPresentation,
         },
-        { filter, previewCount, gridColumns },
+        { filter, previewCount, collectionPreviewCount, gridColumns },
       ),
     [
       playlists,
@@ -357,12 +445,28 @@ export function LibraryVirtualizedList({
       followingPresentation,
       filter,
       previewCount,
+      collectionPreviewCount,
       gridColumns,
     ],
   );
   const renderListItem = useCallback(
-    ({ item }: { item: LibraryListItem }) => renderItem(item),
-    [renderItem],
+    ({ item }: { item: LibraryListItem }) => {
+      if (item.kind !== 'show-all') return renderItem(item);
+      if (onShowSection === undefined) {
+        throw new Error(
+          `Library section ${item.section} was previewed without an onShowSection handler`,
+        );
+      }
+      return (
+        <LibraryShowAllRow
+          sectionId={item.section}
+          title={item.title}
+          total={item.total}
+          onPress={() => onShowSection(item.section)}
+        />
+      );
+    },
+    [onShowSection, renderItem],
   );
   const renderHeader = useCallback(
     ({ section }: { section: LibraryListSection }) => sectionHeader(section, onShowSection),
@@ -386,6 +490,14 @@ export function LibraryVirtualizedList({
       renderSectionHeader={renderHeader}
       renderSectionFooter={renderFooter}
       ListHeaderComponent={header}
+      ListEmptyComponent={
+        // Only the overview can end up without sections: every one loaded empty.
+        <EmptyState
+          testID="library-overview-empty"
+          title={libraryStrings.library.overviewEmpty}
+          message={libraryStrings.library.overviewEmptyHint}
+        />
+      }
       refreshControl={
         <RefreshControl
           testID="library-refresh"

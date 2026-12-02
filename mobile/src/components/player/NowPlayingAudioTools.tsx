@@ -13,13 +13,12 @@ import { MemoNowPlayingArtwork, MemoNowPlayingBackdrop } from './NowPlayingArtwo
 import { VisualizerStage } from './VisualizerStage';
 
 /**
- * Isolated Audio Craft (EQ/Bass/Loudness/Speed/Quality) & Live Visualizer triggers
- * for NowPlayingToolsBar, keeping NowPlayingToolsBar's own state hooks minimal.
+ * Isolated Audio Craft (EQ/Bass/Loudness/Speed/Quality) trigger for
+ * NowPlayingToolsBar, keeping NowPlayingToolsBar's own state hooks minimal.
  */
-export function NowPlayingAudioTools({ track }: { track: Track }) {
+export function NowPlayingAudioTools() {
   const haptics = useHaptics();
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
-  const [visualizerOpen, setVisualizerOpen] = useState(false);
   const quality = useAudioQualityPreference();
 
   return (
@@ -53,16 +52,6 @@ export function NowPlayingAudioTools({ track }: { track: Track }) {
         </AppText>
       </Pressable>
 
-      <IconButton
-        testID="now-playing-visualizer"
-        icon="equalizer"
-        variant="tonal"
-        haptic="tap"
-        focusable
-        accessibilityLabel={wave2Strings.visualizer.openButton}
-        onPress={() => setVisualizerOpen(true)}
-      />
-
       <BottomSheet
         visible={audioSheetOpen}
         onClose={() => setAudioSheetOpen(false)}
@@ -71,47 +60,58 @@ export function NowPlayingAudioTools({ track }: { track: Track }) {
       >
         <AudioEffectsSheet onClose={() => setAudioSheetOpen(false)} />
       </BottomSheet>
-
-      <Modal
-        visible={visualizerOpen}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setVisualizerOpen(false)}
-      >
-        <View testID="now-playing-visualizer-modal" style={styles.visualizerModal}>
-          <MemoNowPlayingBackdrop coverUri={track.cover} testID="visualizer-backdrop" />
-          <View style={styles.visualizerHeader}>
-            <AppText variant="overline" color="accent">
-              {wave2Strings.visualizer.title}
-            </AppText>
-            <IconButton
-              testID="now-playing-visualizer-close"
-              icon="close"
-              variant="tonal"
-              focusable
-              accessibilityLabel={wave2Strings.visualizer.closeButton}
-              onPress={() => setVisualizerOpen(false)}
-            />
-          </View>
-          <View style={styles.visualizerCenter}>
-            <MemoNowPlayingArtwork
-              coverUri={track.cover}
-              style={styles.visualizerArt}
-              testID="visualizer-artwork"
-            />
-            <View style={styles.visualizerMeta}>
-              <AppText variant="title" align="center" numberOfLines={2}>
-                {track.title}
-              </AppText>
-              <AppText variant="callout" color="secondary" align="center" numberOfLines={1}>
-                {trackArtistLabel(track)}
-              </AppText>
-            </View>
-          </View>
-          <VisualizerStage active={visualizerOpen} maxBarHeight={160} />
-        </View>
-      </Modal>
     </>
+  );
+}
+
+export interface NowPlayingVisualizerModalProps {
+  track: Track;
+  visible: boolean;
+  onClose: () => void;
+}
+
+/** Full-screen Live Visualizer, opened from the Now Playing ⋯ sheet. */
+export function NowPlayingVisualizerModal({ track, visible, onClose }: NowPlayingVisualizerModalProps) {
+  return (
+    <Modal
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View testID="now-playing-visualizer-modal" style={styles.visualizerModal}>
+        <MemoNowPlayingBackdrop coverUri={track.cover} testID="visualizer-backdrop" />
+        <View style={styles.visualizerHeader}>
+          <AppText variant="overline" color="accent">
+            {wave2Strings.visualizer.title}
+          </AppText>
+          <IconButton
+            testID="now-playing-visualizer-close"
+            icon="close"
+            variant="tonal"
+            focusable
+            accessibilityLabel={wave2Strings.visualizer.closeButton}
+            onPress={onClose}
+          />
+        </View>
+        <View style={styles.visualizerCenter}>
+          <MemoNowPlayingArtwork
+            coverUri={track.cover}
+            style={styles.visualizerArt}
+            testID="visualizer-artwork"
+          />
+          <View style={styles.visualizerMeta}>
+            <AppText variant="title" align="center" numberOfLines={2}>
+              {track.title}
+            </AppText>
+            <AppText variant="callout" color="secondary" align="center" numberOfLines={1}>
+              {trackArtistLabel(track)}
+            </AppText>
+          </View>
+        </View>
+        <VisualizerStage active={visible} maxBarHeight={160} />
+      </View>
+    </Modal>
   );
 }
 
