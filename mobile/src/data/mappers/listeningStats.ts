@@ -110,7 +110,7 @@ function decodeStatEntryWire(value: unknown, path: string): StatEntryWire {
   };
 }
 
-function decodeRecentPlayWire(value: unknown, path: string): RecentPlayWire {
+export function decodeRecentPlayWire(value: unknown, path: string): RecentPlayWire {
   const source = object(value, path);
   return {
     id: wireId(source.id, `${path}.id`),
@@ -181,7 +181,7 @@ function mapStatEntry(wire: StatEntryWire, path: string): StatEntry {
   };
 }
 
-function mapRecentPlay(wire: RecentPlayWire, path: string): RecentPlay {
+export function mapRecentPlay(wire: RecentPlayWire, path: string): RecentPlay {
   return {
     id: canonicalId(wire.id),
     title: wire.title.trim(),

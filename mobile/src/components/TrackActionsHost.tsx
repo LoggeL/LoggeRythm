@@ -43,6 +43,10 @@ import { hiddenStrings } from '../hidden/hiddenStrings';
 import { skipHiddenActiveRecommendation } from '../hidden/playback';
 import { invalidateAfterHiddenChange } from '../hidden/queries';
 import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
+import {
+  trackHasPersonalStats,
+  trackSheetStatsLine,
+} from '../screens/personalStatsModel';
 import { layout, spacing } from '../theme';
 import { isTvMode, tvFocusRegistry } from '../tv';
 import {
@@ -190,6 +194,25 @@ export default function TrackActionsHost() {
     ...musicQueries.playlists(scope),
     enabled: user !== null && request !== null && mode === 'playlists',
   });
+
+  // „{n}× gehört · zuletzt …": fetched lazily once the sheet is open. Only
+  // Deezer catalog ids have server-side play stats; other ids show no line.
+  const statsTrackId = request === null ? '' : String(request.track.id).trim();
+  const statsEnabled = visible && trackHasPersonalStats(statsTrackId);
+  const trackStats = useQuery({
+    ...musicQueries.personalTrackStats(scope, statsEnabled ? statsTrackId : '0'),
+    enabled: statsEnabled,
+  });
+  const trackStatsError = statsEnabled ? trackStats.error : null;
+  useEffect(() => {
+    if (trackStatsError === null) return;
+    // Background lookup: the sheet shows „Statistik nicht verfügbar" inline,
+    // the cause goes to the diagnostics log, never into a toast.
+    console.error(
+      `[LoggeRythm] Track play stats for ${statsTrackId} could not be loaded:`,
+      trackStatsError,
+    );
+  }, [statsTrackId, trackStatsError]);
 
   const refreshAutoBrowse = () =>
     refreshLibraryAutoBrowse(refreshBrowseTree, autoRefreshNotice);
@@ -880,6 +903,16 @@ export default function TrackActionsHost() {
         back={back}
         closeDisabled={pending}
         onClose={close}
+        statsLine={
+          mode === 'actions' && statsEnabled
+            ? trackSheetStatsLine(
+                { data: trackStats.data, error: trackStatsError },
+                new Date(),
+                strings.trackActions,
+                strings.home.radarRelativeDate,
+              )
+            : null
+        }
       />
 
       {runtimeError !== null ? (

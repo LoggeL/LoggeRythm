@@ -196,6 +196,24 @@ export const queryKeys = {
     private: (scope: QueryScope) =>
       [...queryKeys.profile.privateRoot(), scalar(scope, 'profile scope')] as const,
     stats: (scope: QueryScope) => [...queryKeys.profile.private(scope), 'stats'] as const,
+    // Personal artist/track stats end in 'stats' too, so invalidateListeningStats
+    // (run after the playback journal records a play) refreshes them as well.
+    artistStatsRoot: (scope: QueryScope) =>
+      [...queryKeys.profile.private(scope), 'artist'] as const,
+    artistStats: (scope: QueryScope, artistId: DeezerId) =>
+      [
+        ...queryKeys.profile.artistStatsRoot(scope),
+        scalar(artistId, 'personal stats artist id'),
+        'stats',
+      ] as const,
+    trackStatsRoot: (scope: QueryScope) =>
+      [...queryKeys.profile.private(scope), 'track'] as const,
+    trackStats: (scope: QueryScope, deezerId: DeezerId) =>
+      [
+        ...queryKeys.profile.trackStatsRoot(scope),
+        scalar(deezerId, 'personal stats track id'),
+        'stats',
+      ] as const,
     insights: (scope: QueryScope, range: StatsInsightsRange) =>
       [...queryKeys.profile.private(scope), 'insights', range] as const,
     wrapped: (scope: QueryScope, range: StatsInsightsRange) =>

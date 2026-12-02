@@ -69,6 +69,9 @@ export function invalidatePlayDerivedQueries(queryClient: QueryClient, scope: st
   void queryClient.invalidateQueries({ queryKey: queryKeys.profile.stats(scope) });
   void queryClient.invalidateQueries({ queryKey: [...profile, 'insights'] });
   void queryClient.invalidateQueries({ queryKey: [...profile, 'wrapped'] });
+  // „Du & {Künstler}" on artist pages and the track sheet's „{n}× gehört".
+  void queryClient.invalidateQueries({ queryKey: queryKeys.profile.artistStatsRoot(scope) });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.profile.trackStatsRoot(scope) });
   void queryClient.invalidateQueries({ queryKey: queryKeys.home.personalMixes(scope) });
   void queryClient.invalidateQueries({ queryKey: queryKeys.home.daypartMixes(scope) });
 }

@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => ({
   invalidateAfterHiddenChange: vi.fn(async (_client: unknown, _scope: string) => undefined),
   queue: { items: [] as unknown[], activeIndex: null as number | null },
   next: vi.fn(),
+  trackStats: { data: undefined as unknown, error: null as unknown },
+  trackStatsOptions: [] as { queryKey: readonly unknown[]; enabled?: boolean }[],
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -74,7 +76,15 @@ vi.mock('react-native', () => ({
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
-  useQuery: () => ({
+  useQuery: (options: { queryKey: readonly unknown[]; enabled?: boolean }) => options.queryKey[0] === 'personalTrackStats' ? (
+    mocks.trackStatsOptions.push(options),
+    {
+      data: options.enabled === false ? undefined : mocks.trackStats.data,
+      error: options.enabled === false ? null : mocks.trackStats.error,
+      isFetching: false,
+      refetch: vi.fn(),
+    }
+  ) : ({
     data: [
       {
         id: 10,
@@ -155,7 +165,12 @@ vi.mock('../data', () => ({
   invalidatePlaylistCaches: vi.fn(),
   musicCacheScope: (_origin: string, userId: number) => `account-${userId}`,
   musicMutations: { addToPlaylist: () => ({ mutationKey: ['add-to-playlist'] }) },
-  musicQueries: { playlists: () => ({ queryKey: ['playlists'] }) },
+  musicQueries: {
+    playlists: () => ({ queryKey: ['playlists'] }),
+    personalTrackStats: (scope: string, id: string) => ({
+      queryKey: ['personalTrackStats', scope, id],
+    }),
+  },
   musicRepository: {
     addToPlaylist: mocks.addToPlaylist,
     checkPlaylistAddDuplicates: mocks.checkPlaylistAddDuplicates,
@@ -321,6 +336,73 @@ describe('TrackActionsHost', () => {
     mocks.invalidateAfterHiddenChange.mockResolvedValue(undefined);
     mocks.next.mockReset();
     mocks.queue = { items: [], activeIndex: null };
+    mocks.trackStats = { data: undefined, error: null };
+    mocks.trackStatsOptions = [];
+  });
+
+  describe('play stats line', () => {
+    function statsLine() {
+      const header = elements(renderHost()).find((el) => el.type === 'TrackActionsHeader');
+      expect(header).toBeDefined();
+      return header?.props.statsLine as { kind: string; text: string } | null;
+    }
+
+    it('fetches lazily for the open track and says „Noch nie gehört" at 0 plays', () => {
+      mocks.trackStats.data = {
+        deezerId: '42', playCount: 0, firstPlayedAt: null, lastPlayedAt: null,
+      };
+      expect(statsLine()).toEqual({ kind: 'ready', text: strings.trackActions.neverPlayed });
+      expect(mocks.trackStatsOptions.at(-1)).toMatchObject({
+        queryKey: ['personalTrackStats', 'account-7', '42'],
+        enabled: true,
+      });
+    });
+
+    it('shows how often and when the track was played', () => {
+      const lastPlayedAt = new Date(Date.now() - 60_000).toISOString();
+      mocks.trackStats.data = {
+        deezerId: '42', playCount: 7, firstPlayedAt: lastPlayedAt, lastPlayedAt,
+      };
+      expect(statsLine()).toEqual({
+        kind: 'ready',
+        text: strings.trackActions.playStats(7, strings.home.radarRelativeDate.today),
+      });
+    });
+
+    it('shows „Statistik nicht verfügbar" inline, logs the cause, and keeps every action', () => {
+      const failure = new Error('HTTP 503');
+      mocks.trackStats.error = failure;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const tree = renderHost();
+        const header = elements(tree).find((el) => el.type === 'TrackActionsHeader');
+        expect(header?.props.statsLine).toEqual({
+          kind: 'error',
+          text: strings.trackActions.playStatsUnavailable,
+        });
+        expect(byTestId(tree, 'track-actions-list')).not.toBeNull();
+        expect(byTestId(tree, 'track-action-add-playlist')?.props.disabled).toBe(false);
+        expect(consoleError).toHaveBeenCalledWith(
+          expect.stringContaining('Track play stats for 42'),
+          failure,
+        );
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('shows the loading line while the stats are on their way', () => {
+      expect(statsLine()).toEqual({
+        kind: 'loading',
+        text: strings.trackActions.playStatsLoading,
+      });
+    });
+
+    it('does not query or show a line for a non-Deezer track id', () => {
+      mocks.request = { requestId: 2, track: { ...track, id: 'upload:abc' }, onError: vi.fn() };
+      expect(statsLine()).toBeNull();
+      expect(mocks.trackStatsOptions.at(-1)?.enabled).toBe(false);
+    });
   });
 
   it('wires BottomSheet onBack so Android Back steps create -> playlists -> actions -> close', () => {

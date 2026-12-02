@@ -113,7 +113,7 @@ export interface PlaybackSelection {
 
 export const ARTIST_POPULAR_TRACK_LIMIT = 10;
 
-export type ArtistTrackPlaybackSurface = 'popular' | 'liked' | 'search';
+export type ArtistTrackPlaybackSurface = 'popular' | 'liked' | 'personal' | 'search';
 
 /** Keep Popular, Liked and query-result occurrences from claiming the same queue identity. */
 export function artistTrackPlaybackContextId(
@@ -124,6 +124,7 @@ export function artistTrackPlaybackContextId(
   const id = requireCatalogId(artistId, 'artist id');
   if (surface === 'popular') return id;
   if (surface === 'liked') return `${id}:liked`;
+  if (surface === 'personal') return `${id}:personal`;
   const normalizedQuery = query.trim();
   if (normalizedQuery.length === 0) {
     throw new Error('Artist search playback context requires a query');

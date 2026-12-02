@@ -58,6 +58,8 @@ export interface StandardTrackRowProps extends TvFocusProps {
   captionAccessibilityLabel?: string;
   /** Disable horizontal swipe-to-queue gesture (e.g. during drag-to-reorder mode). */
   swipeToQueue?: boolean;
+  /** Short trailing fact inside the play target, e.g. the listener's own „12×". */
+  badge?: { text: string; accessibilityLabel: string };
 }
 
 export interface StandardTrackRowViewProps
@@ -99,6 +101,8 @@ export function areStandardTrackRowViewPropsEqual(
     && previous.caption === next.caption
     && previous.captionAccessibilityLabel === next.captionAccessibilityLabel
     && previous.swipeToQueue === next.swipeToQueue
+    && previous.badge?.text === next.badge?.text
+    && previous.badge?.accessibilityLabel === next.badge?.accessibilityLabel
     && previous.focusable === next.focusable
     && previous.hasTVPreferredFocus === next.hasTVPreferredFocus
     && previous.onFocus === next.onFocus
@@ -132,6 +136,7 @@ export function StandardTrackRowView({
   caption,
   captionAccessibilityLabel = caption,
   swipeToQueue = true,
+  badge,
   focusable,
   hasTVPreferredFocus,
   onFocus,
@@ -154,9 +159,12 @@ export function StandardTrackRowView({
       ? strings.trackPresentation.pauseTrack(track.title)
       : strings.trackPresentation.playTrack(track.title);
   const artistLabel = trackArtistLabel(track);
-  const accessibilityLabel = artistLabel.length > 0
+  const baseAccessibilityLabel = artistLabel.length > 0
     ? `${playActionLabel}, ${artistLabel}`
     : playActionLabel;
+  const accessibilityLabel = badge === undefined
+    ? baseAccessibilityLabel
+    : `${baseAccessibilityLabel}, ${badge.accessibilityLabel}`;
 
   return (
     <View
@@ -258,6 +266,17 @@ export function StandardTrackRowView({
               </AppText>
             )}
           </View>
+          {badge === undefined ? null : (
+            <AppText
+              testID={`${testID}-badge`}
+              variant="label"
+              color="secondary"
+              numberOfLines={1}
+              style={styles.badge}
+            >
+              {badge.text}
+            </AppText>
+          )}
           <FocusRingOverlay
             controller={focusController}
             borderRadius={radii.md}
@@ -366,5 +385,13 @@ const styles = StyleSheet.create({
   copy: { minWidth: 0, flex: 1, justifyContent: 'center', paddingRight: spacing.xxs },
   identityLine: { minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   trailingControls: { paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  badge: {
+    marginLeft: spacing.xs,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xxs,
+    borderRadius: radii.pill,
+    backgroundColor: colors.fill,
+    overflow: 'hidden',
+  },
   pressed: { opacity: opacity.pressed, backgroundColor: colors.fill },
 });
