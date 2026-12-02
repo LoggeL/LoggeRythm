@@ -41,6 +41,12 @@ export interface Track {
   bpm?: number | null;
   /** Explicit lyrics flag when known. */
   explicit?: boolean | null;
+  /**
+   * Client-only queue marker: set on a Smart Shuffle suggestion to the name of
+   * the playlist it was recommended for. Never sent over Connect
+   * (`normalizeConnectTrack` builds the wire track field by field).
+   */
+  recommended_for?: string;
 }
 
 export type AudioQuality = "lossless" | "high" | "saver";

@@ -91,6 +91,7 @@ const iconsStub = moduleUrl(`
   export const RadioIcon = ${emptyIcon};
   export const SendIcon = ${emptyIcon};
   export const DedupIcon = ${emptyIcon};
+  export const SparklesIcon = ${emptyIcon};
 `);
 const feedbackIconsStub = moduleUrl(`
   export const InfoCircleIcon = ${emptyIcon};
@@ -227,6 +228,9 @@ const commonStubs = {
   "./collection.module.css": collectionStyleStub,
   "./usePlaylistOffline": moduleUrl(
     `export const usePlaylistOffline = () => ({ supported: false, downloaded: false, pending: null, progress: null, sizePreviewBytes: null, toggle() {} });`,
+  ),
+  "./useSmartShuffle": moduleUrl(
+    `export const useSmartShuffle = () => ({ start() {}, pending: false, active: false });`,
   ),
   "@/lib/radio": moduleUrl(
     `export const startSeededRadio = async () => {};`,

@@ -82,6 +82,8 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const error = usePlayerStore((s) => s.error);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const queueContext = usePlayerStore((s) => s.queueContext);
+  // Smart Shuffle suggestion: the header says whose recommendation it is.
+  const recommended = queueContext !== null && rawTrack?.recommended_for === queueContext;
   const next = usePlayerStore((s) => s.next);
   const prev = usePlayerStore((s) => s.prev);
   const cinemaMode = useUiModalsStore((s) => s.cinemaMode);
@@ -329,7 +331,9 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
             <ChevronDownIcon width={26} height={26} />
           </button>
           <p className="flex min-w-0 flex-1 items-baseline gap-2.5 max-lg:flex-col max-lg:items-center max-lg:gap-0 max-lg:text-center">
-            <span className="label-mono flex-shrink-0">{queueContext ? "Wiedergabe aus" : "Jetzt läuft"}</span>
+            <span className={`label-mono flex-shrink-0 ${recommended ? "text-accent-soft" : ""}`}>
+              {!queueContext ? "Jetzt läuft" : recommended ? "Empfehlung für" : "Wiedergabe aus"}
+            </span>
             {queueContext && (
               <span className="max-w-full truncate text-sm font-semibold text-foreground [text-shadow:0_1px_10px_rgb(0_0_0/0.85)]">
                 {queueContext}

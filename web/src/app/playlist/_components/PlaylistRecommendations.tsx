@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { newRecommendationSeed } from "@/lib/smartShuffle";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { formatTime } from "@/lib/format";
 import { useAddToPlaylist } from "@/hooks/useLibrary";
@@ -15,9 +16,6 @@ import type { Track } from "@/types";
 
 const TITLE = "Passende Titel";
 
-function newSeed(): string {
-  return Math.floor(Math.random() * 2 ** 32).toString(36);
-}
 
 /**
  * "Passende Titel" under an editable playlist: Deezer songs that fit it and
@@ -31,7 +29,7 @@ export default function PlaylistRecommendations({
   playlistId: string;
   existingTrackIds: ReadonlySet<string>;
 }) {
-  const [seed, setSeed] = useState(newSeed);
+  const [seed, setSeed] = useState(() => newRecommendationSeed());
   const [addingId, setAddingId] = useState<string | null>(null);
   const addToPlaylist = useAddToPlaylist();
   const playQueue = usePlayerStore((state) => state.playQueue);
@@ -72,7 +70,7 @@ export default function PlaylistRecommendations({
           type="button"
           className="action-secondary min-h-9 shrink-0 px-3 text-xs"
           disabled={query.isFetching}
-          onClick={() => setSeed(newSeed())}
+          onClick={() => setSeed(newRecommendationSeed())}
         >
           <RefreshIcon width={14} height={14} />
           Neu laden

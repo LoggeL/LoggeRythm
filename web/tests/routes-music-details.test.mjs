@@ -56,7 +56,7 @@ const playerStoreUrl = moduleUrl(
   `export const usePlayerStore = selector => selector({playQueue() {}, addManyToQueue() {}});`,
 );
 const iconsUrl = moduleUrl(
-  `export const PlayIcon = () => null; export const PauseIcon = PlayIcon; export const ShuffleIcon = PlayIcon; export const MoreIcon = PlayIcon; export const QueueIcon = PlayIcon; export const RefreshIcon = PlayIcon; export const SavePlaylistIcon = PlayIcon;`,
+  `export const PlayIcon = () => null; export const PauseIcon = PlayIcon; export const ShuffleIcon = PlayIcon; export const MoreIcon = PlayIcon; export const QueueIcon = PlayIcon; export const RefreshIcon = PlayIcon; export const SavePlaylistIcon = PlayIcon; export const SparklesIcon = PlayIcon; export const SpinnerIcon = PlayIcon;`,
 );
 // Shared primitives render for real so the pages' error and empty states are
 // asserted on their actual markup.

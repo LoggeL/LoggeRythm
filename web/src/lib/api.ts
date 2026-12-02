@@ -624,10 +624,12 @@ export const api = {
       timeoutMs: DISCOVERY_TIMEOUT_MS,
     }),
 
-  /** "Passende Titel": a new `seed` draws a new batch. */
-  playlistRecommendations: (id: string, seed: string) =>
+  /** "Passende Titel" and Smart Shuffle: a new `seed` draws a new batch; `limit` ≤ 30 (server default 10). */
+  playlistRecommendations: (id: string, seed: string, limit?: number) =>
     req<Track[]>(
-      `/playlists/${encodeURIComponent(id)}/recommendations?seed=${encodeURIComponent(seed)}`,
+      `/playlists/${encodeURIComponent(id)}/recommendations?seed=${encodeURIComponent(seed)}${
+        limit === undefined ? "" : `&limit=${encodeURIComponent(String(limit))}`
+      }`,
       { timeoutMs: DISCOVERY_TIMEOUT_MS },
     ),
 

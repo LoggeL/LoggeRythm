@@ -19,6 +19,7 @@ import {
   LogOutIcon,
   RadioIcon,
   SendIcon,
+  SparklesIcon,
   SpinnerIcon,
   TrashIcon,
   UsersIcon,
@@ -28,6 +29,7 @@ import { useCanUseSocial } from "@/hooks/useSendToFriend";
 import { openSendToFriend } from "@/store/sendToFriend";
 import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem } from "./CollectionActions";
 import { usePlaylistOffline } from "./usePlaylistOffline";
+import { useSmartShuffle } from "./useSmartShuffle";
 import { usePlaylistVisibility } from "./usePlaylistSettings";
 
 function formatPreviewMb(bytes: number | null): string | null {
@@ -83,7 +85,8 @@ function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffl
 }
 
 /**
- * The playlist hero's action row: play, shuffle, playlist radio, offline download
+ * The playlist hero's action row: play, shuffle (right-click/long-press and
+ * the menu offer Smart Shuffle), playlist radio, offline download
  * and an overflow menu with rare (edit, deduplicate, cover, visibility, export,
  * folder) and destructive (delete) actions. Owner-only entries are left out for guests.
  */
@@ -123,6 +126,7 @@ export default function PlaylistActions({
   });
   const visibility = usePlaylistVisibility(id, !!playlist.is_public);
   const queueAll = useQueueAllItem(tracks);
+  const smartShuffle = useSmartShuffle(id, tracks, playlist.name);
   const canSend = useCanUseSocial();
   const exportItems = useDownloadMenuItems(
     "Als MP3-ZIP exportieren",
@@ -146,6 +150,12 @@ export default function PlaylistActions({
   const items: ContextMenuItem[] = [];
   if (tracks.length > 0) {
     items.push(queueAll);
+    items.push({
+      label: smartShuffle.pending ? "Smart Shuffle startet…" : "Smart Shuffle – mit passenden Titeln",
+      icon: <SparklesIcon width={18} height={18} />,
+      disabled: smartShuffle.pending,
+      onClick: smartShuffle.start,
+    });
     items.push({
       label: startingRadio ? "Playlist-Radio startet…" : "Playlist-Radio starten",
       icon: <RadioIcon width={18} height={18} />,
@@ -212,7 +222,7 @@ export default function PlaylistActions({
   return (
     <>
       <PlayCollectionButton tracks={tracks} context={playlist.name} />
-      <ShuffleCollectionButton tracks={tracks} context={playlist.name} />
+      <ShuffleCollectionButton tracks={tracks} context={playlist.name} smart={smartShuffle} />
       {tracks.length > 0 && (
         <button
           type="button"
