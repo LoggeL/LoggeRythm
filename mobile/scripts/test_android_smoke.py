@@ -33,11 +33,19 @@ def resource_node(
 
 
 class AuthenticatedShellTests(unittest.TestCase):
-    def test_accepts_all_five_tabs_with_a_mounted_destination(self) -> None:
+    def test_accepts_all_four_tabs_with_a_mounted_destination(self) -> None:
         nodes = [resource_node(tab) for tab, _ in TAB_DESTINATIONS]
         nodes.append(resource_node("home-screen", clickable=False))
 
         self.assertTrue(authenticated_shell_visible(nodes))
+
+    def test_fails_loudly_when_the_retired_radio_tab_is_still_visible(self) -> None:
+        nodes = [resource_node(tab) for tab, _ in TAB_DESTINATIONS]
+        nodes.append(resource_node("home-screen", clickable=False))
+        nodes.append(resource_node("tab-radio"))
+
+        with self.assertRaisesRegex(SmokeFailure, r"tab-radio.*Entdecken"):
+            authenticated_shell_visible(nodes)
 
     def test_accepts_raw_fabric_test_ids_and_rejects_foreign_packages(self) -> None:
         raw = [
@@ -55,7 +63,7 @@ class AuthenticatedShellTests(unittest.TestCase):
         self.assertFalse(authenticated_shell_visible(foreign))
 
     def test_rejects_a_shell_missing_any_required_tab(self) -> None:
-        nodes = [resource_node(tab) for tab, _ in TAB_DESTINATIONS if tab != "tab-radio"]
+        nodes = [resource_node(tab) for tab, _ in TAB_DESTINATIONS if tab != "tab-discover"]
         nodes.append(resource_node("home-screen", clickable=False))
 
         self.assertFalse(authenticated_shell_visible(nodes))
@@ -64,7 +72,7 @@ class AuthenticatedShellTests(unittest.TestCase):
                 nodes,
                 tuple(tab for tab, _ in TAB_DESTINATIONS),
             ),
-            ["tab-radio"],
+            ["tab-discover"],
         )
 
     def test_rejects_tabs_without_a_mounted_root_screen(self) -> None:
@@ -77,7 +85,6 @@ class AuthenticatedShellTests(unittest.TestCase):
             {"text": "Start"},
             {"text": "Suche"},
             {"text": "Entdecken"},
-            {"text": "Radio"},
             {"text": "Mediathek"},
         ]
 

@@ -11,7 +11,6 @@ import GenreScreen from './GenreScreen';
 import LibraryScreen from './LibraryScreen';
 import PartyScreen from './PartyScreen';
 import PlaylistScreen from './PlaylistScreen';
-import RadioScreen from './RadioScreen';
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -27,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   useBackHandler: vi.fn(),
   useTvFocusReturn: vi.fn(),
   isFocused: true,
+  onAir: null as { id: string; label: string | null; playing: boolean } | null,
   playTracks: vi.fn(),
   playTrackRow: vi.fn(),
   toggleShuffle: vi.fn(),
@@ -183,13 +183,11 @@ vi.mock('../player/player', () => ({
   PlaybackState: { Buffering: 'buffering', Playing: 'playing', Paused: 'paused' },
   usePlaybackState: () => 'playing',
 }));
-vi.mock('../components/radio/RadioCards', () => ({
-  RadioQueryStation: 'RadioQueryStation',
-  RadioSection: 'RadioSection',
-  RadioStationCard: 'RadioStationCard',
-}));
-vi.mock('../components/radio/RadioHero', () => ({ RadioHero: 'RadioHero' }));
-vi.mock('../components/radio/useOnAirStation', () => ({ useOnAirStation: () => null }));
+// The radio shelves on Entdecken import RadioSection/RadioStationCard
+// directly; RadioSection and RadioOnAirStatus stay real so the screen tests see
+// the shelves the user sees. Only the player-backed on-air hook is stubbed.
+vi.mock('../components/radio/RadioStationCard', () => ({ RadioStationCard: 'RadioStationCard' }));
+vi.mock('../components/radio/useOnAirStation', () => ({ useOnAirStation: () => mocks.onAir }));
 vi.mock('../components/radio/useRadioStations', () => ({
   radioStationKey: {
     personal: (id: string) => `personal:${id}`,
@@ -203,14 +201,14 @@ vi.mock('../components/radio/useRadioStations', () => ({
     startError: null,
     dismissStartError: vi.fn(),
     personal: [],
-    personalState: 'empty',
+    personalState: { body: 'empty', notice: null },
     personalBusy: false,
     retryPersonal: vi.fn(),
     startPersonal: vi.fn(),
     moods: [],
     startMood: vi.fn(),
-    genres: [],
-    genreState: 'empty',
+    genres: [{ id: '132', name: 'Pop', picture: '' }],
+    genreState: { body: 'content', notice: null },
     genresBusy: false,
     retryGenres: vi.fn(),
     startGenre: vi.fn(),
@@ -474,6 +472,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetState();
   mocks.isFocused = true;
+  mocks.onAir = null;
   mocks.reducedMotion = false;
   mocks.tvEnv = {
     isTv: false,
@@ -1200,7 +1199,7 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       .toBeUndefined();
   });
 
-  it('renders Discover as charts, new releases and playlists without genre grid or jump chips', () => {
+  it('renders Entdecken as personal and mood radios, the catalog shelves, then genre radios', () => {
     const settledList = queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' });
     // charts, releases (useReleasesSnapshot), ownPlaylists, communityPlaylists
     mocks.useQuery
@@ -1215,16 +1214,68 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       onOpenPlaylist: vi.fn(),
     });
     expect(mocks.useQuery).toHaveBeenCalledTimes(4);
-    expect(queryByTestId(tree, 'catalog-section-charts')).not.toBeNull();
-    expect(queryByTestId(tree, 'catalog-section-new-releases')).not.toBeNull();
-    expect(queryByTestId(tree, 'catalog-section-playlists')).not.toBeNull();
+    const shelfOrder = [
+      'radio-section-personal',
+      'radio-section-moods',
+      'catalog-section-charts',
+      'catalog-section-new-releases',
+      'catalog-section-playlists',
+      'radio-section-genres',
+    ];
+    const ids = elements(tree)
+      .filter((element) => typeof element.type !== 'function')
+      .map((element) => element.props.testID);
+    expect(ids.filter((id) => shelfOrder.includes(id as string))).toEqual(shelfOrder);
+    // The radio shelves render real bodies from the hook's state, not a blank shelf.
+    expect(queryByTestId(tree, 'radio-section-personal-empty')).not.toBeNull();
+    expect(queryByTestId(tree, 'radio-genre-list')).not.toBeNull();
+    expect(queryByTestId(tree, 'radio-genre-132')).not.toBeNull();
+    // Nothing is on air, so the live line under the title stays away.
+    expect(queryByTestId(tree, 'radio-on-air')).toBeNull();
     expect(queryByTestId(tree, 'discover-shortcuts')).toBeNull();
     expect(queryByTestId(tree, 'discover-jump-charts')).toBeNull();
     expect(queryByTestId(tree, 'catalog-section-genres')).toBeNull();
     expect(queryByTestId(tree, 'discover-genre-grid')).toBeNull();
   });
 
-  it('gates PartyScreen BackHandler on isFocused and applies bottomInset without double overscan on PartyScreen and RadioScreen TV layouts', () => {
+  it('names the on-air radio under the Entdecken title', () => {
+    mocks.useQuery.mockReturnValue(
+      queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' }),
+    );
+    mocks.onAir = { id: 'genre:132', label: 'Pop-Radio', playing: true };
+    const tree = DiscoverScreen({
+      onOpenAlbum: vi.fn(),
+      onOpenArtist: vi.fn(),
+      onOpenPlaylist: vi.fn(),
+    });
+    const ids = elements(tree).map((element) => element.props.testID);
+    expect(ids.indexOf('radio-on-air')).toBeGreaterThan(ids.indexOf('discover-title'));
+    expect(ids.indexOf('radio-on-air')).toBeLessThan(ids.indexOf('radio-section-personal'));
+    expect(byTestId(tree, 'radio-genre-132').props.onAir).toBe(true);
+  });
+
+  it('shows a failed chart start under the Charts shelf, not at the top of Entdecken', () => {
+    mocks.useQuery.mockReturnValue(
+      queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' }),
+    );
+    // DiscoverScreen state slots: runtimeError, manualRefreshing.
+    resetState(['Wiedergabe fehlgeschlagen', false]);
+    const tree = DiscoverScreen({
+      onOpenAlbum: vi.fn(),
+      onOpenArtist: vi.fn(),
+      onOpenPlaylist: vi.fn(),
+    });
+    const ids = elements(tree)
+      .filter((element) => typeof element.type !== 'function')
+      .map((element) => element.props.testID);
+    const error = ids.indexOf('discover-runtime-error');
+    expect(error).toBeGreaterThan(ids.indexOf('catalog-section-charts'));
+    expect(error).toBeLessThan(ids.indexOf('catalog-section-new-releases'));
+    expect(error).toBeGreaterThan(ids.indexOf('radio-section-moods'));
+    expect(textContent(byTestId(tree, 'discover-runtime-error'))).toContain('Wiedergabe fehlgeschlagen');
+  });
+
+  it('gates PartyScreen BackHandler on isFocused and applies bottomInset without double overscan on PartyScreen and DiscoverScreen (with its radio shelves) TV layouts', () => {
     mocks.tvEnv = {
       ...mocks.tvEnv,
       isTv: true,
@@ -1246,15 +1297,19 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
 
     resetState();
     mocks.isFocused = true;
-    const radioTree = RadioScreen();
+    const discoverTree = DiscoverScreen({
+      onOpenAlbum: vi.fn(),
+      onOpenArtist: vi.fn(),
+      onOpenPlaylist: vi.fn(),
+    });
     expect(mocks.useTvFocusReturn).toHaveBeenLastCalledWith({
-      scope: 'radio',
+      scope: 'discover',
       active: true,
       enabled: true,
     });
-    const radioScroll = byTestId(radioTree, 'radio-scroll');
-    expect(JSON.stringify(radioScroll.props.contentContainerStyle)).not.toContain('"paddingTop":27');
-    expect(radioScroll.props.contentContainerStyle).toEqual([
+    const discoverScroll = byTestId(discoverTree, 'discover-scroll');
+    expect(JSON.stringify(discoverScroll.props.contentContainerStyle)).not.toContain('"paddingTop":27');
+    expect(discoverScroll.props.contentContainerStyle).toEqual([
       expect.any(Object),
       { gap: 28, paddingBottom: 96 },
     ]);

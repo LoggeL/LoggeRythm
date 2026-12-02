@@ -52,7 +52,6 @@ import {
   DiscoverNavigator,
   HomeNavigator,
   LibraryNavigator,
-  RadioNavigator,
   SearchNavigator,
 } from './navigation/sectionNavigators';
 import { TabBarIcon, renderHiddenTabBar, tabBarScreenOptions } from './navigation/tabBar';
@@ -118,9 +117,6 @@ const renderDiscoverIcon = ({ focused }: { focused: boolean }) => (
 const renderSearchIcon = ({ focused }: { focused: boolean }) => (
   <TabBarIcon focused={focused} name="magnify" />
 );
-const renderRadioIcon = ({ focused }: { focused: boolean }) => (
-  <TabBarIcon focused={focused} name="radio" />
-);
 const renderLibraryIcon = ({ focused }: { focused: boolean }) => (
   <TabBarIcon focused={focused} name="bookshelf" />
 );
@@ -164,12 +160,6 @@ function Tabs() {
         tabBarAccessibilityLabel: strings.navigation.search,
         tabBarIcon: renderSearchIcon,
       },
-      RadioTab: {
-        title: strings.navigation.radio,
-        tabBarButtonTestID: 'tab-radio',
-        tabBarAccessibilityLabel: strings.navigation.radio,
-        tabBarIcon: renderRadioIcon,
-      },
       LibraryTab: {
         title: strings.navigation.library,
         tabBarButtonTestID: 'tab-library',
@@ -203,11 +193,6 @@ function Tabs() {
           name="SearchTab"
           component={SearchNavigator}
           options={tabOptions.SearchTab}
-        />
-        <Tab.Screen
-          name="RadioTab"
-          component={RadioNavigator}
-          options={tabOptions.RadioTab}
         />
         <Tab.Screen
           name="LibraryTab"

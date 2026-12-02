@@ -42,7 +42,6 @@ import InsightsScreen from '../screens/InsightsScreen';
 import ListeningHistoryScreen from '../screens/ListeningHistoryScreen';
 import QueueScreen from '../screens/QueueScreen';
 import RadarScreen from '../screens/RadarScreen';
-import RadioScreen from '../screens/RadioScreen';
 import SearchScreen from '../screens/SearchScreen';
 import UserProfileScreen, { type UserProfileRouteParams } from '../screens/UserProfileScreen';
 import { spotifySharedTextCoordinator } from '../share/sharedTextRuntime';
@@ -178,11 +177,6 @@ export function DiscoverRoute({ navigation }: SectionProps<'Discover'>) {
       onOpenPlaylist={onOpenSummaryPlaylist}
     />
   );
-}
-
-export function RadioRoute() {
-  useLocaleRevision();
-  return <RadioScreen />;
 }
 
 function openListeningHistory() {

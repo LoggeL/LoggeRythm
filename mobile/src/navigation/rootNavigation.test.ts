@@ -61,12 +61,11 @@ describe('rootNavigation active-tab routing', () => {
         {
           name: 'Tabs',
           state: {
-            index: 4,
+            index: 3,
             routes: [
               { name: 'HomeTab' },
               { name: 'DiscoverTab' },
               { name: 'SearchTab' },
-              { name: 'RadioTab' },
               {
                 name: 'LibraryTab',
                 state: {
@@ -223,7 +222,7 @@ describe('rootNavigation active-tab routing', () => {
           name: 'Tabs',
           state: {
             index: 1,
-            routes: [{ name: 'HomeTab' }, { name: 'RadioTab' }],
+            routes: [{ name: 'HomeTab' }, { name: 'DiscoverTab' }],
           },
         },
       ],
@@ -232,7 +231,7 @@ describe('rootNavigation active-tab routing', () => {
     expect(openArtistInActiveTab({ artistId: '7', name: 'Primary Artist' })).toBe('opened');
     expect(navMocks.dispatch).not.toHaveBeenCalled();
     expect(navMocks.navigate).toHaveBeenCalledWith('Tabs', {
-      screen: 'RadioTab',
+      screen: 'DiscoverTab',
       params: { screen: 'Artist', params: { artistId: '7', name: 'Primary Artist' } },
     });
   });

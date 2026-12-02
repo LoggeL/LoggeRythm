@@ -277,7 +277,7 @@ exported for tests.
   root stack). `src/navigation/`: `types.ts` (param lists), `routes.tsx`
   (route wrappers that turn navigation props into `onOpenX` callbacks —
   screens never import navigation types), `sectionNavigators.tsx` (one
-  factory for the five tab stacks + shared detail routes), `headerChrome.tsx`,
+  factory for the four tab stacks + shared detail routes), `headerChrome.tsx`,
   `tabBar.tsx`, `playerOverlays.tsx`, `PlayerStartup.tsx`,
   `usePlayerBootstrap.ts`, `useNavigationRestoration.ts`, `rootNavigation.ts`.
   A new detail route = a param type in `types.ts`, a wrapper in `routes.tsx`,

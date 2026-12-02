@@ -39,7 +39,7 @@ PACKAGE = "top.logge.loggerythm"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 PRODUCTION_ORIGIN = "https://loggerythm.logge.top"
 REMOTE_UI_DUMP = "/data/local/tmp/loggerythm-auth-qa-window.xml"
-TAB_TEST_IDS = ("tab-home", "tab-search", "tab-discover", "tab-radio", "tab-library")
+TAB_TEST_IDS = ("tab-home", "tab-search", "tab-discover", "tab-library")
 RELATIVE_INVITE_MARKER = "qa-relative-marker"
 
 
@@ -912,7 +912,7 @@ class _SafeAdb:
         self.wait_authenticated("profile-back")
 
     def tap_logout(self) -> None:
-        # Logout lives in Profile's native header, not in the five-tab roots.
+        # Logout lives in Profile's native header, not in the four-tab roots.
         # Open that route explicitly so the acceptance flow does not depend on
         # stale navigation state from a preceding profile-origin assertion.
         self.tap("profile-access", "open-profile-for-logout")
@@ -1325,7 +1325,7 @@ class _AuthQaEngine:
         )
         self.device.wait_authenticated("valid-login-shell")
         self.device.assert_profile_origin(self.tunnel.origin)
-        return ("login_success_observed", "five_tab_shell", "profile_origin_full")
+        return ("login_success_observed", "four_tab_shell", "profile_origin_full")
 
     def _stored_session_restore(self) -> tuple[str, ...]:
         after = len(_ledger_events(self.server))
@@ -1341,7 +1341,7 @@ class _AuthQaEngine:
         )
         self.device.wait_authenticated("stored-session-shell")
         self.device.assert_profile_origin(self.tunnel.origin)
-        return ("cold_restore_me_200", "same_origin_restored", "five_tab_shell")
+        return ("cold_restore_me_200", "same_origin_restored", "four_tab_shell")
 
     def _logout_production_reset(self) -> tuple[str, ...]:
         after = len(_ledger_events(self.server))

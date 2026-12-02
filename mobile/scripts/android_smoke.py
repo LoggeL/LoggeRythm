@@ -40,9 +40,11 @@ TAB_DESTINATIONS = (
     ("tab-home", "home-screen"),
     ("tab-search", "search-screen"),
     ("tab-discover", "discover-screen"),
-    ("tab-radio", "radio-screen"),
     ("tab-library", "library-screen"),
 )
+# Tabs the app no longer ships. Seeing one means the build under test still has
+# the old tab bar, so the shell gate fails loudly instead of accepting it.
+RETIRED_TAB_SUFFIXES = ("tab-radio",)
 PROFILE_ACCESS_SUFFIXES = (
     "profile-access",
     "profile-button",
@@ -71,6 +73,16 @@ def missing_resource_suffixes(
 
 def authenticated_shell_visible(nodes: list[dict[str, str]]) -> bool:
     """Recognize the production shell only from stable native testIDs."""
+    retired = [
+        suffix
+        for suffix in RETIRED_TAB_SUFFIXES
+        if any(node_has_resource_suffix(node, suffix) for node in nodes)
+    ]
+    if retired:
+        raise SmokeFailure(
+            f"Retired tab testID(s) {retired} are visible: Radio is a set of "
+            "Entdecken shelves, not a tab, so this build still ships the old tab bar"
+        )
     tab_suffixes = tuple(tab_suffix for tab_suffix, _ in TAB_DESTINATIONS)
     screen_suffixes = tuple(screen_suffix for _, screen_suffix in TAB_DESTINATIONS)
     return not missing_resource_suffixes(nodes, tab_suffixes) and any(
@@ -357,7 +369,7 @@ class AndroidSmoke:
             "standalone_release_verified": False,
             "login_tested": False,
             "authenticated_navigation_verified": False,
-            "five_tab_shell_verified": False,
+            "four_tab_shell_verified": False,
             "tab_destinations_verified": [],
             "profile_access": {
                 "status": "not_checked",
@@ -1036,7 +1048,7 @@ class AndroidSmoke:
 
     @staticmethod
     def authenticated_navigation_visible(nodes: list[dict[str, str]]) -> bool:
-        # Copy is localized and may change. The five production testIDs plus a
+        # Copy is localized and may change. The four production testIDs plus a
         # mounted destination are the authoritative readiness contract.
         return authenticated_shell_visible(nodes)
 
@@ -1151,7 +1163,7 @@ class AndroidSmoke:
                     )
                     profile_checked = True
 
-        self.summary["five_tab_shell_verified"] = True
+        self.summary["four_tab_shell_verified"] = True
         if not profile_checked:
             self.summary["profile_access"] = {
                 "status": "not_discoverable_by_stable_test_id",
@@ -1366,7 +1378,7 @@ def main() -> None:
                 "standalone_release_verified",
                 "login_tested",
                 "authenticated_navigation_verified",
-                "five_tab_shell_verified",
+                "four_tab_shell_verified",
                 "player_and_browse_tree_survived",
             )
         ):

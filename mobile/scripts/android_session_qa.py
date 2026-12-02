@@ -29,10 +29,12 @@ TAB_DESTINATIONS = (
     ("tab-home", "home-screen"),
     ("tab-search", "search-screen"),
     ("tab-discover", "discover-screen"),
-    ("tab-radio", "radio-screen"),
     ("tab-library", "library-screen"),
 )
 TAB_SUFFIXES = tuple(tab for tab, _ in TAB_DESTINATIONS)
+# Tabs the app no longer ships. Seeing one means the build under test still has
+# the old tab bar, so the shell gate fails loudly instead of accepting it.
+RETIRED_TAB_SUFFIXES = ("tab-radio",)
 SCREEN_SUFFIXES = tuple(screen for _, screen in TAB_DESTINATIONS)
 
 LIBRARY_SECTION_SUFFIXES = (
@@ -42,6 +44,8 @@ LIBRARY_SECTION_SUFFIXES = (
     "library-section-downloads",
     "library-section-following",
 )
+# Radio lives on Entdecken (no separate tab): its three shelves bracket the
+# catalog shelves there, personal and mood radios first, genre radios last.
 RADIO_SECTION_SUFFIXES = (
     "radio-section-personal",
     "radio-section-moods",
@@ -240,6 +244,12 @@ def unobscured_center(
 
 def authenticated_shell_visible(nodes: list[dict[str, str]]) -> bool:
     suffixes = visible_suffixes(nodes)
+    retired = sorted(suffixes.intersection(RETIRED_TAB_SUFFIXES))
+    if retired:
+        raise QaFailure(
+            f"Retired tab testID(s) {retired} are visible: Radio is a set of "
+            "Entdecken shelves, not a tab, so this build still ships the old tab bar"
+        )
     # Detail routes and the invalid-link recovery screen still sit inside the
     # authenticated tab shell. Verifying every tab is enough for this gate;
     # each root destination is asserted separately immediately afterward.
@@ -613,6 +623,33 @@ class AndroidSessionQa:
         )
         time.sleep(0.25)
 
+    def swipe_down(self) -> None:
+        width, height = self.screen_size()
+        x = width // 2
+        self.adb(
+            [
+                "shell",
+                "input",
+                "swipe",
+                str(x),
+                str(int(height * 0.32)),
+                str(x),
+                str(int(height * 0.76)),
+                "280",
+            ],
+        )
+        time.sleep(0.25)
+
+    def scroll_back_to(self, suffix: str, phase: str, *, max_swipes: int) -> None:
+        for index in range(max_swipes + 1):
+            self.assert_alive(f"{phase} scroll back {index}")
+            nodes = self.dump_nodes(f"{phase}-scroll-back-{index:02d}")
+            if suffix in visible_suffixes(nodes):
+                return
+            if index < max_swipes:
+                self.swipe_down()
+        raise QaFailure(f"{phase} did not scroll back to {suffix!r}")
+
     def scan_for_suffixes(
         self,
         required: tuple[str, ...],
@@ -716,6 +753,11 @@ class AndroidSessionQa:
     def exercise_discover(self) -> None:
         self.select_tab("tab-discover", "discover-screen")
         self.wait_for_any(("discover-title",), "discover-title", require_tabs=True)
+        # Station cards start playback, so the radio QA on Entdecken remains a
+        # read-only traversal of all three server-backed radio shelves.
+        self.scan_for_suffixes(RADIO_SECTION_SUFFIXES, "discover-radio", max_swipes=24)
+        self.summary["flows"]["radio"] = "read_only_sections_verified"  # type: ignore[index]
+        self.scroll_back_to("discover-title", "discover-radio", max_swipes=28)
         result = self.find_and_open_detail(
             "discover",
             "discover-screen",
@@ -723,14 +765,6 @@ class AndroidSessionQa:
             max_swipes=10,
         )
         self.summary["flows"]["discover"] = result  # type: ignore[index]
-
-    def exercise_radio(self) -> None:
-        self.select_tab("tab-radio", "radio-screen")
-        self.wait_for_any(("radio-hero",), "radio-hero", require_tabs=True)
-        self.scan_for_suffixes(RADIO_SECTION_SUFFIXES, "radio", max_swipes=16)
-        # Station cards start playback, so the representative radio QA remains
-        # a read-only traversal of all three server-backed sections.
-        self.summary["flows"]["radio"] = "read_only_sections_verified"  # type: ignore[index]
 
     def exercise_library(self) -> None:
         self.select_tab("tab-library", "library-screen")
@@ -769,6 +803,8 @@ class AndroidSessionQa:
 
     def verify_deep_links(self) -> None:
         self.open_deep_link("loggerythm://search", "search-screen", "search")
+        # The Radio launcher shortcut still targets loggerythm://radio; it opens Entdecken.
+        self.open_deep_link("loggerythm://radio", "discover-screen", "radio")
         self.open_deep_link("loggerythm://account", "profile-screen", "profile")
         self.adb(["shell", "input", "keyevent", "KEYCODE_BACK"])
         self.wait_for_any(SCREEN_SUFFIXES, "deep-link-profile-back", require_tabs=True)
@@ -794,7 +830,6 @@ class AndroidSessionQa:
         self.exercise_home()
         self.exercise_search()
         self.exercise_discover()
-        self.exercise_radio()
         self.exercise_library()
         if not self.args.skip_deep_links:
             self.verify_deep_links()

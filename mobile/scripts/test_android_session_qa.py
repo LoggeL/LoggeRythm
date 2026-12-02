@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import re
 import unittest
+from pathlib import Path
 
 from android_session_qa import (
     PACKAGE,
+    RETIRED_TAB_SUFFIXES,
+    TAB_SUFFIXES,
     QaFailure,
     app_crash_reason,
     assert_safe_interaction,
@@ -40,18 +44,38 @@ class SessionGateTests(unittest.TestCase):
         self.assertFalse(args.cold_start)
         self.assertFalse(hasattr(args, "apk"))
 
-    def test_accepts_complete_five_tab_authenticated_shell_from_any_nested_route(self) -> None:
+    def test_accepts_complete_four_tab_authenticated_shell_from_any_nested_route(self) -> None:
         nodes = [
             resource_node("tab-home"),
             resource_node("tab-search"),
             resource_node("tab-discover"),
-            resource_node("tab-radio"),
             resource_node("tab-library"),
             resource_node("invalid-content-link", clickable=False),
         ]
 
         self.assertTrue(authenticated_shell_visible(nodes))
         self.assertEqual(classify_session_gate(nodes), "authenticated")
+
+    def test_qa_tabs_match_the_tab_bar_the_app_ships(self) -> None:
+        source = (Path(__file__).resolve().parent.parent / "src" / "navigation.tsx").read_text(
+            encoding="utf-8"
+        )
+        shipped = re.findall(r"tabBarButtonTestID:\s*'([^']+)'", source)
+        self.assertEqual(len(shipped), 4, f"expected four tab buttons in navigation.tsx, found {shipped}")
+        self.assertEqual(set(shipped), set(TAB_SUFFIXES))
+        self.assertTrue(set(shipped).isdisjoint(RETIRED_TAB_SUFFIXES))
+
+    def test_radio_is_part_of_entdecken_not_a_fifth_tab(self) -> None:
+        shell = [resource_node(tab) for tab in TAB_SUFFIXES]
+        shell.append(resource_node("discover-screen", clickable=False))
+        self.assertTrue(authenticated_shell_visible(shell))
+        self.assertEqual(classify_session_gate(shell), "authenticated")
+
+        with_stray_radio_tab = [*shell, resource_node("tab-radio")]
+        with self.assertRaisesRegex(QaFailure, r"tab-radio.*Entdecken"):
+            authenticated_shell_visible(with_stray_radio_tab)
+        with self.assertRaisesRegex(QaFailure, r"tab-radio"):
+            classify_session_gate(with_stray_radio_tab)
 
     def test_recognizes_authenticated_root_overlays_for_safe_back_navigation(self) -> None:
         for suffix in ("profile-screen", "now-playing-screen", "queue-screen"):
@@ -74,10 +98,10 @@ class SessionGateTests(unittest.TestCase):
         nodes = [
             {"resource-id": "com.example:id/tab-home"},
             {"resource-id": "not a resource id"},
-            resource_node("tab-radio"),
+            resource_node("tab-discover"),
         ]
 
-        self.assertEqual(visible_suffixes(nodes), {"tab-radio"})
+        self.assertEqual(visible_suffixes(nodes), {"tab-discover"})
         self.assertIsNone(resource_suffix("com.example:id/profile-access"))
 
     def test_accepts_raw_fabric_test_ids(self) -> None:

@@ -72,10 +72,19 @@ describe('cold app-link state construction', () => {
     ['search', 'Search'],
     ['library', 'Library'],
     ['radar', 'Radar'],
-    ['radio', 'Radio'],
   ])('resolves Android launcher shortcut deep link %s to %s', (path, target) => {
     const state = getAppStateFromPath(path);
     expect(findRoute(state, target)).toBeDefined();
+  });
+
+  it.each(['radio', 'genre'])('opens Entdecken (with its radio shelves) for %s', (path) => {
+    const state = getAppStateFromPath(path);
+    const tabs = findRoute(state, 'Tabs')?.state as { index?: number; routes?: RouteLike[] } | undefined;
+    expect(tabs?.routes?.[tabs.index ?? -1]?.name).toBe('DiscoverTab');
+    expect(tabs?.routes?.map((route) => route.name)).not.toContain('RadioTab');
+    expect(findRoute(state, 'Discover')).toBeDefined();
+    expect(findRoute(state, 'Radio')).toBeUndefined();
+    expect(findRoute(state, 'RadioTab')).toBeUndefined();
   });
 
   it('opens a party link with its normalised code above Home, and rejects bad codes', () => {

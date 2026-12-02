@@ -114,6 +114,58 @@ describe('account-scoped navigation persistence', () => {
     expect(serialized).not.toContain('secret-key');
   });
 
+  it('migrates a snapshot from before the Radio/Entdecken merge instead of discarding it', () => {
+    const legacyTabs = (index: number) => ({
+      routes: [{
+        name: 'Tabs',
+        state: {
+          index,
+          routes: [
+            { name: 'HomeTab', state: { index: 0, routes: [{ name: 'Home' }] } },
+            { name: 'DiscoverTab', state: { index: 0, routes: [{ name: 'Discover' }] } },
+            { name: 'SearchTab' },
+            {
+              name: 'RadioTab',
+              state: { index: 1, routes: [{ name: 'Radio' }, { name: 'Artist', params: { artistId: '7' } }] },
+            },
+            { name: 'LibraryTab', state: { index: 0, routes: [{ name: 'Library' }] } },
+          ],
+        },
+      }],
+    });
+    const migratedRoutes = [
+      { name: 'HomeTab', state: { index: 0, routes: [{ name: 'Home' }] } },
+      { name: 'DiscoverTab', state: { index: 0, routes: [{ name: 'Discover' }] } },
+      { name: 'SearchTab' },
+      { name: 'LibraryTab', state: { index: 0, routes: [{ name: 'Library' }] } },
+    ];
+
+    // The old Radio tab was focused: Entdecken (its new home) is focused instead.
+    expect(sanitizeNavigationState(legacyTabs(3))).toEqual({
+      index: 0,
+      routes: [{ name: 'Tabs', state: { index: 1, routes: migratedRoutes } }],
+    });
+    // Another tab was focused: it stays focused although the indexes shifted.
+    expect(sanitizeNavigationState(legacyTabs(4))).toEqual({
+      index: 0,
+      routes: [{ name: 'Tabs', state: { index: 3, routes: migratedRoutes } }],
+    });
+    // A focused Radio tab without a persisted Entdecken route still lands on Entdecken.
+    expect(sanitizeNavigationState({
+      routes: [{
+        name: 'Tabs',
+        state: { index: 1, routes: [{ name: 'HomeTab' }, { name: 'RadioTab' }] },
+      }],
+    })).toEqual({
+      index: 0,
+      routes: [{
+        name: 'Tabs',
+        state: { index: 1, routes: [{ name: 'HomeTab' }, { name: 'DiscoverTab' }] },
+      }],
+    });
+    expect(JSON.stringify(sanitizeNavigationState(legacyTabs(3)))).not.toContain('Radio');
+  });
+
   it('round-trips the canonical versioned envelope and serializes writes', async () => {
     const storage = memoryStorage();
     const scope = 'https://music.test::user:7';

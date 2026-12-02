@@ -5,6 +5,7 @@ import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../test
 import { computeTvEnvironment, type TvEnvironment } from './tvEnvironment';
 import {
   TV_NAV_FOCUS_KEYS,
+  TV_PRIMARY_DESTINATIONS,
   TvNavigationRail,
   TvShellLayout,
 } from './TvNavigationRail';
@@ -113,7 +114,14 @@ describe('TvNavigationRail', () => {
 
     expect(byTestId(rendered, 'tv-nav-library')).toBeTruthy();
     expect(byTestId(rendered, 'tv-nav-discover')).toBeTruthy();
-    expect(byTestId(rendered, 'tv-nav-radio')).toBeTruthy();
+    // Radio lives inside Entdecken; the rail has no separate Radio destination.
+    expect(queryByTestId(rendered, 'tv-nav-radio')).toBeNull();
+    expect(TV_PRIMARY_DESTINATIONS.map((destination) => destination.key)).toEqual([
+      'HomeTab',
+      'SearchTab',
+      'LibraryTab',
+      'DiscoverTab',
+    ]);
 
     const nowPlaying = byTestId(rendered, 'tv-nav-now-playing');
     expect(textContent(nowPlaying)).toContain('Midnight Groove');
@@ -133,15 +141,13 @@ describe('TvNavigationRail', () => {
     expect(onOpenProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('omits optional radio and playback shortcuts cleanly when not requested', () => {
+  it('omits optional playback shortcuts cleanly when not requested', () => {
     const rendered = TvNavigationRail({
       activeRoute: 'LibraryTab',
       onSelectTab: vi.fn(),
       onOpenProfile: vi.fn(),
-      showRadio: false,
     });
 
-    expect(queryByTestId(rendered, 'tv-nav-radio')).toBeNull();
     expect(queryByTestId(rendered, 'tv-nav-now-playing')).toBeNull();
     expect(queryByTestId(rendered, 'tv-nav-queue')).toBeNull();
     expect(byTestId(rendered, 'tv-nav-library').props.accessibilityState).toEqual({

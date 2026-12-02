@@ -317,8 +317,8 @@ npm run qa:android-session -- \
   --cold-start
 ```
 
-It verifies secure-session restoration, all five tab roots, Profile, safe
-Home/Search/Discover/Radio/Library traversal, read-only detail routes, safe
+It verifies secure-session restoration, all four tab roots, Profile, safe
+Home/Search/Discover (incl. its radio shelves)/Library traversal, read-only detail routes, safe
 deep links, PID stability, and app-scoped crash logs. It strips all UI text and
 password metadata in memory and refuses logout, deletion, create/edit,
 visibility, playback, and history-clear controls. Omit `--cold-start` to leave
@@ -338,9 +338,9 @@ src/
     queueContract.ts and recoveryPolicy.ts — product ordering and classified retry rules
     browseTree.ts  acknowledged Android Auto library (Liked Songs, Playlists, Downloads)
     mediaItem.ts   Track ⇄ MediaItem mapping (full Track carried in `extras`)
-  screens/        16 auth, Home/Search/Discover/Radio/Library/Profile/catalog/player screens
+  screens/        16 auth, Home/Search/Discover (with radio)/Library/Profile/catalog/player screens
   components/     shared brand, home, search, catalog, radio, profile, track and mini-player UI
-  navigation.tsx  auth/approval gate → five typed tab stacks + player/queue overlays + links
+  navigation.tsx  auth/approval gate → four typed tab stacks + player/queue overlays + links
 plugins/
   withFirstPartyPlayer.js     Auto service/metadata plus production/custom link intent filters
   withSharedTextIntent.js     owned text/plain ACTION_SEND bridge
@@ -412,7 +412,7 @@ remain mandatory before publication.
 ## Remaining web-parity work
 
 The current source includes Home, multi-entity race-safe Search and Spotify
-Share import, Discover, genre/album/artist details, Radio, a single-owner
+Share import, Discover with its radio shelves, genre/album/artist details, a single-owner
 virtualized five-section Library, bounded single-owner virtualization for every
 known long vertical track collection, playlist management, Profile/stats,
 native sleep timer, complete track actions, and four-surface Now Playing with

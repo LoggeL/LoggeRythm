@@ -29,7 +29,7 @@ export function renderHiddenTabBar(): null {
   return null;
 }
 
-/** Screen options shared by all five tabs. `bottomInset` is the bottom safe-area inset. */
+/** Screen options shared by all four tabs. `bottomInset` is the bottom safe-area inset. */
 export function tabBarScreenOptions(bottomInset: number): BottomTabNavigationOptions {
   return {
     headerShown: false,
