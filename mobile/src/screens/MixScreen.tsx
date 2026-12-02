@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
-import type { HomeShelf } from '../api/types';
+import type { DaypartMix, HomeShelf } from '../api/types';
 import { CatalogHeroArtwork, CatalogTrackRow } from '../components/catalog/CatalogCards';
 import {
   CatalogCollectionPage,
@@ -20,10 +20,12 @@ import { AppText, EmptyState, ErrorState, RetryButton } from '../components/ui';
 import { useAuth } from '../auth/AuthContext';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries } from '../data';
+import { currentDaypart, DAYPART_MIX_KEY, daypartPageShelves, deviceTimeZone } from '../data/daypart';
 import { isRemoteOffline } from '../data/remoteState';
 import { offlineMixShelvesForScope } from '../offline/autoMixDownloads';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
+import { daypartMixStrings } from '../localization/daypartMixStrings';
 import { colors } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
@@ -56,6 +58,19 @@ export function MixCollectionTvShell(props: Omit<CatalogCollectionPageProps, 'tv
 
 const PERSONAL_MIX_KEYS = new Set(['on-repeat', 'forgotten-favorites', 'unheard-cuts']);
 
+/**
+ * The Tagesmix as page shelves, keyed by the current zone and daypart. Read on every render (no
+ * extra hook: the hook order is pinned), so a re-render after a daypart boundary loads the new mix.
+ */
+function daypartMixQuery(scope: string): UseQueryOptions<HomeShelf[], Error> {
+  const timeZone = deviceTimeZone();
+  const options = musicQueries.daypartMix(scope, timeZone, currentDaypart(new Date(), timeZone).id);
+  return {
+    ...options,
+    select: (mix: DaypartMix) => daypartPageShelves(mix, daypartMixStrings.unavailableMessage),
+  } as unknown as UseQueryOptions<HomeShelf[], Error>;
+}
+
 export default function MixScreen(props: MixScreenProps) {
   assertTrackCatalogRouteCallbacks(props, 'MixScreen');
   const routeMixKey = props.mixKey;
@@ -65,7 +80,10 @@ export default function MixScreen(props: MixScreenProps) {
   const mixKey = typeof routeMixKey === 'string' ? routeMixKey.trim() : '';
   const validRoute = mixKey.length > 0;
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
-  const queryOptions: UseQueryOptions<HomeShelf[], Error> = PERSONAL_MIX_KEYS.has(mixKey)
+  const daypart = mixKey === DAYPART_MIX_KEY;
+  const queryOptions: UseQueryOptions<HomeShelf[], Error> = daypart
+    ? daypartMixQuery(scope)
+    : PERSONAL_MIX_KEYS.has(mixKey)
     ? (musicQueries.personalMixes(scope) as UseQueryOptions<HomeShelf[], Error>)
     : (musicQueries.shelfItems(scope, mixKey.startsWith('byl-') ? 'because' : 'mixes', mixKey) as UseQueryOptions<HomeShelf[], Error>);
   const mixes = useQuery({
@@ -94,7 +112,7 @@ export default function MixScreen(props: MixScreenProps) {
         id="mix"
         hasData={false}
         {...catalogQueryFlags(mixes)}
-        loadingLabel={strings.home.sectionLoading(strings.home.mixes)}
+        loadingLabel={daypart ? daypartMixStrings.loading : strings.home.sectionLoading(strings.home.mixes)}
         onRetry={refetch}
       />
     );
@@ -172,7 +190,7 @@ export default function MixScreen(props: MixScreenProps) {
         <EmptyState
           testID="mix-empty"
           icon="playlist-music"
-          title={strings.home.sectionEmpty(mix.title)}
+          title={daypart ? daypartMixStrings.unavailableTitle : strings.home.sectionEmpty(mix.title)}
           action={
             <RetryButton
               testID="mix-empty-refresh"

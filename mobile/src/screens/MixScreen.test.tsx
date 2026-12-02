@@ -61,6 +61,9 @@ vi.mock('../data', () => ({
   musicQueries: {
     shelfItems: () => ({ queryKey: ['home', 'mixes'] }),
     personalMixes: () => ({ queryKey: ['home', 'personal-mixes'] }),
+    daypartMix: (_scope: string, timeZone: string, daypartId: string) => ({
+      queryKey: ['home', 'daypart-mix', timeZone, daypartId],
+    }),
   },
 }));
 vi.mock('../localization', () => ({
@@ -244,6 +247,78 @@ describe('MixScreen missing-route query state', () => {
       );
     },
   );
+
+  it('resolves the "daypart" route through the Tagesmix query keyed by zone and daypart', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T18:00:00Z'));
+    try {
+      mocks.useQuery.mockReturnValue({
+        data: undefined,
+        error: null,
+        isPending: true,
+        isFetching: true,
+        isStale: false,
+        fetchStatus: 'fetching',
+        refetch: mocks.refetch,
+      });
+      const tree = MixScreen({ mixKey: 'daypart', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const options = mocks.useQuery.mock.calls[0][0] as {
+        queryKey: string[];
+        enabled: boolean;
+        select: (mix: unknown) => unknown;
+      };
+      expect(options.queryKey.slice(0, 3)).toEqual(['home', 'daypart-mix', timeZone]);
+      expect(options.queryKey[3]).toMatch(/^2026-12-0[45]:(morning|afternoon|evening|night)$/);
+      expect(options.enabled).toBe(true);
+      expect(tree.props.loadingLabel).toBe('Loading your daypart mix…');
+
+      // An unavailable mix opens as an empty page that says why, not as „not found“.
+      const unavailable = {
+        key: 'daypart',
+        title: 'Dein Freitagabend',
+        subtitle: '',
+        cover: '',
+        tracks: [],
+        available: false,
+        reason: 'Zu wenig Hörverlauf für diese Tageszeit',
+        daypart: 'evening',
+        weekday: 5,
+        day_class: 'weekday',
+        valid_until: '2026-12-04T22:00:00+01:00',
+      };
+      expect(options.select(unavailable)).toEqual([{
+        key: 'daypart',
+        title: 'Dein Freitagabend',
+        subtitle: 'Play a few songs at this time of day and your daypart mix will show up here.',
+        cover: '',
+        tracks: [],
+      }]);
+      const tracks = [{ id: '1' }];
+      expect(options.select({ ...unavailable, available: true, reason: null, subtitle: 'Mit A und mehr', tracks }))
+        .toEqual([{ key: 'daypart', title: 'Dein Freitagabend', subtitle: 'Mit A und mehr', cover: '', tracks }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says why an unavailable Tagesmix page is empty', () => {
+    const mix = { key: 'daypart', title: 'Dein Freitagabend', subtitle: 'why', cover: '', tracks: [] };
+    mocks.findHomeMix.mockReturnValue(mix);
+    mocks.useQuery.mockReturnValue({
+      data: [mix],
+      error: null,
+      isPending: false,
+      isFetching: false,
+      isStale: false,
+      fetchStatus: 'idle',
+      refetch: mocks.refetch,
+    });
+    const tree = MixScreen({ mixKey: 'daypart', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+    const empty = tree.props.empty as React.ReactElement<ElementProps>;
+    expect(empty.props.title).toBe('Not enough listening history for this time of day yet');
+  });
 
   it('offers shuffle beside play on a history mix and starts the queue shuffled', async () => {
     const tracks = [

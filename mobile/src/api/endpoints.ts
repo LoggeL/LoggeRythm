@@ -30,6 +30,7 @@ import {
   decodeGenreItem,
   decodeShelfKeys,
   decodeGenres,
+  decodeDaypartMix,
   decodeHomeShelves,
   decodeLyricsResponse,
   decodeLyricsTranslationResponse,
@@ -104,6 +105,7 @@ import type {
   GenreDetail,
   GenreChart,
   GoogleMobileStartResponse,
+  DaypartMix,
   HomeShelf,
   LyricsResponse,
   LyricsTranslationLanguage,
@@ -484,6 +486,16 @@ export function getPersonalMixes(signal?: AbortSignal): Promise<HomeShelf[]> {
     signal,
     timeoutMs: DISCOVERY_TIMEOUT_MS,
     decode: decodeHomeShelves,
+  });
+}
+
+/** Tagesmix for the listener's current daypart in `timeZone` (an IANA zone). */
+export function getDaypartMix(timeZone: string, signal?: AbortSignal): Promise<DaypartMix> {
+  if (timeZone.trim() === '') throw new Error('getDaypartMix needs the device IANA time zone');
+  return apiRequest<DaypartMix>(`/api/home/daypart-mix?tz=${encodeURIComponent(timeZone)}`, {
+    signal,
+    timeoutMs: DISCOVERY_TIMEOUT_MS,
+    decode: decodeDaypartMix,
   });
 }
 

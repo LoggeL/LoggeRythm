@@ -47,12 +47,16 @@ vi.mock('./useHomeShelves', async () => {
   return { useHomeShelves: (_scope: string, group: keyof typeof names, enabled: boolean) =>
     useQuery({ queryKey: [names[group]], enabled }) };
 });
+vi.mock('./useCurrentDaypart', () => ({
+  useCurrentDaypart: () => ({ timeZone: 'Europe/Berlin', daypartId: '2026-12-04:evening' }),
+}));
 vi.mock('../data', () => {
   const query = (name: string) => (...args: unknown[]) => ({ queryKey: [name, ...args.map(String)] });
   return {
     musicQueries: {
       stats: query('stats'),
       personalMixes: query('personalMixes'),
+      daypartMix: query('daypartMix'),
       homeMixes: query('homeMixes'),
       releaseRadar: query('releaseRadar'),
       becauseYouListened: query('becauseYouListened'),
@@ -61,7 +65,7 @@ vi.mock('../data', () => {
   };
 });
 
-const PERSONAL = ['stats', 'personalMixes', 'homeMixes', 'releaseRadar', 'becauseYouListened'];
+const PERSONAL = ['stats', 'daypartMix', 'personalMixes', 'homeMixes', 'releaseRadar', 'becauseYouListened'];
 /** Entdecken owns these; Home must never load them. */
 const DISCOVER_TAB_SOURCES = [
   'homeChartCollections',
@@ -131,12 +135,13 @@ describe('useHomeFeed', () => {
   it('loads and refreshes only the personal sources on the top view', () => {
     const feed = useHomeFeed('origin::user:7', null);
 
-    expect(harness.options).toHaveLength(6);
+    expect(harness.options).toHaveLength(7);
     expect(enabledQueries()).toEqual(PERSONAL);
     for (const source of DISCOVER_TAB_SOURCES) {
       expect(harness.options.some((options) => options.queryKey[0] === source)).toBe(false);
     }
     expect(harness.options[0].queryKey).toEqual(['stats', 'origin::user:7']);
+    expect(harness.options[1].queryKey).toEqual(['daypartMix', 'origin::user:7', 'Europe/Berlin', '2026-12-04:evening']);
     expect(feed.personalMixes.data).toEqual(['personalMixes']);
     expect(feed.mixes.data).toEqual(['homeMixes']);
     expect(feed.mood.state.hasData).toBe(false);
@@ -148,9 +153,9 @@ describe('useHomeFeed', () => {
 
   it('leaves offscreen discovery sources idle while the first rows load', () => {
     const feed = useHomeFeed('origin::user:7', null, false);
-    expect(enabledQueries()).toEqual(['stats', 'personalMixes', 'homeMixes', 'releaseRadar']);
+    expect(enabledQueries()).toEqual(['stats', 'daypartMix', 'personalMixes', 'homeMixes', 'releaseRadar']);
     feed.refresh();
-    expect(refetched()).toEqual(['stats', 'personalMixes', 'homeMixes', 'releaseRadar']);
+    expect(refetched()).toEqual(['stats', 'daypartMix', 'personalMixes', 'homeMixes', 'releaseRadar']);
   });
 
   it('spins for a pull-to-refresh until every source has settled', async () => {
@@ -169,7 +174,7 @@ describe('useHomeFeed', () => {
     const feed = useHomeFeed('origin::user:7', 'chill');
 
     expect(enabledQueries()).toEqual(['mood']);
-    expect(harness.options[5].queryKey).toEqual(['mood', 'chill']);
+    expect(harness.options[6].queryKey).toEqual(['mood', 'chill']);
     // A background refetch (e.g. stats after a recorded play) is not a pull:
     // the spinner must not drop into the page by itself.
     expect(feed.refreshing).toBe(false);

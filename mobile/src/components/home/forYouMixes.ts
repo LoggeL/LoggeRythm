@@ -49,8 +49,8 @@ function retry(sources: readonly ForYouSource[]): () => void {
 }
 
 /**
- * Folds the personal mixes (Auf Dauerschleife, Wiederentdeckt, …) and the
- * other Home mixes into one rail. Shelves keep source order and are
+ * Folds the Tagesmix, the personal mixes (Auf Dauerschleife, Wiederentdeckt, …)
+ * and the other Home mixes into one rail. Shelves keep source order and are
  * de-duplicated by key. Loading and failures stay visible per source:
  *
  * - nothing to show yet and a source still loading → the rail's skeleton;

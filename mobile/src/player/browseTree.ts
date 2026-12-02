@@ -1,11 +1,12 @@
 import Player, { type BrowseCategory, type BrowseItem, type BrowseCatalogSession } from './player';
 import { authenticatedHeadersFor } from '../api/client';
 import { resolveServerUrl } from '../api/url';
-import type { HomeShelf, PlaylistFolder, PlaylistSummary, Track } from '../api/types';
+import type { DaypartMix, HomeShelf, PlaylistFolder, PlaylistSummary, Track } from '../api/types';
 import { groupPlaylistsByFolder } from '../components/library/playlistFolderGrouping';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
+import { daypartRailShelves, deviceTimeZone } from '../data/daypart';
 import { musicRepository } from '../data/repositories';
 import { strings } from '../localization';
 import { offlineScopeOrigin } from '../offline/scope';
@@ -309,6 +310,20 @@ export function personalMixBrowseItems(
   });
 }
 
+const DAYPART_MIX_MEDIA_ID = `${PERSONAL_MIX_PREFIX}daypart`;
+
+/**
+ * The Tagesmix („Dein Freitagabend“) as a car folder `home:personal:daypart`, appended after the
+ * personal mixes; none when the server has too little history at this daypart.
+ */
+export function daypartMixBrowseItems(
+  mix: DaypartMix,
+  toItem: (track: Track, mediaId: string) => BrowseItem,
+  artworkUrl: (cover: string) => string | undefined,
+): BrowseItem[] {
+  return personalMixBrowseItems(daypartRailShelves(mix), toItem, artworkUrl);
+}
+
 /**
  * The Playlists node: the user's folders first (saved order, their playlists
  * inside), then the playlists that sit in no folder. A filed playlist is never
@@ -374,7 +389,10 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     // Recent plays and the personal mixes are inlined (their tracks come with
     // the index); the remaining mixes are folders Media3 loads on open.
     let recentItem = previousHome.find((item) => item.mediaId === 'home:recent');
-    let personalMixItems = previousHome.filter((item) => item.mediaId.startsWith(PERSONAL_MIX_PREFIX));
+    let personalMixItems = previousHome.filter(
+      (item) => item.mediaId.startsWith(PERSONAL_MIX_PREFIX) && item.mediaId !== DAYPART_MIX_MEDIA_ID,
+    );
+    let daypartMixItems = previousHome.filter((item) => item.mediaId === DAYPART_MIX_MEDIA_ID);
     const remoteMixFolders = [
       folder('catalog:mix:weekly', strings.player.autoWeekly),
       folder('catalog:mix:chill', strings.player.autoChill),
@@ -383,7 +401,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     ];
     const setHome = () => categories.set('library:home', {
       mediaId: 'library:home', title: strings.player.autoHome, contentStyle: 'grid', mediaType: 'folder_mixed',
-      items: [...(recentItem ? [recentItem] : []), ...personalMixItems, ...remoteMixFolders],
+      items: [...(recentItem ? [recentItem] : []), ...personalMixItems, ...daypartMixItems, ...remoteMixFolders],
     });
     setHome();
     categories.set('library:radio', { mediaId: 'library:radio', title: strings.player.autoRadio,
@@ -497,6 +515,15 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       }
       const shelves = await musicRepository.getPersonalMixes(signal);
       personalMixItems = personalMixBrowseItems(shelves, toItem, (cover) => browseArtworkUrl(cover, base));
+      setHome();
+    }));
+    // Its own update: a Deezer failure keeps the last Tagesmix and never drops the personal mixes.
+    if (change === 'all' || change === 'mixes') pending.push(update('Daypart mix', async () => {
+      if (!musicRepository.getDaypartMix) {
+        throw new Error('HomeRepository.getDaypartMix is not configured');
+      }
+      const mix = await musicRepository.getDaypartMix(deviceTimeZone(), signal);
+      daypartMixItems = daypartMixBrowseItems(mix, toItem, (cover) => browseArtworkUrl(cover, base));
       setHome();
     }));
     const outcomes = await Promise.allSettled(pending);

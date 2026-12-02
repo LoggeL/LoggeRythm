@@ -244,6 +244,7 @@ export default function HomeScreen(props: HomeScreenProps) {
       />
 
       <ForYouHomeSection
+        daypartMix={feed.daypartMix}
         personalMixes={feed.personalMixes}
         mixes={feed.mixes}
         offlineMixes={offlineMixes}

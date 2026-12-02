@@ -11,6 +11,7 @@ const endpoints = vi.hoisted(() => ({
   getCharts: vi.fn(),
   getHomeMixes: vi.fn(),
   getPersonalMixes: vi.fn(),
+  getDaypartMix: vi.fn(),
   getBecauseYouListened: vi.fn(),
   getHomeChartCollections: vi.fn(),
   getReleaseRadar: vi.fn(),

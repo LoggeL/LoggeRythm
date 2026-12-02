@@ -9,6 +9,7 @@ import type {
   AdminStatEntry,
   AdminStatus,
   CatalogState,
+  DaypartMix,
   AdminStorageInfo,
   AdminStorageItem,
   AdminTrackRequestSource,
@@ -788,6 +789,34 @@ function decodeHomeShelfItem(value: unknown, path: string): HomeShelf {
 
 export function decodeHomeShelves(value: unknown): HomeShelf[] {
   return array(value, 'HomeShelf[]', decodeHomeShelfItem);
+}
+
+export function decodeDaypartMix(value: unknown): DaypartMix {
+  const path = 'DaypartMix';
+  const shelf = decodeHomeShelfItem(value, path);
+  const source = object(value, path);
+  if (shelf.key !== 'daypart') throw new Error(`${path}.key must be "daypart", got ${JSON.stringify(shelf.key)}`);
+  const available = boolean(source.available, `${path}.available`);
+  const reason = nullableString(source.reason, `${path}.reason`);
+  if (available && reason !== null) throw new Error(`${path}.reason must be null for an available mix`);
+  if (!available && (reason === null || reason.trim() === '')) {
+    throw new Error(`${path}.reason must say why the mix is unavailable`);
+  }
+  if (!available && shelf.tracks.length > 0) throw new Error(`${path}.tracks must be empty for an unavailable mix`);
+  const weekday = nonNegativeInteger(source.weekday, `${path}.weekday`);
+  if (weekday < 1 || weekday > 7) throw new Error(`${path}.weekday must be an ISO weekday (1–7), got ${weekday}`);
+  const validUntil = string(source.valid_until, `${path}.valid_until`);
+  if (Number.isNaN(Date.parse(validUntil))) throw new Error(`${path}.valid_until must be an ISO timestamp`);
+  return {
+    ...shelf,
+    key: 'daypart',
+    available,
+    reason,
+    daypart: literal(source.daypart, `${path}.daypart`, ['morning', 'afternoon', 'evening', 'night'] as const),
+    weekday,
+    day_class: literal(source.day_class, `${path}.day_class`, ['weekday', 'weekend'] as const),
+    valid_until: validUntil,
+  };
 }
 
 export function decodePublicProfile(value: unknown): PublicProfile {

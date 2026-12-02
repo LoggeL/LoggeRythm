@@ -153,6 +153,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => [signal],
   },
   {
+    factory: 'daypartMix', repositoryMethod: 'getDaypartMix',
+    option: (queries) => queries.daypartMix('  account-a  ', 'Europe/Berlin', '2026-12-04:evening'),
+    expectedKey: ['music', 'home', 'scope', 'account-a', 'daypart-mix', 'Europe/Berlin', '2026-12-04:evening'],
+    expectedArguments: (signal) => ['Europe/Berlin', signal],
+  },
+  {
     factory: 'audioMeta', repositoryMethod: 'getTrackAudioMeta',
     option: (queries) => queries.audioMeta('42'),
     expectedKey: ['music', 'catalog', 'audio-meta', '42'],

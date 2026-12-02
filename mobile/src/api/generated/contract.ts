@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "16284038017725cfe09bda1c2d152958d8cace3fc21834dd4b82cc11387fabdd" as const;
+export const GENERATED_OPENAPI_SHA256 = "1b4b1f5c7ae6d30de4642a7f36d762fc9f6253cbce0289386b116e0b308a55a8" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -377,6 +377,19 @@ export interface ContentStatusWire {
 }
 export interface CurrentUpdateWire {
   index: number;
+}
+export interface DaypartMixWire {
+  available: boolean;
+  cover?: string;
+  day_class: "weekday" | "weekend";
+  daypart: "morning" | "afternoon" | "evening" | "night";
+  key: string;
+  reason?: string | null;
+  subtitle?: string;
+  title: string;
+  tracks: TrackWire[];
+  valid_until: string;
+  weekday: number;
 }
 export interface DeezerPlaylistDetailWire {
   cover: string;
@@ -1527,6 +1540,7 @@ export interface GeneratedApiSchemas {
   "ConnectTicketOut": ConnectTicketOutWire;
   "ContentStatus": ContentStatusWire;
   "CurrentUpdate": CurrentUpdateWire;
+  "DaypartMix": DaypartMixWire;
   "DeezerPlaylistDetail": DeezerPlaylistDetailWire;
   "DeezerStatus": DeezerStatusWire;
   "DeviceCapabilities": DeviceCapabilitiesWire;
@@ -2076,6 +2090,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistSummaryWire;
+  };
+  "daypart_mix_api_home_daypart_mix_get": {
+    request: {
+      query?: {
+        tz?: string | null;
+      };
+    };
+    responses: {
+      "200": DaypartMixWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: DaypartMixWire;
   };
   "decline_playlist_invitation_api_playlists_invitations__invitation_id__decline_post": {
     request: {
@@ -4515,6 +4543,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [201],
+  },
+  "daypart_mix_api_home_daypart_mix_get": {
+    method: "GET",
+    path: "/api/home/daypart-mix",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "decline_playlist_invitation_api_playlists_invitations__invitation_id__decline_post": {
     method: "POST",

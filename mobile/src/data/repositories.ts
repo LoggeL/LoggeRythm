@@ -22,6 +22,7 @@ import type {
   DeezerId,
   Genre,
   GenreDetail,
+  DaypartMix,
   HomeShelf,
   LyricsResponse,
   LyricsTranslationLanguage,
@@ -104,6 +105,7 @@ export interface SearchRepository {
 export interface HomeRepository {
   getHomeMixes(signal?: AbortSignal): Promise<HomeShelf[]>;
   getPersonalMixes?(signal?: AbortSignal): Promise<HomeShelf[]>;
+  getDaypartMix?(timeZone: string, signal?: AbortSignal): Promise<DaypartMix>;
   getBecauseYouListened(signal?: AbortSignal): Promise<HomeShelf[]>;
   getHomeChartCollections(signal?: AbortSignal): Promise<HomeShelf[]>;
   getReleaseRadar(signal?: AbortSignal): Promise<ReleaseRadarEntry[]>;
@@ -360,6 +362,7 @@ export const musicRepository: MusicRepository = {
   getCharts: api.getCharts,
   getHomeMixes: api.getHomeMixes,
   getPersonalMixes: api.getPersonalMixes,
+  getDaypartMix: api.getDaypartMix,
   getBecauseYouListened: api.getBecauseYouListened,
   getHomeChartCollections: api.getHomeChartCollections,
   getReleaseRadar: api.getReleaseRadar,

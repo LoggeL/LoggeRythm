@@ -344,6 +344,27 @@ export interface HomeShelf {
   tracks: Track[];
 }
 
+/** Local dayparts of the Tagesmix (`DaypartMix` in `api/app/routers/home.py`). */
+export type DaypartId = 'morning' | 'afternoon' | 'evening' | 'night';
+export type DayClass = 'weekday' | 'weekend';
+
+/**
+ * `GET /api/home/daypart-mix`: „Dein Freitagabend“. Always `key: 'daypart'`.
+ * With too little history at this daypart `available` is false, `reason`
+ * says why and `tracks` is empty.
+ */
+export interface DaypartMix extends HomeShelf {
+  key: 'daypart';
+  available: boolean;
+  reason: string | null;
+  daypart: DaypartId;
+  /** ISO weekday (1 = Monday … 7 = Sunday) of the daypart's own day. */
+  weekday: number;
+  day_class: DayClass;
+  /** End of the daypart, ISO 8601 with the listener's offset. */
+  valid_until: string;
+}
+
 /** `followed` wins when the source artist is both followed and played. */
 export type RadarReasonKind = 'followed' | 'played';
 

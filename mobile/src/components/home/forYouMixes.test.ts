@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { HomeShelf, Track } from '../../api/types';
+import type { DaypartMix, HomeShelf, Track } from '../../api/types';
 import type { HomeFeedSection } from '../../screens/useHomeFeed';
+import { daypartRailShelves } from '../../data/daypart';
 import { mergeForYouSources, withOfflineMixSource, type ForYouSource } from './forYouMixes';
 
 const track = { id: 't1' } as unknown as Track;
@@ -33,6 +34,24 @@ function sources(personal: HomeFeedSection<HomeShelf[]>, mixes: HomeFeedSection<
     { id: 'personal-mixes', label: 'Personal', section: personal },
     { id: 'mixes', label: 'Mixes', section: mixes },
   ];
+}
+
+function daypartMix(overrides: Partial<DaypartMix> = {}): DaypartMix {
+  const available = overrides.available ?? true;
+  return {
+    key: 'daypart',
+    title: 'Dein Freitagabend',
+    subtitle: available ? 'Mit A, B und mehr' : '',
+    cover: '',
+    tracks: available ? [track] : [],
+    available,
+    reason: available ? null : 'Zu wenig Hörverlauf für diese Tageszeit',
+    daypart: 'evening',
+    weekday: 5,
+    day_class: 'weekday',
+    valid_until: '2026-12-04T22:00:00+01:00',
+    ...overrides,
+  };
 }
 
 const offline = Object.assign(new Error('offline'), { status: 0 });
@@ -106,6 +125,45 @@ describe('mergeForYouSources', () => {
     const rail = mergeForYouSources(sources(section([]), section([shelf('silent', [])])));
     expect(rail.empty).toBe(true);
     expect(rail.state.hasData).toBe(true);
+  });
+});
+
+describe('Tagesmix source', () => {
+  function withDaypart(
+    daypart: HomeFeedSection<HomeShelf[]>,
+    personal: HomeFeedSection<HomeShelf[]>,
+    mixes: HomeFeedSection<HomeShelf[]>,
+  ): ForYouSource[] {
+    return [{ id: 'daypart-mix', label: 'Daypart', section: daypart }, ...sources(personal, mixes)];
+  }
+
+  it('puts the Tagesmix first in the rail', () => {
+    const rail = mergeForYouSources(withDaypart(
+      section([shelf('daypart')]),
+      section([shelf('on-repeat')]),
+      section([shelf('weekly')]),
+    ));
+    expect(rail.shelves.map((item) => item.key)).toEqual(['daypart', 'on-repeat', 'weekly']);
+  });
+
+  it('gives a failed Tagesmix its own notice while the other mixes stay', () => {
+    const daypart = section(undefined, { pending: false, error: failure });
+    const rail = mergeForYouSources(withDaypart(daypart, section([shelf('on-repeat')]), section([shelf('weekly')])));
+    expect(rail.shelves.map((item) => item.key)).toEqual(['on-repeat', 'weekly']);
+    expect(rail.failed.map((source) => source.id)).toEqual(['daypart-mix']);
+    expect(rail.state.error).toBeNull();
+    rail.state.onRetry();
+    expect(daypart.state.onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('shows no card for an unavailable Tagesmix and no failure either', () => {
+    const rail = mergeForYouSources(withDaypart(
+      section(daypartRailShelves(daypartMix({ available: false }))),
+      section([shelf('on-repeat')]),
+      section([]),
+    ));
+    expect(rail.shelves.map((item) => item.key)).toEqual(['on-repeat']);
+    expect(rail.failed).toEqual([]);
   });
 });
 

@@ -85,6 +85,21 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         },
       });
     },
+    /**
+     * Tagesmix. `daypartId` (from `currentDaypart`) only shapes the key: when a daypart boundary
+     * passes the key changes and the next render fetches the new mix.
+     */
+    daypartMix(scope: QueryScope, timeZone: string, daypartId: string) {
+      return queryOptions({
+        queryKey: queryKeys.home.daypartMix(scope, timeZone, daypartId),
+        queryFn: ({ signal }) => {
+          if (!repository.getDaypartMix) {
+            throw new Error('HomeRepository.getDaypartMix is not configured');
+          }
+          return repository.getDaypartMix(timeZone, signal);
+        },
+      });
+    },
     becauseYouListened(scope: QueryScope) {
       return queryOptions({
         queryKey: queryKeys.home.becauseYouListened(scope),

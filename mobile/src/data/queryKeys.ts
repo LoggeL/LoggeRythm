@@ -162,6 +162,14 @@ export const queryKeys = {
     mixes: (scope: QueryScope) => [...queryKeys.home.personalized(scope), 'mixes'] as const,
     personalMixes: (scope: QueryScope) =>
       [...queryKeys.home.personalized(scope), 'personal-mixes'] as const,
+    /** Tagesmix: one entry per IANA zone and local daypart (`2026-12-04:evening`). */
+    daypartMix: (scope: QueryScope, timeZone: string, daypartId: string) =>
+      [
+        ...queryKeys.home.personalized(scope),
+        'daypart-mix',
+        scalar(timeZone, 'daypart time zone'),
+        scalar(daypartId, 'daypart id'),
+      ] as const,
     becauseYouListened: (scope: QueryScope) =>
       [...queryKeys.home.personalized(scope), 'because-you-listened'] as const,
     releaseRadar: (scope: QueryScope) =>
