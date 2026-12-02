@@ -18,7 +18,7 @@ vi.mock('../../share/outboundShare', () => ({
 }));
 
 import type { Track } from '../../api/types';
-import { decodeInbox, getInbox, markInboxRead, sendItem } from './api';
+import { decodeInbox, getInbox, markInboxRead, searchUsers, sendItem } from './api';
 import { buildSendRequest, shareTargetLink } from './shareTarget';
 
 const track: Track = {
@@ -130,5 +130,22 @@ describe('send to friend', () => {
     );
     await expect(markInboxRead([9])).resolves.toBe(0);
     await expect(markInboxRead([])).rejects.toThrow('at least one');
+  });
+
+  it('searches people with the trimmed query and decodes both follow flags', async () => {
+    mocks.request.mockImplementationOnce(
+      async (_operation: string, options: { decode: (value: unknown) => unknown }) =>
+        options.decode([
+          { id: 3, display_name: 'Jörg', avatar_url: null, following: true, follows_you: false },
+        ]),
+    );
+    await expect(searchUsers('  jö  ')).resolves.toEqual([
+      { id: 3, display_name: 'Jörg', avatar_url: null, following: true, follows_you: false },
+    ]);
+    expect(mocks.request).toHaveBeenCalledWith(
+      'search_users_api_users_get',
+      expect.objectContaining({ request: { query: { q: 'jö' } } }),
+    );
+    await expect(searchUsers(' x ')).rejects.toThrow('at least 2 characters');
   });
 });

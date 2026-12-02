@@ -59,7 +59,7 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
-import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks } from "@/lib/searchDecoders";
+import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
 
 const BASE = "/api";
 // Cold personalized discovery resolves many provider records before replying.
@@ -229,6 +229,9 @@ export const api = {
     searchReq(`/search/artist?q=${encodeURIComponent(q)}`, decodeSearchArtists, signal),
   searchPlaylists: (q: string, signal?: AbortSignal) =>
     searchReq(`/search/playlist?q=${encodeURIComponent(q)}`, decodeSearchPlaylists, signal),
+  /** Approved listeners on this server by display name (at least 2 characters), with follow state. */
+  searchUsers: (q: string, signal?: AbortSignal) =>
+    searchReq(`/users?q=${encodeURIComponent(q)}`, decodeSearchUsers, signal),
   charts: () => req<Track[]>(`/charts`),
   // Home / discovery shelves
   homeMixes: () => req<HomeShelf[]>(`/home/mixes`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),

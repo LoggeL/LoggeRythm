@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
+import { strings } from '../localization';
 import {
   assertSearchRouteCallbacks,
   formatSearchErrorDetail,
@@ -11,6 +12,7 @@ import {
   playSearchPlaylist,
   resultLimit,
   searchPopularityPercent,
+  searchProfileFollowLabel,
   searchTrackCredit,
   scheduleSearchDebounce,
   searchInputReducer,
@@ -123,10 +125,20 @@ describe('search model', () => {
   });
 
   it('selects only the entity queries needed by a tab', () => {
-    expect(wantedSearchEntities('all')).toEqual({ track: true, album: true, artist: true, playlist: true });
-    expect(wantedSearchEntities('artist')).toEqual({ track: false, album: false, artist: true, playlist: false });
+    expect(wantedSearchEntities('all')).toEqual({ track: true, album: true, artist: true, playlist: true, profile: true });
+    expect(wantedSearchEntities('artist')).toEqual({ track: false, album: false, artist: true, playlist: false, profile: false });
+    expect(wantedSearchEntities('profile')).toEqual({ track: false, album: false, artist: false, playlist: false, profile: true });
     expect(resultLimit('all', 'track')).toBe(6);
+    expect(resultLimit('all', 'profile')).toBe(3);
     expect(resultLimit('track', 'track')).toBeUndefined();
+    expect(resultLimit('profile', 'profile')).toBeUndefined();
+  });
+
+  it('labels the follow state of a profile result', () => {
+    expect(searchProfileFollowLabel({ following: true, follows_you: true })).toBe(strings.search.profileFollow.mutual);
+    expect(searchProfileFollowLabel({ following: true, follows_you: false })).toBe(strings.search.profileFollow.following);
+    expect(searchProfileFollowLabel({ following: false, follows_you: true })).toBe(strings.search.profileFollow.followsYou);
+    expect(searchProfileFollowLabel({ following: false, follows_you: false })).toBeNull();
   });
 
   it('sorts a copy while preserving relevance order', () => {

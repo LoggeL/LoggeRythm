@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "384dee0ac44ac48139faced2871d732e15621584a2e9a97f8cbe3f3b66399474" as const;
+export const GENERATED_OPENAPI_SHA256 = "cad6ef65524c4abf18041800f6a7086f9ed3bf04c226466bbf1289017f89ee95" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1228,6 +1228,13 @@ export interface UserOutWire {
   is_admin?: boolean;
   is_approved?: boolean;
 }
+export interface UserSearchResultWire {
+  avatar_url?: string | null;
+  display_name?: string | null;
+  following: boolean;
+  follows_you: boolean;
+  id: number;
+}
 export interface UserStatsWire {
   recent: RecentPlayWire[];
   top_artists: StatEntryWire[];
@@ -1534,6 +1541,7 @@ export interface GeneratedApiSchemas {
   "TrackAudioMeta": TrackAudioMetaWire;
   "UnmatchedTrack": UnmatchedTrackWire;
   "UserOut": UserOutWire;
+  "UserSearchResult": UserSearchResultWire;
   "UserStats": UserStatsWire;
   "UserStatsInsights": UserStatsInsightsWire;
   "UsersStatus": UsersStatusWire;
@@ -3366,6 +3374,20 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistSearchResultWire[];
   };
+  "search_users_api_users_get": {
+    request: {
+      query: {
+        q: string;
+      };
+    };
+    responses: {
+      "200": UserSearchResultWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: UserSearchResultWire[];
+  };
   "section_items_api_home_sections__group__items_get": {
     request: {
       path: {
@@ -4871,6 +4893,13 @@ export const GENERATED_API_OPERATIONS = {
     method: "GET",
     path: "/api/search/playlist",
     auth: "none",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "search_users_api_users_get": {
+    method: "GET",
+    path: "/api/users",
+    auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
   },

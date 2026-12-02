@@ -16,7 +16,7 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(178);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(179);
     expect(GENERATED_API_OPERATIONS.upload_events_api_diagnostics_events_post).toEqual({
       method: 'POST',
       path: '/api/diagnostics/events',

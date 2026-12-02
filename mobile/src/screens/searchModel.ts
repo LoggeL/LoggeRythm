@@ -4,7 +4,7 @@ import type { AlbumCard } from '../domain/catalog';
 import { strings, type AppLocale } from '../localization';
 import type { playTracks } from '../player/controller';
 
-export const SEARCH_TABS = ['all', 'track', 'album', 'artist', 'playlist'] as const;
+export const SEARCH_TABS = ['all', 'track', 'album', 'artist', 'playlist', 'profile'] as const;
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
 export const SEARCH_SORTS = ['relevance', 'title', 'dur-asc', 'dur-desc'] as const;
@@ -14,11 +14,13 @@ export type SearchEntity = Exclude<SearchTab, 'all'>;
 export interface SearchAlbumRouteParams { albumId: DeezerId; title: string }
 export interface SearchArtistRouteParams { artistId: DeezerId; name: string }
 export interface SearchGenreRouteParams { genreId: DeezerId; name: string }
+export interface SearchProfileRouteParams { userId: number; name?: string }
 
 export interface SearchRouteCallbacks {
   onOpenAlbum: (params: SearchAlbumRouteParams) => void;
   onOpenArtist: (params: SearchArtistRouteParams) => void;
   onOpenGenre: (params: SearchGenreRouteParams) => void;
+  onOpenProfile: (params: SearchProfileRouteParams) => void;
 }
 
 export const SEARCH_DEBOUNCE_MS = 280;
@@ -129,6 +131,7 @@ export function wantedSearchEntities(tab: SearchTab): Readonly<Record<SearchEnti
     album: tab === 'all' || tab === 'album',
     artist: tab === 'all' || tab === 'artist',
     playlist: tab === 'all' || tab === 'playlist',
+    profile: tab === 'all' || tab === 'profile',
   };
 }
 
@@ -152,7 +155,21 @@ export function sortSearchTracks(
 }
 
 export function resultLimit(tab: SearchTab, entity: SearchEntity): number | undefined {
-  return tab === 'all' ? (entity === 'track' ? 6 : 5) : undefined;
+  if (tab !== 'all') return undefined;
+  if (entity === 'track') return 6;
+  // Listeners on this server: a short list under "Alle", the rest under "Profile".
+  if (entity === 'profile') return 3;
+  return 5;
+}
+
+/** Caption for a profile result's follow state, or null when neither follows the other. */
+export function searchProfileFollowLabel(
+  profile: { following: boolean; follows_you: boolean },
+): string | null {
+  if (profile.following && profile.follows_you) return strings.search.profileFollow.mutual;
+  if (profile.following) return strings.search.profileFollow.following;
+  if (profile.follows_you) return strings.search.profileFollow.followsYou;
+  return null;
 }
 
 /** The single result promoted above the grouped sections of the "all" tab. */
@@ -247,10 +264,11 @@ export function assertSearchRouteCallbacks(value: unknown): asserts value is Sea
     candidate === null ||
     typeof candidate.onOpenAlbum !== 'function' ||
     typeof candidate.onOpenArtist !== 'function' ||
-    typeof candidate.onOpenGenre !== 'function'
+    typeof candidate.onOpenGenre !== 'function' ||
+    typeof candidate.onOpenProfile !== 'function'
   ) {
     throw new Error(
-      'SearchScreen requires album, artist, and genre navigation callbacks',
+      'SearchScreen requires album, artist, genre, and profile navigation callbacks',
     );
   }
 }

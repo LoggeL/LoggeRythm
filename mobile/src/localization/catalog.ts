@@ -753,6 +753,7 @@ export interface StringCatalog {
       album: string;
       artist: string;
       playlist: string;
+      profile: string;
     };
     sortLabel: string;
     sortSheetClose: string;
@@ -845,11 +846,19 @@ export interface StringCatalog {
       albums: string;
       artists: string;
       playlists: string;
+      profiles: string;
     };
     openAlbum: (title: string, artist: string) => string;
     openArtist: (name: string) => string;
     openPlaylist: (title: string, count: number) => string;
     openGenre: (name: string) => string;
+    openProfile: (name: string) => string;
+    /** Follow state under a profile result. */
+    profileFollow: {
+      mutual: string;
+      following: string;
+      followsYou: string;
+    };
     topResult: string;
     noResultsHint: string;
   };
@@ -2179,7 +2188,7 @@ export const de: StringCatalog = {
     remoteStale: (section) => `${section}: Gespeicherte Daten werden angezeigt.`,
     retrySection: (section) => `${section} erneut laden`,
     metadataTitle: 'Zusätzliche Titeldetails',
-    tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler', playlist: 'Playlists' },
+    tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler', playlist: 'Playlists', profile: 'Profile' },
     sortLabel: 'Sortierung',
     sortSheetClose: 'Sortierung schließen',
     sorts: {
@@ -2272,12 +2281,14 @@ export const de: StringCatalog = {
     importFailedNotice: (title) => `Spotify-Import fehlgeschlagen: ${title}`,
     sections: {
       library: 'In deiner Bibliothek',
-      tracks: 'Titel', albums: 'Alben', artists: 'Künstler', playlists: 'Playlists',
+      tracks: 'Titel', albums: 'Alben', artists: 'Künstler', playlists: 'Playlists', profiles: 'Profile',
     },
     openAlbum: (title, artist) => `Album „${title}“ von ${artist} öffnen`,
     openArtist: (name) => `Künstlerprofil von ${name} öffnen`,
     openPlaylist: (title, count) => `Playlist „${title}“ öffnen, ${count} Titel`,
     openGenre: (name) => `Genre ${name} öffnen`,
+    openProfile: (name) => `Profil von ${name} öffnen`,
+    profileFollow: { mutual: 'Ihr folgt euch', following: 'Gefolgt', followsYou: 'Folgt dir' },
     topResult: 'Top-Ergebnis',
     noResultsHint: 'Prüfe die Schreibweise oder versuche es mit einem anderen Begriff.',
   },
@@ -3517,7 +3528,7 @@ export const en: StringCatalog = {
     remoteStale: (section) => `${section}: Showing saved data.`,
     retrySection: (section) => `Reload ${section}`,
     metadataTitle: 'Additional track details',
-    tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists' },
+    tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', profile: 'Profiles' },
     sortLabel: 'Sort',
     sortSheetClose: 'Close sort',
     sorts: {
@@ -3601,12 +3612,14 @@ export const en: StringCatalog = {
     importFailedNotice: (title) => `Spotify import failed: ${title}`,
     sections: {
       library: 'In your library',
-      tracks: 'Tracks', albums: 'Albums', artists: 'Artists', playlists: 'Playlists',
+      tracks: 'Tracks', albums: 'Albums', artists: 'Artists', playlists: 'Playlists', profiles: 'Profiles',
     },
     openAlbum: (title, artist) => `Open album ${title} by ${artist}`,
     openArtist: (name) => `Open artist ${name}`,
     openPlaylist: (title, count) => `Open playlist ${title}, ${count} tracks`,
     openGenre: (name) => `Open ${name} genre`,
+    openProfile: (name) => `Open ${name}'s profile`,
+    profileFollow: { mutual: 'You follow each other', following: 'Following', followsYou: 'Follows you' },
     topResult: 'Top result',
     noResultsHint: 'Check the spelling or try a different term.',
   },

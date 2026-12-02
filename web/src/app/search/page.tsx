@@ -9,6 +9,7 @@ import {
   searchAlbumsOptions,
   searchArtistsOptions,
   searchPlaylistsOptions,
+  peopleSearchOptions,
 } from "@/lib/catalogQueries";
 import { usePlayerStore } from "@/store/player";
 import type { Track } from "@/types";
@@ -33,6 +34,7 @@ import LibraryResults from "./_components/LibraryResults";
 import ArtistResults from "./_components/ArtistResults";
 import AlbumResults from "./_components/AlbumResults";
 import PlaylistResults from "./_components/PlaylistResults";
+import ProfileResults from "./_components/ProfileResults";
 import { pickTopHit, sortSearchTracks, type SearchTab } from "./results";
 
 /** How many results of each type the combined view previews. */
@@ -75,6 +77,7 @@ export default function SearchPage() {
   const wantAlbums = combined || tab === "album";
   const wantArtists = combined || tab === "artist";
   const wantPlaylists = combined || tab === "playlist";
+  const wantProfiles = combined || tab === "profile";
   // Pass `""` when disabled so TanStack Query detaches the observer from the
   // previous query key immediately (aborting superseded in-flight fetches on
   // resumed typing, tab switches, or Spotify-Import without cancelling shared observers).
@@ -82,6 +85,7 @@ export default function SearchPage() {
   const albumsQ = useQuery({ ...searchAlbumsOptions(enabled && wantAlbums ? query : ""), enabled: enabled && wantAlbums });
   const artistsQ = useQuery({ ...searchArtistsOptions(enabled && wantArtists ? query : ""), enabled: enabled && wantArtists });
   const playlistsQ = useQuery({ ...searchPlaylistsOptions(enabled && wantPlaylists ? query : ""), enabled: enabled && wantPlaylists });
+  const profilesQ = useQuery({ ...peopleSearchOptions(enabled && wantProfiles ? query : ""), enabled: enabled && wantProfiles });
 
   /**
    * Saved songs matching the typed text. They follow `input`, not the debounced
@@ -100,11 +104,13 @@ export default function SearchPage() {
   const albums = albumsQ.data ?? [];
   const artists = artistsQ.data ?? [];
   const playlists = playlistsQ.data ?? [];
+  const profiles = profilesQ.data ?? [];
   const activeQueries = [
     ...(wantTracks ? [{ label: "Titel", result: tracksQ }] : []),
     ...(wantAlbums ? [{ label: "Alben", result: albumsQ }] : []),
     ...(wantArtists ? [{ label: "Künstler", result: artistsQ }] : []),
     ...(wantPlaylists ? [{ label: "Playlists", result: playlistsQ }] : []),
+    ...(wantProfiles ? [{ label: "Profile", result: profilesQ }] : []),
   ];
   const activeErrors = activeQueries.filter(({ result }) => result.isError);
   const { rateLimit: rateLimitFailure, other: otherFailures } = partitionRateLimitFailures(activeErrors);
@@ -279,6 +285,16 @@ export default function SearchPage() {
                 <ResultCards label="Künstler" layout={layout} loading round />
               ) : (
                 <ArtistResults artists={listedArtists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
+              )}
+            </ResultSection>
+          )}
+
+          {wantProfiles && (profilesQ.isLoading || profiles.length > 0) && (
+            <ResultSection label="Profile" heading={combined} onShowAll={showAll("profile")}>
+              {profilesQ.isLoading ? (
+                <ResultCards label="Profile" layout={layout} loading round />
+              ) : (
+                <ProfileResults profiles={combined ? profiles.slice(0, PREVIEW_CARDS) : profiles} layout={layout} onActivate={rememberResult} />
               )}
             </ResultSection>
           )}

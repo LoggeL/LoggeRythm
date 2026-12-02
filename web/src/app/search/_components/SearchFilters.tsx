@@ -8,6 +8,7 @@ const TABS: { key: SearchTab; label: string }[] = [
   { key: "artist", label: "Künstler" },
   { key: "album", label: "Alben" },
   { key: "playlist", label: "Playlists" },
+  { key: "profile", label: "Profile" },
 ];
 const SORTS: { key: SearchSort; label: string }[] = [
   { key: "relevance", label: "Relevanz" },

@@ -4,6 +4,7 @@ import type {
   Track,
 } from '../../api/types';
 import type { AlbumCard } from '../../domain/catalog';
+import type { Friend } from '../../social/sendToFriend/api';
 import type { SearchTopResult } from '../../screens/searchModel';
 
 export type SearchListRow =
@@ -13,6 +14,7 @@ export type SearchListRow =
   | { kind: 'remote-status' }
   | { kind: 'top-result'; result: SearchTopResult }
   | { kind: 'artist-section'; artists: readonly ArtistSummary[] }
+  | { kind: 'profile-section'; profiles: readonly Friend[] }
   | { kind: 'track-header' }
   | { kind: 'track'; track: Track; index: number }
   | { kind: 'album-section'; albums: readonly AlbumCard[] }
@@ -23,6 +25,8 @@ export interface SearchListCollections {
   tracks: readonly Track[];
   albums: readonly AlbumCard[];
   playlists: readonly PlaylistSearchResult[];
+  /** Listener accounts on this server; shown right below the artists. */
+  profiles?: readonly Friend[];
   /** Promoted hit shown above every remote section; omitted outside the "all" tab. */
   topResult?: SearchTopResult | null;
   /**
@@ -54,6 +58,7 @@ export function createSearchListRows({
   tracks,
   albums,
   playlists,
+  profiles = [],
   topResult = null,
   libraryTracks = [],
   libraryNotice = false,
@@ -68,6 +73,7 @@ export function createSearchListRows({
   if (remoteStatus) rows.push({ kind: 'remote-status' });
   if (topResult !== null) rows.push({ kind: 'top-result', result: topResult });
   if (artists.length > 0) rows.push({ kind: 'artist-section', artists });
+  if (profiles.length > 0) rows.push({ kind: 'profile-section', profiles });
   if (tracks.length > 0) {
     rows.push({ kind: 'track-header' });
     tracks.forEach((track, index) => rows.push({ kind: 'track', track, index }));
@@ -91,6 +97,8 @@ export function searchListRowKey(row: SearchListRow): string {
       return 'section:top-result';
     case 'artist-section':
       return 'section:artists';
+    case 'profile-section':
+      return 'section:profiles';
     case 'track-header':
       return 'section:tracks';
     case 'track':

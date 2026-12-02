@@ -483,6 +483,17 @@ export interface PlaylistSearchResult {
   track_count: number;
 }
 
+/** A listener on this server found by GET /api/users?q= (display name match). */
+export interface UserSearchResult {
+  id: number;
+  display_name: string;
+  avatar_url: string | null;
+  /** The viewer follows this account. */
+  following: boolean;
+  /** This account follows the viewer. */
+  follows_you: boolean;
+}
+
 export type PlaylistRole = "owner" | "editor";
 
 export interface PlaylistCollaboratorUser {
