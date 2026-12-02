@@ -588,7 +588,7 @@ function ExhibitionStoryPlayer({
   }, [currentKey, frameCount, frameIndex, ready, state.paused, timing.cadenceMs]);
 
   // Haptic cues fire when their frame is first shown (§5).
-  const cues = useMemo(() => hapticCueFrames(item, frameCount), [item, frameCount]);
+  const cues = useMemo(() => hapticCueFrames(item, frameCount, state.guess.result), [item, frameCount, state.guess.result]);
   useEffect(() => {
     if (!ready) return;
     for (const style of cues.get(frameIndex) ?? []) triggerHapticStyle(style);
@@ -664,7 +664,8 @@ function ExhibitionStoryPlayer({
   const onGuess = useCallback(
     (candidate: GuessCandidate) => {
       const result = evaluateGuess(candidate);
-      triggerHapticStyle(result === 'correct' ? 'success' : 'double');
+      // Neutral on the pick: the countdown follows, and the Ohrwurm's reveal cue tells right or wrong.
+      triggerHapticStyle('selection');
       dispatch({ type: 'guess', result, guessedTrack: result === 'correct' ? null : candidate.track });
     },
     [],

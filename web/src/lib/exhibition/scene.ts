@@ -33,7 +33,7 @@ export interface PaintOptions {
   name: boolean;
   abstrakt: boolean;
   mode: "story" | "poster";
-  /** Die Fünf step (0..n−2 countdown, n−1 guess board). */
+  /** Die Fünf step (0 guess board, 1..n−1 countdown #n…#2; without the Ohrwurm 0..n−1 = #n…#1). */
   step: number;
   guessResult: "correct" | "wrong" | "none";
   guessedTrack: number | null;

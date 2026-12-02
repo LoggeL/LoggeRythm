@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Die Fünf — the guess. Three transparent buttons over the blurred candidate covers
- * (rects from the shared geometry). The pick is local state only; 600 ms later the
- * story moves on to the Ohrwurm with the result. Nothing here touches the player.
+ * Die Fünf — the guess that opens the chapter, before any rank is revealed. Three transparent
+ * buttons over the blurred candidate covers (rects from the shared geometry). The pick is local
+ * state only; 600 ms later the countdown #n…#2 starts, and the Ohrwurm reveals #1 with the
+ * result. „Überspringen“ starts the countdown without a guess. Nothing here touches the player.
  */
 import { useEffect, useRef, useState } from "react";
 import type { Composition } from "@/lib/exhibition/poster";

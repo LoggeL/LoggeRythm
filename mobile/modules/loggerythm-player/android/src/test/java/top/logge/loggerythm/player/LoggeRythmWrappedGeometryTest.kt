@@ -42,6 +42,22 @@ class LoggeRythmWrappedGeometryTest {
   }
 
   @Test
+  fun dieFuenfOpensWithTheGuessThenCountsDownToTwo() {
+    // With the Ohrwurm: guess board first, then #5 … #2; #1 is left to the Ohrwurm's reveal.
+    assertTrue(G.fuenfIsGuessBoard(true, 0))
+    assertEquals(listOf(5, 4, 3, 2), (1..4).map { G.fuenfRankAtStep(5, true, it) })
+    assertTrue((1..4).none { G.fuenfIsGuessBoard(true, it) })
+    assertThrows(IllegalArgumentException::class.java) { G.fuenfRankAtStep(5, true, 0) }
+    assertThrows(IllegalArgumentException::class.java) { G.fuenfRankAtStep(5, true, 5) }
+    assertEquals(listOf(3, 2), (1..2).map { G.fuenfRankAtStep(3, true, it) })
+
+    // Without the Ohrwurm nothing could answer a guess: the countdown runs #5 … #1.
+    assertTrue((0..4).none { G.fuenfIsGuessBoard(false, it) })
+    assertEquals(listOf(5, 4, 3, 2, 1), (0..4).map { G.fuenfRankAtStep(5, false, it) })
+    assertThrows(IllegalArgumentException::class.java) { G.fuenfRankAtStep(5, false, 5) }
+  }
+
+  @Test
   fun guessBoardParityVectors() {
     val story = G.frameGrid("story", 1080.0, 1920.0)
     val row = G.guessCandidateRects(story.art, story.u)

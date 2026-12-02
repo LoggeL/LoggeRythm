@@ -257,11 +257,16 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
     goTo(0);
   }, [goTo]);
 
+  // The guess opens Die Fünf: it is only stored here, the countdown #n…#2 follows and the
+  // Ohrwurm reveals #1 with the result.
   const onGuess = useCallback(
     (result: GuessResult, track: number | null) => {
-      guessRef.current = { result, track };
       const current = activeLayer();
-      goTo(current.index + 1);
+      if (current.item.kind !== "exhibit" || !current.item.guessBoard) {
+        throw new Error(`Hörjahr: Tipp außerhalb des Rateboards (Schritt ${current.index}).`);
+      }
+      guessRef.current = { result, track };
+      goTo(current.index + 1, STEP_TRANSITION_MS);
     },
     [activeLayer, goTo],
   );

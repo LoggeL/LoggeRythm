@@ -9,6 +9,7 @@ import { tx } from '../../localization/wrappedExhibitionStrings';
 import { opacity as themeOpacity, spacing } from '../../theme';
 import {
   FORMAT_SIZE,
+  dieFuenfStepOfRank,
   exhibitTitle,
   printableExhibits,
   type RenderOptions,
@@ -36,11 +37,13 @@ export interface StudioSettings {
 export const THUMB_WIDTH_PX = 270;
 export const PREVIEW_WIDTH_PX = 720;
 
-/** Poster request for one exhibit: Die Fünf prints its last countdown step (#2). */
+/**
+ * Poster request for one exhibit: Die Fünf prints its last countdown step (#2), never the guess
+ * board — the step index depends on whether the chapter opens with the guess.
+ */
 export function posterRequestFor(ex: WrappedExhibition, id: ExhibitId): PosterRequest {
   if (id !== 'die_fuenf') return { id };
-  if (ex.die_fuenf === null) throw new Error('die_fuenf payload is missing');
-  return { id, step: ex.die_fuenf.entries.length - 2 };
+  return { id, step: dieFuenfStepOfRank(ex, 2) };
 }
 
 export function studioRenderOptions(settings: StudioSettings, locale: AppLocale): RenderOptions {

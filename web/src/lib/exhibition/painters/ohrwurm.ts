@@ -51,7 +51,13 @@ export const ohrwurm: Painter = {
     if (opts.guessResult === "correct") eyebrow = t("ohrwurm.eyebrowCorrect");
     else if (opts.guessResult === "wrong") {
       if (opts.guessedTrack === null) throw new Error("Hörjahr: falscher Tipp ohne getippten Titel.");
-      eyebrow = opts.abstrakt ? t("ohrwurm.eyebrow") : t("ohrwurm.eyebrowWrong", { guessed: data.tracks[opts.guessedTrack].title.toUpperCase() });
+      if (!opts.abstrakt) {
+        const guessedTrack = opts.guessedTrack;
+        const fuenf = need(data.die_fuenf, "die_fuenf");
+        const guessed = fuenf.entries.find((e) => e.track === guessedTrack);
+        if (!guessed) throw new Error(`Hörjahr: getippter Titel ${guessedTrack} steht nicht in Die Fünf.`);
+        eyebrow = t("ohrwurm.eyebrowWrong", { guessed: data.tracks[guessedTrack].title.toUpperCase(), rank: guessed.rank });
+      }
     }
     const notes = [
       t("ohrwurm.factOpener", { n: o.session_opener_days }),

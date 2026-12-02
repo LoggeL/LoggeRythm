@@ -29,6 +29,7 @@ const strings = await import("../src/lib/exhibition/strings.ts");
 const scene = await import("../src/lib/exhibition/scene.ts");
 const images = await import("../src/lib/exhibition/images.ts");
 const painters = await import("../src/lib/exhibition/painters/index.ts");
+const fuenf = await import("../src/lib/exhibition/painters/dieFuenf.ts");
 const poster = await import("../src/lib/exhibition/poster.ts");
 const layout = await import("../src/lib/exhibition/layout.ts");
 resolver.deregister();
@@ -295,8 +296,48 @@ test("walk sequence: halls before their first exhibit, Die Fünf in steps", () =
   assert.equal(keys.at(-1), "finissage");
   const steps = seq.filter((i) => i.kind === "exhibit" && i.id === "die_fuenf");
   assert.equal(steps.length, data.die_fuenf.entries.length);
-  assert.ok(steps.at(-1).guessBoard);
+  // The guess opens the chapter, before any rank is revealed; only it waits for the viewer.
+  assert.deepEqual(steps.map((i) => i.guessBoard), [true, false, false, false, false]);
+  assert.equal(timeline.sequenceIndexOf(seq, "die_fuenf"), seq.indexOf(steps[0]));
   assert.equal(timeline.sequenceIndexOf(seq, "ohrwurm"), keys.indexOf("ohrwurm"));
+  assert.equal(seq.indexOf(steps.at(-1)) + 1, timeline.sequenceIndexOf(seq, "ohrwurm"));
+});
+
+test("Die Fünf: guess board first, then the countdown #5…#2; #1 is left to the Ohrwurm", () => {
+  const data = contract.decodeWrappedExhibition(fixture());
+  const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
+  const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 0 });
+  const envAt = (step) => scene.makeEnv(s, frame, scene.defaultOptions(data, { step }));
+  const board = painters.PAINTERS.die_fuenf.copy(envAt(0));
+  assert.equal(board.title, "Was war deine Nummer 1?");
+  assert.ok(fuenf.isGuessBoard(envAt(0)));
+  const ranks = [1, 2, 3, 4].map((step) => fuenf.fuenfEntryForStep(envAt(step)).rank);
+  assert.deepEqual(ranks, [5, 4, 3, 2]);
+  for (const step of [1, 2, 3, 4]) {
+    const entry = data.die_fuenf.entries[ranks[step - 1] - 1];
+    assert.equal(painters.PAINTERS.die_fuenf.copy(envAt(step)).title, data.tracks[entry.track].title);
+  }
+  assert.throws(() => fuenf.fuenfEntryForStep(envAt(0)), /Countdown-Schritt 0/);
+  assert.throws(() => fuenf.fuenfEntryForStep(envAt(5)), /Countdown-Schritt 5/);
+  assert.equal(fuenf.fuenfStepOfRank(data, 2), 4);
+  assert.throws(() => fuenf.fuenfStepOfRank(data, 1), /#1/);
+  // Posters print the first countdown step (#5), never the guess board.
+  assert.equal(fuenf.fuenfPosterStep(data), 1);
+});
+
+test("Ohrwurm reveals #1 with the guess: richtig, or knapp daneben with the rank of the pick", () => {
+  const data = contract.decodeWrappedExhibition(fixture());
+  const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
+  const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 0 });
+  const eyebrow = (o) => painters.PAINTERS.ohrwurm.copy(scene.makeEnv(s, frame, scene.defaultOptions(data, o))).eyebrow;
+  assert.equal(eyebrow({ guessResult: "correct", guessedTrack: data.die_fuenf.entries[0].track }), "DEIN SONG DES JAHRES · RICHTIG GETIPPT");
+  const fourth = data.die_fuenf.entries[3];
+  assert.equal(
+    eyebrow({ guessResult: "wrong", guessedTrack: fourth.track }),
+    `DEIN SONG DES JAHRES · KNAPP DANEBEN: „${data.tracks[fourth.track].title.toUpperCase()}“ IST DEINE #4`,
+  );
+  assert.equal(eyebrow({ guessResult: "none" }), "DEIN SONG DES JAHRES");
+  assert.throws(() => eyebrow({ guessResult: "wrong", guessedTrack: null }), /ohne getippten Titel/);
 });
 
 test("walk sequence: without the Ohrwurm, Die Fünf counts down to #1 instead of asking an unanswered guess", () => {
@@ -313,6 +354,11 @@ test("walk sequence: without the Ohrwurm, Die Fünf counts down to #1 instead of
   const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", step: steps.length - 1 }));
   const copy = painters.PAINTERS.die_fuenf.copy(env);
   assert.equal(copy.title, data.tracks[data.die_fuenf.entries[0].track].title);
+  const first = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", step: 0 }));
+  assert.ok(!fuenf.isGuessBoard(first));
+  assert.equal(fuenf.fuenfEntryForStep(first).rank, data.die_fuenf.entries.length);
+  assert.equal(fuenf.fuenfPosterStep(data), 0);
+  assert.equal(fuenf.fuenfStepOfRank(data, 1), data.die_fuenf.entries.length - 1);
 });
 
 // ------------------------------------------------------------------- grid --

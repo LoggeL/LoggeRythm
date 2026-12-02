@@ -151,15 +151,15 @@ export const STRINGS = {
   "fuenf.stats": "{plays} Plays · {dur} · seit {date}",
   "fuenf.statsNoNumbers": "seit {date}",
   "fuenf.binge": "{n}× am {date}",
-  "fuenf.guessTitle": "Welcher war es?",
-  "fuenf.guessSub": "Einer dieser drei ist deine Nummer 1.",
+  "fuenf.guessTitle": "Was war deine Nummer 1?",
+  "fuenf.guessSub": "Einer dieser drei ist es – tipp, bevor der Countdown läuft.",
   "fuenf.skip": "Überspringen",
   "fuenf.material": "{n} TITEL · {plays} PLAYS",
   "fuenf.masse": "{n} RILLENBILDER",
 
   // 14 Ohrwurm
   "ohrwurm.eyebrowCorrect": "DEIN SONG DES JAHRES · RICHTIG GETIPPT",
-  "ohrwurm.eyebrowWrong": "DEIN SONG DES JAHRES · DU HATTEST AUF „{guessed}“ GETIPPT",
+  "ohrwurm.eyebrowWrong": "DEIN SONG DES JAHRES · KNAPP DANEBEN: „{guessed}“ IST DEINE #{rank}",
   "ohrwurm.eyebrow": "DEIN SONG DES JAHRES",
   "ohrwurm.title": "„{title}“",
   "ohrwurm.lead": "von {artist} — {share} % aller Plays.",

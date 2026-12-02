@@ -237,9 +237,12 @@ async function main() {
       await shot(page, `story-${String(station).padStart(2, "0")}-${slug}`);
       if (alt.startsWith("Exponat 16")) break;
       if (station > 40) throw new Error("Rundgang endet nicht bei der Finissage.");
-      const guess = page.getByRole("group", { name: "Welcher war es?" });
+      const guess = page.getByRole("group", { name: "Was war deine Nummer 1?" });
       if (await guess.count()) {
-        // Guess the first candidate; the story moves on to the Ohrwurm after 600 ms.
+        // The guess opens Die Fünf, before any rank is revealed.
+        const fuenfBefore = seen.slice(0, -1).filter((a) => a.startsWith("Exponat 13"));
+        if (fuenfBefore.length) throw new Error(`Die Fünf zeigt Ränge vor dem Tipp: ${fuenfBefore.join(" | ")}`);
+        // Guess the first candidate; the countdown #n…#2 starts after 600 ms.
         await guess.getByRole("button", { name: /^Kandidat A/ }).click();
         await wait(900);
       } else {
@@ -248,6 +251,20 @@ async function main() {
       station += 1;
     }
     if (!seen.some((a) => a.startsWith("Exponat 14"))) throw new Error("Ohrwurm wurde nicht gezeigt.");
+    // Die Fünf: the guess first, then the countdown down to #2; #1 is the Ohrwurm's reveal.
+    const fuenf = seen.filter((a) => a.startsWith("Exponat 13"));
+    if (!fuenf.length || !fuenf[0].includes("Was war deine Nummer 1?")) {
+      throw new Error(`Die Fünf beginnt nicht mit dem Tipp: ${fuenf[0] ?? "(keine Station)"}`);
+    }
+    const ranks = fuenf.slice(1).map((a) => {
+      const m = a.match(/: #(\d):/);
+      if (!m) throw new Error(`Die-Fünf-Station ohne Rang: ${a}`);
+      return Number(m[1]);
+    });
+    const expected = Array.from({ length: ranks.length }, (_, i) => ranks.length + 1 - i);
+    if (ranks.join() !== expected.join() || ranks.at(-1) !== 2) {
+      throw new Error(`Die-Fünf-Countdown ${ranks.join(",")} statt ${expected.join(",")} (bis #2).`);
+    }
     for (const label of ["Druckstudio öffnen", "Signatur teilen", "Noch einmal ansehen", "Rundgang"]) {
       await stage.getByRole("button", { name: label, exact: true }).waitFor();
     }

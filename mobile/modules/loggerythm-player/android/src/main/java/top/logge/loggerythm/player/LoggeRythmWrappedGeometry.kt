@@ -372,6 +372,23 @@ internal object LoggeRythmWrappedGeometry {
 
   fun notchLength(plays: Int, rd: Double): Double = 0.012 * rd * min(plays, 8)
 
+  /**
+   * Die Fünf step order (mirrored in `exhibitionModel.ts` and the web timeline): with the guess,
+   * step 0 is the guess board and steps 1..n−1 count down #n … #2 (#1 is the Ohrwurm's reveal);
+   * without it, steps 0..n−1 count down #n … #1.
+   */
+  fun fuenfIsGuessBoard(withGuess: Boolean, step: Int): Boolean = withGuess && step == 0
+
+  /** Rank shown at countdown [step]; throws for the guess board or a step outside the chapter. */
+  fun fuenfRankAtStep(entryCount: Int, withGuess: Boolean, step: Int): Int {
+    val first = if (withGuess) 1 else 0
+    require(step in first until entryCount) {
+      if (fuenfIsGuessBoard(withGuess, step)) "Die Fünf step $step is the guess board, not a countdown step"
+      else "Die Fünf has no countdown step $step ($entryCount entries)"
+    }
+    return entryCount - step + first
+  }
+
   /** Guess board: three candidate squares in a row (a column when A is narrower than 900u). */
   fun guessCandidateRects(art: WRect, u: Double): List<WRect> {
     val side = 0.28 * art.w

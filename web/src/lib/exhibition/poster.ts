@@ -8,6 +8,7 @@ import { computeFrame, FORMAT_SIZE, type Format, type Frame } from "./grid";
 import { canvasMeasurer, drawRuns, layoutExhibit, type ExhibitCopy, type LayoutResult } from "./layout";
 import { makeEnv, type PaintEnv, type PaintOptions, type Scene, type StageKey } from "./scene";
 import { PAINTERS, type Painter } from "./painters";
+import { fuenfPosterStep } from "./painters/dieFuenf";
 import { goldGradient, type Ctx } from "./draw";
 import { drawGrain } from "./grain";
 import { rgba } from "./color";
@@ -81,9 +82,13 @@ export function layoutFor(comp: Composition): LayoutResult {
   return layoutExhibit(comp.copy, comp.frame, comp.env.data, comp.env.opts, comp.env.colors, canvasMeasurer(comp.env.scene.fonts));
 }
 
-/** Render a full poster (p = 1) into a new canvas. */
+/**
+ * Render a full poster (p = 1) into a new canvas. Die Fünf always prints its first countdown
+ * step (#n): the guess board that opens the story chapter is never a poster.
+ */
 export function renderPosterCanvas(scene: Scene, key: StageKey, format: Format, opts: PaintOptions, width = FORMAT_SIZE[format][0]): HTMLCanvasElement {
-  const comp = compose(scene, key, format, width, { ...opts, mode: "poster", focus: null, ambientMs: 0, particleDots: false });
+  const step = key === "die_fuenf" ? fuenfPosterStep(scene.data) : opts.step;
+  const comp = compose(scene, key, format, width, { ...opts, step, mode: "poster", focus: null, ambientMs: 0, particleDots: false });
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(comp.frame.W);
   canvas.height = Math.round(comp.frame.H);

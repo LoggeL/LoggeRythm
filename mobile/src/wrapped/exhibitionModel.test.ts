@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { decodeWrappedExhibition } from '../data/mappers/wrappedExhibition';
 import {
   buildStoryPlan,
+  dieFuenfRankAtStep,
+  dieFuenfStepOfRank,
   classifyStoryGesture,
   editionLabel,
   evaluateGuess,
@@ -69,8 +71,14 @@ describe('story plan', () => {
     ]);
     expect(plan.segments).toHaveLength(16);
     expect(item('saal:saal_2')).toMatchObject({ numbers: [8, 9, 10, 11] });
-    expect(item('die_fuenf:4')).toMatchObject({ guessBoard: true });
-    expect(item('die_fuenf:3')).toMatchObject({ guessBoard: false });
+    // The guess opens Die Fünf, before any rank is revealed; the countdown #5 … #2 follows.
+    expect(item('die_fuenf:0')).toMatchObject({ guessBoard: true });
+    for (const key of ['die_fuenf:1', 'die_fuenf:2', 'die_fuenf:3', 'die_fuenf:4']) expect(item(key)).toMatchObject({ guessBoard: false });
+    expect([1, 2, 3, 4].map((step) => dieFuenfRankAtStep(exhibition, step))).toEqual([5, 4, 3, 2]);
+    expect(() => dieFuenfRankAtStep(exhibition, 0)).toThrow(/step 0/);
+    expect(() => dieFuenfRankAtStep(exhibition, 5)).toThrow(/step 5/);
+    expect(dieFuenfStepOfRank(exhibition, 2)).toBe(4);
+    expect(() => dieFuenfStepOfRank(exhibition, 1)).toThrow(/#1/);
     expect(nativeItemId(item('saal:saal_3'))).toBe('saal_3');
     expect(nativeItemId(item('die_fuenf:2'))).toBe('die_fuenf');
   });
@@ -84,7 +92,10 @@ describe('story plan', () => {
     const items = buildStoryPlan(noOhrwurm).items.filter((entry) => entry.kind === 'exhibit' && entry.id === 'die_fuenf');
     expect(items).toHaveLength(5);
     expect(items.every((entry) => entry.kind === 'exhibit' && !entry.guessBoard)).toBe(true);
+    expect(itemTiming(items[0], 120, false).dwellMs).not.toBeNull();
     expect(itemTiming(items[4], 120, false).dwellMs).not.toBeNull();
+    expect([0, 1, 2, 3, 4].map((step) => dieFuenfRankAtStep(noOhrwurm, step))).toEqual([5, 4, 3, 2, 1]);
+    expect(dieFuenfStepOfRank(noOhrwurm, 2)).toBe(3);
   });
 
   it('maps interstitials onto the next exhibit segment', () => {
@@ -108,7 +119,8 @@ describe('timing', () => {
 
   it('waits on the guess board and the finissage, and collapses to one frame under reduced motion', () => {
     expect(itemTiming(item('fries'), 120, false)).toEqual({ frameCount: 12, cadenceMs: 160, dwellMs: 11_000, crossfadeMs: 450 });
-    expect(itemTiming(item('die_fuenf:4'), 120, false).dwellMs).toBeNull();
+    expect(itemTiming(item('die_fuenf:0'), 120, false).dwellMs).toBeNull();
+    expect(itemTiming(item('die_fuenf:4'), 120, false).dwellMs).not.toBeNull();
     expect(itemTiming(item('finissage'), 120, false).dwellMs).toBeNull();
     expect(itemTiming(item('fries'), 120, true)).toEqual({ frameCount: 1, cadenceMs: 200, dwellMs: null, crossfadeMs: 200 });
   });
@@ -119,10 +131,19 @@ describe('timing', () => {
     expect(frameIndexForProgress(0.25, 4)).toBe(0);
     expect(frameIndexForProgress(0.26, 4)).toBe(1);
     expect(frameIndexForProgress(0, 4)).toBe(0);
-    const cues = hapticCueFrames(item('jahresuhr'), 12);
+    const cues = hapticCueFrames(item('jahresuhr'), 12, 'none');
     expect(cues.get(11)).toEqual(['click', 'selection']);
-    expect(hapticCueFrames(item('selbstportraet'), 12).get(1)).toEqual(['tick']);
-    expect(hapticCueFrames(item('die_fuenf:4'), 8)).toEqual(new Map([[7, ['selection']]]));
+    expect(hapticCueFrames(item('selbstportraet'), 12, 'none').get(1)).toEqual(['tick']);
+    expect(hapticCueFrames(item('die_fuenf:0'), 8, 'none')).toEqual(new Map([[7, ['selection']]]));
+    expect(hapticCueFrames(item('die_fuenf:4'), 8, 'none').get(5)).toEqual(['click']);
+  });
+
+  it('lets the Ohrwurm reveal tell right from wrong, not the pick on the guess board', () => {
+    const reveal = frameIndexForProgress(0.35, 12);
+    expect(hapticCueFrames(item('ohrwurm'), 12, 'none').get(reveal)).toEqual(['heavy']);
+    expect(hapticCueFrames(item('ohrwurm'), 12, 'correct').get(reveal)).toEqual(['success']);
+    expect(hapticCueFrames(item('ohrwurm'), 12, 'wrong').get(reveal)).toEqual(['double']);
+    expect(hapticCueFrames(item('die_fuenf:1'), 8, 'wrong').get(5)).toEqual(['click']);
   });
 });
 
@@ -132,6 +153,7 @@ describe('render options', () => {
   it('adds the countdown step and the guess outcome only where they matter', () => {
     const none = { result: 'none' as const, guessedTrack: null };
     expect(renderOptionsFor(item('die_fuenf:2'), base, none)).toMatchObject({ step: 2 });
+    expect(renderOptionsFor(item('die_fuenf:0'), base, none)).toMatchObject({ step: 0 });
     expect(renderOptionsFor(item('ohrwurm'), base, { result: 'wrong', guessedTrack: 4 })).toMatchObject({ guessResult: 'wrong', guessedTrack: 4 });
     expect(renderOptionsFor(item('ohrwurm'), base, none)).not.toHaveProperty('guessedTrack');
     expect(renderOptionsFor(item('fries'), base, none)).toEqual(base);
@@ -175,13 +197,22 @@ describe('guess', () => {
 });
 
 describe('story reducer and gestures', () => {
-  it('never taps past the guess board; a guess jumps to the Ohrwurm', () => {
-    const board = plan.items.findIndex((entry) => entry.key === 'die_fuenf:4');
+  it('never taps past the guess board; a guess starts the countdown, the Ohrwurm reveals it', () => {
+    const board = plan.items.findIndex((entry) => entry.key === 'die_fuenf:0');
     const onBoard = { ...initialStoryState(board) };
     expect(storyReducer(plan, onBoard, { type: 'next' })).toBe(onBoard);
-    const guessed = storyReducer(plan, onBoard, { type: 'guess', result: 'correct', guessedTrack: 7 });
-    expect(plan.items[guessed.index].key).toBe('ohrwurm');
-    expect(guessed.guess).toEqual({ result: 'correct', guessedTrack: 7 });
+    const guessed = storyReducer(plan, onBoard, { type: 'guess', result: 'wrong', guessedTrack: 7 });
+    expect(plan.items[guessed.index].key).toBe('die_fuenf:1');
+    expect(guessed.guess).toEqual({ result: 'wrong', guessedTrack: 7 });
+    let walk = guessed;
+    for (const key of ['die_fuenf:2', 'die_fuenf:3', 'die_fuenf:4', 'ohrwurm']) {
+      walk = storyReducer(plan, walk, { type: 'next' });
+      expect(plan.items[walk.index].key).toBe(key);
+    }
+    expect(walk.guess).toEqual({ result: 'wrong', guessedTrack: 7 });
+    const skipped = storyReducer(plan, onBoard, { type: 'guess', result: 'none', guessedTrack: null });
+    expect(plan.items[skipped.index].key).toBe('die_fuenf:1');
+    expect(() => storyReducer(plan, guessed, { type: 'guess', result: 'correct', guessedTrack: null })).toThrow(/guess board/);
   });
 
   it('steps back over interstitials and replays with a new run', () => {

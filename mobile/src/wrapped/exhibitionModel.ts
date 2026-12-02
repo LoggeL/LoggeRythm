@@ -92,24 +92,37 @@ export interface StoryPlan {
 }
 
 /**
- * Die Fünf: countdown steps #n … #2 (s = 0..n−2), then s = n−1. That last step is the guess board
- * when the Ohrwurm (which reveals the guess) is on show; without it the countdown simply runs on
- * to #1, so no guess is ever left unanswered. The native painter applies the same rule.
+ * Die Fünf opens with the guess, before anything is revealed: when the Ohrwurm (which reveals #1
+ * with the result) is on show, step 0 is the guess board and steps 1..n−1 count down #n … #2.
+ * Without the Ohrwurm nothing could answer the guess, so steps 0..n−1 simply count down #n … #1.
+ * Either way the chapter has n steps. The native painter applies the same rule.
  */
 export function dieFuenfStepCount(ex: WrappedExhibition): number {
   if (ex.die_fuenf === null) throw new Error('die_fuenf payload is missing');
   return ex.die_fuenf.entries.length;
 }
 
-/** Whether Die Fünf ends on the guess board (only when the Ohrwurm can answer it). */
+/** Whether Die Fünf opens on the guess board (only when the Ohrwurm can answer it). */
 export function dieFuenfHasGuess(ex: WrappedExhibition): boolean {
   return ex.ohrwurm !== null;
 }
 
-/** Rank shown at countdown step s. */
-export function dieFuenfRankAtStep(entryCount: number, step: number): number {
-  if (step < 0 || step > entryCount - 2) throw new RangeError(`Die Fünf has no countdown step ${step}`);
-  return entryCount - step;
+/** Rank shown at countdown step s (the guess board has no rank). */
+export function dieFuenfRankAtStep(ex: WrappedExhibition, step: number): number {
+  const n = dieFuenfStepCount(ex);
+  const withGuess = dieFuenfHasGuess(ex);
+  const first = withGuess ? 1 : 0;
+  if (step < first || step > n - 1) throw new RangeError(`Die Fünf has no countdown step ${step}`);
+  return withGuess ? n - step + 1 : n - step;
+}
+
+/** Step that shows `rank` in the countdown (#1 only exists as a step without the guess). */
+export function dieFuenfStepOfRank(ex: WrappedExhibition, rank: number): number {
+  const n = dieFuenfStepCount(ex);
+  const withGuess = dieFuenfHasGuess(ex);
+  const lowest = withGuess ? 2 : 1;
+  if (rank < lowest || rank > n) throw new RangeError(`Die Fünf has no countdown step for #${rank}`);
+  return withGuess ? n - rank + 1 : n - rank;
 }
 
 export function buildStoryPlan(ex: WrappedExhibition): StoryPlan {
@@ -134,7 +147,7 @@ export function buildStoryPlan(ex: WrappedExhibition): StoryPlan {
           id: 'die_fuenf',
           number: state.number,
           step,
-          guessBoard: withGuess && step === n - 1,
+          guessBoard: withGuess && step === 0,
         });
       }
     } else {
@@ -185,12 +198,19 @@ const CUES: Readonly<Partial<Record<ExhibitId, readonly { p: number; style: Hapt
   selbstportraet: [0.1, 0.18, 0.26, 0.34, 0.42, 0.5].map((p) => ({ p, style: 'tick' as const })),
 };
 
-/** Haptic per frame index for one story item. The last frame always ends on `selection`. */
-export function hapticCueFrames(item: StoryItem, frameCount: number): Map<number, HapticCueStyle[]> {
+/**
+ * Haptic per frame index for one story item. The last frame always ends on `selection`.
+ * The guess is made before the countdown, so its outcome is felt only when the Ohrwurm reveals #1:
+ * the reveal cue becomes `success` (right) or `double` (wrong) instead of `heavy`.
+ */
+export function hapticCueFrames(item: StoryItem, frameCount: number, guess: GuessResult): Map<number, HapticCueStyle[]> {
   const out = new Map<number, HapticCueStyle[]>();
   const add = (index: number, style: HapticCueStyle) => out.set(index, [...(out.get(index) ?? []), style]);
   if (item.kind === 'exhibit' && !item.guessBoard) {
-    for (const cue of CUES[item.id] ?? []) add(frameIndexForProgress(cue.p, frameCount), cue.style);
+    for (const cue of CUES[item.id] ?? []) {
+      const style = item.id === 'ohrwurm' && guess !== 'none' ? (guess === 'correct' ? 'success' : 'double') : cue.style;
+      add(frameIndexForProgress(cue.p, frameCount), style);
+    }
   }
   add(frameCount - 1, 'selection');
   return out;
@@ -334,10 +354,6 @@ export function initialStoryState(startIndex = 0): StoryState {
   return { index: startIndex, paused: false, closed: false, guess: { result: 'none', guessedTrack: null }, run: 0 };
 }
 
-function indexOfOhrwurm(plan: StoryPlan): number {
-  return plan.items.findIndex((item) => item.kind === 'exhibit' && item.id === 'ohrwurm');
-}
-
 export function storyReducer(plan: StoryPlan, state: StoryState, action: StoryAction): StoryState {
   const last = plan.items.length - 1;
   const current = plan.items[state.index];
@@ -362,9 +378,13 @@ export function storyReducer(plan: StoryPlan, state: StoryState, action: StoryAc
     case 'close':
       return { ...state, closed: true };
     case 'guess': {
-      const target = indexOfOhrwurm(plan);
+      // The guess opens Die Fünf: it is only stored here, the countdown #n … #2 follows and the
+      // Ohrwurm reveals #1 with the result.
+      if (current?.kind !== 'exhibit' || !current.guessBoard) {
+        throw new Error(`A guess can only be made on the guess board, not on story item ${state.index}`);
+      }
       const guess = { result: action.result, guessedTrack: action.guessedTrack };
-      return { ...state, guess, index: target >= 0 ? target : Math.min(last, state.index + 1), paused: false };
+      return { ...state, guess, index: Math.min(last, state.index + 1), paused: false };
     }
     case 'replay':
       return { ...initialStoryState(0), run: state.run + 1 };

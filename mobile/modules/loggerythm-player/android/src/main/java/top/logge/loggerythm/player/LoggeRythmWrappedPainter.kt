@@ -1747,10 +1747,23 @@ internal class LoggeRythmWrappedPainter(
   // ================================================================== 13 Die Fünf
 
   /**
-   * Step n−1 is the guess board only when the Ohrwurm (which reveals the guess) is on show; without
-   * it the countdown simply runs on to #1.
+   * Die Fünf opens with the guess, before anything is revealed: when the Ohrwurm (which reveals #1
+   * with the result) is on show, step 0 is the guess board and steps 1..n−1 count down #n … #2.
+   * Without it nothing could answer the guess, so steps 0..n−1 simply count down #n … #1.
    */
-  private fun fuenfGuessBoard(step: Int, count: Int): Boolean = step == count - 1 && m.ohrwurm != null
+  private fun fuenfHasGuess(): Boolean = m.ohrwurm != null
+
+  private fun fuenfGuessBoard(step: Int): Boolean = G.fuenfIsGuessBoard(fuenfHasGuess(), step)
+
+  /** Entry shown at countdown step [step] (never the guess board). */
+  private fun fuenfEntryAt(f: WxDieFuenf, step: Int): WxFiveEntry {
+    val rank = try {
+      G.fuenfRankAtStep(f.entries.size, fuenfHasGuess(), step)
+    } catch (e: IllegalArgumentException) {
+      throw LoggeRythmWrappedException("wrapped-options-invalid", "wrapped.options.step: ${e.message}")
+    }
+    return f.entries[rank - 1]
+  }
 
   private fun fuenfStep(): Int {
     val f = m.dieFuenf ?: throw IllegalStateException("wrapped.die_fuenf: payload missing")
@@ -1765,7 +1778,7 @@ internal class LoggeRythmWrappedPainter(
     val count = f.entries.size
     val material = s.t("fuenf.material", "n" to count, "plays" to n(f.entries.sumOf { it.plays }))
     val masse = s.t("fuenf.masse", "n" to count)
-    if (fuenfGuessBoard(step, count)) {
+    if (fuenfGuessBoard(step)) {
       val t1 = s.t("fuenf.guessTitle")
       val t2 = s.t("fuenf.guessSub")
       return ExhibitText(
@@ -1774,7 +1787,7 @@ internal class LoggeRythmWrappedPainter(
         alt = altFor("die_fuenf", t1, t2),
       )
     }
-    val entry = f.entries[count - 1 - step]
+    val entry = fuenfEntryAt(f, step)
     val track = m.track(entry.track)
     val heading = if (o.abstrakt) s.t("title.die_fuenf") else track.title
     val since = date(entry.firstLocal.substring(0, 10))
@@ -1793,11 +1806,11 @@ internal class LoggeRythmWrappedPainter(
   private fun paintFuenf(canvas: Canvas, art: WRect, p: Double) {
     val f = m.dieFuenf ?: throw IllegalStateException("wrapped.die_fuenf: payload missing")
     val step = fuenfStep()
-    if (fuenfGuessBoard(step, f.entries.size)) {
+    if (fuenfGuessBoard(step)) {
       paintGuessBoard(canvas, art, p, f)
       return
     }
-    val entry = f.entries[f.entries.size - 1 - step]
+    val entry = fuenfEntryAt(f, step)
     val track = m.track(entry.track)
     val rd = 0.40 * min(art.w, art.h)
     val cx = art.cx
@@ -1881,8 +1894,16 @@ internal class LoggeRythmWrappedPainter(
     val eyebrow = when (o.guessResult ?: "none") {
       "correct" -> s.t("ohrwurm.eyebrowCorrect")
       "wrong" -> {
-        val guessed = o.guessedTrack?.let { m.track(it).title }
-        if (guessed == null || o.abstrakt) s.t("ohrwurm.eyebrowNone") else s.t("ohrwurm.eyebrowWrong", "guessed" to guessed.uppercase())
+        val guessedTrack = o.guessedTrack
+          ?: throw LoggeRythmWrappedException("wrapped-options-invalid", "wrapped.options.guessedTrack: required when guessResult is wrong")
+        if (o.abstrakt) {
+          s.t("ohrwurm.eyebrowNone")
+        } else {
+          val f = m.dieFuenf ?: throw IllegalStateException("wrapped.die_fuenf: payload missing, but a guess was made")
+          val entry = f.entries.firstOrNull { it.track == guessedTrack }
+            ?: throw LoggeRythmWrappedException("wrapped-options-invalid", "wrapped.options.guessedTrack: $guessedTrack is not in Die Fünf")
+          s.t("ohrwurm.eyebrowWrong", "guessed" to m.track(guessedTrack).title.uppercase(), "rank" to entry.rank)
+        }
       }
       else -> s.t("ohrwurm.eyebrowNone")
     }

@@ -78,7 +78,8 @@ describe('GuessOverlay', () => {
 
 describe('poster studio helpers', () => {
   it('prints Die Fünf at its last countdown step and sizes thumbnails by format', () => {
-    expect(posterRequestFor(exhibition, 'die_fuenf')).toEqual({ id: 'die_fuenf', step: 3 });
+    // The guess board opens the chapter, so #2 is step 4 of 5; posters never print the board.
+    expect(posterRequestFor(exhibition, 'die_fuenf')).toEqual({ id: 'die_fuenf', step: 4 });
     expect(posterRequestFor(exhibition, 'fries')).toEqual({ id: 'fries' });
     expect(formatPixelSize('story', 270)).toEqual({ w: 270, h: 480 });
     expect(formatPixelSize('hochformat', 270)).toEqual({ w: 270, h: 338 });
