@@ -10,6 +10,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: vi.fn(),
 }));
 vi.mock('../../data', () => ({ musicQueries: {}, musicRepository: {}, queryKeys: {} }));
+vi.mock('./autoBrowse', () => ({ refreshAutoBrowse: vi.fn() }));
 
 const {
   createPlaylistFolder,

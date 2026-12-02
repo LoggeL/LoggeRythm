@@ -1,49 +1,16 @@
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PlaylistFolder, PlaylistSummary } from '../../api/types';
+import type { PlaylistFolder } from '../../api/types';
 import { musicQueries, musicRepository, queryKeys, type QueryScope } from '../../data';
+import { refreshAutoBrowse } from './autoBrowse';
+
+export { groupPlaylistsByFolder, type FolderedPlaylists } from './playlistFolderGrouping';
 
 function requireMethod<T>(method: T | undefined, name: string): T {
   if (method === undefined) {
     throw new Error(`PlaylistsRepository.${name} is not configured`);
   }
   return method;
-}
-
-export interface FolderedPlaylists {
-  /** Folders in their saved order, each with its resolved playlists. */
-  folders: { folder: PlaylistFolder; playlists: PlaylistSummary[] }[];
-  /** Playlists that sit in no folder. */
-  topLevel: PlaylistSummary[];
-}
-
-/**
- * Splits the library playlists into folders and the top level. A folder id
- * that is not in the playlist list (e.g. a playlist the list has not
- * refetched yet) is left out of that folder's rows; it is never invented.
- */
-export function groupPlaylistsByFolder(
-  playlists: readonly PlaylistSummary[],
-  folders: readonly PlaylistFolder[],
-): FolderedPlaylists {
-  const byId = new Map(playlists.map((playlist) => [playlist.id, playlist]));
-  const filed = new Set<number>();
-  const grouped = folders.map((folder) => {
-    const rows: PlaylistSummary[] = [];
-    for (const id of folder.playlist_ids) {
-      if (filed.has(id)) {
-        throw new Error(`Playlist ${id} is listed in more than one folder`);
-      }
-      filed.add(id);
-      const playlist = byId.get(id);
-      if (playlist !== undefined) rows.push(playlist);
-    }
-    return { folder, playlists: rows };
-  });
-  return {
-    folders: grouped,
-    topLevel: playlists.filter((playlist) => !filed.has(playlist.id)),
-  };
 }
 
 /** The folder holding `playlistId`, or null when it sits at the top level. */
@@ -99,12 +66,23 @@ export function usePlaylistFolders(scope: QueryScope) {
   const query = useQuery(musicQueries.playlistFolders(scope));
   const key = queryKeys.playlists.folders(scope);
 
-  const replaceOne = (updated: PlaylistFolder) =>
+  // Every saved folder change also republishes the Android Auto playlist tree;
+  // a failed republication is reported by refreshAutoBrowse, never swallowed.
+  const replaceOne = (updated: PlaylistFolder) => {
+    void refreshAutoBrowse();
     queryClient.setQueryData<PlaylistFolder[]>(key, (current) => {
       if (current === undefined) return undefined;
       return current.map((folder) => (folder.id === updated.id ? updated : folder));
     });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key, exact: true });
+  };
+  const replaceAll = (folders: PlaylistFolder[]) => {
+    void refreshAutoBrowse();
+    queryClient.setQueryData(key, folders);
+  };
+  const refresh = () => {
+    void refreshAutoBrowse();
+    return queryClient.invalidateQueries({ queryKey: key, exact: true });
+  };
 
   const create = useMutation({
     mutationFn: (name: string) =>
@@ -127,7 +105,7 @@ export function usePlaylistFolders(scope: QueryScope) {
         folderId,
         playlistId,
       ),
-    onSuccess: (folders) => queryClient.setQueryData(key, folders),
+    onSuccess: replaceAll,
   });
   const unfile = useMutation({
     mutationFn: ({ folderId, playlistId }: { folderId: number; playlistId: number }) =>
@@ -157,7 +135,7 @@ export function usePlaylistFolders(scope: QueryScope) {
       requireMethod(musicRepository.reorderPlaylistFolders, 'reorderPlaylistFolders')(folderIds),
     onMutate: (folderIds) => applyOptimistic((current) => applyFolderOrder(current, folderIds)),
     onError: (_error, _folderIds, context) => rollback(context),
-    onSuccess: (folders) => queryClient.setQueryData(key, folders),
+    onSuccess: replaceAll,
   });
   const reorderPlaylists = useMutation({
     mutationFn: ({ folderId, playlistIds }: { folderId: number; playlistIds: readonly number[] }) =>

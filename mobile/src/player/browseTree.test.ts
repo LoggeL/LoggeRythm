@@ -20,6 +20,8 @@ import {
   BrowseTreePublicationCancelledError,
   buildOfflineDownloadsBrowseCategory,
   clearBrowseTree,
+  personalMixBrowseItems,
+  playlistBrowseItems,
   publishBrowseTree,
   refreshBrowseTree,
   refreshOfflineBrowseTree,
@@ -33,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   getApiBase: vi.fn(),
   getLikes: vi.fn(),
   getPlaylists: vi.fn(),
+  getPlaylistFolders: vi.fn(),
   getPlaylist: vi.fn(),
   getStats: vi.fn(),
   getPersonalMixes: vi.fn(),
@@ -56,6 +59,7 @@ vi.mock('../data/repositories', () => ({
   musicRepository: {
     getLikes: mocks.getLikes,
     getPlaylists: mocks.getPlaylists,
+    getPlaylistFolders: mocks.getPlaylistFolders,
     getPlaylist: mocks.getPlaylist,
     getStats: mocks.getStats,
     getPersonalMixes: mocks.getPersonalMixes,
@@ -168,6 +172,7 @@ describe('Android Auto browse-tree publication', () => {
     mocks.authenticatedHeadersFor.mockResolvedValue({ Cookie: 'sf_session=test' });
     mocks.getLikes.mockResolvedValue([]);
     mocks.getPlaylists.mockResolvedValue([]);
+    mocks.getPlaylistFolders.mockResolvedValue([]);
     mocks.getPlaylist.mockRejectedValue(new Error('getPlaylist should not be called'));
     mocks.getStats.mockResolvedValue({ recent: [] });
     mocks.getPersonalMixes.mockResolvedValue([]);
@@ -635,27 +640,116 @@ describe('Android Auto browse-tree publication', () => {
     }
   });
 
-  it('inlines the history playlists the server returned after recent plays and skips missing ones', async () => {
+  it('inlines every personal mix the server returned after recent plays, in server order', async () => {
     mocks.getStats.mockResolvedValueOnce({ recent: [{ ...track, played_at: offlineTime }] });
     mocks.getPersonalMixes.mockResolvedValueOnce([
+      { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '/api/tracks/3135556/cover', tracks: [track] },
+      { key: 'forgotten-favorites', title: 'Wiederentdeckt', subtitle: '', cover: '', tracks: [track] },
       { key: 'unheard-cuts', title: 'Ungehört', subtitle: '', cover: '', tracks: [track] },
-      { key: 'on-repeat', title: 'Auf Wiederholung', subtitle: '', cover: '/api/tracks/3135556/cover', tracks: [track] },
     ]);
     await publishBrowseTree();
     const home = category('library:home');
     expect(home?.items.map((item) => item.mediaId)).toEqual([
-      'home:recent', 'home:history:on-repeat',
+      'home:recent', 'home:personal:on-repeat', 'home:personal:forgotten-favorites', 'home:personal:unheard-cuts',
       'catalog:mix:weekly', 'catalog:mix:chill', 'catalog:mix:discover', 'catalog:radar',
     ]);
+    expect(home?.items.map((item) => item.title).slice(1, 3)).toEqual(['Auf Dauerschleife', 'Wiederentdeckt']);
     expect(home?.items[1]).toMatchObject({
-      title: 'Auf Wiederholung',
       mediaType: 'playlist',
       artworkUrl: 'https://music.example.test/api/tracks/3135556/cover',
       children: [{
-        mediaId: `history:on-repeat:0:${track.id}`,
+        mediaId: `personal:on-repeat:0:${track.id}`,
         url: { uri: `https://music.example.test/api/tracks/${track.id}/stream` },
       }],
     });
+    // The whole tree passes the native mapping (unique ids, depth, shapes).
+    expect(() => mapBrowseTreeToNative(published())).not.toThrow();
+  });
+
+  it('gives a personal mix the server left out or sent empty no folder', () => {
+    const items = personalMixBrowseItems(
+      [
+        { key: 'forgotten-favorites', title: 'Wiederentdeckt', subtitle: '', cover: '', tracks: [] },
+        { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '', tracks: [track] },
+      ],
+      (row, mediaId) => ({ mediaId, title: row.title }),
+      () => undefined,
+    );
+    expect(items.map((item) => item.mediaId)).toEqual(['home:personal:on-repeat']);
+  });
+
+  it('rejects a personal mix key the server returned twice instead of publishing duplicate ids', () => {
+    const shelf = { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '', tracks: [track] };
+    expect(() => personalMixBrowseItems([shelf, shelf], (row, mediaId) => ({ mediaId, title: row.title }), () => undefined))
+      .toThrow('Personal mix on-repeat was returned twice');
+  });
+
+  it('keeps the last personal mixes and reports the failure when they cannot be loaded', async () => {
+    mocks.getPersonalMixes.mockResolvedValueOnce([
+      { key: 'on-repeat', title: 'Auf Dauerschleife', subtitle: '', cover: '', tracks: [track] },
+    ]);
+    await refreshBrowseTree();
+    mocks.getPersonalMixes.mockRejectedValueOnce(new Error('personal mixes HTTP 503'));
+    await expect(refreshBrowseTree()).rejects.toThrow('Personal mixes: personal mixes HTTP 503');
+    expect(category('library:home')?.items.map((item) => item.mediaId)).toContain('home:personal:on-repeat');
+  });
+
+  it('builds playlist folders first with their playlists inside and no top-level duplicates', () => {
+    const playlists = [
+      { id: 1, name: 'Loose', cover_url: '/covers/1.jpg' },
+      { id: 2, name: 'Filed A', cover_url: null },
+      { id: 3, name: 'Filed B', cover_url: '/covers/3.jpg' },
+      { id: 4, name: 'Other folder', cover_url: null },
+    ] as never[];
+    const folders = [
+      { id: 10, name: 'Roadtrip', position: 0, playlist_ids: [2, 3], created_at: offlineTime },
+      { id: 11, name: 'Leer', position: 1, playlist_ids: [], created_at: offlineTime },
+      { id: 12, name: 'Sport', position: 2, playlist_ids: [4, 99], created_at: offlineTime },
+    ];
+    const items = playlistBrowseItems(playlists, folders, (cover) => (cover ? `https://music.example.test${cover}` : undefined));
+    expect(items.map((item) => item.mediaId)).toEqual(['playlist-folder:10', 'playlist-folder:12', 'catalog:playlist:1']);
+    expect(items[0]).toMatchObject({
+      title: 'Roadtrip',
+      artist: strings.player.autoFolderPlaylists(2),
+      mediaType: 'folder_playlists',
+      artworkUrl: 'https://music.example.test/covers/3.jpg',
+      children: [
+        { mediaId: 'catalog:playlist:2', title: 'Filed A', children: [] },
+        { mediaId: 'catalog:playlist:3', title: 'Filed B', children: [] },
+      ],
+    });
+    expect(items[1].children?.map((child) => child.mediaId)).toEqual(['catalog:playlist:4']);
+  });
+
+  it('publishes playlist folders inside the Playlists node through the native mapping', async () => {
+    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Night Drive' }, { id: 8, name: 'Morning' }]);
+    mocks.getPlaylistFolders.mockResolvedValueOnce([
+      { id: 3, name: 'Pendeln', position: 0, playlist_ids: [8], created_at: offlineTime },
+    ]);
+    await publishBrowseTree();
+    expect(category('library:playlists')?.items.map((item) => item.mediaId)).toEqual(['playlist-folder:3', 'catalog:playlist:7']);
+    const native = mapBrowseTreeToNative(published());
+    const playlistsNode = native.root.children?.find((node) => node.id === 'library:playlists');
+    expect(playlistsNode?.children?.[0]?.children?.[0]).toMatchObject({ id: 'catalog:playlist:8' });
+    expect(mocks.getPlaylistFolders).toHaveBeenCalledOnce();
+  });
+
+  it('reports a folder load failure instead of publishing an empty or unfiled Playlists node', async () => {
+    mocks.getPlaylists.mockResolvedValue([{ id: 7, name: 'Night Drive' }, { id: 8, name: 'Morning' }]);
+    mocks.getPlaylistFolders.mockResolvedValueOnce([
+      { id: 3, name: 'Pendeln', position: 0, playlist_ids: [8], created_at: offlineTime },
+    ]);
+    await refreshBrowseTree();
+    mocks.getPlaylistFolders.mockRejectedValueOnce(new Error('folders HTTP 500'));
+    await expect(refreshBrowseTree('playlists')).rejects.toThrow('Playlists: folders HTTP 500');
+    expect(category('library:playlists')?.items.map((item) => item.mediaId)).toEqual(['playlist-folder:3', 'catalog:playlist:7']);
+  });
+
+  it('publishes no Playlists node at all when the first folder load fails', async () => {
+    mocks.getPlaylists.mockResolvedValueOnce([{ id: 7, name: 'Night Drive' }]);
+    mocks.getPlaylistFolders.mockRejectedValueOnce(new Error('folders HTTP 500'));
+    await expect(publishBrowseTree()).rejects.toThrow('folders HTTP 500');
+    expect(category('library:playlists')).toBeUndefined();
   });
 
   it('reports independent index failures while keeping healthy categories', async () => {

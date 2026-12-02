@@ -601,6 +601,7 @@ export interface StringCatalog {
     autoRecent: string;
     autoReleaseRadar: string;
     autoDownloadedProgress: (downloaded: number, total: number) => string;
+    autoFolderPlaylists: (count: number) => string;
     bookkeepingFailedTitle: string;
     bookkeepingFailedMessage: string;
     trackCreditsFailed: string;
@@ -2055,6 +2056,7 @@ export const de: StringCatalog = {
     autoReleaseRadar: 'Release Radar',
     autoDownloadedProgress: (downloaded, total) =>
       `${downloaded} von ${total} Titeln heruntergeladen`,
+    autoFolderPlaylists: (count) => (count === 1 ? '1 Playlist' : `${count} Playlists`),
     bookkeepingFailedTitle: 'Wiedergabedaten konnten nicht aktualisiert werden',
     bookkeepingFailedMessage:
       'Wiedergabe und Warteschlange bleiben verfügbar. Hörverlauf oder Radio konnten nicht aktualisiert werden.',
@@ -3449,6 +3451,7 @@ export const en: StringCatalog = {
     autoRecent: 'Recently Played',
     autoReleaseRadar: 'Release Radar',
     autoDownloadedProgress: (downloaded, total) => `${downloaded} of ${total} tracks downloaded`,
+    autoFolderPlaylists: (count) => (count === 1 ? '1 playlist' : `${count} playlists`),
     bookkeepingFailedTitle: 'Playback data could not be updated',
     bookkeepingFailedMessage:
       'Playback and the queue remain available. Listening history or radio could not be updated.',
