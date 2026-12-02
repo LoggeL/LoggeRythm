@@ -238,6 +238,7 @@ const commonStubs = {
   "../_components/CollaboratorsDialog": moduleUrl(`export default function CollaboratorsDialog() { return null; }`),
   "../_components/LeavePlaylistDialog": moduleUrl(`export default function LeavePlaylistDialog() { return null; }`),
   "../_components/MoveToFolderDialog": moduleUrl(`export default function MoveToFolderDialog() { return null; }`),
+  "../_components/PlaylistRecommendations": moduleUrl(`export default function PlaylistRecommendations() { return null; }`),
 };
 
 await compileInto(
