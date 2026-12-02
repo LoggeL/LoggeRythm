@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { strings } from '../../localization';
 import {
+  clearAutoLikedExclusions,
   retryAutoLikedFailures,
   useAutoLikedOffline,
 } from '../../offline/autoLikedDownloads';
@@ -48,7 +49,12 @@ export function LibraryDownloadsList({
   onOpenAlbum,
   onOpenArtist,
 }: LibraryDownloadsListProps) {
-  const autoLikedNotice = <AutoLikedFailureNotice />;
+  const autoLikedNotice = (
+    <>
+      <AutoLikedFailureNotice />
+      <AutoLikedExclusionNotice />
+    </>
+  );
   if (availability === 'loading') {
     return (
       <TrackRowSkeleton
@@ -188,6 +194,40 @@ function AutoLikedFailureNotice() {
           // A failed retry re-enters the store and this notice; the runner logs the cause.
           void retryAutoLikedFailures().catch((cause: unknown) => {
             console.error('[LoggeRythm] Retrying auto-offline liked songs failed:', cause);
+          });
+        },
+      }}
+    />
+  );
+}
+
+/** "x ausgeschlossen": liked songs removed via "Song-Download entfernen", with an undo. */
+function AutoLikedExclusionNotice() {
+  const autoLiked = useAutoLikedOffline();
+  const busy = autoLiked.exclusionUndo === 'busy';
+  const failed = autoLiked.exclusionUndo === 'failed';
+  const count = autoLiked.excludedTrackIds.length;
+  if (!autoLiked.settings.enabled || count === 0 || autoLiked.scope === null) return null;
+  const scope = autoLiked.scope;
+  return (
+    <InlineNotice
+      testID="library-downloads-auto-liked-excluded"
+      tone={failed ? 'danger' : 'neutral'}
+      title={strings.profile.autoLikedExcluded(count)}
+      message={failed
+        ? strings.profile.autoLikedExcludedUndoFailed
+        : strings.profile.autoLikedExcludedHint}
+      style={[styles.gutter, styles.noticeSpacing]}
+      retry={{
+        busy,
+        label: strings.profile.autoLikedExcludedUndo,
+        testID: 'library-downloads-auto-liked-excluded-undo',
+        accessibilityLabel: strings.profile.autoLikedExcludedUndoLabel(count),
+        onRetry: () => {
+          if (busy) return;
+          // A failure flips the store to 'failed', which this notice shows.
+          void clearAutoLikedExclusions(scope).catch((cause: unknown) => {
+            console.error('[LoggeRythm] Undoing auto-offline liked exclusions failed:', cause);
           });
         },
       }}

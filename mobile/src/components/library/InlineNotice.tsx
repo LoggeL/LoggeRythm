@@ -11,6 +11,8 @@ export interface InlineNoticeRetry {
   busy: boolean;
   testID?: string;
   accessibilityLabel?: string;
+  /** Visible label when the action is not a plain retry (e.g. "Rückgängig"). */
+  label?: string;
 }
 
 export interface InlineNoticeProps {
@@ -85,6 +87,7 @@ export function InlineNotice({
         <RetryButton
           testID={retry.testID}
           accessibilityLabel={retry.accessibilityLabel}
+          label={retry.label}
           busy={retry.busy}
           onRetry={retry.onRetry}
         />

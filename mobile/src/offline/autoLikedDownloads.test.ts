@@ -22,8 +22,12 @@ import {
   type OfflineManifest,
 } from './model';
 import {
+  autoLikedExclusionsStorageKey,
   autoLikedProgress,
+  clearAutoLikedExclusions,
+  decodeAutoLikedExclusions,
   decodeAutoLikedSettings,
+  excludeAutoLikedTrack,
   getAutoLikedSnapshot,
   hydrateAutoLikedSettings,
   planAutoLikedSync,
@@ -127,6 +131,23 @@ describe('planAutoLikedSync', () => {
     expect(planAutoLikedSync(manifest, null, settings)).toEqual({ download: [], release: [] });
   });
 
+  it('never downloads excluded likes and releases a re-attached auto owner', () => {
+    let manifest = createEmptyOfflineManifest(SCOPE);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(1), 100, AT);
+    const plan = planAutoLikedSync(
+      manifest,
+      [track(1), track(2), track(3)],
+      settings,
+      new Set(),
+      new Set(['1', '3']),
+    );
+    expect(plan.download.map((item) => item.id)).toEqual(['2']);
+    expect(plan.release).toEqual(['1']);
+    // Without loaded likes only the exclusions are released.
+    expect(planAutoLikedSync(manifest, null, settings, new Set(), new Set(['1'])).release)
+      .toEqual(['1']);
+  });
+
   it('counts liked songs with any verified file for the progress line', () => {
     expect(autoLikedProgress(new Set(['1', '3']), [track(1), track(2), track(1), track(3)]))
       .toEqual({ offline: 2, total: 3 });
@@ -137,6 +158,60 @@ describe('auto-liked settings', () => {
   it('defaults to off with Wi-Fi only on and rejects corrupt values loudly', () => {
     expect(decodeAutoLikedSettings(null, 'k')).toEqual({ enabled: false, wifiOnly: true });
     expect(() => decodeAutoLikedSettings('{"enabled":1,"wifiOnly":true}', 'k')).toThrow(/Invalid/);
+  });
+
+  it('decodes exclusions strictly', () => {
+    expect(decodeAutoLikedExclusions(null, 'k')).toEqual([]);
+    expect(decodeAutoLikedExclusions('["9","3"]', 'k')).toEqual(['3', '9']);
+    expect(() => decodeAutoLikedExclusions('{}', 'k')).toThrow(/Invalid/);
+    expect(() => decodeAutoLikedExclusions('[3]', 'k')).toThrow(/Invalid/);
+    expect(() => decodeAutoLikedExclusions('["3","3"]', 'k')).toThrow(/duplicate/);
+  });
+});
+
+describe('auto-liked exclusions', () => {
+  beforeEach(() => {
+    runtime.downloadLikedTracksAutoOffline.mockReset();
+    runtime.removeLikedAutoDownloadsOffline.mockReset();
+    browse.refreshLikedAutoBrowse.mockClear();
+  });
+
+  it('persists an exclusion, releases the auto owner and undoes it with a fresh pass', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+    runtime.downloadLikedTracksAutoOffline.mockResolvedValue({ failures: [], requested: 1 });
+
+    await excludeAutoLikedTrack(SCOPE, '2', storage);
+    expect(storage.data[autoLikedExclusionsStorageKey(SCOPE)]).toBe('["2"]');
+    expect(runtime.removeLikedAutoDownloadsOffline).toHaveBeenCalledWith(SCOPE, ['2']);
+    expect(browse.refreshLikedAutoBrowse).toHaveBeenCalledTimes(1);
+    expect(getAutoLikedSnapshot().excludedTrackIds).toEqual(['2']);
+
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    expect(runtime.downloadLikedTracksAutoOffline.mock.calls.at(-1)?.[2]).toEqual([track(1)]);
+
+    // Survives a restart.
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    expect(getAutoLikedSnapshot().excludedTrackIds).toEqual(['2']);
+
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    await clearAutoLikedExclusions(SCOPE, storage);
+    expect(storage.data[autoLikedExclusionsStorageKey(SCOPE)]).toBe('[]');
+    expect(getAutoLikedSnapshot().excludedTrackIds).toEqual([]);
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    expect(runtime.downloadLikedTracksAutoOffline.mock.calls.at(-1)?.[2])
+      .toEqual([track(1), track(2)]);
+  });
+
+  it('fails loudly on corrupt persisted exclusions', async () => {
+    resetAutoLikedForTests();
+    const storage = memoryStorage({ [autoLikedExclusionsStorageKey(SCOPE)]: 'nope' });
+    await expect(hydrateAutoLikedSettings(SCOPE, storage)).rejects.toThrow(/exclusions/);
+    expect(getAutoLikedSnapshot().settingsError).toBe(true);
   });
 });
 
@@ -173,7 +248,7 @@ describe('requestAutoLikedSync', () => {
 
     await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
     expect(runtime.downloadLikedTracksAutoOffline).toHaveBeenCalledWith(
-      SCOPE, '1', [track(1), track(2)],
+      SCOPE, '1', [track(1), track(2)], { requireUnmetered: true },
     );
     expect(getAutoLikedSnapshot().failures).toEqual([{ trackId: '2', code: 'http-404' }]);
     expect(getAutoLikedSnapshot().status).toBe('error');
@@ -192,6 +267,42 @@ describe('requestAutoLikedSync', () => {
       .toEqual([track(1), track(2)]);
     expect(getAutoLikedSnapshot().failures).toEqual([]);
     expect(getAutoLikedSnapshot().status).toBe('idle');
+  });
+
+  it('waits for Wi-Fi when the native job stops for lack of an unmetered network', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+    runtime.downloadLikedTracksAutoOffline.mockResolvedValueOnce({
+      failures: [{ trackId: '2', code: 'wifi-required', retryable: true }],
+      requested: 2,
+    });
+
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    expect(getAutoLikedSnapshot().failures).toEqual([]);
+    expect(getAutoLikedSnapshot().status).toBe('waiting-for-wifi');
+    expect(browse.refreshLikedAutoBrowse).toHaveBeenCalledTimes(1);
+
+    runtime.downloadLikedTracksAutoOffline.mockRejectedValueOnce(
+      Object.assign(new Error('Offline operation failed: wifi-required'), { code: 'wifi-required' }),
+    );
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    expect(getAutoLikedSnapshot().status).toBe('waiting-for-wifi');
+    expect(getAutoLikedSnapshot().failures).toEqual([]);
+  });
+
+  it('passes the Wi-Fi rule off to native when the feature allows mobile data', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'cellular' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true, wifiOnly: false }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+    runtime.downloadLikedTracksAutoOffline.mockResolvedValueOnce({ failures: [], requested: 1 });
+    await requestAutoLikedSync(SCOPE, [track(1)]);
+    expect(runtime.downloadLikedTracksAutoOffline)
+      .toHaveBeenCalledWith(SCOPE, '1', [track(1)], { requireUnmetered: false });
   });
 
   it('releases all liked-auto owners when the feature is turned off', async () => {

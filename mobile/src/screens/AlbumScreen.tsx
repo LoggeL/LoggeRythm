@@ -70,6 +70,7 @@ export default function AlbumScreen(props: AlbumScreenProps) {
     tracks: album.data?.tracks ?? EMPTY_TRACKS,
     downloadFailedMessage: catalogStrings.album.downloadFailed,
     removeFailedMessage: catalogStrings.album.removeDownloadFailed,
+    autoOfflineKeptMessage: null,
     onError: setRuntimeError,
   });
 

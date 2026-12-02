@@ -445,6 +445,7 @@ export function downloadPlaylistForOffline(scope: string, playlist: Playlist): P
         playlistId,
         tracks: requests,
         directoryUri: value.directoryUri,
+        requireUnmetered: false,
       });
       assertCurrent(value);
       validateNativeOutcomes(
@@ -550,6 +551,7 @@ export function downloadTrackForOffline(scope: string, track: Track): Promise<vo
         playlistId: trackId,
         tracks: [request],
         directoryUri: value.directoryUri,
+        requireUnmetered: false,
       });
       assertCurrent(value);
       validateNativeOutcomes(
@@ -604,7 +606,13 @@ export async function downloadTracksBatchForOffline(
   jobIdValue: unknown,
   tracks: readonly Track[],
 ): Promise<void> {
-  const { failures, requested } = await runTrackBatch(scope, jobIdValue, tracks, 'individual');
+  const { failures, requested } = await runTrackBatch(
+    scope,
+    jobIdValue,
+    tracks,
+    'individual',
+    { requireUnmetered: false },
+  );
   if (failures.length > 0) {
     throw new Error(
       `Offline collection download incomplete: ${failures.length} of ${requested} tracks failed`,
@@ -622,22 +630,42 @@ export interface LikedAutoBatchResult {
  * Keep liked tracks offline under the liked-auto owner only. Files already present (explicit or
  * playlist downloads) just gain the extra owner. Partial native failures are returned, and the
  * offline snapshot shows `download-failed`; transport/network errors throw.
+ *
+ * `requireUnmetered` (the feature's own "Nur über WLAN") is enforced natively for this job: the
+ * WorkManager request carries `NetworkType.UNMETERED` and the worker stops with `wifi-required`
+ * failures for the remaining tracks once no unmetered network is active.
  */
 export function downloadLikedTracksAutoOffline(
   scope: string,
   jobIdValue: unknown,
   tracks: readonly Track[],
+  options: BatchNetworkOptions,
 ): Promise<LikedAutoBatchResult> {
-  return runTrackBatch(scope, jobIdValue, tracks, 'liked-auto');
+  return runTrackBatch(scope, jobIdValue, tracks, 'liked-auto', options);
 }
 
 type BatchOwner = 'individual' | 'liked-auto';
+
+export interface BatchNetworkOptions {
+  /** Require an unmetered network for this native job, regardless of the global setting. */
+  requireUnmetered: boolean;
+}
+
+/** Native code for a job (or its rest) stopped because no unmetered network is active. */
+const WIFI_REQUIRED_CODE = 'wifi-required';
+
+function nativeErrorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : null;
+}
 
 function runTrackBatch(
   scope: string,
   jobIdValue: unknown,
   tracks: readonly Track[],
   owner: BatchOwner,
+  options: BatchNetworkOptions,
 ): Promise<LikedAutoBatchResult> {
   const attachOwner = owner === 'individual'
     ? attachIndividualDownloadedTrack
@@ -714,6 +742,7 @@ function runTrackBatch(
         playlistId: jobId,
         tracks: requests,
         directoryUri: value.directoryUri,
+        requireUnmetered: options.requireUnmetered,
       });
       assertCurrent(value);
       validateNativeOutcomes(
@@ -743,12 +772,17 @@ function runTrackBatch(
       value.manifest = completed;
       value.trackUris = nextTrackUris;
       value.availableDiskBytes = result.availableDiskBytes;
+      // A job stopped because Wi-Fi went away (only possible with requireUnmetered) is pending,
+      // not failed: the liked-auto runner waits for Wi-Fi and resumes those tracks.
+      const realFailures = result.failures.filter((failure) =>
+        !(options.requireUnmetered && failure.code === WIFI_REQUIRED_CODE));
       publishContext(value, {
-        error: result.failures.length > 0 ? 'download-failed' : null,
+        error: realFailures.length > 0 ? 'download-failed' : null,
       });
       return { failures: result.failures, requested: requests.length };
     } catch (error) {
-      if (value.epoch === runtimeEpoch && context === value) {
+      const waitingForWifi = options.requireUnmetered && nativeErrorCode(error) === WIFI_REQUIRED_CODE;
+      if (value.epoch === runtimeEpoch && context === value && !waitingForWifi) {
         publishContext(value, { error: 'download-failed' });
       }
       throw error;

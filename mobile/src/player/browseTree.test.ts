@@ -581,6 +581,44 @@ describe('Android Auto browse-tree publication', () => {
     });
   });
 
+  it('lists songs kept only by "Lieblingstitel automatisch offline" in download-songs:all', () => {
+    const manifest = createEmptyOfflineManifest(offlineScope);
+    manifest.tracks[track.id] = {
+      track,
+      fileName: `${track.id}.mp3`,
+      sizeBytes: 4096,
+      ownerPlaylistIds: [],
+      individualDownload: false,
+      likedAutoDownload: true,
+      downloadedAt: offlineTime,
+    };
+    publishOfflineManifest({
+      manifest,
+      directoryUri: offlineDirectory,
+      trackUris: { [track.id]: `${offlineDirectory}${track.id}.mp3` },
+      availableDiskBytes: 1_000_000,
+    });
+
+    const category = buildOfflineDownloadsBrowseCategory(
+      getOfflineSnapshot(),
+      offlineUriForTrack,
+      {
+        downloadsTitle: strings.player.autoDownloads,
+        downloadedSongsTitle: strings.player.autoDownloadedSongs,
+        downloadedProgress: strings.player.autoDownloadedProgress,
+      },
+    );
+
+    expect(category?.items).toHaveLength(1);
+    expect(category?.items[0]).toMatchObject({
+      mediaId: 'download-songs:all',
+      children: [{
+        mediaId: `download-song:0:${track.id}`,
+        url: { uri: `${offlineDirectory}${track.id}.mp3` },
+      }],
+    });
+  });
+
   it('publishes recent songs and the native authenticated folder index without loading radio, radar or mixes', async () => {
     mocks.getStats.mockResolvedValueOnce({ recent: [{ ...track, played_at: offlineTime }] });
     await publishBrowseTree();

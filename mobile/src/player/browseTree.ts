@@ -111,8 +111,10 @@ export function buildOfflineDownloadsBrowseCategory(
 
   const summaries = listOfflinePlaylistSummaries(manifest, scope);
   const origin = offlineScopeOrigin(scope);
+  // "Heruntergeladene Songs": explicit downloads plus songs kept only by "Lieblingstitel
+  // automatisch offline" (they belong to no playlist folder and would be unreachable otherwise).
   const individualItems = Object.values(manifest.tracks)
-    .filter((entry) => entry.individualDownload === true)
+    .filter((entry) => entry.individualDownload === true || entry.likedAutoDownload === true)
     .sort((left, right) => right.downloadedAt.localeCompare(left.downloadedAt))
     .flatMap((entry, position) => {
       const { track } = entry;
