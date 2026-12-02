@@ -1,10 +1,10 @@
 import { AccessibilityInfo, Platform, ToastAndroid } from 'react-native';
 import type { Track } from '../api/types';
 import { strings } from '../localization';
-import { addToQueue, playNext, startRadio } from '../player/controller';
+import { addToQueue, getQueueSnapshot, playNext, startRadio } from '../player/controller';
 import { reportPlayerError } from '../player/errors';
-import { activeConnectRouter } from '../connect/activeConnect';
-import { activePartyRouter } from '../party/activeParty';
+import { activeConnectRouter, type ActiveConnectRouter } from '../connect/activeConnect';
+import { activePartyRouter, type ActivePartyRouter } from '../party/activeParty';
 import { hideableId } from '../hidden/ids';
 import { trackActionFailureMessage } from './trackActionFeedback';
 
@@ -169,11 +169,77 @@ export function dismissTrackActions(requestId?: number): void {
   publish();
 }
 
-function actionContract(action: TrackQueueAction, track: Track) {
-  // While the player follows a party its queue is the party's: queue actions
-  // add the song for everyone instead of editing a queue the party overwrites.
+type QueueTarget =
+  | { kind: 'party'; party: ActivePartyRouter }
+  | { kind: 'connect'; connect: ActiveConnectRouter }
+  | { kind: 'local' };
+
+/**
+ * Where "Als Nächstes" / "Zur Warteschlange" go right now. While the player
+ * follows a party its queue is the party's: queue actions add the song for
+ * everyone instead of editing a queue the party overwrites. While this device
+ * controls a remote Connect device, the remote queue is edited. Otherwise the
+ * local queue.
+ */
+function pickQueueTarget(): QueueTarget {
   const party = activePartyRouter();
-  if ((action === 'play-next' || action === 'add-to-queue') && party?.isFollowingParty() === true) {
+  if (party?.isFollowingParty() === true) return { kind: 'party', party };
+  const connect = activeConnectRouter();
+  if (connect?.isControllingRemote() === true) return { kind: 'connect', connect };
+  return { kind: 'local' };
+}
+
+export type QueueBatchTarget = QueueTarget['kind'];
+
+/** Single-track queue calls of one batch, all bound to the same target. */
+export interface QueueBatchRoute {
+  target: QueueBatchTarget;
+  playNext: (track: Track) => Promise<void>;
+  addToQueue: (track: Track) => Promise<void>;
+  /**
+   * Local target only: true while nothing is loaded, so the first "next"
+   * starts playback. Null for a Jam / Connect target, whose queue is not the
+   * local player's.
+   */
+  queueIdle: (() => boolean) | null;
+}
+
+/**
+ * Routes a multi-track queue batch through the same Jam / Connect / local
+ * contract as the single-track sheet. The target is picked once, so a batch
+ * never ends up split across two queues when the session changes mid-way.
+ */
+export function queueBatchRoute(): QueueBatchRoute {
+  const target = pickQueueTarget();
+  switch (target.kind) {
+    case 'party':
+      return {
+        target: 'party',
+        playNext: (track) => target.party.addTrack(track, 'next'),
+        addToQueue: (track) => target.party.addTrack(track, 'end'),
+        queueIdle: null,
+      };
+    case 'connect':
+      return {
+        target: 'connect',
+        playNext: (track) => target.connect.sendCommand('queue_play_next', { track }),
+        addToQueue: (track) => target.connect.sendCommand('queue_add', { track }),
+        queueIdle: null,
+      };
+    case 'local':
+      return {
+        target: 'local',
+        playNext,
+        addToQueue,
+        queueIdle: () => getQueueSnapshot().activeIndex === null,
+      };
+  }
+}
+
+function actionContract(action: TrackQueueAction, track: Track) {
+  const target = action === 'start-radio' ? ({ kind: 'local' } as const) : pickQueueTarget();
+  if (target.kind === 'party') {
+    const { party } = target;
     return {
       succeeded:
         action === 'play-next'
@@ -182,8 +248,8 @@ function actionContract(action: TrackQueueAction, track: Track) {
       run: () => party.addTrack(track, action === 'play-next' ? 'next' : 'end'),
     };
   }
-  const connect = activeConnectRouter();
-  if ((action === 'play-next' || action === 'add-to-queue') && connect?.isControllingRemote() === true) {
+  if (target.kind === 'connect') {
+    const { connect } = target;
     return {
       succeeded:
         action === 'play-next'

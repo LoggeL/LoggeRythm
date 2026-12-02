@@ -4,13 +4,42 @@ package top.logge.loggerythm.player
  * "Weiterspielen, wenn Kopfhörer verbunden werden" (device-local, default off).
  *
  * Pure decisions, no Android types: the media service feeds in what it saw (why the player paused,
- * when, which output device types were added, what owns playback right now) and gets back whether
- * reconnecting headphones may resume playback. [LoggeRythmAutoResumeController] runs the timing.
+ * when, which output device went away with the pause, which devices were added, what owns playback
+ * right now) and gets back whether reconnecting headphones may resume playback. Only the same
+ * headphones that went away resume: a Bluetooth car stereo or speaker connecting after a noisy
+ * pause does not. [LoggeRythmAutoResumeController] runs the timing.
  *
  * Scope: this only works while the playback service is still alive. There is deliberately no
  * manifest Bluetooth receiver and no BLUETOOTH_CONNECT permission; the device callback comes from
  * the service's own AudioDeviceCallback ([LoggeRythmSoundRouteManager]).
  */
+
+/**
+ * One audio output as AudioDeviceInfo describes it, readable without BLUETOOTH_CONNECT: the type,
+ * the address (API 28+; Android 14+ masks all but the last two bytes of a Bluetooth address for
+ * apps without that permission, consistently for the same device) and the product name (the
+ * Bluetooth device name). Address and name stay in this process: never log them or put them in
+ * diagnostics.
+ */
+internal class LoggeRythmAutoResumeDevice(
+  val type: Int,
+  address: String,
+  productName: String,
+) {
+  val address: String = address.trim()
+  val productName: String = productName.trim()
+
+  override fun equals(other: Any?): Boolean =
+    other is LoggeRythmAutoResumeDevice &&
+      other.type == type &&
+      other.address == address &&
+      other.productName == productName
+
+  override fun hashCode(): Int = (type * 31 + address.hashCode()) * 31 + productName.hashCode()
+
+  /** Deliberately without address and name. */
+  override fun toString(): String = "LoggeRythmAutoResumeDevice(type=$type)"
+}
 
 /** The pause that may be undone: Media3 paused because audio became noisy (headphones removed). */
 internal data class LoggeRythmAutoResumePause(
@@ -18,6 +47,12 @@ internal data class LoggeRythmAutoResumePause(
   val pausedAtMs: Long,
   /** [LoggeRythmAutoResumeContext.privacyGeneration] when it paused; a change voids the pause. */
   val privacyGeneration: Long,
+  /**
+   * The headphone-class outputs that went away with this pause; only these resume it. Filled from
+   * the routed device at the pause and from device removals around it (see
+   * [LoggeRythmAutoResumePolicy.GONE_MATCH_MS]); empty when none was seen.
+   */
+  val goneDevices: Set<LoggeRythmAutoResumeDevice>,
 )
 
 /** What the service knows at the moment a device was added (or a debounced re-check runs). */
@@ -25,8 +60,8 @@ internal data class LoggeRythmAutoResumeFacts(
   val enabled: Boolean,
   val pending: LoggeRythmAutoResumePause?,
   val nowMs: Long,
-  /** AudioDeviceInfo types of the output devices that were just added. */
-  val addedOutputTypes: Collection<Int>,
+  /** The output devices that were just added. */
+  val addedOutputs: Collection<LoggeRythmAutoResumeDevice>,
   val hasCurrentItem: Boolean,
   val playWhenReady: Boolean,
   /** Android Auto / car UI mode: the car resumes on its own. */
@@ -47,7 +82,8 @@ internal sealed class LoggeRythmAutoResumeDecision {
 
   /**
    * Not resuming. [keepsPending] is true when a later event (the right headphones, leaving car
-   * mode) may still resume; otherwise the pending pause is dropped.
+   * mode) may still resume; otherwise the pending pause is dropped. The reasons in
+   * [LoggeRythmAutoResumePolicy.DEVICE_UNKNOWN_REASONS] go to the diagnostics outbox.
    */
   data class Ignore(val reason: String, val keepsPending: Boolean) : LoggeRythmAutoResumeDecision()
 
@@ -100,6 +136,18 @@ internal object LoggeRythmAutoResumePolicy {
   const val TYPE_BLE_SPEAKER = 27
   const val TYPE_BUS = 21
 
+  /**
+   * A headphone removal this close to the noisy pause (before or after it) is the device that went
+   * away. Android sends the noisy broadcast shortly before it removes the device.
+   */
+  const val GONE_MATCH_MS = 5_000L
+
+  /** The pause's devices could not be identified: no reconnect can ever match, the pause is dropped. */
+  const val REASON_GONE_DEVICE_UNKNOWN = "gone-device-unknown"
+  /** A Bluetooth headphone without readable address or name connected: it cannot be told apart. */
+  const val REASON_ADDED_DEVICE_UNKNOWN = "added-device-unknown"
+  val DEVICE_UNKNOWN_REASONS = setOf(REASON_GONE_DEVICE_UNKNOWN, REASON_ADDED_DEVICE_UNKNOWN)
+
   /** Media3 Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY. */
   const val REASON_AUDIO_BECOMING_NOISY = 3
   /** Media3 Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS. */
@@ -121,7 +169,47 @@ internal object LoggeRythmAutoResumePolicy {
     TYPE_HEARING_AID,
   )
 
+  /** Headphone outputs that only their own identity (address/name) tells apart from a car or speaker. */
+  private val BLUETOOTH_HEADPHONE_TYPES = setOf(TYPE_BLUETOOTH_A2DP, TYPE_BLE_HEADSET, TYPE_HEARING_AID)
+
+  /** The 3.5 mm jack: headset (with mic) and headphones are the same socket. */
+  private val WIRED_JACK_TYPES = setOf(TYPE_WIRED_HEADSET, TYPE_WIRED_HEADPHONES)
+
   fun isHeadphoneClass(type: Int): Boolean = type in HEADPHONE_TYPES
+
+  /** A Bluetooth headphone needs an address or a name; wired and USB headsets match by type. */
+  fun isIdentifiable(device: LoggeRythmAutoResumeDevice): Boolean =
+    device.type !in BLUETOOTH_HEADPHONE_TYPES || device.address.isNotEmpty() || device.productName.isNotEmpty()
+
+  /**
+   * Is [candidate] the headphone [gone] that went away with the noisy pause? Wired jack and USB
+   * headsets match by type. Bluetooth headphones must have the same type and agree on every
+   * identity field both sides could read (address, name), with at least one such field: an
+   * unrelated A2DP car stereo or speaker never matches.
+   */
+  fun isSameDevice(gone: LoggeRythmAutoResumeDevice, candidate: LoggeRythmAutoResumeDevice): Boolean {
+    if (!isHeadphoneClass(gone.type) || !isHeadphoneClass(candidate.type)) return false
+    if (gone.type in WIRED_JACK_TYPES) return candidate.type in WIRED_JACK_TYPES
+    if (gone.type !in BLUETOOTH_HEADPHONE_TYPES) return candidate.type == gone.type
+    if (candidate.type != gone.type) return false
+    var compared = 0
+    if (gone.address.isNotEmpty() && candidate.address.isNotEmpty()) {
+      if (gone.address != candidate.address) return false
+      compared++
+    }
+    if (gone.productName.isNotEmpty() && candidate.productName.isNotEmpty()) {
+      if (gone.productName != candidate.productName) return false
+      compared++
+    }
+    return compared > 0
+  }
+
+  /** The added outputs that are a device of [pause] coming back. */
+  fun returningDevices(
+    pause: LoggeRythmAutoResumePause,
+    added: Collection<LoggeRythmAutoResumeDevice>,
+  ): List<LoggeRythmAutoResumeDevice> =
+    added.filter { candidate -> pause.goneDevices.any { gone -> isSameDevice(gone, candidate) } }
 
   /**
    * The pending pause after a playWhenReady change: a noisy pause starts one (only while the
@@ -133,9 +221,14 @@ internal object LoggeRythmAutoResumePolicy {
     reason: Int,
     nowMs: Long,
     privacyGeneration: Long,
+    goneDevices: Collection<LoggeRythmAutoResumeDevice>,
   ): LoggeRythmAutoResumePause? =
     if (enabled && !playWhenReady && reason == REASON_AUDIO_BECOMING_NOISY) {
-      LoggeRythmAutoResumePause(pausedAtMs = nowMs, privacyGeneration = privacyGeneration)
+      LoggeRythmAutoResumePause(
+        pausedAtMs = nowMs,
+        privacyGeneration = privacyGeneration,
+        goneDevices = goneDevices.filter { isHeadphoneClass(it.type) }.toSet(),
+      )
     } else {
       null
     }
@@ -152,21 +245,27 @@ internal object LoggeRythmAutoResumePolicy {
     if (facts.alarmOwnsPlayback) return ignore("alarm")
     if (facts.remoteConnect) return ignore("remote-connect")
     if (facts.partyGuest) return ignore("party-guest")
-    if (facts.addedOutputTypes.none(::isHeadphoneClass)) return ignore("no-headphone-device", keepsPending = true)
+    val headphones = facts.addedOutputs.filter { isHeadphoneClass(it.type) }
+    if (headphones.isEmpty()) return ignore("no-headphone-device", keepsPending = true)
+    if (returningDevices(pending, headphones).isEmpty()) {
+      if (pending.goneDevices.none(::isIdentifiable)) return ignore(REASON_GONE_DEVICE_UNKNOWN)
+      if (headphones.any { !isIdentifiable(it) }) return ignore(REASON_ADDED_DEVICE_UNKNOWN, keepsPending = true)
+      return ignore("other-device", keepsPending = true)
+    }
     if (facts.carMode) return ignore("car-mode", keepsPending = true)
     return LoggeRythmAutoResumeDecision.Resume
   }
 
   /**
-   * [routedType] is the AudioDeviceInfo type the media route uses now (null while there is none);
-   * only a headphone among [addedHeadphoneTypes] counts as "the new device is active".
+   * [routed] is the device the media route uses now (null while there is none); only one of the
+   * [returning] headphones counts as "the device that came back is active".
    */
   fun routeStep(
-    routedType: Int?,
-    addedHeadphoneTypes: Set<Int>,
+    routed: LoggeRythmAutoResumeDevice?,
+    returning: Collection<LoggeRythmAutoResumeDevice>,
     elapsedSinceAddedMs: Long,
   ): LoggeRythmAutoResumeRouteStep {
-    if (routedType != null && isHeadphoneClass(routedType) && routedType in addedHeadphoneTypes) {
+    if (routed != null && returning.any { isSameDevice(it, routed) }) {
       return LoggeRythmAutoResumeRouteStep.Play
     }
     if (elapsedSinceAddedMs >= ROUTE_TIMEOUT_MS) return LoggeRythmAutoResumeRouteStep.Timeout

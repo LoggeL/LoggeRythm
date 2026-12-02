@@ -715,7 +715,7 @@ class LoggeRythmMediaLibraryService :
 
     override fun playbackContext() = LoggeRythmAutoResumeContext.snapshot()
 
-    override fun routedOutputType(): Int? = soundRoutes.mediaRouteDeviceType()
+    override fun routedOutputDevice(): LoggeRythmAutoResumeDevice? = soundRoutes.mediaRouteOutputDevice()
 
     override fun play() = player.play()
 
@@ -768,6 +768,7 @@ class LoggeRythmMediaLibraryService :
     autoResume = LoggeRythmAutoResumeController(autoResumeHost)
     player.addListener(autoResumeListener)
     soundRoutes.onOutputDevicesAdded = autoResume::onOutputDevicesAdded
+    soundRoutes.onOutputDevicesRemoved = autoResume::onOutputDevicesRemoved
     soundRoutes.start()
     persistedCoordinator = LoggeRythmPersistedPlayerCoordinator(
       context = this,
@@ -945,6 +946,7 @@ class LoggeRythmMediaLibraryService :
     djController.release()
     visualizerController.release()
     soundRoutes.onOutputDevicesAdded = null
+    soundRoutes.onOutputDevicesRemoved = null
     soundRoutes.stop()
     autoResume.release()
     player.removeListener(autoResumeListener)

@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../api/types';
+import { installActiveConnectRouter } from '../../connect/activeConnect';
+import { IDLE_CONNECT_SNAPSHOT } from '../../connect/connectModel';
+import { IDLE_PARTY_SNAPSHOT, installActivePartyRouter } from '../../party/activeParty';
+import { queueBatchRoute } from '../trackActions';
 import { filterAndSortPlaylistTracks } from './PlaylistFilterSortBar';
 import {
   allVisibleSelected,
@@ -15,7 +19,19 @@ import {
   toggleSelection,
 } from './selectionModel';
 
+const player = vi.hoisted(() => ({
+  playNext: vi.fn(async (_track: Track) => undefined),
+  addToQueue: vi.fn(async (_track: Track) => undefined),
+  startRadio: vi.fn(async () => undefined),
+  getQueueSnapshot: vi.fn(() => ({ activeIndex: null })),
+}));
+
+vi.mock('../../player/controller', () => player);
+
 vi.mock('react-native', () => ({
+  AccessibilityInfo: { announceForAccessibility: vi.fn() },
+  Platform: { OS: 'android' },
+  ToastAndroid: { show: vi.fn(), SHORT: 0 },
   ActivityIndicator: 'ActivityIndicator',
   Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
@@ -43,6 +59,47 @@ function track(id: string, title: string, entryId?: number): Track {
     ...(entryId === undefined ? {} : { playlist_entry_id: entryId }),
   };
 }
+
+const party = {
+  following: false,
+  calls: [] as string[],
+  fail: null as Error | null,
+};
+installActivePartyRouter({
+  subscribe: () => () => undefined,
+  getSnapshot: () => IDLE_PARTY_SNAPSHOT,
+  activePartyCode: () => (party.following ? 'ABC123' : null),
+  isHost: () => false,
+  isFollowingParty: () => party.following,
+  isControlOnly: () => false,
+  canControlPlayback: () => false,
+  addTrack: async (t: Track, insert) => {
+    if (party.fail !== null) throw party.fail;
+    party.calls.push(`${String(insert)}:${String(t.playlist_entry_id)}`);
+  },
+  controlTogglePlay: vi.fn(async () => undefined),
+  controlNext: vi.fn(async () => undefined),
+  controlPrev: vi.fn(async () => undefined),
+  controlSeek: vi.fn(async () => undefined),
+  leave: vi.fn(async () => undefined),
+  end: vi.fn(async () => undefined),
+  reset: vi.fn(),
+});
+
+const connect = { controllingRemote: false, calls: [] as string[] };
+installActiveConnectRouter({
+  subscribe: () => () => undefined,
+  getSnapshot: () => IDLE_CONNECT_SNAPSHOT,
+  isControllingRemote: () => connect.controllingRemote,
+  activeDevice: () => null,
+  remotePlayback: () => null,
+  transferPlayback: vi.fn(async () => undefined),
+  sendCommand: async (action, payload) => {
+    const queued = (payload as { track: Track }).track;
+    connect.calls.push(`${action}:${String(queued.playlist_entry_id)}`);
+  },
+  reset: vi.fn(),
+});
 
 // The same song twice (entries 11 and 13) plus two others.
 const playlist = [
@@ -147,5 +204,73 @@ describe('selectionModel', () => {
     expect(failure).toMatchObject({ done: 1, total: 4 });
     expect((failure as Error).message).toContain('source unavailable');
     await expect(runQueueBatch('next', [], deps)).rejects.toThrow(/Nothing selected/);
+  });
+  describe('queue batch routing', () => {
+    afterEach(() => {
+      party.following = false;
+      party.calls = [];
+      party.fail = null;
+      connect.controllingRemote = false;
+      connect.calls = [];
+      vi.clearAllMocks();
+    });
+
+    function expectNoLocalPlayerCalls() {
+      expect(player.playNext).not.toHaveBeenCalled();
+      expect(player.addToQueue).not.toHaveBeenCalled();
+      expect(player.getQueueSnapshot).not.toHaveBeenCalled();
+    }
+
+    it('adds the batch to the followed Jam, "next" in reverse so the Jam keeps list order', async () => {
+      party.following = true;
+      // Connect is ignored while a Jam is followed, like the single-track sheet.
+      connect.controllingRemote = true;
+      const route = queueBatchRoute();
+      expect(route.target).toBe('party');
+      await expect(runQueueBatch('next', playlist.slice(0, 3), route)).resolves.toBe(3);
+      await expect(runQueueBatch('append', playlist.slice(0, 2), route)).resolves.toBe(2);
+      expect(party.calls).toEqual(['next:13', 'next:12', 'next:11', 'end:11', 'end:12']);
+      expect(connect.calls).toEqual([]);
+      expectNoLocalPlayerCalls();
+    });
+
+    it('sends the batch to the controlled Connect device, "next" in reverse', async () => {
+      connect.controllingRemote = true;
+      const route = queueBatchRoute();
+      expect(route.target).toBe('connect');
+      await expect(runQueueBatch('next', playlist.slice(0, 3), route)).resolves.toBe(3);
+      await expect(runQueueBatch('append', playlist.slice(0, 2), route)).resolves.toBe(2);
+      expect(connect.calls).toEqual([
+        'queue_play_next:13',
+        'queue_play_next:12',
+        'queue_play_next:11',
+        'queue_add:11',
+        'queue_add:12',
+      ]);
+      expect(party.calls).toEqual([]);
+      expectNoLocalPlayerCalls();
+    });
+
+    it('reports a partial Jam batch with its count', async () => {
+      party.following = true;
+      party.fail = new Error('party closed');
+      const failure = await runQueueBatch('append', playlist, queueBatchRoute())
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(QueueBatchError);
+      expect(failure).toMatchObject({ done: 0, total: 4 });
+      expect((failure as Error).message).toContain('party closed');
+      expectNoLocalPlayerCalls();
+    });
+
+    it('uses the local queue and its idle state otherwise', async () => {
+      const route = queueBatchRoute();
+      expect(route.target).toBe('local');
+      const [a, b, c] = playlist;
+      await expect(runQueueBatch('next', [a, b, c], route)).resolves.toBe(3);
+      expect(player.getQueueSnapshot).toHaveBeenCalledTimes(1);
+      expect(player.playNext.mock.calls.map(([t]) => t)).toEqual([a, c, b]);
+      expect(party.calls).toEqual([]);
+      expect(connect.calls).toEqual([]);
+    });
   });
 });

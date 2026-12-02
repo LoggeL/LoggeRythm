@@ -67,21 +67,28 @@ internal class LoggeRythmSoundRouteManager(
   private var started = false
 
   /**
-   * Output devices that were just added (AudioDeviceInfo types), for the auto-resume controller.
-   * Shares this manager's single AudioDeviceCallback instead of registering a second one. Note
-   * that registering the callback reports every present device once.
+   * Output devices that were just added, for the auto-resume controller. Shares this manager's
+   * single AudioDeviceCallback instead of registering a second one. Note that registering the
+   * callback reports every present device once.
    */
-  var onOutputDevicesAdded: ((List<Int>) -> Unit)? = null
+  var onOutputDevicesAdded: ((List<LoggeRythmAutoResumeDevice>) -> Unit)? = null
+
+  /** Output devices that were just removed, for the auto-resume controller (which device left). */
+  var onOutputDevicesRemoved: ((List<LoggeRythmAutoResumeDevice>) -> Unit)? = null
 
   private val refreshRunnable = Runnable { refreshRoute() }
   private val deviceCallback = object : AudioDeviceCallback() {
     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
       scheduleRefresh()
-      val outputs = addedDevices.filter { it.isSink }.map { it.type }
+      val outputs = addedDevices.filter { it.isSink }.map(::outputDevice)
       if (outputs.isNotEmpty()) onOutputDevicesAdded?.invoke(outputs)
     }
 
-    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = scheduleRefresh()
+    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+      scheduleRefresh()
+      val outputs = removedDevices.filter { it.isSink }.map(::outputDevice)
+      if (outputs.isNotEmpty()) onOutputDevicesRemoved?.invoke(outputs)
+    }
   }
 
   fun start() {
@@ -171,11 +178,23 @@ internal class LoggeRythmSoundRouteManager(
   fun isCarMode(): Boolean = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_CAR
 
   /**
-   * AudioDeviceInfo type of the device media is routed to right now, or null when Android reports
-   * none (e.g. while a Bluetooth device is still connecting). Before Android 13 there is no routing
-   * query; the highest-priority connected output stands in for it.
+   * The device media is routed to right now, or null when Android reports none (e.g. while a
+   * Bluetooth device is still connecting). Before Android 13 there is no routing query; the
+   * highest-priority connected output stands in for it.
    */
-  fun mediaRouteDeviceType(): Int? = mediaRouteDevice()?.type
+  fun mediaRouteOutputDevice(): LoggeRythmAutoResumeDevice? = mediaRouteDevice()?.let(::outputDevice)
+
+  /**
+   * Type, address and product name: all readable without BLUETOOTH_CONNECT (Android 14+ masks the
+   * leading bytes of a Bluetooth address, stably per device). The address needs API 28; below it
+   * a Bluetooth device is told apart by its name only.
+   */
+  private fun outputDevice(device: AudioDeviceInfo): LoggeRythmAutoResumeDevice =
+    LoggeRythmAutoResumeDevice(
+      type = device.type,
+      address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address.orEmpty() else "",
+      productName = device.productName?.toString().orEmpty(),
+    )
 
   private fun mediaRouteDevice(): AudioDeviceInfo? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

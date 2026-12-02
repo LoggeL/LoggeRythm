@@ -7,6 +7,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private val speaker = LoggeRythmAutoResumeDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "", "")
+private val headphones = LoggeRythmAutoResumeDevice(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "XX:XX:XX:XX:12:34", "Pixel Buds")
+private val carStereo = LoggeRythmAutoResumeDevice(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "XX:XX:XX:XX:AB:CD", "VW Radio")
+
 class LoggeRythmAutoResumeControllerTest {
   private class FakeHost : LoggeRythmAutoResumeHost {
     var now = 10_000L
@@ -20,7 +24,7 @@ class LoggeRythmAutoResumeControllerTest {
     var remoteVolume = false
     var alarm = false
     var context = LoggeRythmAutoResumeContext.Snapshot(false, false, false, 0L)
-    var routed: Int? = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    var routed: LoggeRythmAutoResumeDevice? = speaker
     var routeError: Throwable? = null
     var playError: Throwable? = null
     /** What play() does to the player; default: audio starts. */
@@ -46,7 +50,7 @@ class LoggeRythmAutoResumeControllerTest {
     override fun nativeRemoteVolumeActive() = remoteVolume
     override fun alarmOwnsPlayback() = alarm
     override fun playbackContext() = context
-    override fun routedOutputType(): Int? {
+    override fun routedOutputDevice(): LoggeRythmAutoResumeDevice? {
       routeError?.let { throw it }
       return routed
     }
@@ -85,26 +89,36 @@ class LoggeRythmAutoResumeControllerTest {
     host.listener = c::onPlayWhenReadyChanged
   }
 
-  private fun noisyPause() {
+  private fun device(type: Int, address: String = "", name: String = "") = LoggeRythmAutoResumeDevice(type, address, name)
+
+  /**
+   * Android's order: the noisy broadcast while [gone] is still routed, then the device is removed
+   * and the speaker takes over.
+   */
+  private fun noisyPause(gone: LoggeRythmAutoResumeDevice = headphones) {
+    host.routed = gone
     host.playWhenReady = false
     host.isPlaying = false
     controller.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+    host.advance(300L)
+    host.routed = speaker
+    controller.onOutputDevicesRemoved(listOf(gone))
   }
 
-  private fun reconnect(vararg types: Int = intArrayOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)) =
-    controller.onOutputDevicesAdded(types.toList())
+  private fun reconnect(vararg devices: LoggeRythmAutoResumeDevice = arrayOf(headphones)) =
+    controller.onOutputDevicesAdded(devices.toList())
 
   @Test
   fun resumesOnlyAfterTheDebounceOnceTheHeadphonesAreRouted() {
     noisyPause()
     host.advance(5 * 60_000L)
     reconnect()
-    host.routed = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    host.routed = speaker
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS - 1)
     assertEquals(0, host.plays)
     host.advance(1)
     assertEquals("speaker still routed: no play yet", 0, host.plays)
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     host.advance(LoggeRythmAutoResumePolicy.ROUTE_RECHECK_MS)
     assertEquals(1, host.plays)
     assertEquals(listOf("player-auto-resume-resumed"), host.breadcrumbs.map { it.first })
@@ -116,7 +130,7 @@ class LoggeRythmAutoResumeControllerTest {
   @Test
   fun aRepeatedDeviceCallbackRestartsTheDebounce() {
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(1_000L)
     reconnect()
@@ -134,6 +148,7 @@ class LoggeRythmAutoResumeControllerTest {
     assertEquals(0, host.plays)
     assertEquals(listOf("player-auto-resume-route-timeout"), host.failures.map { it.first })
     assertEquals(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER.toLong(), host.failures.single().second["routed_type"])
+    assertEquals(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP.toString(), host.failures.single().second["added_types"])
     assertFalse(controller.hasPending)
     assertEquals(0, host.pendingTasks)
   }
@@ -144,7 +159,7 @@ class LoggeRythmAutoResumeControllerTest {
     controller.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
     controller.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
     host.playWhenReady = false
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(20_000L)
     assertEquals(0, host.plays)
@@ -154,7 +169,7 @@ class LoggeRythmAutoResumeControllerTest {
   @Test
   fun aUserPauseDuringTheDebounceCancelsIt() {
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     controller.cancel("stopped")
     host.advance(20_000L)
@@ -166,7 +181,7 @@ class LoggeRythmAutoResumeControllerTest {
   fun expiresAfterThirtyMinutes() {
     noisyPause()
     host.advance(LoggeRythmAutoResumePolicy.WINDOW_MS + 1)
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(20_000L)
     assertEquals(0, host.plays)
@@ -175,14 +190,15 @@ class LoggeRythmAutoResumeControllerTest {
 
   @Test
   fun speakerOrCarDeviceKeepsWaitingForRealHeadphones() {
-    noisyPause()
-    reconnect(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-    reconnect(AudioDeviceInfo.TYPE_BUS)
+    noisyPause(gone = device(AudioDeviceInfo.TYPE_WIRED_HEADSET))
+    reconnect(speaker)
+    reconnect(device(AudioDeviceInfo.TYPE_BUS))
     host.advance(20_000L)
     assertEquals(0, host.plays)
     assertTrue(controller.hasPending)
-    host.routed = AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-    reconnect(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+    // the jack matches by type: headset unplugged, headphones plugged in
+    host.routed = device(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+    reconnect(device(AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
     assertEquals(1, host.plays)
   }
@@ -195,7 +211,7 @@ class LoggeRythmAutoResumeControllerTest {
       host.alarm = false
       noisyPause()
       setup()
-      host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+      host.routed = headphones
       reconnect()
       host.advance(20_000L)
     }
@@ -211,7 +227,7 @@ class LoggeRythmAutoResumeControllerTest {
   @Test
   fun aFlagThatAppearsDuringTheDebounceStillBlocks() {
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.alarm = true
     host.advance(20_000L)
@@ -227,7 +243,7 @@ class LoggeRythmAutoResumeControllerTest {
       host.suppression = Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
     }
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
     assertEquals(1, host.plays)
@@ -242,7 +258,7 @@ class LoggeRythmAutoResumeControllerTest {
       host.isPlaying = false
     }
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
     host.playWhenReady = false
@@ -255,7 +271,7 @@ class LoggeRythmAutoResumeControllerTest {
   fun reportsAThrowingPlayAndAStartTimeout() {
     host.playError = IllegalStateException("player released")
     noisyPause()
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
     assertEquals(listOf("player-auto-resume-play-failed"), host.failures.map { it.first })
@@ -267,6 +283,7 @@ class LoggeRythmAutoResumeControllerTest {
       host.isPlaying = false
     }
     noisyPause()
+    host.routed = headphones
     reconnect()
     host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS + LoggeRythmAutoResumePolicy.PLAY_START_TIMEOUT_MS)
     assertEquals(
@@ -286,12 +303,108 @@ class LoggeRythmAutoResumeControllerTest {
   }
 
   @Test
+  fun aCarStereoConnectingAfterTheNoisyPauseDoesNotResume() {
+    noisyPause()
+    host.routed = carStereo
+    reconnect(carStereo)
+    host.advance(20_000L)
+    assertEquals(0, host.plays)
+    assertTrue(host.failures.isEmpty())
+    assertTrue(host.breadcrumbs.isEmpty())
+    assertTrue("still waiting for the headphones that went away", controller.hasPending)
+    // the same headphones come back while the car is connected
+    host.routed = headphones
+    reconnect(headphones)
+    host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
+    assertEquals(1, host.plays)
+    assertEquals(listOf("player-auto-resume-resumed"), host.breadcrumbs.map { it.first })
+  }
+
+  @Test
+  fun theRemovalIdentifiesTheDeviceWhenItArrivesBeforeOrAfterThePause() {
+    // removed first: at the pause the speaker is already routed
+    controller.onOutputDevicesRemoved(listOf(headphones))
+    host.advance(800L)
+    host.playWhenReady = false
+    host.isPlaying = false
+    controller.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+    host.routed = headphones
+    reconnect(headphones)
+    host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
+    assertEquals(1, host.plays)
+
+    // routed device unreadable at the pause (reported), the removal after it still identifies it
+    host.advance(LoggeRythmAutoResumePolicy.GONE_MATCH_MS + 1)
+    host.routed = speaker
+    host.routeError = IllegalStateException("audio service died")
+    host.playWhenReady = false
+    host.isPlaying = false
+    controller.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+    assertEquals(listOf("player-auto-resume-route-unresolved"), host.failures.map { it.first })
+    assertEquals("noisy-pause", host.failures.single().second["stage"])
+    host.routeError = null
+    host.advance(LoggeRythmAutoResumePolicy.GONE_MATCH_MS)
+    controller.onOutputDevicesRemoved(listOf(headphones))
+    host.routed = headphones
+    reconnect(headphones)
+    host.advance(LoggeRythmAutoResumePolicy.DEBOUNCE_MS)
+    assertEquals(2, host.plays)
+  }
+
+  @Test
+  fun removalsFarFromThePauseDoNotCount() {
+    controller.onOutputDevicesRemoved(listOf(headphones))
+    host.advance(LoggeRythmAutoResumePolicy.GONE_MATCH_MS + 1)
+    host.playWhenReady = false
+    host.isPlaying = false
+    controller.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+    host.advance(LoggeRythmAutoResumePolicy.GONE_MATCH_MS + 1)
+    controller.onOutputDevicesRemoved(listOf(headphones))
+    host.routed = headphones
+    reconnect(headphones)
+    host.advance(20_000L)
+    assertEquals(0, host.plays)
+    assertEquals(listOf("player-auto-resume-device-unknown"), host.breadcrumbs.map { it.first })
+    assertEquals(LoggeRythmAutoResumePolicy.REASON_GONE_DEVICE_UNKNOWN, host.breadcrumbs.single().second["reason"])
+    assertEquals("", host.breadcrumbs.single().second["gone_types"])
+    assertFalse(controller.hasPending)
+  }
+
+  @Test
+  fun unreadableBluetoothIdentityNeverResumesAndLeavesABreadcrumb() {
+    val blank = device(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+    noisyPause(gone = blank)
+    host.routed = blank
+    reconnect(blank)
+    host.advance(20_000L)
+    assertEquals(0, host.plays)
+    assertTrue(host.failures.isEmpty())
+    val (code, detail) = host.breadcrumbs.single()
+    assertEquals("player-auto-resume-device-unknown", code)
+    assertEquals(LoggeRythmAutoResumePolicy.REASON_GONE_DEVICE_UNKNOWN, detail["reason"])
+    assertEquals(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP.toString(), detail["gone_types"])
+    assertEquals(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP.toString(), detail["added_types"])
+    assertFalse("address and name never reach diagnostics", detail.values.any { it.toString().contains("XX:") })
+    assertFalse(controller.hasPending)
+
+    // known headphones went away, an unreadable Bluetooth device connects: no resume, keep waiting
+    host.breadcrumbs.clear()
+    noisyPause()
+    host.routed = blank
+    reconnect(blank)
+    host.advance(20_000L)
+    assertEquals(0, host.plays)
+    assertEquals(LoggeRythmAutoResumePolicy.REASON_ADDED_DEVICE_UNKNOWN, host.breadcrumbs.single().second["reason"])
+    assertTrue(controller.hasPending)
+  }
+
+  @Test
   fun disabledSettingRemembersNothing() {
     host.enabled = false
     noisyPause()
     assertFalse(controller.hasPending)
     host.enabled = true
-    host.routed = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+    host.routed = headphones
     reconnect()
     host.advance(20_000L)
     assertEquals(0, host.plays)

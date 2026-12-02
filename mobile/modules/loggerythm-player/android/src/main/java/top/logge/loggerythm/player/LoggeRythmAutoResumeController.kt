@@ -76,8 +76,8 @@ internal interface LoggeRythmAutoResumeHost {
   fun nativeRemoteVolumeActive(): Boolean
   fun alarmOwnsPlayback(): Boolean
   fun playbackContext(): LoggeRythmAutoResumeContext.Snapshot
-  /** AudioDeviceInfo type of the device the media route uses now; null when there is none. */
-  fun routedOutputType(): Int?
+  /** The device the media route uses now; null when there is none. */
+  fun routedOutputDevice(): LoggeRythmAutoResumeDevice?
   /** player.play(): the normal audio-focus path. */
   fun play()
   /** A failure for the durable diagnostics outbox (never a user notice). */
@@ -93,20 +93,25 @@ internal interface LoggeRythmAutoResumeHost {
  * service is alive: no manifest Bluetooth receiver, no BLUETOOTH_CONNECT permission.
  *
  * Flow: a Player.Listener reports playWhenReady changes ([onPlayWhenReadyChanged]); a noisy pause
- * leaves a pending pause. The sound-route device callback reports added outputs
- * ([onOutputDevicesAdded]); when [LoggeRythmAutoResumePolicy.decide] says Resume, it waits
- * [LoggeRythmAutoResumePolicy.DEBOUNCE_MS], then re-checks until the new headphones are the routed
- * media device and calls play(). Route timeout, a throwing play() and denied audio focus go to the
- * diagnostics outbox; a successful resume leaves a debug breadcrumb.
+ * leaves a pending pause that remembers which headphones went away: the device routed at the pause
+ * plus headphone removals within [LoggeRythmAutoResumePolicy.GONE_MATCH_MS] before or after it
+ * ([onOutputDevicesRemoved]). The sound-route device callback reports added outputs
+ * ([onOutputDevicesAdded]); when [LoggeRythmAutoResumePolicy.decide] says Resume (the same
+ * headphones are back), it waits [LoggeRythmAutoResumePolicy.DEBOUNCE_MS], then re-checks until
+ * those headphones are the routed media device and calls play(). Route timeout, a throwing play()
+ * and denied audio focus go to the diagnostics outbox; a successful resume and headphones that
+ * cannot be identified leave a breadcrumb.
  */
 internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoResumeHost) {
   private var pending: LoggeRythmAutoResumePause? = null
   private var attempt: Attempt? = null
   private var verification: Verification? = null
   private var released = false
+  /** Headphone-class outputs removed in the last [LoggeRythmAutoResumePolicy.GONE_MATCH_MS]. */
+  private val recentRemovals = ArrayDeque<Pair<Long, LoggeRythmAutoResumeDevice>>()
 
-  /** One reconnect waiting for its route. */
-  private inner class Attempt(val addedAtMs: Long, val headphoneTypes: Set<Int>) : Runnable {
+  /** One reconnect (of the headphones that went away) waiting for its route. */
+  private inner class Attempt(val addedAtMs: Long, val returning: List<LoggeRythmAutoResumeDevice>) : Runnable {
     override fun run() {
       if (attempt !== this || released) return
       checkRoute(this)
@@ -135,17 +140,20 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
         }
       }
     }
+    val enabled = host.isEnabled()
+    val noisy = enabled && !playWhenReady && reason == LoggeRythmAutoResumePolicy.REASON_AUDIO_BECOMING_NOISY
     val next = LoggeRythmAutoResumePolicy.afterPlayWhenReadyChanged(
-      enabled = host.isEnabled(),
+      enabled = enabled,
       playWhenReady = playWhenReady,
       reason = reason,
       nowMs = host.nowMs(),
       privacyGeneration = host.playbackContext().privacyGeneration,
+      goneDevices = if (noisy) devicesGoneAtPause() else emptyList(),
     )
     if (next != null) {
       pending = next
       cancelAttempt()
-      host.log("Noisy pause remembered for auto-resume")
+      host.log("Noisy pause remembered for auto-resume (${next.goneDevices.size} headphone device(s) seen leaving)")
     } else {
       clear("play-when-ready-changed:$reason")
     }
@@ -163,15 +171,33 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
     verification?.let(::verify)
   }
 
-  fun onOutputDevicesAdded(types: Collection<Int>) {
+  /**
+   * Outputs that went away. A headphone removal shortly after the noisy pause is the device that
+   * paused it (Android sends the noisy broadcast before it removes the device); earlier ones are
+   * kept for a pause that follows.
+   */
+  fun onOutputDevicesRemoved(devices: Collection<LoggeRythmAutoResumeDevice>) {
     if (released) return
-    val decision = decide(types)
-    when (decision) {
+    val now = host.nowMs()
+    pruneRemovals(now)
+    val headphones = devices.filter { LoggeRythmAutoResumePolicy.isHeadphoneClass(it.type) }
+    if (headphones.isEmpty()) return
+    headphones.forEach { recentRemovals.addLast(now to it) }
+    val current = pending ?: return
+    if (now - current.pausedAtMs <= LoggeRythmAutoResumePolicy.GONE_MATCH_MS) {
+      pending = current.copy(goneDevices = current.goneDevices + headphones)
+    }
+  }
+
+  fun onOutputDevicesAdded(devices: Collection<LoggeRythmAutoResumeDevice>) {
+    if (released) return
+    val current = pending
+    when (val decision = decide(devices)) {
       LoggeRythmAutoResumeDecision.Resume -> {
         cancelAttempt()
         val next = Attempt(
           addedAtMs = host.nowMs(),
-          headphoneTypes = types.filter(LoggeRythmAutoResumePolicy::isHeadphoneClass).toSet(),
+          returning = LoggeRythmAutoResumePolicy.returningDevices(requireNotNull(current), devices),
         )
         attempt = next
         host.postDelayed(LoggeRythmAutoResumePolicy.DEBOUNCE_MS, next)
@@ -181,7 +207,10 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
         clear("expired")
       }
       is LoggeRythmAutoResumeDecision.Ignore -> {
-        if (pending != null) host.log("Auto-resume ignored: ${decision.reason}")
+        if (current != null) host.log("Auto-resume ignored: ${decision.reason}")
+        if (decision.reason in LoggeRythmAutoResumePolicy.DEVICE_UNKNOWN_REASONS) {
+          reportUnknownDevice(decision.reason, requireNotNull(current), devices)
+        }
         if (!decision.keepsPending) clear(decision.reason)
       }
     }
@@ -193,7 +222,54 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
     released = true
   }
 
-  private fun decide(types: Collection<Int>): LoggeRythmAutoResumeDecision {
+  /** The routed device (when it is still the headphones) plus headphone removals just before. */
+  private fun devicesGoneAtPause(): List<LoggeRythmAutoResumeDevice> {
+    val now = host.nowMs()
+    pruneRemovals(now)
+    val removed = recentRemovals.map { it.second }
+    val routed = try {
+      host.routedOutputDevice()
+    } catch (error: Throwable) {
+      // the removals (also the ones still to come) may identify the device; the cause is reported
+      host.reportFailure(
+        CODE_ROUTE_UNRESOLVED,
+        mapOf("error" to describe(error), "stage" to "noisy-pause", "removed_count" to removed.size.toLong()),
+      )
+      null
+    }
+    return listOfNotNull(routed) + removed
+  }
+
+  private fun pruneRemovals(now: Long) {
+    while (recentRemovals.isNotEmpty() &&
+      now - recentRemovals.first().first > LoggeRythmAutoResumePolicy.GONE_MATCH_MS
+    ) {
+      recentRemovals.removeFirst()
+    }
+  }
+
+  /** Bluetooth headphones without a readable address or name: never resumed, always recorded. */
+  private fun reportUnknownDevice(
+    reason: String,
+    pause: LoggeRythmAutoResumePause,
+    added: Collection<LoggeRythmAutoResumeDevice>,
+  ) {
+    host.breadcrumb(
+      CODE_DEVICE_UNKNOWN,
+      mapOf(
+        "reason" to reason,
+        "gone_types" to typeList(pause.goneDevices),
+        "added_types" to typeList(added),
+        "paused_for_ms" to host.nowMs() - pause.pausedAtMs,
+        "level" to "info",
+      ),
+    )
+  }
+
+  private fun typeList(devices: Collection<LoggeRythmAutoResumeDevice>): String =
+    devices.map { it.type }.sorted().joinToString(",")
+
+  private fun decide(added: Collection<LoggeRythmAutoResumeDevice>): LoggeRythmAutoResumeDecision {
     val player = host.playerFacts()
     val context = host.playbackContext()
     return LoggeRythmAutoResumePolicy.decide(
@@ -201,7 +277,7 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
         enabled = host.isEnabled(),
         pending = pending,
         nowMs = host.nowMs(),
-        addedOutputTypes = types,
+        addedOutputs = added,
         hasCurrentItem = player.hasCurrentItem,
         playWhenReady = player.playWhenReady,
         carMode = host.carMode(),
@@ -215,7 +291,7 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
 
   private fun checkRoute(current: Attempt) {
     // anything may have changed during the debounce: run the whole policy again
-    when (val decision = decide(current.headphoneTypes)) {
+    when (val decision = decide(current.returning)) {
       LoggeRythmAutoResumeDecision.Resume -> Unit
       LoggeRythmAutoResumeDecision.Expired -> {
         clear("expired")
@@ -228,19 +304,19 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
       }
     }
     val elapsed = host.nowMs() - current.addedAtMs
-    val routedType = try {
-      host.routedOutputType()
+    val routed = try {
+      host.routedOutputDevice()
     } catch (error: Throwable) {
       val pausedFor = pending?.let { host.nowMs() - it.pausedAtMs }
       clear("route-unresolved")
       host.reportFailure(
         CODE_ROUTE_UNRESOLVED,
-        mapOf("error" to describe(error), "elapsed_ms" to elapsed, "paused_for_ms" to pausedFor),
+        mapOf("error" to describe(error), "stage" to "route-check", "elapsed_ms" to elapsed, "paused_for_ms" to pausedFor),
       )
       return
     }
-    when (val step = LoggeRythmAutoResumePolicy.routeStep(routedType, current.headphoneTypes, elapsed)) {
-      LoggeRythmAutoResumeRouteStep.Play -> resume(requireNotNull(routedType))
+    when (val step = LoggeRythmAutoResumePolicy.routeStep(routed, current.returning, elapsed)) {
+      LoggeRythmAutoResumeRouteStep.Play -> resume(requireNotNull(routed).type)
       is LoggeRythmAutoResumeRouteStep.Wait -> host.postDelayed(step.delayMs, current)
       LoggeRythmAutoResumeRouteStep.Timeout -> {
         val pausedFor = pending?.let { host.nowMs() - it.pausedAtMs }
@@ -248,8 +324,8 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
         host.reportFailure(
           CODE_ROUTE_TIMEOUT,
           mapOf(
-            "added_types" to current.headphoneTypes.sorted().joinToString(","),
-            "routed_type" to routedType?.toLong(),
+            "added_types" to typeList(current.returning),
+            "routed_type" to routed?.type?.toLong(),
             "elapsed_ms" to elapsed,
             "paused_for_ms" to pausedFor,
           ),
@@ -338,5 +414,6 @@ internal class LoggeRythmAutoResumeController(private val host: LoggeRythmAutoRe
     const val CODE_FOCUS_DENIED = "player-auto-resume-focus-denied"
     const val CODE_START_TIMEOUT = "player-auto-resume-start-timeout"
     const val CODE_RESUMED = "player-auto-resume-resumed"
+    const val CODE_DEVICE_UNKNOWN = "player-auto-resume-device-unknown"
   }
 }

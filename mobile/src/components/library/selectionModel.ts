@@ -96,8 +96,12 @@ export interface QueueBatchDeps {
   playNext: (track: Track) => Promise<void>;
   /** Appends one track behind the manual queue items (starts it when idle). */
   addToQueue: (track: Track) => Promise<void>;
-  /** True while nothing is loaded, so the first call starts playback. */
-  queueIdle: () => boolean;
+  /**
+   * Local queue only: true while nothing is loaded, so the first call starts
+   * playback. Null for a Jam / Connect target (see `queueBatchRoute` in
+   * trackActions), whose queue the local idle state says nothing about.
+   */
+  queueIdle: (() => boolean) | null;
 }
 
 /** A queue batch stopped part-way; `done` tracks are already in the queue. */
@@ -129,14 +133,21 @@ export function queueBatchPlan(
   return [...tracks].reverse();
 }
 
-/** Runs the plan one call at a time through the existing queue controller APIs. */
+/** Runs the plan one call at a time through the single-track queue calls of one target. */
 export async function runQueueBatch(
   mode: QueueBatchMode,
   tracks: readonly Track[],
   deps: QueueBatchDeps,
 ): Promise<number> {
   if (tracks.length === 0) throw new Error('Nothing selected to queue');
-  const plan = queueBatchPlan(mode, tracks, deps.queueIdle());
+  // A Jam / Connect "next" insert also lands right after the current item, so
+  // it goes in reverse; only the local queue has an idle state to consult.
+  const plan =
+    deps.queueIdle === null
+      ? mode === 'next'
+        ? [...tracks].reverse()
+        : [...tracks]
+      : queueBatchPlan(mode, tracks, deps.queueIdle());
   const call = mode === 'next' ? deps.playNext : deps.addToQueue;
   let done = 0;
   for (const track of plan) {

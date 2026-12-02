@@ -67,7 +67,7 @@ import {
 import { usePlaylistMutations } from '../components/library/usePlaylistMutations';
 import { usePlaylistOffline } from '../components/library/usePlaylistOffline';
 import type { OfflinePlaylistControlCopy } from '../components/offline/OfflinePlaylistControl';
-import { showTrackActions } from '../components/trackActions';
+import { queueBatchRoute, showTrackActions } from '../components/trackActions';
 import { ActionButton, AppText, EmptyState, IconButton, TrackRowSkeleton } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import {
@@ -86,9 +86,6 @@ import { useOfflineDownloads } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
 import { activeConnectRouter } from '../connect/activeConnect';
 import {
-  addToQueue,
-  getQueueSnapshot,
-  playNext,
   playSmartShuffle,
   playTrackRow,
   playTracks,
@@ -596,11 +593,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     const batch = selectedTracks();
     setSelectionError(null);
     setSelectionPending(mode === 'next' ? 'next' : 'append');
-    runQueueBatch(mode, batch, {
-      playNext,
-      addToQueue,
-      queueIdle: () => getQueueSnapshot().activeIndex === null,
-    })
+    // Same Jam / Connect / local routing as the single-track sheet.
+    runQueueBatch(mode, batch, queueBatchRoute())
       .then((count) => {
         finishSelection(
           mode === 'next'
