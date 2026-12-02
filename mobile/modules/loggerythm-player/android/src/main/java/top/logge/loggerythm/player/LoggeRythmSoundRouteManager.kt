@@ -66,9 +66,21 @@ internal class LoggeRythmSoundRouteManager(
   private var error: String? = null
   private var started = false
 
+  /**
+   * Output devices that were just added (AudioDeviceInfo types), for the auto-resume controller.
+   * Shares this manager's single AudioDeviceCallback instead of registering a second one. Note
+   * that registering the callback reports every present device once.
+   */
+  var onOutputDevicesAdded: ((List<Int>) -> Unit)? = null
+
   private val refreshRunnable = Runnable { refreshRoute() }
   private val deviceCallback = object : AudioDeviceCallback() {
-    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = scheduleRefresh()
+    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+      scheduleRefresh()
+      val outputs = addedDevices.filter { it.isSink }.map { it.type }
+      if (outputs.isNotEmpty()) onOutputDevicesAdded?.invoke(outputs)
+    }
+
     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = scheduleRefresh()
   }
 
@@ -156,19 +168,29 @@ internal class LoggeRythmSoundRouteManager(
     }
   }
 
-  private fun resolveRoute(): LoggeRythmOutputRoute {
-    if (uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_CAR) {
-      return LoggeRythmOutputRoutes.CAR
-    }
-    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+  fun isCarMode(): Boolean = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_CAR
+
+  /**
+   * AudioDeviceInfo type of the device media is routed to right now, or null when Android reports
+   * none (e.g. while a Bluetooth device is still connecting). Before Android 13 there is no routing
+   * query; the highest-priority connected output stands in for it.
+   */
+  fun mediaRouteDeviceType(): Int? = mediaRouteDevice()?.type
+
+  private fun mediaRouteDevice(): AudioDeviceInfo? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       audioManager.getAudioDevicesForAttributes(mediaAttributes).firstOrNull()
-        ?: throw LoggeRythmAudioEffectException("audio-route-empty")
     } else {
       audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         .filter { LoggeRythmOutputRoutes.routePriority(it.type) != Int.MAX_VALUE }
         .minByOrNull { LoggeRythmOutputRoutes.routePriority(it.type) }
-        ?: throw LoggeRythmAudioEffectException("audio-route-empty")
     }
+
+  private fun resolveRoute(): LoggeRythmOutputRoute {
+    if (isCarMode()) {
+      return LoggeRythmOutputRoutes.CAR
+    }
+    val device = mediaRouteDevice() ?: throw LoggeRythmAudioEffectException("audio-route-empty")
     val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address.orEmpty() else ""
     return LoggeRythmOutputRoutes.fromDevice(
       type = device.type,

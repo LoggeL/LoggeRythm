@@ -72,6 +72,7 @@ vi.mock('../components/profile/ProfileSections', () => ({
   ProfileEditForm: 'ProfileEditForm',
 }));
 vi.mock('../components/profile/AutoplayPanel', () => ({ default: 'AutoplayPanel' }));
+vi.mock('../components/profile/AutoResumeHeadphonesPanel', () => ({ default: 'AutoResumeHeadphonesPanel' }));
 vi.mock('../components/hidden/HiddenItemsPanel', () => ({ default: 'HiddenItemsPanel' }));
 vi.mock('../components/profile/ReleaseNotificationsPanel', () => ({ default: 'ReleaseNotificationsPanel' }));
 vi.mock('../components/profile/PlaybackSettingsPanel', () => ({ default: 'PlaybackSettingsPanel' }));
@@ -183,6 +184,7 @@ describe('thematic profile settings screens', () => {
     const playbackPanel = nodes.find((el) => el.type === 'PlaybackSettingsPanel');
     expect(playbackPanel?.props.hideHeader).toBe(true);
     expect(nodes.some((el) => el.type === 'AutoplayPanel')).toBe(true);
+    expect(nodes.some((el) => el.type === 'AutoResumeHeadphonesPanel')).toBe(true);
     // „Ausgeblendete Inhalte" (Nicht interessiert) is managed here as well.
     expect(nodes.some((el) => el.type === 'HiddenItemsPanel')).toBe(true);
     // Sleep timer and Equalizer & Effects live in the Now Playing player only.

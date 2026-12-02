@@ -18,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -368,6 +369,10 @@ class LoggeRythmMediaLibraryService :
   private lateinit var mixer: LoggeRythmMixer
   private val audioEffects = LoggeRythmAudioEffectsController()
   private lateinit var soundRoutes: LoggeRythmSoundRouteManager
+  /** "Weiterspielen, wenn Kopfhörer verbunden werden": only while this service is alive. */
+  private lateinit var autoResume: LoggeRythmAutoResumeController
+  /** Set while the music alarm's queue plays; cleared when the alarm is stopped. */
+  private var alarmPlaybackActive = false
   private val mainHandler = Handler(Looper.getMainLooper())
   /**
    * One FIFO for every service-owned queue replacement (voice, car/Assistant, music alarm), so a
@@ -558,6 +563,7 @@ class LoggeRythmMediaLibraryService :
 
     override fun resetForAccountBoundary() {
       if (serviceDestroyed) return
+      autoResume.cancel("account-boundary")
       // The diagnostics consent and outbox belong to the process, not to this service: the RN
       // module resets them itself (LoggeRythmPlayerModule.resetDiagnosticsForAccountBoundary),
       // inside its try/reject, because the consent write is file I/O that can fail.
@@ -661,6 +667,71 @@ class LoggeRythmMediaLibraryService :
     }
   }
 
+  /** Feeds the auto-resume controller: noisy pauses, stops, queue clears, play verification. */
+  private val autoResumeListener = object : Player.Listener {
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      autoResume.onPlayWhenReadyChanged(playWhenReady, reason)
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState == Player.STATE_IDLE) autoResume.cancel("stopped")
+      autoResume.onPlayerChanged()
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+      if (timeline.isEmpty) autoResume.cancel("queue-cleared")
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) = autoResume.onPlayerChanged()
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) =
+      autoResume.onPlayerChanged()
+  }
+
+  private val autoResumeHost = object : LoggeRythmAutoResumeHost {
+    override fun nowMs(): Long = SystemClock.elapsedRealtime()
+
+    override fun postDelayed(delayMs: Long, task: Runnable) {
+      mainHandler.postDelayed(task, delayMs)
+    }
+
+    override fun removeCallbacks(task: Runnable) = mainHandler.removeCallbacks(task)
+
+    override fun isEnabled(): Boolean = LoggeRythmAutoResumeSettings.isEnabled(this@LoggeRythmMediaLibraryService)
+
+    override fun playerFacts() = LoggeRythmAutoResumePlayerFacts(
+      hasCurrentItem = player.currentMediaItem != null,
+      playWhenReady = player.playWhenReady,
+      isPlaying = player.isPlaying,
+      suppressionReason = player.playbackSuppressionReason,
+    )
+
+    override fun carMode(): Boolean = soundRoutes.isCarMode()
+
+    override fun nativeRemoteVolumeActive(): Boolean = sessionPlayer.remoteVolumeState().active
+
+    override fun alarmOwnsPlayback(): Boolean =
+      alarmPlaybackActive && player.currentMediaItem?.mediaId?.startsWith("alarm:") == true
+
+    override fun playbackContext() = LoggeRythmAutoResumeContext.snapshot()
+
+    override fun routedOutputType(): Int? = soundRoutes.mediaRouteDeviceType()
+
+    override fun play() = player.play()
+
+    override fun reportFailure(code: String, detail: Map<String, Any?>) {
+      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, detail)
+    }
+
+    override fun breadcrumb(code: String, detail: Map<String, Any?>) {
+      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, detail)
+    }
+
+    override fun log(message: String) {
+      Log.i(TAG, message)
+    }
+  }
+
   override fun onCreate() {
     super.onCreate()
     playerCache = LoggeRythmPlayerCache(this)
@@ -692,6 +763,11 @@ class LoggeRythmMediaLibraryService :
     syncAudioSessionId(player.audioSessionId)
     // Equalizer/bass boost remembered per output route; applies on its own, without JS.
     soundRoutes = LoggeRythmSoundRouteManager(this, mainHandler, audioEffects)
+    // Auto-resume shares the sound route's AudioDeviceCallback (no second callback, no Bluetooth
+    // receiver or permission): it works only while this service is alive.
+    autoResume = LoggeRythmAutoResumeController(autoResumeHost)
+    player.addListener(autoResumeListener)
+    soundRoutes.onOutputDevicesAdded = autoResume::onOutputDevicesAdded
     soundRoutes.start()
     persistedCoordinator = LoggeRythmPersistedPlayerCoordinator(
       context = this,
@@ -868,7 +944,10 @@ class LoggeRythmMediaLibraryService :
     crossfadeController.release()
     djController.release()
     visualizerController.release()
+    soundRoutes.onOutputDevicesAdded = null
     soundRoutes.stop()
+    autoResume.release()
+    player.removeListener(autoResumeListener)
     audioEffects.release()
     remoteCommandInstaller.close()
     persistedCoordinator.close()
@@ -2443,6 +2522,9 @@ class LoggeRythmMediaLibraryService :
 
   private fun handleAlarmStop(callback: (Result<Unit>) -> Unit) {
     alarmStartWatch?.cancel()
+    // the alarm's queue may sit in a noisy pause: Schlummern / Aus must not let headphones restart it
+    alarmPlaybackActive = false
+    autoResume.cancel("alarm-stopped")
     mixer.core.cancelOutputFade()
     if (player.isPlaying || player.playWhenReady) player.pause()
     callback(Result.success(Unit))
@@ -2509,6 +2591,7 @@ class LoggeRythmMediaLibraryService :
     admitQueueReplacement(onFailure = { error -> onStarted(Result.failure(error)) }) {
       val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
       alarmStartWatch?.cancel()
+      alarmPlaybackActive = true
       player.setMediaItems(mediaItems, 0, 0L)
       mixer.core.startOutputFadeIn(LoggeRythmAlarmSchedule.FADE_IN_MS)
       player.prepare()

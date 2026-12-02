@@ -22,6 +22,7 @@ import { useLocaleRevision } from './localization/LocaleProvider';
 import { accountStrings } from './screens/accountStrings';
 import { partyErrorDetail } from './party/partyErrors';
 import { partySession } from './party/partyRuntime';
+import { startAutoResumeContextSync } from './player/autoResumeContextSync';
 import { reportPlayerNotice } from './player/notices';
 import {
   LogoutButton,
@@ -319,6 +320,8 @@ function openPartyFromRoot(code: string): void {
 function RealtimeSessionsHost({ accountScope }: { accountScope: string }) {
   useEffect(() => {
     void connectSession().start();
+    // Connect target, Jam guest role and private session for headphone auto-resume.
+    const stopAutoResumeContextSync = startAutoResumeContextSync();
     void partySession()
       .restoreActive()
       .catch((error: unknown) => {
@@ -330,6 +333,7 @@ function RealtimeSessionsHost({ accountScope }: { accountScope: string }) {
         );
       });
     return () => {
+      stopAutoResumeContextSync();
       connectSession().stop();
     };
   }, [accountScope]);

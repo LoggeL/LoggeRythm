@@ -372,6 +372,8 @@ class LoggeRythmPlayerModule(
         if (previousBinding != null && previousBinding != setup.sessionBinding) {
           artworkPaletteExtractor.clearCache()
           LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+          // Connect/Jam/private-session flags of the old account; voids any pending auto-resume.
+          LoggeRythmAutoResumeContext.resetForAccountBoundary()
           try {
             resetDiagnosticsForAccountBoundary()
             // The music alarm plays a source of the old account: it must not ring into this one.
@@ -531,6 +533,8 @@ class LoggeRythmPlayerModule(
       }
       artworkPaletteExtractor.clearCache()
       LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+      // Connect/Jam/private-session flags of the old account; voids any pending auto-resume.
+      LoggeRythmAutoResumeContext.resetForAccountBoundary()
       LoggeRythmMediaSessionServiceBridge.resetRemoteCommands()
       try {
         resetDiagnosticsForAccountBoundary()
@@ -580,6 +584,8 @@ class LoggeRythmPlayerModule(
       active.clearMediaItems()
       artworkPaletteExtractor.clearCache()
       LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
+      // Connect/Jam/private-session flags of the old account; voids any pending auto-resume.
+      LoggeRythmAutoResumeContext.resetForAccountBoundary()
       resetDiagnosticsForAccountBoundary()
       // Cache invalidation and credential-vault invalidation share this main-thread
       // admission point, so no new playback request can observe stale credentials.
@@ -1160,6 +1166,57 @@ class LoggeRythmPlayerModule(
     settleDiagnostics(promise) {
       LoggeRythmReleaseNotifySettings.setEnabled(reactApplicationContext, enabled)
       LoggeRythmReleaseNotifySettings.isEnabled(reactApplicationContext)
+    }
+  }
+
+  // ---- auto-resume on headphones ----------------------------------------------------------------
+  // Device-local, works without the media service. The resume itself only happens while the
+  // playback service is alive (LoggeRythmAutoResumeController); there is no Bluetooth receiver.
+
+  /** "Weiterspielen, wenn Kopfhörer verbunden werden": device-local, default off. */
+  @ReactMethod
+  fun getAutoResumeOnHeadphones(promise: Promise) {
+    settleAutoResume(promise) { LoggeRythmAutoResumeSettings.isEnabled(reactApplicationContext) }
+  }
+
+  @ReactMethod
+  fun setAutoResumeOnHeadphones(enabled: Boolean, promise: Promise) {
+    settleAutoResume(promise) {
+      LoggeRythmAutoResumeSettings.setEnabled(reactApplicationContext, enabled)
+      LoggeRythmAutoResumeSettings.isEnabled(reactApplicationContext)
+    }
+  }
+
+  /**
+   * What owns playback on the JS side: a remote Connect target, a Jam guest role, a private
+   * session (a toggle voids a pending auto-resume). Resolves to the stored context.
+   */
+  @ReactMethod
+  fun setAutoResumePlaybackContext(
+    remoteConnect: Boolean,
+    partyGuest: Boolean,
+    privateSession: Boolean,
+    promise: Promise,
+  ) {
+    settleAutoResume(promise) {
+      val stored = LoggeRythmAutoResumeContext.update(remoteConnect, partyGuest, privateSession)
+      Arguments.createMap().apply {
+        putBoolean("remoteConnect", stored.remoteConnect)
+        putBoolean("partyGuest", stored.partyGuest)
+        putBoolean("privateSession", stored.privateSession)
+      }
+    }
+  }
+
+  private fun settleAutoResume(promise: Promise, action: () -> Any) {
+    try {
+      promise.resolve(action())
+    } catch (error: Exception) {
+      promise.reject(
+        "auto-resume-settings-failed",
+        "${error.javaClass.simpleName}: ${error.message ?: "no message"}",
+        error,
+      )
     }
   }
 
