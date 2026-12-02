@@ -17,6 +17,7 @@ const catalogs = {
       hideFailed: 'Ausblenden fehlgeschlagen.',
       undoFailed: 'Rückgängig machen fehlgeschlagen.',
       skipFailed: 'Ausgeblendet, aber der Titel konnte nicht übersprungen werden.',
+      refreshFailed: 'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden.',
     },
     manage: {
       title: 'Ausgeblendete Inhalte',
@@ -55,6 +56,7 @@ const catalogs = {
       hideFailed: 'Could not hide.',
       undoFailed: 'Could not undo.',
       skipFailed: 'Hidden, but the track could not be skipped.',
+      refreshFailed: 'Saved, but mixes and recommendations could not be refreshed.',
     },
     manage: {
       title: 'Hidden content',

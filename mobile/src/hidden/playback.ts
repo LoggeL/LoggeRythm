@@ -4,7 +4,12 @@ import { activePartyRouter } from '../party/activeParty';
 import { getQueueSnapshot, next } from '../player/controller';
 import { mediaItemIsRadio, mediaItemToTrack } from '../player/mediaItem';
 import type { MediaItem } from '../player/player';
-import { queueContextOf, queueOriginOf } from '../player/queueContract';
+import {
+  queueContextOf,
+  queueIsRadioSeedOf,
+  queueIsRecommendationOf,
+  queueOriginOf,
+} from '../player/queueContract';
 import type { HiddenTarget } from './api';
 
 /**
@@ -13,9 +18,16 @@ import type { HiddenTarget } from './api';
  * context), a Home mix/mood/Release Radar shelf (`home`) or playlist
  * suggestions (`discover`). "Play next"/"Add to queue" entries are manual and
  * an album, playlist, search or artist page is explicit, so those never skip.
+ * The seed of a track radio (the song tapped in Search or asked for by voice)
+ * carries the radio marker and context too, but the user picked it: it is
+ * marked as the radio seed and never skips; the radio songs after it do.
+ * Smart Shuffle suggestions keep the playlist's context but carry the
+ * `queueRecommendation` marker, so they skip as well.
  */
 export function isRecommendationQueueItem(item: MediaItem): boolean {
   if (queueOriginOf(item) === 'manual') return false;
+  if (queueIsRadioSeedOf(item)) return false;
+  if (queueIsRecommendationOf(item)) return true;
   if (mediaItemIsRadio(item)) return true;
   const context = queueContextOf(item);
   return context !== null

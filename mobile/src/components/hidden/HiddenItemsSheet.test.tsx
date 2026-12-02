@@ -12,6 +12,7 @@ import { HiddenItemsPanelView, hiddenSummaryText } from './HiddenItemsPanel';
 const mocks = vi.hoisted(() => ({
   unhideItem: vi.fn(async (_kind: string, _id: string) => undefined),
   invalidate: vi.fn(async (_client: unknown, _scope: string) => undefined),
+  removeFromHiddenCache: vi.fn(),
   hidden: {
     isPending: false,
     isError: false,
@@ -51,6 +52,7 @@ vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ client: true 
 vi.mock('../../hidden/api', () => ({ unhideItem: mocks.unhideItem }));
 vi.mock('../../hidden/queries', () => ({
   invalidateAfterHiddenChange: mocks.invalidate,
+  removeFromHiddenCache: mocks.removeFromHiddenCache,
   useHiddenItems: () => mocks.hidden,
   useHiddenScope: () => mocks.scope,
   hiddenCounts: vi.fn(),
@@ -168,7 +170,9 @@ describe('HiddenItemsSheet', () => {
     mocks.scope = 'account-7';
     mocks.unhideItem.mockReset();
     mocks.unhideItem.mockResolvedValue(undefined);
-    mocks.invalidate.mockClear();
+    mocks.invalidate.mockReset();
+    mocks.invalidate.mockResolvedValue(undefined);
+    mocks.removeFromHiddenCache.mockClear();
     mocks.hidden = {
       isPending: false,
       isError: false,
@@ -185,8 +189,30 @@ describe('HiddenItemsSheet', () => {
     expect(renderSheet().props.busyKey).toBe('track:100');
     await vi.waitFor(() => expect(renderSheet().props.busyKey).toBeNull());
     expect(mocks.unhideItem).toHaveBeenCalledExactlyOnceWith('track', '100');
+    expect(mocks.removeFromHiddenCache).toHaveBeenCalledExactlyOnceWith(
+      { client: true },
+      'account-7',
+      TRACK,
+    );
     expect(mocks.invalidate).toHaveBeenCalledExactlyOnceWith({ client: true }, 'account-7');
     expect(renderSheet().props.error).toBeNull();
+  });
+
+  it('frees the row as soon as the server stored it, without waiting for the refetch', async () => {
+    mocks.invalidate.mockReturnValue(new Promise<undefined>(() => undefined));
+    (renderSheet().props.onUnhide as (item: HiddenItem) => void)(TRACK);
+    await vi.waitFor(() => expect(renderSheet().props.busyKey).toBeNull());
+    expect(mocks.removeFromHiddenCache).toHaveBeenCalledOnce();
+    expect(mocks.invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('shows a failed background refresh instead of swallowing it', async () => {
+    mocks.invalidate.mockRejectedValue(new Error('cache gone'));
+    (renderSheet().props.onUnhide as (item: HiddenItem) => void)(TRACK);
+    await vi.waitFor(() => expect(renderSheet().props.error).not.toBeNull());
+    expect(renderSheet().props.error).toBe(
+      'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)',
+    );
   });
 
   it('keeps a failed unhide visible instead of swallowing it', async () => {
@@ -195,6 +221,7 @@ describe('HiddenItemsSheet', () => {
     await vi.waitFor(() => expect(renderSheet().props.error).not.toBeNull());
     expect(renderSheet().props.error).toBe('Konnte nicht wieder angezeigt werden. (HTTP 502)');
     expect(mocks.invalidate).not.toHaveBeenCalled();
+    expect(mocks.removeFromHiddenCache).not.toHaveBeenCalled();
   });
 
   it('turns a failed load into an error with the cause and a retry', () => {
@@ -216,7 +243,9 @@ describe('HiddenItemsSheet', () => {
 
   it('unhideHiddenItem propagates a server failure', async () => {
     mocks.unhideItem.mockRejectedValue(new Error('HTTP 401'));
-    await expect(unhideHiddenItem({} as never, 'account-7', TRACK)).rejects.toThrow('HTTP 401');
+    await expect(unhideHiddenItem({} as never, 'account-7', TRACK, vi.fn())).rejects.toThrow(
+      'HTTP 401',
+    );
   });
 });
 

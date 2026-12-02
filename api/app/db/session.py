@@ -1,7 +1,9 @@
 """SQLAlchemy 2.0 engine, session factory, declarative base and FastAPI dependency."""
+import sqlite3
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from ..config import DATABASE_URL
@@ -11,6 +13,30 @@ from ..config import DATABASE_URL
 _connect_args = (
     {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 )
+
+# SQLite's built-in lower()/LIKE only fold ASCII, so "Ärzte" never matches
+# "ärzte". Every SQLite connection (the app engine and test engines alike)
+# gets a Unicode-aware casefold function for case-insensitive search instead.
+SQLITE_CASEFOLD_FUNCTION = "lr_casefold"
+
+
+def _sqlite_casefold(value: object) -> str | None:
+    if value is None:
+        return None  # SQL NULL stays NULL, like the built-in lower().
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{SQLITE_CASEFOLD_FUNCTION}() expects TEXT, got {type(value).__name__}"
+        )
+    return value.casefold()
+
+
+@event.listens_for(Engine, "connect")
+def _register_sqlite_functions(dbapi_connection, _connection_record) -> None:
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        dbapi_connection.create_function(
+            SQLITE_CASEFOLD_FUNCTION, 1, _sqlite_casefold, deterministic=True
+        )
+
 
 engine = create_engine(DATABASE_URL, connect_args=_connect_args, future=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

@@ -491,7 +491,7 @@ class ChillMixShelfTests(DeezerDataTestCase):
 
     def chill_ids(self, user: object | None, day: tuple[int, int, int]) -> list[str]:
         with patch.object(home, "date", _date_on(*day)):
-            shelves = home._build_mixes(user, object())
+            shelves = home._build_mixes(user, object(), hidden_artist_ids=frozenset())
         self.assertEqual([shelf.key for shelf in shelves], ["chill"])
         self.assertEqual(shelves[0].title, "Entspannt am Abend")
         return [track.id for track in shelves[0].tracks]
@@ -571,7 +571,7 @@ class ChillMixShelfTests(DeezerDataTestCase):
         # "chill" only has a user playlist, "relax" nothing at all.
         self.data.searches["chill"] = [_playlist(900, "Max Mustermann")]
         with patch.object(home, "_chart_tracks", return_value=[]) as chart:
-            self.assertEqual(home._build_mixes(SimpleNamespace(id=7), object()), [])
+            self.assertEqual(home._build_mixes(SimpleNamespace(id=7), object(), hidden_artist_ids=frozenset()), [])
         chart.assert_called_once_with(0)
         self.assertEqual(self.data.searched(), ["chill", "relax", "party", "dance"])
         self.assertEqual(self.data.get_calls, [])

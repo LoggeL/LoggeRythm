@@ -73,6 +73,7 @@ import {
   smartShuffleOrder,
   uniqueTracksNotInQueue,
   withQueueProductMetadata,
+  withQueueRadioSeed,
   withQueueRecommendation,
   type QueueContext,
   type QueueContextMetadata,
@@ -508,10 +509,17 @@ async function replaceQueueAndPlay(
   tracks: Track[],
   startIndex: number,
   opts: PlayTracksOptions,
+  /** Mark the single queued track as the explicitly chosen seed of a track radio. */
+  markRadioSeed = false,
 ): Promise<number> {
   if (tracks.length === 0) throw new Error('playTracks called with an empty track list');
   if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= tracks.length) {
     throw new Error(`playTracks startIndex ${startIndex} is outside a ${tracks.length}-track queue`);
+  }
+  if (markRadioSeed && (tracks.length !== 1 || opts.radio !== true || opts.context.type !== 'radio')) {
+    throw new Error(
+      `A track radio seed must be the only track of a radio queue, got ${tracks.length} track(s) with context ${opts.context.type}`,
+    );
   }
   // The strict branch deliberately contains no await: registry validation and
   // native queue assembly happen in one JavaScript turn, so a stale UI snapshot
@@ -526,16 +534,17 @@ async function replaceQueueAndPlay(
   persistContextShuffleState();
   clearPlayerError();
   Player.setMediaItems(
-    tracks.map((track, index) =>
-      queueMediaItem(track, sources[index], {
+    tracks.map((track, index) => {
+      const item = queueMediaItem(track, sources[index], {
         mediaId: `queue:${generation}:${index}:${track.id}`,
         origin: 'context',
         radio: opts.radio === true,
         context,
         originalContextOrder: index,
         stableId: contextStableId(context, index, track),
-      }),
-    ),
+      });
+      return markRadioSeed ? withQueueRadioSeed(item) : item;
+    }),
     startIndex,
   );
   Player.play();
@@ -733,7 +742,7 @@ export async function playTrackWithRadio(
   }
 
   const context = trackRadioContext(seed);
-  const generation = await replaceQueueAndPlay([seed], 0, { radio: true, context });
+  const generation = await replaceQueueAndPlay([seed], 0, { radio: true, context }, true);
   const seedMediaId = `queue:${generation}:0:${seed.id}`;
 
   let similar: Track[];

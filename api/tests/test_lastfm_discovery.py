@@ -15,6 +15,7 @@ from app.routers import browse, home, radio
 from app.services import deezer, deezer_discovery
 from app.services import deezer_client as dc
 from app.services import discovery, lastfm, lastfm_client, recommend, singleflight_cache
+from app.services.hidden_recommendations import HiddenSets
 from app.services.lastfm_client import LastfmError
 
 
@@ -432,6 +433,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(home, "_user_top_artists", return_value=[("Artist", "42")]),
+            patch.object(home, "hidden_sets", return_value=HiddenSets()),
             patch.object(dc, "_public_get", side_effect=public_get) as request,
         ):
             with self.assertRaises(HTTPException) as caught:

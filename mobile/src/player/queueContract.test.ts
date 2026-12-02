@@ -8,6 +8,7 @@ import {
   manualQueueTailIndex,
   nextOriginalContextOrder,
   queueContextOf,
+  queueIsRadioSeedOf,
   queueOriginalContextOrderOf,
   queueOriginOf,
   queueProductMetadataOf,
@@ -17,6 +18,7 @@ import {
   uniqueTracksNotInQueue,
   withQueueOrigin,
   withQueueProductMetadata,
+  withQueueRadioSeed,
   type QueueContext,
   type QueueOrigin,
 } from './queueContract';
@@ -288,5 +290,20 @@ describe('manual/context queue contract', () => {
     expect(() => restoreUpcomingContext(queue, 0, ['same', 'same'])).toThrow(
       'Queue shuffle restore snapshot contains duplicate stable ids',
     );
+  });
+});
+
+describe('track radio seed marker', () => {
+  it('is absent on ordinary items and true only when marked', () => {
+    const plain = item('plain', 'context');
+    expect(queueIsRadioSeedOf(plain)).toBe(false);
+    const seed = withQueueRadioSeed(plain);
+    expect(queueIsRadioSeedOf(seed)).toBe(true);
+    expect(seed.extras?.retained).toBe('metadata:plain');
+  });
+
+  it('rejects a corrupt marker instead of guessing', () => {
+    const corrupt: MediaItem = { ...item('bad'), extras: { queueRadioSeed: 'yes' } };
+    expect(() => queueIsRadioSeedOf(corrupt)).toThrow('Queue item bad has invalid queueRadioSeed "yes"');
   });
 });

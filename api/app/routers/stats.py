@@ -15,7 +15,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..auth import get_current_user
 from ..db.models import Play, User
-from ..db.session import get_db
+from ..db.session import SQLITE_CASEFOLD_FUNCTION, get_db
 from ..schemas.stats import (
     MAX_SAFE_WIRE_INTEGER,
     HistoryEntry,
@@ -296,6 +296,24 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _casefold_sql(db: Session):
+    """Unicode case-folding SQL function for the session's database dialect.
+
+    SQLite's own lower() only folds ASCII (so "Ärzte" would never match
+    "ärzte"); its connections carry the Unicode ``lr_casefold`` registered in
+    ``db/session.py``. PostgreSQL's lower() is Unicode-aware. Any other dialect
+    is unsupported rather than silently searched ASCII-only.
+    """
+    dialect = db.get_bind().dialect.name
+    if dialect == "sqlite":
+        return getattr(func, SQLITE_CASEFOLD_FUNCTION)
+    if dialect == "postgresql":
+        return func.lower
+    raise RuntimeError(
+        f"History search has no Unicode case folding for database dialect {dialect!r}"
+    )
+
+
 def _history_entry_from_row(p: Play) -> HistoryEntry:
     return HistoryEntry(
         **_recent_play_from_row(p).model_dump(),
@@ -332,11 +350,12 @@ def get_history(
     if q is not None:
         needle = q.strip()
         if needle:
-            pattern = f"%{_escape_like(needle.lower())}%"
+            fold = _casefold_sql(db)
+            pattern = fold(f"%{_escape_like(needle)}%")
             where = where & or_(
-                func.lower(Play.title).like(pattern, escape="\\"),
-                func.lower(Play.artist).like(pattern, escape="\\"),
-                func.lower(Play.album).like(pattern, escape="\\"),
+                fold(Play.title).like(pattern, escape="\\"),
+                fold(Play.artist).like(pattern, escape="\\"),
+                fold(Play.album).like(pattern, escape="\\"),
             )
 
     rows = db.scalars(

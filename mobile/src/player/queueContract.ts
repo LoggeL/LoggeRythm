@@ -432,6 +432,33 @@ export function withQueueRecommendation(item: MediaItem): MediaItem {
   };
 }
 
+const QUEUE_RADIO_SEED_EXTRA = 'queueRadioSeed';
+
+/**
+ * The song a track radio was started from (Search tap, voice „spiel …"). It
+ * carries the radio context like the songs that follow it, but the user chose
+ * it explicitly. Missing means an ordinary item; any value other than `true`
+ * is corrupt.
+ */
+export function queueIsRadioSeedOf(item: MediaItem): boolean {
+  const value = item.extras?.[QUEUE_RADIO_SEED_EXTRA];
+  if (value === undefined) return false;
+  if (value === true) return true;
+  throw new Error(
+    `Queue item ${itemLabel(item)} has invalid ${QUEUE_RADIO_SEED_EXTRA} ${JSON.stringify(value)}`,
+  );
+}
+
+export function withQueueRadioSeed(item: MediaItem): MediaItem {
+  return {
+    ...item,
+    extras: {
+      ...item.extras,
+      [QUEUE_RADIO_SEED_EXTRA]: true,
+    },
+  };
+}
+
 /** One slot of a Smart Shuffle queue: an index into the playlist or the suggestions. */
 export type SmartShuffleSlot =
   | { kind: 'playlist'; index: number }

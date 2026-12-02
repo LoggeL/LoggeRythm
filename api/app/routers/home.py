@@ -149,15 +149,23 @@ def _user_seed_tracks(db: Session, user: User, limit: int = 5) -> list[str]:
     return [str(lk.deezer_id) for lk in likes if lk.deezer_id]
 
 
-def _user_top_artists(db: Session, user: User, limit: int = 3) -> list[tuple[str, str]]:
+def _user_top_artists(
+    db: Session, user: User, *, hidden_artist_ids: frozenset[str], limit: int = 3,
+) -> list[tuple[str, str]]:
     """Most played artists as (name, Deezer artist id); falls back to follows.
 
     Grouped by artist id: similar-artist discovery needs the id, and plays
-    without one (old history) cannot seed it.
+    without one (old history) cannot seed it. Artists the listener marked
+    „Nicht interessiert" never seed recommendations.
     """
+    play_where = [Play.user_id == user.id, Play.artist_id != "", Play.artist != ""]
+    follow_where = [FollowedArtist.user_id == user.id]
+    if hidden_artist_ids:
+        play_where.append(Play.artist_id.not_in(hidden_artist_ids))
+        follow_where.append(FollowedArtist.artist_id.not_in(hidden_artist_ids))
     rows = db.execute(
         select(Play.artist_id, func.max(Play.artist).label("name"), func.count().label("c"))
-        .where(Play.user_id == user.id, Play.artist_id != "", Play.artist != "")
+        .where(*play_where)
         .group_by(Play.artist_id)
         .order_by(func.count().desc(), Play.artist_id)
         .limit(limit)
@@ -167,7 +175,7 @@ def _user_top_artists(db: Session, user: User, limit: int = 3) -> list[tuple[str
         return arts
     follows = db.scalars(
         select(FollowedArtist)
-        .where(FollowedArtist.user_id == user.id)
+        .where(*follow_where)
         .order_by(FollowedArtist.created_at.desc())
         .limit(limit)
     ).all()
@@ -189,11 +197,14 @@ class RadarArtist:
     followed: bool
 
 
-def _radar_artists(db: Session, user: User, limit: int = 60) -> list[RadarArtist]:
+def _radar_artists(
+    db: Session, user: User, *, hidden_artist_ids: frozenset[str], limit: int = 60,
+) -> list[RadarArtist]:
     """The artists the radar should watch, in watch order.
 
     All artists the user played at least twice in the last 90 days (most-played
     first), plus followed artists — capped to bound the per-artist API fan-out.
+    Artists the listener hid („Nicht interessiert") are not watched at all.
     Each entry also carries what a client needs to explain the watch: the
     artist's name, the play count in that window, and whether they are followed.
     """
@@ -251,11 +262,11 @@ def _radar_artists(db: Session, user: User, limit: int = 60) -> list[RadarArtist
         for artist_id, plays in sorted(
             play_counts.items(), key=lambda item: (-item[1], item[0])
         )
-        if plays >= _RADAR_MIN_PLAYS
+        if plays >= _RADAR_MIN_PLAYS and artist_id not in hidden_artist_ids
     ]
     seen: set[str] = set(ids)
     for f in follows[:limit]:
-        if f.artist_id and f.artist_id not in seen:
+        if f.artist_id and f.artist_id not in seen and f.artist_id not in hidden_artist_ids:
             seen.add(f.artist_id)
             ids.append(f.artist_id)
     return [watched(artist_id) for artist_id in ids[:limit]]
@@ -345,13 +356,20 @@ def release_radar(
     """
     if user is None:
         return []
-    artists = _radar_artists(db, user)
     hidden = hidden_sets(db, user.id)
-    return filter_tracks(_assemble_radar(user.id, artists, refresh), hidden)
+    artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
+    return filter_tracks(_assemble_radar(user.id, artists, refresh, hidden=hidden), hidden)
 
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
-                    progressed: Callable[[], None] | None = None) -> list[dict]:
+                    progressed: Callable[[], None] | None = None, *,
+                    hidden: HiddenSets) -> list[dict]:
+    """The unfiltered radar (callers filter per request, so a later unhide
+    shows up without a rebuild); only the listener's visible tracks are preloaded.
+
+    ``hidden`` must be loaded on the request thread: this may run in a
+    snapshot worker, which has no database session.
+    """
     if not artists:
         return []
 
@@ -418,8 +436,9 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
         )
     # Warm the server cache for the newest releases. This only queues work for
     # a background worker and returns; download failures are reported by that
-    # worker (services/radar_preload.py), never through this response.
-    radar_preload.schedule(radar, user_id=user_id)
+    # worker (services/radar_preload.py), never through this response. Hidden
+    # tracks/artists are never shown to this listener, so never downloaded.
+    radar_preload.schedule(filter_tracks(radar, hidden), user_id=user_id)
     return radar
 
 
@@ -441,11 +460,14 @@ _snapshots = CatalogSnapshots()
 @router.get("/release-radar/state", response_model=CatalogState[RadarTrack])
 def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
-    artists = _radar_artists(db, user)
     user_id = user.id
     hidden = hidden_sets(db, user_id)
+    # Hiding a watched artist changes this list and thus rebuilds the snapshot.
+    artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
     state = _snapshots.read(("radar", user_id), (date.today(), tuple(artists)), len(artists),
-                            lambda progress: _assemble_radar(user_id, artists, refresh, progress), refresh=refresh)
+                            lambda progress: _assemble_radar(user_id, artists, refresh, progress,
+                                                             hidden=hidden),
+                            refresh=refresh)
     # Filter the snapshot's public copy, never the stored entry: hiding an
     # artist must take effect on the next poll without rebuilding the radar.
     if state["items"] is not None:
@@ -535,19 +557,33 @@ def because_you_listened(
     plays/follows to seed from, returns an empty list (explicit) — the frontend
     simply won't render the section. Hidden tracks/artists are filtered out.
     """
-    return _filter_shelves(_because_you_listened_shelves(user, db, key), _hidden_for(db, user))
+    hidden = _hidden_for(db, user)
+    return _filter_shelves(
+        _because_you_listened_shelves(user, db, key, hidden_artist_ids=_hidden_artist_ids(hidden)),
+        hidden,
+    )
+
+
+def _hidden_artist_ids(hidden: HiddenSets | None) -> frozenset[str]:
+    """Hidden artist ids for seed selection; signed-out callers hide nothing."""
+    return hidden.artist_ids if hidden is not None else frozenset()
 
 
 def _because_you_listened_shelves(
-    user: User | None, db: Session, key: str | None = None,
+    user: User | None, db: Session, key: str | None = None, *,
+    hidden_artist_ids: frozenset[str],
 ) -> list[Shelf]:
-    """Unfiltered "Weil du … gehört hast" shelves (cacheable across requests)."""
+    """Track-unfiltered "Weil du … gehört hast" shelves (cacheable across requests).
+
+    Hidden artists never seed a shelf; callers that cache the result must key
+    it by ``hidden_artist_ids`` so a hide/unhide picks new seeds.
+    """
     if user is None:
         return []
 
     # Read seeds on the request thread before provider work starts. SQLAlchemy
     # sessions must not be passed to these concurrent jobs.
-    artists = _user_top_artists(db, user, limit=3)
+    artists = _user_top_artists(db, user, hidden_artist_ids=hidden_artist_ids, limit=3)
 
     if key is not None:
         artists = [artist for artist in artists if _because_key(artist[0]) == key]
@@ -582,7 +618,9 @@ def _because_you_listened_shelves(
 # loads (and multiple tabs) don't recompute it every time.
 _MIXES_TTL_SEC = 3600
 _MIXES_CACHE_MAX = 256
-_mixes_cache = SingleFlightTtlCache[str, list[Shelf]](
+# Keyed by (listener, hidden artist ids): hidden artists never seed the
+# "Entdecke Neues" mix, so a hide/unhide must not be served the old seeds.
+_mixes_cache = SingleFlightTtlCache[tuple[str, frozenset[str]], list[Shelf]](
     ttl_seconds=_MIXES_TTL_SEC, max_entries=_MIXES_CACHE_MAX, max_inflight=6,
 )
 
@@ -592,10 +630,13 @@ def mixes(
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ) -> list[Shelf]:
-    cache_key = str(user.id) if user is not None else "anon"
     hidden = _hidden_for(db, user)
+    hidden_artist_ids = _hidden_artist_ids(hidden)
+    cache_key = (str(user.id) if user is not None else "anon", hidden_artist_ids)
     try:
-        shelves = _mixes_cache.get(cache_key, lambda: _build_mixes(user, db))
+        shelves = _mixes_cache.get(
+            cache_key, lambda: _build_mixes(user, db, hidden_artist_ids=hidden_artist_ids)
+        )
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
     return _filter_shelves(shelves, hidden)
@@ -621,9 +662,15 @@ def _chill_draw_seed(user: User | None, day: date) -> str:
     return f"home-mix:chill:{day.isoformat()}:{listener}"
 
 
-def _build_mixes(user: User | None, db: Session, key: str | None = None) -> list[Shelf]:
+def _build_mixes(
+    user: User | None, db: Session, key: str | None = None, *,
+    hidden_artist_ids: frozenset[str],
+) -> list[Shelf]:
     seeds = _user_seed_tracks(db, user)[:3] if user is not None and key in (None, "weekly") else []
-    artists = _user_top_artists(db, user)[:2] if user is not None and key in (None, "discover") else []
+    artists = (
+        _user_top_artists(db, user, hidden_artist_ids=hidden_artist_ids)[:2]
+        if user is not None and key in (None, "discover") else []
+    )
     # Server-local date, like the release radar. Read here on the request
     # thread, where the user object belongs, not inside a provider job.
     chill_seed = _chill_draw_seed(user, date.today())
@@ -722,12 +769,23 @@ def section_keys(group: ShelfGroup, user: User | None = Depends(get_current_user
         return [chart["key"] for chart in _CHART_COLLECTIONS]
     if group == "mixes":
         return ["weekly", "chill", "discover"] if user else ["chill", "discover"]
-    return [_because_key(name) for name, _id in _user_top_artists(db, user, limit=3)] if user else []
+    if user is None:
+        return []
+    hidden_artist_ids = hidden_sets(db, user.id).artist_ids
+    return [
+        _because_key(name)
+        for name, _id in _user_top_artists(db, user, hidden_artist_ids=hidden_artist_ids, limit=3)
+    ]
 
 
 @router.get("/sections/{group}/items", response_model=list[Shelf])
 def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_current_user_optional),
                   db: Session = Depends(get_db)) -> list[Shelf]:
+    # Charts are browsed explicitly and stay complete; mixes and "because"
+    # rails are recommendations and drop the listener's hidden items.
+    hidden = _hidden_for(db, user) if group != "charts" else None
+    hidden_artist_ids = _hidden_artist_ids(hidden)
+
     def load() -> list[Shelf]:
         if group == "charts":
             chart = next((item for item in _CHART_COLLECTIONS if item["key"] == key), None)
@@ -737,17 +795,18 @@ def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_c
             return [Shelf(key=key, title=chart["title"], subtitle=chart["subtitle"],
                           cover=_cover_of(tracks), tracks=tracks)] if tracks else []
         if group == "because":
-            return _because_you_listened_shelves(user, db, key)
+            return _because_you_listened_shelves(
+                user, db, key, hidden_artist_ids=hidden_artist_ids,
+            )
         if key not in ("weekly", "chill", "discover", "top"):
             return []
-        return _build_mixes(user, db, key)
+        return _build_mixes(user, db, key, hidden_artist_ids=hidden_artist_ids)
 
     owner = user.id if user and group != "charts" else None
-    # Charts are browsed explicitly and stay complete; mixes and "because"
-    # rails are recommendations and drop the listener's hidden items.
-    hidden = _hidden_for(db, user) if group != "charts" else None
+    # Hidden artists change which artists seed a shelf, so they are part of the key.
+    cache_key = (owner, group, key, date.today(), hidden_artist_ids)
     try:
-        shelves = _section_cache.get((owner, group, key, date.today()), load)
+        shelves = _section_cache.get(cache_key, load)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
     return _filter_shelves(shelves, hidden)

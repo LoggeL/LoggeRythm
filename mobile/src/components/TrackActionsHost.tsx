@@ -414,6 +414,20 @@ export default function TrackActionsHost() {
     actionRequest.onError(message);
   };
 
+  // Background refetch of the hidden list and recommendations after a stored
+  // hide/unhide. Its failure is still shown, without delaying the action.
+  const refreshAfterHiddenChange = (
+    actionRequest: NonNullable<typeof request>,
+    scope: string,
+  ) => {
+    void invalidateAfterHiddenChange(queryClient, scope).catch((error: unknown) => {
+      reportHiddenFailure(
+        actionRequest,
+        `${hiddenStrings.actions.refreshFailed} (${errorDetail(error)})`,
+      );
+    });
+  };
+
   // „Nicht interessiert": hide the track or its artist from recommendations,
   // then skip it when it is playing because a radio/mix/Autoplay chose it.
   const runHide = (action: HideAction) => {
@@ -435,8 +449,10 @@ export default function TrackActionsHost() {
     setRuntimeError(null);
     setPendingAction({ requestId: actionRequest.requestId, action });
     void hideItem(target)
-      .then(async () => {
-        await invalidateAfterHiddenChange(queryClient, scopeAtStart);
+      .then(() => {
+        // Skip and confirm as soon as the server stored the hide; Home, radio
+        // and suggestions refetch in the background instead of holding both.
+        refreshAfterHiddenChange(actionRequest, scopeAtStart);
         let skipFailure: string | null = null;
         try {
           skipHiddenActiveRecommendation(actionRequest.track, target);
@@ -481,8 +497,8 @@ export default function TrackActionsHost() {
     setRuntimeError(null);
     setPendingAction({ requestId: actionRequest.requestId, action: 'undo-hide' });
     void unhideItem(target.kind, target.id)
-      .then(async () => {
-        await invalidateAfterHiddenChange(queryClient, scopeAtStart);
+      .then(() => {
+        refreshAfterHiddenChange(actionRequest, scopeAtStart);
         setHiddenFeedback((current) =>
           current?.requestId === actionRequest.requestId ? null : current,
         );

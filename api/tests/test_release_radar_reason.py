@@ -139,7 +139,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.follow("50", "Followed, Never Played", days_ago=3)
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()),
             [
                 home.RadarArtist("10", "Most Played", 3, False),
                 home.RadarArtist("20", "Played And Followed", 2, True),
@@ -161,7 +161,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.follow("60", "Someone Else's Follow", user=self.other_user)
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()),
             [home.RadarArtist("10", "In Window", 2, False)],
         )
 
@@ -171,7 +171,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
             self.play(artist_id, f"Artist {artist_id}")
 
         self.assertEqual(
-            [artist.artist_id for artist in home._radar_artists(self.db, self.user)],
+            [artist.artist_id for artist in home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset())],
             ["10", "20", "30"],
         )
 
@@ -182,7 +182,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.play("10", "New Spelling", days_ago=3)
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()),
             [home.RadarArtist("10", "New Spelling", 4, False)],
         )
 
@@ -194,7 +194,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.follow("20", "")
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()),
             [
                 home.RadarArtist("10", "Followed Name", 2, True),
                 home.RadarArtist("20", "Only The Plays Know", 1, True),
@@ -209,7 +209,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.follow("20", "")
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()),
             [
                 home.RadarArtist("10", "", 2, False),
                 home.RadarArtist("20", "", 0, True),
@@ -221,7 +221,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.play("", "No ID")
         self.follow("", "No ID")
 
-        self.assertEqual(home._radar_artists(self.db, self.user), [])
+        self.assertEqual(home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset()), [])
 
     def test_limit_caps_the_watch_list_but_still_knows_every_follow(self) -> None:
         for _ in range(2):
@@ -234,7 +234,7 @@ class RadarWatchListTests(RadarDatabaseTestCase):
         self.follow("40", "Cut Off Follow", days_ago=3)
 
         self.assertEqual(
-            home._radar_artists(self.db, self.user, limit=2),
+            home._radar_artists(self.db, self.user, hidden_artist_ids=frozenset(), limit=2),
             [
                 home.RadarArtist("10", "Played And Followed Long Ago", 2, True),
                 home.RadarArtist("20", "Recent Follow", 0, True),

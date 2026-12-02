@@ -186,6 +186,31 @@ class ListeningHistoryTests(unittest.TestCase):
         # LIKE wildcards are literal text, not patterns.
         self.assertEqual(self._history(q="%")["items"], [])
 
+    def test_search_folds_umlauts_and_non_ascii_case(self) -> None:
+        # SQLite's own lower()/LIKE fold only ASCII; the search must not.
+        self._play(BASE, title="Schrei nach Liebe", artist="Die Ärzte", album="Die Bestie in Menschengestalt")
+        self._play(BASE - timedelta(minutes=1), title="ÜBER DEN WOLKEN", artist="Reinhard Mey")
+        self._play(BASE - timedelta(minutes=2), title="Straße", artist="Someone")
+        self._play(BASE - timedelta(minutes=3), title="Unrelated", artist="Aerzte Cover Band")
+
+        def titles(q: str) -> list[str]:
+            return [i["title"] for i in self._history(q=q)["items"]]
+
+        # Upper-case umlaut in the stored value, either case in the query.
+        self.assertEqual(titles("Ärzte"), ["Schrei nach Liebe"])
+        self.assertEqual(titles("ärzte"), ["Schrei nach Liebe"])
+        self.assertEqual(titles("ÄRZTE"), ["Schrei nach Liebe"])
+        # Upper-case umlaut stored in the title, lower-case umlaut queried.
+        self.assertEqual(titles("über den"), ["ÜBER DEN WOLKEN"])
+        self.assertEqual(titles("Über Den"), ["ÜBER DEN WOLKEN"])
+        # Full Unicode casefold: ß folds to ss.
+        self.assertEqual(titles("STRASSE"), ["Straße"])
+        self.assertEqual(titles("straße"), ["Straße"])
+        # Umlauts are not transliterated: "ä" never matches "ae".
+        self.assertEqual(titles("aerzte"), ["Unrelated"])
+        # Wildcards stay literal next to non-ASCII text.
+        self.assertEqual(titles("Ä_zte"), [])
+
     def test_search_paginates_with_cursor(self) -> None:
         for i in range(4):
             self._play(BASE - timedelta(minutes=i), title=f"Match {i}")

@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '../data/queryKeys';
-import { hiddenCounts, hiddenQueryKeys, invalidateAfterHiddenChange } from './queries';
+import {
+  hiddenCounts,
+  hiddenQueryKeys,
+  invalidateAfterHiddenChange,
+  removeFromHiddenCache,
+} from './queries';
 
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../config', () => ({ getCurrentApiBase: () => 'https://music.example.test' }));
@@ -36,7 +41,10 @@ describe('hidden queries', () => {
     };
     for (const key of Object.values(keys)) client.setQueryData(key, ['cached']);
 
-    await invalidateAfterHiddenChange(client, scope);
+    const refresh = invalidateAfterHiddenChange(client, scope);
+    // Marked stale synchronously, so callers can go on without awaiting the refetch.
+    expect(client.getQueryState(keys.mixes)?.isInvalidated).toBe(true);
+    await refresh;
 
     const invalidated = (key: readonly unknown[]) => client.getQueryState(key)?.isInvalidated;
     expect(invalidated(keys.hidden)).toBe(true);
@@ -48,6 +56,19 @@ describe('hidden queries', () => {
     expect(invalidated(keys.playlist)).toBe(false);
     expect(invalidated(keys.album)).toBe(false);
     expect(invalidated(keys.otherAccount)).toBe(false);
+    client.clear();
+  });
+
+  it('drops an unhidden entry from the cached list and leaves an empty cache alone', () => {
+    const client = new QueryClient();
+    const keep = { kind: 'artist' as const, id: '100', title: 'a', subtitle: '', cover: null, hidden_at: 'x' };
+    const drop = { kind: 'track' as const, id: '100', title: 'b', subtitle: '', cover: null, hidden_at: 'x' };
+    client.setQueryData(hiddenQueryKeys.list('account-7'), [keep, drop]);
+    removeFromHiddenCache(client, 'account-7', drop);
+    expect(client.getQueryData(hiddenQueryKeys.list('account-7'))).toEqual([keep]);
+
+    removeFromHiddenCache(client, 'account-8', drop);
+    expect(client.getQueryData(hiddenQueryKeys.list('account-8'))).toBeUndefined();
     client.clear();
   });
 });

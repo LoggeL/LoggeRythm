@@ -5,6 +5,7 @@ import { unhideItem, type HiddenItem, type HiddenKind } from '../../hidden/api';
 import { hiddenStrings } from '../../hidden/hiddenStrings';
 import {
   invalidateAfterHiddenChange,
+  removeFromHiddenCache,
   useHiddenItems,
   useHiddenScope,
 } from '../../hidden/queries';
@@ -42,14 +43,21 @@ export function hiddenItemKey(item: Pick<HiddenItem, 'kind' | 'id'>): string {
   return `${item.kind}:${item.id}`;
 }
 
-/** Show a hidden item in recommendations again and refresh what it filtered. */
+/**
+ * Show a hidden item in recommendations again. Resolves once the server
+ * stored it and the row left the cached list; what it filtered (hidden list,
+ * Home, radio, suggestions) refetches in the background, and a failure of
+ * that refresh goes to `onRefreshFailed`.
+ */
 export async function unhideHiddenItem(
   queryClient: QueryClient,
   scope: string,
   item: HiddenItem,
+  onRefreshFailed: (cause: unknown) => void,
 ): Promise<void> {
   await unhideItem(item.kind, item.id);
-  await invalidateAfterHiddenChange(queryClient, scope);
+  removeFromHiddenCache(queryClient, scope, item);
+  void invalidateAfterHiddenChange(queryClient, scope).catch(onRefreshFailed);
 }
 
 interface HiddenRowProps {
@@ -225,7 +233,9 @@ export default function HiddenItemsSheet({ visible, onClose }: HiddenItemsSheetP
     if (busyKey !== null || scope === null) return;
     setError(null);
     setBusyKey(hiddenItemKey(item));
-    void unhideHiddenItem(queryClient, scope, item)
+    void unhideHiddenItem(queryClient, scope, item, (cause: unknown) => {
+      setError(`${hiddenStrings.actions.refreshFailed} (${errorDetail(cause)})`);
+    })
       .catch((cause: unknown) => {
         setError(`${hiddenStrings.manage.unhideFailed} (${errorDetail(cause)})`);
       })

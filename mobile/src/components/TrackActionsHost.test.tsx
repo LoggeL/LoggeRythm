@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   effects: [] as (() => void | (() => void))[],
   hideItem: vi.fn(async (_target: unknown) => undefined),
   unhideItem: vi.fn(async (_kind: string, _id: string) => undefined),
-  invalidateAfterHiddenChange: vi.fn(async () => undefined),
+  invalidateAfterHiddenChange: vi.fn(async (_client: unknown, _scope: string) => undefined),
   queue: { items: [] as unknown[], activeIndex: null as number | null },
   next: vi.fn(),
 }));
@@ -317,7 +317,8 @@ describe('TrackActionsHost', () => {
     mocks.hideItem.mockResolvedValue(undefined);
     mocks.unhideItem.mockReset();
     mocks.unhideItem.mockResolvedValue(undefined);
-    mocks.invalidateAfterHiddenChange.mockClear();
+    mocks.invalidateAfterHiddenChange.mockReset();
+    mocks.invalidateAfterHiddenChange.mockResolvedValue(undefined);
     mocks.next.mockReset();
     mocks.queue = { items: [], activeIndex: null };
   });
@@ -575,6 +576,64 @@ describe('TrackActionsHost', () => {
           expect.objectContaining({ kind: 'artist', id: '7' }),
         );
       }
+    });
+
+    it('skips and confirms without waiting for Home and radio to refetch', async () => {
+      // The background refetch never settles; neither skip nor feedback may wait on it.
+      mocks.invalidateAfterHiddenChange.mockReturnValue(new Promise<undefined>(() => undefined));
+      mocks.queue = { items: [queueItem(track, { radio: true })], activeIndex: 0 };
+      press('track-action-hide-track');
+      await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
+      expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledExactlyOnceWith({}, 'account-7');
+      expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
+      // The action finishes although the refetch is still running: „Rückgängig" works.
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-undo')?.props.disabled).toBe(false));
+
+      press('track-action-hidden-undo');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull());
+      expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows a failed background refresh loudly while keeping the hide', async () => {
+      mocks.invalidateAfterHiddenChange.mockRejectedValue(new Error('cache gone'));
+      press('track-action-hide-track');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
+      const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
+      expect(message).toBe(
+        'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)',
+      );
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
+    });
+
+    it('keeps the song tapped in Search playing but skips its radio songs', async () => {
+      const radioContext = {
+        queueContextType: 'radio',
+        queueContextId: '42',
+        queueContextLabel: 'Titelradio: „Midnight Signal"',
+      };
+      const radioSong = { ...track, id: '43' };
+      // Search/voice seed: same radio marker and context as the songs after it.
+      mocks.queue = {
+        items: [
+          queueItem(track, { radio: true, queueRadioSeed: true, ...radioContext }),
+          queueItem(radioSong, { radio: true, ...radioContext }),
+        ],
+        activeIndex: 0,
+      };
+      press('track-action-hide-artist');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+      expect(mocks.next).not.toHaveBeenCalled();
+
+      mocks.stateSlots = [];
+      mocks.request = { ...mocks.request!, track: radioSong };
+      mocks.queue = { ...mocks.queue, activeIndex: 1 };
+      press('track-action-hide-artist');
+      await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
     });
 
     it('keeps an explicitly chosen active track playing', async () => {

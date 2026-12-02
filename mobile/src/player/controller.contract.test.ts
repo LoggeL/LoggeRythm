@@ -21,14 +21,17 @@ import {
   TrackRadioError,
 } from './controller';
 import type { RadioPlaybackEvent } from './playbackEventJournal';
+import { isRecommendationQueueItem } from '../hidden/playback';
 import { mediaItemUsesExplicitDownload } from './mediaItem';
 import {
   queueContextOf,
+  queueIsRadioSeedOf,
   queueIsRecommendationOf,
   queueOriginOf,
   queueStableIdOf,
   withQueueOrigin,
   withQueueProductMetadata,
+  withQueueRecommendation,
 } from './queueContract';
 
 const mocks = vi.hoisted(() => ({
@@ -823,6 +826,35 @@ describe('controller Phase-0 queue contract', () => {
     expect(mocks.queue.every((item) => queueOriginOf(item) === 'context')).toBe(true);
     expect(mocks.queue.map((item) => queueContextOf(item)?.id)).toEqual(['seed', 'seed', 'seed']);
     expect(new Set(mocks.queue.map(queueStableIdOf)).size).toBe(3);
+  });
+
+  it('marks only the tapped seed as an explicit choice, not the radio after it', async () => {
+    mocks.getRadio.mockResolvedValueOnce([track('a'), track('b')]);
+
+    await expect(playTrackWithRadio(track('seed'))).resolves.toBe('started-radio');
+
+    expect(ids()).toEqual(['seed', 'a', 'b']);
+    expect(mocks.queue.map(queueIsRadioSeedOf)).toEqual([true, false, false]);
+    // „Nicht interessiert" keeps the searched song playing but skips its radio songs.
+    expect(mocks.queue.map(isRecommendationQueueItem)).toEqual([false, true, true]);
+  });
+
+  it('never marks a radio seed for station, mood or album queues', async () => {
+    await playTracks([track('s1'), track('s2')], 0, {
+      radio: true,
+      context: { type: 'radio', id: 'station:flow', label: 'Flow' },
+    });
+    expect(mocks.queue.map(queueIsRadioSeedOf)).toEqual([false, false]);
+    expect(mocks.queue.map(isRecommendationQueueItem)).toEqual([true, true]);
+  });
+
+  it('treats Smart Shuffle suggestions in a playlist queue as recommendations', () => {
+    const context = { type: 'playlist' as const, id: '7', label: 'Mix' };
+    const own = withQueueProductMetadata(media('own'), { origin: 'context', context, originalContextOrder: 0, stableId: 'own-0' });
+    const suggested = withQueueRecommendation(
+      withQueueProductMetadata(media('sug'), { origin: 'context', context, originalContextOrder: 1, stableId: 'sug-1' }),
+    );
+    expect([own, suggested].map(isRecommendationQueueItem)).toEqual([false, true]);
   });
 
   it('keeps the play/pause toggle when the tapped track is already active', async () => {

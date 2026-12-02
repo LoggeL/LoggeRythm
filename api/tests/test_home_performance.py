@@ -115,7 +115,7 @@ class MixesSingleFlightTests(unittest.TestCase):
         calls: list[object] = []
         shelf = home.Shelf(key="mix", title="Mix", tracks=[])
 
-        def build(_user: object, db: object) -> list[home.Shelf]:
+        def build(_user: object, db: object, **_kwargs: object) -> list[home.Shelf]:
             calls.append(db)
             entered.set()
             self.assertTrue(release.wait(timeout=3))
@@ -140,7 +140,7 @@ class MixesSingleFlightTests(unittest.TestCase):
     def test_different_users_build_independently(self) -> None:
         barrier = threading.Barrier(3)
 
-        def build(user: object, _db: object) -> list[home.Shelf]:
+        def build(user: object, _db: object, **_kwargs: object) -> list[home.Shelf]:
             barrier.wait(timeout=3)
             return [home.Shelf(key=str(user.id), title="Mix", tracks=[])]
 
@@ -160,7 +160,7 @@ class MixesSingleFlightTests(unittest.TestCase):
         failure = ValueError("mix build failed")
         calls = 0
 
-        def build(_user: object, _db: object) -> list[home.Shelf]:
+        def build(_user: object, _db: object, **_kwargs: object) -> list[home.Shelf]:
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -191,7 +191,7 @@ class MixesSingleFlightTests(unittest.TestCase):
         clock = [100.0]
         calls = 0
 
-        def build(_user: object, _db: object) -> list[home.Shelf]:
+        def build(_user: object, _db: object, **_kwargs: object) -> list[home.Shelf]:
             nonlocal calls
             calls += 1
             clock[0] = 200.0 if calls == 1 else clock[0]
@@ -214,16 +214,16 @@ class MixesSingleFlightTests(unittest.TestCase):
         now = time.monotonic()
         with home._mixes_cache.lock:
             for index in range(home._MIXES_CACHE_MAX):
-                home._mixes_cache.cache[str(index)] = (now - 256 + index, [])
+                home._mixes_cache.cache[(str(index), frozenset())] = (now - 256 + index, [])
 
         with patch.object(home, "_build_mixes", return_value=[]):
             home.mixes(SimpleNamespace(id=999), object())
 
         with home._mixes_cache.lock:
             self.assertEqual(len(home._mixes_cache.cache), home._MIXES_CACHE_MAX)
-            self.assertNotIn("0", home._mixes_cache.cache)
-            self.assertIn("1", home._mixes_cache.cache)
-            self.assertIn("999", home._mixes_cache.cache)
+            self.assertNotIn(("0", frozenset()), home._mixes_cache.cache)
+            self.assertIn(("1", frozenset()), home._mixes_cache.cache)
+            self.assertIn(("999", frozenset()), home._mixes_cache.cache)
 
 
 class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
@@ -246,10 +246,13 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             reads.append("tracks")
             return ["101", "102", "103", "104"]
 
-        def top_artists(actual_db: object, actual_user: object) -> list[tuple[str, str]]:
+        def top_artists(
+            actual_db: object, actual_user: object, *, hidden_artist_ids: frozenset[str],
+        ) -> list[tuple[str, str]]:
             self.assertEqual(threading.get_ident(), caller_thread)
             self.assertIs(actual_db, db)
             self.assertIs(actual_user, user)
+            self.assertEqual(hidden_artist_ids, frozenset())
             reads.append("artists")
             return [("A", "1"), ("B", "2"), ("C", "3")]
 
@@ -290,7 +293,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             ThreadPoolExecutor(max_workers=1) as observer,
         ):
             rendezvous = observer.submit(all_started.wait, 3)
-            shelves = home._build_mixes(user, db)
+            shelves = home._build_mixes(user, db, hidden_artist_ids=frozenset())
             rendezvous.result(timeout=3)
 
         self.assertCountEqual(started, ["weekly", "chill", "artist-1", "artist-2"])
@@ -405,7 +408,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home, "_chart_tracks", return_value=[]) as chart,
         ):
             self.assertEqual(home.because_you_listened(None, object()), [])
-            self.assertEqual(home._build_mixes(None, object()), [])
+            self.assertEqual(home._build_mixes(None, object(), hidden_artist_ids=frozenset()), [])
         seeds.assert_not_called()
         artists.assert_not_called()
         weekly.assert_not_called()

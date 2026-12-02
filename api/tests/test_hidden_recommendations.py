@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,12 +13,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.auth import create_token
-from app.db.models import HiddenRecommendation, Playlist, User
+from app.db.models import FollowedArtist, HiddenRecommendation, Play, Playlist, User
 from app.db.session import Base, get_db
 from app.main import app
 from app.routers import home, playlists, profile, radio
 from app.schemas.track import ArtistRef, Track
-from app.services import connect_hub, deezer_discovery
+from app.services import connect_hub, deezer_discovery, radar_preload
+from app.services import deezer_client as dc
 from app.services.hidden_recommendations import HiddenSets, filter_tracks
 
 
@@ -248,7 +250,7 @@ class HomeFilterTests(HiddenApiTestCase):
         self.assertEqual(alice_again.json(), body)
         self.assertEqual(build.call_count, 1)
         # The cached entry still holds the full, unfiltered shelves.
-        cached = home._mixes_cache.get(str(self.alice.id), lambda: self.fail("cache was rebuilt"))
+        cached = home._mixes_cache.get((str(self.alice.id), frozenset()), lambda: self.fail("cache was rebuilt"))
         self.assertEqual([t.id for t in cached[0].tracks], ["100", "200", "300", "400"])
         self.assertEqual(len(cached), 2)
 
@@ -319,6 +321,143 @@ class HomeFilterTests(HiddenApiTestCase):
         self.assertEqual(polled.status_code, 200, polled.text)
         self.assertEqual(_ids(polled.json()["items"]), ["100", "200", "400"])
         self.assertEqual(len(state["items"]), 4)
+
+
+class HiddenSeedArtistTests(HiddenApiTestCase):
+    """A hidden artist must not *seed* recommendations, not only vanish from tracks."""
+
+    SEED = "77"
+    OTHER = "88"
+    # Related-artist tracks per seed: none of them is by the seed itself, so
+    # only seed selection (not the track filter) can keep the seed's shelf out.
+    RELATED = {
+        SEED: [_track("771", "5"), _track("772", "6")],
+        OTHER: [_track("881", "7")],
+    }
+
+    def setUp(self) -> None:
+        super().setUp()
+        now = datetime.utcnow()
+        with self.SessionFactory() as db:
+            for index, (artist_id, name, plays) in enumerate(
+                ((self.SEED, "Seed Band", 5), (self.OTHER, "Other Band", 3))
+            ):
+                for n in range(plays):
+                    db.add(Play(
+                        user_id=self.alice.id, deezer_id=f"{artist_id}{n}", title=f"T{n}",
+                        artist=name, artist_id=artist_id, album="A", album_id="1",
+                        duration_sec=200, played_at=now - timedelta(minutes=10 * index + n),
+                    ))
+            db.commit()
+        self.related_calls: list[str] = []
+
+        def related(artist_id: str) -> list[dict]:
+            self.related_calls.append(artist_id)
+            return [dict(t) for t in self.RELATED[artist_id]]
+
+        self.enterContext(patch.object(deezer_discovery, "related_artists_tracks", side_effect=related))
+        self.enterContext(patch.object(deezer_discovery, "track_mix_pool", return_value=[]))
+        self.enterContext(patch.object(deezer_discovery, "mood_tracks", return_value=[]))
+        self.enterContext(patch.object(home, "_chart_tracks", side_effect=AssertionError("no chart fallback")))
+
+    def get(self, path: str, **params) -> object:
+        response = self.client.get(path, params=params, headers=self.alice_h)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def discover_ids(self) -> list[str]:
+        shelves = {s["key"]: s for s in self.get("/api/home/mixes")}
+        return _ids(shelves["discover"]["tracks"])
+
+    def test_hidden_seed_artist_seeds_no_shelf_key_or_discover_mix(self) -> None:
+        seed_key, other_key = "byl-seed-band", "byl-other-band"
+        # Before hiding: both artists seed, and every cache is warm.
+        self.assertEqual(
+            [s["title"] for s in self.get("/api/home/because-you-listened")],
+            ["Weil du Seed Band gehört hast", "Weil du Other Band gehört hast"],
+        )
+        self.assertEqual(self.get("/api/home/sections/because"), [seed_key, other_key])
+        self.assertEqual(
+            _ids(self.get("/api/home/sections/because/items", key=seed_key)[0]["tracks"]),
+            ["771", "772"],
+        )
+        self.assertEqual(self.discover_ids(), ["771", "772", "881"])
+
+        self.hide("artist", self.SEED)
+        self.related_calls.clear()
+
+        self.assertEqual(
+            [s["title"] for s in self.get("/api/home/because-you-listened")],
+            ["Weil du Other Band gehört hast"],
+        )
+        self.assertEqual(self.get("/api/home/sections/because"), [other_key])
+        # The warm per-user section and mixes caches must not serve the old seed.
+        self.assertEqual(self.get("/api/home/sections/because/items", key=seed_key), [])
+        self.assertEqual(self.discover_ids(), ["881"])
+        self.assertNotIn(self.SEED, self.related_calls)
+
+        # Bob never hid anything: his recommendations are untouched.
+        bob = self.client.get("/api/home/sections/because", headers=self.bob_h)
+        self.assertEqual(bob.json(), [])
+
+        # Unhiding brings the seed back on the next request.
+        self.client.delete(f"/api/me/hidden/artist/{self.SEED}", headers=self.alice_h)
+        self.assertEqual(self.get("/api/home/sections/because"), [seed_key, other_key])
+        self.assertEqual(self.discover_ids(), ["771", "772", "881"])
+
+    def test_hidden_followed_artist_is_no_fallback_seed(self) -> None:
+        with self.SessionFactory() as db:
+            db.query(Play).delete()
+            db.add_all([
+                FollowedArtist(user_id=self.alice.id, artist_id=self.SEED, name="Seed Band"),
+                FollowedArtist(user_id=self.alice.id, artist_id=self.OTHER, name="Other Band"),
+            ])
+            db.commit()
+        self.hide("artist", self.SEED)
+        self.assertEqual(self.get("/api/home/sections/because"), ["byl-other-band"])
+
+
+class HiddenRadarPreloadTests(HiddenApiTestCase):
+    def test_hidden_artists_are_not_watched_and_hidden_tracks_not_preloaded(self) -> None:
+        with self.SessionFactory() as db:
+            db.add_all([
+                FollowedArtist(user_id=self.alice.id, artist_id="3", name="Artist 3"),
+                FollowedArtist(user_id=self.alice.id, artist_id="4", name="Artist 4"),
+                FollowedArtist(user_id=self.alice.id, artist_id="5", name="Artist 5"),
+            ])
+            db.commit()
+        today = date.today().isoformat()
+        produced = {
+            # Track 300 is by watched artist 3 but credits hidden artist 9.
+            "3": [{**_track("300", "3", credits=("9",)), "release_date": today}],
+            "4": [
+                {**_track("400", "4"), "release_date": today},
+                {**_track("401", "4"), "release_date": today},
+            ],
+            "5": [{**_track("500", "5"), "release_date": today}],
+        }
+        looked_up: list[str] = []
+
+        def new_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            looked_up.append(artist_id)
+            return [dict(t) for t in produced[artist_id]]
+
+        self.hide("artist", "5")  # watched (followed) artist
+        self.hide("artist", "9")  # credited artist only
+        self.hide("track", "401")
+        with (
+            patch.object(home, "_artist_new_tracks", side_effect=new_tracks),
+            patch.object(dc, "_public_get", side_effect=AssertionError("no Deezer calls")),
+            patch.object(radar_preload, "schedule") as schedule,
+        ):
+            response = self.client.get("/api/home/release-radar", headers=self.alice_h)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(_ids(response.json()), ["400"])
+        # A hidden artist is not even looked up.
+        self.assertCountEqual(looked_up, ["3", "4"])
+        schedule.assert_called_once()
+        self.assertEqual(_ids(schedule.call_args.args[0]), ["400"])
+        self.assertEqual(schedule.call_args.kwargs, {"user_id": self.alice.id})
 
 
 class PlaylistRecommendationFilterTests(HiddenApiTestCase):
