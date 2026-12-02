@@ -86,7 +86,13 @@ import {
   requirePersonalStatsId,
 } from '../data/mappers/personalStats';
 import type { PersonalArtistStats, PersonalTrackStats } from '../domain/listeningStats';
-import { decodeWrappedReport } from '../data/mappers/wrapped';
+import {
+  absolutizeExhibitionImageUrls,
+  decodeWrappedExhibition,
+  decodeWrappedYears,
+} from '../data/mappers/wrappedExhibition';
+import { getApiBase } from '../config';
+import type { WrappedExhibition, WrappedYears } from './wrappedExhibitionTypes';
 import type {
   AddedTracksResult,
   AdminInvite,
@@ -161,7 +167,6 @@ import type {
   PasskeyCeremony,
   User,
   UserStatsInsights,
-  WrappedReport,
 } from './types';
 
 // Cold personalized discovery can exceed the usual 20s request deadline while resolving provider
@@ -1464,17 +1469,47 @@ export async function getPersonalTrackStats(
   return mapPersonalTrackStatsWire(wire, id);
 }
 
-export function getStatsWrapped(
-  range: StatsInsightsRange = '30d',
+/** The device's IANA zone; the Hörjahr is cut by local days, so an unknown zone is an error. */
+export function deviceTimeZone(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (typeof zone !== 'string' || zone.length === 0) throw new Error('Gerätezeitzone unbekannt');
+  return zone;
+}
+
+/** Years with plays (descending) for the Hörjahr chip row. */
+export function fetchWrappedYears(tz: string, signal?: AbortSignal): Promise<WrappedYears> {
+  return apiRequest<WrappedYears>(`/api/me/stats/wrapped/years?tz=${encodeURIComponent(tz)}`, {
+    signal,
+    decode: decodeWrappedYears,
+  });
+}
+
+export interface WrappedExhibitionResponse {
+  data: WrappedExhibition;
+  /** The payload as JSON for the native renderer, image paths made absolute on the API origin. */
+  json: string;
+}
+
+/** The Hörjahr exhibition (§3.7); 409 = no plays in that year (the caller shows it as such). */
+export async function fetchWrappedExhibition(
+  year: number,
+  tz: string,
   signal?: AbortSignal,
-): Promise<WrappedReport> {
-  return apiRequest<WrappedReport>(
-    `/api/me/stats/wrapped?range=${encodeURIComponent(range)}`,
+): Promise<WrappedExhibitionResponse> {
+  if (!Number.isInteger(year)) throw new Error(`Hörjahr: year must be an integer (got ${year})`);
+  let raw: unknown;
+  const data = await apiRequest<WrappedExhibition>(
+    `/api/me/stats/wrapped/exhibition?year=${year}&tz=${encodeURIComponent(tz)}`,
     {
       signal,
-      decode: decodeWrappedReport,
+      decode: (value: unknown) => {
+        raw = value;
+        return decodeWrappedExhibition(value);
+      },
     },
   );
+  const json = JSON.stringify(absolutizeExhibitionImageUrls(raw, await getApiBase()));
+  return { data, json };
 }
 
 export function getSocialActivity(signal?: AbortSignal): Promise<SocialActivityResponse> {

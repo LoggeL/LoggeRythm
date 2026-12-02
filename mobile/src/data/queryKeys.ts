@@ -216,10 +216,18 @@ export const queryKeys = {
       ] as const,
     insights: (scope: QueryScope, range: StatsInsightsRange) =>
       [...queryKeys.profile.private(scope), 'insights', range] as const,
-    wrapped: (scope: QueryScope, range: StatsInsightsRange) =>
-      [...queryKeys.profile.private(scope), 'wrapped', range] as const,
     settings: (scope: QueryScope) => [...queryKeys.profile.private(scope), 'settings'] as const,
     passkeys: (scope: QueryScope) => [...queryKeys.profile.private(scope), 'passkeys'] as const,
+  },
+  /**
+   * Hörjahr (the yearly exhibition). Its own domain so the large payload is never written to the
+   * persisted offline cache (see isPersistableQueryKey); the server answers with an ETag anyway.
+   */
+  wrapped: {
+    root: (scope: QueryScope) => [...root, 'wrapped', scalar(scope, 'wrapped scope')] as const,
+    years: (scope: QueryScope, tz: string) => [...queryKeys.wrapped.root(scope), 'years', tz] as const,
+    exhibition: (scope: QueryScope, year: number, tz: string) =>
+      [...queryKeys.wrapped.root(scope), 'exhibition', year, tz] as const,
   },
   social: {
     root: () => [...root, 'social'] as const,

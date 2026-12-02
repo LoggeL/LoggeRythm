@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { Track } from './types';
 import type { AuthenticatedRequestAuthority } from './client';
 import {
@@ -44,7 +45,9 @@ import {
   getPublicPlaylists,
   getRadio,
   getReleaseRadar,
-  getStatsWrapped,
+  fetchWrappedExhibition,
+  fetchWrappedYears,
+  deviceTimeZone,
   searchAlbums,
   getTrack,
   getTrackPlayCounts,
@@ -91,6 +94,10 @@ import {
 const mocks = vi.hoisted(() => ({ apiRequest: vi.fn() }));
 
 vi.mock('./client', () => ({ apiRequest: mocks.apiRequest }));
+vi.mock('../config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../config')>()),
+  getApiBase: () => Promise.resolve('https://api.example.test'),
+}));
 
 describe('cold discovery request deadlines', () => {
   beforeEach(() => {
@@ -809,17 +816,50 @@ describe('web-parity endpoint contracts', () => {
     expect(() => getAdminUserUsage(0, 'all')).toThrow(/positive integer userId/);
   });
 
-  it('requests Wrapped analytics with encoded range, signal, and strict decoder', () => {
+  it('requests the Hörjahr years with the encoded device zone and a strict decoder', () => {
     const controller = new AbortController();
-    getStatsWrapped('year', controller.signal);
+    void fetchWrappedYears('America/Argentina/Buenos_Aires', controller.signal);
 
     expect(mocks.apiRequest).toHaveBeenCalledWith(
-      '/api/me/stats/wrapped?range=year',
-      expect.objectContaining({
-        signal: controller.signal,
-        decode: expect.any(Function),
-      }),
+      '/api/me/stats/wrapped/years?tz=America%2FArgentina%2FBuenos_Aires',
+      expect.objectContaining({ signal: controller.signal, decode: expect.any(Function) }),
     );
+    const decode = mocks.apiRequest.mock.calls[0][1].decode as (value: unknown) => unknown;
+    expect(decode({ years: [2026, 2025], current_year: 2026 })).toEqual({ years: [2026, 2025], current_year: 2026 });
+    expect(() => decode({ years: [2025, 2026], current_year: 2026 })).toThrow(/descending/);
+  });
+
+  it('returns the decoded exhibition plus native JSON with absolute image URLs', async () => {
+    const raw = JSON.parse(readFileSync('src/test/fixtures/wrappedExhibition.json', 'utf8')) as {
+      tracks: { cover: string | null }[];
+    };
+    raw.tracks[0].cover = '/api/media/cover/1.jpg';
+    mocks.apiRequest.mockImplementation((_path: string, opts: { decode: (value: unknown) => unknown }) =>
+      Promise.resolve(opts.decode(raw)),
+    );
+    const result = await fetchWrappedExhibition(2026, 'Europe/Berlin');
+
+    expect(mocks.apiRequest).toHaveBeenCalledWith(
+      '/api/me/stats/wrapped/exhibition?year=2026&tz=Europe%2FBerlin',
+      expect.objectContaining({ decode: expect.any(Function) }),
+    );
+    expect(result.data.year).toBe(2026);
+    // The decoded data keeps the server path; the native JSON gets the API origin.
+    expect(result.data.tracks[0].cover).toBe('/api/media/cover/1.jpg');
+    const native = JSON.parse(result.json) as { tracks: { cover: string | null }[] };
+    expect(native.tracks[0].cover).toBe('https://api.example.test/api/media/cover/1.jpg');
+    await expect(fetchWrappedExhibition(2026.5, 'Europe/Berlin')).rejects.toThrow(/integer/);
+  });
+
+  it('names an unknown device time zone instead of guessing one', () => {
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockReturnValue({
+      resolvedOptions: () => ({ timeZone: '' }),
+    } as unknown as Intl.DateTimeFormat);
+    try {
+      expect(() => deviceTimeZone()).toThrow('Gerätezeitzone unbekannt');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

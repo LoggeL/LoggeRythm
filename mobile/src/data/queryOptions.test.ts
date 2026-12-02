@@ -186,10 +186,16 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => ['30d', signal],
   },
   {
-    factory: 'statsWrapped', repositoryMethod: 'getStatsWrapped',
-    option: (queries) => queries.statsWrapped('account-a', '90d'),
-    expectedKey: ['music', 'profile', 'private', 'account-a', 'wrapped', '90d'],
-    expectedArguments: (signal) => ['90d', signal],
+    factory: 'wrappedYears', repositoryMethod: 'fetchWrappedYears',
+    option: (queries) => queries.wrappedYears('account-a', 'Europe/Berlin'),
+    expectedKey: ['music', 'wrapped', 'account-a', 'years', 'Europe/Berlin'],
+    expectedArguments: (signal) => ['Europe/Berlin', signal],
+  },
+  {
+    factory: 'wrappedExhibition', repositoryMethod: 'fetchWrappedExhibition',
+    option: (queries) => queries.wrappedExhibition('account-a', 2026, 'Europe/Berlin'),
+    expectedKey: ['music', 'wrapped', 'account-a', 'exhibition', 2026, 'Europe/Berlin'],
+    expectedArguments: (signal) => [2026, 'Europe/Berlin', signal],
   },
   {
     factory: 'personalArtistStats', repositoryMethod: 'getPersonalArtistStats',

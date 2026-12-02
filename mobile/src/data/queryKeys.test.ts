@@ -40,16 +40,16 @@ describe('music query keys', () => {
     expect(queryKeys.follows.artists(7)).not.toEqual(queryKeys.follows.artists(8));
     expect(queryKeys.library.likes(7)).not.toEqual(queryKeys.library.likes(8));
     expect(queryKeys.profile.stats(7)).not.toEqual(queryKeys.profile.stats(8));
-    expect(queryKeys.profile.wrapped(7, '30d')).toEqual([
+    expect(queryKeys.wrapped.exhibition(7, 2026, 'Europe/Berlin')).toEqual([
       'music',
-      'profile',
-      'private',
-      '7',
       'wrapped',
-      '30d',
+      '7',
+      'exhibition',
+      2026,
+      'Europe/Berlin',
     ]);
-    expect(queryKeys.profile.wrapped(7, '30d')).not.toEqual(
-      queryKeys.profile.wrapped(8, '30d'),
+    expect(queryKeys.wrapped.years(7, 'Europe/Berlin')).not.toEqual(
+      queryKeys.wrapped.years(8, 'Europe/Berlin'),
     );
     expect(queryKeys.profile.settings(7)).not.toEqual(queryKeys.profile.settings(8));
   });

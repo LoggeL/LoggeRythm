@@ -75,6 +75,16 @@ internal class LoggeRythmArtworkPaletteExtractor(
     return palette
   }
 
+  /**
+   * The validated, size-capped image bytes behind [rawUri] (https with the session cookie for the
+   * API origin, or an app-private file). Shared with the Hörjahr renderer so both use one fetch
+   * policy; every failure throws [LoggeRythmArtworkPaletteException].
+   */
+  fun fetchBytes(rawUri: String): ByteArray = when (val target = validateUri(rawUri)) {
+    is ArtworkUriTarget.LocalFile -> readLocalArtwork(target.file)
+    is ArtworkUriTarget.Https -> fetchRemoteArtwork(target)
+  }
+
   fun clearCache() {
     synchronized(cacheLock) {
       cache.clear()

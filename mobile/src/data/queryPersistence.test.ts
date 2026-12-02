@@ -63,6 +63,8 @@ describe('account-scoped query cache persistence', () => {
     expect(isPersistableQueryKey(queryKeys.library.likes(scopeA), scopeA)).toBe(true);
     expect(isPersistableQueryKey(queryKeys.home.mixes(scopeA), scopeA)).toBe(true);
     expect(isPersistableQueryKey(queryKeys.profile.stats(scopeA), scopeA)).toBe(true);
+    // The Hörjahr payload is large and ETag-cached by the server: never persisted.
+    expect(isPersistableQueryKey(queryKeys.wrapped.exhibition(scopeA, 2026, 'Europe/Berlin'), scopeA)).toBe(false);
     expect(isPersistableQueryKey(queryKeys.playlists.detail(scopeA, 42), scopeA)).toBe(true);
     expect(isPersistableQueryKey(queryKeys.playlists.outgoingInvitations(scopeA, 42), scopeA))
       .toBe(false);

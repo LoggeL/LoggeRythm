@@ -292,6 +292,12 @@ class LoggeRythmPlayerModule(
   )
   private val protocol = LoggeRythmPlayerProtocol(privateRoots)
   private val artworkPaletteExtractor = LoggeRythmArtworkPaletteExtractor(privateRoots)
+  /** Hörjahr rendering runs on its own thread so a long exhibit never delays palette lookups. */
+  private val wrappedExecutor = Executors.newSingleThreadExecutor()
+  private val wrappedExport = LoggeRythmWrappedExport(
+    reactContext.cacheDir,
+    LoggeRythmWrappedImages(artworkPaletteExtractor),
+  )
   private val deviceVolumeController = LoggeRythmDeviceVolumeController(
     context = reactContext.applicationContext,
     onVolumeChanged = ::emitDeviceVolume,
@@ -856,6 +862,135 @@ class LoggeRythmPlayerModule(
             },
             onFailure = { error -> reject(promise, error) },
           )
+        }
+      }
+    } catch (error: Exception) {
+      reject(promise, error)
+    }
+  }
+
+  /** Hörjahr: parse + keep a snapshot (strict); resolves the snapshot id. */
+  @ReactMethod
+  fun wrappedLoadExhibition(payloadJson: String, stringsJson: String, promise: Promise) {
+    runWrapped(promise) { wrappedExport.load(payloadJson, stringsJson).snapshotId }
+  }
+
+  /** Hörjahr: render one exhibit's frames; resolves a JSON string {frames, imageFailures, alt, finalArt, finalText}. */
+  @ReactMethod
+  fun wrappedRenderFrames(
+    snapshotId: String,
+    exhibitId: String,
+    width: Double,
+    height: Double,
+    frameCount: Double,
+    optionsJson: String,
+    promise: Promise,
+  ) {
+    runWrapped(promise) {
+      val options = WrappedRenderOptions.parse(optionsJson)
+      val result = wrappedExport.renderFrames(
+        snapshotId,
+        exhibitId,
+        wrappedInt("width", width),
+        wrappedInt("height", height),
+        wrappedInt("frameCount", frameCount),
+        options,
+      )
+      LoggeRythmWrappedExport.framesToJson(result).toString()
+    }
+  }
+
+  /**
+   * Hörjahr: render the selected posters as PNG and open one share sheet for all of them.
+   * Resolves a JSON string {shared, imageFailures}; any poster failure rejects naming all of them.
+   */
+  @ReactMethod
+  fun wrappedSharePosters(
+    snapshotId: String,
+    postersJson: String,
+    optionsJson: String,
+    shareText: String,
+    chooserTitle: String,
+    promise: Promise,
+  ) {
+    if (invalidated.get()) {
+      reject(promise, PlayerProtocolException("player-module-invalidated"))
+      return
+    }
+    try {
+      wrappedExecutor.execute {
+        val rendered = runCatching {
+          val options = WrappedRenderOptions.parse(optionsJson)
+          val requests = LoggeRythmWrappedExport.parsePosterRequests(postersJson)
+          wrappedExport.renderPosters(reactApplicationContext, snapshotId, requests, options)
+        }
+        mainHandler.post {
+          rendered.fold(
+            onSuccess = { (uris, failures) ->
+              val activity = reactApplicationContext.currentActivity
+              if (activity == null) {
+                reject(promise, LoggeRythmWrappedException("wrapped-activity-unavailable", "wrapped: no activity to share from"))
+                return@fold
+              }
+              runCatching { LoggeRythmWrappedExport.openShareSheet(activity, uris, shareText, chooserTitle) }.fold(
+                onSuccess = {
+                  promise.resolve(
+                    JSONObject()
+                      .put("shared", uris.size)
+                      .put("imageFailures", LoggeRythmWrappedExport.failuresToJson(failures))
+                      .toString(),
+                  )
+                },
+                onFailure = { error ->
+                  reject(
+                    promise,
+                    LoggeRythmWrappedException(
+                      "wrapped-chooser-failed",
+                      "wrapped: share sheet failed (${error.javaClass.simpleName}: ${error.message})",
+                    ),
+                  )
+                },
+              )
+            },
+            onFailure = { error -> reject(promise, error) },
+          )
+        }
+      }
+    } catch (error: Exception) {
+      reject(promise, error)
+    }
+  }
+
+  /** Hörjahr: forget loaded snapshots and decoded images (story closed). */
+  @ReactMethod
+  fun wrappedRelease(promise: Promise) {
+    runWrapped(promise) {
+      wrappedExport.clear()
+      null
+    }
+  }
+
+  private fun wrappedInt(name: String, value: Double): Int {
+    if (!value.isFinite() || value % 1.0 != 0.0 || value < 0 || value > Int.MAX_VALUE) {
+      throw LoggeRythmWrappedException("wrapped-options-invalid", "wrapped.$name: must be a non-negative integer (got $value)")
+    }
+    return value.toInt()
+  }
+
+  private fun runWrapped(promise: Promise, work: () -> Any?) {
+    if (invalidated.get()) {
+      reject(promise, PlayerProtocolException("player-module-invalidated"))
+      return
+    }
+    try {
+      wrappedExecutor.execute {
+        if (invalidated.get()) {
+          mainHandler.post { reject(promise, PlayerProtocolException("player-module-invalidated")) }
+          return@execute
+        }
+        val outcome = runCatching(work)
+        mainHandler.post {
+          outcome.fold(onSuccess = { value -> promise.resolve(value) }, onFailure = { error -> reject(promise, error) })
         }
       }
     } catch (error: Exception) {
@@ -1606,6 +1741,7 @@ class LoggeRythmPlayerModule(
     // would discard them, leaving JS promises hanging forever.
     worker.shutdown()
     artworkExecutor.shutdown()
+    wrappedExecutor.shutdown()
     super.invalidate()
   }
 
@@ -2081,6 +2217,11 @@ class LoggeRythmPlayerModule(
   }
 
   private fun reject(promise: Promise, error: Throwable) {
+    // Hörjahr errors carry a specific, user-safe message (field path + problem); keep it.
+    if (error is LoggeRythmWrappedException && SAFE_CODE.matches(error.code)) {
+      promise.reject(error.code, error.message ?: error.code)
+      return
+    }
     val code = when (error) {
       is PlayerProtocolException -> error.code.takeIf(SAFE_CODE::matches)
       is LoggeRythmCacheException -> error.code.takeIf(SAFE_CODE::matches)

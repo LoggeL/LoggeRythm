@@ -93,6 +93,25 @@ export function triggerHaptic(kind: HapticKind): boolean {
   return true;
 }
 
+/**
+ * A single native haptic style, for choreographed cues (the Hörjahr story fires click/heavy/tick
+ * on specific frames). Same gates as {@link triggerHaptic}: reduced motion and non-Android are
+ * no-ops; a missing native method on a real device is an error, never a silent skip.
+ */
+export function triggerHapticStyle(style: NativeHapticStyle): boolean {
+  if (getReducedMotionSnapshot()) return false;
+  if (getPlatformOs() !== 'android') return false;
+  const performNative = getNativePerformHaptic();
+  if (performNative === undefined) {
+    if (isVitestEnvironment()) return false;
+    throw new Error(`Native haptic style ${style} needs LoggeRythmPlayer.performHaptic`);
+  }
+  void performNative(style).catch((error: unknown) => {
+    console.error(`[LoggeRythm] Native haptic (${style}) failed:`, error);
+  });
+  return true;
+}
+
 export interface HapticsController {
   readonly trigger: (kind: HapticKind) => boolean;
 }
