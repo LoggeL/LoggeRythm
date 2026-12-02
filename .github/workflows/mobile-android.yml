@@ -565,19 +565,6 @@ jobs:
             exit 1
           fi
 
-      # GitHub-hosted runners load the booted AVD snapshot that the Gradle Cache Seed workflow
-      # stores on master (3 GB, so pull requests only read it). Without it (first run after a
-      # key change, or evicted) and on the Homebox the AVD is created fresh and boots cold.
-      - name: Restore the cached AVD snapshot
-        if: ${{ runner.environment == 'github-hosted' }}
-        id: avd-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-36-google_apis-x86_64-pixel_7_pro-v1
-
       - name: Standalone x86_64 cold/warm release QA
         uses: reactivecircus/android-emulator-runner@v2.38.0
         env:
@@ -588,12 +575,12 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
-          # Reuse the restored AVD and load its snapshot without saving back (-no-snapshot-save);
-          # otherwise create the AVD and boot cold (-no-snapshot).
-          force-avd-creation: ${{ steps.avd-cache.outputs.cache-hit != 'true' }}
+          # Always a fresh AVD and a cold boot. A cached AVD snapshot (tried in #17) left the
+          # emulator's audio HAL failing every pcmWrite after the snapshot load, so playback
+          # stalled and the player's instrumented tests timed out.
           # SwiftShader's GLES renderer segfaults in its RenderThread on the
           # Homebox CPU (Ryzen 7 8845HS); ANGLE on SwiftShader Vulkan boots.
-          emulator-options: ${{ runner.environment == 'self-hosted' && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || (steps.avd-cache.outputs.cache-hit == 'true' && '-no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim') }}
+          emulator-options: ${{ runner.environment == 'self-hosted' && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           working-directory: mobile/android
           # The action invokes each `script` line through a separate POSIX-sh
           # process. Keep state and multiline Gradle commands inside one Bash
