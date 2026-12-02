@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { musicQueries } from '../data';
+import type { Track } from '../api/types';
+import { likesMutationFilter, musicQueries } from '../data';
 import {
   getAutoLikedSnapshot,
   hydrateAutoLikedSettings,
@@ -13,6 +14,22 @@ import { useOfflineDownloads } from './hooks';
 function reportSyncFailure(error: unknown): void {
   // The runner already marked the store as failed (shown in Downloads and Settings).
   console.error('[LoggeRythm] Auto-offline liked songs sync rejected:', error);
+}
+
+/**
+ * The likes the runner may plan from, or `undefined` to wait. Like and unlike
+ * write the liked list optimistically; releasing liked-auto downloads from an
+ * unconfirmed unlike would delete files of songs that stay liked when the
+ * request fails. The pass runs once every like change has settled (a failure
+ * has rolled the list back by then).
+ */
+export function autoLikedSyncLikes(
+  enabled: boolean,
+  likes: readonly Track[] | null,
+  likesMutating: boolean,
+): readonly Track[] | null | undefined {
+  if (!enabled) return null;
+  return likesMutating ? undefined : likes;
 }
 
 /**
@@ -29,6 +46,7 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
   const enabled = auto.hydrated && auto.scope === accountScope && auto.settings.enabled;
   const likesQuery = useQuery({ ...musicQueries.likes(accountScope), enabled });
   const likes = likesQuery.data ?? null;
+  const likesMutating = useIsMutating(likesMutationFilter(accountScope)) > 0;
 
   useEffect(() => {
     void hydrateAutoLikedSettings(accountScope).catch((error: unknown) => {
@@ -40,7 +58,9 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
   useEffect(() => {
     if (!auto.hydrated || auto.scope !== accountScope) return;
     if (!offline.hydrated || offline.scope !== accountScope) return;
-    void requestAutoLikedSync(accountScope, enabled ? likes : null).catch(reportSyncFailure);
+    const confirmedLikes = autoLikedSyncLikes(enabled, likes, likesMutating);
+    if (confirmedLikes === undefined) return;
+    void requestAutoLikedSync(accountScope, confirmedLikes).catch(reportSyncFailure);
   }, [
     accountScope,
     auto.hydrated,
@@ -48,6 +68,7 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
     auto.settings,
     enabled,
     likes,
+    likesMutating,
     offline.hydrated,
     offline.scope,
     offline.manifest,
@@ -66,8 +87,10 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
           (net.type === 'wifi' || net.type === 'ethernet')
           && getAutoLikedSnapshot().status === 'waiting-for-wifi'
         ) {
-          void requestAutoLikedSync(accountScope, likesQuery.data ?? null)
-            .catch(reportSyncFailure);
+          const confirmedLikes = autoLikedSyncLikes(enabled, likesQuery.data ?? null, likesMutating);
+          // A pending like change re-plans through the effect above once it settles.
+          if (confirmedLikes === undefined) return;
+          void requestAutoLikedSync(accountScope, confirmedLikes).catch(reportSyncFailure);
         }
       });
     });
@@ -75,5 +98,5 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [accountScope, enabled, likesQuery.data]);
+  }, [accountScope, enabled, likesMutating, likesQuery.data]);
 }

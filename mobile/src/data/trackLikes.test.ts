@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
 import type { MusicRepository } from './repositories';
 import { queryKeys } from './queryKeys';
+import { createMusicMutationOptions } from './mutationOptions';
 import {
   createTrackLikeMutationOptions,
+  likesMutationFilter,
   trackLikeMutationKey,
   withTrackLiked,
 } from './trackLikes';
@@ -178,5 +180,63 @@ describe('track like mutation', () => {
 
     await expect(mutation.execute(true)).resolves.toBe(true);
     expect(onMutationSuccess).toHaveBeenCalledWith(true);
+  });
+
+  it('counts a pending like change until a failed unlike has restored the liked list', async () => {
+    const client = queryClient();
+    const key = queryKeys.library.likes('account-7');
+    client.setQueryData<Track[]>(key, [trackA, trackB]);
+    let failUnlike: ((error: Error) => void) | undefined;
+    const mutation = client.getMutationCache().build(
+      client,
+      createTrackLikeMutationOptions({
+        queryClient: client,
+        scope: 'account-7',
+        track: trackA,
+        refreshAutoBrowse: vi.fn(async () => undefined),
+        repository: {
+          likeTrack: vi.fn(async () => undefined),
+          unlikeTrack: vi.fn(
+            () => new Promise<void>((_resolve, reject) => { failUnlike = reject; }),
+          ),
+        } as Pick<MusicRepository, 'likeTrack' | 'unlikeTrack'>,
+      }),
+    );
+    // The liked list the moment the like change stops counting as pending.
+    let likesWhenSettled: unknown = 'never settled';
+    const unsubscribe = client.getMutationCache().subscribe((event) => {
+      if (
+        event.type === 'updated'
+        && event.action.type === 'error'
+        && client.isMutating(likesMutationFilter('account-7')) === 0
+      ) {
+        likesWhenSettled = client.getQueryData(key);
+      }
+    });
+
+    const pending = mutation.execute(false);
+    await vi.waitFor(() => expect(client.getQueryData(key)).toEqual([trackB]));
+    // The optimistic list is not server-confirmed: auto-offline must not release trackA yet.
+    expect(client.isMutating(likesMutationFilter('account-7'))).toBe(1);
+    expect(client.isMutating(likesMutationFilter('account-8'))).toBe(0);
+    failUnlike?.(new Error('network unavailable'));
+
+    await expect(pending).rejects.toThrow('network unavailable');
+    unsubscribe();
+    expect(likesWhenSettled).toEqual([trackA, trackB]);
+  });
+
+  it('matches the Lieblingstitel bulk unlike but no other library or playlist mutation', () => {
+    const client = queryClient();
+    const mutations = createMusicMutationOptions({} as MusicRepository);
+    const pendingKeys = [
+      mutations.unlikeTracks('account-7').mutationKey,
+      mutations.deletePlaylist('account-7').mutationKey,
+      ['music', 'mutation', 'account-7', 'library', 'follow-artist'],
+    ];
+    for (const mutationKey of pendingKeys) {
+      client.getMutationCache().build(client, { mutationKey }, { status: 'pending' } as never);
+    }
+    expect(client.isMutating(likesMutationFilter('account-7'))).toBe(1);
   });
 });

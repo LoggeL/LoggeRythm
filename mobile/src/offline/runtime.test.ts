@@ -8,7 +8,9 @@ import {
 import { decodeOfflineManifest } from './model';
 import { getOfflineSnapshot } from './registry';
 import {
+  AUTO_BATCH_CHUNK_SIZE,
   clearOfflineDownloads,
+  downloadLikedTracksAutoOffline,
   downloadTrackForOffline,
   downloadPlaylistForOffline,
   initializeOfflineDownloads,
@@ -811,5 +813,106 @@ describe('offline runtime loudness compatibility', () => {
     expect(mocks.start.mock.calls[1]?.[0].tracks[0].url).toBe(
       'https://music.test/api/tracks/43/stream?quality=saver',
     );
+  });
+});
+
+describe('offline runtime auto-offline batches', () => {
+  type NativeResult = { successes: ReturnType<typeof success>[]; failures: unknown[] };
+  function deferredNativeJobs() {
+    const pending: { trackIds: string[]; resolve: (value: NativeResult) => void; reject: (error: unknown) => void }[] = [];
+    mocks.start.mockImplementation(
+      (request: { tracks: { trackId: string }[] }) => new Promise((resolve, reject) => {
+        pending.push({
+          trackIds: request.tracks.map(({ trackId }) => trackId),
+          resolve: (value) => resolve({
+            scope,
+            generation: 1,
+            playlistId: '100',
+            availableDiskBytes: 9_000,
+            ...value,
+          }),
+          reject,
+        });
+      }),
+    );
+    return pending;
+  }
+  const likedTracks = Array.from({ length: AUTO_BATCH_CHUNK_SIZE + 5 }, (_, index) =>
+    track(String(100 + index)));
+
+  it('releases the offline lock between chunks so a user removal never waits for the whole pass', async () => {
+    mocks.start.mockResolvedValueOnce({
+      scope,
+      generation: 1,
+      playlistId: '42',
+      successes: [success('42')],
+      failures: [],
+      availableDiskBytes: 9_000,
+    });
+    await initializeOfflineDownloads(scope);
+    await downloadTrackForOffline(scope, track('42'));
+    const jobs = deferredNativeJobs();
+
+    const pass = downloadLikedTracksAutoOffline(scope, '100', likedTracks);
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    expect(jobs[0].trackIds).toHaveLength(AUTO_BATCH_CHUNK_SIZE);
+    const removal = removeOfflineTrack(scope, '42');
+    jobs[0].resolve({ successes: jobs[0].trackIds.map((id) => success(id)), failures: [] });
+
+    // The removal runs between the chunks, while the second native job is still running.
+    await removal;
+    expect(getOfflineSnapshot().downloadedTrackIds.has('42')).toBe(false);
+    await vi.waitFor(() => expect(jobs).toHaveLength(2));
+    expect(jobs[1].trackIds).toEqual(['125', '126', '127', '128', '129']);
+    jobs[1].resolve({ successes: jobs[1].trackIds.map((id) => success(id)), failures: [] });
+
+    await expect(pass).resolves.toEqual({ failures: [], requested: likedTracks.length });
+    const manifest = getOfflineSnapshot().manifest;
+    expect(likedTracks.every(({ id }) => manifest?.tracks[id]?.likedAutoDownload === true)).toBe(true);
+    expect(manifest?.tracks['42']).toBeUndefined();
+  });
+
+  it('reports the unattempted rest as waiting for Wi-Fi once a chunk lost Wi-Fi', async () => {
+    await initializeOfflineDownloads(scope);
+    const jobs = deferredNativeJobs();
+
+    const pass = downloadLikedTracksAutoOffline(scope, '100', likedTracks);
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    const [first, ...stopped] = jobs[0].trackIds;
+    jobs[0].resolve({
+      successes: [success(first)],
+      failures: stopped.map((trackId) => ({ trackId, code: 'wifi-required', retryable: true })),
+    });
+
+    const result = await pass;
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(result.failures).toHaveLength(likedTracks.length - 1);
+    expect(result.failures.every(({ code }) => code === 'wifi-required')).toBe(true);
+    expect(getOfflineSnapshot().manifest?.tracks[first]?.likedAutoDownload).toBe(true);
+  });
+
+  it('keeps finished chunks and reports every track of a failed later chunk', async () => {
+    await initializeOfflineDownloads(scope);
+    const jobs = deferredNativeJobs();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const pass = downloadLikedTracksAutoOffline(scope, '100', likedTracks);
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    jobs[0].resolve({ successes: jobs[0].trackIds.map((id) => success(id)), failures: [] });
+    await vi.waitFor(() => expect(jobs).toHaveLength(2));
+    jobs[1].reject(Object.assign(new Error('storage full'), { code: 'storage-full' }));
+
+    const result = await pass;
+    expect(result.failures).toEqual(['125', '126', '127', '128', '129'].map((trackId) => ({
+      trackId,
+      code: 'storage-full',
+      retryable: true,
+    })));
+    expect(getOfflineSnapshot().manifest?.tracks['100']?.likedAutoDownload).toBe(true);
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('stopped after 25 of 30 tracks'),
+      expect.any(Error),
+    );
+    consoleError.mockRestore();
   });
 });

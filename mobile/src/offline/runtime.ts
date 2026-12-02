@@ -667,8 +667,88 @@ function nativeErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
+/**
+ * Tracks per native job of an auto-offline pass (liked songs, mixes). Each chunk holds the
+ * offline operation lock only for its own short job, so a user's "Download entfernen" or an
+ * explicit download waits for at most one chunk, not for the whole (possibly hours-long) pass.
+ */
+export const AUTO_BATCH_CHUNK_SIZE = 25;
+
 function runTrackBatch(
   scope: string,
+  jobIdValue: unknown,
+  tracks: readonly Track[],
+  owner: BatchOwner,
+): Promise<LikedAutoBatchResult> {
+  const requestedEpoch = runtimeEpoch;
+  if (owner === 'individual') {
+    // A user's explicit collection download stays one job under the lock.
+    return serialized(() =>
+      runTrackBatchLocked(scope, requestedEpoch, jobIdValue, tracks, owner));
+  }
+  return runAutoTrackBatch(scope, requestedEpoch, jobIdValue, tracks, owner);
+}
+
+function batchFailureCode(error: unknown): string {
+  const code = nativeErrorCode(error);
+  return code !== null && /^[a-z][a-z0-9-]{1,63}$/.test(code) ? code : 'download-failed';
+}
+
+async function runAutoTrackBatch(
+  scope: string,
+  requestedEpoch: number,
+  jobIdValue: unknown,
+  tracks: readonly Track[],
+  owner: 'liked-auto' | 'mix-auto',
+): Promise<LikedAutoBatchResult> {
+  const unique = new Map<string, Track>();
+  for (const track of tracks) {
+    const trackId = offlineTrackId(track.id);
+    if (!unique.has(trackId)) {
+      validateOfflineTrack(track, 'Collection downloaded track');
+      unique.set(trackId, track);
+    }
+  }
+  const ordered = [...unique.entries()];
+  const failures: NativeOfflineTrackFailure[] = [];
+  let requested = 0;
+  // The tracks from `start` on were never attempted; they are reported per track, never dropped.
+  const unattempted = (start: number, code: string): LikedAutoBatchResult => {
+    const rest = ordered.slice(start).map(([trackId]) => ({ trackId, code, retryable: true }));
+    return { failures: [...failures, ...rest], requested: requested + rest.length };
+  };
+  for (let start = 0; start < ordered.length; start += AUTO_BATCH_CHUNK_SIZE) {
+    const chunk = ordered.slice(start, start + AUTO_BATCH_CHUNK_SIZE).map(([, track]) => track);
+    let result: LikedAutoBatchResult;
+    try {
+      result = await serialized(() =>
+        runTrackBatchLocked(scope, requestedEpoch, jobIdValue, chunk, owner));
+    } catch (error) {
+      // Before any chunk completed (or after an account cleanup) the caller sees the error
+      // itself, exactly as for a single job.
+      if (start === 0 || requestedEpoch !== runtimeEpoch) throw error;
+      const code = batchFailureCode(error);
+      if (code !== WIFI_REQUIRED_CODE) {
+        console.error(
+          `[LoggeRythm] Auto-offline ${owner} download stopped after ${start} of ${ordered.length} tracks:`,
+          error,
+        );
+      }
+      return unattempted(start, code);
+    }
+    failures.push(...result.failures);
+    requested += result.requested;
+    // Wi-Fi went away under "Nur über WLAN herunterladen": the rest waits for Wi-Fi too.
+    if (result.failures.some((failure) => failure.code === WIFI_REQUIRED_CODE)) {
+      return unattempted(start + chunk.length, WIFI_REQUIRED_CODE);
+    }
+  }
+  return { failures, requested };
+}
+
+function runTrackBatchLocked(
+  scope: string,
+  requestedEpoch: number,
   jobIdValue: unknown,
   tracks: readonly Track[],
   owner: BatchOwner,
@@ -684,8 +764,7 @@ function runTrackBatch(
       : owner === 'liked-auto'
         ? entry?.likedAutoDownload === true
         : entry?.mixAutoDownload === true;
-  const requestedEpoch = runtimeEpoch;
-  return serialized(async () => {
+  return (async () => {
     const value = await requireContext(scope, requestedEpoch);
     const unique = new Map<string, Track>();
     for (const track of tracks) {
@@ -803,7 +882,7 @@ function runTrackBatch(
         && !activeDownload.publishPlaylistProgress
       ) activeDownload = null;
     }
-  });
+  })();
 }
 
 /** Remove individual download ownership for a batch of tracks in one manifest commit. */

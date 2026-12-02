@@ -1,4 +1,4 @@
-import { mutationOptions, type QueryClient } from '@tanstack/react-query';
+import { mutationOptions, type MutationFilters, type QueryClient } from '@tanstack/react-query';
 import type { DeezerId, Track } from '../api/types';
 import { refreshLibraryAutoBrowse } from './autoBrowseRefresh';
 import { musicRepository, type MusicRepository } from './repositories';
@@ -43,6 +43,26 @@ export function trackLikeMutationKey(scope: QueryScope, trackId: DeezerId) {
     'toggle-like',
     String(trackId),
   ] as const;
+}
+
+/**
+ * Every pending like change of this account: the heart toggle and the
+ * Lieblingstitel bulk unlike. Both write the liked list optimistically, so
+ * while one is pending the cached likes are not server-confirmed.
+ */
+export function likesMutationFilter(scope: QueryScope): MutationFilters {
+  const normalized = normalizedScope(scope);
+  return {
+    predicate: (mutation) => {
+      const key = mutation.options.mutationKey;
+      return key !== undefined
+        && key[0] === 'music'
+        && key[1] === 'mutation'
+        && key[2] === normalized
+        && key[3] === 'library'
+        && (key[4] === 'toggle-like' || key[4] === 'unlike-tracks');
+    },
+  };
 }
 
 export function withTrackLiked(
