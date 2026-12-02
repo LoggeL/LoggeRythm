@@ -302,6 +302,17 @@ export default function TrackActionsHost() {
     openVisualizer();
   };
 
+  // The queue's own entry moves up next; the queue screen runs and reports the move.
+  const runMoveNext = () => {
+    if (request === null || pending) return;
+    const moveNext = request.queueEntry?.moveNext;
+    if (moveNext === undefined || moveNext === null) {
+      throw new Error('Move-next track action pressed on a request that did not grant it');
+    }
+    dismissTrackActions(request.requestId);
+    moveNext();
+  };
+
   const runRemove = () => {
     if (
       request === null ||
@@ -594,6 +605,13 @@ export default function TrackActionsHost() {
       icon: 'share-variant',
       disabled: pending,
       onPress: runShareAction,
+    },
+    'move-next': {
+      testID: 'track-action-move-next',
+      label: strings.queue.moveNext,
+      icon: 'playlist-play',
+      disabled: pending,
+      onPress: runMoveNext,
     },
     'open-visualizer': {
       testID: 'track-action-open-visualizer',

@@ -407,10 +407,13 @@ describe('loggerythm-player Android library contract', () => {
     expect(playerModule()).not.toContain('Log.');
   });
 
-  it('rejects a destructive cache clear while a durable radio queue commit is active', () => {
+  it('waits out a durable radio queue commit before a destructive cache clear', () => {
     const source = playerModule();
     expect(source).toMatch(
-      /fun clearCache\(promise: Promise\)[\s\S]*?isQueueMutationBlocked\(\)[\s\S]*?playback-event-queue-commit-active[\s\S]*?cleanupInProgress\.compareAndSet/,
+      /fun clearCache\(promise: Promise\)[\s\S]*?queueAdmission\.runWhenAdmitted\([\s\S]*?onAdmitted = \{ clearCacheAdmitted\(promise, active\) \}[\s\S]*?onRejected = \{ error -> reject\(promise, error\) \}/,
+    );
+    expect(source).toMatch(
+      /private fun clearCacheAdmitted\(promise: Promise, active: MediaController\)[\s\S]*?cleanupInProgress\.compareAndSet/,
     );
   });
 

@@ -205,6 +205,7 @@ vi.mock('../components/player/NowPlayingToolsBar', () => ({
   NowPlayingToolsBar: 'NowPlayingToolsBar',
 }));
 vi.mock('../components/player/SimilarPanel', () => ({ default: 'SimilarPanel' }));
+vi.mock('../components/player/PrivateSessionMarker', () => ({ default: 'PrivateSessionMarker' }));
 vi.mock('../components/player/NowPlayingTabs', () => ({
   DEFAULT_NOW_PLAYING_TAB: 'playing',
   MemoNowPlayingTabs: 'NowPlayingTabs',

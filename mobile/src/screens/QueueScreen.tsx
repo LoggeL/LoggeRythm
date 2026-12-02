@@ -724,7 +724,27 @@ export function QueueSurface({
             return strings.queue.removed(title);
           })
         }
-        onTrackActions={() => showTrackActions(row.track, reportTrackActionFailure)}
+        onTrackActions={() =>
+          showTrackActions(row.track, reportTrackActionFailure, {
+            // The row already is in the queue: "Als Nächstes" moves this entry
+            // instead of adding a duplicate. Upcoming rows move to the start of
+            // their origin run, the earliest slot `moveQueueItem` accepts.
+            queueEntry: {
+              moveNext:
+                followedParty !== null ||
+                queue.activeIndex === null ||
+                nativeIndex <= queue.activeIndex ||
+                range === null ||
+                range.min === nativeIndex
+                  ? null
+                  : () =>
+                      void runMutation(strings.queue.moveNextFailed(title), async () => {
+                        await effectiveMoveQueueItem(nativeIndex, range.min, expectedStableIds);
+                        return strings.queue.movedNext(title);
+                      }),
+            },
+          })
+        }
       />
     );
   }, [
@@ -733,6 +753,7 @@ export function QueueSurface({
     draggingId,
     editLocked,
     expectedStableIds,
+    followedParty,
     handleOpenAlbum,
     handleOpenArtist,
     handlersFor,

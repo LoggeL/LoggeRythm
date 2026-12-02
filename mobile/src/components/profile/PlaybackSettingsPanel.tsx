@@ -15,6 +15,16 @@ import { ProfileGroup } from './ProfileGroup';
 
 export const CROSSFADE_PRESETS_SECONDS = [0, 2, 4, 6, 8, 12] as const;
 
+/**
+ * The crossfade length the duration chips show; 0 means off (there is no separate switch).
+ * Settings saved while the old "Crossfade aktivieren" switch existed can still carry
+ * `crossfade_enabled: false` next to a leftover duration: that reads as 0, and the next chip
+ * press writes both fields consistently.
+ */
+export function crossfadeSecondsFromSettings(settings: PlaybackSettings): number {
+  return settings.crossfade_enabled ? settings.crossfade_duration_sec : 0;
+}
+
 export interface PlaybackSettingsPanelProps {
   /** Omit the inner "Playback" group header when the screen header already carries that title. */
   hideHeader?: boolean;
@@ -43,11 +53,15 @@ export function PlaybackSettingsPanelView({
   onUpdate,
   hideHeader = false,
 }: PlaybackSettingsPanelViewProps) {
-  const enabled = settings?.crossfade_enabled === true;
-  const durationSec = settings?.crossfade_duration_sec ?? 4;
   const djTransitions = settings?.dj_transitions_enabled === true;
   // absent only from a server that predates the setting: its default, on
   const gaplessAlbums = settings?.gapless_albums_enabled !== false;
+  if (settings === undefined && !isPending && !isError) {
+    throw new Error(
+      'PlaybackSettingsPanelView: the playback settings query neither loaded, failed nor is pending',
+    );
+  }
+  const crossfadeSeconds = settings === undefined ? null : crossfadeSecondsFromSettings(settings);
 
   const content = isPending && settings === undefined ? (
     <View testID="profile-playback-loading" style={styles.skeleton}>
@@ -64,29 +78,16 @@ export function PlaybackSettingsPanelView({
     />
   ) : (
     <>
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <AppText variant="bodyStrong">{strings.profile.crossfadeEnabled}</AppText>
-        </View>
-        <Switch
-          testID="profile-crossfade-toggle"
-          accessibilityLabel={strings.profile.crossfadeEnabled}
-          disabled={saving}
-          value={enabled}
-          onValueChange={(next) => {
-            onUpdate({
-              crossfade_enabled: next,
-              ...(next && durationSec <= 0 ? { crossfade_duration_sec: 4 } : {}),
-            });
-          }}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={enabled ? colors.onAccent : colors.textSecondary}
-        />
+      <View style={styles.toggleCopy}>
+        <AppText variant="bodyStrong">{strings.profile.crossfadeTitle}</AppText>
+        <AppText variant="caption" color="secondary">
+          {strings.profile.crossfadeHint}
+        </AppText>
       </View>
 
       <View style={styles.chips}>
         {CROSSFADE_PRESETS_SECONDS.map((seconds) => {
-          const selected = enabled ? durationSec === seconds : seconds === 0;
+          const selected = crossfadeSeconds === seconds;
           return (
             <FilterChip
               key={seconds}

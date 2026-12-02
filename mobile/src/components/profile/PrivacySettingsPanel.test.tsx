@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackSettingsUpdate } from '../../api/endpoints';
 import type { DiagnosticEventsDeleted, PlaybackSettings } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, elements, queryByTestId, textContent } from '../../test/render';
 import PrivacySettingsPanel, {
   diagnosticsDeletedNotice,
   PrivacyNotAppliedError,
@@ -66,6 +66,7 @@ vi.mock('../../player/playbackSettingsSync', () => ({
   syncNativePlaybackSettings: mocks.syncNativePlaybackSettings,
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('./PrivateSessionSetting', () => ({ default: 'PrivateSessionSetting' }));
 vi.mock('../ui', async (original) => ({
   ...(await original<typeof import('../ui')>()),
   BottomSheet: 'BottomSheet',
@@ -131,6 +132,18 @@ describe('PrivacySettingsPanelView', () => {
     );
   });
 
+  it('puts the private session right after its permanent counterpart "Höraktivität teilen"', () => {
+    const { tree } = render();
+    const order = elements(tree).flatMap((el) => {
+      if (el.type === 'PrivateSessionSetting') return ['private-session'];
+      if (el.type !== 'Switch') return [];
+      if (el.props.testID === 'profile-share-activity-toggle') return ['share-activity'];
+      if (el.props.testID === 'profile-privacy-transitions-toggle') return ['transitions'];
+      return [];
+    });
+    expect(order).toEqual(['share-activity', 'private-session', 'transitions']);
+  });
+
   it('saves listening activity on the same field as before and diagnostics as a partial privacy patch', () => {
     const onUpdate = vi.fn();
     const { tree } = render({ onUpdate });
@@ -176,6 +189,9 @@ describe('PrivacySettingsPanelView', () => {
 
   it('asks before deleting diagnostics data and locks the sheet while deleting', () => {
     const closed = render();
+    // the row heading names what is stored; only the button says "löschen"
+    expect(textContent(closed.tree)).toContain('Gespeicherte Diagnosedaten');
+    expect(textContent(byTestId(closed.tree, 'profile-privacy-delete'))).toContain('Diagnosedaten löschen');
     (byTestId(closed.tree, 'profile-privacy-delete').props.onPress as () => void)();
     expect(closed.props.onOpenDelete).toHaveBeenCalledOnce();
     expect(byTestId(closed.tree, 'profile-privacy-delete-confirmation').props.visible).toBe(false);

@@ -3,7 +3,7 @@ import type { ConnectDevice, ConnectState } from '../../api/types';
 import { IDLE_CONNECT_SNAPSHOT, type ConnectSessionSnapshot } from '../../connect/connectModel';
 import type { PartySessionSnapshot } from '../../party/partySession';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
-import { DevicePickerSheetContent, PrivateSessionSection } from './DevicePickerSheet';
+import { DevicePickerSheetContent } from './DevicePickerSheet';
 
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -35,7 +35,6 @@ vi.mock('../../connect/connectRuntime', () => ({ connectSession: vi.fn(), useCon
 vi.mock('../../party/partyErrors', () => ({ partyErrorDetail: (e: unknown) => String(e) }));
 vi.mock('../../party/partyRuntime', () => ({ partySession: vi.fn(), startPartyFromQueue: vi.fn(), usePartySession: vi.fn() }));
 vi.mock('../../localization/LocaleProvider', () => ({ useLocaleRevision: () => 0 }));
-vi.mock('./usePrivateSessionControl', () => ({ usePrivateSessionControl: vi.fn() }));
 
 const webDevice: ConnectDevice = {
   device_id: 'web-1',
@@ -200,8 +199,7 @@ describe('DevicePickerSheetContent', () => {
     expect(onRetryConnect).toHaveBeenCalledOnce();
   });
 
-  it('passes the private session switch into the sheet when the host provides it', () => {
-    const control = { supported: true, remainingMs: null, busy: false, error: null, onToggle: vi.fn() };
+  it('no longer carries the private session switch (it lives in Profil → Privatsphäre)', () => {
     const tree = DevicePickerSheetContent({
       connect: IDLE_CONNECT_SNAPSHOT,
       party: emptyParty,
@@ -215,36 +213,8 @@ describe('DevicePickerSheetContent', () => {
       onSetRemoteVolume: vi.fn(async () => undefined),
       onSetRemoteMute: vi.fn(async () => undefined),
       onStartJam: vi.fn(async () => undefined),
-      privateSession: control,
     });
-    expect(queryByTestId(tree, 'device-picker-private-session-toggle')).not.toBeNull();
-  });
-});
-
-describe('PrivateSessionSection', () => {
-  it('shows the remaining time while on and toggles off', () => {
-    const onToggle = vi.fn();
-    const tree = PrivateSessionSection({
-      control: {
-        supported: true,
-        remainingMs: 5 * 3_600_000 + 12 * 60_000,
-        busy: false,
-        error: null,
-        onToggle,
-      },
-    });
-    expect(textContent(byTestId(tree, 'device-picker-private-session-status')).join('')).toContain('5 Std. 12 Min.');
-    const toggle = byTestId(tree, 'device-picker-private-session-toggle');
-    expect(toggle.props.value).toBe(true);
-    (toggle.props.onValueChange as (next: boolean) => void)(false);
-    expect(onToggle).toHaveBeenCalledWith(false);
-  });
-
-  it('is hidden on servers without private sessions but still shows a load failure', () => {
-    const off = { supported: false, remainingMs: null, busy: false, onToggle: vi.fn() };
-    expect(PrivateSessionSection({ control: { ...off, error: null } })).toBeNull();
-    const failed = PrivateSessionSection({ control: { ...off, error: 'Status failed (500)' } });
-    expect(textContent(byTestId(failed, 'device-picker-private-session-error')).join('')).toContain('500');
-    expect(queryByTestId(failed, 'device-picker-private-session-toggle')).toBeNull();
+    expect(queryByTestId(tree, 'device-picker-private-session')).toBeNull();
+    expect(textContent(tree).join(' ')).not.toContain('Private Sitzung');
   });
 });

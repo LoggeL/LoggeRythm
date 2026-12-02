@@ -15,6 +15,7 @@ import {
 } from '../../player/playbackSettingsSync';
 import { colors, spacing } from '../../theme';
 import { ActionButton, AppText, BottomSheet, ErrorState, ListSeparator, Skeleton } from '../ui';
+import PrivateSessionSetting from './PrivateSessionSetting';
 import { ProfileGroup } from './ProfileGroup';
 
 type DiagnosticsField = Exclude<keyof PrivacySettings, 'share_listening_activity'>;
@@ -167,6 +168,8 @@ export function PrivacySettingsPanelView({
         disabled={saving}
         onChange={(next) => onUpdate({ share_listening_activity: next })}
       />
+      {/* the temporary counterpart of the permanent switch above; it saves on its own */}
+      <PrivateSessionSetting />
 
       {/* A server without `privacy` cannot take diagnostics: there is nothing to switch on. */}
       {privacy !== undefined ? (
@@ -186,7 +189,7 @@ export function PrivacySettingsPanelView({
           <ListSeparator />
 
           <View style={styles.deleteRow}>
-            <AppText variant="bodyStrong">{copy.deleteLabel}</AppText>
+            <AppText variant="bodyStrong">{copy.deleteHeading}</AppText>
             <AppText variant="caption" color="secondary">{copy.deleteHint}</AppText>
             <ActionButton
               testID="profile-privacy-delete"

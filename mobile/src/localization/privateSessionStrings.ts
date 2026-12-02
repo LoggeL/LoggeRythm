@@ -1,7 +1,7 @@
 import { createRuntimeCatalog, type AppLocale } from './index';
 
 export interface PrivateSessionStrings {
-  /** Section title and switch label in the device picker sheet. */
+  /** Row title and switch label in Profil → Konto & App → Privatsphäre. */
   title: string;
   /** Explains the effect while the session is off. */
   hint: string;
@@ -10,6 +10,13 @@ export interface PrivateSessionStrings {
   /** Small marker on the mini player and Now Playing while the session is on. */
   marker: string;
   markerAccessibility: (hours: number, minutes: number) => string;
+  /** Screen-reader hint on the tappable Now Playing pill. */
+  markerHint: string;
+  /** Confirm sheet opened from the Now Playing pill. */
+  endTitle: string;
+  endBody: string;
+  endConfirm: string;
+  ending: string;
   turnedOn: string;
   turnedOff: string;
   saveFailed: (detail: string) => string;
@@ -34,6 +41,11 @@ const catalogs: Record<AppLocale, PrivateSessionStrings> = {
     marker: 'Privat',
     markerAccessibility: (hours, minutes) =>
       `Private Sitzung aktiv, endet in ${hoursMinutesDe(hours, minutes)}`,
+    markerHint: 'Öffnet die Abfrage zum Beenden der privaten Sitzung.',
+    endTitle: 'Private Sitzung beenden?',
+    endBody: 'Ab jetzt landen Wiedergaben wieder in deinem Verlauf, deinen Statistiken und Mixen.',
+    endConfirm: 'Private Sitzung beenden',
+    ending: 'Wird beendet …',
     turnedOn: 'Private Sitzung gestartet.',
     turnedOff: 'Private Sitzung beendet.',
     saveFailed: (detail) => `Private Sitzung konnte nicht geändert werden (${detail}).`,
@@ -46,6 +58,11 @@ const catalogs: Record<AppLocale, PrivateSessionStrings> = {
     marker: 'Private',
     markerAccessibility: (hours, minutes) =>
       `Private session on, ends in ${hoursMinutesEn(hours, minutes)}`,
+    markerHint: 'Asks whether to end the private session.',
+    endTitle: 'End private session?',
+    endBody: 'From now on, plays count towards your history, stats and mixes again.',
+    endConfirm: 'End private session',
+    ending: 'Ending …',
     turnedOn: 'Private session started.',
     turnedOff: 'Private session ended.',
     saveFailed: (detail) => `The private session could not be changed (${detail}).`,

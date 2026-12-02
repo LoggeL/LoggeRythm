@@ -28,8 +28,9 @@ function describe(cause: unknown): string {
 }
 
 /**
- * Private listening session for the device picker: refreshes the account settings when the sheet
- * opens (the session may have been toggled on the web player meanwhile) and saves the switch.
+ * Private listening session control for Profil → Privatsphäre and the Now Playing "Privat" pill:
+ * refreshes the account settings whenever `visible` turns true (the session may have been toggled
+ * on the web player meanwhile) and saves the switch.
  */
 export function usePrivateSessionControl(visible: boolean): PrivateSessionControl {
   const { user } = useAuth();

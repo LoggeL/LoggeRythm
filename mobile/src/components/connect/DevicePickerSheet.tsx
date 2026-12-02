@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
@@ -18,9 +17,7 @@ import {
 } from '../../connect/connectModel';
 import { connectSession, useConnectSession } from '../../connect/connectRuntime';
 import { strings } from '../../localization';
-import { privateSessionStrings } from '../../localization/privateSessionStrings';
 import { wave2Strings } from '../../localization/wave2Strings';
-import { splitRemaining } from '../../player/privateSession';
 import { useLocaleRevision } from '../../localization/LocaleProvider';
 import { partyErrorDetail } from '../../party/partyErrors';
 import { normalizePartyCode, partyDisplayName } from '../../party/partyModel';
@@ -53,7 +50,6 @@ import {
   subscribeDevicePicker,
   type DevicePickerInitialFocus,
 } from './devicePicker';
-import { usePrivateSessionControl, type PrivateSessionControl } from './usePrivateSessionControl';
 
 export interface DevicePickerSheetContentProps {
   connect: ConnectSessionSnapshot;
@@ -69,56 +65,6 @@ export interface DevicePickerSheetContentProps {
   onSetRemoteMute: (muted: boolean) => Promise<void>;
   onStartJam: () => Promise<void>;
   onResumePersisted?: () => Promise<void>;
-  /** Private listening session switch; omitted (hidden) when the host has none. */
-  privateSession?: PrivateSessionControl;
-}
-
-/** "Private Sitzung": plays stay out of the history and friends activity for 6 hours. */
-export function PrivateSessionSection({ control }: { control: PrivateSessionControl }) {
-  if (!control.supported && control.error === null) return null;
-  const active = control.remainingMs !== null;
-  const remaining = active ? splitRemaining(control.remainingMs!) : null;
-  return (
-    <View testID="device-picker-private-session" style={styles.section}>
-      <View style={styles.jamCard}>
-        <AppIcon name="incognito" size={22} color={active ? colors.accent : colors.textSecondary} />
-        <View style={styles.deviceCopy}>
-          <AppText variant="bodyStrong" numberOfLines={1}>
-            {privateSessionStrings.title}
-          </AppText>
-          <AppText
-            testID="device-picker-private-session-status"
-            variant="caption"
-            color={active ? 'accent' : 'secondary'}
-          >
-            {remaining !== null
-              ? privateSessionStrings.remaining(remaining.hours, remaining.minutes)
-              : privateSessionStrings.hint}
-          </AppText>
-        </View>
-        {control.supported ? (
-          <Switch
-            testID="device-picker-private-session-toggle"
-            accessibilityLabel={privateSessionStrings.title}
-            disabled={control.busy}
-            value={active}
-            onValueChange={control.onToggle}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-          />
-        ) : null}
-      </View>
-      {control.error !== null ? (
-        <AppText
-          testID="device-picker-private-session-error"
-          accessibilityRole="alert"
-          variant="caption"
-          color="danger"
-        >
-          {control.error}
-        </AppText>
-      ) : null}
-    </View>
-  );
 }
 
 /** Native Android audio route switcher (Bluetooth / wired / speaker / cast output). */
@@ -357,7 +303,6 @@ export function DevicePickerSheetContent({
   onSetRemoteMute,
   onStartJam,
   onResumePersisted,
-  privateSession,
 }: DevicePickerSheetContentProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [startingJam, setStartingJam] = useState(false);
@@ -649,8 +594,6 @@ export function DevicePickerSheetContent({
 
       <AudioOutputSection />
 
-      {privateSession !== undefined ? <PrivateSessionSection control={privateSession} /> : null}
-
       <ListSeparator />
 
       <View testID="device-picker-jam-section" style={styles.section}>
@@ -821,7 +764,6 @@ export default function DevicePickerHost({
   }, [visible]);
 
   const close = () => dismissDevicePicker(request?.requestId);
-  const privateSession = usePrivateSessionControl(visible);
 
   return (
     <BottomSheet
@@ -865,7 +807,6 @@ export default function DevicePickerHost({
             await connectSession().resumePersistedPlayback();
             close();
           }}
-          privateSession={privateSession}
         />
       ) : null}
     </BottomSheet>

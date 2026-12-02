@@ -3,7 +3,10 @@ import type { PlaybackSettingsUpdate } from '../../api/endpoints';
 import type { PlaybackSettings } from '../../api/types';
 import { strings } from '../../localization';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
-import PlaybackSettingsPanel, { PlaybackSettingsPanelView } from './PlaybackSettingsPanel';
+import PlaybackSettingsPanel, {
+  crossfadeSecondsFromSettings,
+  PlaybackSettingsPanelView,
+} from './PlaybackSettingsPanel';
 
 const mocks = vi.hoisted(() => ({
   useState: vi.fn(),
@@ -53,27 +56,52 @@ vi.mock('../ui', async (original) => ({
 }));
 
 describe('PlaybackSettingsPanelView', () => {
-  it('toggles crossfade and updates preset durations', () => {
+  const chipSelected = (tree: ReturnType<typeof PlaybackSettingsPanelView>, testID: string) =>
+    (byTestId(tree, testID).props.accessibilityState as { selected: boolean }).selected;
+
+  const viewProps = {
+    isPending: false,
+    isError: false,
+    saving: false,
+    savedNotice: false,
+    saveError: null,
+    onRetry: vi.fn(),
+  };
+
+  it('controls crossfade through the duration chips alone, 0 meaning off', () => {
     const onUpdate = vi.fn();
     const tree = PlaybackSettingsPanelView({
-      settings: { crossfade_enabled: false, crossfade_duration_sec: 0 },
-      isPending: false,
-      isError: false,
-      saving: false,
-      savedNotice: false,
-      saveError: null,
-      onRetry: vi.fn(),
+      ...viewProps,
+      settings: { crossfade_enabled: true, crossfade_duration_sec: 6 },
       onUpdate,
     });
 
-    (byTestId(tree, 'profile-crossfade-toggle').props.onValueChange as (next: boolean) => void)(true);
-    expect(onUpdate).toHaveBeenCalledWith({ crossfade_enabled: true, crossfade_duration_sec: 4 });
+    expect(queryByTestId(tree, 'profile-crossfade-toggle')).toBeNull();
+    expect(textContent(tree)).toContain(strings.profile.crossfadeTitle);
+    expect(chipSelected(tree, 'profile-crossfade-6')).toBe(true);
+    expect(chipSelected(tree, 'profile-crossfade-0')).toBe(false);
 
     (byTestId(tree, 'profile-crossfade-8').props.onPress as () => void)();
     expect(onUpdate).toHaveBeenCalledWith({ crossfade_enabled: true, crossfade_duration_sec: 8 });
 
     (byTestId(tree, 'profile-crossfade-0').props.onPress as () => void)();
     expect(onUpdate).toHaveBeenCalledWith({ crossfade_enabled: false, crossfade_duration_sec: 0 });
+  });
+
+  it('reads a setting saved with the old switch off as 0 seconds, whatever duration was left over', () => {
+    const legacy = { crossfade_enabled: false, crossfade_duration_sec: 4 };
+    expect(crossfadeSecondsFromSettings(legacy)).toBe(0);
+    expect(crossfadeSecondsFromSettings({ crossfade_enabled: true, crossfade_duration_sec: 4 })).toBe(4);
+
+    const tree = PlaybackSettingsPanelView({ ...viewProps, settings: legacy, onUpdate: vi.fn() });
+    expect(chipSelected(tree, 'profile-crossfade-0')).toBe(true);
+    expect(chipSelected(tree, 'profile-crossfade-4')).toBe(false);
+  });
+
+  it('fails loudly when the query has neither data, an error nor a pending load', () => {
+    expect(() =>
+      PlaybackSettingsPanelView({ ...viewProps, settings: undefined, onUpdate: vi.fn() }),
+    ).toThrow(/neither loaded, failed nor is pending/);
   });
 
   it('shows DJ transitions off by default and saves the toggle', () => {
@@ -166,7 +194,7 @@ describe('PlaybackSettingsPanelView', () => {
 
     expect(byTestId(tree, 'profile-playback')).toBeDefined();
     expect(textContent(tree)).not.toContain(strings.profile.playbackTitle);
-    expect(byTestId(tree, 'profile-crossfade-toggle')).toBeDefined();
+    expect(byTestId(tree, 'profile-crossfade-4')).toBeDefined();
     expect(byTestId(tree, 'profile-dj-transitions-toggle')).toBeDefined();
     // Audio quality is chosen only in the player's Klang sheet (the quality pill opens it).
     expect(queryByTestId(tree, 'profile-quality-high')).toBeNull();

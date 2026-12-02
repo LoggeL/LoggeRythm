@@ -220,6 +220,7 @@ vi.mock('./trackActions', () => ({
     'open-album',
     'open-artist',
     ...(request?.openVisualizer === undefined ? [] : ['open-visualizer']),
+    ...(request?.queueEntry?.moveNext == null ? [] : ['move-next']),
   ],
 }));
 
@@ -329,6 +330,18 @@ describe('TrackActionsHost', () => {
     (row?.props.onPress as () => void)();
     expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
     expect(openVisualizer).toHaveBeenCalledOnce();
+  });
+
+  it('closes the sheet and moves the queue entry up next when the queue grants it', () => {
+    expect(byTestId(renderHost(), 'track-action-move-next')).toBeNull();
+
+    const moveNext = vi.fn();
+    mocks.request = { requestId: 1, track, onError: vi.fn(), queueEntry: { moveNext } };
+    const row = byTestId(renderHost(), 'track-action-move-next');
+    expect(row?.props.label).toBe(strings.queue.moveNext);
+    (row?.props.onPress as () => void)();
+    expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
+    expect(moveNext).toHaveBeenCalledOnce();
   });
 
   it('blocks Back while a playlist mutation is pending', () => {

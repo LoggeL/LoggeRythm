@@ -167,8 +167,9 @@ export function ProfileIdentityCard({
 
 /**
  * Secondary account details card rendered inside Account & App so role,
- * approval status, server origin, and the web-only avatar hint stay reachable
- * without crowding the Profile overview header.
+ * server origin, and the web-only avatar hint stay reachable without crowding
+ * the Profile overview header. No approval badge (only approved accounts reach
+ * Account & App) and no Google badge (the Google panel below states the link).
  */
 export function ProfileAccountDetailsCard({
   user,
@@ -182,18 +183,6 @@ export function ProfileAccountDetailsCard({
           tone="neutral"
           label={user.is_admin ? strings.profile.administrator : strings.profile.member}
         />
-        <Badge
-          testID="profile-approval"
-          tone={user.is_approved ? 'success' : 'warning'}
-          label={user.is_approved ? strings.profile.approved : strings.profile.pendingApproval}
-        />
-        {user.google_linked === true ? (
-          <Badge
-            testID="profile-google-linked"
-            tone="neutral"
-            label={strings.profile.googleLinked}
-          />
-        ) : null}
       </View>
       <AppText testID="profile-server-origin" variant="caption" color="secondary">
         {strings.profile.serverOrigin(serverOrigin)}

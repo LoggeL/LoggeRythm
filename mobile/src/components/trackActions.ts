@@ -22,6 +22,7 @@ export type TrackActionId =
   | (typeof TRACK_ACTION_ORDER)[number]
   | 'remove-download'
   | 'open-visualizer'
+  | 'move-next'
   | 'remove';
 
 export interface AuthorizedTrackRemoval {
@@ -35,6 +36,17 @@ export interface TrackActionOptions {
   authorizedRemove?: AuthorizedTrackRemoval;
   /** Only Now Playing passes this: the sheet then lists the full-screen Visualizer. */
   openVisualizer?: () => void;
+  /**
+   * Only the queue passes this: the track already is a queue entry, so "Play
+   * next" / "Add to queue" (which add a duplicate) are replaced by moving the
+   * existing entry. `moveNext` is null when the entry cannot move up next (the
+   * current track, history, a followed Jam, or it already is next).
+   */
+  queueEntry?: TrackQueueEntryActions;
+}
+
+export interface TrackQueueEntryActions {
+  moveNext: (() => void) | null;
 }
 
 export interface TrackActionRequest {
@@ -43,6 +55,7 @@ export interface TrackActionRequest {
   onError: (message: string) => void;
   authorizedRemove?: AuthorizedTrackRemoval;
   openVisualizer?: () => void;
+  queueEntry?: TrackQueueEntryActions;
 }
 
 export type TrackRemovalResult =
@@ -77,8 +90,13 @@ export function trackActionIdsForRequest(
     request?.authorizedRemove !== undefined &&
     request.authorizedRemove.accountScope === currentAccountScope;
   const downloadAction: TrackActionId = individuallyDownloaded ? 'remove-download' : 'download';
-  const actions: TrackActionId[] = TRACK_ACTION_ORDER.map((action) =>
+  let actions: TrackActionId[] = TRACK_ACTION_ORDER.map((action) =>
     action === 'download' ? downloadAction : action);
+  const queueEntry = request?.queueEntry;
+  if (queueEntry !== undefined) {
+    actions = actions.filter((action) => action !== 'play-next' && action !== 'add-to-queue');
+    if (queueEntry.moveNext !== null) actions.unshift('move-next');
+  }
   if (request?.openVisualizer !== undefined) actions.push('open-visualizer');
   return canRemove ? [...actions, 'remove'] : actions;
 }
@@ -100,12 +118,21 @@ export function showTrackActions(
   if (openVisualizer !== undefined && typeof openVisualizer !== 'function') {
     throw new Error('Track actions openVisualizer option must be a function');
   }
+  const queueEntry = options.queueEntry;
+  if (
+    queueEntry !== undefined &&
+    queueEntry.moveNext !== null &&
+    typeof queueEntry.moveNext !== 'function'
+  ) {
+    throw new Error('Track actions queueEntry.moveNext must be a function or null');
+  }
   activeRequest = {
     requestId: ++requestSequence,
     track,
     onError,
     ...(authorizedRemove === undefined ? {} : { authorizedRemove }),
     ...(openVisualizer === undefined ? {} : { openVisualizer }),
+    ...(queueEntry === undefined ? {} : { queueEntry }),
   };
   publish();
 }

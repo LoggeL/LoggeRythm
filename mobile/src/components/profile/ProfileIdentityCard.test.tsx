@@ -92,7 +92,7 @@ describe('ProfileIdentityCard', () => {
   });
 
   it.each(['de', 'en'] as const)(
-    'exposes secondary account details in ProfileAccountDetailsCard in %s',
+    'exposes role, server and avatar hint in ProfileAccountDetailsCard without approval or Google badges in %s',
     (locale) => {
       activateLocale(locale);
       const origin = 'https://music.example.test';
@@ -101,8 +101,8 @@ describe('ProfileIdentityCard', () => {
       expect(byTestId(tree, 'profile-account-details')).toBeDefined();
       expect(byType(byTestId(tree, 'profile-role'), 'Text')[0].props.children)
         .toBe(strings.profile.administrator);
-      expect(byType(byTestId(tree, 'profile-approval'), 'Text')[0].props.children)
-        .toBe(strings.profile.pendingApproval);
+      // only approved accounts reach Account & App: no approval badge
+      expect(queryByTestId(tree, 'profile-approval')).toBeNull();
       expect(byTestId(tree, 'profile-server-origin').props.children)
         .toBe(strings.profile.serverOrigin(origin));
       expect(byTestId(tree, 'profile-avatar-deferred').props.children)
@@ -113,8 +113,8 @@ describe('ProfileIdentityCard', () => {
         user: { ...user, google_linked: true },
         serverOrigin: origin,
       });
-      expect(byType(byTestId(linkedTree, 'profile-google-linked'), 'Text')[0].props.children)
-        .toBe(strings.profile.googleLinked);
+      // the Google panel below the card states the link
+      expect(queryByTestId(linkedTree, 'profile-google-linked')).toBeNull();
     },
   );
 });

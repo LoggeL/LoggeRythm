@@ -295,7 +295,6 @@ export interface StringCatalog {
     administrator: string;
     approved: string;
     pendingApproval: string;
-    googleLinked: string;
     serverOrigin: (origin: string) => string;
     avatarDeferred: string;
     languageTitle: string;
@@ -358,7 +357,9 @@ export interface StringCatalog {
     noRemainingTime: string;
     sleepSetFailed: string;
     playbackTitle: string;
-    crossfadeEnabled: string;
+    crossfadeTitle: string;
+    /** Under the duration chips: the 0 chip turns crossfade off (there is no separate switch). */
+    crossfadeHint: string;
     crossfadeDuration: (seconds: number) => string;
     crossfadeSaved: string;
     crossfadeSaveFailed: string;
@@ -403,6 +404,8 @@ export interface StringCatalog {
       saveFailed: string;
       /** The server saved the change, but this device could not apply it (native consent). */
       saveNotApplied: string;
+      /** Heading of the delete row; the button itself says deleteLabel. */
+      deleteHeading: string;
       deleteLabel: string;
       deleteHint: string;
       deleteTitle: string;
@@ -998,6 +1001,10 @@ export interface StringCatalog {
     moveDownFailed: (title: string) => string;
     movedUp: (title: string) => string;
     movedDown: (title: string) => string;
+    /** Track actions sheet opened on a queue row: moves that entry right after the current track. */
+    moveNext: string;
+    moveNextFailed: (title: string) => string;
+    movedNext: (title: string) => string;
     reorder: (title: string) => string;
     reorderHint: string;
     remove: (title: string) => string;
@@ -1747,7 +1754,6 @@ export const de: StringCatalog = {
     administrator: 'Administrator',
     approved: 'Freigegeben',
     pendingApproval: 'Freigabe ausstehend',
-    googleLinked: 'Mit Google verknüpft',
     serverOrigin: (origin) => `Server: ${origin}`,
     avatarDeferred: 'Das Profilbild kann derzeit nur im Web geändert werden.',
     languageTitle: 'Sprache',
@@ -1811,7 +1817,8 @@ export const de: StringCatalog = {
     noRemainingTime: 'Für den aktuellen Titel ist keine Restzeit verfügbar.',
     sleepSetFailed: 'Sleep-Timer konnte nicht geändert werden',
     playbackTitle: 'Wiedergabe',
-    crossfadeEnabled: 'Crossfade aktivieren',
+    crossfadeTitle: 'Crossfade',
+    crossfadeHint: 'Blendet Titel ineinander über. 0 Sek. schaltet Crossfade aus.',
     crossfadeDuration: (seconds) => `${seconds} Sek.`,
     crossfadeSaved: 'Wiedergabe-Einstellungen gespeichert.',
     crossfadeSaveFailed: 'Wiedergabe-Einstellungen konnten nicht gespeichert werden.',
@@ -1862,6 +1869,7 @@ export const de: StringCatalog = {
       includeTracksOff: 'Diagnosedaten nennen keine Titel mehr.',
       saveFailed: 'Einstellung konnte nicht gespeichert werden.',
       saveNotApplied: 'Auf dem Server gespeichert, aber auf diesem Gerät nicht übernommen.',
+      deleteHeading: 'Gespeicherte Diagnosedaten',
       deleteLabel: 'Diagnosedaten löschen',
       deleteHint: 'Entfernt alle bisher gesendeten Diagnoseereignisse dieses Kontos sofort.',
       deleteTitle: 'Diagnosedaten löschen?',
@@ -2496,6 +2504,9 @@ export const de: StringCatalog = {
     moveDownFailed: (title) => `„${title}“ konnte nicht nach unten verschoben werden`,
     movedUp: (title) => `„${title}“ wurde nach oben verschoben.`,
     movedDown: (title) => `„${title}“ wurde nach unten verschoben.`,
+    moveNext: 'Als Nächstes',
+    moveNextFailed: (title) => `„${title}“ konnte nicht als Nächstes eingereiht werden`,
+    movedNext: (title) => `„${title}“ kommt als Nächstes.`,
     reorder: (title) => `„${title}“ verschieben`,
     reorderHint: 'Ziehen, um den Titel umzusortieren. Tippen blendet die Schaltflächen zum Verschieben ein.',
     remove: (title) => `„${title}“ aus der Warteschlange entfernen`,
@@ -2667,9 +2678,9 @@ export const de: StringCatalog = {
     deviceNameSaved: 'Gerätename gespeichert.',
     deviceNameEmpty: 'Bitte gib einen Gerätenamen ein.',
     deviceNameFailed: (detail) => `Gerätename konnte nicht aktualisiert werden: ${detail}`,
-    syncEnabledLabel: 'Geräte-Steuerung (Connect)',
-    syncEnabledHint: 'Verbindet dieses Gerät per WebSocket, um die Wiedergabe geräteübergreifend zu steuern.',
-    syncDisabledNotice: 'Die Geräte-Steuerung ist deaktiviert.',
+    syncEnabledLabel: 'Steuerung von anderen Geräten',
+    syncEnabledHint: 'Verbindet dieses Gerät mit deinen anderen Geräten, damit du die Wiedergabe geräteübergreifend steuern kannst.',
+    syncDisabledNotice: 'Die Steuerung von anderen Geräten ist ausgeschaltet.',
     enableSync: 'Aktivieren',
     connecting: 'Verbinde…',
     connected: (count) => (count === 1 ? '1 Gerät verbunden' : `${count} Geräte verbunden`),
@@ -2694,7 +2705,7 @@ export const de: StringCatalog = {
     devicesButton: (deviceName) =>
       deviceName === null ? 'Geräte auswählen' : `Geräte · Aktiv: ${deviceName}`,
     closeSheet: 'Geräte-Auswahl schließen',
-    settingsTitle: 'Geräte & Connect',
+    settingsTitle: 'Geräte',
     deviceTypes: {
       web: 'Webplayer',
       mobile: 'Smartphone',
@@ -3186,7 +3197,6 @@ export const en: StringCatalog = {
     title: 'Profile',
     member: 'Member', administrator: 'Administrator',
     approved: 'Approved', pendingApproval: 'Approval pending',
-    googleLinked: 'Linked with Google',
     serverOrigin: (origin) => `Server: ${origin}`,
     avatarDeferred: 'Your profile picture can currently be changed on the web only.',
     languageTitle: 'Language',
@@ -3233,7 +3243,8 @@ export const en: StringCatalog = {
     noRemainingTime: 'The current track has no available time remaining.',
     sleepSetFailed: 'The sleep timer could not be changed',
     playbackTitle: 'Playback',
-    crossfadeEnabled: 'Enable crossfade',
+    crossfadeTitle: 'Crossfade',
+    crossfadeHint: 'Blends one track into the next. 0s turns crossfade off.',
     crossfadeDuration: (seconds) => `${seconds}s`,
     crossfadeSaved: 'Playback settings saved.',
     crossfadeSaveFailed: 'Could not save playback settings.',
@@ -3284,6 +3295,7 @@ export const en: StringCatalog = {
       includeTracksOff: 'Diagnostics no longer name tracks.',
       saveFailed: 'The setting could not be saved.',
       saveNotApplied: 'Saved on the server, but not applied on this device.',
+      deleteHeading: 'Stored diagnostics data',
       deleteLabel: 'Delete diagnostics data',
       deleteHint: 'Removes every diagnostics event this account has sent so far, right away.',
       deleteTitle: 'Delete diagnostics data?',
@@ -3843,6 +3855,9 @@ export const en: StringCatalog = {
     moveDown: (title) => `Move ${title} down`, moveUpFailed: (title) => `Moving ${title} up failed`,
     moveDownFailed: (title) => `Moving ${title} down failed`,
     movedUp: (title) => `${title} moved up.`, movedDown: (title) => `${title} moved down.`,
+    moveNext: 'Play next',
+    moveNextFailed: (title) => `Moving ${title} up next failed`,
+    movedNext: (title) => `${title} plays next.`,
     reorder: (title) => `Reorder ${title}`,
     reorderHint: 'Drag to reorder the track. Tap to show the move buttons.',
     remove: (title) => `Remove ${title} from queue`,
@@ -4013,9 +4028,9 @@ export const en: StringCatalog = {
     deviceNameSaved: 'Device name saved.',
     deviceNameEmpty: 'Enter a device name.',
     deviceNameFailed: (detail) => `Updating device name failed: ${detail}`,
-    syncEnabledLabel: 'Multi-device control (Connect)',
-    syncEnabledHint: 'Connect this device over WebSocket to control playback across all your devices.',
-    syncDisabledNotice: 'Multi-device control is turned off.',
+    syncEnabledLabel: 'Control from other devices',
+    syncEnabledHint: 'Connects this device with your other devices so you can control playback across them.',
+    syncDisabledNotice: 'Control from other devices is turned off.',
     enableSync: 'Turn on',
     connecting: 'Connecting…',
     connected: (count) => (count === 1 ? '1 device connected' : `${count} devices connected`),
@@ -4040,7 +4055,7 @@ export const en: StringCatalog = {
     devicesButton: (deviceName) =>
       deviceName === null ? 'Select device' : `Devices · Active: ${deviceName}`,
     closeSheet: 'Close device selector',
-    settingsTitle: 'Devices & Connect',
+    settingsTitle: 'Devices',
     deviceTypes: {
       web: 'Web player',
       mobile: 'Phone',

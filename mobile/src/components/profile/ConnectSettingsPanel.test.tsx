@@ -47,6 +47,16 @@ describe('ConnectSettingsPanel', () => {
     expect(queryByTestId(tree, 'profile-connect-open-devices')).toBeNull();
   });
 
+  it('names the group "Geräte" and the switch "Steuerung von anderen Geräten" without developer jargon', () => {
+    mocks.useState.mockImplementation((initial: unknown) => [initial, vi.fn()]);
+    const tree = ConnectSettingsPanel();
+
+    expect(tree.props.title).toBe('Geräte');
+    const toggle = byTestId(tree, 'profile-connect-toggle');
+    expect(toggle.props.accessibilityLabel).toBe('Steuerung von anderen Geräten');
+    expect(toggle.props.accessibilityHint).not.toMatch(/WebSocket/);
+  });
+
   it('keeps the WebSocket error visible', () => {
     mocks.useState.mockImplementation((initial: unknown) => [initial, vi.fn()]);
     mocks.connect.error = 'Verbindung fehlgeschlagen';

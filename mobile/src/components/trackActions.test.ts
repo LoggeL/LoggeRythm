@@ -291,6 +291,32 @@ describe('track action sheet contract', () => {
     ).toThrow('openVisualizer option must be a function');
   });
 
+  it('replaces the duplicating queue actions with move-next for a queue entry', () => {
+    const moveNext = vi.fn();
+    showTrackActions(track, vi.fn(), { queueEntry: { moveNext } });
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toEqual([
+      'move-next',
+      'start-radio',
+      'add-to-playlist',
+      'download',
+      'open-album',
+      'open-artist',
+      'share',
+    ]);
+
+    showTrackActions(track, vi.fn(), { queueEntry: { moveNext: null } });
+    const ids = trackActionIdsForRequest(getTrackActionRequest(), 'account-7');
+    expect(ids).not.toContain('move-next');
+    expect(ids).not.toContain('play-next');
+    expect(ids).not.toContain('add-to-queue');
+
+    expect(() =>
+      showTrackActions(track, vi.fn(), {
+        queueEntry: { moveNext: 'nope' as unknown as () => void },
+      }),
+    ).toThrow('queueEntry.moveNext must be a function or null');
+  });
+
   it('removes, announces, and closes for the exact active account scope', async () => {
     const onRemove = vi.fn(async () => undefined);
     showTrackActions(track, vi.fn(), {
