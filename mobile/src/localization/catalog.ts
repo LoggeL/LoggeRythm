@@ -970,6 +970,8 @@ export interface StringCatalog {
     currentlyPlaying: string;
     currentTrackSuffix: string;
     skipHint: string;
+    /** TalkBack custom action (and long-press) on a queue row: opens the track actions sheet. */
+    trackOptions: string;
     loadFailed: string;
     skipLabel: (title: string, artist: string, active: boolean) => string;
     skipFailed: (title: string) => string;
@@ -2446,6 +2448,7 @@ export const de: StringCatalog = {
     currentlyPlaying: 'WIRD WIEDERGEGEBEN',
     currentTrackSuffix: ', wird gerade wiedergegeben',
     skipHint: 'Zu diesem Titel springen',
+    trackOptions: 'Titeloptionen',
     loadFailed: 'Warteschlange konnte nicht geladen werden',
     skipLabel: (title, artist, active) =>
       `${title} von ${artist}${active ? ', wird gerade wiedergegeben' : ''}`,
@@ -3777,6 +3780,7 @@ export const en: StringCatalog = {
     recentContext: 'Recently played',
     trackRadioContext: (title) => `Track radio: “${title}”`,
     currentlyPlaying: 'PLAYING', currentTrackSuffix: ', currently playing', skipHint: 'Skip to this track',
+    trackOptions: 'Track options',
     loadFailed: 'Loading queue failed',
     skipLabel: (title, artist, active) => `${title} by ${artist}${active ? ', currently playing' : ''}`,
     skipFailed: (title) => `Skipping to ${title} failed`, moveUp: (title) => `Move ${title} up`,

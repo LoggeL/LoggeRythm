@@ -32,6 +32,7 @@ import {
   QueueSnapshotNoticeView,
 } from '../components/player/QueueNotices';
 import { MemoQueueRow } from '../components/player/QueueRow';
+import { showTrackActions } from '../components/trackActions';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import { PartyNotice } from '../components/party/PartyParts';
 import { useActiveConnectSnapshot } from '../connect/activeConnect';
@@ -338,6 +339,11 @@ export function QueueSurfaceTools({
 }
 
 const keyExtractor = (entry: IndexedQueueRow<QueueSnapshotRow>) => entry.row.stableId;
+
+/** A track action opened from a queue row failed: the message is already localized. */
+function reportTrackActionFailure(message: string): void {
+  reportPlayerError(message, new Error(message));
+}
 /**
  * The end of the queue says what follows it, so the switch into track radio
  * never comes as a surprise. Autoplay can be flipped right here as well.
@@ -698,6 +704,7 @@ export function QueueSurface({
             return strings.queue.removed(title);
           })
         }
+        onTrackActions={() => showTrackActions(row.track, reportTrackActionFailure)}
       />
     );
   }, [

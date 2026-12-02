@@ -46,6 +46,7 @@ function row(overrides: Partial<QueueRowProps> = {}) {
     onMoveUp: vi.fn(),
     onMoveDown: vi.fn(),
     onRemove: vi.fn(),
+    onTrackActions: vi.fn(),
     onOpenAlbum: vi.fn(),
     onOpenArtist: vi.fn(),
     ...overrides,
@@ -61,6 +62,64 @@ describe('QueueRow', () => {
     expect(queryByTestId(rendered, 'queue-row-a-like')).toBeNull();
     expect(queryByTestId(rendered, 'queue-row-a-add-to-playlist')).toBeNull();
     expect(queryByTestId(row(), 'queue-row-a-recommendation')).toBeNull();
+  });
+
+  it('opens the track actions on a long press of the track body while a tap still skips', () => {
+    const onSkip = vi.fn();
+    const onTrackActions = vi.fn();
+    const rendered = row({ onSkip, onTrackActions, dragHandlers: {} });
+    const body = byTestId(rendered, 'queue-row-a-track');
+
+    (body.props.onLongPress as () => void)();
+    expect(onTrackActions).toHaveBeenCalledOnce();
+    expect(onSkip).not.toHaveBeenCalled();
+
+    (body.props.onPress as () => void)();
+    expect(onSkip).toHaveBeenCalledOnce();
+    expect(onTrackActions).toHaveBeenCalledOnce();
+  });
+
+  it('exposes the track actions as the TalkBack action "Titeloptionen"', () => {
+    const onTrackActions = vi.fn();
+    const onSkip = vi.fn();
+    const body = byTestId(row({ onTrackActions, onSkip }), 'queue-row-a-track');
+    expect(strings.queue.trackOptions).toBe('Titeloptionen');
+    expect(body.props.accessibilityActions).toEqual([
+      { name: 'longpress', label: strings.queue.trackOptions },
+    ]);
+    const act = body.props.onAccessibilityAction as (event: unknown) => void;
+    act({ nativeEvent: { actionName: 'activate' } });
+    expect(onTrackActions).not.toHaveBeenCalled();
+    act({ nativeEvent: { actionName: 'longpress' } });
+    expect(onTrackActions).toHaveBeenCalledOnce();
+    expect(onSkip).not.toHaveBeenCalled();
+  });
+
+  it('offers the track actions on the playing row too', () => {
+    const onTrackActions = vi.fn();
+    const body = byTestId(row({ active: true, onTrackActions }), 'queue-row-a-track');
+    (body.props.onLongPress as () => void)();
+    expect(onTrackActions).toHaveBeenCalledOnce();
+  });
+
+  it('blocks the TalkBack track action while a queue mutation runs', () => {
+    const onTrackActions = vi.fn();
+    const body = byTestId(row({ disabled: true, onTrackActions }), 'queue-row-a-track');
+    expect(body.props.disabled).toBe(true);
+    (body.props.onAccessibilityAction as (event: unknown) => void)({
+      nativeEvent: { actionName: 'longpress' },
+    });
+    expect(onTrackActions).not.toHaveBeenCalled();
+  });
+
+  it('starts a drag only from the handle, never from the long-pressable body', () => {
+    const onStartShouldSetResponder = vi.fn(() => true);
+    const rendered = row({ dragHandlers: { onStartShouldSetResponder } });
+    const body = byTestId(rendered, 'queue-row-a-track');
+    const handle = byTestId(rendered, 'queue-row-a-drag-handle');
+    expect(body.props.onStartShouldSetResponder).toBeUndefined();
+    expect(handle.props.onStartShouldSetResponder).toBe(onStartShouldSetResponder);
+    expect(handle.props.onLongPress).toBeUndefined();
   });
 
   it('exposes skip, reorder and remove as separate labelled controls', () => {

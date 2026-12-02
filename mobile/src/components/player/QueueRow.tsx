@@ -47,6 +47,8 @@ export interface QueueRowProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onRemove: () => void;
+  /** Long-press (or the TalkBack "Titeloptionen" action) on the track body opens the shared track actions sheet. */
+  onTrackActions: () => void;
   onOpenAlbum?: (params: AlbumRouteParams) => void;
   onOpenArtist?: (params: ArtistRouteParams) => void;
   /** A Smart Shuffle suggestion: the row carries a badge. Like and add live in the track actions. */
@@ -55,7 +57,7 @@ export interface QueueRowProps {
 
 /**
  * One queue entry: the full left track body (cover + title + artist/duration)
- * is one generous tap-to-skip button, while remove and reorder stay clear 48dp
+ * is one generous tap-to-skip button (long-press opens the track actions), while remove and reorder stay clear 48dp
  * targets that never overlap. On phones, dragging the handle reorders the row
  * and tapping it reveals move-up/move-down controls; on Android TV, direct
  * D-Pad focusable up/down/remove buttons make queue reordering one-click with a
@@ -79,6 +81,7 @@ export function QueueRow({
   onMoveUp,
   onMoveDown,
   onRemove,
+  onTrackActions,
   recommended = false,
 }: QueueRowProps) {
   const canReorder = !disabled && dragHandlers !== undefined;
@@ -124,6 +127,13 @@ export function QueueRow({
           onPress={() => {
             triggerHaptic('tap');
             onSkip();
+          }}
+          // Drag-to-reorder starts only from the handle's responder, so a long
+          // press on the body never competes with a drag.
+          onLongPress={onTrackActions}
+          accessibilityActions={[{ name: 'longpress', label: strings.queue.trackOptions }]}
+          onAccessibilityAction={(event: AccessibilityActionEvent) => {
+            if (!disabled && event.nativeEvent.actionName === 'longpress') onTrackActions();
           }}
           style={({ pressed }) => [styles.trackBody, pressed ? styles.pressed : null]}
         >
