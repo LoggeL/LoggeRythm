@@ -5,10 +5,11 @@ set -euo pipefail
 export ANDROID_VERSION_CODE=$((20000 + GITHUB_RUN_NUMBER))
 
 chmod +x ./gradlew
-./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
-  :loggerythm_player-native:connectedDebugAndroidTest
-
-./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" :app:clean :app:assembleRelease \
+# One Gradle run (one configuration) for the instrumented player tests and the x86_64
+# release APK. This job builds nothing else, so the app needs no clean first.
+./gradlew --no-daemon --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+  :loggerythm_player-native:connectedDebugAndroidTest \
+  :app:assembleRelease \
   -PreactNativeArchitectures=x86_64 \
   -PhermesEnabled=true \
   -Pandroid.enableMinifyInReleaseBuilds=true \
