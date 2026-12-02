@@ -9,6 +9,13 @@ import { getActiveLocale, type AppLocale } from './index';
  */
 export interface WrappedExhibitionCatalog {
   templates: Readonly<Record<string, string>>;
+  /**
+   * Singular forms of the count templates whose plural would read „1 Tage“, „1 Alben“ … — picked
+   * by {@link txn} (and `WrappedStrings.tn` in Kotlin) when the count is exactly 1. Every key is
+   * also a template key, DE and EN carry the same keys, and a singular uses only placeholders of
+   * its plural (enforced by a test). Same idea as the web `SINGULAR` map in `strings.ts`.
+   */
+  singular: Readonly<Record<string, string>>;
   months: readonly string[];
   monthsShort: readonly string[];
 }
@@ -658,14 +665,73 @@ const en: Record<string, string> = {
   'chrome.previewNote': 'Preview – the year is still running.',
 };
 
+// Singular count forms. The first seven DE entries match the web `SINGULAR` map word for word.
+// DE entries equal to their plural („{n} TITEL“, „{n} Mal“, „{runs}-mal“) exist because EN needs a
+// singular there and both locales share one key set.
+const deSingular: Record<string, string> = {
+  'webteppich.display': '{days} Tag',
+  'webteppich.lead': 'Deine längste Serie: {days} Tag, {start}.',
+  'webteppich.current': 'Aktuell: {days} Tag in Folge.',
+  'webteppich.month': 'Der dichteste Monat: {month} mit {n} aktiven Tag.',
+  'fries.discovery': 'Die meisten Entdeckungen: {month} ({n} neuer Künstler).',
+  'sternbild.guest': 'Häufigster Gast: {name} ({plays} Play als Feature).',
+  'regal.complete': 'Komplett gehört: {n} Album.',
+  'webteppich.gap': 'Nach {days} Tag Stille kam „{title}“ zurück ({date}).',
+  'webteppich.gapAbstract': 'Nach {days} Tag Stille ging es am {date} weiter.',
+  'cat.webteppich': '{days} TAG',
+  'werkschild.imagesFailed': '{n} BILD NICHT LADBAR: {names}',
+  'ersterTon.repeat': 'Danach lief der Song noch {n} Mal.',
+  'bohrkern.eqTrack': 'Genug Zeit, um „{title}“ {times}-mal am Stück zu hören.',
+  'bohrkern.eqAlbum': '…oder „{album}“ {times}-mal durchzuhören (gehörte Länge {len}).',
+  'bohrkern.calloutGap': 'STILLE {start} · {days} TAG',
+  'bohrkern.calloutSession': 'LÄNGSTE SITZUNG {date} · {dur} · {n} TITEL',
+  'sternbild.breakout':
+    'Am {date} zum ersten Mal „{track}“ von {artist}. {days} Tag später spielte {artist} in der Liga deiner Top 10.',
+  'regal.lead': 'Ganz oben im Regal: „{album}“ von {artist} — {plays} Play.',
+  'regal.run': 'Am Stück gehört: „{album}“, {runs}-mal mindestens fünf Titel in Folge.',
+  'salon.footnote': '{n} PORTRÄT NICHT LADBAR: {names}',
+  'fuenf.stats': '{plays} Play · {dur} · seit {date}',
+  'ohrwurm.pause': 'PAUSE {days} TAG',
+  'ohrwurm.factOpener': 'Dein Starttitel an {n} Tag.',
+};
+
+const enSingular: Record<string, string> = {
+  'webteppich.display': '{days} day',
+  'webteppich.lead': 'Your longest streak: {days} day, {start}.',
+  'webteppich.current': 'Right now: {days} day in a row.',
+  'webteppich.month': 'The densest month: {month} with {n} active day.',
+  'fries.discovery': 'Most discoveries: {month} ({n} new artist).',
+  'sternbild.guest': 'Most frequent guest: {name} ({plays} play as a feature).',
+  'regal.complete': 'Heard in full: {n} album.',
+  'webteppich.gap': 'After {days} day of silence, “{title}” came back ({date}).',
+  'webteppich.gapAbstract': 'After {days} day of silence, it went on on {date}.',
+  'cat.webteppich': '{days} DAY',
+  'werkschild.imagesFailed': '{n} IMAGE NOT LOADABLE: {names}',
+  'ersterTon.repeat': 'After that the song played {n} more time.',
+  'bohrkern.eqTrack': 'Enough time to hear “{title}” {times} time in a row.',
+  'bohrkern.eqAlbum': '…or to play “{album}” through {times} time (played length {len}).',
+  'bohrkern.calloutGap': 'SILENCE {start} · {days} DAY',
+  'bohrkern.calloutSession': 'LONGEST SESSION {date} · {dur} · {n} TRACK',
+  'sternbild.breakout':
+    'On {date} you first heard “{track}” by {artist}. {days} day later {artist} was playing in the league of your top 10.',
+  'regal.lead': 'Top shelf: “{album}” by {artist} — {plays} play.',
+  'regal.run': 'Played straight through: “{album}”, {runs} time at least five tracks in a row.',
+  'salon.footnote': '{n} PORTRAIT NOT LOADABLE: {names}',
+  'fuenf.stats': '{plays} play · {dur} · since {date}',
+  'ohrwurm.pause': 'PAUSE {days} DAY',
+  'ohrwurm.factOpener': 'Your opening track on {n} day.',
+};
+
 export const WRAPPED_EXHIBITION_CATALOGS: Readonly<Record<AppLocale, WrappedExhibitionCatalog>> = {
   de: {
     templates: de,
+    singular: deSingular,
     months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
     monthsShort: ['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ'],
   },
   en: {
     templates: en,
+    singular: enSingular,
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
     monthsShort: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
   },
@@ -700,6 +766,23 @@ export function tx(key: string, values: Readonly<Record<string, string | number>
   const template = exhibitionCatalog(locale).templates[key];
   if (template === undefined) throw new Error(`Unknown Hörjahr copy key: ${key}`);
   return fillTemplate(template, values);
+}
+
+/**
+ * {@link tx} for a count template: the singular form when `count` is exactly 1. A key without a
+ * singular form throws, so a count string can never silently stay plural-only.
+ */
+export function txn(
+  key: string,
+  count: number,
+  values: Readonly<Record<string, string | number>> = {},
+  locale?: AppLocale,
+): string {
+  if (!Number.isFinite(count)) throw new Error(`Hörjahr copy ${key}: invalid count ${count}`);
+  const catalog = exhibitionCatalog(locale);
+  const singular = catalog.singular[key];
+  if (singular === undefined) throw new Error(`Hörjahr copy ${key} has no singular form (not a count key)`);
+  return count === 1 ? fillTemplate(singular, values) : tx(key, values, locale);
 }
 
 /** Both locales as JSON for the native renderer (`wrappedLoadExhibition`). */

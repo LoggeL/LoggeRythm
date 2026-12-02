@@ -172,16 +172,26 @@ internal object LoggeRythmWrappedGeometry {
 
   // ---------------------------------------------------------------- 04 Bohrkern
 
+  /**
+   * One stratum per calendar day, stacked from [top] over [height]. Spec: an inactive day is a
+   * 1.5u seam. Small formats (Quadrat, sparse Hochformat) cannot fit hundreds of 1.5u seams, which
+   * would leave a negative height for the active strata, so seams shrink until they take at most
+   * half of the core (same rule as web `painters/bohrkern.ts`).
+   */
   fun coreStrata(daySecs: IntArray, listeningSec: Int, top: Double, height: Double, u: Double): List<WStratum> {
-    val seam = 1.5 * u
+    if (!(listeningSec > 0)) throw IllegalStateException("wrapped.bohrkern: no listening time (listening_sec $listeningSec)")
     val inactive = daySecs.count { it <= 0 }
+    val seam = if (inactive > 0) min(1.5 * u, 0.5 * height / inactive) else 1.5 * u
     val usable = height - seam * inactive
+    if (!(usable > 0)) {
+      throw IllegalStateException("wrapped.bohrkern: no room for active days (core ${height}px, $inactive seams)")
+    }
     var y = top
     return daySecs.mapIndexed { day, sec ->
       if (sec <= 0) {
         WStratum(day, y, seam, false).also { y += seam }
       } else {
-        val h = if (listeningSec > 0) usable * sec / listeningSec else 0.0
+        val h = usable * sec / listeningSec
         WStratum(day, y, h, true).also { y += h }
       }
     }

@@ -155,4 +155,37 @@ class LoggeRythmWrappedGeometryTest {
     val r = (m[0] + m[1] + m[2]) * 255 + m[4]
     assertEquals(200.0, r.toDouble(), 1.0)
   }
+
+  @Test
+  fun bohrkernStrataStayPositiveAndFillTheCoreWhenFewDaysWereActive() {
+    // Same rectangle as paintBohrkern: the core starts 6 % below the art box top.
+    val sizes = listOf("story" to (1080.0 to 1920.0), "story" to (720.0 to 1600.0), "quadrat" to (1080.0 to 1080.0), "hochformat" to (1080.0 to 1350.0), "a4" to (2480.0 to 3508.0))
+    for ((format, size) in sizes) {
+      val grid = G.frameGrid(format, size.first, size.second)
+      val top = grid.art.y + 0.06 * grid.art.h
+      val height = grid.art.bottom - top
+      for (activeDays in listOf(3, 25, 150, 336)) {
+        val label = "$format ${size.first.toInt()}x${size.second.toInt()} / $activeDays active days"
+        val secs = IntArray(365) { day -> if (day < activeDays) 600 + (day * 37) % 5400 else 0 }
+        val strata = G.coreStrata(secs, secs.sum(), top, height, grid.u)
+        assertEquals(label, 365, strata.size)
+        strata.forEach { st -> assertTrue("$label: day ${st.dayIndex} has height ${st.h}", st.h > 0) }
+        strata.zipWithNext { a, b -> assertEquals("$label: day ${b.dayIndex} starts where ${a.dayIndex} ends", a.y + a.h, b.y, eps) }
+        assertEquals("$label: first stratum starts at the core top", top, strata.first().y, eps)
+        assertEquals("$label: stack fills the core", grid.art.bottom, strata.last().y + strata.last().h, 1e-6)
+        val seam = strata.first { !it.active }.h
+        assertTrue("$label: seam $seam is at most 1.5u", seam <= 1.5 * grid.u + eps)
+      }
+    }
+  }
+
+  @Test
+  fun bohrkernKeepsTheSpecSeamWhenItFitsAndFailsLoudlyWithoutListeningTime() {
+    val secs = IntArray(10) { if (it % 2 == 0) 100 else 0 }
+    val strata = G.coreStrata(secs, 500, 0.0, 1000.0, 1.0)
+    assertEquals(1.5, strata[1].h, eps)
+    assertEquals((1000.0 - 5 * 1.5) / 5, strata[0].h, eps)
+    val error = assertThrows(IllegalStateException::class.java) { G.coreStrata(secs, 0, 0.0, 1000.0, 1.0) }
+    assertTrue(error.message!!.contains("listening"))
+  }
 }

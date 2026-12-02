@@ -788,6 +788,7 @@ internal object LoggeRythmWrappedModel {
 /** Strings catalog handed over from JS (`exhibitionStringsJson`), both locales. */
 internal class WrappedStrings private constructor(
   private val templates: Map<String, String>,
+  private val singular: Map<String, String>,
   val months: List<String>,
   val monthsShort: List<String>,
   val locale: String,
@@ -796,6 +797,21 @@ internal class WrappedStrings private constructor(
 
   fun t(key: String, vararg values: Pair<String, Any>): String {
     val template = templates[key] ?: throw IllegalArgumentException("wrapped.strings: unknown key $key")
+    return fill(key, template, values)
+  }
+
+  /**
+   * [t] for a count template: the singular form („1 Tag“, „1 Album“ …) when [count] is exactly 1.
+   * A key without a singular form throws, so a count string never silently stays plural-only.
+   */
+  fun tn(key: String, count: Long, vararg values: Pair<String, Any>): String {
+    val one = singular[key] ?: throw IllegalArgumentException("wrapped.strings: $key has no singular form (not a count key)")
+    return if (count == 1L) fill(key, one, values) else t(key, *values)
+  }
+
+  fun tn(key: String, count: Int, vararg values: Pair<String, Any>): String = tn(key, count.toLong(), *values)
+
+  private fun fill(key: String, template: String, values: Array<out Pair<String, Any>>): String {
     val map = values.toMap()
     return PLACEHOLDER.replace(template) { match ->
       val name = match.groupValues[1]
@@ -807,7 +823,7 @@ internal class WrappedStrings private constructor(
   companion object {
     private val PLACEHOLDER = Regex("\\{([a-zA-Z0-9_]+)\\}")
 
-    /** Parses `{"de": {templates, months, monthsShort}, "en": …}` and selects [locale]. */
+    /** Parses `{"de": {templates, singular, months, monthsShort}, "en": …}` and selects [locale]. */
     fun parse(json: String, locale: String): WrappedStrings {
       if (locale != "de" && locale != "en") throw IllegalArgumentException("wrapped.options.locale: must be de or en (got $locale)")
       val root = try {
@@ -820,12 +836,17 @@ internal class WrappedStrings private constructor(
       val templates = templatesJson.keys().asSequence().associateWith { key ->
         templatesJson.get(key) as? String ?: throw IllegalArgumentException("wrapped.strings.$locale.templates.$key: must be a string")
       }
+      val singularJson = catalog.optJSONObject("singular") ?: throw IllegalArgumentException("wrapped.strings.$locale.singular: is missing")
+      val singular = singularJson.keys().asSequence().associateWith { key ->
+        if (!templates.containsKey(key)) throw IllegalArgumentException("wrapped.strings.$locale.singular.$key: has no plural template")
+        singularJson.get(key) as? String ?: throw IllegalArgumentException("wrapped.strings.$locale.singular.$key: must be a string")
+      }
       fun list(key: String): List<String> {
         val array = catalog.optJSONArray(key) ?: throw IllegalArgumentException("wrapped.strings.$locale.$key: is missing")
         if (array.length() != 12) throw IllegalArgumentException("wrapped.strings.$locale.$key: must have 12 entries")
         return (0 until 12).map { i -> array.get(i) as? String ?: throw IllegalArgumentException("wrapped.strings.$locale.$key[$i]: must be a string") }
       }
-      return WrappedStrings(templates, list("months"), list("monthsShort"), locale)
+      return WrappedStrings(templates, singular, list("months"), list("monthsShort"), locale)
     }
   }
 }

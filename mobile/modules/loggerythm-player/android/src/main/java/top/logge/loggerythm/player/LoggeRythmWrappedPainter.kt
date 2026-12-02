@@ -443,7 +443,7 @@ internal class LoggeRythmWrappedPainter(
     val notes = buildList {
       addAll(text.footnotes)
       if (failedImageNames.isNotEmpty()) {
-        add(s.t("werkschild.imagesFailed", "n" to failedImageNames.size, "names" to failedImageNames.joinToString(", ").uppercase()))
+        add(s.tn("werkschild.imagesFailed", failedImageNames.size, "n" to failedImageNames.size, "names" to failedImageNames.joinToString(", ").uppercase()))
       }
     }.take(2)
     val notePaint = mono(24.0, withAlpha(muted, e))
@@ -672,7 +672,7 @@ internal class LoggeRythmWrappedPainter(
     val lead = if (o.abstrakt) s.t("ersterTon.leadAbstract", "time" to time) else s.t("ersterTon.lead", "title" to t.title, "artist" to t.artist)
     val lines = buildList {
       val repeat = e.firstTrackPlaysInYear - 1
-      if (o.zahlen) add(if (repeat > 0) s.t("ersterTon.repeat", "n" to n(repeat)) else s.t("ersterTon.never"))
+      if (o.zahlen) add(if (repeat > 0) s.tn("ersterTon.repeat", repeat, "n" to n(repeat)) else s.t("ersterTon.never"))
       e.firstLike?.let { like -> if (!o.abstrakt) add(s.t("ersterTon.like", "title" to like.title, "date" to date(like.date))) }
       if (e.firstIsLast) add(s.t("ersterTon.alsoLast"))
     }
@@ -807,8 +807,8 @@ internal class LoggeRythmWrappedPainter(
     }
     val lines = if (!o.zahlen) emptyList() else b.equivalents.mapNotNull { eq ->
       when (eq.kind) {
-        "top_track_loops" -> if (o.abstrakt || eq.track == null) null else s.t("bohrkern.eqTrack", "title" to title(eq.track), "times" to n(eq.times))
-        else -> if (o.abstrakt || eq.albumTitle == null) null else s.t("bohrkern.eqAlbum", "album" to eq.albumTitle, "times" to n(eq.times), "len" to dur(eq.unitSec))
+        "top_track_loops" -> if (o.abstrakt || eq.track == null) null else s.tn("bohrkern.eqTrack", eq.times, "title" to title(eq.track), "times" to n(eq.times))
+        else -> if (o.abstrakt || eq.albumTitle == null) null else s.tn("bohrkern.eqAlbum", eq.times, "album" to eq.albumTitle, "times" to n(eq.times), "len" to dur(eq.unitSec))
       }
     }
     return ExhibitText(
@@ -879,10 +879,10 @@ internal class LoggeRythmWrappedPainter(
     val callouts = buildList {
       add(b.heaviestDay.dayIndex to s.t("bohrkern.calloutDay", "date" to date(b.heaviestDay.date).uppercase(), "dur" to dur(b.heaviestDay.sec)))
       m.streaks.longestGap?.let { g ->
-        add(g.span.startIndex to s.t("bohrkern.calloutGap", "start" to date(g.span.start).uppercase(), "end" to date(g.span.end).uppercase(), "days" to n(g.span.days)))
+        add(g.span.startIndex to s.tn("bohrkern.calloutGap", g.span.days, "start" to date(g.span.start).uppercase(), "end" to date(g.span.end).uppercase(), "days" to n(g.span.days)))
       }
       b.longestSession?.let { ses ->
-        add(dayIndexOf(ses.date) to s.t("bohrkern.calloutSession", "date" to date(ses.date).uppercase(), "dur" to dur(ses.durationSec), "n" to n(ses.trackCount)))
+        add(dayIndexOf(ses.date) to s.tn("bohrkern.calloutSession", ses.trackCount, "date" to date(ses.date).uppercase(), "dur" to dur(ses.durationSec), "n" to n(ses.trackCount)))
       }
     }.sortedBy { it.first }
     val c = G.layer(p, 0.55, 0.8)
@@ -1038,8 +1038,8 @@ internal class LoggeRythmWrappedPainter(
     var display: String? = null
     var lead: String? = null
     if (longest != null) {
-      display = if (o.zahlen) s.t("webteppich.display", "days" to n(longest.days)) else null
-      lead = s.t("webteppich.lead", "days" to n(longest.days), "start" to date(longest.start), "end" to date(longest.end))
+      display = if (o.zahlen) s.tn("webteppich.display", longest.days, "days" to n(longest.days)) else null
+      lead = s.tn("webteppich.lead", longest.days, "days" to n(longest.days), "start" to date(longest.start), "end" to date(longest.end))
     }
     if (display != null) items += TItem(TKind.DISPLAY, display, 0.75, 0.92) else items += TItem(TKind.TITLE, s.t("title.webteppich"), 0.75, 0.92)
     if (lead != null && o.zahlen) items += TItem(TKind.LEAD, lead, 0.8, 0.95)
@@ -1047,13 +1047,13 @@ internal class LoggeRythmWrappedPainter(
       m.streaks.longestGap?.let { g ->
         if (o.zahlen) {
           add(
-            if (o.abstrakt) s.t("webteppich.gapAbstract", "days" to n(g.span.days), "date" to date(g.comeback.date))
-            else s.t("webteppich.gap", "days" to n(g.span.days), "title" to title(g.comeback.track), "date" to date(g.comeback.date)),
+            if (o.abstrakt) s.tn("webteppich.gapAbstract", g.span.days, "days" to n(g.span.days), "date" to date(g.comeback.date))
+            else s.tn("webteppich.gap", g.span.days, "days" to n(g.span.days), "title" to title(g.comeback.track), "date" to date(g.comeback.date)),
           )
         }
       }
-      m.streaks.current?.let { c -> if (o.zahlen) add(s.t("webteppich.current", "days" to n(c.days))) }
-      add(s.t("webteppich.month", "month" to month(w.busiestMonth), "n" to n(w.busiestMonthActiveDays)))
+      m.streaks.current?.let { c -> if (o.zahlen) add(s.tn("webteppich.current", c.days, "days" to n(c.days))) }
+      add(s.tn("webteppich.month", w.busiestMonthActiveDays, "month" to month(w.busiestMonth), "n" to n(w.busiestMonthActiveDays)))
     }
     items += lines.map { TItem(TKind.LINE, it, 0.88, 1.0) }
     return ExhibitText(
@@ -1162,7 +1162,7 @@ internal class LoggeRythmWrappedPainter(
     val lead = if (o.zahlen) s.t("fries.lead", "month" to month(f.busiestMonth), "dur" to dur(busiest.sec)) else s.t("fries.leadNoCount", "month" to month(f.busiestMonth))
     val lines = buildList {
       if (f.discoveryMonth != null && f.discoveryNewArtists != null && o.zahlen) {
-        add(TItem(TKind.LINE, s.t("fries.discovery", "month" to month(f.discoveryMonth), "n" to n(f.discoveryNewArtists)), 0.85, 1.0))
+        add(TItem(TKind.LINE, s.tn("fries.discovery", f.discoveryNewArtists, "month" to month(f.discoveryMonth), "n" to n(f.discoveryNewArtists)), 0.85, 1.0))
       }
       if (!o.abstrakt) {
         f.seasons.forEach { season ->
@@ -1346,12 +1346,12 @@ internal class LoggeRythmWrappedPainter(
       if (!o.abstrakt) {
         sb.breakout?.let { b ->
           val name = m.artist(b.artist).name
-          add(TItem(TKind.LINE, s.t("sternbild.breakout", "date" to date(b.firstLocal.substring(0, 10)), "track" to title(b.firstTrack), "artist" to name, "days" to n(b.daysToTop10)), 0.88, 1.0))
+          add(TItem(TKind.LINE, s.tn("sternbild.breakout", b.daysToTop10, "date" to date(b.firstLocal.substring(0, 10)), "track" to title(b.firstTrack), "artist" to name, "days" to n(b.daysToTop10)), 0.88, 1.0))
         }
       }
       add(TItem(TKind.MONO, s.t("sternbild.vielfalt", "v" to sb.klangvielfalt, "band" to s.t("sternbild.band.$band").uppercase()), 0.9, 1.0))
       if (o.zahlen) add(TItem(TKind.MONO, s.t("sternbild.top10", "pct" to sb.top10SharePct).uppercase(), 0.9, 1.0))
-      sb.collaborator?.let { c -> if (!o.abstrakt && o.zahlen) add(TItem(TKind.MONO, s.t("sternbild.guest", "name" to c.name, "plays" to n(c.plays)).uppercase(), 0.92, 1.0)) }
+      sb.collaborator?.let { c -> if (!o.abstrakt && o.zahlen) add(TItem(TKind.MONO, s.tn("sternbild.guest", c.plays, "name" to c.name, "plays" to n(c.plays)).uppercase(), 0.92, 1.0)) }
     }
     val head = if (o.zahlen) TItem(TKind.DISPLAY, n(sb.uniqueArtists), 0.82, 0.96) else TItem(TKind.TITLE, s.t("title.sternbild"), 0.82, 0.96)
     return ExhibitText(
@@ -1447,13 +1447,13 @@ internal class LoggeRythmWrappedPainter(
     val top = r.albums[0]
     val lead = when {
       o.abstrakt -> null
-      o.zahlen -> s.t("regal.lead", "album" to top.title, "artist" to top.artist, "plays" to n(top.plays))
+      o.zahlen -> s.tn("regal.lead", top.plays, "album" to top.title, "artist" to top.artist, "plays" to n(top.plays))
       else -> s.t("regal.leadNoCount", "album" to top.title, "artist" to top.artist)
     }
     val lines = buildList {
-      if (o.zahlen) add(s.t("regal.complete", "n" to n(r.completeCount)))
+      if (o.zahlen) add(s.tn("regal.complete", r.completeCount, "n" to n(r.completeCount)))
       if (!o.abstrakt && r.durchgehoertAlbum != null && r.durchgehoertRuns != null && o.zahlen) {
-        add(s.t("regal.run", "album" to r.albums[r.durchgehoertAlbum].title, "runs" to n(r.durchgehoertRuns)))
+        add(s.tn("regal.run", r.durchgehoertRuns, "album" to r.albums[r.durchgehoertAlbum].title, "runs" to n(r.durchgehoertRuns)))
       }
       if (!o.abstrakt && r.eraOldest != null) {
         r.albums.firstOrNull { it.releaseYear == r.eraOldest }?.let { add(s.t("regal.era", "album" to it.title, "year" to r.eraOldest)) }
@@ -1588,7 +1588,7 @@ internal class LoggeRythmWrappedPainter(
     }
     val missing = sl.artists.filter { it.picture == null }
     val footnotes = if (missing.isEmpty()) emptyList() else listOf(
-      s.t("salon.footnote", "n" to missing.size, "names" to missing.joinToString(", ") { m.artist(it.artist).name.uppercase() }),
+      s.tn("salon.footnote", missing.size, "n" to missing.size, "names" to missing.joinToString(", ") { m.artist(it.artist).name.uppercase() }),
     )
     return ExhibitText(
       items = listOf(
@@ -1778,7 +1778,7 @@ internal class LoggeRythmWrappedPainter(
     val track = m.track(entry.track)
     val heading = if (o.abstrakt) s.t("title.die_fuenf") else track.title
     val since = date(entry.firstLocal.substring(0, 10))
-    val stats = if (o.zahlen) s.t("fuenf.stats", "plays" to n(entry.plays), "dur" to dur(entry.sec), "date" to since) else s.t("fuenf.statsNoCount", "date" to since)
+    val stats = if (o.zahlen) s.tn("fuenf.stats", entry.plays, "plays" to n(entry.plays), "dur" to dur(entry.sec), "date" to since) else s.t("fuenf.statsNoCount", "date" to since)
     val lines = buildList {
       add(TItem(TKind.LINE, stats, 0.8, 1.0))
       if (o.zahlen) add(TItem(TKind.MONO, s.t("fuenf.binge", "n" to entry.binge.plays, "date" to date(entry.binge.date)).uppercase(), 0.85, 1.0))
@@ -1889,7 +1889,7 @@ internal class LoggeRythmWrappedPainter(
     val heading = if (o.abstrakt) s.t("title.ohrwurm") else s.t("ohrwurm.title", "title" to track.title)
     val lead = if (o.abstrakt) null else s.t("ohrwurm.lead", "artist" to track.artist, "share" to ow.sharePct)
     val facts = buildList {
-      if (o.zahlen) add(s.t("ohrwurm.factOpener", "n" to n(ow.sessionOpenerDays)))
+      if (o.zahlen) add(s.tn("ohrwurm.factOpener", ow.sessionOpenerDays, "n" to n(ow.sessionOpenerDays)))
       add(s.t("ohrwurm.factHour", "h" to ow.topHour))
       if (o.zahlen) add(s.t("ohrwurm.factOutplayed", "k" to n(ow.outplayedArtists)))
     }
@@ -1968,7 +1968,7 @@ internal class LoggeRythmWrappedPainter(
       val metDate = date(ow.firstEverLocal.substring(0, 10)).uppercase()
       add(firstDay to s.t("ohrwurm.met", "date" to metDate, "time" to F.time(ow.firstEverLocal)))
       add(dayIndexOf(ow.peakWeekStart) to if (o.zahlen) s.t("ohrwurm.peak", "date" to date(ow.peakWeekStart).uppercase(), "plays" to n(ow.peakWeekPlays)) else s.t("ohrwurm.peak", "date" to date(ow.peakWeekStart).uppercase(), "plays" to "—"))
-      if (ow.longestPauseDays != null && ow.longestPauseStart != null && o.zahlen) add(dayIndexOf(ow.longestPauseStart) to s.t("ohrwurm.pause", "days" to n(ow.longestPauseDays)))
+      if (ow.longestPauseDays != null && ow.longestPauseStart != null && o.zahlen) add(dayIndexOf(ow.longestPauseStart) to s.tn("ohrwurm.pause", ow.longestPauseDays, "days" to n(ow.longestPauseDays)))
       add(dayIndexOf(ow.lastInYearLocal) to s.t("ohrwurm.last", "date" to date(ow.lastInYearLocal.substring(0, 10)).uppercase()))
     }.sortedBy { it.first }
     val labelPaint = mono(20.0, ink)
@@ -2067,7 +2067,7 @@ internal class LoggeRythmWrappedPainter(
       "pigment" -> s.t("cat.pigment", "name" to pigmentName(0).uppercase())
       "bohrkern" -> if (o.zahlen) s.t("cat.bohrkern", "hours" to F.hours(m.totals.listeningSec, o.locale)) else s.t("cat.bohrkernNoCount", "pct" to if (m.totals.totalDays > 0) m.totals.activeDays * 100 / m.totals.totalDays else 0)
       "jahresuhr" -> s.t("cat.jahresuhr", "hour" to m.jahresuhr!!.peakHour)
-      "webteppich" -> m.streaks.longest?.let { s.t("cat.webteppich", "days" to n(it.days)) } ?: "—"
+      "webteppich" -> m.streaks.longest?.let { s.tn("cat.webteppich", it.days, "days" to n(it.days)) } ?: "—"
       "fries" -> s.t("cat.fries", "month" to month(m.fries!!.busiestMonth).uppercase())
       "fluss" -> s.t("cat.fluss", "artist" to m.artist(m.fluss!!.loyalArtist).name.uppercase())
       "sternbild" -> s.t("cat.sternbild", "n" to n(m.sternbild!!.uniqueArtists))

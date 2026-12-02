@@ -155,6 +155,40 @@ class LoggeRythmWrappedModelTest {
   }
 
   @Test
+  fun countStringsUseTheSingularForExactlyOne() {
+    val de = WrappedStrings.parse(stringsJson, "de")
+    val en = WrappedStrings.parse(stringsJson, "en")
+    assertEquals("Komplett gehört: 1 Album.", de.tn("regal.complete", 1, "n" to "1"))
+    assertEquals("Komplett gehört: 2 Alben.", de.tn("regal.complete", 2, "n" to "2"))
+    assertEquals("Komplett gehört: 0 Alben.", de.tn("regal.complete", 0, "n" to "0"))
+    assertEquals("1 Tag", de.tn("webteppich.display", 1, "days" to "1"))
+    assertEquals("Aktuell: 1 Tag in Folge.", de.tn("webteppich.current", 1, "days" to "1"))
+    assertEquals("Der dichteste Monat: Mai mit 1 aktiven Tag.", de.tn("webteppich.month", 1, "month" to "Mai", "n" to "1"))
+    assertEquals("Deine längste Serie: 1 Tag, 3. Mai.", de.tn("webteppich.lead", 1, "days" to "1", "start" to "3. Mai", "end" to "3. Mai"))
+    assertEquals("Die meisten Entdeckungen: Mai (1 neuer Künstler).", de.tn("fries.discovery", 1, "month" to "Mai", "n" to "1"))
+    assertEquals("Häufigster Gast: Ava (1 Play als Feature).", de.tn("sternbild.guest", 1, "name" to "Ava", "plays" to "1"))
+    assertEquals("1 TAG", de.tn("cat.webteppich", 1, "days" to "1"))
+    assertEquals("Heard in full: 1 album.", en.tn("regal.complete", 1, "n" to "1"))
+    assertEquals("After that the song played 1 more time.", en.tn("ersterTon.repeat", 1, "n" to "1"))
+    assertEquals("After that the song played 4 more times.", en.tn("ersterTon.repeat", 4L, "n" to "4"))
+    assertTrue(
+      assertThrows(IllegalArgumentException::class.java) { de.tn("header.title", 1, "year" to 2026) }.message!!.contains("header.title"),
+    )
+  }
+
+  @Test
+  fun stringsWithoutSingularFormsAreRejected() {
+    val noSingular = JSONObject(stringsJson).also { it.getJSONObject("de").remove("singular") }.toString()
+    assertTrue(
+      assertThrows(IllegalArgumentException::class.java) { WrappedStrings.parse(noSingular, "de") }.message!!.contains("singular"),
+    )
+    val orphan = JSONObject(stringsJson).also { it.getJSONObject("de").getJSONObject("singular").put("no.such.key", "x") }.toString()
+    assertTrue(
+      assertThrows(IllegalArgumentException::class.java) { WrappedStrings.parse(orphan, "de") }.message!!.contains("no.such.key"),
+    )
+  }
+
+  @Test
   fun formatsLikeTheTsSide() {
     val de = WrappedStrings.parse(stringsJson, "de")
     val en = WrappedStrings.parse(stringsJson, "en")
