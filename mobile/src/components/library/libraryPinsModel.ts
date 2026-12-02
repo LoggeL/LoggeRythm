@@ -3,7 +3,13 @@ import type { LibraryRouteCallbacks } from '../../screens/libraryModel';
 import { libraryStrings } from '../../screens/libraryStrings';
 
 /** Opens a pinned item through the Library's existing route callbacks. */
-export function openLibraryPin(pin: LibraryPin, callbacks: LibraryRouteCallbacks): void {
+/** Pins open only playlists, folders, albums and artists; the history route is not needed. */
+export type LibraryPinRouteCallbacks = Pick<
+  LibraryRouteCallbacks,
+  'onOpenPlaylist' | 'onOpenFolder' | 'onOpenAlbum' | 'onOpenArtist'
+>;
+
+export function openLibraryPin(pin: LibraryPin, callbacks: LibraryPinRouteCallbacks): void {
   switch (pin.kind) {
     case 'playlist': {
       const playlistId = Number(pin.item_id);
