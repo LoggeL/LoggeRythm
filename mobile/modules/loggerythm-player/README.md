@@ -267,9 +267,23 @@ that an untrusted legacy browser obtains a live binder yet is rejected in `onCon
 JSON string (`config`, `enabled`, `nextTriggerAtMs`, `snoozeUntilMs`, `notificationsEnabled`). The
 config is exactly `{ hour, minute, weekdays (ISO 1..7, empty = once), sourceId, sourceTitle,
 offlineFallback }`; `sourceId` is `library:liked`, `catalog:mix:(weekly|chill|discover)` or
-`catalog:playlist:<id>`. The alarm is armed with `AlarmManager.setAlarmClock` (no exact-alarm
-permission) and re-armed after boot, app update and clock/zone changes by `LoggeRythmAlarmReceiver`
+`catalog:playlist:<id>`. The alarm is armed with `AlarmManager.setAlarmClock`, an exact alarm: on
+Android 12+ it needs `SCHEDULE_EXACT_ALARM` (declared up to API 32, user-revocable under "Alarms &
+reminders") or `USE_EXACT_ALARM` (API 33+, granted at install). `canScheduleExactAlarms()` is checked
+before arming; a refusal rejects with `alarm-exact-permission-missing`, which the panel names. It is
+re-armed after (locked) boot, app update and clock/zone changes by `LoggeRythmAlarmReceiver`
 (manifest entries from `plugins/withAndroidMusicAlarm.js`).
+
+Receiver and `LoggeRythmAlarmService` are direct-boot aware and the alarm preferences live in
+device-protected storage (moved once from the old credential-protected file after an unlock). If
+the alarm fires before the first unlock after a reboot, the media service is not started: the
+system alarm sound rings, the notification explains that the music needs the first unlock, and
+`alarm-fired-before-unlock` is queued in device storage and recorded in the diagnostics outbox on
+the next unlocked sync (the outbox itself is credential-protected).
+
+A device whose media volume is below 40 % of its maximum is raised to that floor while the alarm
+rings (the 60 s fade-in still applies on top); Schlummern / Aus restore the previous volume unless
+the user changed it meanwhile.
 
 On fire, `LoggeRythmAlarmService` posts a full-screen-capable alarm notification (Schlummern 10 Min.
 / Aus) and asks the media service, through the in-process voice service bridge, to play the source

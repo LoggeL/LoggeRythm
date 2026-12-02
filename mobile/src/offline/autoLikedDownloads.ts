@@ -6,6 +6,8 @@ import { getOfflineSnapshot } from './registry';
 
 // The runtime (auth + native bridge) loads lazily so screens can read this store without it.
 const loadRuntime = () => import('./runtime');
+// The browse-tree republish pulls in the native player; loaded only after a pass changed files.
+const loadBrowseRefresh = () => import('./likedBrowseRefresh');
 
 /**
  * "Lieblingstitel automatisch offline": keeps every liked song downloaded under its own
@@ -54,6 +56,8 @@ export interface AutoLikedNetState {
 export interface AutoLikedDeps {
   storage?: AutoLikedStorage;
   fetchNetState?: () => Promise<AutoLikedNetState>;
+  /** Republish the native liked-songs browse node (default: refreshBrowseTree('likes')). */
+  refreshLikedBrowse?: () => Promise<void>;
 }
 
 const STORAGE_PREFIX = 'lr.offline-auto-liked.v1:';
@@ -276,6 +280,7 @@ async function syncOnce(input: SyncInput): Promise<void> {
   }
   if (!settings.enabled) {
     publish({ status: 'off' });
+    if (plan.release.length > 0) await refreshLikedBrowse(input.scope);
     return;
   }
   const likedIds = new Set(input.likes === null ? [] : uniqueLiked(input.likes).keys());
@@ -284,6 +289,7 @@ async function syncOnce(input: SyncInput): Promise<void> {
     : mergeFailures(state.failures, [], likedIds);
   if (plan.download.length === 0) {
     publish({ failures: prunedFailures, status: prunedFailures.length > 0 ? 'error' : 'idle' });
+    if (plan.release.length > 0) await refreshLikedBrowse(input.scope);
     return;
   }
 
@@ -291,6 +297,7 @@ async function syncOnce(input: SyncInput): Promise<void> {
     const net = await (runnerDeps.fetchNetState ?? defaultFetchNetState)();
     if (net.type !== 'wifi' && net.type !== 'ethernet') {
       publish({ failures: prunedFailures, status: 'waiting-for-wifi' });
+      if (plan.release.length > 0) await refreshLikedBrowse(input.scope);
       return;
     }
   }
@@ -308,6 +315,7 @@ async function syncOnce(input: SyncInput): Promise<void> {
     if (error instanceof WifiOnlyDownloadError) {
       // The global "Nur über WLAN herunterladen" guard: wait for Wi-Fi instead of failing.
       publish({ status: 'waiting-for-wifi' });
+      if (plan.release.length > 0) await refreshLikedBrowse(input.scope);
       return;
     }
     console.error('[LoggeRythm] Auto-offline liked songs download failed:', error);
@@ -323,6 +331,17 @@ async function syncOnce(input: SyncInput): Promise<void> {
     );
   }
   publish({ failures, status: failures.length > 0 ? 'error' : 'idle' });
+  const completed = plan.download.length - added.length;
+  if (completed > 0 || plan.release.length > 0) await refreshLikedBrowse(input.scope);
+}
+
+/**
+ * New liked-auto files (or released ones) change what the native Lieblingstitel node must point
+ * at: without a republish it keeps stream URLs, and the alarm's Offline-Ersatz finds no file.
+ */
+async function refreshLikedBrowse(scope: string): Promise<void> {
+  if (state.scope !== scope) return;
+  await (runnerDeps.refreshLikedBrowse ?? (async () => (await loadBrowseRefresh()).refreshLikedAutoBrowse()))();
 }
 
 /**

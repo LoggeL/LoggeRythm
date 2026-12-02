@@ -369,6 +369,8 @@ export interface StringCatalog {
       label: string;
       hint: string;
       permissionDenied: string;
+      blockedInSystem: string;
+      accessCheckFailed: string;
       saveFailed: string;
       loadFailed: string;
       channelName: string;
@@ -1193,6 +1195,7 @@ export interface StringCatalog {
     update: string;
     disable: string;
     notificationsBlocked: string;
+    exactAlarmPermissionMissing: string;
     loadFailed: (reason: string) => string;
     saveFailed: (reason: string) => string;
   };
@@ -1774,6 +1777,8 @@ export const de: StringCatalog = {
       label: 'Benachrichtigungen bei Neuerscheinungen',
       hint: 'Zweimal täglich prüft die App, ob Künstler, denen du folgst, etwas Neues veröffentlicht haben, und meldet jede neue Veröffentlichung.',
       permissionDenied: 'Android erlaubt LoggeRythm keine Benachrichtigungen. Erlaube sie in den Systemeinstellungen und versuche es erneut.',
+      blockedInSystem: 'Benachrichtigungen sind in den Systemeinstellungen blockiert',
+      accessCheckFailed: 'Ob Android Benachrichtigungen erlaubt, konnte nicht geprüft werden.',
       saveFailed: 'Einstellung konnte auf diesem Gerät nicht gespeichert werden.',
       loadFailed: 'Einstellung konnte nicht gelesen werden.',
       channelName: 'Neuerscheinungen',
@@ -2654,6 +2659,8 @@ export const de: StringCatalog = {
     disable: 'Wecker ausschalten',
     notificationsBlocked:
       'Benachrichtigungen sind aus: Schlummern und Aus erscheinen beim Wecken nicht. Erlaube sie in den Android-Einstellungen.',
+    exactAlarmPermissionMissing:
+      'Android erlaubt LoggeRythm keine genauen Wecker. Erlaube „Wecker und Erinnerungen“ unter Einstellungen > Apps > LoggeRythm.',
     loadFailed: (reason) => `Wecker konnte nicht gelesen werden: ${reason}`,
     saveFailed: (reason) => `Wecker konnte nicht gespeichert werden: ${reason}`,
   },
@@ -3149,6 +3156,8 @@ export const en: StringCatalog = {
       label: 'Notify me about new releases',
       hint: 'Twice a day the app checks whether artists you follow released something new and notifies you about each new release.',
       permissionDenied: 'Android does not allow LoggeRythm to post notifications. Allow them in the system settings and try again.',
+      blockedInSystem: 'Notifications are blocked in the system settings',
+      accessCheckFailed: 'Could not check whether Android allows notifications.',
       saveFailed: 'The setting could not be saved on this device.',
       loadFailed: 'The setting could not be read.',
       channelName: 'New releases',
@@ -3953,6 +3962,8 @@ export const en: StringCatalog = {
     disable: 'Turn alarm off',
     notificationsBlocked:
       'Notifications are off: Snooze and Off will not appear when the alarm rings. Allow them in Android settings.',
+    exactAlarmPermissionMissing:
+      'Android does not allow LoggeRythm to set exact alarms. Allow “Alarms & reminders” under Settings > Apps > LoggeRythm.',
     loadFailed: (reason) => `Alarm could not be read: ${reason}`,
     saveFailed: (reason) => `Alarm could not be saved: ${reason}`,
   },

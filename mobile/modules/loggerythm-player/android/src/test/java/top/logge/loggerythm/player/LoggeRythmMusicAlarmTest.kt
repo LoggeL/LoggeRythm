@@ -67,6 +67,18 @@ class LoggeRythmMusicAlarmTest {
   }
 
   @Test
+  fun quietMusicVolumeIsRaisedToTheFloorOnly() {
+    // 15 steps (typical STREAM_MUSIC max): floor = ceil(15 * 0.4) = 6
+    assertEquals(6, LoggeRythmAlarmSchedule.raisedMusicVolume(0, 15))
+    assertEquals(6, LoggeRythmAlarmSchedule.raisedMusicVolume(5, 15))
+    assertEquals(null, LoggeRythmAlarmSchedule.raisedMusicVolume(6, 15))
+    assertEquals(null, LoggeRythmAlarmSchedule.raisedMusicVolume(15, 15))
+    assertEquals(1, LoggeRythmAlarmSchedule.raisedMusicVolume(0, 1))
+    assertThrows(IllegalArgumentException::class.java) { LoggeRythmAlarmSchedule.raisedMusicVolume(16, 15) }
+    assertThrows(IllegalArgumentException::class.java) { LoggeRythmAlarmSchedule.raisedMusicVolume(0, 0) }
+  }
+
+  @Test
   fun isoWeekdayMapsCalendarDays() {
     assertEquals(7, LoggeRythmAlarmSchedule.isoWeekday(Calendar.SUNDAY))
     assertEquals(1, LoggeRythmAlarmSchedule.isoWeekday(Calendar.MONDAY))

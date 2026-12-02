@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "84f0e46fa2678d81d3cfea9235395b00be154fcb9df1bd3453812445657171f5" as const;
+export const GENERATED_OPENAPI_SHA256 = "fd6efc1d8d0b8cdcddba9eb7003421aad8f9654a3af68de691eab7f2bb9cafc8" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;

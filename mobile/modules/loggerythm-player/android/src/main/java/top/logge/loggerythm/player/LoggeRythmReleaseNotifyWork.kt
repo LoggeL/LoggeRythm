@@ -36,18 +36,30 @@ import java.util.concurrent.atomic.AtomicReference
  * through finishReleaseNotifyRun. A "retry", a missing report or a timeout is recorded in the
  * diagnostics outbox (kind background, code release-notify-failed) and retried with backoff; the
  * listener never sees a toast for it. The switch is device-local and persisted here, default off.
+ * While Android blocks the app's notifications the worker does not start the JS task at all: it
+ * records one "release-notify-blocked" event per blocked period and the settings panel shows a hint.
  */
 
 internal object LoggeRythmReleaseNotifySettings {
   private const val PREFS = "top.logge.loggerythm.player.release_notify"
   private const val KEY_ENABLED = "enabled"
+  /** Set once the current blocked period was recorded; cleared when notifications work again. */
+  private const val KEY_BLOCKED_RECORDED = "blocked_recorded"
 
-  fun isEnabled(context: Context): Boolean =
-    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+  private fun prefs(context: Context) =
+    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
+
+  fun isBlockedRecorded(context: Context): Boolean = prefs(context).getBoolean(KEY_BLOCKED_RECORDED, false)
+
+  fun setBlockedRecorded(context: Context, recorded: Boolean) {
+    val committed = prefs(context).edit().putBoolean(KEY_BLOCKED_RECORDED, recorded).commit()
+    check(committed) { "Could not persist the release notification blocked marker ($recorded)" }
+  }
 
   fun setEnabled(context: Context, enabled: Boolean) {
-    val committed = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-      .edit().putBoolean(KEY_ENABLED, enabled).commit()
+    val committed = prefs(context).edit().putBoolean(KEY_ENABLED, enabled).commit()
     check(committed) { "Could not persist the release notification setting ($enabled)" }
     if (enabled) LoggeRythmReleaseNotifyScheduler.schedule(context) else LoggeRythmReleaseNotifyScheduler.cancel(context)
   }
@@ -131,11 +143,30 @@ internal fun releaseNotifyFailureDetail(
   return linkedMapOf(
     "reason" to reason,
     "attempt" to attempt,
-    "error" to (error ?: "none").take(RELEASE_NOTIFY_MAX_ERROR),
+    // JS errors carry stacks over several lines; the outbox only takes single-line strings
+    "error" to (error ?: "none").replace(WHITESPACE_RUN, " ").take(RELEASE_NOTIFY_MAX_ERROR),
   )
 }
 
 internal const val RELEASE_NOTIFY_MAX_ERROR = 160
+private val WHITESPACE_RUN = Regex("\\s+")
+
+internal enum class LoggeRythmReleaseNotifyBlockedStep {
+  /** Notifications can be posted: run the check (and forget an earlier blocked period). */
+  RUN,
+  /** Blocked and not yet recorded for this blocked period: record once, skip the check. */
+  RECORD_AND_SKIP,
+  /** Blocked and already recorded: skip the check quietly, the panel shows the hint. */
+  SKIP,
+}
+
+/** What a worker run does given why notifications are blocked (null: not blocked); pure, JVM-tested. */
+internal fun releaseNotifyBlockedStep(blockedReason: String?, alreadyRecorded: Boolean): LoggeRythmReleaseNotifyBlockedStep =
+  when {
+    blockedReason == null -> LoggeRythmReleaseNotifyBlockedStep.RUN
+    alreadyRecorded -> LoggeRythmReleaseNotifyBlockedStep.SKIP
+    else -> LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP
+  }
 
 class LoggeRythmReleaseNotifyWorker(
   appContext: Context,
@@ -146,6 +177,20 @@ class LoggeRythmReleaseNotifyWorker(
       // switched off after this run was already handed to WorkManager
       LoggeRythmReleaseNotifyScheduler.cancel(applicationContext)
       return Result.success()
+    }
+    val blockedReason = LoggeRythmReleaseNotifier.blockedReason(applicationContext)
+    val alreadyRecorded = LoggeRythmReleaseNotifySettings.isBlockedRecorded(applicationContext)
+    when (releaseNotifyBlockedStep(blockedReason, alreadyRecorded)) {
+      LoggeRythmReleaseNotifyBlockedStep.RUN ->
+        if (alreadyRecorded) LoggeRythmReleaseNotifySettings.setBlockedRecorded(applicationContext, false)
+      LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP -> {
+        Log.w(TAG, "Release notifications are blocked ($blockedReason); skipping the check until they are allowed")
+        LoggeRythmTransitionDiagnostics.process(applicationContext)
+          .record(LoggeRythmDiagnosticsKind.BACKGROUND, BLOCKED_CODE, linkedMapOf("reason" to blockedReason))
+        LoggeRythmReleaseNotifySettings.setBlockedRecorded(applicationContext, true)
+        return Result.success()
+      }
+      LoggeRythmReleaseNotifyBlockedStep.SKIP -> return Result.success()
     }
     val runId = UUID.randomUUID().toString()
     LoggeRythmReleaseNotifyRuns.begin(runId)
@@ -167,6 +212,7 @@ class LoggeRythmReleaseNotifyWorker(
   companion object {
     internal const val TASK_KEY = "LoggeRythmReleaseNotify"
     internal const val FAILURE_CODE = "release-notify-failed"
+    internal const val BLOCKED_CODE = "release-notify-blocked"
     private const val TAG = LoggeRythmTransitionDiagnostics.TAG
     private const val TASK_TIMEOUT_MS = 50_000L
 
@@ -203,19 +249,29 @@ internal object LoggeRythmReleaseNotifier {
 
   fun notificationId(albumId: String): Int = ("release:$albumId").hashCode().let { if (it == SUMMARY_ID) it + 1 else it }
 
-  fun post(context: Context, batch: LoggeRythmReleaseNotificationBatch): Int {
+  /**
+   * Why Android would not show release notifications now ("post-notifications-not-granted" or
+   * "notifications-disabled"), or null when they can be posted.
+   */
+  fun blockedReason(context: Context): String? {
     val app = context.applicationContext
-    if (batch.items.isEmpty()) return 0
     if (
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) {
-      throw IllegalStateException("POST_NOTIFICATIONS is not granted; cannot post ${batch.items.size} release notifications")
+      return "post-notifications-not-granted"
+    }
+    if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return "notifications-disabled"
+    return null
+  }
+
+  fun post(context: Context, batch: LoggeRythmReleaseNotificationBatch): Int {
+    val app = context.applicationContext
+    if (batch.items.isEmpty()) return 0
+    blockedReason(app)?.let { reason ->
+      throw IllegalStateException("Release notifications are blocked ($reason); cannot post ${batch.items.size} of them")
     }
     val manager = NotificationManagerCompat.from(app)
-    if (!manager.areNotificationsEnabled()) {
-      throw IllegalStateException("Notifications are disabled for the app; cannot post ${batch.items.size} release notifications")
-    }
     ensureChannel(app, batch)
     val grouped = batch.items.size > 1
     batch.items.forEach { item ->

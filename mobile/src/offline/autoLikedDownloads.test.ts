@@ -6,8 +6,10 @@ const runtime = vi.hoisted(() => ({
   removeLikedAutoDownloadsOffline: vi.fn(),
 }));
 const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
+const browse = vi.hoisted(() => ({ refreshLikedAutoBrowse: vi.fn(async () => undefined) }));
 
 vi.mock('./runtime', () => runtime);
+vi.mock('./likedBrowseRefresh', () => browse);
 vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
 
 import {
@@ -142,6 +144,7 @@ describe('requestAutoLikedSync', () => {
   beforeEach(() => {
     runtime.downloadLikedTracksAutoOffline.mockReset();
     runtime.removeLikedAutoDownloadsOffline.mockReset();
+    browse.refreshLikedAutoBrowse.mockClear();
   });
 
   it('waits for Wi-Fi instead of downloading on mobile data', async () => {
@@ -154,6 +157,7 @@ describe('requestAutoLikedSync', () => {
     await requestAutoLikedSync(SCOPE, [track(1)]);
     expect(runtime.downloadLikedTracksAutoOffline).not.toHaveBeenCalled();
     expect(getAutoLikedSnapshot().status).toBe('waiting-for-wifi');
+    expect(browse.refreshLikedAutoBrowse).not.toHaveBeenCalled();
   });
 
   it('records per-track failures visibly and retries them on request', async () => {
@@ -173,6 +177,8 @@ describe('requestAutoLikedSync', () => {
     );
     expect(getAutoLikedSnapshot().failures).toEqual([{ trackId: '2', code: 'http-404' }]);
     expect(getAutoLikedSnapshot().status).toBe('error');
+    // One of two files landed: the native liked node must be republished with its file:// URI.
+    expect(browse.refreshLikedAutoBrowse).toHaveBeenCalledTimes(1);
 
     // The failed track is not retried automatically on the next pass ...
     runtime.downloadLikedTracksAutoOffline.mockResolvedValue({ failures: [], requested: 1 });
@@ -197,5 +203,21 @@ describe('requestAutoLikedSync', () => {
     await requestAutoLikedSync(SCOPE, null);
     expect(runtime.removeLikedAutoDownloadsOffline).toHaveBeenCalledWith(SCOPE, ['1']);
     expect(getAutoLikedSnapshot().status).toBe('off');
+    expect(browse.refreshLikedAutoBrowse).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not republish the liked node when every download of a pass failed', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+    runtime.downloadLikedTracksAutoOffline.mockRejectedValueOnce(new Error('network down'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    await requestAutoLikedSync(SCOPE, [track(1)]);
+    consoleError.mockRestore();
+    expect(getAutoLikedSnapshot().status).toBe('error');
+    expect(browse.refreshLikedAutoBrowse).not.toHaveBeenCalled();
   });
 });

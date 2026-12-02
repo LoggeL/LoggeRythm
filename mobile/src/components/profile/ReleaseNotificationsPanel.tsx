@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { strings } from '../../localization';
 import {
+  getReleaseNotificationsAccess,
   getReleaseNotificationsEnabled,
   isNativeMethodAvailable,
   setReleaseNotificationsEnabled,
@@ -22,12 +23,20 @@ export async function ensureNotificationPermission(
 
 export interface ReleaseNotificationsPanelViewProps {
   enabled: boolean | null;
+  /** Whether Android blocks the app's notifications; null until checked. */
+  blocked: boolean | null;
   saving: boolean;
   error: string | null;
   onChange: (next: boolean) => void;
 }
 
-export function ReleaseNotificationsPanelView({ enabled, saving, error, onChange }: ReleaseNotificationsPanelViewProps) {
+export function ReleaseNotificationsPanelView({
+  enabled,
+  blocked,
+  saving,
+  error,
+  onChange,
+}: ReleaseNotificationsPanelViewProps) {
   const copy = strings.profile.releaseNotifications;
   return (
     <ProfileGroup testID="profile-release-notifications" icon="bell-outline" title={copy.title}>
@@ -39,6 +48,16 @@ export function ReleaseNotificationsPanelView({ enabled, saving, error, onChange
         disabled={saving || enabled === null}
         onChange={onChange}
       />
+      {enabled === true && blocked === true ? (
+        <AppText
+          testID="profile-release-notifications-blocked"
+          accessibilityRole="alert"
+          variant="callout"
+          color="danger"
+        >
+          {copy.blockedInSystem}
+        </AppText>
+      ) : null}
       {error !== null ? (
         <AppText
           testID="profile-release-notifications-error"
@@ -58,6 +77,7 @@ export function ReleaseNotificationsPanelView({ enabled, saving, error, onChange
 export default function ReleaseNotificationsPanel() {
   const supported = Platform.OS === 'android' && isNativeMethodAvailable('setReleaseNotificationsEnabled');
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [blocked, setBlocked] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,6 +94,29 @@ export default function ReleaseNotificationsPanel() {
     return () => { active = false; };
   }, [supported]);
 
+  // Checked on mount and whenever the app returns to the foreground (e.g. from the system settings).
+  useEffect(() => {
+    if (!supported) return;
+    let active = true;
+    const check = () => {
+      getReleaseNotificationsAccess().then(
+        (access) => { if (active) setBlocked(access.blocked); },
+        (cause: unknown) => {
+          console.error('[LoggeRythm] Checking whether Android allows notifications failed:', cause);
+          if (active) setError(strings.profile.releaseNotifications.accessCheckFailed);
+        },
+      );
+    };
+    check();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [supported]);
+
   if (!supported) return null;
 
   const change = async (next: boolean) => {
@@ -86,6 +129,7 @@ export default function ReleaseNotificationsPanel() {
         return;
       }
       setEnabled(await setReleaseNotificationsEnabled(next));
+      setBlocked((await getReleaseNotificationsAccess()).blocked);
     } catch (cause) {
       console.error('[LoggeRythm] Saving the release notification setting failed:', cause);
       setError(copy.saveFailed);
@@ -97,6 +141,7 @@ export default function ReleaseNotificationsPanel() {
   return (
     <ReleaseNotificationsPanelView
       enabled={enabled}
+      blocked={blocked}
       saving={saving}
       error={error}
       onChange={(next) => void change(next)}

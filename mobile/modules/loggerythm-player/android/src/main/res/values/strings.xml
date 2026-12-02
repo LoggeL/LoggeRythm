@@ -42,6 +42,8 @@
     <string name="loggerythm_alarm_text_broken">The alarm settings could not be read (%1$s). The system alarm is ringing instead.</string>
     <string name="loggerythm_alarm_text_ringtone_failed">The system alarm sound could not be played (%1$s).</string>
     <string name="loggerythm_alarm_text_snooze_failed">Snooze could not be set (%1$s). Tap Off to stop the alarm.</string>
+    <string name="loggerythm_alarm_text_locked">Your phone has not been unlocked since it restarted, so %1$s cannot be loaded yet. The system alarm is ringing instead; the music alarm works again after the first unlock.</string>
+    <string name="loggerythm_alarm_text_volume_failed">The music volume could not be raised for the alarm (%1$s). Check the media volume.</string>
     <string name="loggerythm_alarm_error_unknown">unknown error</string>
     <string name="loggerythm_alarm_action_snooze">Snooze 10 min</string>
     <string name="loggerythm_alarm_action_dismiss">Off</string>

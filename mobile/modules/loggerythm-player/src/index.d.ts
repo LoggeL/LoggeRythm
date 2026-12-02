@@ -133,6 +133,13 @@ export interface DiagnosticsOutboxBatch {
 export type DiagnosticsUploadRunOutcome = 'done' | 'retry';
 export type ReleaseNotifyRunOutcome = 'done' | 'retry';
 
+/** Why Android blocks the app's notifications; `reason` is null exactly when not blocked. */
+export type ReleaseNotificationsBlockedReason = 'post-notifications-not-granted' | 'notifications-disabled';
+export interface ReleaseNotificationsAccess {
+  blocked: boolean;
+  reason: ReleaseNotificationsBlockedReason | null;
+}
+
 /** One new release; `url` must be a loggerythm:// deep link (opened on tap). */
 export interface ReleaseNotificationItem {
   albumId: string;
@@ -313,6 +320,8 @@ export interface LoggeRythmPlayerNativeSpec {
   getReleaseNotificationsEnabled(): Promise<boolean>;
   /** Persists the switch and schedules or cancels the ~12-hourly WorkManager release check. */
   setReleaseNotificationsEnabled(enabled: boolean): Promise<boolean>;
+  /** Whether Android currently blocks the app's notifications (permission or app switch). */
+  getReleaseNotificationsAccess(): Promise<ReleaseNotificationsAccess>;
   /** Posts the batch; rejects when notifications are not permitted. Resolves to the count posted. */
   postReleaseNotifications(batch: ReleaseNotificationBatch): Promise<number>;
   finishReleaseNotifyRun(
