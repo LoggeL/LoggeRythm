@@ -25,7 +25,6 @@ export interface CatalogScreenStrings {
     tracks: (count: number) => string;
     openAlbum: (title: string, artist: string) => string;
     openArtist: (name: string) => string;
-    openGenre: (name: string) => string;
     playTrack: (title: string, artist: string) => string;
     refresh: string;
     refreshingNow: string;
@@ -35,10 +34,8 @@ export interface CatalogScreenStrings {
   discover: {
     title: string;
     charts: string;
-    genres: string;
     newReleases: string;
     playlists: string;
-    jumpToSection: (title: string) => string;
     openPlaylist: (name: string, owner: string | null, count: number) => string;
     openOwnPlaylist: (name: string, count: number) => string;
     byOwner: (owner: string) => string;
@@ -137,7 +134,6 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       tracks: (count) => `${count} Titel`,
       openAlbum: (title, artist) => `Album „${title}“ von ${artist} öffnen`,
       openArtist: (name) => `Interpret ${name} öffnen`,
-      openGenre: (name) => `Genre ${name} öffnen`,
       playTrack: (title, artist) => `${title} von ${artist} abspielen`,
       refresh: 'Aktualisieren',
       refreshingNow: 'Wird aktualisiert…',
@@ -147,10 +143,8 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
     discover: {
       title: 'Entdecken',
       charts: 'Charts',
-      genres: 'Genres',
       newReleases: 'Neue Veröffentlichungen',
       playlists: 'Playlists',
-      jumpToSection: (title) => `Zu ${title} springen`,
       openPlaylist: (name, owner, count) =>
         `${name} öffnen${owner ? `, von ${owner}` : ''}, ${count} Titel`,
       openOwnPlaylist: (name, count) => `${name} öffnen, von dir, ${count} Titel`,
@@ -252,7 +246,6 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       tracks: (count) => `${count} ${count === 1 ? 'track' : 'tracks'}`,
       openAlbum: (title, artist) => `Open album ${title} by ${artist}`,
       openArtist: (name) => `Open artist ${name}`,
-      openGenre: (name) => `Open ${name} genre`,
       playTrack: (title, artist) => `Play ${title} by ${artist}`,
       refresh: 'Refresh',
       refreshingNow: 'Refreshing…',
@@ -262,10 +255,8 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
     discover: {
       title: 'Discover',
       charts: 'Charts',
-      genres: 'Genres',
       newReleases: 'New releases',
       playlists: 'Playlists',
-      jumpToSection: (title) => `Jump to ${title}`,
       openPlaylist: (name, owner, count) =>
         `Open ${name}${owner ? ` by ${owner}` : ''}, ${count} ${count === 1 ? 'track' : 'tracks'}`,
       openOwnPlaylist: (name, count) =>

@@ -97,7 +97,7 @@ function makeState(devices: ConnectDevice[], activeId: string): ConnectState {
 }
 
 describe('DevicePickerSheetContent', () => {
-  it('keeps the Jam code and device name fields above the keyboard', () => {
+  it('keeps the Jam code field above the keyboard', () => {
     const tree = DevicePickerSheetContent({
       connect: IDLE_CONNECT_SNAPSHOT,
       party: { party: null, detached: false } as unknown as PartySessionSnapshot,
@@ -107,7 +107,6 @@ describe('DevicePickerSheetContent', () => {
       onTransfer: vi.fn(),
       onRetryConnect: vi.fn(),
       onToggleConnectEnabled: vi.fn(),
-      onRenameDevice: vi.fn(),
       onSetRemoteVolume: vi.fn(),
       onSetRemoteMute: vi.fn(),
       onStartJam: vi.fn(),
@@ -142,7 +141,6 @@ describe('DevicePickerSheetContent', () => {
       onTransfer,
       onRetryConnect: vi.fn(),
       onToggleConnectEnabled: vi.fn(async () => undefined),
-      onRenameDevice: vi.fn(async () => undefined),
       onSetRemoteVolume: vi.fn(async () => undefined),
       onSetRemoteMute: vi.fn(async () => undefined),
       onStartJam: vi.fn(async () => undefined),
@@ -187,7 +185,6 @@ describe('DevicePickerSheetContent', () => {
       onTransfer: vi.fn(async () => undefined),
       onRetryConnect,
       onToggleConnectEnabled: vi.fn(async () => undefined),
-      onRenameDevice: vi.fn(async () => undefined),
       onSetRemoteVolume: vi.fn(async () => undefined),
       onSetRemoteMute: vi.fn(async () => undefined),
       onStartJam: vi.fn(async () => undefined),
@@ -209,12 +206,56 @@ describe('DevicePickerSheetContent', () => {
       onTransfer: vi.fn(async () => undefined),
       onRetryConnect: vi.fn(),
       onToggleConnectEnabled: vi.fn(async () => undefined),
-      onRenameDevice: vi.fn(async () => undefined),
       onSetRemoteVolume: vi.fn(async () => undefined),
       onSetRemoteMute: vi.fn(async () => undefined),
       onStartJam: vi.fn(async () => undefined),
     });
     expect(queryByTestId(tree, 'device-picker-private-session')).toBeNull();
     expect(textContent(tree).join(' ')).not.toContain('Private Sitzung');
+  });
+
+  it('leaves renaming and the sync switch to Profil → Geräte & Speicher, but keeps the enable button while sync is off', () => {
+    const baseProps = {
+      party: emptyParty,
+      initialFocus: 'devices' as const,
+      onClose: vi.fn(),
+      onOpenParty: vi.fn(),
+      onTransfer: vi.fn(async () => undefined),
+      onRetryConnect: vi.fn(),
+      onToggleConnectEnabled: vi.fn(async () => undefined),
+      onSetRemoteVolume: vi.fn(async () => undefined),
+      onSetRemoteMute: vi.fn(async () => undefined),
+      onStartJam: vi.fn(async () => undefined),
+    };
+    const enabled = DevicePickerSheetContent({
+      ...baseProps,
+      connect: {
+        ...IDLE_CONNECT_SNAPSHOT,
+        phase: 'connected',
+        enabled: true,
+        selfDeviceId: 'phone-1',
+        selfDeviceName: 'Pixel 9',
+        state: makeState([webDevice, phoneDevice], 'web-1'),
+        activeDevice: webDevice,
+      },
+    });
+    for (const testID of [
+      'device-picker-rename-open',
+      'device-picker-rename-form',
+      'device-picker-toggle-sync',
+      'device-picker-enable-sync',
+    ]) {
+      expect(queryByTestId(enabled, testID)).toBeNull();
+    }
+
+    const disabled = DevicePickerSheetContent({
+      ...baseProps,
+      connect: { ...IDLE_CONNECT_SNAPSHOT, phase: 'disabled', enabled: false },
+    });
+    expect(queryByTestId(disabled, 'device-picker-disabled')).not.toBeNull();
+    const enableSync = byTestId(disabled, 'device-picker-enable-sync');
+    (enableSync.props.onPress as () => void)();
+    expect(baseProps.onToggleConnectEnabled).toHaveBeenCalledWith(true);
+    expect(queryByTestId(disabled, 'device-picker-toggle-sync')).toBeNull();
   });
 });

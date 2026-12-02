@@ -60,7 +60,6 @@ export interface DevicePickerSheetContentProps {
   onTransfer: (device: ConnectDevice) => Promise<void>;
   onRetryConnect: () => void;
   onToggleConnectEnabled: (enabled: boolean) => Promise<void>;
-  onRenameDevice: (name: string) => Promise<void>;
   onSetRemoteVolume: (volume: number) => Promise<void>;
   onSetRemoteMute: (muted: boolean) => Promise<void>;
   onStartJam: () => Promise<void>;
@@ -298,7 +297,6 @@ export function DevicePickerSheetContent({
   onTransfer,
   onRetryConnect,
   onToggleConnectEnabled,
-  onRenameDevice,
   onSetRemoteVolume,
   onSetRemoteMute,
   onStartJam,
@@ -308,14 +306,11 @@ export function DevicePickerSheetContent({
   const [startingJam, setStartingJam] = useState(false);
   const [joinOpen, setJoinOpen] = useState(initialFocus === 'jam' && party.party === null);
   const [joinCode, setJoinCode] = useState('');
-  const [renameOpen, setRenameOpen] = useState(false);
-  const [draftName, setDraftName] = useState(connect.selfDeviceName);
-  const [savingName, setSavingName] = useState(false);
   const [togglingSync, setTogglingSync] = useState(false);
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
-  // The Jam code and device name fields are the last things in the sheet, and
-  // the keyboard does not resize it (see useKeyboardInset): make room below
-  // them and bring them into view, or they are typed into blind.
+  // The Jam code field is the last thing in the sheet, and the keyboard does
+  // not resize it (see useKeyboardInset): make room below it and bring it
+  // into view, or it is typed into blind.
   const keyboardInset = useKeyboardInset();
   const scrollRef = useRef<ScrollView>(null);
   useEffect(() => {
@@ -391,22 +386,6 @@ export function DevicePickerSheetContent({
     setJoinCode('');
     onClose();
     onOpenParty(normalized);
-  };
-
-  const handleSaveName = () => {
-    const trimmed = draftName.trim();
-    if (trimmed.length === 0) {
-      setActionError(strings.connect.deviceNameEmpty);
-      return;
-    }
-    setSavingName(true);
-    setActionError(null);
-    void onRenameDevice(trimmed)
-      .then(() => setRenameOpen(false))
-      .catch((error: unknown) => {
-        setActionError(strings.connect.deviceNameFailed(partyErrorDetail(error)));
-      })
-      .finally(() => setSavingName(false));
   };
 
   const handleToggleSync = () => {
@@ -674,57 +653,6 @@ export function DevicePickerSheetContent({
         ) : null}
       </View>
 
-      <ListSeparator />
-
-      <View style={styles.footerControls}>
-        {renameOpen ? (
-          <View testID="device-picker-rename-form" style={styles.inlineForm}>
-            <TextInput
-              testID="device-picker-rename-input"
-              accessibilityLabel={strings.connect.deviceNameLabel}
-              value={draftName}
-              onChangeText={setDraftName}
-              placeholder={strings.connect.deviceNamePlaceholder}
-              placeholderTextColor={colors.textMuted}
-              selectionColor={colors.accent}
-              maxLength={60}
-              returnKeyType="done"
-              onSubmitEditing={handleSaveName}
-              style={[spotifyImportInputStyle, styles.inlineInput]}
-            />
-            <ActionButton
-              testID="device-picker-rename-save"
-              label={strings.connect.deviceNameSave}
-              variant="secondary"
-              busy={savingName}
-              disabled={savingName}
-              onPress={handleSaveName}
-            />
-          </View>
-        ) : (
-          <View style={styles.footerButtonRow}>
-            <ActionButton
-              testID="device-picker-rename-open"
-              icon="pencil-outline"
-              label={connect.selfDeviceName || strings.connect.deviceNameLabel}
-              variant="secondary"
-              onPress={() => {
-                setDraftName(connect.selfDeviceName);
-                setRenameOpen(true);
-              }}
-            />
-            <ActionButton
-              testID="device-picker-toggle-sync"
-              icon={connect.enabled ? 'lan-connect' : 'lan-disconnect'}
-              label={connect.enabled ? strings.connect.syncEnabledLabel : strings.connect.enableSync}
-              variant="secondary"
-              busy={togglingSync}
-              disabled={togglingSync}
-              onPress={handleToggleSync}
-            />
-          </View>
-        )}
-      </View>
       <View testID="device-picker-keyboard-spacer" style={{ height: keyboardInset }} />
     </ScrollView>
   );
@@ -789,9 +717,6 @@ export default function DevicePickerHost({
           }
           onRetryConnect={() => connectSession().retry()}
           onToggleConnectEnabled={(enabled) => connectSession().setEnabled(enabled)}
-          onRenameDevice={async (name) => {
-            await connectSession().renameDevice(name);
-          }}
           onSetRemoteVolume={(volume) =>
             connectSession().sendCommand('set_volume', { volume })
           }
@@ -883,8 +808,6 @@ const styles = StyleSheet.create({
   jamActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   inlineForm: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   inlineInput: { flex: 1, minWidth: 0 },
-  footerControls: { gap: spacing.xs },
-  footerButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   pressed: { opacity: opacity.pressed },
   disabled: { opacity: opacity.disabled },
 });

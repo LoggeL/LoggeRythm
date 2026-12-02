@@ -34,7 +34,6 @@ export interface TrackCatalogRouteCallbacks {
 }
 
 export interface DiscoverRouteCallbacks extends TrackCatalogRouteCallbacks {
-  onOpenGenre: (params: GenreRouteParams) => void;
   onOpenPlaylist: (params: PublicPlaylistRouteParams) => void;
 }
 
@@ -63,11 +62,10 @@ export function assertDiscoverRouteCallbacks(
     typeof candidate !== 'object' ||
     !isCallback(candidate.onOpenAlbum) ||
     !isCallback(candidate.onOpenArtist) ||
-    !isCallback(candidate.onOpenGenre) ||
     !isCallback(candidate.onOpenPlaylist)
   ) {
     throw new Error(
-      'DiscoverScreen requires onOpenAlbum, onOpenArtist, onOpenGenre, and onOpenPlaylist route callbacks',
+      'DiscoverScreen requires onOpenAlbum, onOpenArtist, and onOpenPlaylist route callbacks',
     );
   }
 }
