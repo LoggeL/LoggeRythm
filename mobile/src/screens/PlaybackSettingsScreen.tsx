@@ -1,4 +1,5 @@
 import React from 'react';
+import HiddenItemsPanel from '../components/hidden/HiddenItemsPanel';
 import AutoplayPanel from '../components/profile/AutoplayPanel';
 import PlaybackSettingsPanel from '../components/profile/PlaybackSettingsPanel';
 import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
@@ -6,12 +7,19 @@ import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
 /**
  * Thematic Playback settings screen: groups account-synced playback options
  * (Crossfade, DJ transitions; listening activity lives under Account & App →
- * Privacy) together with the local Autoplay toggle. The sleep timer lives in
- * the Now Playing player; audio quality and Equalizer & Effects in its Klang sheet.
+ * Privacy) together with the local Autoplay toggle and „Ausgeblendete
+ * Inhalte" (tracks/artists hidden from mixes and radio). The sleep timer
+ * lives in the Now Playing player; audio quality and Equalizer & Effects in
+ * its Klang sheet.
  */
 export default function PlaybackSettingsScreen() {
   const playbackPanel = <PlaybackSettingsPanel hideHeader />;
-  const deviceSettings = <AutoplayPanel />;
+  const deviceSettings = (
+    <>
+      <AutoplayPanel />
+      <HiddenItemsPanel />
+    </>
+  );
 
   return (
     <ProfileSettingsShell

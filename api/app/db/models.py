@@ -864,3 +864,28 @@ class InboxItem(Base):
     message: Mapped[str | None] = mapped_column(String(280), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class HiddenRecommendation(Base):
+    """A track or artist the user marked "Nicht interessiert".
+
+    Hidden items are filtered out of recommendations (mixes, radio, playlist
+    suggestions, release radar) per user, after the shared caches. Explicit
+    browsing (album, playlist, search and artist pages) still shows them.
+    Title, subtitle and cover are a snapshot so the management list renders
+    without catalog lookups.
+    """
+
+    __tablename__ = "hidden_recommendations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "kind", "item_id", name="uq_hidden_recommendation"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    subtitle: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    cover_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)

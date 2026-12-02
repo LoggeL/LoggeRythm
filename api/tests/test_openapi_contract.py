@@ -101,6 +101,7 @@ class OpenApiContractTests(unittest.TestCase):
         paths = build_schema()["paths"]
         for path, method in (
             ("/api/home/mixes", "get"),
+            ("/api/radio/{deezer_id}", "get"),
             ("/api/playlists/public", "get"),
             ("/api/playlists/{playlist_id}", "get"),
         ):
@@ -237,9 +238,9 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 187)
-        self.assertEqual(len(schema["paths"]), 167)
-        self.assertEqual(len(operation_ids), 189)
+        self.assertEqual(len(schemas), 189)
+        self.assertEqual(len(schema["paths"]), 169)
+        self.assertEqual(len(operation_ids), 192)
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}

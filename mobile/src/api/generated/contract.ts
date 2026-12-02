@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "b8fd804e7e49b5a49ec1167721f903bb5affc99efef679dd5aa819b1a114d401" as const;
+export const GENERATED_OPENAPI_SHA256 = "bc01988e3d35797616538f154947a657ce5de9395acc0c0da1702214ff0d36eb" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -541,6 +541,19 @@ export interface GoogleMobileStartRequestWire {
 }
 export interface HTTPValidationErrorWire {
   detail?: ValidationErrorWire[];
+}
+export interface HiddenItemInWire {
+  cover?: string | null;
+  subtitle?: string;
+  title: string;
+}
+export interface HiddenItemOutWire {
+  cover: string | null;
+  hidden_at: string;
+  id: string;
+  kind: "track" | "artist";
+  subtitle: string;
+  title: string;
 }
 export interface ImportJobCreateWire {
   create_playlist_name?: string | null;
@@ -1501,6 +1514,8 @@ export interface GeneratedApiSchemas {
   "GoogleMobileStartOut": GoogleMobileStartOutWire;
   "GoogleMobileStartRequest": GoogleMobileStartRequestWire;
   "HTTPValidationError": HTTPValidationErrorWire;
+  "HiddenItemIn": HiddenItemInWire;
+  "HiddenItemOut": HiddenItemOutWire;
   "ImportJobCreate": ImportJobCreateWire;
   "ImportJobDetail": ImportJobDetailWire;
   "ImportJobStatus": ImportJobStatusWire;
@@ -2658,6 +2673,22 @@ export interface GeneratedApiOperations {
     };
     response: Record<string, unknown>;
   };
+  "hide_item_api_me_hidden__kind___item_id__put": {
+    request: {
+      path: {
+        item_id: string;
+        kind: "track" | "artist";
+      };
+      body: HiddenItemInWire;
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "inbox_unread_count_api_inbox_unread_count_get": {
     request: Record<never, never>;
     responses: {
@@ -2808,6 +2839,15 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
     };
     response: FriendWire[];
+  };
+  "list_hidden_api_me_hidden_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": HiddenItemOutWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: HiddenItemOutWire[];
   };
   "list_import_jobs_api_resolve_jobs_get": {
     request: Record<never, never>;
@@ -3014,6 +3054,9 @@ export interface GeneratedApiOperations {
       path: {
         tag: string;
       };
+      cookie?: {
+        sf_session?: string | null;
+      };
     };
     responses: {
       "200": TrackWire[];
@@ -3184,6 +3227,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         deezer_id: string;
+      };
+      cookie?: {
+        sf_session?: string | null;
       };
     };
     responses: {
@@ -3944,6 +3990,21 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "unhide_item_api_me_hidden__kind___item_id__delete": {
+    request: {
+      path: {
+        item_id: string;
+        kind: "track" | "artist";
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
   "update_download_template_api_me_download_templates__template_id__patch": {
     request: {
       path: {
@@ -4659,6 +4720,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "hide_item_api_me_hidden__kind___item_id__put": {
+    method: "PUT",
+    path: "/api/me/hidden/{kind}/{item_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [204],
+  },
   "inbox_unread_count_api_inbox_unread_count_get": {
     method: "GET",
     path: "/api/inbox/unread-count",
@@ -4746,6 +4814,13 @@ export const GENERATED_API_OPERATIONS = {
   "list_friends_api_me_friends_get": {
     method: "GET",
     path: "/api/me/friends",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "list_hidden_api_me_hidden_get": {
+    method: "GET",
+    path: "/api/me/hidden",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -4879,7 +4954,7 @@ export const GENERATED_API_OPERATIONS = {
   "mood_api_home_mood__tag__get": {
     method: "GET",
     path: "/api/home/mood/{tag}",
-    auth: "none",
+    auth: "optional",
     requestMediaTypes: [],
     successStatuses: [200],
   },
@@ -4970,7 +5045,7 @@ export const GENERATED_API_OPERATIONS = {
   "radio_api_radio__deezer_id__get": {
     method: "GET",
     path: "/api/radio/{deezer_id}",
-    auth: "none",
+    auth: "optional",
     requestMediaTypes: [],
     successStatuses: [200],
   },
@@ -5355,6 +5430,13 @@ export const GENERATED_API_OPERATIONS = {
   "unfollow_user_api_users__user_id__follow_delete": {
     method: "DELETE",
     path: "/api/users/{user_id}/follow",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "unhide_item_api_me_hidden__kind___item_id__delete": {
+    method: "DELETE",
+    path: "/api/me/hidden/{kind}/{item_id}",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],

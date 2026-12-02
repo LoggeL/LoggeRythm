@@ -24,6 +24,7 @@ from app.db.models import Like, PlaylistTrack, StoredTrack, TrackRequest
 from app.routers import home
 from app.services import radar_preload, storage
 from app.services.radar_preload import RadarPreloader
+from app.services.hidden_recommendations import HiddenSets
 
 _LOGGER = "app.services.radar_preload"
 _RETENTION_DAYS = 30
@@ -404,6 +405,7 @@ class RadarPreloaderTests(StorageBackedTestCase):
 class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
     def setUp(self) -> None:
         super().setUp()
+        self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
         self.enterContext(patch.object(radar_preload, "_preloader", self.preloader))
         self.runs: list = []
         schedule = self.preloader.schedule

@@ -20,6 +20,7 @@ from app.services import deezer
 from app.services import deezer_client as dc
 from app.services import deezer_discovery, discovery, lastfm_client, recommend, singleflight_cache
 from app.services.lastfm_client import LastfmError
+from app.services.hidden_recommendations import HiddenSets
 
 
 def _query(index: int) -> str:
@@ -457,8 +458,8 @@ class MoodRouteTests(DeezerDataTestCase):
         )
         self.use_deezer_data(data)
 
-        first = home.mood("chill")
-        second = home.mood("chill")
+        first = home.mood("chill", user=None, db=None)
+        second = home.mood("chill", user=None, db=None)
 
         # Interleaved over each playlist's streamable tracks, duplicates kept once.
         streamable = [track for track in second_list if track["readable"]]
@@ -482,6 +483,8 @@ class ChillMixShelfTests(DeezerDataTestCase):
             # No listening history: the chill job is the only provider job.
             patch.object(home, "_user_seed_tracks", return_value=[]),
             patch.object(home, "_user_top_artists", return_value=[]),
+            # Nothing hidden: these tests are about the shared chill draw.
+            patch.object(home, "hidden_sets", return_value=HiddenSets()),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

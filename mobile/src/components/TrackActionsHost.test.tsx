@@ -25,6 +25,11 @@ const mocks = vi.hoisted(() => ({
   stateCursor: 0,
   refCursor: 0,
   effects: [] as (() => void | (() => void))[],
+  hideItem: vi.fn(async (_target: unknown) => undefined),
+  unhideItem: vi.fn(async (_kind: string, _id: string) => undefined),
+  invalidateAfterHiddenChange: vi.fn(async () => undefined),
+  queue: { items: [] as unknown[], activeIndex: null as number | null },
+  next: vi.fn(),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -181,6 +186,27 @@ vi.mock('../player/browseTree', () => ({
   refreshOfflineBrowseTree: vi.fn(),
 }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
+// „Nicht interessiert": the network and cache calls are mocked; the skip
+// decision (hidden/playback) runs for real against a fake native queue.
+vi.mock('../hidden/api', () => ({
+  hiddenTrackTarget: (t: Track) => ({
+    kind: 'track', id: t.id, title: t.title, subtitle: t.artist, cover: null,
+  }),
+  hiddenArtistTarget: (t: Track) => ({
+    kind: 'artist', id: String(t.artist_id), title: t.artist, subtitle: '', cover: null,
+  }),
+  hideItem: mocks.hideItem,
+  unhideItem: mocks.unhideItem,
+}));
+vi.mock('../hidden/queries', () => ({
+  invalidateAfterHiddenChange: mocks.invalidateAfterHiddenChange,
+}));
+vi.mock('../player/controller', () => ({
+  getQueueSnapshot: () => mocks.queue,
+  next: mocks.next,
+}));
+vi.mock('../connect/activeConnect', () => ({ activeConnectRouter: () => null }));
+vi.mock('../party/activeParty', () => ({ activePartyRouter: () => null }));
 vi.mock('../tv', () => ({
   isTvMode: () => mocks.isTv,
   tvFocusRegistry: {
@@ -219,6 +245,8 @@ vi.mock('./trackActions', () => ({
     'download',
     'open-album',
     'open-artist',
+    'hide-track',
+    'hide-artist',
     ...(request?.openVisualizer === undefined ? [] : ['open-visualizer']),
     ...(request?.queueEntry?.moveNext == null ? [] : ['move-next']),
   ],
@@ -285,6 +313,13 @@ describe('TrackActionsHost', () => {
     mocks.popAndRestore.mockClear();
     mocks.openTrackAlbum.mockClear();
     mocks.openTrackArtist.mockClear();
+    mocks.hideItem.mockReset();
+    mocks.hideItem.mockResolvedValue(undefined);
+    mocks.unhideItem.mockReset();
+    mocks.unhideItem.mockResolvedValue(undefined);
+    mocks.invalidateAfterHiddenChange.mockClear();
+    mocks.next.mockReset();
+    mocks.queue = { items: [], activeIndex: null };
   });
 
   it('wires BottomSheet onBack so Android Back steps create -> playlists -> actions -> close', () => {
@@ -481,5 +516,131 @@ describe('TrackActionsHost', () => {
 
     expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain('HTTP 500');
     expect(mocks.addMutate).not.toHaveBeenCalled();
+  });
+  describe('„Nicht interessiert"', () => {
+    function queueItem(
+      queued: Track,
+      extras: Record<string, unknown>,
+    ): { mediaId: string; extras: Record<string, unknown> } {
+      return { mediaId: `track:${queued.id}`, extras: { track: queued, ...extras } };
+    }
+
+    function press(testID: string): void {
+      (byTestId(renderHost(), testID)?.props.onPress as () => void)();
+    }
+
+    it('lists both hide rows with their German labels', () => {
+      const tree = renderHost();
+      expect(byTestId(tree, 'track-action-hide-track')?.props.label).toBe('Nicht interessiert');
+      expect(byTestId(tree, 'track-action-hide-artist')?.props.label).toBe(
+        'Primary Artist nicht empfehlen',
+      );
+    });
+
+    it('hides the track, refreshes recommendations and offers „Rückgängig" without closing', async () => {
+      press('track-action-hide-track');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+
+      expect(mocks.hideItem).toHaveBeenCalledExactlyOnceWith({
+        kind: 'track', id: '42', title: 'Midnight Signal', subtitle: 'Primary Artist', cover: null,
+      });
+      expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledWith({}, 'account-7');
+      expect(mocks.dismissTrackActions).not.toHaveBeenCalled();
+      const tree = renderHost();
+      expect(byTestId(tree, 'track-action-hidden-message')?.props.children).toBe('Ausgeblendet.');
+      expect(byTestId(tree, 'track-action-hide-track')?.props.disabled).toBe(true);
+      // Nothing was playing: no skip.
+      expect(mocks.next).not.toHaveBeenCalled();
+
+      press('track-action-hidden-undo');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull());
+      expect(mocks.unhideItem).toHaveBeenCalledExactlyOnceWith('track', '42');
+      expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('skips the active track when a radio, mix or Autoplay put it there', async () => {
+      for (const extras of [
+        { radio: true },
+        { queueContextType: 'home', queueContextId: 'mix:weekly', queueContextLabel: 'Mix' },
+        { queueContextType: 'radio', queueContextId: '1', queueContextLabel: 'Radio' },
+      ]) {
+        mocks.stateSlots = [];
+        mocks.next.mockReset();
+        mocks.queue = { items: [queueItem(track, extras)], activeIndex: 0 };
+        press('track-action-hide-artist');
+        await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
+        expect(mocks.hideItem).toHaveBeenLastCalledWith(
+          expect.objectContaining({ kind: 'artist', id: '7' }),
+        );
+      }
+    });
+
+    it('keeps an explicitly chosen active track playing', async () => {
+      for (const extras of [
+        { radio: false, queueContextType: 'album', queueContextId: '9', queueContextLabel: 'Parity' },
+        { radio: true, queueOrigin: 'manual' },
+      ]) {
+        mocks.stateSlots = [];
+        mocks.queue = { items: [queueItem(track, extras)], activeIndex: 0 };
+        press('track-action-hide-track');
+        await vi.waitFor(() =>
+          expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+      }
+      expect(mocks.hideItem).toHaveBeenCalledTimes(2);
+      expect(mocks.next).not.toHaveBeenCalled();
+    });
+
+    it('does not skip a different radio track that is playing', async () => {
+      const other = { ...track, id: '43', artist_id: '8', artists: [{ id: '8', name: 'Other' }] };
+      mocks.queue = { items: [queueItem(other, { radio: true })], activeIndex: 0 };
+      press('track-action-hide-track');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+      expect(mocks.next).not.toHaveBeenCalled();
+    });
+
+    it('shows a failed hide in the sheet and reports it to onError', async () => {
+      mocks.hideItem.mockRejectedValue(new Error('HTTP 503'));
+      press('track-action-hide-artist');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
+
+      const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
+      expect(message).toBe('Ausblenden fehlgeschlagen. (HTTP 503)');
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull();
+      expect(mocks.next).not.toHaveBeenCalled();
+    });
+
+    it('shows a failed skip loudly while keeping the hide', async () => {
+      mocks.queue = { items: [queueItem(track, { radio: true })], activeIndex: 0 };
+      mocks.next.mockImplementation(() => {
+        throw new Error('player gone');
+      });
+      press('track-action-hide-track');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
+      expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain(
+        'player gone',
+      );
+      expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
+    });
+
+    it('shows a failed undo in the sheet', async () => {
+      press('track-action-hide-track');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+      mocks.unhideItem.mockRejectedValue(new Error('offline'));
+      press('track-action-hidden-undo');
+      await vi.waitFor(() =>
+        expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
+      expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toBe(
+        'Rückgängig machen fehlgeschlagen. (offline)',
+      );
+      // Still hidden, so „Rückgängig" stays available.
+      expect(byTestId(renderHost(), 'track-action-hidden-undo')).not.toBeNull();
+    });
   });
 });

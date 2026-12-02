@@ -20,6 +20,7 @@ from app.routers import admin, home, likes, radio
 from app.schemas.track import Track
 from app.services import deezer_client as dc
 from app.services import likes_dedup
+from app.services.hidden_recommendations import HiddenSets
 from app.services.track_identity import (
     dedupe_tracks,
     descriptor_from_mapping,
@@ -550,6 +551,9 @@ class LikesDeduplicationDatabaseTests(unittest.TestCase):
 
 
 class DiscoveryDedupeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.object(home, "hidden_sets", return_value=HiddenSets()))
+
     def test_release_radar_merges_single_and_album_keeping_album_and_first_reason(self) -> None:
         single = _track_dict(
             "2978105041", album="The Emptiness Machine", album_id="1001",

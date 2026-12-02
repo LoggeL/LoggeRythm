@@ -64,6 +64,7 @@ from ..services import deezer_client as dc
 from ..services import deezer_discovery, playlist_bus, storage
 from ..services import playlist_folders as folder_service
 from ..services.discovery import DiscoveryError
+from ..services.hidden_recommendations import filter_tracks, hidden_sets
 from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
     PlaylistExportError,
@@ -1371,6 +1372,8 @@ def get_playlist_recommendations(
         )
     except (dc.DeezerClientError, DiscoveryError) as error:
         raise to_http(error) from error
+    # „Nicht interessiert": per listener, after the shared discovery caches.
+    tracks = filter_tracks(tracks, hidden_sets(db, user.id))
     return [Track.model_validate(track) for track in tracks]
 
 

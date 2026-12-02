@@ -32,6 +32,16 @@ import { downloadTrackForOffline } from '../offline/runtime';
 import { removeTrackDownload, trackDownloadOwners } from '../offline/trackDownloadRemoval';
 import { refreshBrowseTree, refreshOfflineBrowseTree } from '../player/browseTree';
 import { reportPlayerNotice } from '../player/notices';
+import {
+  hiddenArtistTarget,
+  hiddenTrackTarget,
+  hideItem,
+  unhideItem,
+  type HiddenTarget,
+} from '../hidden/api';
+import { hiddenStrings } from '../hidden/hiddenStrings';
+import { skipHiddenActiveRecommendation } from '../hidden/playback';
+import { invalidateAfterHiddenChange } from '../hidden/queries';
 import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import { layout, spacing } from '../theme';
 import { isTvMode, tvFocusRegistry } from '../tv';
@@ -71,7 +81,14 @@ type PendingSheetAction =
   | TrackQueueAction
   | 'download'
   | 'remove-download'
-  | 'remove';
+  | 'remove'
+  | HideAction
+  | 'undo-hide';
+type HideAction = 'hide-track' | 'hide-artist';
+
+function errorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 function autoRefreshNotice(): void {
   reportPlayerNotice(
@@ -119,6 +136,11 @@ export default function TrackActionsHost() {
     requestId: number;
     action: PendingSheetAction;
   } | null>(null);
+  // „Nicht interessiert" confirmation with its „Rückgängig" for this request.
+  const [hiddenFeedback, setHiddenFeedback] = useState<{
+    requestId: number;
+    target: HiddenTarget;
+  } | null>(null);
   const [stateRequestId, setStateRequestId] = useState(requestId);
   if (stateRequestId !== requestId) {
     setStateRequestId(requestId);
@@ -131,6 +153,7 @@ export default function TrackActionsHost() {
     setDuplicateConfirm(null);
     setRuntimeError(null);
     setPendingAction(null);
+    setHiddenFeedback(null);
   }
 
   const visible = request !== null && user !== null;
@@ -380,6 +403,104 @@ export default function TrackActionsHost() {
     openShareSheet({ kind: 'track', track });
   };
 
+  const activeHiddenFeedback =
+    hiddenFeedback !== null && hiddenFeedback.requestId === requestId ? hiddenFeedback : null;
+
+  // Both an inline sheet error and the opener's onError: never swallowed.
+  const reportHiddenFailure = (actionRequest: NonNullable<typeof request>, message: string) => {
+    if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
+      setRuntimeError(message);
+    }
+    actionRequest.onError(message);
+  };
+
+  // „Nicht interessiert": hide the track or its artist from recommendations,
+  // then skip it when it is playing because a radio/mix/Autoplay chose it.
+  const runHide = (action: HideAction) => {
+    if (request === null || pending || accountScope === null) return;
+    const actionRequest = request;
+    const scopeAtStart = accountScope;
+    let target: HiddenTarget;
+    try {
+      target = action === 'hide-track'
+        ? hiddenTrackTarget(actionRequest.track)
+        : hiddenArtistTarget(actionRequest.track);
+    } catch (error) {
+      reportHiddenFailure(
+        actionRequest,
+        `${hiddenStrings.actions.hideFailed} (${errorDetail(error)})`,
+      );
+      return;
+    }
+    setRuntimeError(null);
+    setPendingAction({ requestId: actionRequest.requestId, action });
+    void hideItem(target)
+      .then(async () => {
+        await invalidateAfterHiddenChange(queryClient, scopeAtStart);
+        let skipFailure: string | null = null;
+        try {
+          skipHiddenActiveRecommendation(actionRequest.track, target);
+        } catch (error) {
+          skipFailure = `${hiddenStrings.actions.skipFailed} (${errorDetail(error)})`;
+        }
+        if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
+          setHiddenFeedback({ requestId: actionRequest.requestId, target });
+        }
+        AccessibilityInfo.announceForAccessibility(
+          target.kind === 'track'
+            ? hiddenStrings.actions.trackHidden
+            : hiddenStrings.actions.artistHidden(target.title),
+        );
+        if (skipFailure !== null) reportHiddenFailure(actionRequest, skipFailure);
+      })
+      .catch((error: unknown) => {
+        reportHiddenFailure(
+          actionRequest,
+          `${hiddenStrings.actions.hideFailed} (${errorDetail(error)})`,
+        );
+      })
+      .finally(() => {
+        setPendingAction((current) =>
+          current?.requestId === actionRequest.requestId ? null : current,
+        );
+      });
+  };
+
+  const runUndoHide = () => {
+    if (
+      request === null
+      || pending
+      || accountScope === null
+      || activeHiddenFeedback === null
+    ) {
+      return;
+    }
+    const actionRequest = request;
+    const scopeAtStart = accountScope;
+    const { target } = activeHiddenFeedback;
+    setRuntimeError(null);
+    setPendingAction({ requestId: actionRequest.requestId, action: 'undo-hide' });
+    void unhideItem(target.kind, target.id)
+      .then(async () => {
+        await invalidateAfterHiddenChange(queryClient, scopeAtStart);
+        setHiddenFeedback((current) =>
+          current?.requestId === actionRequest.requestId ? null : current,
+        );
+        AccessibilityInfo.announceForAccessibility(hiddenStrings.actions.restored(target.title));
+      })
+      .catch((error: unknown) => {
+        reportHiddenFailure(
+          actionRequest,
+          `${hiddenStrings.actions.undoFailed} (${errorDetail(error)})`,
+        );
+      })
+      .finally(() => {
+        setPendingAction((current) =>
+          current?.requestId === actionRequest.requestId ? null : current,
+        );
+      });
+  };
+
   const openPlaylists = () => {
     if (pending) return;
     setRuntimeError(null);
@@ -606,6 +727,24 @@ export default function TrackActionsHost() {
       disabled: pending,
       onPress: runShareAction,
     },
+    'hide-track': {
+      testID: 'track-action-hide-track',
+      label: hiddenStrings.actions.hideTrack,
+      icon: 'thumb-down-outline',
+      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'track',
+      busy: activePendingAction === 'hide-track',
+      onPress: () => runHide('hide-track'),
+    },
+    'hide-artist': {
+      testID: 'track-action-hide-artist',
+      label: request === null
+        ? hiddenStrings.actions.hideArtistGeneric
+        : hiddenStrings.actions.hideArtist(request.track.artist),
+      icon: 'account-cancel-outline',
+      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'artist',
+      busy: activePendingAction === 'hide-artist',
+      onPress: () => runHide('hide-artist'),
+    },
     'move-next': {
       testID: 'track-action-move-next',
       label: strings.queue.moveNext,
@@ -707,6 +846,30 @@ export default function TrackActionsHost() {
           style={styles.scroll}
           contentContainerStyle={styles.list}
         >
+          {activeHiddenFeedback !== null ? (
+            <View testID="track-action-hidden-feedback" style={styles.hiddenFeedback}>
+              <AppText
+                testID="track-action-hidden-message"
+                accessibilityLiveRegion="polite"
+                variant="callout"
+                color="secondary"
+                style={styles.hiddenMessage}
+              >
+                {activeHiddenFeedback.target.kind === 'track'
+                  ? hiddenStrings.actions.trackHidden
+                  : hiddenStrings.actions.artistHidden(activeHiddenFeedback.target.title)}
+              </AppText>
+              <TrackActionRow
+                testID="track-action-hidden-undo"
+                label={hiddenStrings.actions.undo}
+                icon="undo"
+                disabled={pending}
+                busy={activePendingAction === 'undo-hide'}
+                onPress={runUndoHide}
+              />
+              <ListSeparator />
+            </View>
+          ) : null}
           {visibleActionIds.map((action, index) => (
             <TrackActionRow
               key={action}
@@ -850,4 +1013,6 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   list: { paddingBottom: spacing.xs },
   playlistPanel: { flexShrink: 1, gap: spacing.xxs },
+  hiddenFeedback: { gap: spacing.xxs, paddingBottom: spacing.xxs },
+  hiddenMessage: { paddingHorizontal: spacing.sm, paddingTop: spacing.xxs },
 });

@@ -27,6 +27,7 @@ from ..services.catalog_snapshot import CatalogSnapshots
 from ..services import deezer_client as dc
 from ..services import deezer_discovery, radar_preload
 from ..services.discovery import DiscoveryError, run_jobs
+from ..services.hidden_recommendations import HiddenSets, filter_tracks, hidden_sets
 from ..services.lastfm_client import LastfmError
 from ..services.singleflight_cache import SingleFlightTtlCache
 from ..services.track_identity import (
@@ -63,6 +64,36 @@ _MOODS: dict[str, list[str]] = {
     "workout": ["workout", "happy"],
     "party": ["party", "dance"],
 }
+
+
+def _hidden_for(db: Session, user: User | None) -> HiddenSets | None:
+    """The listener's „Nicht interessiert" sets; None for signed-out callers."""
+    return hidden_sets(db, user.id) if user is not None else None
+
+
+def _filter_shelves(shelves: list[Shelf], hidden: HiddenSets | None) -> list[Shelf]:
+    """Drop hidden tracks/artists from shelves, per listener, after the caches.
+
+    Returns copies (cached shelves are shared and must stay untouched); a
+    shelf left without tracks disappears and a cover from a hidden track is
+    replaced by a remaining one.
+    """
+    if hidden is None or not hidden:
+        return shelves
+    out: list[Shelf] = []
+    for shelf in shelves:
+        tracks = filter_tracks(list(shelf.tracks), hidden)
+        if not tracks:
+            continue
+        if len(tracks) == len(shelf.tracks):
+            out.append(shelf)
+            continue
+        covers = {t.cover for t in tracks if t.cover}
+        cover = shelf.cover if shelf.cover in covers else next(
+            (t.cover for t in tracks if t.cover), ""
+        )
+        out.append(shelf.model_copy(update={"tracks": tracks, "cover": cover}))
+    return out
 
 
 def _cover_of(tracks: list[dict]) -> str:
@@ -315,7 +346,8 @@ def release_radar(
     if user is None:
         return []
     artists = _radar_artists(db, user)
-    return _assemble_radar(user.id, artists, refresh)
+    hidden = hidden_sets(db, user.id)
+    return filter_tracks(_assemble_radar(user.id, artists, refresh), hidden)
 
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
@@ -411,8 +443,14 @@ def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     artists = _radar_artists(db, user)
     user_id = user.id
-    return _snapshots.read(("radar", user_id), (date.today(), tuple(artists)), len(artists),
-                           lambda progress: _assemble_radar(user_id, artists, refresh, progress), refresh=refresh)
+    hidden = hidden_sets(db, user_id)
+    state = _snapshots.read(("radar", user_id), (date.today(), tuple(artists)), len(artists),
+                            lambda progress: _assemble_radar(user_id, artists, refresh, progress), refresh=refresh)
+    # Filter the snapshot's public copy, never the stored entry: hiding an
+    # artist must take effect on the next poll without rebuilding the radar.
+    if state["items"] is not None:
+        state = {**state, "items": filter_tracks(list(state["items"]), hidden)}
+    return state
 
 
 @router.get("/new-releases/state", response_model=CatalogState[AlbumSummary])
@@ -470,12 +508,18 @@ def charts_collections() -> list[Shelf]:
 
 
 @router.get("/mood/{tag}", response_model=list[Track])
-def mood(tag: str) -> list[dict]:
+def mood(
+    tag: str,
+    user: User | None = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+) -> list[dict]:
     tags = _MOODS.get(tag, [tag])
+    hidden = _hidden_for(db, user)
     try:
-        return deezer_discovery.mood_tracks(tags, 40)
+        tracks = deezer_discovery.mood_tracks(tags, 40)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
+    return filter_tracks(tracks, hidden) if hidden is not None else tracks
 
 
 @router.get("/because-you-listened", response_model=list[Shelf])
@@ -489,8 +533,15 @@ def because_you_listened(
     Returns up to 3 shelves ("Weil du <Artist> gehört hast"), each a seed artist
     plus recommended playable Deezer tracks. If the user is signed out or has no
     plays/follows to seed from, returns an empty list (explicit) — the frontend
-    simply won't render the section.
+    simply won't render the section. Hidden tracks/artists are filtered out.
     """
+    return _filter_shelves(_because_you_listened_shelves(user, db, key), _hidden_for(db, user))
+
+
+def _because_you_listened_shelves(
+    user: User | None, db: Session, key: str | None = None,
+) -> list[Shelf]:
+    """Unfiltered "Weil du … gehört hast" shelves (cacheable across requests)."""
     if user is None:
         return []
 
@@ -542,10 +593,12 @@ def mixes(
     db: Session = Depends(get_db),
 ) -> list[Shelf]:
     cache_key = str(user.id) if user is not None else "anon"
+    hidden = _hidden_for(db, user)
     try:
-        return _mixes_cache.get(cache_key, lambda: _build_mixes(user, db))
+        shelves = _mixes_cache.get(cache_key, lambda: _build_mixes(user, db))
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
+    return _filter_shelves(shelves, hidden)
 
 
 _CHILL_MIX_SIZE = 30
@@ -684,16 +737,20 @@ def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_c
             return [Shelf(key=key, title=chart["title"], subtitle=chart["subtitle"],
                           cover=_cover_of(tracks), tracks=tracks)] if tracks else []
         if group == "because":
-            return because_you_listened(user, db, key)
+            return _because_you_listened_shelves(user, db, key)
         if key not in ("weekly", "chill", "discover", "top"):
             return []
         return _build_mixes(user, db, key)
 
     owner = user.id if user and group != "charts" else None
+    # Charts are browsed explicitly and stay complete; mixes and "because"
+    # rails are recommendations and drop the listener's hidden items.
+    hidden = _hidden_for(db, user) if group != "charts" else None
     try:
-        return _section_cache.get((owner, group, key, date.today()), load)
+        shelves = _section_cache.get((owner, group, key, date.today()), load)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
+    return _filter_shelves(shelves, hidden)
 
 
 # Automatic history playlists ("Auf Wiederholung", "Vergessene Favoriten").
@@ -948,4 +1005,4 @@ def personal_mixes(
                 )
             )
 
-    return shelves
+    return _filter_shelves(shelves, hidden_sets(db, user.id))

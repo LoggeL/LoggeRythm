@@ -27,6 +27,7 @@ from ..schemas.track import Track
 from ..services import deezer_client as dc
 from ..services import deezer_discovery, recommend
 from ..services.discovery import DiscoveryError
+from ..services.hidden_recommendations import filter_tracks, hidden_sets
 from ..services.lastfm_client import LastfmError
 from ..services.track_identity import (
     TrackDescriptor,
@@ -230,11 +231,18 @@ def _radio(deezer_id: str) -> list[dict]:
 
 
 @router.get("/radio/{deezer_id}", response_model=list[Track])
-async def radio(deezer_id: str) -> list[dict]:
+async def radio(
+    deezer_id: str,
+    user: User | None = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """Song radio; signed-in listeners never get their hidden tracks/artists."""
+    hidden = hidden_sets(db, user.id) if user is not None else None
     try:
-        return await run_in_threadpool(_radio, deezer_id)
+        tracks = await run_in_threadpool(_radio, deezer_id)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as e:
         raise to_http(e)
+    return filter_tracks(tracks, hidden) if hidden is not None else tracks
 
 
 def _seeded_radio(
@@ -326,6 +334,7 @@ async def seeded_radio(
         )
 
     exclude_ids: set[str] = {tid.strip() for tid in body.exclude_ids if tid and tid.strip()}
+    hidden = None
     if user is not None:
         cutoff_7d = datetime.utcnow() - timedelta(days=7)
         recent_ids = db.scalars(
@@ -334,10 +343,13 @@ async def seeded_radio(
             .distinct()
         ).all()
         exclude_ids.update(recent_ids)
+        hidden = hidden_sets(db, user.id)
+        exclude_ids.update(hidden.track_ids)
 
     try:
-        return await run_in_threadpool(
+        tracks = await run_in_threadpool(
             _seeded_radio, cleaned_tracks, exclude_ids, mood_tag, body.limit
         )
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as e:
         raise to_http(e)
+    return filter_tracks(tracks, hidden) if hidden is not None else tracks
