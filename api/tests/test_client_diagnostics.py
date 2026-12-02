@@ -231,6 +231,18 @@ class ClientDiagnosticsTests(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("privacy.diagnostics_transitions", r.json()["detail"])
 
+    def test_background_kind_shares_the_performance_consent(self) -> None:
+        r = self.upload(self.member, [event(kind="background", code="release-notify-failed")])
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("privacy.diagnostics_audio_performance", r.json()["detail"])
+
+        self.privacy(self.member, diagnostics_audio_performance=True)
+        r = self.upload(self.member, [event(kind="background", code="release-notify-failed")])
+        self.assertEqual(r.status_code, 200, r.text)
+
+        self.privacy(self.member, diagnostics_audio_performance=False)
+        self.assertEqual(self.stored(self.member), [])
+
     def test_track_ids_need_their_own_consent(self) -> None:
         self.privacy(self.member, diagnostics_transitions=True)
         r = self.upload(self.member, [event(from_track_id="3135556")])

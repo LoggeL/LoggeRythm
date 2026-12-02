@@ -31,6 +31,8 @@ internal enum class LoggeRythmDiagnosticsKind(val wire: String) {
   SMART("smart"),
   DJ("dj"),
   MIXER("mixer"),
+  /** Failures of background jobs (release notifications); shares the performance opt-in. */
+  BACKGROUND("background"),
   ;
 
   companion object {
@@ -44,14 +46,14 @@ internal enum class LoggeRythmDiagnosticsKind(val wire: String) {
 internal data class LoggeRythmDiagnosticsConsent(
   /** Kinds smart and dj (privacy.diagnostics_transitions). */
   val transitions: Boolean = false,
-  /** Kind mixer (privacy.diagnostics_audio_performance). */
+  /** Kinds mixer and background (privacy.diagnostics_audio_performance). */
   val audioPerformance: Boolean = false,
   /** from_track_id / to_track_id (privacy.diagnostics_include_tracks); without it they are never written. */
   val includeTracks: Boolean = false,
 ) {
   fun allows(kind: LoggeRythmDiagnosticsKind): Boolean = when (kind) {
     LoggeRythmDiagnosticsKind.SMART, LoggeRythmDiagnosticsKind.DJ -> transitions
-    LoggeRythmDiagnosticsKind.MIXER -> audioPerformance
+    LoggeRythmDiagnosticsKind.MIXER, LoggeRythmDiagnosticsKind.BACKGROUND -> audioPerformance
   }
 
   /** Only what both allow: the part of a change that withdraws something. */

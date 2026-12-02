@@ -8,6 +8,7 @@ import { GoogleLinkSection } from '../components/profile/GoogleLinkPanel';
 import LanguageSelector from '../components/profile/LanguageSelector';
 import { PasskeysSection } from '../components/profile/PasskeysPanel';
 import PrivacySettingsPanel from '../components/profile/PrivacySettingsPanel';
+import ReleaseNotificationsPanel from '../components/profile/ReleaseNotificationsPanel';
 import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
 import { ProfileGroup } from '../components/profile/ProfileGroup';
 import {
@@ -25,7 +26,7 @@ import { persistProfileUpdate } from './profileUpdate';
 
 /**
  * Thematic Account & App settings screen: houses account details editing,
- * privacy (friends activity, diagnostics opt-ins and deletion), device language selection, Android app version & updates, and the
+ * privacy (friends activity, diagnostics opt-ins and deletion), new-release notifications, device language selection, Android app version & updates, and the
  * destructive account-deletion confirmation flow.
  */
 export default function AccountAppSettingsScreen() {
@@ -89,6 +90,7 @@ export default function AccountAppSettingsScreen() {
   );
   const googleLinkSection = <GoogleLinkSection apiBase={apiBase} />;
   const privacyPanel = <PrivacySettingsPanel />;
+  const releaseNotificationsPanel = <ReleaseNotificationsPanel />;
   const languagePanel = <LanguageSelector />;
   const updateCard = <AndroidUpdateCard />;
   const dangerGroup = (
@@ -162,6 +164,7 @@ export default function AccountAppSettingsScreen() {
           {passkeysSection}
           {googleLinkSection}
           {privacyPanel}
+          {releaseNotificationsPanel}
           {dangerGroup}
         </>
       )}
@@ -178,6 +181,7 @@ export default function AccountAppSettingsScreen() {
       {passkeysSection}
       {googleLinkSection}
       {privacyPanel}
+      {releaseNotificationsPanel}
       {languagePanel}
       {updateCard}
       {dangerGroup}

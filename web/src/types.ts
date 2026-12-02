@@ -180,7 +180,7 @@ export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy">> 
   privacy?: Partial<PrivacySettings>;
 };
 
-export type DiagnosticKind = "smart" | "dj" | "mixer";
+export type DiagnosticKind = "smart" | "dj" | "mixer" | "background";
 
 export interface DiagnosticCodeSummary {
   kind: DiagnosticKind;

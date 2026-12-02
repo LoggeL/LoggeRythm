@@ -15,6 +15,8 @@ import type {
   LoudnessConfigState,
   LoudnessPresetName,
   PlaybackSpeedState,
+  ReleaseNotificationBatch,
+  ReleaseNotifyRunOutcome,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
   VisualizerFrameEvent,
@@ -218,6 +220,26 @@ export function finishDiagnosticsUploadRun(
   outcome: DiagnosticsUploadRunOutcome,
 ): Promise<boolean> {
   return requireMethod('finishDiagnosticsUploadRun')(runId, outcome);
+}
+
+export function getReleaseNotificationsEnabled(): Promise<boolean> {
+  return requireMethod('getReleaseNotificationsEnabled')();
+}
+
+export function setReleaseNotificationsEnabled(enabled: boolean): Promise<boolean> {
+  return requireMethod('setReleaseNotificationsEnabled')(enabled);
+}
+
+export function postReleaseNotifications(batch: ReleaseNotificationBatch): Promise<number> {
+  return requireMethod('postReleaseNotifications')(batch);
+}
+
+export function finishReleaseNotifyRun(
+  runId: string,
+  outcome: ReleaseNotifyRunOutcome,
+  error: string | null,
+): Promise<boolean> {
+  return requireMethod('finishReleaseNotifyRun')(runId, outcome, error);
 }
 
 export function openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult> {
