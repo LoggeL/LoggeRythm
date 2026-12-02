@@ -237,6 +237,7 @@ vi.mock('./trackActions', () => ({
   runAuthorizedTrackRemoval: vi.fn(),
   runTrackQueueAction: vi.fn(),
   subscribeTrackActions: () => () => undefined,
+  trackHideActionIds: () => ['hide-track', 'hide-artist'],
   trackActionIdsForRequest: (request: TrackActionRequest | null) => [
     'play-next',
     'add-to-queue',
@@ -245,8 +246,7 @@ vi.mock('./trackActions', () => ({
     'download',
     'open-album',
     'open-artist',
-    'hide-track',
-    'hide-artist',
+    'not-interested',
     ...(request?.openVisualizer === undefined ? [] : ['open-visualizer']),
     ...(request?.queueEntry?.moveNext == null ? [] : ['move-next']),
   ],
@@ -527,21 +527,70 @@ describe('TrackActionsHost', () => {
     }
 
     function press(testID: string): void {
-      (byTestId(renderHost(), testID)?.props.onPress as () => void)();
+      const row = byTestId(renderHost(), testID);
+      if (row === null) throw new Error(`No row ${testID} in the rendered sheet`);
+      (row.props.onPress as () => void)();
     }
 
-    it('lists both hide rows with their German labels', () => {
+    // The action list has one „Nicht interessiert …“ row; it opens the step
+    // with the track and artist rows.
+    function hide(action: 'track' | 'artist'): void {
+      press('track-action-not-interested');
+      press(`track-action-hide-${action}`);
+    }
+
+    it('lists one „Nicht interessiert …“ row that opens the step with both hide rows', () => {
+      const actionsTree = renderHost();
+      const entry = byTestId(actionsTree, 'track-action-not-interested');
+      expect(entry?.props.label).toBe('Nicht interessiert');
+      expect(entry?.props.icon).toBe('thumb-down-outline');
+      expect(entry?.props.opensStep).toBe(true);
+      expect(byTestId(actionsTree, 'track-action-hide-track')).toBeNull();
+      expect(byTestId(actionsTree, 'track-action-hide-artist')).toBeNull();
+
+      press('track-action-not-interested');
       const tree = renderHost();
+      expect(byTestId(tree, 'track-actions-list')).toBeNull();
+      const header = elements(tree).find((el) => el.type === 'TrackActionsHeader');
+      expect(header?.props.title).toBe('Nicht interessiert an …');
       expect(byTestId(tree, 'track-action-hide-track')?.props.label).toBe('Nicht interessiert');
       expect(byTestId(tree, 'track-action-hide-artist')?.props.label).toBe(
         'Primary Artist nicht empfehlen',
       );
+      expect(mocks.hideItem).not.toHaveBeenCalled();
+    });
+
+    it('steps back from the hide step to the action list without closing', () => {
+      press('track-action-not-interested');
+      const hideTree = renderHost();
+      const header = elements(hideTree).find((el) => el.type === 'TrackActionsHeader');
+      const back = header?.props.back as { testID: string; onPress: () => void } | undefined;
+      expect(back?.testID).toBe('track-action-hide-back');
+      back?.onPress();
+      expect(byTestId(renderHost(), 'track-actions-list')).not.toBeNull();
+
+      // Android system Back takes the same step.
+      press('track-action-not-interested');
+      (renderHost().props.onBack as () => void)();
+      expect(byTestId(renderHost(), 'track-actions-list')).not.toBeNull();
+      expect(mocks.dismissTrackActions).not.toHaveBeenCalled();
+      expect(mocks.hideItem).not.toHaveBeenCalled();
+    });
+
+    it('gives the first hide row TV focus', () => {
+      mocks.isTv = true;
+      press('track-action-not-interested');
+      const tree = renderHost();
+      expect(byTestId(tree, 'track-action-hide-track')?.props.hasTVPreferredFocus).toBe(true);
+      expect(byTestId(tree, 'track-action-hide-artist')?.props.hasTVPreferredFocus).toBeUndefined();
     });
 
     it('hides the track, refreshes recommendations and offers „Rückgängig" without closing', async () => {
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
+      // Success returns to the action list, where the confirmation lives.
+      expect(byTestId(renderHost(), 'track-actions-list')).not.toBeNull();
 
       expect(mocks.hideItem).toHaveBeenCalledExactlyOnceWith({
         kind: 'track', id: '42', title: 'Midnight Signal', subtitle: 'Primary Artist', cover: null,
@@ -550,7 +599,10 @@ describe('TrackActionsHost', () => {
       expect(mocks.dismissTrackActions).not.toHaveBeenCalled();
       const tree = renderHost();
       expect(byTestId(tree, 'track-action-hidden-message')?.props.children).toBe('Ausgeblendet.');
-      expect(byTestId(tree, 'track-action-hide-track')?.props.disabled).toBe(true);
+      press('track-action-not-interested');
+      expect(byTestId(renderHost(), 'track-action-hide-track')?.props.disabled).toBe(true);
+      expect(byTestId(renderHost(), 'track-action-hide-artist')?.props.disabled).toBe(false);
+      (renderHost().props.onBack as () => void)();
       // Nothing was playing: no skip.
       expect(mocks.next).not.toHaveBeenCalled();
 
@@ -570,7 +622,7 @@ describe('TrackActionsHost', () => {
         mocks.stateSlots = [];
         mocks.next.mockReset();
         mocks.queue = { items: [queueItem(track, extras)], activeIndex: 0 };
-        press('track-action-hide-artist');
+        hide('artist');
         await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
         expect(mocks.hideItem).toHaveBeenLastCalledWith(
           expect.objectContaining({ kind: 'artist', id: '7' }),
@@ -582,7 +634,7 @@ describe('TrackActionsHost', () => {
       // The background refetch never settles; neither skip nor feedback may wait on it.
       mocks.invalidateAfterHiddenChange.mockReturnValue(new Promise<undefined>(() => undefined));
       mocks.queue = { items: [queueItem(track, { radio: true })], activeIndex: 0 };
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
       expect(mocks.invalidateAfterHiddenChange).toHaveBeenCalledExactlyOnceWith({}, 'account-7');
       expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
@@ -598,7 +650,7 @@ describe('TrackActionsHost', () => {
 
     it('shows a failed background refresh loudly while keeping the hide', async () => {
       mocks.invalidateAfterHiddenChange.mockRejectedValue(new Error('cache gone'));
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
       const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
@@ -624,7 +676,7 @@ describe('TrackActionsHost', () => {
         ],
         activeIndex: 0,
       };
-      press('track-action-hide-artist');
+      hide('artist');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
       expect(mocks.next).not.toHaveBeenCalled();
@@ -632,7 +684,7 @@ describe('TrackActionsHost', () => {
       mocks.stateSlots = [];
       mocks.request = { ...mocks.request!, track: radioSong };
       mocks.queue = { ...mocks.queue, activeIndex: 1 };
-      press('track-action-hide-artist');
+      hide('artist');
       await vi.waitFor(() => expect(mocks.next).toHaveBeenCalledOnce());
     });
 
@@ -643,7 +695,7 @@ describe('TrackActionsHost', () => {
       ]) {
         mocks.stateSlots = [];
         mocks.queue = { items: [queueItem(track, extras)], activeIndex: 0 };
-        press('track-action-hide-track');
+        hide('track');
         await vi.waitFor(() =>
           expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
       }
@@ -654,7 +706,7 @@ describe('TrackActionsHost', () => {
     it('does not skip a different radio track that is playing', async () => {
       const other = { ...track, id: '43', artist_id: '8', artists: [{ id: '8', name: 'Other' }] };
       mocks.queue = { items: [queueItem(other, { radio: true })], activeIndex: 0 };
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
       expect(mocks.next).not.toHaveBeenCalled();
@@ -662,7 +714,7 @@ describe('TrackActionsHost', () => {
 
     it('shows a failed hide in the sheet and reports it to onError', async () => {
       mocks.hideItem.mockRejectedValue(new Error('HTTP 503'));
-      press('track-action-hide-artist');
+      hide('artist');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
 
@@ -670,6 +722,8 @@ describe('TrackActionsHost', () => {
       expect(message).toBe('Ausblenden fehlgeschlagen. (HTTP 503)');
       expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message);
       expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull();
+      // The step stays open with the error, so the row can be tried again.
+      expect(byTestId(renderHost(), 'track-action-hide-artist')?.props.disabled).toBe(false);
       expect(mocks.next).not.toHaveBeenCalled();
     });
 
@@ -678,7 +732,7 @@ describe('TrackActionsHost', () => {
       mocks.next.mockImplementation(() => {
         throw new Error('player gone');
       });
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
       expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain(
@@ -688,7 +742,7 @@ describe('TrackActionsHost', () => {
     });
 
     it('shows a failed undo in the sheet', async () => {
-      press('track-action-hide-track');
+      hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull());
       mocks.unhideItem.mockRejectedValue(new Error('offline'));

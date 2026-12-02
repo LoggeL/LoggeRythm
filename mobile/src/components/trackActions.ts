@@ -18,10 +18,12 @@ export const TRACK_ACTION_ORDER = [
   'open-album',
   'open-artist',
   'share',
-  // „Nicht interessiert": hide from mixes, radio and recommendations.
-  'hide-track',
-  'hide-artist',
+  // „Nicht interessiert …": opens a step that hides the track or its artist
+  // from mixes, radio and recommendations.
+  'not-interested',
 ] as const;
+/** Rows of the „Nicht interessiert …“ step, in focus order. */
+export type TrackHideAction = 'hide-track' | 'hide-artist';
 export type TrackActionId =
   | (typeof TRACK_ACTION_ORDER)[number]
   | 'remove-download'
@@ -97,9 +99,10 @@ export function trackActionIdsForRequest(
   const track = request?.track;
   let actions: TrackActionId[] = TRACK_ACTION_ORDER
     .filter((action) => {
-      // Hiding needs a server-accepted id; a track without one has no such row.
-      if (action === 'hide-track') return track !== undefined && hideableId(track.id) !== null;
-      if (action === 'hide-artist') return track !== undefined && hideableId(track.artist_id) !== null;
+      // The step exists only when it has at least one row to offer.
+      if (action === 'not-interested') {
+        return track !== undefined && trackHideActionIds(track).length > 0;
+      }
       return true;
     })
     .map((action) => (action === 'download' ? downloadAction : action));
@@ -110,6 +113,17 @@ export function trackActionIdsForRequest(
   }
   if (request?.openVisualizer !== undefined) actions.push('open-visualizer');
   return canRemove ? [...actions, 'remove'] : actions;
+}
+
+/**
+ * Rows of the „Nicht interessiert …“ step. Hiding needs a server-accepted id;
+ * a track or artist without one has no row.
+ */
+export function trackHideActionIds(track: Track): TrackHideAction[] {
+  const actions: TrackHideAction[] = [];
+  if (hideableId(track.id) !== null) actions.push('hide-track');
+  if (hideableId(track.artist_id) !== null) actions.push('hide-artist');
+  return actions;
 }
 
 export function showTrackActions(

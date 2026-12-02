@@ -23,7 +23,6 @@ import {
 import { SearchSortControls, SearchTabs } from '../components/search/SearchFilters';
 import { SearchGenreBrowse } from '../components/search/SearchGenreBrowse';
 import { SearchImportMode } from '../components/search/SearchImportMode';
-import { PromptMixEntryCard } from '../components/search/PromptMixEntryCard';
 import { SearchErrorNotice, SearchLoadingStatus } from '../components/search/SearchRemoteStates';
 import {
   SearchAlbumSection,
@@ -97,7 +96,7 @@ const SEARCH_TV_SCOPE = 'search';
 export default function SearchScreen(props: Partial<SearchScreenProps>) {
   assertSearchRouteCallbacks(props);
   const locale = useLocaleRevision();
-  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenProfile, onOpenPromptMix } = props;
+  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenProfile } = props;
   const { user } = useAuth();
   if (user === null) throw new Error('SearchScreen requires an authenticated user');
 
@@ -520,7 +519,6 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
 
   const browseBody = browsing ? (
     <>
-      <PromptMixEntryCard onPress={onOpenPromptMix} paddingHorizontal={tvPaddingHorizontal} />
       <RecentSearches
         recent={recentSearches.recent}
         error={recentSearches.error}

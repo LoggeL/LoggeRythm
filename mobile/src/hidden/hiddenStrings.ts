@@ -6,6 +6,8 @@ const catalogs = {
   de: {
     actions: {
       hideTrack: 'Nicht interessiert',
+      /** Title of the track sheet step that holds both hide rows. */
+      hideStepTitle: 'Nicht interessiert an …',
       hideArtist: (name: string) =>
         name.trim().length > 0 ? `${name} nicht empfehlen` : 'Künstler nicht empfehlen',
       hideArtistGeneric: 'Künstler nicht empfehlen',
@@ -45,6 +47,7 @@ const catalogs = {
   en: {
     actions: {
       hideTrack: 'Not interested',
+      hideStepTitle: 'Not interested in …',
       hideArtist: (name: string) =>
         name.trim().length > 0 ? `Don't recommend ${name}` : "Don't recommend artist",
       hideArtistGeneric: "Don't recommend artist",
