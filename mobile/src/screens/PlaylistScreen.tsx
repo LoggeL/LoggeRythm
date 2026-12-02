@@ -22,6 +22,7 @@ import {
 import { PlaylistLeaveSheet } from '../components/library/PlaylistLeaveSheet';
 import { PlaylistLiveSyncBanner } from '../components/library/PlaylistLiveSyncBanner';
 import { PlaylistQuickAddSheet } from '../components/library/PlaylistQuickAddSheet';
+import { PlaylistRecommendations } from '../components/library/PlaylistRecommendations';
 import {
   PlaylistQueryGate,
   PlaylistQueryNotice,
@@ -792,6 +793,27 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           );
         }}
         ListEmptyComponent={emptyOrLoading}
+        ListFooterComponent={
+          props.kind === 'playlist'
+          && canEditTracks
+          && !localFallback
+          && !reordering
+          && activeFilterQuery.trim() === ''
+          && tracks.length > 0 ? (
+            <PlaylistRecommendations
+              playlistId={props.playlistId}
+              scope={scope}
+              playlistTrackIds={existingTrackIds}
+              onOpenActions={(track) =>
+                showTrackActions(track, (message) =>
+                  setRuntimeError(playlistFailureMessage('track-action', message)),
+                )
+              }
+              onOpenAlbum={props.onOpenAlbum}
+              onOpenArtist={props.onOpenArtist}
+            />
+          ) : null
+        }
         contentContainerStyle={listContentStyle}
       />
       {draggedTrack !== null ? (

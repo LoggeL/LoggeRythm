@@ -59,7 +59,7 @@ from ..schemas.playlist import (
 )
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
-from ..services import playlist_bus, storage
+from ..services import deezer_discovery, playlist_bus, storage
 from ..services.discovery import DiscoveryError
 from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
@@ -1323,6 +1323,51 @@ def _find_playlist_duplicate_groups(
         losers = [row for _, row, _ in group.items if row.id != winner.id]
         resolved.append((winner, losers, group.isrc))
     return resolved
+
+
+_RECOMMENDATIONS_DEFAULT = 10
+_RECOMMENDATIONS_MAX = 30
+
+
+@router.get("/{playlist_id}/recommendations", response_model=list[Track])
+def get_playlist_recommendations(
+    playlist_id: int,
+    seed: str = Query(
+        "",
+        max_length=64,
+        description="Draw key: the same seed gives the same suggestions, a new one a new batch.",
+    ),
+    limit: int = Query(_RECOMMENDATIONS_DEFAULT, ge=1, le=_RECOMMENDATIONS_MAX),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Track]:
+    """"Passende Titel": Deezer songs that fit the playlist and are not in it yet.
+
+    Seeded from Track mixes of a few playlist songs (one recently added),
+    topped up with related artists. Empty when the playlist has no Deezer
+    songs to seed from or Deezer has nothing new; upstream failures are
+    returned as errors, never as an empty list.
+    """
+    pl, _, _ = _load_access(db, playlist_id, user)
+    # Read on the request thread; the discovery jobs must not touch the session.
+    entries: list[dict] = []
+    for pt in _ordered_tracks(pl):
+        artists = load_artists(pt.artists_json, pt.artist)
+        entries.append({
+            "id": pt.deezer_id,
+            "title": pt.title,
+            "artist": pt.artist,
+            "artist_id": artists[0].id if artists else "",
+            "duration_sec": pt.duration_sec,
+            "isrc": pt.isrc or "",
+        })
+    try:
+        tracks = deezer_discovery.playlist_recommendations(
+            entries, seed=f"{pl.id}:{seed}", limit=limit,
+        )
+    except (dc.DeezerClientError, DiscoveryError) as error:
+        raise to_http(error) from error
+    return [Track.model_validate(track) for track in tracks]
 
 
 @router.get("/{playlist_id}/duplicates", response_model=PlaylistDuplicatesOut)

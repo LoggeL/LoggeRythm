@@ -580,6 +580,13 @@ export const api = {
       timeoutMs: DISCOVERY_TIMEOUT_MS,
     }),
 
+  /** "Passende Titel": a new `seed` draws a new batch. */
+  playlistRecommendations: (id: string, seed: string) =>
+    req<Track[]>(
+      `/playlists/${encodeURIComponent(id)}/recommendations?seed=${encodeURIComponent(seed)}`,
+      { timeoutMs: DISCOVERY_TIMEOUT_MS },
+    ),
+
   // Playlist deduplication, offline sync manifest & taste blend
   playlistDuplicates: (id: string) =>
     req<PlaylistDuplicatesResponse>(`/playlists/${encodeURIComponent(id)}/duplicates`),

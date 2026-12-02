@@ -431,6 +431,49 @@ class RelatedArtistsTracksTests(_DiscoveryTestCase):
                 dd.related_artists_tracks("42")
 
 
+class PlaylistRecommendationsTests(_DiscoveryTestCase):
+    def _entries(self, *ids: str) -> list[dict]:
+        return [{**_mix_track(i), "artist_id": "7", "isrc": f"ISRC{i}"} for i in ids]
+
+    def test_excludes_playlist_songs_by_id_and_recording(self):
+        entries = self._entries("1", "2", "3")
+        pool = [
+            _mix_track("2"),  # in the playlist by id
+            _mix_track("50", "Song 1"),  # same title/artist/duration as entry 1
+            _mix_track("60"),
+            _mix_track("61"),
+        ]
+        with mock.patch.object(dd, "track_mix_pool", return_value=pool) as mix, \
+                mock.patch.object(dd, "related_artists_tracks", return_value=[]):
+            tracks = dd.playlist_recommendations(entries, seed="a", limit=10)
+        self.assertEqual(sorted(t["id"] for t in tracks), ["60", "61"])
+        self.assertEqual(len(mix.call_args.args[0]), 3)
+        self.assertEqual(mix.call_args.kwargs["exclude"], {"1", "2", "3"})
+
+    def test_same_seed_is_stable_and_related_artists_fill_up(self):
+        entries = self._entries(*[str(i) for i in range(1, 20)])
+        pool = [_mix_track(str(i)) for i in range(100, 104)]
+        related = [_mix_track(str(i)) for i in range(200, 240)]
+        with mock.patch.object(dd, "track_mix_pool", return_value=pool), \
+                mock.patch.object(dd, "related_artists_tracks", return_value=related) as rel:
+            first = dd.playlist_recommendations(entries, seed="x", limit=5)
+            again = dd.playlist_recommendations(entries, seed="x", limit=5)
+        self.assertEqual([t["id"] for t in first], [t["id"] for t in again])
+        self.assertEqual(len(first), 5)
+        rel.assert_called_with("7")
+
+    def test_playlist_without_deezer_songs_returns_empty_without_calls(self):
+        entries = [{"id": "upload:1", "title": "Mine", "artist": "Me"}]
+        with mock.patch.object(dd, "track_mix_pool") as mix:
+            self.assertEqual(dd.playlist_recommendations(entries, seed="", limit=10), [])
+        mix.assert_not_called()
+
+    def test_track_mix_failure_propagates(self):
+        with mock.patch.object(dd, "track_mix_pool", side_effect=dc.AuthExpired("arl")):
+            with self.assertRaises(dc.AuthExpired):
+                dd.playlist_recommendations(self._entries("1"), seed="", limit=10)
+
+
 class ArtistAboutTests(_DiscoveryTestCase):
     def setUp(self):
         super().setUp()

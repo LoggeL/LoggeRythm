@@ -183,6 +183,7 @@ export interface PlaylistsRepository {
     signal?: AbortSignal,
   ): Promise<PlaylistSyncManifest>;
   getPlaylistDuplicates?(id: number, signal?: AbortSignal): Promise<PlaylistDuplicatesResponse>;
+  getPlaylistRecommendations?(id: number, seed: string, signal?: AbortSignal): Promise<Track[]>;
   deduplicatePlaylist?(id: number): Promise<PlaylistDeduplicateResult>;
   createPlaylistBlend?(otherUserId: number): Promise<PlaylistBlendResult>;
 }
@@ -375,6 +376,7 @@ export const musicRepository: MusicRepository = {
   leavePlaylist: api.leavePlaylist,
   getPlaylistSyncManifest: api.getPlaylistSyncManifest,
   getPlaylistDuplicates: api.getPlaylistDuplicates,
+  getPlaylistRecommendations: api.getPlaylistRecommendations,
   deduplicatePlaylist: api.deduplicatePlaylist,
   createPlaylistBlend: api.createPlaylistBlend,
   getLikes: api.getLikes,

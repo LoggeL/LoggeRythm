@@ -128,6 +128,8 @@ export const queryKeys = {
       [...queryKeys.playlists.inviteCandidatesRoot(scope, id), q.trim()] as const,
     duplicates: (scope: QueryScope, id: number) =>
       [...queryKeys.playlists.detail(scope, id), 'duplicates'] as const,
+    recommendations: (scope: QueryScope, id: number, seed: string) =>
+      [...queryKeys.playlists.detail(scope, id), 'recommendations', seed] as const,
     syncManifest: (scope: QueryScope, id: number) =>
       [...queryKeys.playlists.detail(scope, id), 'sync-manifest'] as const,
     /** Invitee view: pending invitations addressed to the current account. */

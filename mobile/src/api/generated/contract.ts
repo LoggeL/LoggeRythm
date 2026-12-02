@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "d7973a01ade5f13d7ce75a600e0af4df50eb5ab1230ab376ac2bd731752140c0" as const;
+export const GENERATED_OPENAPI_SHA256 = "8398c49fe1de9d8800320f0984447e87e69b718b589a25acc6cd1cd592e03750" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -2297,6 +2297,24 @@ export interface GeneratedApiOperations {
     };
     response: PlaylistDuplicatesOutWire;
   };
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    request: {
+      path: {
+        playlist_id: number;
+      };
+      query?: {
+        limit?: number;
+        seed?: string;
+      };
+    };
+    responses: {
+      "200": TrackWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: TrackWire[];
+  };
   "get_settings_api_me_settings_get": {
     request: Record<never, never>;
     responses: {
@@ -4145,6 +4163,13 @@ export const GENERATED_API_OPERATIONS = {
   "get_playlist_duplicates_api_playlists__playlist_id__duplicates_get": {
     method: "GET",
     path: "/api/playlists/{playlist_id}/duplicates",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    method: "GET",
+    path: "/api/playlists/{playlist_id}/recommendations",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
