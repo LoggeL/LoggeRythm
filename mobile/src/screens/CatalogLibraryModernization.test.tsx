@@ -1,7 +1,9 @@
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, Genre, PlaylistSummary, Track } from '../api/types';
-import { byTestId, queryByTestId } from '../test/render';
+import { byTestId, elements, queryByTestId, textContent } from '../test/render';
+import { catalogStrings } from './catalogStrings';
+import { libraryStrings } from './libraryStrings';
 import AlbumScreen from './AlbumScreen';
 import ArtistScreen from './ArtistScreen';
 import DiscoverScreen from './DiscoverScreen';
@@ -341,6 +343,7 @@ vi.mock('../components/catalog/CatalogTrackList', () => ({
 vi.mock('../components/catalog/ArtistVirtualizedList', () => ({
   ArtistVirtualizedList: 'ArtistVirtualizedList',
 }));
+vi.mock('../components/catalog/AlbumSaveButton', () => ({ AlbumSaveButton: 'AlbumSaveButton' }));
 vi.mock('../components/catalog/ArtistFooter', () => ({ ArtistFooter: 'ArtistFooter' }));
 vi.mock('../components/catalog/ArtistLikedTracksHeader', () => ({
   ArtistLikedTracksHeader: 'ArtistLikedTracksHeader',
@@ -368,6 +371,9 @@ vi.mock('../data', () => ({
   findCachedGenre: mocks.findCachedGenre,
   findCachedPlaylistSummary: mocks.findCachedPlaylistSummary,
   musicCacheScope: (origin: string, id: number) => `${origin}::user:${id}`,
+  queryKeys: {
+    playlists: { incomingInvitations: (scope: string) => ['invitations', scope] },
+  },
   musicRepository: {
     getPlaylistSyncManifest: vi.fn(),
     seedRadio: vi.fn(),
@@ -393,6 +399,7 @@ vi.mock('../data', () => ({
     likes: (scope: string) => ({ queryKey: ['likes', scope] }),
     stats: (scope: string) => ({ queryKey: ['stats', scope] }),
     following: (scope: string) => ({ queryKey: ['following', scope] }),
+    savedAlbums: (scope: string) => ({ queryKey: ['savedAlbums', scope] }),
     track: (id: string) => ({ queryKey: ['track', id] }),
   },
 }));
@@ -745,6 +752,68 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
     expect(mocks.playTrackRow).toHaveBeenCalledOnce();
   });
 
+  it('feeds saved albums into the Library list, opens them and refreshes them on pull', () => {
+    resetState(['albums', null, false, null]);
+    const settled = queryResult({ data: [], isPending: false, isFetching: false, fetchStatus: 'idle' });
+    const savedAlbum = {
+      id: '55',
+      title: 'Horizon',
+      artist: 'Solstice',
+      artist_id: '7',
+      cover: '',
+      release_date: '2026-01-01',
+      track_count: 1,
+      saved_at: '2026-12-01T10:00:00',
+    };
+    const albums = queryResult({
+      data: [savedAlbum],
+      isPending: false,
+      isFetching: false,
+      fetchStatus: 'idle',
+    });
+    mocks.useQuery
+      .mockReturnValueOnce(settled)
+      .mockReturnValueOnce(settled)
+      .mockReturnValueOnce(queryResult({ data: { recent: [] }, isPending: false, isFetching: false, fetchStatus: 'idle' }))
+      .mockReturnValueOnce(settled)
+      .mockReturnValueOnce(albums);
+    const onOpenAlbum = vi.fn();
+    const invalidateQueries = vi.fn(async () => undefined);
+    mocks.useQueryClient.mockReturnValue({ fetchQuery: vi.fn(), invalidateQueries });
+
+    const tree = LibraryScreen({
+      onOpenPlaylist: vi.fn(),
+      onOpenAlbum,
+      onOpenArtist: vi.fn(),
+      onOpenFolder: vi.fn(),
+    });
+    expect(mocks.useQuery).toHaveBeenCalledWith({
+      queryKey: ['savedAlbums', 'https://music.example.test::user:7'],
+    });
+    const list = (tree.props.children as React.ReactElement<{ children: React.ReactElement[] }>)
+      .props.children[0] as React.ReactElement<Record<string, unknown>>;
+    expect(list.props.filter).toBe('albums');
+    expect((list.props.collections as { savedAlbums: unknown[] }).savedAlbums).toEqual([savedAlbum]);
+    expect((list.props.presentations as { albums: Record<string, unknown> }).albums).toMatchObject({
+      title: libraryStrings.library.savedAlbums,
+      emptyText: libraryStrings.library.noAlbums,
+      emptyHint: libraryStrings.library.noAlbumsHint,
+    });
+
+    const row = (list.props.renderItem as (item: unknown) => React.ReactElement<Record<string, unknown>>)({
+      kind: 'saved-album',
+      album: savedAlbum,
+    });
+    expect(row.props).toMatchObject({ album: savedAlbum, onOpenAlbum });
+
+    (list.props.onRefresh as () => void)();
+    expect(albums.refetch).toHaveBeenCalledOnce();
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['invitations', 'https://music.example.test::user:7'],
+      exact: true,
+    });
+  });
+
   it('wires Android Back to reset Library filter and isolates RefreshControl from background Like refetches', () => {
     resetState(['liked', null, false, null]); // filter='liked', runtimeError, manualRefreshing=false, recentPlaybackIndex
     const fetchingLikes = queryResult({
@@ -758,6 +827,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       .mockReturnValueOnce(settled)
       .mockReturnValueOnce(fetchingLikes)
       .mockReturnValueOnce(queryResult({ data: { recent: [] }, isPending: false, isFetching: false, fetchStatus: 'idle' }))
+      .mockReturnValueOnce(settled)
       .mockReturnValueOnce(settled);
 
     const tree = LibraryScreen({
@@ -784,6 +854,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       .mockReturnValueOnce(settled)
       .mockReturnValueOnce(fetchingLikes)
       .mockReturnValueOnce(queryResult({ data: { recent: [] }, isPending: false, isFetching: false, fetchStatus: 'idle' }))
+      .mockReturnValueOnce(settled)
       .mockReturnValueOnce(settled);
     LibraryScreen({
       onOpenPlaylist: vi.fn(),
@@ -806,6 +877,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
       .mockReturnValueOnce(settled)
       .mockReturnValueOnce(fetchingLikes)
       .mockReturnValueOnce(queryResult({ data: { recent: [] }, isPending: false, isFetching: false, fetchStatus: 'idle' }))
+      .mockReturnValueOnce(settled)
       .mockReturnValueOnce(settled);
     const tvLibrary = LibraryScreen({
       onOpenPlaylist: vi.fn(),
@@ -896,6 +968,64 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     );
     (row.props as { onPress: () => void }).onPress();
     expect(mocks.playTrackRow).toHaveBeenCalledOnce();
+  });
+
+  it('puts the album save toggle next to share and shows its failure as a visible error', () => {
+    const detail: AlbumDetail = {
+      id: '55',
+      title: 'Horizon',
+      artist: 'Solstice',
+      artist_id: '7',
+      cover: '',
+      release_date: '2026-01-01',
+      nb_tracks: 1,
+      tracks: [sampleTrack],
+    };
+    const loaded = () => queryResult({
+      data: detail,
+      isPending: false,
+      isFetching: false,
+      fetchStatus: 'idle',
+    });
+    const render = () => {
+      mocks.stateSlot = 0;
+      mocks.useQuery.mockReturnValueOnce(loaded());
+      const tree = AlbumScreen({ albumId: '55', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+      return tree.props.children as React.ReactElement<Record<string, unknown>>;
+    };
+
+    const page = render();
+    const hero = page.props.hero as React.ReactNode;
+    const actions = elements(hero).filter(
+      (element) =>
+        (element.props.testID === 'album-share' && typeof element.type === 'string')
+        || element.type === 'AlbumSaveButton',
+    );
+    expect(actions.map((element) => element.props.testID ?? element.type)).toEqual([
+      'album-share',
+      'AlbumSaveButton',
+    ]);
+    const saveButton = actions[1];
+    expect(saveButton.props).toMatchObject({
+      scope: 'https://music.example.test::user:7',
+      albumId: '55',
+      detail,
+    });
+    expect(queryByTestId(page.props.status as React.ReactNode, 'album-runtime-error')).toBeNull();
+
+    (saveButton.props.onResult as (message: string | null) => void)(
+      catalogStrings.album.saveFailed,
+    );
+    const failed = render();
+    const error = byTestId(failed.props.status as React.ReactNode, 'album-runtime-error');
+    expect(textContent(error)).toContain(catalogStrings.album.saveFailed);
+
+    // A later successful toggle clears the notice again.
+    const retried = elements(failed.props.hero as React.ReactNode)
+      .find((element) => element.type === 'AlbumSaveButton');
+    (retried?.props.onResult as (message: string | null) => void)(null);
+    expect(queryByTestId(render().props.status as React.ReactNode, 'album-runtime-error'))
+      .toBeNull();
   });
 
   it('seeds ArtistScreen hero instantly from cacheSeed and renders TV side-by-side layout when loaded', () => {

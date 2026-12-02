@@ -364,6 +364,26 @@ class FollowedArtist(Base):
     user: Mapped["User"] = relationship(back_populates="follows")
 
 
+class SavedAlbum(Base):
+    """An album the user saved to their library ("Gespeicherte Alben")."""
+
+    __tablename__ = "saved_albums"
+    __table_args__ = (
+        UniqueConstraint("user_id", "album_id", name="uq_saved_album_user_album"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    album_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    artist: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    artist_id: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    cover_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    release_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    track_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
 class InviteCode(Base):
     """An admin-issued invite; registering with it auto-approves the account."""
 

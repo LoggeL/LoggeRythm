@@ -55,6 +55,13 @@ export interface CatalogScreenStrings {
     downloaded: string;
     downloadFailed: string;
     removeDownloadFailed: string;
+    save: string;
+    unsave: string;
+    saved: string;
+    unsaved: string;
+    saveFailed: string;
+    unsaveFailed: string;
+    saveStateFailed: string;
   };
   genre: {
     loading: string;
@@ -168,6 +175,13 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       downloaded: 'Heruntergeladen',
       downloadFailed: 'Album konnte nicht heruntergeladen werden.',
       removeDownloadFailed: 'Album-Download konnte nicht entfernt werden.',
+      save: 'Album speichern',
+      unsave: 'Aus Bibliothek entfernen',
+      saved: 'Album in deiner Bibliothek gespeichert.',
+      unsaved: 'Album aus deiner Bibliothek entfernt.',
+      saveFailed: 'Album konnte nicht gespeichert werden.',
+      unsaveFailed: 'Album konnte nicht aus der Bibliothek entfernt werden.',
+      saveStateFailed: 'Ob das Album gespeichert ist, konnte nicht geladen werden.',
     },
     genre: {
       loading: 'Genre wird geladen…',
@@ -282,6 +296,13 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       downloaded: 'Downloaded',
       downloadFailed: 'Could not download the album.',
       removeDownloadFailed: 'Could not remove album download.',
+      save: 'Save album',
+      unsave: 'Remove from library',
+      saved: 'Album saved to your library.',
+      unsaved: 'Album removed from your library.',
+      saveFailed: 'Could not save the album.',
+      unsaveFailed: 'Could not remove the album from your library.',
+      saveStateFailed: 'Could not load whether this album is saved.',
     },
     genre: {
       loading: 'Loading genre…',

@@ -1,10 +1,12 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { ArtistSummary, PlaylistFolder, PlaylistSummary } from '../../api/types';
+import type { SavedAlbum } from '../../data/savedAlbums';
 import { folderStrings } from '../../localization/folderStrings';
 import {
   libraryFollowArtistRoute,
   libraryTestIdSegment,
+  type LibraryAlbumRouteParams,
   type LibraryArtistRouteParams,
   type LibraryPlaylistRouteParams,
 } from '../../screens/libraryModel';
@@ -232,6 +234,34 @@ export function LibraryFollowingRow({ artist, onOpenArtist, style }: LibraryFoll
         />
       }
       title={artist.name}
+      style={style}
+    />
+  );
+}
+
+export interface LibrarySavedAlbumRowProps {
+  album: SavedAlbum;
+  onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** One saved album ("Gespeicherte Alben"); tapping opens the album page. */
+export function LibrarySavedAlbumRow({ album, onOpenAlbum, style }: LibrarySavedAlbumRowProps) {
+  return (
+    <LibraryRow
+      testID={`library-album-${libraryTestIdSegment(album.id)}`}
+      accessibilityLabel={libraryStrings.library.openAlbum(album.title, album.artist)}
+      onPress={() => onOpenAlbum({ albumId: album.id, title: album.title })}
+      artwork={
+        <Artwork
+          uri={album.cover || null}
+          size={layout.artwork.md}
+          shape="square"
+          icon="album"
+        />
+      }
+      title={album.title}
+      subtitle={libraryStrings.library.savedAlbumSubtitle(album.artist, album.track_count)}
       style={style}
     />
   );

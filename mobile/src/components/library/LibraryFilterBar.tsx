@@ -17,6 +17,8 @@ export function libraryFilterLabel(filter: LibraryFilter): string {
       return libraryStrings.library.filterAll;
     case 'playlists':
       return libraryStrings.library.playlists;
+    case 'albums':
+      return libraryStrings.library.albums;
     case 'liked':
       return libraryStrings.library.likedTracks;
     case 'recent':

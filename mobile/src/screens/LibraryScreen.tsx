@@ -16,6 +16,7 @@ import {
   LibraryFollowingRow,
   LibraryLikedCollectionCard,
   LibraryPlaylistRow,
+  LibrarySavedAlbumRow,
 } from '../components/library/LibraryRows';
 import {
   FolderNameSheet,
@@ -44,6 +45,7 @@ import { showTrackActions } from '../components/trackActions';
 import { ActionButton, IconButton, ScreenHeader } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries, queryKeys } from '../data';
+import type { SavedAlbum } from '../data/savedAlbums';
 import type { RecentPlay } from '../domain/listeningStats';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
@@ -90,12 +92,13 @@ export type {
 
 /** Recent tracks shown in the "All" overview. */
 const OVERVIEW_TRACK_PREVIEW = 5;
-/** Playlists and followed artists shown in the "All" overview before "show all". */
+/** Playlists, saved albums and followed artists shown in the "All" overview before "show all". */
 const OVERVIEW_COLLECTION_PREVIEW = 6;
 const EMPTY_PLAYLISTS: readonly PlaylistSummary[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
 const EMPTY_RECENT: readonly RecentPlay[] = [];
 const EMPTY_ARTISTS: readonly ArtistSummary[] = [];
+const EMPTY_ALBUMS: readonly SavedAlbum[] = [];
 
 async function startRecentTrackRow(
   tracks: Track[],
@@ -161,6 +164,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const likes = useQuery(musicQueries.likes(scope));
   const stats = useQuery(musicQueries.stats(scope));
   const following = useQuery(musicQueries.following(scope));
+  const savedAlbums = useQuery(musicQueries.savedAlbums(scope));
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -261,10 +265,10 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         }),
     };
     void refreshLibraryQueries(
-      [playlists, folders.query, likes, stats, following, invitations],
+      [playlists, folders.query, savedAlbums, likes, stats, following, invitations],
       refreshAutoBrowse,
     ).finally(() => setManualRefreshing(false));
-  }, [folders.query, following, likes, playlists, queryClient, scope, stats]);
+  }, [folders.query, following, likes, playlists, queryClient, savedAlbums, scope, stats]);
 
   const playLiked = useCallback((tracks: readonly Track[], index: number) => {
     try {
@@ -340,16 +344,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const likedTracks = likes.data ?? EMPTY_TRACKS;
   const recentTracks = stats.data?.recent ?? EMPTY_RECENT;
   const followedArtists = following.data ?? EMPTY_ARTISTS;
+  const savedAlbumList = savedAlbums.data ?? EMPTY_ALBUMS;
 
   const collections = useMemo(
     () => ({
       playlists: ownedPlaylists,
       folders: folderGroups,
+      savedAlbums: savedAlbumList,
       likedTracks,
       recentTracks,
       following: followedArtists,
     }),
-    [ownedPlaylists, folderGroups, likedTracks, recentTracks, followedArtists],
+    [ownedPlaylists, folderGroups, savedAlbumList, likedTracks, recentTracks, followedArtists],
   );
 
   const {
@@ -361,6 +367,15 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     fetchStatus: playlistsFetchStatus,
     refetch: refetchPlaylists,
   } = playlists;
+  const {
+    data: albumsData,
+    error: albumsError,
+    isPending: albumsPending,
+    isFetching: albumsFetching,
+    isStale: albumsStale,
+    fetchStatus: albumsFetchStatus,
+    refetch: refetchAlbums,
+  } = savedAlbums;
   const {
     data: likesData,
     error: likesError,
@@ -426,6 +441,35 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       refetchPlaylists,
       openCreateSheet,
       folderGroups.length,
+    ],
+  );
+  const albumsPresentation = useMemo(
+    () => ({
+      title: libraryStrings.library.savedAlbums,
+      state: libraryQuerySectionState(
+        {
+          data: albumsData,
+          error: albumsError,
+          isPending: albumsPending,
+          isFetching: albumsFetching,
+          isStale: albumsStale,
+          fetchStatus: albumsFetchStatus,
+        },
+        albumsData?.length === 0,
+      ),
+      emptyText: libraryStrings.library.noAlbums,
+      emptyHint: libraryStrings.library.noAlbumsHint,
+      emptyIcon: 'album' as const,
+      onRetry: () => void refetchAlbums(),
+    }),
+    [
+      albumsData,
+      albumsError,
+      albumsPending,
+      albumsFetching,
+      albumsStale,
+      albumsFetchStatus,
+      refetchAlbums,
     ],
   );
   const likedPresentation = useMemo(
@@ -529,6 +573,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const presentations: LibrarySectionPresentations = useMemo(
     () => ({
       playlists: playlistsPresentation,
+      albums: albumsPresentation,
       liked: likedPresentation,
       recent: recentPresentation,
       downloads: downloadsPresentation,
@@ -536,6 +581,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     }),
     [
       playlistsPresentation,
+      albumsPresentation,
       likedPresentation,
       recentPresentation,
       downloadsPresentation,
@@ -578,6 +624,25 @@ export default function LibraryScreen(props: LibraryScreenProps) {
               </View>
             ))}
             {Array.from({ length: Math.max(0, tvGridColumns - item.playlists.length) }, (_, idx) => (
+              <View key={`spacer-${idx}`} style={styles.tvGridCell} />
+            ))}
+          </View>
+        );
+      case 'saved-album':
+        return <LibrarySavedAlbumRow album={item.album} onOpenAlbum={onOpenAlbum} />;
+      case 'saved-album-row':
+        return (
+          <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
+            {item.albums.map((album) => (
+              <View key={album.id} style={styles.tvGridCell}>
+                <LibrarySavedAlbumRow
+                  album={album}
+                  onOpenAlbum={onOpenAlbum}
+                  style={styles.tvGridCard}
+                />
+              </View>
+            ))}
+            {Array.from({ length: Math.max(0, tvGridColumns - item.albums.length) }, (_, idx) => (
               <View key={`spacer-${idx}`} style={styles.tvGridCell} />
             ))}
           </View>

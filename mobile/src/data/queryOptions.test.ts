@@ -362,6 +362,18 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => [['1', '3'], signal],
   },
   {
+    factory: 'savedAlbums', repositoryMethod: 'getSavedAlbums',
+    option: (queries) => queries.savedAlbums('  account-a  '),
+    expectedKey: ['music', 'library', 'account-a', 'albums'],
+    expectedArguments: (signal) => [signal],
+  },
+  {
+    factory: 'savedAlbumsContains', repositoryMethod: 'savedAlbumsContains',
+    option: (queries) => queries.savedAlbumsContains('  account-a  ', canonicalFollowInput),
+    expectedKey: ['music', 'library', 'account-a', 'albums', 'contains', ['1', '3']],
+    expectedArguments: (signal) => [['1', '3'], signal],
+  },
+  {
     factory: 'publicProfile', repositoryMethod: 'getPublicProfile',
     option: (queries) => queries.publicProfile(10),
     expectedKey: ['music', 'profile', 'public', '10'], expectedArguments: (signal) => [10, signal],

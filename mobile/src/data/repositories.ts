@@ -72,6 +72,8 @@ import type { AlbumCard } from '../domain/catalog';
 import type { UserStats } from '../domain/listeningStats';
 import { mapAlbumSearchWire } from './mappers/albumSearch';
 import { mapListeningStatsWire } from './mappers/listeningStats';
+import * as savedAlbumsApi from './savedAlbums';
+import type { SavedAlbum } from './savedAlbums';
 import type {
   LyricsLookupOptions,
   LyricsVariant,
@@ -235,6 +237,12 @@ export interface LibraryRepository {
   ): Promise<void>;
 }
 
+export interface SavedAlbumsRepository {
+  /** Optional so narrow test repositories stay valid; queryOptions fails loudly when missing. */
+  getSavedAlbums?(signal?: AbortSignal): Promise<SavedAlbum[]>;
+  savedAlbumsContains?(ids: DeezerId[], signal?: AbortSignal): Promise<Record<string, boolean>>;
+}
+
 export interface FollowsRepository {
   getFollowingArtists(signal?: AbortSignal): Promise<ArtistSummary[]>;
   followingContains(ids: DeezerId[], signal?: AbortSignal): Promise<Record<string, boolean>>;
@@ -334,6 +342,7 @@ export interface MusicRepository
     PlaylistsRepository,
     LibraryRepository,
     FollowsRepository,
+    SavedAlbumsRepository,
     ProfileRepository,
     PartyRepository,
     ConnectRepository,
@@ -429,6 +438,8 @@ export const musicRepository: MusicRepository = {
   followingContains: api.followingContains,
   followArtist: api.followArtist,
   unfollowArtist: api.unfollowArtist,
+  getSavedAlbums: (signal) => savedAlbumsApi.getSavedAlbums(signal),
+  savedAlbumsContains: savedAlbumsApi.savedAlbumsContains,
   getPublicProfile: api.getPublicProfile,
   getStats: async (signal) => mapListeningStatsWire(await api.getStats(signal)),
   getStatsInsights: api.getStatsInsights,

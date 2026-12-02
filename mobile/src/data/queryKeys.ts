@@ -151,6 +151,10 @@ export const queryKeys = {
       [...root, 'library', scalar(scope, 'library scope')] as const,
     likes: (scope: QueryScope) => [...queryKeys.library.root(scope), 'likes'] as const,
   },
+  /** Saved albums ("Gespeicherte Alben") live under the account's Library root. */
+  savedAlbums: (scope: QueryScope) => [...queryKeys.library.root(scope), 'albums'] as const,
+  savedAlbumsContains: (scope: QueryScope, ids: readonly DeezerId[]) =>
+    [...queryKeys.savedAlbums(scope), 'contains', canonicalDeezerIds(ids)] as const,
   home: {
     root: () => [...root, 'home'] as const,
     personalized: (scope: QueryScope) =>

@@ -140,10 +140,23 @@ const endpoints = vi.hoisted(() => ({
 }));
 
 vi.mock('../api/endpoints', () => endpoints);
+const savedAlbums = vi.hoisted(() => ({
+  getSavedAlbums: vi.fn(),
+  savedAlbumsContains: vi.fn(),
+}));
+vi.mock('./savedAlbums', () => savedAlbums);
 
 describe('music repository wiring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('wires saved albums to their own API module', async () => {
+    const controller = new AbortController();
+    savedAlbums.getSavedAlbums.mockResolvedValueOnce([]);
+    await musicRepository.getSavedAlbums?.(controller.signal);
+    expect(savedAlbums.getSavedAlbums).toHaveBeenCalledExactlyOnceWith(controller.signal);
+    expect(musicRepository.savedAlbumsContains).toBe(savedAlbums.savedAlbumsContains);
   });
 
   it('preserves identity wiring for every non-migrated endpoint', () => {
