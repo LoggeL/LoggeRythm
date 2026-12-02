@@ -749,15 +749,16 @@ class LoggeRythmPlayerModule(
                 .fold(
                   onSuccess = { promise.resolve(null) },
                   onFailure = { error ->
-                    android.util.Log.e(NAME, "Lyrics share sheet failed", error)
-                    reject(promise, LoggeRythmShareCardException("share-card-chooser-failed"))
+                    reject(
+                      promise,
+                      LoggeRythmShareCardException(
+                        "share-card-chooser-failed: ${error.javaClass.simpleName}: ${error.message}",
+                      ),
+                    )
                   },
                 )
             },
-            onFailure = { error ->
-              android.util.Log.e(NAME, "Lyrics share card render failed", error)
-              reject(promise, error)
-            },
+            onFailure = { error -> reject(promise, error) },
           )
         }
       }
