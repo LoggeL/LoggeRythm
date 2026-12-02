@@ -21,6 +21,8 @@ export interface SearchRouteCallbacks {
   onOpenArtist: (params: SearchArtistRouteParams) => void;
   onOpenGenre: (params: SearchGenreRouteParams) => void;
   onOpenProfile: (params: SearchProfileRouteParams) => void;
+  /** „Mix beschreiben" card at the top of the browse mode. */
+  onOpenPromptMix: () => void;
 }
 
 export const SEARCH_DEBOUNCE_MS = 280;
@@ -278,10 +280,11 @@ export function assertSearchRouteCallbacks(value: unknown): asserts value is Sea
     typeof candidate.onOpenAlbum !== 'function' ||
     typeof candidate.onOpenArtist !== 'function' ||
     typeof candidate.onOpenGenre !== 'function' ||
-    typeof candidate.onOpenProfile !== 'function'
+    typeof candidate.onOpenProfile !== 'function' ||
+    typeof candidate.onOpenPromptMix !== 'function'
   ) {
     throw new Error(
-      'SearchScreen requires album, artist, genre, and profile navigation callbacks',
+      'SearchScreen requires album, artist, genre, profile, and prompt-mix navigation callbacks',
     );
   }
 }

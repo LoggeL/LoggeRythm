@@ -37,6 +37,8 @@ export interface HomeRouteCallbacks {
   onOpenArtist: (params: HomeArtistRouteParams) => void;
   onOpenMix: (params: HomeMixRouteParams) => void;
   onOpenRadar: () => void;
+  /** „Mix beschreiben" link in the „Für dich" rail header. */
+  onOpenPromptMix: () => void;
 }
 
 export interface RadarRelativeDateCopy {
@@ -328,10 +330,11 @@ export function assertHomeRouteCallbacks(value: unknown): asserts value is HomeR
     typeof (value as Partial<HomeRouteCallbacks>).onOpenAlbum !== 'function' ||
     typeof (value as Partial<HomeRouteCallbacks>).onOpenArtist !== 'function' ||
     typeof (value as Partial<HomeRouteCallbacks>).onOpenMix !== 'function' ||
-    typeof (value as Partial<HomeRouteCallbacks>).onOpenRadar !== 'function'
+    typeof (value as Partial<HomeRouteCallbacks>).onOpenRadar !== 'function' ||
+    typeof (value as Partial<HomeRouteCallbacks>).onOpenPromptMix !== 'function'
   ) {
     throw new Error(
-      'HomeScreen requires onOpenAlbum, onOpenArtist, onOpenMix, and onOpenRadar route callbacks',
+      'HomeScreen requires onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar, and onOpenPromptMix route callbacks',
     );
   }
 }

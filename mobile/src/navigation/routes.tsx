@@ -36,6 +36,7 @@ import PartyScreen, { InvalidPartyLink } from '../screens/PartyScreen';
 import { normalizePartyCode } from '../party/partyCode';
 import PlaybackSettingsScreen from '../screens/PlaybackSettingsScreen';
 import PlaylistScreen from '../screens/PlaylistScreen';
+import PromptMixScreen from '../screens/PromptMixScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import InsightsScreen from '../screens/InsightsScreen';
 import ListeningHistoryScreen from '../screens/ListeningHistoryScreen';
@@ -98,6 +99,10 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     () => navigation.push('Radar'),
     [navigation],
   );
+  const onOpenPromptMix = useCallback(
+    () => navigation.push('PromptMix'),
+    [navigation],
+  );
   const onOpenUser = useCallback(
     (params: UserProfileRouteParams) => navigation.push('UserProfile', params),
     [navigation],
@@ -115,6 +120,7 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
     onOpenSummaryPlaylist,
     onOpenMix,
     onOpenRadar,
+    onOpenPromptMix,
     onOpenUser,
     onDeleted,
   };
@@ -122,13 +128,15 @@ function useSectionCallbacks<Name extends keyof SectionStackParams>(
 
 export function HomeRoute({ navigation }: SectionProps<'Home'>) {
   useLocaleRevision();
-  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar } = useSectionCallbacks(navigation);
+  const { onOpenAlbum, onOpenArtist, onOpenMix, onOpenRadar, onOpenPromptMix } =
+    useSectionCallbacks(navigation);
   return (
     <HomeScreen
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
       onOpenMix={onOpenMix}
       onOpenRadar={onOpenRadar}
+      onOpenPromptMix={onOpenPromptMix}
     />
   );
 }
@@ -137,7 +145,8 @@ export function SearchRoute({ navigation }: SectionProps<'Search'>) {
   useLocaleRevision();
   const accountScope = useApprovedAccountScope();
   const focused = useIsFocused();
-  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenUser } = useSectionCallbacks(navigation);
+  const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenUser, onOpenPromptMix } =
+    useSectionCallbacks(navigation);
 
   useEffect(() => {
     if (!focused) return undefined;
@@ -150,6 +159,7 @@ export function SearchRoute({ navigation }: SectionProps<'Search'>) {
       onOpenArtist={onOpenArtist}
       onOpenGenre={onOpenGenre}
       onOpenProfile={onOpenUser}
+      onOpenPromptMix={onOpenPromptMix}
     />
   );
 }
@@ -242,6 +252,18 @@ export function RadarRoute({ navigation }: SectionProps<'Radar'>) {
     <RadarScreen
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
+    />
+  );
+}
+
+export function PromptMixRoute({ navigation }: SectionProps<'PromptMix'>) {
+  useLocaleRevision();
+  const { onOpenAlbum, onOpenArtist, onOpenPlaylist } = useSectionCallbacks(navigation);
+  return (
+    <PromptMixScreen
+      onOpenAlbum={onOpenAlbum}
+      onOpenArtist={onOpenArtist}
+      onOpenPlaylist={onOpenPlaylist}
     />
   );
 }

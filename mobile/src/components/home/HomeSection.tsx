@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   resolveRemoteVisualState,
   type RemoteFetchStatus,
@@ -34,11 +34,21 @@ export interface HomeSectionSkeletonProps {
   accessibilityLabel: string;
 }
 
+/** A link in the section header's trailing slot (e.g. „Mix beschreiben" on „Für dich"). */
+export interface HomeSectionHeaderAction {
+  label: string;
+  accessibilityLabel: string;
+  testID: string;
+  onPress: () => void;
+}
+
 export interface HomeSectionProps extends HomeSectionState {
   onLayout?: (event: LayoutChangeEvent) => void;
   id: string;
   title: string;
   subtitle?: string;
+  /** Optional header link; the refresh/stale marker sits beside it. */
+  headerAction?: HomeSectionHeaderAction;
   /** The successful response has nothing to show; the section then renders nothing. */
   empty: boolean;
   /** Placeholder shaped like the content. Defaults to a card rail. */
@@ -104,6 +114,7 @@ export function HomeSection({
   skeletonCardHeight,
   paddingHorizontal,
   tvMode = false,
+  headerAction,
   children,
 }: HomeSectionProps): React.ReactElement | null {
   const visual = resolveRemoteVisualState({
@@ -176,7 +187,29 @@ export function HomeSection({
 
   return (
     <View testID={`home-section-${id}`} style={styles.section} onLayout={onLayout}>
-      <SectionHeader title={title} subtitle={subtitle} trailing={marker} style={headerStyle} />
+      <SectionHeader
+        title={title}
+        subtitle={subtitle}
+        trailing={
+          headerAction === undefined ? marker : (
+            <View style={styles.trailing}>
+              {marker}
+              <Pressable
+                testID={headerAction.testID}
+                accessibilityRole="button"
+                accessibilityLabel={headerAction.accessibilityLabel}
+                onPress={headerAction.onPress}
+                hitSlop={spacing.xs}
+                style={({ pressed }) => [styles.headerAction, pressed ? styles.pressed : null]}
+              >
+                <AppIcon name="creation" color={colors.accent} size={18} />
+                <AppText variant="callout" color="accent">{headerAction.label}</AppText>
+              </Pressable>
+            </View>
+          )
+        }
+        style={headerStyle}
+      />
       {visual.body === 'loading'
         ? skeleton !== undefined
           ? skeleton(loadingProps)
@@ -249,4 +282,7 @@ const styles = StyleSheet.create({
   cachedNotice: { gap: spacing.xs, paddingHorizontal: layout.pagePadding },
   cachedCopy: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   cachedText: { flex: 1 },
+  trailing: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  headerAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, minHeight: 32 },
+  pressed: { opacity: 0.6 },
 });
