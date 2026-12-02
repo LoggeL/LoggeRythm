@@ -1,0 +1,128 @@
+name: Gradle Cache Seed
+
+# Native Android QA runs on the Homebox for master, so master never writes a Gradle cache
+# to GitHub. Pull requests run on GitHub's runners and can only read caches from their own
+# ref or from master. This workflow builds the same Gradle tasks on GitHub's runners after
+# every relevant master push, so each new pull request starts with a warm Gradle home and
+# build cache instead of a cold ~10 minute build. It only builds; the QA gates stay in
+# Native Android QA. A failure here is a real build failure on GitHub's runners and stays red.
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "contracts/**"
+      - "mobile/**"
+      - "api/openapi/**"
+      - ".github/workflows/gradle-cache-seed.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: gradle-cache-seed
+  cancel-in-progress: true
+
+jobs:
+  # Job ids match Native Android QA, so its jobs restore these entries first.
+  android-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Generate native Android project
+        working-directory: mobile
+        env:
+          CI: "true"
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build the arm64 release tasks into the cache
+        working-directory: mobile/android
+        env:
+          ALLOW_DEBUG_RELEASE_SIGNING: "true"
+          NODE_ENV: production
+          # Only feeds the cache; this APK is never published.
+          ANDROID_VERSION_CODE: "1"
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            :loggerythm_player-native:testReleaseUnitTest \
+            :loggerythm_player-native:lintRelease \
+            :loggerythm_player-hostile-controller:lintDebug \
+            :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            -PhermesEnabled=true \
+            -Pandroid.enableMinifyInReleaseBuilds=true \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=true
+
+  android-emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Generate native Android project
+        working-directory: mobile
+        env:
+          CI: "true"
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build the instrumented test APKs and the x86_64 release into the cache
+        working-directory: mobile/android
+        env:
+          ALLOW_DEBUG_RELEASE_SIGNING: "true"
+          NODE_ENV: production
+          ANDROID_VERSION_CODE: "1"
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            :loggerythm_player-native:assembleDebugAndroidTest \
+            :app:assembleRelease \
+            -PreactNativeArchitectures=x86_64 \
+            -PhermesEnabled=true \
+            -Pandroid.enableMinifyInReleaseBuilds=true \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=true
