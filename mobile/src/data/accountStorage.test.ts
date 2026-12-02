@@ -28,6 +28,7 @@ describe('account-scoped persisted storage', () => {
       queryCacheStorageKey('https://music.test::user:7'),
       offlineLyricsStorageKey('https://music.test::user:7'),
       'lr.query-cache.v1:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
+      'lr.query-cache.v2:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
     ]);
     expect(recentSearchStorageKey('https://other.test::user:7')).not.toBe(key);
     expect(recentSearchStorageKey('https://music.test::user:8')).not.toBe(key);
@@ -55,15 +56,17 @@ describe('account-scoped persisted storage', () => {
     ]);
     await clearAccountScopedStorage({ getAllKeys, removeItem }, null);
     expect(getAllKeys).toHaveBeenCalledOnce();
-    expect(removeItem).toHaveBeenCalledTimes(9);
+    expect(removeItem).toHaveBeenCalledTimes(10);
     expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v1:origin%3A%3Auser%3A2');
+    expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v2:origin%3A%3Auser%3A2');
     expect(removeItem).not.toHaveBeenCalledWith('unrelated-setting');
 
     removeItem.mockClear();
     await clearAccountScopedStorage({ getAllKeys, removeItem }, 'origin::user:1');
     expect(getAllKeys).toHaveBeenCalledOnce();
-    expect(removeItem).toHaveBeenCalledTimes(6);
+    expect(removeItem).toHaveBeenCalledTimes(7);
     expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v1:origin%3A%3Auser%3A1');
+    expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v2:origin%3A%3Auser%3A1');
     expect(removeItem).toHaveBeenCalledWith(recentSearchStorageKey('origin::user:1'));
     expect(removeItem).toHaveBeenCalledWith(releaseRadarSeenStorageKey('origin::user:1'));
     expect(removeItem).toHaveBeenCalledWith(navigationStateStorageKey('origin::user:1'));
@@ -99,6 +102,7 @@ describe('account-scoped persisted storage', () => {
     expect(order).toEqual([
       'write-start',
       'write-end',
+      'remove',
       'remove',
       'remove',
       'remove',

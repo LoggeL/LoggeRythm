@@ -97,4 +97,33 @@ describe('account-scoped query cache persistence', () => {
     expect(reader.getQueryData(queryKeys.playlists.owned(scopeA))).toBeUndefined();
     expect(store.has(legacyKey)).toBe(false);
   });
+
+  it('never hydrates a v2 snapshot holding loudness from before the Deezer GAIN fix', async () => {
+    const legacyKey = legacyQueryCacheStorageKeys(scopeA)[1];
+    expect(legacyKey).toBe(`lr.query-cache.v2:${encodeURIComponent(scopeA)}`);
+    expect(queryCacheStorageKey(scopeA)).toBe(`lr.query-cache.v3:${encodeURIComponent(scopeA)}`);
+    const store = new Map<string, string>([[
+      legacyKey,
+      JSON.stringify({
+        version: 2,
+        scope: scopeA,
+        entries: [{
+          queryKey: queryKeys.library.likes(scopeA),
+          // Raw Deezer loudness persisted as a gain: would attenuate this quiet track by 13.5 dB.
+          data: [{ id: '1', title: 'Quiet', loudness_gain_db: -13.5, loudness_lufs: null }],
+          dataUpdatedAt: 1,
+        }],
+      }),
+    ]]);
+    const storage = {
+      getItem: async (key: string) => store.get(key) ?? null,
+      setItem: async (key: string, value: string) => { store.set(key, value); },
+      removeItem: async (key: string) => { store.delete(key); },
+    };
+
+    const reader = createMusicQueryClient();
+    expect(await hydrateAccountQueryCache(reader, storage, scopeA)).toBe(0);
+    expect(reader.getQueryData(queryKeys.library.likes(scopeA))).toBeUndefined();
+    expect(store.size).toBe(0);
+  });
 });

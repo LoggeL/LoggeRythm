@@ -702,7 +702,9 @@ describe('offline runtime loudness compatibility', () => {
     await initializeOfflineDownloads(scope);
 
     expect(mocks.clearScope).not.toHaveBeenCalled();
-    expect(mocks.persist).not.toHaveBeenCalled();
+    // The pre-loudness-fix v2 manifest is written back once as v3, content unchanged.
+    expect(mocks.persist).toHaveBeenCalledOnce();
+    expect(JSON.parse(lastPersistedManifest())).toEqual({ ...JSON.parse(legacy), version: 3 });
     expect(getOfflineSnapshot()).toMatchObject({ scope, hydrated: true, error: null });
     expect(getOfflineSnapshot().manifest?.tracks['42']?.track).toEqual(track('42'));
 
@@ -720,6 +722,49 @@ describe('offline runtime loudness compatibility', () => {
       individualDownload: true,
       ownerPlaylistIds: ['9'],
     }));
+  });
+
+  it('drops pre-fix loudness from a v2 manifest on hydration and keeps every download', async () => {
+    const preFix = { loudness_gain_db: -7.5, loudness_lufs: null, loudness_peak: 0.9 };
+    const trusted = { loudness_gain_db: -4.5, loudness_lufs: -9.5, loudness_peak: 0.9 };
+    const manifest = JSON.parse(legacyManifestJson()) as Record<string, any>;
+    manifest.tracks['42'].track = { ...track('42'), ...preFix };
+    manifest.playlists['9'].sourceTracks[0].track = { ...track('42'), ...preFix };
+    manifest.tracks['44'] = {
+      track: { ...track('44'), ...trusted },
+      fileName: '44.mp3',
+      sizeBytes: 1_000,
+      ownerPlaylistIds: [],
+      individualDownload: true,
+      downloadedAt: '2026-07-16T12:00:00.000Z',
+    };
+    mocks.hydrate.mockResolvedValue(hydration({
+      manifestJson: JSON.stringify(manifest),
+      files: [storedFile('42'), storedFile('44')],
+    }));
+
+    await initializeOfflineDownloads(scope);
+
+    expect(mocks.clearScope).not.toHaveBeenCalled();
+    expect(getOfflineSnapshot()).toMatchObject({ scope, hydrated: true, error: null });
+    expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42', '44']));
+    expect(mocks.persist).toHaveBeenCalledOnce();
+    const persistedJson = lastPersistedManifest();
+    const persisted = JSON.parse(persistedJson) as Record<string, any>;
+    expect(persisted.version).toBe(3);
+    expect(persisted.tracks['42'].track).toEqual({ ...track('42'), ...nulls });
+    expect(persisted.playlists['9'].sourceTracks[0].track).toEqual({ ...track('42'), ...nulls });
+    expect(persisted.tracks['44'].track).toEqual({ ...track('44'), ...trusted });
+
+    // Once written back as v3 the migration never runs again.
+    resetOfflineRuntimeStateForTests();
+    mocks.persist.mockClear();
+    mocks.hydrate.mockResolvedValue(hydration({
+      manifestJson: persistedJson,
+      files: [storedFile('42'), storedFile('44')],
+    }));
+    await initializeOfflineDownloads(scope);
+    expect(mocks.persist).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid track before any native download can leave a file behind', async () => {

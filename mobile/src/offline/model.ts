@@ -1,7 +1,14 @@
 import type { Playlist, PlaylistCollaboratorUser, Track } from '../api/types';
 import { decodePlaylistCollaboratorUser, decodeTrack } from '../api/decoders';
+import { withoutUntrustedLoudness } from '../player/loudness';
 
-export const OFFLINE_MANIFEST_VERSION = 2 as const;
+/**
+ * v3: written after the Deezer GAIN fix. v2 manifests were written by app versions that stored
+ * the raw Deezer loudness in `loudness_gain_db`; they are migrated on read (untrusted loudness
+ * is dropped, every download is kept) and written back as v3.
+ */
+export const OFFLINE_MANIFEST_VERSION = 3 as const;
+const PRE_LOUDNESS_FIX_MANIFEST_VERSION = 2;
 
 const FAILURE_CODE = /^[a-z][a-z0-9-]{1,63}$/;
 
@@ -535,6 +542,21 @@ function decodePlaylistEntry(key: string, value: unknown): OfflinePlaylistEntry 
   return entry;
 }
 
+/** Offline playback derives normalization from these copies, so pre-fix values must go. */
+function withoutPreFixTrackLoudness(entry: OfflineTrackEntry): OfflineTrackEntry {
+  return { ...entry, track: withoutUntrustedLoudness(entry.track) };
+}
+
+function withoutPreFixPlaylistLoudness(entry: OfflinePlaylistEntry): OfflinePlaylistEntry {
+  return {
+    ...entry,
+    sourceTracks: entry.sourceTracks.map((occurrence) => ({
+      ...occurrence,
+      track: withoutUntrustedLoudness(occurrence.track),
+    })),
+  };
+}
+
 export function decodeOfflineManifest(raw: string | null, expectedScope: string): OfflineManifest {
   const scope = nonEmpty(expectedScope, 'Offline account scope');
   if (raw === null) return createEmptyOfflineManifest(scope);
@@ -546,9 +568,11 @@ export function decodeOfflineManifest(raw: string | null, expectedScope: string)
   }
   const record = object(value, 'Offline download manifest');
   exactKeys(record, ['version', 'scope', 'tracks', 'playlists'], 'Offline download manifest');
-  if (record.version !== OFFLINE_MANIFEST_VERSION) {
+  if (record.version !== OFFLINE_MANIFEST_VERSION
+    && record.version !== PRE_LOUDNESS_FIX_MANIFEST_VERSION) {
     throw new Error('Offline download manifest has an unsupported version');
   }
+  const preLoudnessFix = record.version === PRE_LOUDNESS_FIX_MANIFEST_VERSION;
   if (record.scope !== scope) {
     throw new Error('Offline download manifest belongs to another account scope');
   }
@@ -557,13 +581,15 @@ export function decodeOfflineManifest(raw: string | null, expectedScope: string)
   const tracks = Object.fromEntries(
     Object.entries(rawTracks).map(([key, entry]) => {
       const id = offlineTrackId(key);
-      return [id, decodeTrackEntry(id, entry)];
+      const decoded = decodeTrackEntry(id, entry);
+      return [id, preLoudnessFix ? withoutPreFixTrackLoudness(decoded) : decoded];
     }),
   );
   const playlists = Object.fromEntries(
     Object.entries(rawPlaylists).map(([key, entry]) => {
       const id = offlinePlaylistId(key);
-      return [id, decodePlaylistEntry(id, entry)];
+      const decoded = decodePlaylistEntry(id, entry);
+      return [id, preLoudnessFix ? withoutPreFixPlaylistLoudness(decoded) : decoded];
     }),
   );
   for (const [id, track] of Object.entries(tracks)) {
