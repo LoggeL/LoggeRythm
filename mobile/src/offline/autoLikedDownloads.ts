@@ -1,0 +1,380 @@
+import { useSyncExternalStore } from 'react';
+import type { Track } from '../api/types';
+import { WifiOnlyDownloadError } from './downloadSettings';
+import { offlineTrackId, type OfflineManifest } from './model';
+import { getOfflineSnapshot } from './registry';
+
+// The runtime (auth + native bridge) loads lazily so screens can read this store without it.
+const loadRuntime = () => import('./runtime');
+
+/**
+ * "Lieblingstitel automatisch offline": keeps every liked song downloaded under its own
+ * `likedAutoDownload` owner. Unliking releases only that owner, so a download the listener made
+ * explicitly (or through a playlist) is never deleted. Per-track failures stay in this store and
+ * are shown in Downloads and in the storage settings until retried.
+ */
+
+export interface AutoLikedSettings {
+  enabled: boolean;
+  /** Feature-specific network guard (default on); the global Wi-Fi-only setting applies too. */
+  wifiOnly: boolean;
+}
+
+export const DEFAULT_AUTO_LIKED_SETTINGS: Readonly<AutoLikedSettings> = Object.freeze({
+  enabled: false,
+  wifiOnly: true,
+});
+
+export type AutoLikedStatus = 'off' | 'idle' | 'syncing' | 'waiting-for-wifi' | 'error';
+
+export interface AutoLikedFailure {
+  trackId: string;
+  code: string;
+}
+
+export interface AutoLikedState {
+  scope: string | null;
+  hydrated: boolean;
+  settings: AutoLikedSettings;
+  status: AutoLikedStatus;
+  failures: readonly AutoLikedFailure[];
+  /** The persisted setting could not be read; the toggle is unusable until it is. */
+  settingsError: boolean;
+}
+
+export interface AutoLikedStorage {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+}
+
+export interface AutoLikedNetState {
+  type: string;
+}
+
+export interface AutoLikedDeps {
+  storage?: AutoLikedStorage;
+  fetchNetState?: () => Promise<AutoLikedNetState>;
+}
+
+const STORAGE_PREFIX = 'lr.offline-auto-liked.v1:';
+
+export function autoLikedStorageKey(scope: string): string {
+  if (scope.trim().length === 0) throw new Error('Auto-liked offline scope must not be empty');
+  return `${STORAGE_PREFIX}${scope}`;
+}
+
+export function decodeAutoLikedSettings(raw: string | null, key: string): AutoLikedSettings {
+  if (raw === null) return { ...DEFAULT_AUTO_LIKED_SETTINGS };
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid persisted auto-liked offline setting in ${key}: ${(error as Error).message}`);
+  }
+  if (
+    typeof value !== 'object'
+    || value === null
+    || Object.keys(value).sort().join(',') !== 'enabled,wifiOnly'
+    || typeof (value as AutoLikedSettings).enabled !== 'boolean'
+    || typeof (value as AutoLikedSettings).wifiOnly !== 'boolean'
+  ) {
+    throw new Error(`Invalid persisted auto-liked offline setting in ${key}: ${raw}`);
+  }
+  const { enabled, wifiOnly } = value as AutoLikedSettings;
+  return { enabled, wifiOnly };
+}
+
+async function defaultStorage(): Promise<AutoLikedStorage> {
+  const mod = await import('@react-native-async-storage/async-storage');
+  return mod.default;
+}
+
+async function defaultFetchNetState(): Promise<AutoLikedNetState> {
+  const mod = await import('@react-native-community/netinfo');
+  return mod.default.fetch();
+}
+
+// ---- store -------------------------------------------------------------------------------------
+
+const INITIAL_STATE: AutoLikedState = {
+  scope: null,
+  hydrated: false,
+  settings: { ...DEFAULT_AUTO_LIKED_SETTINGS },
+  status: 'off',
+  failures: [],
+  settingsError: false,
+};
+
+let state: AutoLikedState = INITIAL_STATE;
+const listeners = new Set<() => void>();
+
+function publish(patch: Partial<AutoLikedState>): void {
+  state = { ...state, ...patch };
+  listeners.forEach((listener) => listener());
+}
+
+export function getAutoLikedSnapshot(): AutoLikedState {
+  return state;
+}
+
+export function subscribeAutoLiked(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useAutoLikedOffline(): AutoLikedState {
+  return useSyncExternalStore(subscribeAutoLiked, getAutoLikedSnapshot, getAutoLikedSnapshot);
+}
+
+export async function hydrateAutoLikedSettings(
+  scope: string,
+  storage?: AutoLikedStorage,
+): Promise<AutoLikedSettings> {
+  const key = autoLikedStorageKey(scope);
+  let settings: AutoLikedSettings;
+  try {
+    const resolved = storage ?? await defaultStorage();
+    settings = decodeAutoLikedSettings(await resolved.getItem(key), key);
+  } catch (error) {
+    publish({ ...INITIAL_STATE, scope, settingsError: true });
+    throw error;
+  }
+  publish({
+    scope,
+    hydrated: true,
+    settingsError: false,
+    settings,
+    status: settings.enabled ? 'idle' : 'off',
+    failures: state.scope === scope ? state.failures : [],
+  });
+  return settings;
+}
+
+export async function setAutoLikedSettings(
+  scope: string,
+  patch: Partial<AutoLikedSettings>,
+  storage?: AutoLikedStorage,
+): Promise<AutoLikedSettings> {
+  if (!state.hydrated || state.scope !== scope) {
+    throw new Error('Auto-liked offline settings are not hydrated for this account');
+  }
+  const next: AutoLikedSettings = { ...state.settings, ...patch };
+  const resolved = storage ?? await defaultStorage();
+  await resolved.setItem(autoLikedStorageKey(scope), JSON.stringify(next));
+  publish({
+    settings: next,
+    status: next.enabled ? 'idle' : 'off',
+    // A fresh enable (or a network-rule change) retries everything that failed before.
+    failures: next.enabled ? [] : state.failures,
+  });
+  return next;
+}
+
+// ---- planning ----------------------------------------------------------------------------------
+
+export interface AutoLikedPlan {
+  /** Liked tracks that still lack the liked-auto owner (existing files only gain the owner). */
+  download: Track[];
+  /** Track ids whose liked-auto owner must be released (unliked, or feature turned off). */
+  release: string[];
+}
+
+function uniqueLiked(likes: readonly Track[]): Map<string, Track> {
+  const byId = new Map<string, Track>();
+  for (const track of likes) {
+    const id = offlineTrackId(track.id);
+    if (!byId.has(id)) byId.set(id, track);
+  }
+  return byId;
+}
+
+export function planAutoLikedSync(
+  manifest: OfflineManifest,
+  likes: readonly Track[] | null,
+  settings: AutoLikedSettings,
+  excludedTrackIds: ReadonlySet<string> = new Set(),
+): AutoLikedPlan {
+  const autoOwned = Object.entries(manifest.tracks)
+    .filter(([, entry]) => entry.likedAutoDownload === true)
+    .map(([trackId]) => trackId);
+  if (!settings.enabled) return { download: [], release: autoOwned };
+  // Without a loaded likes list nothing is known to be unliked: release nothing.
+  if (likes === null) return { download: [], release: [] };
+  const liked = uniqueLiked(likes);
+  return {
+    download: [...liked].filter(([trackId]) =>
+      manifest.tracks[trackId]?.likedAutoDownload !== true
+      && !excludedTrackIds.has(trackId)).map(([, track]) => track),
+    release: autoOwned.filter((trackId) => !liked.has(trackId)),
+  };
+}
+
+export interface AutoLikedProgress {
+  offline: number;
+  total: number;
+}
+
+/** "x von y Lieblingstiteln offline": a liked song counts once a verified file exists (any owner). */
+export function autoLikedProgress(
+  downloadedTrackIds: ReadonlySet<string>,
+  likes: readonly Track[],
+): AutoLikedProgress {
+  const liked = uniqueLiked(likes);
+  return {
+    offline: [...liked.keys()].filter((trackId) => downloadedTrackIds.has(trackId)).length,
+    total: liked.size,
+  };
+}
+
+function failureCode(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && /^[a-z][a-z0-9-]{1,63}$/.test(code)) return code;
+  }
+  return 'download-failed';
+}
+
+function mergeFailures(
+  current: readonly AutoLikedFailure[],
+  added: readonly AutoLikedFailure[],
+  likedIds: ReadonlySet<string>,
+): AutoLikedFailure[] {
+  const byId = new Map<string, AutoLikedFailure>();
+  for (const failure of [...current, ...added]) {
+    if (likedIds.has(failure.trackId)) byId.set(failure.trackId, failure);
+  }
+  return [...byId.values()];
+}
+
+// ---- sync runner -------------------------------------------------------------------------------
+
+interface SyncInput {
+  scope: string;
+  likes: readonly Track[] | null;
+}
+
+let latestInput: SyncInput | null = null;
+let running: Promise<void> | null = null;
+let dirty = false;
+let runnerDeps: AutoLikedDeps = {};
+
+async function syncOnce(input: SyncInput): Promise<void> {
+  if (!state.hydrated || state.scope !== input.scope) return;
+  const offline = getOfflineSnapshot();
+  if (!offline.hydrated || offline.scope !== input.scope || offline.manifest === null) return;
+  const settings = state.settings;
+  const plan = planAutoLikedSync(
+    offline.manifest,
+    input.likes,
+    settings,
+    new Set(state.failures.map((failure) => failure.trackId)),
+  );
+
+  const { downloadLikedTracksAutoOffline, removeLikedAutoDownloadsOffline } = await loadRuntime();
+  if (plan.release.length > 0) {
+    await removeLikedAutoDownloadsOffline(input.scope, plan.release);
+  }
+  if (!settings.enabled) {
+    publish({ status: 'off' });
+    return;
+  }
+  const likedIds = new Set(input.likes === null ? [] : uniqueLiked(input.likes).keys());
+  const prunedFailures = input.likes === null
+    ? state.failures
+    : mergeFailures(state.failures, [], likedIds);
+  if (plan.download.length === 0) {
+    publish({ failures: prunedFailures, status: prunedFailures.length > 0 ? 'error' : 'idle' });
+    return;
+  }
+
+  if (settings.wifiOnly) {
+    const net = await (runnerDeps.fetchNetState ?? defaultFetchNetState)();
+    if (net.type !== 'wifi' && net.type !== 'ethernet') {
+      publish({ failures: prunedFailures, status: 'waiting-for-wifi' });
+      return;
+    }
+  }
+
+  publish({ failures: prunedFailures, status: 'syncing' });
+  let added: AutoLikedFailure[];
+  try {
+    const result = await downloadLikedTracksAutoOffline(
+      input.scope,
+      plan.download[0].id,
+      plan.download,
+    );
+    added = result.failures.map(({ trackId, code }) => ({ trackId, code }));
+  } catch (error) {
+    if (error instanceof WifiOnlyDownloadError) {
+      // The global "Nur über WLAN herunterladen" guard: wait for Wi-Fi instead of failing.
+      publish({ status: 'waiting-for-wifi' });
+      return;
+    }
+    console.error('[LoggeRythm] Auto-offline liked songs download failed:', error);
+    const code = failureCode(error);
+    added = plan.download.map((track) => ({ trackId: offlineTrackId(track.id), code }));
+  }
+  if (state.scope !== input.scope) return;
+  const failures = mergeFailures(state.failures, added, likedIds);
+  if (added.length > 0) {
+    console.error(
+      `[LoggeRythm] Auto-offline liked songs: ${added.length} of ${plan.download.length} downloads failed`,
+      added,
+    );
+  }
+  publish({ failures, status: failures.length > 0 ? 'error' : 'idle' });
+}
+
+/**
+ * Reconcile liked-auto ownership with the current likes. Coalesces bursts: while one pass runs,
+ * further requests mark the runner dirty and the latest input is replayed once afterwards.
+ */
+export function requestAutoLikedSync(
+  scope: string,
+  likes: readonly Track[] | null,
+): Promise<void> {
+  latestInput = { scope, likes };
+  if (running !== null) {
+    dirty = true;
+    return running;
+  }
+  const run = (async () => {
+    try {
+      do {
+        dirty = false;
+        const input = latestInput;
+        if (input === null) break;
+        try {
+          await syncOnce(input);
+        } catch (error) {
+          // Removal or planning failed: show it, never pretend the library is in sync.
+          console.error('[LoggeRythm] Auto-offline liked songs sync failed:', error);
+          if (state.scope === input.scope) publish({ status: 'error' });
+          throw error;
+        }
+      } while (dirty);
+    } finally {
+      running = null;
+    }
+  })();
+  running = run;
+  return run;
+}
+
+/** Clear recorded failures and try those liked songs again with the latest likes. */
+export function retryAutoLikedFailures(): Promise<void> {
+  publish({ failures: [] });
+  const input = latestInput;
+  if (input === null) return Promise.resolve();
+  return requestAutoLikedSync(input.scope, input.likes);
+}
+
+/** Test-only reset. */
+export function resetAutoLikedForTests(deps: AutoLikedDeps = {}): void {
+  state = INITIAL_STATE;
+  latestInput = null;
+  running = null;
+  dirty = false;
+  runnerDeps = deps;
+  listeners.forEach((listener) => listener());
+}

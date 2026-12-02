@@ -1,6 +1,11 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
+import { strings } from '../../localization';
+import {
+  retryAutoLikedFailures,
+  useAutoLikedOffline,
+} from '../../offline/autoLikedDownloads';
 import type { OfflinePlaylistBrowseSummary } from '../../offline/browse';
 import {
   libraryTestIdSegment,
@@ -43,6 +48,7 @@ export function LibraryDownloadsList({
   onOpenAlbum,
   onOpenArtist,
 }: LibraryDownloadsListProps) {
+  const autoLikedNotice = <AutoLikedFailureNotice />;
   if (availability === 'loading') {
     return (
       <TrackRowSkeleton
@@ -65,17 +71,21 @@ export function LibraryDownloadsList({
   }
   if (playlists.length === 0 && tracks.length === 0) {
     return (
-      <EmptyState
-        testID="library-downloads-empty"
-        icon="download-circle-outline"
-        title={libraryStrings.library.noDownloads}
-        message={libraryStrings.library.noDownloadsBody}
-      />
+      <>
+        {autoLikedNotice}
+        <EmptyState
+          testID="library-downloads-empty"
+          icon="download-circle-outline"
+          title={libraryStrings.library.noDownloads}
+          message={libraryStrings.library.noDownloadsBody}
+        />
+      </>
     );
   }
 
   return (
     <View testID="library-downloads-list">
+      {autoLikedNotice}
       {playlists.map((playlist) => {
         const downloaded = playlist.offline.downloadedOccurrences;
         const total = playlist.offline.totalOccurrences;
@@ -157,7 +167,36 @@ export function LibraryDownloadsList({
   );
 }
 
+/** Failed "Lieblingstitel automatisch offline" downloads, retried together. */
+function AutoLikedFailureNotice() {
+  const autoLiked = useAutoLikedOffline();
+  const retrying = autoLiked.status === 'syncing';
+  if (!autoLiked.settings.enabled || autoLiked.failures.length === 0) return null;
+  return (
+    <InlineNotice
+      testID="library-downloads-auto-liked-failed"
+      tone="danger"
+      title={strings.profile.autoLikedFailedTitle}
+      message={strings.profile.autoLikedFailed(autoLiked.failures.length)}
+      style={[styles.gutter, styles.noticeSpacing]}
+      retry={{
+        busy: retrying,
+        testID: 'library-downloads-auto-liked-retry',
+        accessibilityLabel: strings.profile.autoLikedRetry,
+        onRetry: () => {
+          if (retrying) return;
+          // A failed retry re-enters the store and this notice; the runner logs the cause.
+          void retryAutoLikedFailures().catch((cause: unknown) => {
+            console.error('[LoggeRythm] Retrying auto-offline liked songs failed:', cause);
+          });
+        },
+      }}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
+  noticeSpacing: { marginBottom: spacing.sm },
   gutter: { marginHorizontal: layout.pagePadding },
   songsSection: { marginTop: spacing.md, gap: spacing.xs },
   songsHeader: {

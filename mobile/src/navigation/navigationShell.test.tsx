@@ -175,6 +175,7 @@ vi.mock('./useApprovedAccountScope', () => ({
 vi.mock('./useNavigationRestoration', () => ({
   useNavigationRestoration: () => ({ ready: true, initialState: undefined, persist: vi.fn() }),
 }));
+vi.mock('../offline/useAutoLikedOfflineSync', () => ({ useAutoLikedOfflineSync: vi.fn() }));
 vi.mock('./usePlayerBootstrap', () => ({
   usePlayerBootstrap: () => ({ ready: true, error: null, retry: vi.fn() }),
 }));

@@ -50,6 +50,14 @@ vi.mock('../player/browseTree', () => ({ refreshBrowseTree: vi.fn() }));
 vi.mock('../player/controller', () => ({ playTracks: vi.fn(), playTrackRow: vi.fn() }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
 vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn() }));
+vi.mock('../offline/autoLikedDownloads', () => ({
+  useAutoLikedOffline: () => ({
+    settings: { enabled: false, wifiOnly: true },
+    failures: [],
+    status: 'off',
+  }),
+  retryAutoLikedFailures: vi.fn(async () => undefined),
+}));
 
 type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
 

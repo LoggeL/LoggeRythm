@@ -1,6 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
+import { musicQueries } from '../../data';
 import { strings } from '../../localization';
+import {
+  autoLikedProgress,
+  retryAutoLikedFailures,
+  setAutoLikedSettings,
+  useAutoLikedOffline,
+  type AutoLikedSettings,
+} from '../../offline/autoLikedDownloads';
 import {
   hydrateWifiOnlyDownloads,
   setWifiOnlyDownloads,
@@ -16,6 +25,7 @@ import {
 } from '../../offline/native';
 import Player from '../../player/player';
 import { colors, radii, spacing } from '../../theme';
+import { InlineNotice } from '../library/InlineNotice';
 import { ActionButton, AppText } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 
@@ -43,6 +53,21 @@ export default function StorageCachePanel() {
   const [savingWifi, setSavingWifi] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const autoLiked = useAutoLikedOffline();
+  const [savingAutoLiked, setSavingAutoLiked] = useState(false);
+  const autoLikedScope = autoLiked.hydrated ? autoLiked.scope : null;
+  const autoLikedEnabled = autoLikedScope !== null && autoLiked.settings.enabled;
+  const likesQuery = useQuery({
+    ...musicQueries.likes(autoLikedScope ?? 'auto-liked-unhydrated'),
+    enabled: autoLikedEnabled,
+  });
+  const likedProgress = useMemo(
+    () => (likesQuery.data === undefined || offline.scope !== autoLikedScope
+      ? null
+      : autoLikedProgress(offline.downloadedTrackIds, likesQuery.data)),
+    [autoLikedScope, likesQuery.data, offline.downloadedTrackIds, offline.scope],
+  );
+  const [retryingAutoLiked, setRetryingAutoLiked] = useState(false);
 
   useEffect(() => {
     void hydrateWifiOnlyDownloads().catch((cause: unknown) => {
@@ -88,6 +113,38 @@ export default function StorageCachePanel() {
       setSavingWifi(false);
     }
   };
+
+  const handleAutoLikedChange = async (patch: Partial<AutoLikedSettings>) => {
+    if (savingAutoLiked || autoLikedScope === null) return;
+    setSavingAutoLiked(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      await setAutoLikedSettings(autoLikedScope, patch);
+    } catch (cause) {
+      console.error('[LoggeRythm] Failed to save the auto-offline liked songs setting:', cause);
+      setError(strings.profile.autoLikedSaveFailed);
+    } finally {
+      setSavingAutoLiked(false);
+    }
+  };
+
+  const handleRetryAutoLiked = () => {
+    if (retryingAutoLiked) return;
+    setRetryingAutoLiked(true);
+    // Failures re-enter the store and the notice; the rejection is logged by the runner.
+    void retryAutoLikedFailures()
+      .catch((cause: unknown) => {
+        console.error('[LoggeRythm] Retrying auto-offline liked songs failed:', cause);
+      })
+      .finally(() => setRetryingAutoLiked(false));
+  };
+
+  const autoLikedStatus = autoLiked.status === 'syncing'
+    ? strings.profile.autoLikedSyncing
+    : autoLiked.status === 'waiting-for-wifi'
+      ? strings.profile.autoLikedWaitingForWifi
+      : null;
 
   const handleCancelActiveDownload = async () => {
     if (cancellingDownload) return;
@@ -167,6 +224,82 @@ export default function StorageCachePanel() {
           trackColor={{ false: colors.border, true: colors.accentSolid }}
           thumbColor={wifiOnly ? colors.onAccent : colors.textSecondary}
         />
+      </View>
+
+      <View testID="profile-storage-auto-liked" style={styles.cacheSection}>
+        <View style={styles.toggleRow}>
+          <AppText variant="bodyStrong" style={styles.toggleLabel}>
+            {strings.profile.autoLikedLabel}
+          </AppText>
+          <Switch
+            testID="profile-storage-auto-liked-toggle"
+            accessibilityLabel={strings.profile.autoLikedLabel}
+            disabled={savingAutoLiked || autoLikedScope === null}
+            value={autoLikedEnabled}
+            onValueChange={(next) => void handleAutoLikedChange({ enabled: next })}
+            trackColor={{ false: colors.border, true: colors.accentSolid }}
+            thumbColor={autoLikedEnabled ? colors.onAccent : colors.textSecondary}
+          />
+        </View>
+        {autoLikedEnabled ? (
+          <>
+            {likedProgress !== null ? (
+              <AppText
+                testID="profile-storage-auto-liked-progress"
+                accessibilityLiveRegion="polite"
+                variant="callout"
+                color="accent"
+              >
+                {strings.profile.autoLikedProgress(likedProgress.offline, likedProgress.total)}
+              </AppText>
+            ) : null}
+            {autoLikedStatus !== null ? (
+              <AppText testID="profile-storage-auto-liked-status" variant="caption" color="secondary">
+                {autoLikedStatus}
+              </AppText>
+            ) : null}
+            {likesQuery.isError ? (
+              <AppText testID="profile-storage-auto-liked-likes-error" variant="caption" color="danger">
+                {strings.profile.autoLikedLikesFailed}
+              </AppText>
+            ) : null}
+            <View style={styles.toggleRow}>
+              <AppText variant="body" style={styles.toggleLabel}>
+                {strings.profile.autoLikedWifiOnlyLabel}
+              </AppText>
+              <Switch
+                testID="profile-storage-auto-liked-wifi-only"
+                accessibilityLabel={strings.profile.autoLikedWifiOnlyLabel}
+                disabled={savingAutoLiked}
+                value={autoLiked.settings.wifiOnly}
+                onValueChange={(next) => void handleAutoLikedChange({ wifiOnly: next })}
+                trackColor={{ false: colors.border, true: colors.accentSolid }}
+                thumbColor={autoLiked.settings.wifiOnly ? colors.onAccent : colors.textSecondary}
+              />
+            </View>
+            {autoLiked.failures.length > 0 ? (
+              <InlineNotice
+                testID="profile-storage-auto-liked-failed"
+                tone="danger"
+                title={strings.profile.autoLikedFailedTitle}
+                message={strings.profile.autoLikedFailed(autoLiked.failures.length)}
+                retry={{
+                  onRetry: handleRetryAutoLiked,
+                  busy: retryingAutoLiked,
+                  testID: 'profile-storage-auto-liked-retry',
+                  accessibilityLabel: strings.profile.autoLikedRetry,
+                }}
+              />
+            ) : null}
+          </>
+        ) : (
+          <AppText variant="caption" color="secondary">{strings.profile.autoLikedHint}</AppText>
+        )}
+        {autoLiked.settingsError ? (
+          <AppText testID="profile-storage-auto-liked-settings-error" variant="caption" color="danger">
+            {strings.profile.autoLikedLoadFailed}
+          </AppText>
+        ) : null}
       </View>
 
       <View style={styles.cacheSection}>
