@@ -19,6 +19,8 @@ import {
   type QueueOrigin,
 } from "./queuePolicy";
 
+import { buildSmartShuffleQueue, SmartShuffleUnavailableError } from "@/lib/smartShuffle";
+
 export type { QueueOrigin } from "./queuePolicy";
 export type {
   TrackTransition,
@@ -325,6 +327,13 @@ interface PlayerState {
   _setPreloadError: (msg: string | null) => void;
   playTrack: (track: Track) => void;
   playQueue: (tracks: Track[], startIndex?: number, context?: string) => void;
+  /**
+   * Smart Shuffle: play the playlist shuffled with the given suggestions
+   * interleaved (marked `recommended_for: context`). Local playback only:
+   * throws `SmartShuffleUnavailableError("remote-device")` while a Connect
+   * remote is controlled, because the Connect queue cannot carry the marker.
+   */
+  playSmartShuffle: (playlistTracks: Track[], recommendations: Track[], context: string) => void;
   addToQueue: (track: Track) => void;
   /** Batch-append multiple tracks to the manual queue in a single update. */
   addManyToQueue: (tracks: Track[], context?: string) => void;
@@ -674,6 +683,29 @@ export const usePlayerStore = create<PlayerState>()(
           ...productQueue,
           queueContext: context ?? null,
           ...startTrack(productQueue.queue, productQueue.index),
+          radioActive: false,
+          radioSession: s.radioSession + 1,
+          partyQueueItemIds: [],
+          ...cancelledTransitionPatch(s.transition),
+        }));
+      },
+
+      playSmartShuffle: (playlistTracks, recommendations, context) => {
+        if (get().remoteBridge && !get().partyBridge) {
+          throw new SmartShuffleUnavailableError("remote-device");
+        }
+        const { queue, originalQueue } = buildSmartShuffleQueue(playlistTracks, recommendations, context);
+        pushRecent(queue[0]);
+        set((s) => ({
+          queue,
+          origins: fillOrigins(queue.length, "context"),
+          originalQueue,
+          originalOrigins: fillOrigins(originalQueue.length, "context"),
+          // Shuffle stays on: switching it off restores playlist order with the
+          // suggestions after it, switching it on again reshuffles everything.
+          shuffle: true,
+          queueContext: context,
+          ...startTrack(queue, 0),
           radioActive: false,
           radioSession: s.radioSession + 1,
           partyQueueItemIds: [],

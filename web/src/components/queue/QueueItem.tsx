@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { Track } from "@/types";
 import { formatTime } from "@/lib/format";
-import { PlayIcon, CloseIcon, MoreIcon, ChevronDownIcon } from "@/components/icons";
+import { PlayIcon, CloseIcon, MoreIcon, ChevronDownIcon, SparklesIcon } from "@/components/icons";
 import { GripIcon } from "@/components/feedbackIcons";
 import TrackContext from "@/components/TrackContext";
 import CacheMarker from "@/components/CacheMarker";
@@ -50,7 +50,7 @@ export default function QueueItem({
       {...dragProps}
       data-queue-index={index}
       tabIndex={0}
-      aria-label={`${track.title}, ${track.artist}. Mit Alt und Pfeiltasten verschieben.`}
+      aria-label={`${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : ""}. Mit Alt und Pfeiltasten verschieben.`}
       className={`group relative flex flex-wrap items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.08] focus-within:bg-white/[0.08] ${dragging ? "opacity-40" : ""}`}
     >
       {dropEdge && (
@@ -72,6 +72,15 @@ export default function QueueItem({
         <div className="min-w-0 flex-1">
           <TrackTitle track={track} onNavigate={onNavigate} className="block truncate text-sm font-medium hover:underline" />
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            {track.recommended_for && (
+              <span
+                title={`Smart-Shuffle-Empfehlung für „${track.recommended_for}“`}
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-accent/40 px-1.5 text-[10px] font-semibold leading-4 text-accent-soft"
+              >
+                <SparklesIcon aria-hidden="true" width={10} height={10} />
+                Empfehlung
+              </span>
+            )}
             <CacheMarker trackId={track.id} />
             <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
