@@ -481,6 +481,30 @@ export interface PlaylistDuplicatesResponse {
   groups: PlaylistDuplicateGroup[];
 }
 
+/** A track that is already in the target playlist (same ID or same recording). */
+export interface PlaylistAddDuplicate {
+  /** Deezer ID of the checked candidate. */
+  track_id: DeezerId;
+  /** Existing playlist entry it duplicates. */
+  entry_id: PlaylistEntryId;
+  title: string;
+  artist: string;
+  match: 'id' | 'recording';
+}
+
+/** Dry run of an add: which candidates are already in the playlist. */
+export interface PlaylistAddDuplicateCheck {
+  playlist_id: number;
+  checked: number;
+  duplicate_count: number;
+  duplicates: PlaylistAddDuplicate[];
+}
+
+/** Options for adds that bypass the server's same-ID idempotency after a warning. */
+export interface PlaylistAddOptions {
+  allowDuplicates?: boolean;
+}
+
 export interface PlaylistDeduplicateResult {
   playlist_id: number;
   groups_merged: number;

@@ -75,6 +75,8 @@ import type {
   PlaylistCollaboratorUser,
   PlaylistDeduplicateResult,
   PlaylistDuplicateGroup,
+  PlaylistAddDuplicate,
+  PlaylistAddDuplicateCheck,
   PlaylistDuplicatesResponse,
   PlaylistIncomingInvitation,
   PlaylistInvitationPlaylist,
@@ -2145,6 +2147,38 @@ export function decodePlaylistDuplicates(value: unknown): PlaylistDuplicatesResp
       source.groups,
       'PlaylistDuplicatesResponse.groups',
       decodePlaylistDuplicateGroup,
+    ),
+  };
+}
+
+function decodePlaylistAddDuplicate(value: unknown, path: string): PlaylistAddDuplicate {
+  const source = object(value, path);
+  const match = string(source.match, `${path}.match`);
+  if (match !== 'id' && match !== 'recording') {
+    throw new Error(`${path}.match must be "id" or "recording", got ${JSON.stringify(match)}`);
+  }
+  return {
+    track_id: string(source.track_id, `${path}.track_id`),
+    entry_id: positiveInteger(source.entry_id, `${path}.entry_id`),
+    title: string(source.title, `${path}.title`),
+    artist: string(source.artist, `${path}.artist`),
+    match,
+  };
+}
+
+export function decodePlaylistAddDuplicateCheck(value: unknown): PlaylistAddDuplicateCheck {
+  const source = object(value, 'PlaylistAddDuplicateCheck');
+  return {
+    playlist_id: positiveInteger(source.playlist_id, 'PlaylistAddDuplicateCheck.playlist_id'),
+    checked: nonNegativeInteger(source.checked, 'PlaylistAddDuplicateCheck.checked'),
+    duplicate_count: nonNegativeInteger(
+      source.duplicate_count,
+      'PlaylistAddDuplicateCheck.duplicate_count',
+    ),
+    duplicates: array(
+      source.duplicates,
+      'PlaylistAddDuplicateCheck.duplicates',
+      decodePlaylistAddDuplicate,
     ),
   };
 }

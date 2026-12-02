@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ImportJobStatus, PlaylistSummary, ResolveResult } from '../../api/types';
+import type { ImportJobStatus, PlaylistSummary, ResolveResult, Track } from '../../api/types';
 import {
   createPlaylistWithTracks,
   invalidatePlaylistCaches,
@@ -13,6 +13,12 @@ import {
   type PlaylistCacheSnapshot,
 } from '../../data';
 import { resolveRemoteVisualState } from '../../data/remoteState';
+import { duplicateAddStrings } from '../../localization/duplicateAddStrings';
+import {
+  checkAddDuplicates,
+  multiTrackPrompt,
+  type DuplicateAddPrompt,
+} from '../library/duplicateAddModel';
 import { strings } from '../../localization';
 import { refreshBrowseTree } from '../../player/browseTree';
 import { playTracks } from '../../player/controller';
@@ -34,6 +40,15 @@ function autoRefreshNotice(): void {
 interface ExistingSaveVariables {
   playlist: PlaylistSummary;
   tracks: ResolveResult['tracks'];
+  /** "Alle hinzufügen" after the duplicate warning. */
+  allowDuplicates?: boolean;
+}
+
+/** "N von M schon vorhanden" waiting for the user's choice. */
+interface PendingDuplicateSave {
+  submissionId: string | null;
+  playlist: PlaylistSummary;
+  prompt: DuplicateAddPrompt<Track>;
 }
 
 /** Per-import UI state; opening another import resets all of it. */
@@ -95,6 +110,10 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
   const setRuntimeError = (runtimeError: string | null) => updateUiState({ runtimeError });
   const setSaveFeedback = (saveFeedback: string | null) => updateUiState({ saveFeedback });
 
+  const [checkingPlaylistId, setCheckingPlaylistId] = useState<number | null>(null);
+  const [storedDuplicate, setStoredDuplicate] = useState<PendingDuplicateSave | null>(null);
+  const pendingDuplicate = storedDuplicate?.submissionId === submissionId ? storedDuplicate : null;
+
   const playlistsQuery = useQuery({
     ...musicQueries.playlists(accountScope),
     enabled: result !== undefined && result.tracks.length > 0,
@@ -134,7 +153,10 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
     PlaylistCacheSnapshot
   >({
     mutationKey: ['music', 'mutation', accountScope, 'playlist', 'spotify-import-existing'],
-    mutationFn: ({ playlist, tracks }) => musicRepository.addTracksBulk(playlist.id, tracks),
+    mutationFn: ({ playlist, tracks, allowDuplicates }) =>
+      allowDuplicates === true
+        ? musicRepository.addTracksBulk(playlist.id, tracks, { allowDuplicates: true })
+        : musicRepository.addTracksBulk(playlist.id, tracks),
     onMutate: async ({ playlist, tracks }) => {
       updateUiState({ runtimeError: null, saveFeedback: null });
       return optimisticallyAddPlaylistTracks(queryClient, accountScope, playlist.id, tracks);
@@ -220,15 +242,55 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
     saveFeedback: uiState.saveFeedback,
     playingIndex: uiState.playingIndex,
     play,
-    saving: existingSave.isPending || newSave.isPending,
+    saving: existingSave.isPending || newSave.isPending || checkingPlaylistId !== null,
     savingNew: newSave.isPending,
     /** Destination playlist of the in-flight "add to existing" save, if any. */
-    savingPlaylistId: existingSave.isPending ? existingSave.variables.playlist.id : null,
+    savingPlaylistId: existingSave.isPending
+      ? existingSave.variables.playlist.id
+      : checkingPlaylistId,
     saveToNew: (name: string) => newSave.mutate(name),
     saveToExisting: (playlist: PlaylistSummary) => {
       if (result === undefined) throw new Error('Import result is no longer available');
-      existingSave.mutate({ playlist, tracks: result.tracks });
+      if (checkingPlaylistId !== null || existingSave.isPending) return;
+      const tracks = result.tracks;
+      const checkedSubmission = submissionId;
+      updateUiState({ runtimeError: null, saveFeedback: null });
+      setCheckingPlaylistId(playlist.id);
+      checkAddDuplicates(musicRepository, playlist.id, tracks)
+        .then((check) => {
+          const prompt = multiTrackPrompt(tracks, playlist.name, check);
+          if (prompt === null) {
+            existingSave.mutate({ playlist, tracks });
+            return;
+          }
+          setStoredDuplicate({ submissionId: checkedSubmission, playlist, prompt });
+        })
+        .catch((cause: unknown) => {
+          const detail = cause instanceof Error ? cause.message : String(cause);
+          setRuntimeError(`${duplicateAddStrings.checkFailed} (${detail})`);
+        })
+        .finally(() => setCheckingPlaylistId(null));
     },
+    /** Duplicate warning for "Alle zu … hinzufügen", or null. */
+    duplicatePrompt: pendingDuplicate?.prompt ?? null,
+    addOnlyNewTracks: () => {
+      if (pendingDuplicate === null) throw new Error('No duplicate warning is open');
+      const { playlist, prompt } = pendingDuplicate;
+      if (prompt.kind !== 'multi') throw new Error('Spotify import expects a multi-track warning');
+      setStoredDuplicate(null);
+      if (prompt.newTracks.length === 0) {
+        throw new Error('"Nur neue hinzufügen" pressed with no new tracks');
+      }
+      existingSave.mutate({ playlist, tracks: prompt.newTracks });
+    },
+    addAllTracks: () => {
+      if (pendingDuplicate === null) throw new Error('No duplicate warning is open');
+      if (result === undefined) throw new Error('Import result is no longer available');
+      const { playlist } = pendingDuplicate;
+      setStoredDuplicate(null);
+      existingSave.mutate({ playlist, tracks: result.tracks, allowDuplicates: true });
+    },
+    cancelDuplicateAdd: () => setStoredDuplicate(null),
   };
 }
 

@@ -424,6 +424,20 @@ export interface PlaylistDuplicatesResponse {
   groups: PlaylistDuplicateGroup[];
 }
 
+/** Dry run of an add (`POST /playlists/{id}/tracks/duplicate-check`). */
+export interface PlaylistAddDuplicateCheck {
+  playlist_id: number;
+  checked: number;
+  duplicate_count: number;
+  duplicates: {
+    track_id: string;
+    entry_id: number;
+    title: string;
+    artist: string;
+    match: "id" | "recording";
+  }[];
+}
+
 export interface PlaylistDeduplicateResponse {
   playlist_id: number;
   groups_merged: number;

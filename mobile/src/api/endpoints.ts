@@ -42,6 +42,7 @@ import {
   decodeDiagnosticEventsDeleted,
   decodeDiagnosticEventsUploadResult,
   decodePlaylist,
+  decodePlaylistAddDuplicateCheck,
   decodePlaylistBlendResult,
   decodePlaylistDeduplicateResult,
   decodePlaylistDuplicates,
@@ -115,6 +116,8 @@ import type {
   DiagnosticEventsDeleted,
   DiagnosticEventsUploadResult,
   Playlist,
+  PlaylistAddDuplicateCheck,
+  PlaylistAddOptions,
   PlaylistBlendResult,
   PlaylistCreateRequest,
   PlaylistDeduplicateResult,
@@ -921,11 +924,46 @@ export function removePlaylistFromFolder(
   );
 }
 
-export function addToPlaylist(id: number, track: TrackInput): Promise<void> {
-  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks`, {
-    method: 'POST',
-    body: track,
-  });
+function allowDuplicatesQuery(options: PlaylistAddOptions | undefined): string {
+  return options?.allowDuplicates === true ? '?allow_duplicates=true' : '';
+}
+
+/**
+ * Adds one track. By default the server ignores an ID that is already in the
+ * playlist; `allowDuplicates` adds it again after the user confirmed the warning.
+ */
+export function addToPlaylist(
+  id: number,
+  track: TrackInput,
+  options?: PlaylistAddOptions,
+): Promise<void> {
+  return apiRequest<void>(
+    `/api/playlists/${pathSegment(id)}/tracks${allowDuplicatesQuery(options)}`,
+    {
+      method: 'POST',
+      body: track,
+    },
+  );
+}
+
+/** Dry run: which of `tracks` are already in the playlist (same ID or recording). */
+export function checkPlaylistAddDuplicates(
+  id: number,
+  tracks: TrackInput[],
+  signal?: AbortSignal,
+): Promise<PlaylistAddDuplicateCheck> {
+  if (tracks.length === 0) {
+    throw new Error('checkPlaylistAddDuplicates needs at least one track');
+  }
+  return apiRequest<PlaylistAddDuplicateCheck>(
+    `/api/playlists/${pathSegment(id)}/tracks/duplicate-check`,
+    {
+      method: 'POST',
+      body: tracks,
+      signal,
+      decode: decodePlaylistAddDuplicateCheck,
+    },
+  );
 }
 
 export function removeFromPlaylist(id: number, deezerId: DeezerId): Promise<void> {
@@ -956,12 +994,19 @@ export function reorderPlaylistEntries(id: number, entryIds: number[]): Promise<
   });
 }
 
-export function addTracksBulk(id: number, tracks: TrackInput[]): Promise<AddedTracksResult> {
-  return apiRequest<AddedTracksResult>(`/api/playlists/${pathSegment(id)}/tracks/bulk`, {
-    method: 'POST',
-    body: tracks,
-    decode: decodeAddedTracksResult,
-  });
+export function addTracksBulk(
+  id: number,
+  tracks: TrackInput[],
+  options?: PlaylistAddOptions,
+): Promise<AddedTracksResult> {
+  return apiRequest<AddedTracksResult>(
+    `/api/playlists/${pathSegment(id)}/tracks/bulk${allowDuplicatesQuery(options)}`,
+    {
+      method: 'POST',
+      body: tracks,
+      decode: decodeAddedTracksResult,
+    },
+  );
 }
 
 export function setPlaylistVisibility(id: number, isPublic: boolean): Promise<PlaylistSummary> {

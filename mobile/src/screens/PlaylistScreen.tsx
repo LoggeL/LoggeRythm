@@ -887,6 +887,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           && tracks.length > 0 ? (
             <PlaylistRecommendations
               playlistId={props.playlistId}
+              playlistName={title}
               scope={scope}
               playlistTrackIds={existingTrackIds}
               onOpenActions={(track) =>

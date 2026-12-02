@@ -194,8 +194,18 @@ export function useDeletePlaylist() {
 export function useAddToPlaylist() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, track }: { id: string; track: Track }) =>
-      api.addToPlaylist(id, track),
+    mutationFn: ({
+      id,
+      track,
+      allowDuplicates,
+    }: {
+      id: string;
+      track: Track;
+      allowDuplicates?: boolean;
+    }) =>
+      allowDuplicates
+        ? api.addToPlaylist(id, track, { allowDuplicates: true })
+        : api.addToPlaylist(id, track),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });

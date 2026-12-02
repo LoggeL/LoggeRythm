@@ -37,6 +37,7 @@ import {
   createSpotifyImportListRows,
   type SpotifyImportListRow,
 } from './spotifyImportListModel';
+import { DuplicateAddConfirmSheet } from '../library/DuplicateAddConfirm';
 import { useSpotifyImportSession } from './useSpotifyImportSession';
 
 interface SpotifyImportPanelProps {
@@ -363,12 +364,20 @@ export default function SpotifyImportPanel({
   };
 
   return (
-    <SpotifyImportVirtualizedList
-      accessibilityLabel={title}
-      rows={rows}
-      bottomInset={bottomInset}
-      renderRow={renderRow}
-      header={listHeader}
-    />
+    <>
+      <SpotifyImportVirtualizedList
+        accessibilityLabel={title}
+        rows={rows}
+        bottomInset={bottomInset}
+        renderRow={renderRow}
+        header={listHeader}
+      />
+      <DuplicateAddConfirmSheet
+        prompt={session.duplicatePrompt}
+        onAddNew={session.addOnlyNewTracks}
+        onAddAll={session.addAllTracks}
+        onCancel={session.cancelDuplicateAdd}
+      />
+    </>
   );
 }

@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   addPending: false,
   createPending: false,
   dismissTrackActions: vi.fn(),
+  addMutate: vi.fn(),
+  addToPlaylist: vi.fn(async () => undefined),
+  checkPlaylistAddDuplicates: vi.fn(),
   pushCheckpoint: vi.fn(),
   popAndRestore: vi.fn(),
   openTrackAlbum: vi.fn(() => 'opened'),
@@ -135,7 +138,7 @@ vi.mock('@tanstack/react-query', () => ({
       ? mocks.createPending
       : mocks.addPending,
     variables: undefined,
-    mutate: vi.fn(),
+    mutate: mocks.addMutate,
     reset: vi.fn(),
   }),
 }));
@@ -148,7 +151,10 @@ vi.mock('../data', () => ({
   musicCacheScope: (_origin: string, userId: number) => `account-${userId}`,
   musicMutations: { addToPlaylist: () => ({ mutationKey: ['add-to-playlist'] }) },
   musicQueries: { playlists: () => ({ queryKey: ['playlists'] }) },
-  musicRepository: { addToPlaylist: vi.fn(async () => undefined) },
+  musicRepository: {
+    addToPlaylist: mocks.addToPlaylist,
+    checkPlaylistAddDuplicates: mocks.checkPlaylistAddDuplicates,
+  },
   optimisticallyAddPlaylistTrack: vi.fn(),
   queryKeys: { playlists: { detail: (scope: string, id: number) => ['music', scope, 'playlists', id] } },
   refreshLibraryAutoBrowse: vi.fn(),
@@ -271,6 +277,9 @@ describe('TrackActionsHost', () => {
     mocks.stateSlots = [];
     mocks.refSlots = [];
     mocks.dismissTrackActions.mockClear();
+    mocks.addMutate.mockClear();
+    mocks.addToPlaylist.mockClear();
+    mocks.checkPlaylistAddDuplicates.mockReset();
     mocks.pushCheckpoint.mockClear();
     mocks.popAndRestore.mockClear();
     mocks.openTrackAlbum.mockClear();
@@ -391,5 +400,73 @@ describe('TrackActionsHost', () => {
 
     const commitBar = elements(twoSelected).find((el) => el.type === 'TrackActionsPlaylistCommitBar');
     expect(commitBar?.props.count).toBe(2);
+  });
+  it('adds straight away when the duplicate check finds nothing', async () => {
+    mocks.checkPlaylistAddDuplicates.mockResolvedValue({
+      playlist_id: 10, checked: 1, duplicate_count: 0, duplicates: [],
+    });
+    (byTestId(renderHost(), 'track-action-add-playlist')?.props.onPress as () => void)();
+    (byTestId(renderHost(), 'track-action-playlist-10')?.props.onPress as () => void)();
+    await vi.waitFor(() => expect(mocks.addMutate).toHaveBeenCalledOnce());
+
+    expect(mocks.checkPlaylistAddDuplicates).toHaveBeenCalledExactlyOnceWith(10, [track]);
+    expect(mocks.addMutate).toHaveBeenCalledWith({ id: 10, track });
+    expect(byTestId(renderHost(), 'track-action-duplicate')).toBeNull();
+  });
+
+  it('asks "Schon in <Playlist>" before adding a duplicate and adds it again only on confirm', async () => {
+    mocks.checkPlaylistAddDuplicates.mockResolvedValue({
+      playlist_id: 10,
+      checked: 1,
+      duplicate_count: 1,
+      duplicates: [{ track_id: '42', entry_id: 5, title: 'Midnight Signal', artist: 'A', match: 'id' }],
+    });
+    (byTestId(renderHost(), 'track-action-add-playlist')?.props.onPress as () => void)();
+    (byTestId(renderHost(), 'track-action-playlist-10')?.props.onPress as () => void)();
+    await vi.waitFor(() =>
+      expect(byTestId(renderHost(), 'track-action-duplicate')).not.toBeNull());
+
+    const confirm = byTestId(renderHost(), 'track-action-duplicate');
+    expect(confirm?.props.prompt).toMatchObject({ kind: 'single' });
+    expect((confirm?.props.prompt as { title: string }).title).toContain('Roadtrip');
+    expect(mocks.addMutate).not.toHaveBeenCalled();
+
+    (confirm?.props.onAddAll as () => void)();
+    expect(mocks.addMutate).toHaveBeenCalledExactlyOnceWith({
+      id: 10,
+      track,
+      allowDuplicates: true,
+    });
+    expect(byTestId(renderHost(), 'track-action-duplicate')).toBeNull();
+  });
+
+  it('cancelling the duplicate warning adds nothing and returns to the playlists', async () => {
+    mocks.checkPlaylistAddDuplicates.mockResolvedValue({
+      playlist_id: 10,
+      checked: 1,
+      duplicate_count: 1,
+      duplicates: [{ track_id: '99', entry_id: 5, title: 'Single Edit', artist: 'A', match: 'recording' }],
+    });
+    (byTestId(renderHost(), 'track-action-add-playlist')?.props.onPress as () => void)();
+    (byTestId(renderHost(), 'track-action-playlist-10')?.props.onPress as () => void)();
+    await vi.waitFor(() =>
+      expect(byTestId(renderHost(), 'track-action-duplicate')).not.toBeNull());
+
+    (byTestId(renderHost(), 'track-action-duplicate')?.props.onCancel as () => void)();
+    const tree = renderHost();
+    expect(byTestId(tree, 'track-action-duplicate')).toBeNull();
+    expect(byTestId(tree, 'track-action-new-playlist')).not.toBeNull();
+    expect(mocks.addMutate).not.toHaveBeenCalled();
+  });
+
+  it('shows a loud error instead of adding when the duplicate check fails', async () => {
+    mocks.checkPlaylistAddDuplicates.mockRejectedValue(new Error('HTTP 500'));
+    (byTestId(renderHost(), 'track-action-add-playlist')?.props.onPress as () => void)();
+    (byTestId(renderHost(), 'track-action-playlist-10')?.props.onPress as () => void)();
+    await vi.waitFor(() =>
+      expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
+
+    expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain('HTTP 500');
+    expect(mocks.addMutate).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "f84709d4d6bb5dd40b306fd6a56a10c492671a6d1e0c265eb1a36c16ca101af9" as const;
+export const GENERATED_OPENAPI_SHA256 = "b8fd804e7e49b5a49ec1167721f903bb5affc99efef679dd5aa819b1a114d401" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -824,6 +824,19 @@ export interface PlaybackUpdateWire {
   is_playing: boolean;
   position_sec: number;
 }
+export interface PlaylistAddDuplicateWire {
+  artist?: string;
+  entry_id: number;
+  match: "id" | "recording";
+  title?: string;
+  track_id: string;
+}
+export interface PlaylistAddDuplicateCheckWire {
+  checked: number;
+  duplicate_count: number;
+  duplicates?: PlaylistAddDuplicateWire[];
+  playlist_id: number;
+}
 export interface PlaylistBlendOutWire {
   match_percent: number;
   other_user: PlaylistCollaboratorUserWire;
@@ -1527,6 +1540,8 @@ export interface GeneratedApiSchemas {
   "PlaybackSettings": PlaybackSettingsWire;
   "PlaybackSettingsUpdate": PlaybackSettingsUpdateWire;
   "PlaybackUpdate": PlaybackUpdateWire;
+  "PlaylistAddDuplicate": PlaylistAddDuplicateWire;
+  "PlaylistAddDuplicateCheck": PlaylistAddDuplicateCheckWire;
   "PlaylistBlendOut": PlaylistBlendOutWire;
   "PlaylistCollaborativeUpdate": PlaylistCollaborativeUpdateWire;
   "PlaylistCollaboratorOut": PlaylistCollaboratorOutWire;
@@ -1658,6 +1673,9 @@ export interface GeneratedApiOperations {
       path: {
         playlist_id: number;
       };
+      query?: {
+        allow_duplicates?: boolean;
+      };
       body: TrackWire;
     };
     responses: {
@@ -1672,6 +1690,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         playlist_id: number;
+      };
+      query?: {
+        allow_duplicates?: boolean;
       };
       body: TrackWire[];
     };
@@ -1902,6 +1923,21 @@ export interface GeneratedApiOperations {
       "200": ShelfWire[];
     };
     response: ShelfWire[];
+  };
+  "check_add_duplicates_api_playlists__playlist_id__tracks_duplicate_check_post": {
+    request: {
+      path: {
+        playlist_id: number;
+      };
+      body: TrackWire[];
+    };
+    responses: {
+      "200": PlaylistAddDuplicateCheckWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistAddDuplicateCheckWire;
   };
   "create_blend_playlist_api_playlists_blend__other_user_id__post": {
     request: {
@@ -4215,6 +4251,13 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/home/charts-collections",
     auth: "none",
     requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "check_add_duplicates_api_playlists__playlist_id__tracks_duplicate_check_post": {
+    method: "POST",
+    path: "/api/playlists/{playlist_id}/tracks/duplicate-check",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
   "create_blend_playlist_api_playlists_blend__other_user_id__post": {
