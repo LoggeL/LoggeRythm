@@ -9,7 +9,6 @@ const defaultAudioEffects = {
   preset: "flat",
   bands: [0, 0, 0, 0, 0],
   compressorEnabled: false,
-  playbackRate: 1,
 };
 
 const sampleTrack = {
@@ -136,7 +135,6 @@ const stubs = {
       applyPreset() {},
       setBandGain() {},
       setCompressorEnabled() {},
-      setPlaybackRate() {},
       reset() {},
     });
     export const useAudioEffectsStore = (sel) => sel(state());
@@ -247,20 +245,22 @@ test("PlayerBar removes standalone Equalizer and Sleep-Timer buttons while keepi
   assert.match(html, /aria-label="Jetzt läuft öffnen"/);
 });
 
-test("QualityBadge exposes dialog semantics, offline mode access, and active speed/sleep indicators", () => {
+test("QualityBadge exposes dialog semantics, offline mode access, and active EQ/sleep indicators without a speed badge", () => {
   fixture.preferredQuality = "high";
   const idleHtml = renderToStaticMarkup(createElement(PlayerBar));
   assert.match(idleHtml, /data-audio-effects-trigger=""/);
   assert.match(idleHtml, /aria-haspopup="dialog"/);
   assert.doesNotMatch(idleHtml, /data-sleep-indicator/);
 
-  fixture.audioEffects = { ...defaultAudioEffects, eqEnabled: true, preset: "bass", playbackRate: 1.25 };
+  fixture.audioEffects = { ...defaultAudioEffects, eqEnabled: true, preset: "bass" };
   fixture.sleepAfterTrack = true;
   const activeHtml = renderToStaticMarkup(createElement(PlayerBar));
   assert.match(activeHtml, /text-accent/);
-  assert.match(activeHtml, />1\.25×</);
   assert.match(activeHtml, /data-sleep-indicator=""/);
-  assert.match(activeHtml, /1×/);
+  // "1×" is the end-of-track sleep marker; there is no playback-speed badge any more.
+  assert.match(activeHtml, /<\/svg>1×<\/span>/);
+  assert.equal(activeHtml.match(/×/g)?.length, 1);
+  assert.doesNotMatch(activeHtml, /Tempo/);
   assert.match(activeHtml, /EQ: Bass Boost/);
   assert.match(activeHtml, /Sleep-Timer \(Titelende\)/);
 
@@ -275,7 +275,7 @@ test("QualityBadge exposes dialog semantics, offline mode access, and active spe
   const offlineHtml = renderToStaticMarkup(createElement(PlayerBar, { offlineOnly: true }));
   assert.match(offlineHtml, /data-quality-tier="offline"/);
   assert.match(offlineHtml, /data-audio-effects-trigger=""/);
-  assert.match(offlineHtml, /aria-label="Klang, Tempo &amp; Sleep-Timer"/);
+  assert.match(offlineHtml, /aria-label="Klang &amp; Sleep-Timer"/);
 });
 
 test("AudioEffectsHost consolidates Sleep-Timer controls inside the headphone popover", () => {
@@ -285,8 +285,9 @@ test("AudioEffectsHost consolidates Sleep-Timer controls inside the headphone po
   globalThis.document = { body: {} };
   try {
     const idlePopover = renderToStaticMarkup(createElement(AudioEffectsHost));
-    assert.match(idlePopover, /aria-label="Klang, Tempo &amp; Sleep-Timer"/);
+    assert.match(idlePopover, /aria-label="Klang &amp; Sleep-Timer"/);
     assert.match(idlePopover, /data-sleep-timer-section=""/);
+    assert.doesNotMatch(idlePopover, /Geschwindigkeit/);
     assert.match(idlePopover, /15 min/);
     assert.match(idlePopover, /30 min/);
     assert.match(idlePopover, /45 min/);

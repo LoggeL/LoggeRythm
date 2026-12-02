@@ -64,7 +64,7 @@ class LoggeRythmAudioCraftTest {
   }
 
   @Test
-  fun equalizerPresetsMapAndClampToHardwareBandRangesAndValidatePlaybackSpeed() {
+  fun equalizerPresetsMapAndClampToHardwareBandRanges() {
     val centers = listOf(60, 230, 910, 3600, 14000)
     val bassBoost = LoggeRythmEqualizerPreset.mapToBandLevelsMb(
       LoggeRythmEqualizerPreset.BASS_BOOST,
@@ -86,21 +86,6 @@ class LoggeRythmAudioCraftTest {
       LoggeRythmEqualizerPreset.parse("nonexistent-preset")
     }
     assertEquals("equalizer-preset-invalid", badEqPreset.code)
-
-    // Playback speed / pitch validation
-    LoggeRythmAudioEffectsController.validatePlaybackParameters(1.25f, 1.0f)
-    assertEquals(
-      "playback-speed-invalid",
-      assertThrows(LoggeRythmAudioEffectException::class.java) {
-        LoggeRythmAudioEffectsController.validatePlaybackParameters(0.1f, 1.0f)
-      }.code,
-    )
-    assertEquals(
-      "playback-pitch-invalid",
-      assertThrows(LoggeRythmAudioEffectException::class.java) {
-        LoggeRythmAudioEffectsController.validatePlaybackParameters(1.0f, 3.5f)
-      }.code,
-    )
 
     // Uninitialized audio session fails loud on effect attach
     val effects = LoggeRythmAudioEffectsController()

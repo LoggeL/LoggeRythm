@@ -41,7 +41,6 @@ const {
 const {
   classifyCrossfadePlan,
   computeCueAwareCrossfade,
-  computeRescheduledCrossfadeTiming,
 } = await import("../src/lib/audioIntelligence.ts");
 resolver.deregister();
 
@@ -103,12 +102,6 @@ test("full crossfade lifecycle: start -> progress updates -> natural completion 
   // Stale ID updates are ignored cleanly without clobbering active state.
   state()._updateTransitionProgress(id + 99, 0.9);
   assert.equal(state().transition?.progress, 0.35);
-
-  // Mid-transition playbackRate reschedule keeps ID and updates timing atomically.
-  state()._rescheduleTransitionTiming(id, startedAtMs + 500, 3000, 0.5);
-  assert.equal(state().transition?.startedAtMs, startedAtMs + 500);
-  assert.equal(state().transition?.durationMs, 3000);
-  assert.equal(state().transition?.progress, 0.5);
 
   // Natural handoff advances currentTrack to incoming, clears transition, and emits outcome="completed".
   const advanced = state()._crossfadeAdvance("1", "2", 6.1, 200, 1);
@@ -398,7 +391,6 @@ test("store transition mutators fail loudly on invalid inputs (no silent fallbac
   assert.throws(() => state()._updateTransitionProgress(0, 0.5), RangeError);
   assert.throws(() => state()._updateTransitionProgress(id, -0.1), RangeError);
   assert.throws(() => state()._updateTransitionProgress(id, Number.NaN), RangeError);
-  assert.throws(() => state()._rescheduleTransitionTiming(id, 0, 0, 0.5), RangeError);
   assert.throws(() => state()._cancelTransition(-1), RangeError);
 });
 
@@ -485,64 +477,3 @@ test("classifyCrossfadePlan distinguishes plain crossfade from cue-aware smart-c
   );
 });
 
-test("computeRescheduledCrossfadeTiming keeps progress continuous when playbackRate changes mid-crossfade", () => {
-  // 6s crossfade at 1x, halfway through at t=13000 (started at 10000). Switch to 2x speed:
-  // remaining 3 media sec take 1.5 wall sec; progress stays 0.5 at nowMs and reaches 1.0 at nowMs + 1500ms.
-  const spedUp = computeRescheduledCrossfadeTiming({
-    fadeMediaSec: 6,
-    remainingMediaSec: 3,
-    playbackRate: 2,
-    startedAtMs: 10_000,
-    durationSec: 6,
-    nowMs: 13_000,
-  });
-  assert.equal(spedUp.completed, false);
-  assert.ok(Math.abs(spedUp.progress - 0.5) < 1e-9);
-  assert.ok(Math.abs(spedUp.remainingWallSec - 1.5) < 1e-9);
-  assert.ok(Math.abs(spedUp.durationSec - 3.0) < 1e-9);
-  assert.ok(Math.abs((13_000 - spedUp.startedAtMs) / (spedUp.durationSec * 1000) - 0.5) < 1e-9);
-  assert.ok(Math.abs((14_500 - spedUp.startedAtMs) / (spedUp.durationSec * 1000) - 1.0) < 1e-9);
-
-  // Slowing down to 0.75x extends remaining 3 media sec to 4 wall sec with zero jump at nowMs.
-  const slowedDown = computeRescheduledCrossfadeTiming({
-    fadeMediaSec: 6,
-    remainingMediaSec: 3,
-    playbackRate: 0.75,
-    startedAtMs: 10_000,
-    durationSec: 6,
-    nowMs: 13_000,
-  });
-  assert.equal(slowedDown.completed, false);
-  assert.ok(Math.abs(slowedDown.remainingWallSec - 4.0) < 1e-9);
-  assert.ok(
-    Math.abs((13_000 - slowedDown.startedAtMs) / (slowedDown.durationSec * 1000) - 0.5) < 1e-9,
-  );
-  assert.ok(
-    Math.abs((17_000 - slowedDown.startedAtMs) / (slowedDown.durationSec * 1000) - 1.0) < 1e-9,
-  );
-
-  // Already past completion marks completed=true.
-  const done = computeRescheduledCrossfadeTiming({
-    fadeMediaSec: 6,
-    remainingMediaSec: 0.05,
-    playbackRate: 2,
-    startedAtMs: 10_000,
-    durationSec: 6,
-    nowMs: 16_000,
-  });
-  assert.equal(done.completed, true);
-  assert.equal(done.progress, 1);
-
-  assert.throws(
-    () =>
-      computeRescheduledCrossfadeTiming({
-        fadeMediaSec: 0,
-        remainingMediaSec: 3,
-        playbackRate: 1,
-        startedAtMs: 0,
-        durationSec: 6,
-        nowMs: 1000,
-      }),
-    RangeError,
-  );
-});

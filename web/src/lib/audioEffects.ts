@@ -3,7 +3,6 @@
  * - Equal-power crossfade curves (avoids the ~3 dB midpoint dip of linear ramps)
  * - 5-band graphic equalizer presets + custom band gains (-12..+12 dB)
  * - Late-Night dynamic range compressor toggle
- * - Playback speed (0.75x..2.0x)
  *
  * Persisted in localStorage with strict fail-loud validation (AGENTS.md).
  */
@@ -38,9 +37,6 @@ export const EQ_PRESET_GAINS: Readonly<Record<Exclude<EqPresetKey, "custom">, re
   late_night: [-3, 1, 2.5, 1, -2.5],
 };
 
-export const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
-export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
-
 export interface AudioEffectsSettings {
   eqEnabled: boolean;
   preset: EqPresetKey;
@@ -48,8 +44,6 @@ export interface AudioEffectsSettings {
   bands: [number, number, number, number, number];
   /** Enables a gentle DynamicsCompressorNode for late-night listening. */
   compressorEnabled: boolean;
-  /** Audio element playbackRate (0.75..2). */
-  playbackRate: number;
 }
 
 export const DEFAULT_AUDIO_EFFECTS: AudioEffectsSettings = {
@@ -57,8 +51,21 @@ export const DEFAULT_AUDIO_EFFECTS: AudioEffectsSettings = {
   preset: "flat",
   bands: [0, 0, 0, 0, 0],
   compressorEnabled: false,
-  playbackRate: 1,
 };
+
+/**
+ * Fields older app versions persisted under AUDIO_EFFECTS_STORAGE_KEY that no
+ * longer exist. The user-facing playback speed ("playbackRate") was removed;
+ * playback always runs at 1.0x now. These keys are recognised and dropped,
+ * never treated as corrupt data.
+ */
+export const LEGACY_AUDIO_EFFECTS_KEYS = ["playbackRate"] as const;
+
+/** True when a raw persisted object still carries a removed legacy field. */
+export function hasLegacyAudioEffectsFields(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return LEGACY_AUDIO_EFFECTS_KEYS.some((key) => Object.hasOwn(value, key));
+}
 
 const VALID_PRESETS = new Set<string>(Object.keys(EQ_PRESET_LABELS));
 
@@ -88,25 +95,19 @@ export function validateAudioEffects(value: unknown): AudioEffectsSettings {
   if (typeof raw.compressorEnabled !== "boolean") {
     throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": "compressorEnabled" muss ein Wahrheitswert sein.`);
   }
-  if (typeof raw.playbackRate !== "number" || !Number.isFinite(raw.playbackRate) || raw.playbackRate < 0.5 || raw.playbackRate > 2.5) {
-    throw new Error(`Lokale Daten "${AUDIO_EFFECTS_STORAGE_KEY}": Ungültige Wiedergabegeschwindigkeit ${JSON.stringify(raw.playbackRate)}.`);
-  }
+  // Legacy "playbackRate" (removed user playback speed) is intentionally not
+  // copied: it is a known obsolete key, see LEGACY_AUDIO_EFFECTS_KEYS.
 
   return {
     eqEnabled: raw.eqEnabled,
     preset: raw.preset as EqPresetKey,
     bands,
     compressorEnabled: raw.compressorEnabled,
-    playbackRate: raw.playbackRate,
   };
 }
 
 export function isAudioEffectsActive(settings: AudioEffectsSettings): boolean {
-  return (
-    settings.eqEnabled ||
-    settings.compressorEnabled ||
-    Math.abs(settings.playbackRate - 1) > 0.001
-  );
+  return settings.eqEnabled || settings.compressorEnabled;
 }
 
 /**
@@ -164,12 +165,13 @@ export function equalPowerWeights(t: number): { outgoing: number; incoming: numb
 /**
  * Convert a configured crossfade window (in media seconds) and the outgoing
  * deck's remaining media time into the wall-clock duration that Web Audio's
- * `AudioContext.currentTime` and `setTimeout` should run for at `playbackRate`.
+ * `AudioContext.currentTime` and `setTimeout` should run for. Playback always
+ * runs at 1.0x, so media seconds equal wall-clock seconds; the fade is clamped
+ * so the outgoing deck never ends mid-blend.
  */
 export function computeCrossfadeWallDuration(
   crossfadeMediaSec: number,
   remainingMediaSec: number,
-  playbackRate: number,
 ): number {
   if (!Number.isFinite(crossfadeMediaSec) || crossfadeMediaSec <= 0) {
     throw new RangeError(`Crossfade duration must be positive; received ${crossfadeMediaSec}.`);
@@ -177,8 +179,5 @@ export function computeCrossfadeWallDuration(
   if (!Number.isFinite(remainingMediaSec) || remainingMediaSec <= 0) {
     throw new RangeError(`Remaining media duration must be positive; received ${remainingMediaSec}.`);
   }
-  if (!Number.isFinite(playbackRate) || playbackRate <= 0) {
-    throw new RangeError(`Playback rate must be positive; received ${playbackRate}.`);
-  }
-  return Math.min(crossfadeMediaSec, remainingMediaSec) / playbackRate;
+  return Math.min(crossfadeMediaSec, remainingMediaSec);
 }

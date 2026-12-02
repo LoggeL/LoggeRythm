@@ -147,7 +147,6 @@ describe('Connect model', () => {
       repeatMode: RepeatMode.All,
       autoRadioEnabled: true,
       shuffleEnabled: false,
-      playbackSpeed: 1,
       volume: 1,
       sleepTimer: null,
       queuePersistence: { contextShuffleEnabled: true, contextShuffleRestoreOrder: [] },

@@ -33,11 +33,17 @@ class LoggeRythmRemoteCommandPolicyTest {
   }
 
   @Test
-  fun internalControllerCannotRequestGlobalShuffleMutation() {
+  fun internalControllerCannotRequestGlobalShuffleOrSpeedMutation() {
     val policy = LoggeRythmRemoteCommandPolicy()
 
     assertFalse(policy.permits(RemoteControllerProfile.INTERNAL, Player.COMMAND_SET_SHUFFLE_MODE))
+    assertFalse(policy.permits(RemoteControllerProfile.INTERNAL, Player.COMMAND_SET_SPEED_AND_PITCH))
     assertTrue(policy.permits(RemoteControllerProfile.INTERNAL, Player.COMMAND_PLAY_PAUSE))
+    // playerCommands(INTERNAL) strips exactly this set from Media3's defaults
+    assertEquals(
+      setOf(Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_SPEED_AND_PITCH),
+      LoggeRythmRemoteCommandPolicy.INTERNAL_DENIED_COMMANDS,
+    )
   }
 
   @Test

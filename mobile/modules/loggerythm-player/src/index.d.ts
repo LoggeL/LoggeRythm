@@ -101,11 +101,6 @@ export interface LoudnessConfigState {
   currentGainDb: number;
 }
 
-export interface PlaybackSpeedState {
-  speed: number;
-  pitch: number;
-}
-
 export interface CrossfadeConfig {
   enabled: boolean;
   durationSec: number;
@@ -325,8 +320,6 @@ export interface LoggeRythmPlayerNativeSpec {
   setSoundProfilePerDevice(perDevice: boolean): Promise<SoundRouteState>;
   getLoudnessConfig(): Promise<LoudnessConfigState>;
   setLoudnessConfig(enabled: boolean, preset: LoudnessPresetName): Promise<LoudnessConfigState>;
-  getPlaybackSpeed(): Promise<PlaybackSpeedState>;
-  setPlaybackSpeed(speed: number, pitch: number): Promise<PlaybackSpeedState>;
   getCrossfadeConfig(): Promise<CrossfadeConfig>;
   setCrossfadeConfig(enabled: boolean, durationSec: number): Promise<CrossfadeConfig>;
   getDjTransitionsEnabled(): Promise<boolean>;

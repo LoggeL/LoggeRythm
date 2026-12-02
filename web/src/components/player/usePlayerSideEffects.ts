@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { usePlayerStore, currentTrack } from "@/store/player";
-import { useAudioEffectsStore } from "@/store/audioEffects";
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
@@ -207,14 +206,13 @@ const MEDIA_SESSION_ACTIONS: MediaSessionAction[] = [
 export function buildMediaPositionState(
   duration: number,
   position: number,
-  playbackRate: number,
 ): MediaPositionState | null {
   if (!Number.isFinite(duration) || duration <= 0) return null;
   if (!Number.isFinite(position)) return null;
-  if (!Number.isFinite(playbackRate) || playbackRate <= 0) return null;
   return {
     duration,
-    playbackRate,
+    // Playback always runs at normal speed (no user-facing speed setting).
+    playbackRate: 1,
     position: Math.max(0, Math.min(position, duration)),
   };
 }
@@ -225,7 +223,6 @@ function useMediaSession() {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const duration = usePlayerStore((s) => s.duration);
   const seekTo = usePlayerStore((s) => s.seekTo);
-  const playbackRate = useAudioEffectsStore((s) => s.playbackRate);
 
   useEffect(() => {
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
@@ -310,7 +307,6 @@ function useMediaSession() {
       const payload = buildMediaPositionState(
         state.duration || track.duration_sec || 0,
         pos,
-        useAudioEffectsStore.getState().playbackRate,
       );
       if (!payload) return;
       navigator.mediaSession.setPositionState(payload);
@@ -319,7 +315,7 @@ function useMediaSession() {
     if (!isPlaying) return;
     const interval = window.setInterval(publishPosition, 5_000);
     return () => window.clearInterval(interval);
-  }, [track, duration, isPlaying, seekTo, playbackRate]);
+  }, [track, duration, isPlaying, seekTo]);
 }
 
 /** Sleep timer: pause when the deadline passes. */

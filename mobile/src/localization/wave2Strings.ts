@@ -28,9 +28,6 @@ export interface Wave2Strings {
     loudnessTitle: string;
     loudnessEnabled: string;
     loudnessPresets: Record<LoudnessPresetName, string>;
-    speedTitle: string;
-    speedValue: (speed: number) => string;
-    pitchReset: string;
     qualityTitle: string;
     qualitySubtitle: string;
     qualityOptions: Record<AudioQualityTier, { label: string; hint: string }>;
@@ -405,9 +402,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
         normal: 'Normal',
         loud: 'Laut',
       },
-      speedTitle: 'Wiedergabegeschwindigkeit',
-      speedValue: (speed) => `${speed.toFixed(2).replace(/\.00$/, '')}×`,
-      pitchReset: 'Tonhöhe zurücksetzen',
       qualityTitle: 'Audio-Qualität',
       qualitySubtitle: 'Gilt für neue Streams und Offline-Downloads.',
       qualityOptions: {
@@ -820,9 +814,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
         normal: 'Normal',
         loud: 'Loud',
       },
-      speedTitle: 'Playback Speed',
-      speedValue: (speed) => `${speed.toFixed(2).replace(/\.00$/, '')}×`,
-      pitchReset: 'Reset pitch',
       qualityTitle: 'Audio Quality',
       qualitySubtitle: 'Applies to new streams and offline downloads.',
       qualityOptions: {

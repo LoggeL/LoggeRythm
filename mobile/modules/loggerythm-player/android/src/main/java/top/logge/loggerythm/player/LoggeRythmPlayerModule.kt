@@ -1008,37 +1008,6 @@ class LoggeRythmPlayerModule(
   }
 
   @ReactMethod
-  fun getPlaybackSpeed(promise: Promise) {
-    withController(promise) {
-      settleOnMain(promise) {
-        playbackSpeedMap(LoggeRythmAudioCraftServiceBridge.requireControl().getPlaybackSpeed())
-      }
-    }
-  }
-
-  @ReactMethod
-  fun setPlaybackSpeed(speed: Double, pitch: Double, promise: Promise) {
-    if (!speed.isFinite()) {
-      reject(promise, LoggeRythmAudioEffectException("playback-speed-invalid"))
-      return
-    }
-    if (!pitch.isFinite()) {
-      reject(promise, LoggeRythmAudioEffectException("playback-pitch-invalid"))
-      return
-    }
-    withController(promise) {
-      settleOnMain(promise) {
-        playbackSpeedMap(
-          LoggeRythmAudioCraftServiceBridge.requireControl().setPlaybackSpeed(
-            speed.toFloat(),
-            pitch.toFloat(),
-          ),
-        )
-      }
-    }
-  }
-
-  @ReactMethod
   fun getCrossfadeConfig(promise: Promise) {
     withController(promise) {
       settleOnMain(promise) {
@@ -2057,11 +2026,6 @@ class LoggeRythmPlayerModule(
     putInt("currentBoostMb", state.currentBoostMb)
     putDouble("currentVolumeScale", state.currentVolumeScale.toDouble())
     putDouble("currentGainDb", state.currentGainDb)
-  }
-
-  private fun playbackSpeedMap(state: LoggeRythmPlaybackSpeedState): WritableMap = Arguments.createMap().apply {
-    putDouble("speed", state.speed.toDouble())
-    putDouble("pitch", state.pitch.toDouble())
   }
 
   private fun crossfadeConfigMap(config: LoggeRythmCrossfadeConfig): WritableMap = Arguments.createMap().apply {

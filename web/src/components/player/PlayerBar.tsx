@@ -249,7 +249,6 @@ function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
   const preset = useAudioEffectsStore((s) => s.preset);
   const bands = useAudioEffectsStore((s) => s.bands);
   const compressorEnabled = useAudioEffectsStore((s) => s.compressorEnabled);
-  const playbackRate = useAudioEffectsStore((s) => s.playbackRate);
   const audioEffectsOpen = useUiModalsStore((s) => s.audioEffectsOpen);
   const sleep = useSleepTimerStatus();
 
@@ -262,28 +261,25 @@ function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
     preset,
     bands,
     compressorEnabled,
-    playbackRate,
   });
-  const speedChanged = Math.abs(playbackRate - 1) > 0.001;
   const anyActive = effectsActive || sleep.armed;
 
   const activeParts: string[] = [];
   if (eqEnabled) activeParts.push(`EQ: ${EQ_PRESET_LABELS[preset]}`);
   if (compressorEnabled) activeParts.push("Kompressor");
-  if (speedChanged) activeParts.push(`${playbackRate}×`);
   if (sleep.armed) {
     activeParts.push(
       sleep.sleepAt != null ? `Sleep-Timer ${sleep.remaining}` : "Sleep-Timer (Titelende)",
     );
   }
 
-  const label = meta ? `Audioqualität: ${meta.label}` : "Klang, Tempo & Sleep-Timer";
+  const label = meta ? `Audioqualität: ${meta.label}` : "Klang & Sleep-Timer";
   const detail =
     activeParts.length > 0
       ? `${activeParts.join(" · ")}${meta ? ` · ${meta.detail}` : ""}`
       : meta
-        ? `${meta.detail} · Equalizer, Tempo & Sleep-Timer`
-        : "Equalizer, Kompressor, Tempo & Sleep-Timer";
+        ? `${meta.detail} · Equalizer & Sleep-Timer`
+        : "Equalizer, Kompressor & Sleep-Timer";
   const ariaLabel = activeParts.length > 0 ? `${label} (${activeParts.join(", ")})` : label;
 
   const tone =
@@ -313,11 +309,6 @@ function QualityBadge({ offlineOnly }: { offlineOnly: boolean }) {
           <AudioQualityIcon quality={quality} width={14} height={14} aria-hidden="true" />
         ) : (
           <QualityHighIcon width={14} height={14} aria-hidden="true" />
-        )}
-        {speedChanged && (
-          <span className="font-mono text-[10px] font-semibold leading-none tabular-nums">
-            {playbackRate}×
-          </span>
         )}
         {sleep.armed && (
           <span

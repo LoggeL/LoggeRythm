@@ -32,6 +32,7 @@ const {
   buildEqualPowerCrossfadeCurves,
   computeCrossfadeWallDuration,
   equalPowerWeights,
+  hasLegacyAudioEffectsFields,
   isAudioEffectsActive,
   validateAudioEffects,
 } = await import("../src/lib/audioEffects.ts");
@@ -87,19 +88,30 @@ test("validateAudioEffects validates strictly and fails loudly on malformed stor
     preset: "bass",
     bands: [6, 3.5, -1, 0.5, 1.5],
     compressorEnabled: false,
-    playbackRate: 1.25,
   });
   assert.equal(valid.preset, "bass");
   assert.equal(isAudioEffectsActive(DEFAULT_AUDIO_EFFECTS), false);
   assert.equal(isAudioEffectsActive(valid), true);
   assert.equal(isAudioEffectsActive({ ...DEFAULT_AUDIO_EFFECTS, compressorEnabled: true }), true);
-  assert.equal(isAudioEffectsActive({ ...DEFAULT_AUDIO_EFFECTS, playbackRate: 1.5 }), true);
+  assert.equal("playbackRate" in DEFAULT_AUDIO_EFFECTS, false);
 
   assert.throws(() => validateAudioEffects(null), new RegExp(AUDIO_EFFECTS_STORAGE_KEY));
   assert.throws(() => validateAudioEffects({ ...DEFAULT_AUDIO_EFFECTS, preset: "metal" }), /Unbekanntes EQ-Preset/);
   assert.throws(() => validateAudioEffects({ ...DEFAULT_AUDIO_EFFECTS, bands: [0, 0, 0] }), /genau 5 Werte/);
   assert.throws(() => validateAudioEffects({ ...DEFAULT_AUDIO_EFFECTS, bands: [15, 0, 0, 0, 0] }), /zwischen -12 und 12/);
-  assert.throws(() => validateAudioEffects({ ...DEFAULT_AUDIO_EFFECTS, playbackRate: 4 }), /Wiedergabegeschwindigkeit/);
+});
+
+test("validateAudioEffects accepts and drops the removed legacy playbackRate field", () => {
+  for (const legacyRate of [1.5, 0.75, 1, 4, "fast", null]) {
+    const legacy = { ...DEFAULT_AUDIO_EFFECTS, eqEnabled: true, preset: "vocal", bands: [...EQ_PRESET_GAINS.vocal], playbackRate: legacyRate };
+    assert.equal(hasLegacyAudioEffectsFields(legacy), true);
+    const parsed = validateAudioEffects(legacy);
+    assert.equal("playbackRate" in parsed, false);
+    assert.equal(parsed.preset, "vocal");
+    assert.equal(parsed.eqEnabled, true);
+  }
+  assert.equal(hasLegacyAudioEffectsFields(DEFAULT_AUDIO_EFFECTS), false);
+  assert.equal(hasLegacyAudioEffectsFields(null), false);
 });
 
 test("useAudioEffectsStore manages presets, custom bands, persistence, hydration and fail-loud corruption", () => {
@@ -122,9 +134,7 @@ test("useAudioEffectsStore manages presets, custom bands, persistence, hydration
   assert.equal(store().bands[4], EQ_MIN_DB);
   assert.throws(() => store().setBandGain(99, 2), RangeError);
 
-  store().setPlaybackRate(1.5);
-  assert.equal(store().playbackRate, 1.5);
-  assert.throws(() => store().setPlaybackRate(0.1), RangeError);
+  assert.equal("setPlaybackRate" in store(), false);
 
   // Persist round-trip via fresh hydration.
   const persisted = saved.get(AUDIO_EFFECTS_STORAGE_KEY);
@@ -133,13 +143,13 @@ test("useAudioEffectsStore manages presets, custom bands, persistence, hydration
   store().hydrate();
   assert.equal(store().hydrated, true);
   assert.equal(store().preset, "custom");
-  assert.equal(store().playbackRate, 1.5);
+  assert.equal("playbackRate" in store(), false);
 
   store().reset();
   assert.deepEqual(store().bands, [...DEFAULT_AUDIO_EFFECTS.bands]);
   assert.equal(store().eqEnabled, false);
   assert.equal(store().compressorEnabled, false);
-  assert.equal(store().playbackRate, 1);
+  assert.equal("playbackRate" in JSON.parse(saved.get(AUDIO_EFFECTS_STORAGE_KEY)), false);
 
   // Corrupt persisted settings fail loudly during hydrate instead of silently resetting.
   saved.set(AUDIO_EFFECTS_STORAGE_KEY, JSON.stringify({ ...DEFAULT_AUDIO_EFFECTS, preset: "broken" }));
@@ -147,16 +157,50 @@ test("useAudioEffectsStore manages presets, custom bands, persistence, hydration
   assert.throws(() => store().hydrate(), /Unbekanntes EQ-Preset/);
 });
 
-test("computeCrossfadeWallDuration scales crossfade window by playbackRate and clamps to remaining media", () => {
-  assert.equal(computeCrossfadeWallDuration(6, 6, 1), 6);
-  // At 2x speed, 6 media seconds take 3 wall-clock seconds so outgoing doesn't finish mid-fade.
-  assert.equal(computeCrossfadeWallDuration(6, 6, 2), 3);
-  // At 0.75x speed, 6 media seconds take 8 wall-clock seconds.
-  assert.equal(computeCrossfadeWallDuration(6, 6, 0.75), 8);
-  // Late trigger with only 4 media seconds remaining clamps to 4 / rate wall seconds.
-  assert.equal(computeCrossfadeWallDuration(6, 4, 2), 2);
+test("hydrate migrates a speed saved by older versions back to normal speed exactly once", () => {
+  const store = () => useAudioEffectsStore.getState();
+  saved.set(
+    AUDIO_EFFECTS_STORAGE_KEY,
+    JSON.stringify({ ...DEFAULT_AUDIO_EFFECTS, eqEnabled: true, preset: "bass", bands: [...EQ_PRESET_GAINS.bass], playbackRate: 1.75 }),
+  );
+  store().hydrate();
+  assert.equal(store().hydrated, true);
+  assert.equal(store().preset, "bass");
+  assert.equal("playbackRate" in store(), false);
+  // The obsolete key is removed from storage while all other settings survive.
+  const rewritten = JSON.parse(saved.get(AUDIO_EFFECTS_STORAGE_KEY));
+  assert.equal("playbackRate" in rewritten, false);
+  assert.deepEqual(rewritten, {
+    eqEnabled: true,
+    preset: "bass",
+    bands: [...EQ_PRESET_GAINS.bass],
+    compressorEnabled: false,
+  });
 
-  assert.throws(() => computeCrossfadeWallDuration(0, 6, 1), RangeError);
-  assert.throws(() => computeCrossfadeWallDuration(6, 0, 1), RangeError);
-  assert.throws(() => computeCrossfadeWallDuration(6, 6, 0), RangeError);
+  // Already-migrated settings are not rewritten again.
+  const before = saved.get(AUDIO_EFFECTS_STORAGE_KEY);
+  let writes = 0;
+  const originalSet = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key, value) => {
+    writes += 1;
+    originalSet(key, value);
+  };
+  try {
+    useAudioEffectsStore.setState({ ...useAudioEffectsStore.getInitialState(), hydrated: false }, true);
+    store().hydrate();
+  } finally {
+    globalThis.localStorage.setItem = originalSet;
+  }
+  assert.equal(writes, 0);
+  assert.equal(saved.get(AUDIO_EFFECTS_STORAGE_KEY), before);
+});
+
+test("computeCrossfadeWallDuration runs the fade at normal speed and clamps to remaining media", () => {
+  assert.equal(computeCrossfadeWallDuration(6, 6), 6);
+  assert.equal(computeCrossfadeWallDuration(6, 20), 6);
+  // Late trigger with only 4 media seconds remaining clamps so the outgoing deck never ends mid-fade.
+  assert.equal(computeCrossfadeWallDuration(6, 4), 4);
+
+  assert.throws(() => computeCrossfadeWallDuration(0, 6), RangeError);
+  assert.throws(() => computeCrossfadeWallDuration(6, 0), RangeError);
 });

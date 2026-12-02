@@ -88,7 +88,6 @@ function snapshot(overrides: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
     repeatMode: 'off' as PlayerSnapshot['repeatMode'],
     shuffleEnabled: false,
     autoRadioEnabled: false,
-    playbackSpeed: 1,
     volume: 1,
     sleepTimer: null as unknown as PlayerSnapshot['sleepTimer'],
     queuePersistence: { contextShuffleEnabled: false, contextShuffleRestoreOrder: [] },

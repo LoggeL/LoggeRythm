@@ -1,10 +1,5 @@
 package top.logge.loggerythm.player
 
-internal data class LoggeRythmPlaybackSpeedState(
-  val speed: Float,
-  val pitch: Float,
-)
-
 /**
  * Service-side Audio Craft, Crossfade, Visualizer, and Remote Volume control interface owned by
  * [LoggeRythmMediaLibraryService]. Carries no URLs, cookies, or account credentials.
@@ -22,8 +17,6 @@ internal interface LoggeRythmAudioCraftServiceControl {
   fun setSoundProfilePerDevice(perDevice: Boolean): LoggeRythmSoundRouteState
   fun getLoudnessConfig(): LoggeRythmLoudnessState
   fun setLoudnessConfig(enabled: Boolean, preset: String): LoggeRythmLoudnessState
-  fun getPlaybackSpeed(): LoggeRythmPlaybackSpeedState
-  fun setPlaybackSpeed(speed: Float, pitch: Float): LoggeRythmPlaybackSpeedState
   fun getCrossfadeConfig(): LoggeRythmCrossfadeConfig
   fun setCrossfadeConfig(enabled: Boolean, durationSec: Double): LoggeRythmCrossfadeConfig
   fun getDjTransitionsEnabled(): Boolean

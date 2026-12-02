@@ -16,7 +16,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -506,17 +505,6 @@ class LoggeRythmMediaLibraryService :
         player.volume = volumeScale
       }
       return state
-    }
-
-    override fun getPlaybackSpeed(): LoggeRythmPlaybackSpeedState = LoggeRythmPlaybackSpeedState(
-      speed = player.playbackParameters.speed,
-      pitch = player.playbackParameters.pitch,
-    )
-
-    override fun setPlaybackSpeed(speed: Float, pitch: Float): LoggeRythmPlaybackSpeedState {
-      LoggeRythmAudioEffectsController.validatePlaybackParameters(speed, pitch)
-      player.playbackParameters = PlaybackParameters(speed, pitch)
-      return getPlaybackSpeed()
     }
 
     override fun getCrossfadeConfig(): LoggeRythmCrossfadeConfig = crossfadeController.currentConfig()

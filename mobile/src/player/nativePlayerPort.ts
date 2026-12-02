@@ -412,7 +412,6 @@ function snapshotsSemanticallyEqual(
     || left.repeatMode !== right.repeatMode
     || left.autoRadioEnabled !== right.autoRadioEnabled
     || left.shuffleEnabled !== right.shuffleEnabled
-    || left.playbackSpeed !== right.playbackSpeed
     || left.volume !== right.volume
     || left.progress.position !== right.progress.position
     || left.progress.duration !== right.progress.duration

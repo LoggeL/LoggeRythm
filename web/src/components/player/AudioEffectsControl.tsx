@@ -9,7 +9,6 @@ import {
   EQ_MAX_DB,
   EQ_MIN_DB,
   EQ_PRESET_LABELS,
-  PLAYBACK_SPEEDS,
   isAudioEffectsActive,
   type EqPresetKey,
 } from "@/lib/audioEffects";
@@ -148,16 +147,14 @@ export function AudioEffectsTrigger({
   const preset = useAudioEffectsStore((s) => s.preset);
   const bands = useAudioEffectsStore((s) => s.bands);
   const compressorEnabled = useAudioEffectsStore((s) => s.compressorEnabled);
-  const playbackRate = useAudioEffectsStore((s) => s.playbackRate);
   const open = useUiModalsStore((s) => s.audioEffectsOpen);
   const setOpen = useUiModalsStore((s) => s.setAudioEffectsOpen);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const active = isAudioEffectsActive({ eqEnabled, preset, bands, compressorEnabled, playbackRate });
-  const speedChanged = Math.abs(playbackRate - 1) > 0.001;
+  const active = isAudioEffectsActive({ eqEnabled, preset, bands, compressorEnabled });
   const label = active
-    ? `Klang & Tempo aktiv (${eqEnabled ? EQ_PRESET_LABELS[preset] : ""}${speedChanged ? ` ${playbackRate}×` : ""})`
-    : "Equalizer & Wiedergabegeschwindigkeit";
+    ? `Klang aktiv (${[eqEnabled ? EQ_PRESET_LABELS[preset] : "", compressorEnabled ? "Kompressor" : ""].filter(Boolean).join(", ")})`
+    : "Equalizer & Klang";
 
   return (
     <button
@@ -170,14 +167,11 @@ export function AudioEffectsTrigger({
       aria-expanded={open}
       aria-pressed={active || open}
       title={label}
-      className={`action-icon relative ${speedChanged && !compact ? "w-auto px-2 gap-1" : compact ? "h-10 w-10" : "h-9 w-9"} ${
+      className={`action-icon relative ${compact ? "h-10 w-10" : "h-9 w-9"} ${
         active ? "text-accent" : ""
       } ${className}`}
     >
       <SlidersIcon width={17} height={17} aria-hidden="true" />
-      {speedChanged && !compact && (
-        <span className="font-mono text-[10.5px] font-semibold tabular-nums">{playbackRate}×</span>
-      )}
       {active && (
         <span
           aria-hidden="true"
@@ -207,12 +201,10 @@ function AudioEffectsPopover({
   const preset = useAudioEffectsStore((s) => s.preset);
   const bands = useAudioEffectsStore((s) => s.bands);
   const compressorEnabled = useAudioEffectsStore((s) => s.compressorEnabled);
-  const playbackRate = useAudioEffectsStore((s) => s.playbackRate);
   const setEqEnabled = useAudioEffectsStore((s) => s.setEqEnabled);
   const applyPreset = useAudioEffectsStore((s) => s.applyPreset);
   const setBandGain = useAudioEffectsStore((s) => s.setBandGain);
   const setCompressorEnabled = useAudioEffectsStore((s) => s.setCompressorEnabled);
-  const setPlaybackRate = useAudioEffectsStore((s) => s.setPlaybackRate);
   const reset = useAudioEffectsStore((s) => s.reset);
   const { data: me } = useMe();
   const qc = useQueryClient();
@@ -278,7 +270,7 @@ function AudioEffectsPopover({
 
   if (typeof document === "undefined") return null;
 
-  const active = isAudioEffectsActive({ eqEnabled, preset, bands, compressorEnabled, playbackRate });
+  const active = isAudioEffectsActive({ eqEnabled, preset, bands, compressorEnabled });
 
   return createPortal(
     <>
@@ -287,7 +279,7 @@ function AudioEffectsPopover({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Klang, Tempo & Sleep-Timer"
+        aria-label="Klang & Sleep-Timer"
         className="pop-in scroll-area fixed inset-x-0 bottom-0 z-[130] flex max-h-[84dvh] flex-col gap-3 overflow-y-auto rounded-t-[var(--radius-panel)] border border-hairline bg-panel p-4 shadow-[0_24px_60px_rgb(0_0_0/0.65)] sm:inset-auto sm:w-[23rem] sm:rounded-[var(--radius-panel)]"
       >
         <div className="flex items-center justify-between gap-2">
@@ -403,27 +395,6 @@ function AudioEffectsPopover({
         {me?.is_approved && settingsQuery.data && settingsQuery.data.private_session_until !== undefined && (
           <PrivateSessionSection settings={settingsQuery.data} />
         )}
-
-        {/* Playback Speed */}
-        <div className="space-y-2 border-t border-hairline pt-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-foreground">Geschwindigkeit</span>
-            <span className="font-mono text-xs tabular-nums text-muted">{playbackRate}×</span>
-          </div>
-          <div role="group" aria-label="Wiedergabegeschwindigkeit" className="grid grid-cols-6 gap-1">
-            {PLAYBACK_SPEEDS.map((rate) => (
-              <button
-                key={rate}
-                type="button"
-                aria-pressed={Math.abs(playbackRate - rate) < 0.001}
-                onClick={() => setPlaybackRate(rate)}
-                className="filter-chip min-h-8 px-1 font-mono text-[11px] tabular-nums"
-              >
-                {rate}×
-              </button>
-            ))}
-          </div>
-        </div>
 
         {/* Streaming Audio Quality */}
         {me?.is_approved && settingsQuery.data && (

@@ -168,20 +168,6 @@ export function applyAudioEffects(settings: AudioEffectsSettings): void {
   syncEffectsToGraph();
 }
 
-/** Set playback speed on an audio deck (preserving pitch when supported). */
-export function applyPlaybackRate(el: HTMLAudioElement | null, rate: number): void {
-  if (!el) return;
-  if (!Number.isFinite(rate) || rate < 0.5 || rate > 2.5) {
-    throw new RangeError(`Playback rate must be between 0.5 and 2.5; received ${rate}.`);
-  }
-  if (el.playbackRate !== rate) el.playbackRate = rate;
-  if (el.defaultPlaybackRate !== rate) el.defaultPlaybackRate = rate;
-  const mediaWithPitch = el as HTMLAudioElement & { preservesPitch?: boolean };
-  if ("preservesPitch" in mediaWithPitch) {
-    mediaWithPitch.preservesPitch = true;
-  }
-}
-
 /**
  * Set an element's output volume (0..1) and its contribution to the shared
  * analyser (0..1), cancelling any active gain automation first.

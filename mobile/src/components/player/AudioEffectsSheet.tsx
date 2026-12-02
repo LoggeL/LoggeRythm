@@ -19,17 +19,14 @@ import {
   getBassBoostState,
   getEqualizerState,
   getLoudnessConfig,
-  getPlaybackSpeed,
   getSoundRouteState,
   isNativeAudioCraftAvailable,
   LOUDNESS_PRESETS,
-  PLAYBACK_SPEED_PRESETS,
   setBassBoost,
   setEqualizerBandLevel,
   setEqualizerEnabled,
   setEqualizerPreset,
   setLoudnessConfig,
-  setPlaybackSpeed,
   setSoundProfilePerDevice,
   subscribeSoundRouteEvents,
   type BassBoostState,
@@ -37,7 +34,6 @@ import {
   type EqualizerState,
   type LoudnessConfig,
   type LoudnessPreset,
-  type PlaybackSpeedState,
   type SoundRouteState,
 } from '../../player/nativeAudioCraft';
 import { soundRouteLabel } from '../../player/soundRoute';
@@ -128,7 +124,7 @@ export interface AudioEffectsSheetProps {
 
 /**
  * Full Native Audio Craft sheet: 5-band Equalizer with presets, Bass Boost,
- * Loudness Normalization (LoudnessEnhancer), Playback Speed/Pitch, and Stream Quality.
+ * Loudness Normalization (LoudnessEnhancer), and Stream Quality.
  */
 export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
   const haptics = useHaptics();
@@ -143,7 +139,6 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
   const [eqState, setEqState] = useState<EqualizerState | null>(null);
   const [bassState, setBassState] = useState<BassBoostState | null>(null);
   const [loudnessState, setLoudnessState] = useState<LoudnessConfig | null>(null);
-  const [speedState, setSpeedState] = useState<PlaybackSpeedState>({ speed: 1.0, pitch: 1.0 });
   const [routeState, setRouteState] = useState<SoundRouteState | null>(null);
 
   useEffect(() => {
@@ -153,15 +148,13 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       getEqualizerState(),
       getBassBoostState(),
       getLoudnessConfig(),
-      getPlaybackSpeed(),
       getSoundRouteState(),
     ])
-      .then(([eq, bass, loudness, speed, route]) => {
+      .then(([eq, bass, loudness, route]) => {
         if (cancelled) return;
         setEqState(eq);
         setBassState(bass);
         setLoudnessState(loudness);
-        setSpeedState(speed);
         setRouteState(route);
         setError(null);
       })
@@ -501,35 +494,6 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
                 ))}
               </View>
             ) : null}
-          </View>
-
-          <ListSeparator />
-
-          {/* Playback Speed */}
-          <View style={styles.section}>
-            <View style={styles.toggleRow}>
-              <AppText variant="bodyStrong">{wave2Strings.audioEffects.speedTitle}</AppText>
-              <AppText variant="caption" color="accent">
-                {wave2Strings.audioEffects.speedValue(speedState.speed)}
-              </AppText>
-            </View>
-            <View style={styles.chipRow}>
-              {PLAYBACK_SPEED_PRESETS.map((rate) => (
-                <FilterChip
-                  key={rate}
-                  testID={`audio-speed-${String(rate).replace('.', '_')}`}
-                  label={wave2Strings.audioEffects.speedValue(rate)}
-                  selected={Math.abs(speedState.speed - rate) < 0.01}
-                  onPress={() => {
-                    haptics.trigger('tap');
-                    void runUpdate(
-                      () => setPlaybackSpeed(rate, speedState.pitch),
-                      setSpeedState,
-                    );
-                  }}
-                />
-              ))}
-            </View>
           </View>
         </>
       )}

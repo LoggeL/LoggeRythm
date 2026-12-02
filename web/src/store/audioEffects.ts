@@ -8,6 +8,7 @@ import {
   EQ_MAX_DB,
   EQ_MIN_DB,
   EQ_PRESET_GAINS,
+  hasLegacyAudioEffectsFields,
   validateAudioEffects,
   type AudioEffectsSettings,
   type EqPresetKey,
@@ -21,7 +22,6 @@ interface AudioEffectsState extends AudioEffectsSettings {
   applyPreset: (preset: Exclude<EqPresetKey, "custom">) => void;
   setBandGain: (index: number, db: number) => void;
   setCompressorEnabled: (enabled: boolean) => void;
-  setPlaybackRate: (rate: number) => void;
   reset: () => void;
 }
 
@@ -36,7 +36,6 @@ function snapshot(state: AudioEffectsSettings): AudioEffectsSettings {
     preset: state.preset,
     bands: [...state.bands] as [number, number, number, number, number],
     compressorEnabled: state.compressorEnabled,
-    playbackRate: state.playbackRate,
   };
 }
 
@@ -52,6 +51,12 @@ export const useAudioEffectsStore = create<AudioEffectsState>((set, get) => ({
       return;
     }
     const validated = validateAudioEffects(raw);
+    if (hasLegacyAudioEffectsFields(raw)) {
+      // One-time migration: the user-facing playback speed was removed. Rewrite
+      // the stored settings without the obsolete "playbackRate" key so a speed
+      // saved by an older version can never resurface; audio runs at 1.0x.
+      persistSettings(validated);
+    }
     set({ ...validated, hydrated: true });
   },
 
@@ -93,15 +98,6 @@ export const useAudioEffectsStore = create<AudioEffectsState>((set, get) => ({
 
   setCompressorEnabled: (compressorEnabled) => {
     const next = { ...snapshot(get()), compressorEnabled };
-    persistSettings(next);
-    set(next);
-  },
-
-  setPlaybackRate: (playbackRate) => {
-    if (!Number.isFinite(playbackRate) || playbackRate < 0.5 || playbackRate > 2.5) {
-      throw new RangeError(`Wiedergabegeschwindigkeit muss zwischen 0.5 und 2.5 liegen; erhalten: ${playbackRate}.`);
-    }
-    const next = { ...snapshot(get()), playbackRate };
     persistSettings(next);
     set(next);
   },

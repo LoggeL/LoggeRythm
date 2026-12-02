@@ -370,13 +370,6 @@ interface PlayerState {
   _startTransition: (input: StartTransitionInput) => number;
   /** Update the normalized 0..1 progress snapshot for an active transition. */
   _updateTransitionProgress: (id: number, progress: number) => void;
-  /** Reschedule wall-clock timing after a mid-transition playbackRate change. */
-  _rescheduleTransitionTiming: (
-    id: number,
-    startedAtMs: number,
-    durationMs: number,
-    progress: number,
-  ) => void;
   /** Cancel an active transition (optionally scoped to a specific ID). */
   _cancelTransition: (id?: number) => void;
   _setBuffering: (b: boolean) => void;
@@ -1162,21 +1155,6 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           transition: {
             ...active,
-            progress,
-          },
-        });
-      },
-      _rescheduleTransitionTiming: (id, startedAtMs, durationMs, progress) => {
-        assertValidTransitionId(id);
-        assertValidTransitionTiming(startedAtMs, durationMs);
-        assertValidTransitionProgress(progress);
-        const active = get().transition;
-        if (!active || active.id !== id) return;
-        set({
-          transition: {
-            ...active,
-            startedAtMs,
-            durationMs,
             progress,
           },
         });

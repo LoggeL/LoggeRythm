@@ -42,7 +42,7 @@ internal class LoggeRythmRemoteCommandPolicy {
   fun playerCommands(profile: RemoteControllerProfile): Player.Commands {
     if (profile == RemoteControllerProfile.INTERNAL) {
       return MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-        .remove(Player.COMMAND_SET_SHUFFLE_MODE)
+        .removeAll(*INTERNAL_DENIED_COMMANDS.toIntArray())
         .build()
     }
     return Player.Commands.Builder()
@@ -131,7 +131,7 @@ internal class LoggeRythmRemoteCommandPolicy {
   }
 
   fun permits(profile: RemoteControllerProfile, playerCommand: Int): Boolean = when (profile) {
-    RemoteControllerProfile.INTERNAL -> playerCommand != Player.COMMAND_SET_SHUFFLE_MODE
+    RemoteControllerProfile.INTERNAL -> playerCommand !in INTERNAL_DENIED_COMMANDS
     RemoteControllerProfile.NOTIFICATION ->
       playerCommand in playerCommandCodes(profile) &&
         playerCommand !in PLATFORM_MIRROR_ONLY_COMMANDS
@@ -140,6 +140,16 @@ internal class LoggeRythmRemoteCommandPolicy {
   }
 
   companion object {
+    /**
+     * Commands even the app's own controller may not use: global shuffle has its own queue path,
+     * and playback always runs at speed 1 and pitch 1 (there is no user speed setting; only the
+     * crossfade and DJ engines touch their own deck players' parameters, never through a controller).
+     */
+    val INTERNAL_DENIED_COMMANDS: Set<Int> = setOf(
+      Player.COMMAND_SET_SHUFFLE_MODE,
+      Player.COMMAND_SET_SPEED_AND_PITCH,
+    )
+
     /** Advertised on the platform session for legacy hosts, never usable by notifications. */
     val PLATFORM_MIRROR_ONLY_COMMANDS: Set<Int> = setOf(Player.COMMAND_SET_MEDIA_ITEM)
   }

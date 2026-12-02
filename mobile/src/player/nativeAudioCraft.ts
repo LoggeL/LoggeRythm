@@ -17,7 +17,6 @@ import type {
   LoggeRythmPlayerNativeSpec,
   LoudnessConfigState,
   LoudnessPresetName,
-  PlaybackSpeedState,
   ReleaseNotificationBatch,
   ReleaseNotificationsAccess,
   ReleaseNotifyRunOutcome,
@@ -51,7 +50,6 @@ export type {
   EqualizerState,
   LoudnessConfigState,
   LoudnessPresetName,
-  PlaybackSpeedState,
   ReleaseNotificationsAccess,
   RemoteVolumeChangeEvent,
   RemoteVolumeState,
@@ -73,7 +71,6 @@ export const EQUALIZER_PRESET_NAMES: readonly EqualizerPresetName[] = [
   'late_night',
 ] as const;
 
-export const PLAYBACK_SPEED_PRESETS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0] as const;
 export const LOUDNESS_PRESETS: readonly LoudnessPreset[] = ['quiet', 'normal', 'loud'] as const;
 
 function resolveNativePlayer(): Partial<LoggeRythmPlayerNativeSpec> | null {
@@ -173,20 +170,6 @@ export function setLoudnessConfig(
   preset: LoudnessPreset,
 ): Promise<LoudnessConfig> {
   return requireMethod('setLoudnessConfig')(enabled, preset);
-}
-
-export function getPlaybackSpeed(): Promise<PlaybackSpeedState> {
-  return requireMethod('getPlaybackSpeed')();
-}
-
-export function setPlaybackSpeed(speed: number, pitch = 1.0): Promise<PlaybackSpeedState> {
-  if (!Number.isFinite(speed) || speed < 0.25 || speed > 3.0) {
-    throw new Error(`Playback speed must be between 0.25 and 3.0, got ${String(speed)}`);
-  }
-  if (!Number.isFinite(pitch) || pitch < 0.5 || pitch > 2.0) {
-    throw new Error(`Playback pitch must be between 0.5 and 2.0, got ${String(pitch)}`);
-  }
-  return requireMethod('setPlaybackSpeed')(speed, pitch);
 }
 
 export function getCrossfadeConfig(): Promise<CrossfadeConfig> {

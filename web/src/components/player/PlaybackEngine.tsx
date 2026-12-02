@@ -15,7 +15,6 @@ import {
   releaseAnalyser,
   applyVolume,
   applyAudioEffects,
-  applyPlaybackRate,
   scheduleDeckGainCurve,
   rampOutputGain,
   perceptualVolume,
@@ -28,7 +27,6 @@ import {
 import {
   classifyCrossfadePlan,
   computeCueAwareCrossfade,
-  computeRescheduledCrossfadeTiming,
 } from "@/lib/audioIntelligence";
 import { useTrackAudioMeta } from "@/hooks/useTrackAudioMeta";
 import { useAudioEffectsStore } from "@/store/audioEffects";
@@ -102,8 +100,6 @@ interface CrossfadeRun {
   incomingId: string;
   targetIndex: number;
   kind: TrackTransitionKind;
-  fadeMediaSec: number;
-  playbackRate: number;
   outgoingLoudnessGain: number;
   incomingLoudnessGain: number;
   durationSec: number;
@@ -276,7 +272,6 @@ export default function PlaybackEngine() {
   const eqPreset = useAudioEffectsStore((s) => s.preset);
   const eqBands = useAudioEffectsStore((s) => s.bands);
   const compressorEnabled = useAudioEffectsStore((s) => s.compressorEnabled);
-  const playbackRate = useAudioEffectsStore((s) => s.playbackRate);
 
   useEffect(() => {
     try {
@@ -292,74 +287,8 @@ export default function PlaybackEngine() {
       preset: eqPreset,
       bands: eqBands,
       compressorEnabled,
-      playbackRate,
     });
-  }, [eqEnabled, eqPreset, eqBands, compressorEnabled, playbackRate]);
-
-  useEffect(() => {
-    applyPlaybackRate(deckA.current, playbackRate);
-    applyPlaybackRate(deckB.current, playbackRate);
-    const run = crossfadeRun.current;
-    if (!run || run.cancelled || run.transitionId === null || run.playbackRate === playbackRate) {
-      return;
-    }
-    const now = performance.now();
-    const remainingMedia =
-      Number.isFinite(run.outgoing.duration) && run.outgoing.duration > 0
-        ? Math.max(0.05, run.outgoing.duration - run.outgoing.currentTime)
-        : Math.max(0.05, run.fadeMediaSec);
-    const rescheduled = computeRescheduledCrossfadeTiming({
-      fadeMediaSec: run.fadeMediaSec,
-      remainingMediaSec: remainingMedia,
-      playbackRate,
-      startedAtMs: run.startedAt,
-      durationSec: run.durationSec,
-      nowMs: now,
-    });
-    run.playbackRate = playbackRate;
-    if (rescheduled.completed) {
-      run.completeHandoff();
-      return;
-    }
-    run.durationSec = rescheduled.durationSec;
-    run.startedAt = rescheduled.startedAtMs;
-    usePlayerStore
-      .getState()
-      ._rescheduleTransitionTiming(
-        run.transitionId,
-        rescheduled.startedAtMs,
-        rescheduled.durationSec * 1000,
-        rescheduled.progress,
-      );
-    if (run.usesWebAudioCurve) {
-      const state = usePlayerStore.getState();
-      const targetVolume = state.muted ? 0 : perceptualVolume(state.volume);
-      const outCurves = buildEqualPowerCrossfadeCurves(
-        48,
-        targetVolume * run.outgoingLoudnessGain,
-        targetVolume * run.incomingLoudnessGain,
-        rescheduled.progress,
-      );
-      const analysisCurves = buildEqualPowerCrossfadeCurves(48, 1, 1, rescheduled.progress);
-      scheduleDeckGainCurve(
-        run.outgoing,
-        outCurves.outgoing,
-        analysisCurves.outgoing,
-        rescheduled.remainingWallSec,
-      );
-      scheduleDeckGainCurve(
-        run.incoming,
-        outCurves.incoming,
-        analysisCurves.incoming,
-        rescheduled.remainingWallSec,
-      );
-      if (run.finishTimer !== null) window.clearTimeout(run.finishTimer);
-      run.finishTimer = window.setTimeout(
-        run.completeHandoff,
-        Math.max(50, Math.round(rescheduled.remainingWallSec * 1000)),
-      );
-    }
-  }, [playbackRate, activeIdx, track?.id]);
+  }, [eqEnabled, eqPreset, eqBands, compressorEnabled]);
 
   const next = usePlayerStore((s) => s.next);
   const _setCurrentTime = usePlayerStore((s) => s._setCurrentTime);
@@ -545,7 +474,6 @@ export default function PlaybackEngine() {
         el.dataset.gapless = "";
         el.dataset.prebuffer = "";
         el.currentTime = 0;
-        applyPlaybackRate(el, useAudioEffectsStore.getState().playbackRate);
         const state = usePlayerStore.getState();
         applyVolume(
           el,
@@ -703,7 +631,7 @@ export default function PlaybackEngine() {
       : crossfadeSeconds === 0
         ? "gapless"
         : "";
-    const prebufferWindowMediaSec = 12 * playbackRate;
+    const prebufferWindowMediaSec = 12;
     const shouldPrebuffer =
       !suppressLocalAudio &&
       prebufferMode !== "" &&
@@ -743,7 +671,6 @@ export default function PlaybackEngine() {
     idle.dataset.prebuffer = prebufferMode;
     idle.dataset.gapless = prebufferMode === "gapless" ? "1" : "";
     idle.currentTime = 0;
-    applyPlaybackRate(idle, useAudioEffectsStore.getState().playbackRate);
     applyVolume(idle, 0, 0);
     idle.load();
   }, [
@@ -760,7 +687,6 @@ export default function PlaybackEngine() {
     readyTrackId,
     duration,
     currentTime,
-    playbackRate,
   ]);
 
   // Crossfade: near the end of the active deck (using server-analyzed
@@ -823,12 +749,10 @@ export default function PlaybackEngine() {
       outgoingDurationSec: duration,
       plan: cuePlan,
     });
-    const initialRate = useAudioEffectsStore.getState().playbackRate;
     const initialRemainingMedia = Math.max(0.2, duration - currentTime);
     const initialWallSec = computeCrossfadeWallDuration(
       cuePlan.fadeMediaSec,
       initialRemainingMedia,
-      initialRate,
     );
     const run: CrossfadeRun = {
       outgoing,
@@ -839,8 +763,6 @@ export default function PlaybackEngine() {
       incomingId,
       targetIndex: nextIndex,
       kind: transitionKind,
-      fadeMediaSec: cuePlan.fadeMediaSec,
-      playbackRate: initialRate,
       outgoingLoudnessGain: trackLoudnessGain,
       incomingLoudnessGain,
       durationSec: initialWallSec,
@@ -889,7 +811,6 @@ export default function PlaybackEngine() {
         run.cancelCueSeek = null;
       };
     }
-    applyPlaybackRate(incoming, useAudioEffectsStore.getState().playbackRate);
     applyVolume(incoming, 0, 0);
 
     const completeHandoff = () => {
@@ -963,16 +884,14 @@ export default function PlaybackEngine() {
           return;
         }
 
-        const liveRate = useAudioEffectsStore.getState().playbackRate;
         const remainingMedia =
           Number.isFinite(outgoing.duration) && outgoing.duration > 0
             ? Math.max(0.1, outgoing.duration - outgoing.currentTime)
             : cuePlan.fadeMediaSec;
         const wallDurationSec = Math.max(
           0.1,
-          computeCrossfadeWallDuration(cuePlan.fadeMediaSec, remainingMedia, liveRate),
+          computeCrossfadeWallDuration(cuePlan.fadeMediaSec, remainingMedia),
         );
-        run.playbackRate = liveRate;
         run.durationSec = wallDurationSec;
         run.startedAt = performance.now();
         const targetVolume = state.muted ? 0 : perceptualVolume(state.volume);
@@ -1034,7 +953,7 @@ export default function PlaybackEngine() {
           return;
         }
 
-        // Non-Web-Audio fallback (still equal-power, wall-clock scaled by playbackRate).
+        // Non-Web-Audio fallback (still equal-power, wall-clock timed).
         run.timer = window.setInterval(() => {
           if (run.cancelled || crossfadeRun.current !== run) return;
           const live = usePlayerStore.getState();
@@ -1235,7 +1154,6 @@ export default function PlaybackEngine() {
         incoming.dataset.gapless = "";
         incoming.dataset.prebuffer = "";
         incoming.currentTime = 0;
-        applyPlaybackRate(incoming, useAudioEffectsStore.getState().playbackRate);
         applyVolume(incoming, targetVolume * incomingLoudnessGain, 1);
         activeIdxRef.current = incomingDeckIdx;
         const promoted = _crossfadeAdvance(

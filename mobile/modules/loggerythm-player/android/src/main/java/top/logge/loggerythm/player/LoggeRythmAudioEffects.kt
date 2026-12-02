@@ -535,18 +535,5 @@ internal class LoggeRythmAudioEffectsController {
     private const val TAG = "LoggeRythmAudioEffects"
     const val CUSTOM_PRESET = "custom"
     const val MAX_BASS_BOOST_STRENGTH = 1000
-    const val MIN_PLAYBACK_SPEED = 0.25f
-    const val MAX_PLAYBACK_SPEED = 3.0f
-    const val MIN_PLAYBACK_PITCH = 0.5f
-    const val MAX_PLAYBACK_PITCH = 2.0f
-
-    fun validatePlaybackParameters(speed: Float, pitch: Float) {
-      if (!speed.isFinite() || speed < MIN_PLAYBACK_SPEED || speed > MAX_PLAYBACK_SPEED) {
-        throw LoggeRythmAudioEffectException("playback-speed-invalid")
-      }
-      if (!pitch.isFinite() || pitch < MIN_PLAYBACK_PITCH || pitch > MAX_PLAYBACK_PITCH) {
-        throw LoggeRythmAudioEffectException("playback-pitch-invalid")
-      }
-    }
   }
 }

@@ -52,7 +52,6 @@ const sideEffectsUrl = await compileSource(
   {
     react: import.meta.resolve("react"),
     "@/store/player": moduleUrl("export const usePlayerStore = () => null; export const currentTrack = () => null;"),
-    "@/store/audioEffects": moduleUrl("export const useAudioEffectsStore = () => 1;"),
     "@/store/connect": moduleUrl("export const useConnectStore = { getState: () => ({}) };"),
     "@/store/uiModals": moduleUrl("export const useUiModalsStore = { getState: () => ({}) };"),
     "@/store/addToPlaylist": moduleUrl("export const openAddToPlaylist = () => {};"),
@@ -145,26 +144,25 @@ test("api.recordPlay forwards explicit Idempotency-Key and auto-generates unique
   assert.notEqual(auto1, auto2);
 });
 
-test("buildMediaPositionState clamps position to [0, duration] and rejects non-finite or non-positive inputs", () => {
-  assert.deepEqual(buildMediaPositionState(200, 45.5, 1.25), {
+test("buildMediaPositionState clamps position to [0, duration], always reports 1x speed and rejects non-finite or non-positive inputs", () => {
+  assert.deepEqual(buildMediaPositionState(200, 45.5), {
     duration: 200,
     position: 45.5,
-    playbackRate: 1.25,
+    playbackRate: 1,
   });
-  assert.deepEqual(buildMediaPositionState(200, 260, 1), {
+  assert.deepEqual(buildMediaPositionState(200, 260), {
     duration: 200,
     position: 200,
     playbackRate: 1,
   });
-  assert.deepEqual(buildMediaPositionState(200, -5, 1), {
+  assert.deepEqual(buildMediaPositionState(200, -5), {
     duration: 200,
     position: 0,
     playbackRate: 1,
   });
-  assert.equal(buildMediaPositionState(0, 0, 1), null);
-  assert.equal(buildMediaPositionState(Number.NaN, 10, 1), null);
-  assert.equal(buildMediaPositionState(200, Number.POSITIVE_INFINITY, 1), null);
-  assert.equal(buildMediaPositionState(200, 10, 0), null);
+  assert.equal(buildMediaPositionState(0, 0), null);
+  assert.equal(buildMediaPositionState(Number.NaN, 10), null);
+  assert.equal(buildMediaPositionState(200, Number.POSITIVE_INFINITY), null);
 });
 
 test("isManualScrollActive pauses auto-scroll until MANUAL_SCROLL_PAUSE_MS elapses", () => {
@@ -191,7 +189,7 @@ test("trackDrag serializes and parses dragged tracks and fails loudly on malform
 test("commandPaletteModel supports '>' command mode, own playlists, followed artists, and deduplication", () => {
   const commands = [
     { id: "sleep-30", label: "Sleep-Timer: 30 Minuten", detail: "Ausblenden", keywords: ["sleep", "timer", "30"] },
-    { id: "eq", label: "Equalizer & Tempo öffnen", detail: "5-Band-EQ", keywords: ["eq", "equalizer"] },
+    { id: "eq", label: "Equalizer & Klang öffnen", detail: "5-Band-EQ", keywords: ["eq", "equalizer"] },
   ];
   const ownPlaylists = [
     { id: 10, name: "Late Night Drive", track_count: 18, cover_url: null, is_public: false, owner_id: 1 },

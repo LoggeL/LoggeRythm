@@ -117,7 +117,6 @@ export interface PlayerSnapshot {
   shuffleEnabled: boolean;
   /** Device preference: a non-radio queue continues with song radio once it runs out. */
   autoRadioEnabled: boolean;
-  playbackSpeed: number;
   volume: number;
   sleepTimer: SleepTimerState;
   queuePersistence: Readonly<QueuePersistenceState>;

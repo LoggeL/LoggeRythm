@@ -13,7 +13,7 @@ import { MemoNowPlayingArtwork, MemoNowPlayingBackdrop } from './NowPlayingArtwo
 import { VisualizerStage } from './VisualizerStage';
 
 /**
- * Isolated Audio Craft (EQ/Bass/Loudness/Speed/Quality) trigger for
+ * Isolated Audio Craft (EQ/Bass/Loudness/Quality) trigger for
  * NowPlayingToolsBar, keeping NowPlayingToolsBar's own state hooks minimal.
  */
 export function NowPlayingAudioTools() {

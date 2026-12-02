@@ -346,7 +346,6 @@ export function createInitialPlayerSnapshot(): Readonly<PlayerSnapshot> {
     repeatMode: RepeatMode.Off,
     shuffleEnabled: false,
     autoRadioEnabled: false,
-    playbackSpeed: 1,
     volume: 1,
     sleepTimer: null,
     queuePersistence: {
@@ -379,7 +378,6 @@ export function serializePersistablePlayerState(snapshot: Readonly<PlayerSnapsho
     progress: snapshot.progress,
     repeatMode: snapshot.repeatMode,
     shuffleEnabled: snapshot.shuffleEnabled,
-    playbackSpeed: snapshot.playbackSpeed,
     volume: snapshot.volume,
     sleepTimer: snapshot.sleepTimer,
     queuePersistence: validateQueuePersistenceState(snapshot.queuePersistence),
