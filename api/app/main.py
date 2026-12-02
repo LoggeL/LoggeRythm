@@ -172,6 +172,7 @@ _PORTABLE_COLUMN_MIGRATIONS = (
     User.__table__.c.privacy_diagnostics_transitions,
     User.__table__.c.privacy_diagnostics_audio_performance,
     User.__table__.c.privacy_diagnostics_include_tracks,
+    User.__table__.c.private_session_until,
     User.__table__.c.google_sub,
     User.__table__.c.webauthn_user_handle,
     User.__table__.c.sessions_valid_after,

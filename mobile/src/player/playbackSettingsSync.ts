@@ -5,6 +5,7 @@ import {
   diagnosticsConsentFromSettings,
   NO_DIAGNOSTICS_CONSENT,
 } from '../diagnostics/diagnosticsConsent';
+import { resetPrivateSession, setPrivateSessionFromSettings } from './privateSession';
 import {
   resetAudioQualityPreference,
   setAudioQualityPreference,
@@ -84,6 +85,7 @@ export async function syncNativePlaybackSettings(
     reportSkipped('the account playback settings');
     return;
   }
+  setPrivateSessionFromSettings(settings);
   if (settings.preferred_quality !== undefined) {
     setAudioQualityPreference(settings.preferred_quality);
   }
@@ -127,6 +129,7 @@ export async function syncNativePlaybackSettings(
  */
 export function resetNativePlaybackSettings(): void {
   resetAudioQualityPreference();
+  resetPrivateSession();
   const craftLoad = loadNativeAudioCraft();
   void craftLoad
     .then((craft) => {

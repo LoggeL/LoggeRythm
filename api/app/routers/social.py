@@ -20,6 +20,7 @@ from ..db.session import SessionLocal, get_db
 from ..schemas.connect import DeviceType
 from ..schemas.track import Track
 from ..services import connect_hub, social_bus
+from ..services.private_session import private_session_active
 
 router = APIRouter(prefix="/api/social", tags=["social"])
 
@@ -62,6 +63,9 @@ def _build_activity_snapshot(db: Session) -> SocialActivityResponse:
 
     items: list[FriendActivityItem] = []
     for u in opted_in_users:
+        if private_session_active(u):
+            # Private listening session: never shown as "hört gerade".
+            continue
         state = snapshots.get(u.id)
         if state is None or not state.devices:
             continue

@@ -19,6 +19,7 @@ import Player, {
 } from '../player/player';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AppIcon from '../components/AppIcon';
+import PrivateSessionMarker from '../components/player/PrivateSessionMarker';
 import { libraryStrings } from './libraryStrings';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import TrackLikeButton from '../components/TrackLikeButton';
@@ -410,6 +411,7 @@ export default function NowPlayingScreen({ navigation }: Props) {
           >
             {eyebrow.text}
           </AppText>
+          <PrivateSessionMarker testID="now-playing-private-session" />
         </View>
         {contextLabel !== null ? (
           <AppText

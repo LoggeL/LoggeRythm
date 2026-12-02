@@ -138,6 +138,7 @@ vi.mock('../tv', () => ({
   tvFocusRegistry: { pushCheckpoint: harness.pushCheckpoint },
 }));
 vi.mock('./TrackLikeButton', () => ({ default: 'TrackLikeButton' }));
+vi.mock('./player/PrivateSessionMarker', () => ({ default: 'PrivateSessionMarker' }));
 vi.mock('./PlayerNoticeBanner', () => ({ default: 'PlayerNoticeBanner' }));
 vi.mock('./AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('./ui/Artwork', () => ({ Artwork: 'Artwork' }));

@@ -46,6 +46,7 @@ import { colors, elevation, metrics, opacity, radii, spacing, typography } from 
 import { tvFocusRegistry, useTvEnvironment } from '../tv';
 import { showDevicePicker } from './connect/devicePicker';
 import TrackLikeButton from './TrackLikeButton';
+import PrivateSessionMarker from './player/PrivateSessionMarker';
 import PlayerNoticeBanner from './PlayerNoticeBanner';
 import AppIcon from './AppIcon';
 import { Artwork } from './ui/Artwork';
@@ -529,6 +530,7 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
             </Animated.View>
             <FocusRingOverlay controller={openFocus} borderRadius={radii.md} />
           </Pressable>
+          <PrivateSessionMarker testID="mini-player-private-session" compact />
           <TrackLikeButton track={track} testID="mini-player-like" />
           {showDeviceSelector ? (
             <Pressable

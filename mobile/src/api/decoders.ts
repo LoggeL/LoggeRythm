@@ -847,6 +847,16 @@ export function decodePlaybackSettings(value: unknown): PlaybackSettings {
     }
     settings.privacy = privacy;
   }
+  if ('private_session_until' in source && source.private_session_until !== undefined) {
+    const until = nullableString(
+      source.private_session_until,
+      'PlaybackSettings.private_session_until',
+    );
+    if (until !== null && Number.isNaN(Date.parse(until))) {
+      throw new Error(`PlaybackSettings.private_session_until is not a date-time: ${until}`);
+    }
+    settings.private_session_until = until;
+  }
   return settings;
 }
 

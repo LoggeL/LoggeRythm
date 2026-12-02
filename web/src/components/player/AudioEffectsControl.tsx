@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -14,6 +14,7 @@ import {
   type EqPresetKey,
 } from "@/lib/audioEffects";
 import { AUDIO_QUALITY_META, AUDIO_QUALITY_ORDER } from "@/lib/audioIntelligence";
+import { privateSessionRemainingLabel, privateSessionRemainingMs } from "@/lib/privateSession";
 import { useMe } from "@/hooks/useAuth";
 import { useAudioEffectsStore } from "@/store/audioEffects";
 import { toast } from "@/store/toast";
@@ -25,6 +26,63 @@ import { AudioQualityIcon, CloseIcon, SlidersIcon } from "@/components/icons";
 import type { AudioQuality, PlaybackSettings } from "@/types";
 
 const PRESET_ORDER: Exclude<EqPresetKey, "custom">[] = ["flat", "bass", "vocal", "late_night"];
+
+/**
+ * "Private Sitzung": while on, the server records no plays (Verlauf, Insights, Wrapped, Mixe) and
+ * hides the account from friends activity. Ends on its own after 6 hours (server-side expiry).
+ */
+function PrivateSessionSection({ settings }: { settings: PlaybackSettings }) {
+  const qc = useQueryClient();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const until = settings.private_session_until;
+  useEffect(() => {
+    if (until === null || until === undefined) return undefined;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [until]);
+  const toggle = useMutation({
+    mutationFn: (private_session: boolean) => api.updateSettings({ private_session }),
+    onSuccess: (next) => {
+      setNowMs(Date.now());
+      qc.setQueryData(["playback-settings"], next);
+      toast.success(next.private_session_until ? "Private Sitzung gestartet" : "Private Sitzung beendet");
+    },
+    onError: (cause) =>
+      toast.error(`Private Sitzung konnte nicht geändert werden: ${cause instanceof Error ? cause.message : String(cause)}`),
+  });
+  const remainingMs = privateSessionRemainingMs(until, nowMs);
+  const active = remainingMs !== null;
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-hairline pt-2.5">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-foreground">Private Sitzung</p>
+        <p className={`text-xs ${active ? "text-accent" : "text-muted"}`}>
+          {active
+            ? `Aktiv · ${privateSessionRemainingLabel(remainingMs)}`
+            : "Wiedergaben landen nicht im Verlauf, in Statistiken oder Mixen; Freunde sehen nicht, was du hörst. Endet nach 6 Stunden."}
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={active}
+        disabled={toggle.isPending}
+        onClick={() => toggle.mutate(!active)}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-60 ${
+          active ? "border-accent bg-accent" : "border-border bg-white/10"
+        }`}
+      >
+        <span className="sr-only">Private Sitzung umschalten</span>
+        <span
+          aria-hidden="true"
+          className={`h-4 w-4 rounded-full transition-transform ${
+            active ? "translate-x-5 bg-on-accent" : "translate-x-1 bg-foreground"
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
 
 export interface PopoverAnchorRect {
   left: number;
@@ -163,6 +221,8 @@ function AudioEffectsPopover({
     queryFn: api.settings,
     enabled: Boolean(me?.is_approved),
     staleTime: 5 * 60_000,
+    // The private session may have been toggled or expired on another device meanwhile.
+    refetchOnMount: "always",
   });
   const updateQuality = useMutation({
     mutationFn: (preferred_quality: AudioQuality) => api.updateSettings({ preferred_quality }),
@@ -339,6 +399,10 @@ function AudioEffectsPopover({
             />
           </button>
         </div>
+
+        {me?.is_approved && settingsQuery.data && settingsQuery.data.private_session_until !== undefined && (
+          <PrivateSessionSection settings={settingsQuery.data} />
+        )}
 
         {/* Playback Speed */}
         <div className="space-y-2 border-t border-hairline pt-2.5">

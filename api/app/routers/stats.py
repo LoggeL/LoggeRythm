@@ -30,6 +30,7 @@ from ..schemas.wrapped import (
     WrappedCardTheme,
     WrappedReport,
 )
+from ..services.private_session import private_session_active
 from ..services.wrapped import (
     INSIGHTS_RANGE_DAYS as _INSIGHTS_RANGE_DAYS,
     as_utc as _as_utc,
@@ -141,6 +142,11 @@ def record_play(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    if private_session_active(user):
+        # Private listening session (services/private_session.py): the user
+        # asked for this play to stay out of their history, so it is
+        # accepted and deliberately not stored.
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     db.add(
         Play(
             user_id=user.id,

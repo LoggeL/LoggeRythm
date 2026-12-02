@@ -404,6 +404,12 @@ export interface PlaybackSettings {
    * all off. That is the true state of such a server, not a fallback.
    */
   privacy?: PrivacySettings;
+  /**
+   * End of the active private listening session (ISO-8601 UTC), `null` when off. While set the
+   * server records no plays and hides the user from friends activity. Absent from servers that
+   * predate private sessions; the toggle is then hidden.
+   */
+  private_session_until?: string | null;
 }
 
 export type DiagnosticKind = 'smart' | 'dj' | 'mixer' | 'background' | 'alarm';
