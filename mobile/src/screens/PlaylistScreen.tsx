@@ -21,7 +21,15 @@ import {
 } from '../components/library/PlaylistFilterSortBar';
 import { PlaylistLeaveSheet } from '../components/library/PlaylistLeaveSheet';
 import { PlaylistLiveSyncBanner } from '../components/library/PlaylistLiveSyncBanner';
-import { PlaylistQuickAddSheet } from '../components/library/PlaylistQuickAddSheet';
+import {
+  formatQuickAddSearchError,
+  PlaylistQuickAddSheet,
+} from '../components/library/PlaylistQuickAddSheet';
+import {
+  newRecommendationSeed,
+  SmartShuffleUnavailableError,
+  smartShuffleSuggestions,
+} from '../components/library/playlistRecommendationsModel';
 import { PlaylistRecommendations } from '../components/library/PlaylistRecommendations';
 import {
   PlaylistQueryGate,
@@ -42,7 +50,9 @@ import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
 import { useOfflineDownloads } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
-import { playTrackRow, playTracks, toggleShuffle } from '../player/controller';
+import { activeConnectRouter } from '../connect/activeConnect';
+import { playSmartShuffle, playTrackRow, playTracks, toggleShuffle } from '../player/controller';
+import { smartShuffleRecommendationTarget } from '../player/queueContract';
 import { sharePlaylist } from '../share/outboundShare';
 import { colors, elevation, layout, radii, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
@@ -162,6 +172,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [filterQuery, setFilterQuery] = useState('');
   const [sortKey, setSortKey] = useState<PlaylistSortKey>('custom');
+  const [smartShuffleNotice, setSmartShuffleNotice] = useState<string | null>(null);
   const mutations = usePlaylistMutations(scope, { onDeleted: props.onDeleted });
   const editForm = usePlaylistEditForm(mutations.update);
 
@@ -277,6 +288,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
             label: detail?.name ?? seededSummary?.name ?? props.name,
           } as const);
     setRuntimeError(null);
+    setSmartShuffleNotice(null);
     const playbackOptions = playlistScreenPlaybackOptions(context, localFallback);
     if (mode === 'row' && !shuffle) {
       await playTrackRow(selected.tracks, selected.startIndex, playbackOptions);
@@ -298,6 +310,50 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     startPlayback(index, false, 'row').catch((error: unknown) =>
       setRuntimeError(playlistFailureMessage('playback', error)),
     );
+  };
+
+  /**
+   * Smart Shuffle: the playlist shuffled with fitting suggestions mixed in.
+   * Any failure (no suggestions, network, Connect remote) starts the ordinary
+   * shuffle instead and says so in an inline notice — never silently.
+   */
+  const smartShuffle = (playlistId: number) => {
+    setSmartShuffleNotice(null);
+    setRuntimeError(null);
+    const context = {
+      type: 'playlist',
+      id: String(playlistId),
+      label: detail?.name ?? seededSummary?.name ?? props.name,
+    } as const;
+    void (async () => {
+      try {
+        if (activeConnectRouter()?.isControllingRemote() === true) {
+          throw new SmartShuffleUnavailableError('remote-device');
+        }
+        if (!musicRepository.getPlaylistRecommendations) {
+          throw new Error('PlaylistsRepository.getPlaylistRecommendations is not configured');
+        }
+        const fetched = await musicRepository.getPlaylistRecommendations(
+          playlistId,
+          newRecommendationSeed(),
+          undefined,
+          smartShuffleRecommendationTarget(tracks.length),
+        );
+        await playSmartShuffle(tracks, smartShuffleSuggestions(fetched, tracks), { context });
+      } catch (cause) {
+        console.error('[LoggeRythm] Smart Shuffle failed, starting normal shuffle:', cause);
+        const detailMessage = cause instanceof SmartShuffleUnavailableError
+          ? cause.reason === 'remote-device'
+            ? libraryStrings.playlist.smartShuffleRemote
+            : libraryStrings.playlist.smartShuffleNoSuggestions
+          : formatQuickAddSearchError(cause);
+        try {
+          await startPlayback(firstLocalPlaybackIndex, true, 'context');
+        } finally {
+          setSmartShuffleNotice(libraryStrings.playlist.smartShuffleFailed(detailMessage));
+        }
+      }
+    })().catch((error: unknown) => setRuntimeError(playlistFailureMessage('playback', error)));
   };
 
   const changeVisibility = (isPublic: boolean) => {
@@ -449,6 +505,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     ? (seededInitialLoading && props.kind === 'liked' ? null : tracks.length)
     : (seededSummary?.track_count ?? null);
   const playable = !seededInitialLoading && tracks.length > 0 && (!localFallback || firstLocalPlaybackIndex >= 0);
+  // Smart Shuffle needs the server's suggestions: real playlists, online copy only.
+  const smartShufflePlaylistId =
+    props.kind === 'playlist' && playable && !localFallback ? props.playlistId : null;
   const showRowControls = canEditTracks && reordering;
   const isCollaborative = detail?.is_collaborative ?? seededSummary?.is_collaborative ?? false;
   const showTrackAttribution =
@@ -535,6 +594,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         preferredPlayFocus={tv.isTv && isFocused && playable}
         onPlay={() => playContext(firstLocalPlaybackIndex)}
         onShuffle={() => playContext(firstLocalPlaybackIndex, true)}
+        onSmartShuffle={
+          smartShufflePlaylistId === null ? undefined : () => smartShuffle(smartShufflePlaylistId)
+        }
         reorder={
           tv.isTv && canEditTracks && tracks.length > 0
             ? {
@@ -582,6 +644,15 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         <InlineNotice
           testID="playlist-frozen-banner"
           message={libraryStrings.playlist.frozenNotice}
+        />
+      ) : null}
+
+      {smartShuffleNotice !== null ? (
+        <InlineNotice
+          testID="playlist-smart-shuffle-error"
+          tone="danger"
+          live="assertive"
+          message={smartShuffleNotice}
         />
       ) : null}
 
@@ -883,6 +954,14 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         <PlaylistActionsSheet
           visible={sheet === 'actions'}
           onClose={closeSheet}
+          onSmartShuffle={
+            smartShufflePlaylistId === null
+              ? undefined
+              : () => {
+                  closeSheet();
+                  smartShuffle(smartShufflePlaylistId);
+                }
+          }
           onStartRadio={
             tracks.length > 0
               ? () => {

@@ -1022,9 +1022,14 @@ export function getPlaylistRecommendations(
   id: number,
   seed: string,
   signal?: AbortSignal,
+  limit?: number,
 ): Promise<Track[]> {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    throw new Error(`Playlist recommendations limit must be a positive integer, got ${limit}`);
+  }
+  const limitQuery = limit === undefined ? '' : `&limit=${limit}`;
   return apiRequest<Track[]>(
-    `/api/playlists/${pathSegment(id)}/recommendations?seed=${encodeURIComponent(seed)}`,
+    `/api/playlists/${pathSegment(id)}/recommendations?seed=${encodeURIComponent(seed)}${limitQuery}`,
     {
       signal,
       timeoutMs: DISCOVERY_TIMEOUT_MS,

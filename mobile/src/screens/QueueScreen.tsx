@@ -32,6 +32,7 @@ import {
   QueueSnapshotNoticeView,
 } from '../components/player/QueueNotices';
 import { MemoQueueRow } from '../components/player/QueueRow';
+import { useQueueRecommendationAdd } from '../components/player/useQueueRecommendationAdd';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import { PartyNotice } from '../components/party/PartyParts';
 import { useActiveConnectSnapshot } from '../connect/activeConnect';
@@ -477,6 +478,7 @@ export function QueueSurface({
     if (remotePlayback === null) return localQueue;
     const remoteRows: QueueSnapshotRow[] = remotePlayback.queue.map((track, idx) => ({
       radio: false,
+      recommended: false,
       stableId: `remote:${idx}:${track.id}`,
       track,
       origin: remotePlayback.origins[idx] === 'manual' ? 'manual' : 'context',
@@ -493,6 +495,7 @@ export function QueueSurface({
     return { rows: remoteRows, activeIndex: activeIdx };
   }, [localQueue, remotePlayback]);
   const [mutationPending, setMutationPending] = useState(false);
+  const recommendationAdd = useQueueRecommendationAdd();
   const mutationLock = useRef(false);
   const autoRadioEnabled = useAutoRadioEnabled();
   const playerSetUp = usePlayerIsSetup();
@@ -672,6 +675,17 @@ export function QueueSurface({
         }
         onOpenAlbum={handleOpenAlbum}
         onOpenArtist={handleOpenArtist}
+        recommendation={
+          floating || !row.recommended
+            ? null
+            : {
+                playlistLabel:
+                  row.context?.label ?? strings.queue.legacyContextLabel('playlist'),
+                added: recommendationAdd.addedIds.has(row.stableId),
+                adding: recommendationAdd.addingId === row.stableId,
+                onAdd: () => recommendationAdd.add(row),
+              }
+        }
         onSkip={() =>
           void runMutation(strings.queue.skipFailed(title), async () => {
             await effectiveSkipToIndex(nativeIndex, expectedStableIds);
@@ -711,6 +725,7 @@ export function QueueSurface({
     origins,
     presentationFor,
     queue.activeIndex,
+    recommendationAdd,
     runMutation,
     tv.isTv,
   ]);

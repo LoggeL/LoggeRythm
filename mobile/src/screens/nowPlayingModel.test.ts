@@ -5,8 +5,30 @@ import {
   resolveNowPlayingBackAction,
   resolveNowPlayingBody,
   resolveNowPlayingContextLabel,
+  resolveNowPlayingEyebrow,
   resolveTvPanelTab,
 } from './nowPlayingModel';
+
+describe('Now Playing eyebrow', () => {
+  const copy = { playingFrom: 'Playing from', nowPlaying: 'Now playing', recommendationFor: 'Recommended for' };
+  const item = (extras: Record<string, unknown>) =>
+    ({ mediaId: '1', url: 'https://a', extras }) as MediaItem;
+
+  it('calls a Smart Shuffle suggestion a recommendation for its playlist', () => {
+    expect(resolveNowPlayingEyebrow(item({ queueRecommendation: true }), true, copy)).toEqual({
+      text: 'Recommended for',
+      recommended: true,
+    });
+    expect(resolveNowPlayingEyebrow(item({}), true, copy)).toEqual({
+      text: 'Playing from',
+      recommended: false,
+    });
+    expect(resolveNowPlayingEyebrow(null, false, copy)).toEqual({
+      text: 'Now playing',
+      recommended: false,
+    });
+  });
+});
 
 describe('Now Playing body state', () => {
   it('does not call cold native-player hydration an empty queue', () => {

@@ -13,12 +13,24 @@ import { triggerHaptic } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
 import type { TrackPresentationState } from '../../player/trackPresentation';
 import type { AlbumRouteParams, ArtistRouteParams } from '../../screens/catalogModel';
+import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, metrics, opacity, radii, spacing, typography } from '../../theme';
 import AppIcon from '../AppIcon';
+import TrackLikeButton from '../TrackLikeButton';
 import TrackStateIndicator from '../TrackStateIndicator';
 import { buildTrackMetadata } from '../track/trackMetadata';
 import { trackStateIndicatorCopy } from '../track/trackPresentationCopy';
-import { Artwork, createFocusRingController, FocusRingOverlay, IconButton } from '../ui';
+import { AppText, Artwork, createFocusRingController, FocusRingOverlay, IconButton } from '../ui';
+
+/** A Smart Shuffle suggestion: badge plus like and "add to the playlist" right on the row. */
+export interface QueueRowRecommendation {
+  /** Name of the playlist the suggestion was mixed into. */
+  playlistLabel: string;
+  /** Added from this row during this queue session: the add control turns into a check. */
+  added: boolean;
+  adding: boolean;
+  onAdd: () => void;
+}
 
 export interface QueueRowProps {
   track: Track;
@@ -48,6 +60,8 @@ export interface QueueRowProps {
   onRemove: () => void;
   onOpenAlbum?: (params: AlbumRouteParams) => void;
   onOpenArtist?: (params: ArtistRouteParams) => void;
+  /** Present only for a Smart Shuffle suggestion. */
+  recommendation?: QueueRowRecommendation | null;
 }
 
 /**
@@ -76,6 +90,7 @@ export function QueueRow({
   onMoveUp,
   onMoveDown,
   onRemove,
+  recommendation = null,
 }: QueueRowProps) {
   const canReorder = !disabled && dragHandlers !== undefined;
   const artistLabel = trackArtistLabel(track);
@@ -229,6 +244,42 @@ export function QueueRow({
         )}
       </View>
 
+      {recommendation === null ? null : (
+        <View testID={`${testID}-recommendation`} style={styles.recommendation}>
+          <View style={styles.recommendationBadge}>
+            <AppIcon name="creation" color={colors.accentSoft} size={14} />
+            <AppText testID={`${testID}-recommendation-badge`} variant="micro" color="accent">
+              {libraryStrings.playlist.recommendationBadge}
+            </AppText>
+          </View>
+          <View style={styles.recommendationActions}>
+            <TrackLikeButton track={track} testID={`${testID}-like`} focusable />
+            <IconButton
+              testID={`${testID}-add-to-playlist`}
+              icon={recommendation.added ? 'check' : 'playlist-plus'}
+              size="sm"
+              haptic="tap"
+              focusable
+              selected={recommendation.added}
+              busy={recommendation.adding}
+              disabled={disabled || recommendation.added}
+              accessibilityLabel={
+                recommendation.added
+                  ? libraryStrings.playlist.recommendationAdded(
+                      track.title,
+                      recommendation.playlistLabel,
+                    )
+                  : libraryStrings.playlist.recommendationAddTo(
+                      track.title,
+                      recommendation.playlistLabel,
+                    )
+              }
+              onPress={recommendation.onAdd}
+            />
+          </View>
+        </View>
+      )}
+
       {!active && !isTv && moveControlsOpen ? (
         <View testID={`${testID}-move-controls`} style={styles.moveControls}>
           <IconButton
@@ -307,6 +358,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  recommendation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    // Lines the badge up under the title, past the cover.
+    paddingLeft: spacing.xs + layout.artwork.sm + spacing.sm,
+    paddingRight: spacing.xs,
+  },
+  recommendationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xxs / 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentSubtle,
+  },
+  recommendationActions: { flexDirection: 'row', alignItems: 'center' },
   moveControls: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

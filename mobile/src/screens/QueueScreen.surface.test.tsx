@@ -62,6 +62,10 @@ vi.mock('../player/player', async () => {
 vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
 vi.mock('../components/PlayerNoticeBanner', () => ({ default: 'PlayerNoticeBanner' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../components/TrackLikeButton', () => ({ default: 'TrackLikeButton' }));
+vi.mock('../components/player/useQueueRecommendationAdd', () => ({
+  useQueueRecommendationAdd: () => ({ addingId: null, addedIds: new Set<string>(), add: vi.fn() }),
+}));
 vi.mock('../components/ui', async (original) => ({
   ...(await original<typeof import('../components/ui')>()),
   TrackRowSkeleton: 'TrackRowSkeleton',

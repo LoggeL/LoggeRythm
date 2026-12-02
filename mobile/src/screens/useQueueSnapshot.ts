@@ -5,6 +5,7 @@ import { mediaItemIsRadio, mediaItemToTrack } from '../player/mediaItem';
 import Player, { Event } from '../player/player';
 import {
   queueContextOf,
+  queueIsRecommendationOf,
   queueOriginalContextOrderOf,
   queueOriginOf,
   queueStableIdOf,
@@ -19,6 +20,8 @@ export interface QueueSnapshotRow {
   originalContextOrder: number | null;
   /** A track-radio row: the queue extends itself with similar tracks near its end. */
   radio: boolean;
+  /** A Smart Shuffle suggestion mixed into its playlist's queue. */
+  recommended: boolean;
   track: Track;
 }
 
@@ -83,6 +86,7 @@ export function useQueueSnapshot(): QueueSnapshotController {
             context: queueContextOf(item),
             originalContextOrder: queueOriginalContextOrderOf(item),
             radio: mediaItemIsRadio(item),
+            recommended: queueIsRecommendationOf(item),
             track,
           };
         });

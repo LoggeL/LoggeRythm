@@ -8,6 +8,7 @@ import {
   handleBackgroundPlaybackEvent,
   isContextShuffleEnabled,
   playNext,
+  playSmartShuffle,
   playTrackRow,
   playTrackWithRadio,
   playTracks,
@@ -23,6 +24,7 @@ import type { RadioPlaybackEvent } from './playbackEventJournal';
 import { mediaItemUsesExplicitDownload } from './mediaItem';
 import {
   queueContextOf,
+  queueIsRecommendationOf,
   queueOriginOf,
   queueStableIdOf,
   withQueueOrigin,
@@ -907,5 +909,38 @@ describe('controller Phase-0 queue contract', () => {
       outroStartSec: 166.2,
     });
     expect(mocks.queue[1]?.extras?.crossfade).toBeUndefined();
+  });
+
+  it('starts Smart Shuffle with one marked suggestion after every three playlist songs', async () => {
+    const playlist = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(track);
+    const suggestions = [track('r1'), track('r2'), track('r3')];
+
+    // A random source just below 1 keeps Fisher-Yates at the identity order.
+    await playSmartShuffle(playlist, suggestions, {
+      context: { type: 'playlist', id: '42', label: 'Road-trip mix' },
+      random: () => 0.999999,
+    });
+
+    expect(ids()).toEqual(['a', 'b', 'c', 'r1', 'd', 'e', 'f', 'r2', 'g']);
+    expect(mocks.queue.map(queueIsRecommendationOf)).toEqual([
+      false, false, false, true, false, false, false, true, false,
+    ]);
+    expect(mocks.queue.every((item) => queueContextOf(item)?.id === '42')).toBe(true);
+    expect(mocks.activeIndex).toBe(0);
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(isContextShuffleEnabled()).toBe(true);
+
+    // Shuffle off restores the playlist order; the queued suggestions follow it.
+    await expect(toggleShuffle()).resolves.toBe(false);
+    expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'r1', 'r2']);
+  });
+
+  it('refuses Smart Shuffle without suggestions instead of starting an unmarked queue', async () => {
+    await expect(
+      playSmartShuffle([track('a')], [], {
+        context: { type: 'playlist', id: '42', label: 'Road-trip mix' },
+      }),
+    ).rejects.toThrow('Smart Shuffle needs at least one suggestion');
+    expect(mocks.setMediaItems).not.toHaveBeenCalled();
   });
 });
