@@ -11,6 +11,12 @@ import {
   type AutoLikedSettings,
 } from '../../offline/autoLikedDownloads';
 import {
+  autoMixProgress,
+  retryAutoMixFailures,
+  setAutoMixSettings,
+  useAutoMixOffline,
+} from '../../offline/autoMixDownloads';
+import {
   hydrateWifiOnlyDownloads,
   setWifiOnlyDownloads,
   useWifiOnlyDownloads,
@@ -68,6 +74,17 @@ export default function StorageCachePanel() {
     [autoLikedScope, likesQuery.data, offline.downloadedTrackIds, offline.scope],
   );
   const [retryingAutoLiked, setRetryingAutoLiked] = useState(false);
+  const autoMix = useAutoMixOffline();
+  const [savingAutoMix, setSavingAutoMix] = useState(false);
+  const [retryingAutoMix, setRetryingAutoMix] = useState(false);
+  const autoMixScope = autoMix.hydrated ? autoMix.scope : null;
+  const autoMixEnabled = autoMixScope !== null && autoMix.settings.enabled;
+  const mixProgress = useMemo(
+    () => (autoMix.kept === null || offline.scope !== autoMixScope
+      ? null
+      : autoMixProgress(offline.downloadedTrackIds, autoMix.kept)),
+    [autoMix.kept, autoMixScope, offline.downloadedTrackIds, offline.scope],
+  );
 
   useEffect(() => {
     void hydrateWifiOnlyDownloads().catch((cause: unknown) => {
@@ -139,6 +156,38 @@ export default function StorageCachePanel() {
       })
       .finally(() => setRetryingAutoLiked(false));
   };
+
+  const handleAutoMixChange = async (enabled: boolean) => {
+    if (savingAutoMix || autoMixScope === null) return;
+    setSavingAutoMix(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      await setAutoMixSettings(autoMixScope, { enabled });
+    } catch (cause) {
+      console.error('[LoggeRythm] Failed to save the auto-offline mixes setting:', cause);
+      setError(strings.profile.autoMixSaveFailed);
+    } finally {
+      setSavingAutoMix(false);
+    }
+  };
+
+  const handleRetryAutoMix = () => {
+    if (retryingAutoMix) return;
+    setRetryingAutoMix(true);
+    // Failures re-enter the store and the notice; the rejection is logged by the runner.
+    void retryAutoMixFailures()
+      .catch((cause: unknown) => {
+        console.error('[LoggeRythm] Retrying auto-offline mixes failed:', cause);
+      })
+      .finally(() => setRetryingAutoMix(false));
+  };
+
+  const autoMixStatus = autoMix.status === 'syncing'
+    ? strings.profile.autoMixSyncing
+    : autoMix.status === 'waiting-for-wifi'
+      ? strings.profile.autoMixWaitingForWifi
+      : null;
 
   const autoLikedStatus = autoLiked.status === 'syncing'
     ? strings.profile.autoLikedSyncing
@@ -284,6 +333,68 @@ export default function StorageCachePanel() {
         {autoLiked.settingsError ? (
           <AppText testID="profile-storage-auto-liked-settings-error" variant="caption" color="danger">
             {strings.profile.autoLikedLoadFailed}
+          </AppText>
+        ) : null}
+      </View>
+
+      <View testID="profile-storage-auto-mixes" style={styles.cacheSection}>
+        <View style={styles.toggleRow}>
+          <AppText variant="bodyStrong" style={styles.toggleLabel}>
+            {strings.profile.autoMixLabel}
+          </AppText>
+          <Switch
+            testID="profile-storage-auto-mixes-toggle"
+            accessibilityLabel={strings.profile.autoMixLabel}
+            disabled={savingAutoMix || autoMixScope === null}
+            value={autoMixEnabled}
+            onValueChange={(next) => void handleAutoMixChange(next)}
+            trackColor={{ false: colors.border, true: colors.accentSolid }}
+            thumbColor={autoMixEnabled ? colors.onAccent : colors.textSecondary}
+          />
+        </View>
+        {autoMixEnabled ? (
+          <>
+            {mixProgress !== null ? (
+              <AppText
+                testID="profile-storage-auto-mixes-progress"
+                accessibilityLiveRegion="polite"
+                variant="callout"
+                color="accent"
+              >
+                {strings.profile.autoMixProgress(mixProgress.offline, mixProgress.total)}
+              </AppText>
+            ) : null}
+            {autoMixStatus !== null ? (
+              <AppText testID="profile-storage-auto-mixes-status" variant="caption" color="secondary">
+                {autoMixStatus}
+              </AppText>
+            ) : null}
+            {autoMix.status === 'error' && autoMix.failures.length === 0 ? (
+              <AppText testID="profile-storage-auto-mixes-sync-error" variant="caption" color="danger">
+                {strings.profile.autoMixSyncFailed}
+              </AppText>
+            ) : null}
+            {autoMix.failures.length > 0 ? (
+              <InlineNotice
+                testID="profile-storage-auto-mixes-failed"
+                tone="danger"
+                title={strings.profile.autoMixFailedTitle}
+                message={strings.profile.autoMixFailed(autoMix.failures.length)}
+                retry={{
+                  onRetry: handleRetryAutoMix,
+                  busy: retryingAutoMix,
+                  testID: 'profile-storage-auto-mixes-retry',
+                  accessibilityLabel: strings.profile.autoMixRetry,
+                }}
+              />
+            ) : null}
+          </>
+        ) : (
+          <AppText variant="caption" color="secondary">{strings.profile.autoMixHint}</AppText>
+        )}
+        {autoMix.settingsError ? (
+          <AppText testID="profile-storage-auto-mixes-settings-error" variant="caption" color="danger">
+            {strings.profile.autoMixLoadFailed}
           </AppText>
         ) : null}
       </View>

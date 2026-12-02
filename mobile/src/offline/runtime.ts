@@ -8,6 +8,7 @@ import {
   attachDownloadedTrack,
   attachIndividualDownloadedTrack,
   attachLikedAutoDownloadedTrack,
+  attachMixAutoDownloadedTrack,
   beginPlaylistDownload,
   createEmptyOfflineManifest,
   decodeOfflineManifest,
@@ -17,6 +18,7 @@ import {
   reconcileOfflineManifest,
   removeIndividualDownload,
   removeLikedAutoDownload,
+  removeMixAutoDownload,
   removePlaylistDownload,
   validateOfflineTrack,
   settlePlaylistDownload,
@@ -641,7 +643,20 @@ export function downloadLikedTracksAutoOffline(
   return runTrackBatch(scope, jobIdValue, tracks, 'liked-auto');
 }
 
-type BatchOwner = 'individual' | 'liked-auto';
+/**
+ * Keep the "Für dich" mixes offline under the mix-auto owner only ("Mixe offline halten").
+ * Same contract as {@link downloadLikedTracksAutoOffline}: partial native failures are returned,
+ * `wifi-required` failures are pending (the mix runner waits for Wi-Fi), transport errors throw.
+ */
+export function downloadMixTracksAutoOffline(
+  scope: string,
+  jobIdValue: unknown,
+  tracks: readonly Track[],
+): Promise<LikedAutoBatchResult> {
+  return runTrackBatch(scope, jobIdValue, tracks, 'mix-auto');
+}
+
+type BatchOwner = 'individual' | 'liked-auto' | 'mix-auto';
 
 /** Native code for a job (or its rest) stopped because no unmetered network is active. */
 const WIFI_REQUIRED_CODE = 'wifi-required';
@@ -660,11 +675,15 @@ function runTrackBatch(
 ): Promise<LikedAutoBatchResult> {
   const attachOwner = owner === 'individual'
     ? attachIndividualDownloadedTrack
-    : attachLikedAutoDownloadedTrack;
+    : owner === 'liked-auto'
+      ? attachLikedAutoDownloadedTrack
+      : attachMixAutoDownloadedTrack;
   const alreadyOwned = (entry: OfflineManifest['tracks'][string] | undefined): boolean =>
     owner === 'individual'
       ? entry?.individualDownload === true
-      : entry?.likedAutoDownload === true;
+      : owner === 'liked-auto'
+        ? entry?.likedAutoDownload === true
+        : entry?.mixAutoDownload === true;
   const requestedEpoch = runtimeEpoch;
   return serialized(async () => {
     const value = await requireContext(scope, requestedEpoch);
@@ -762,16 +781,16 @@ function runTrackBatch(
       value.manifest = completed;
       value.trackUris = nextTrackUris;
       value.availableDiskBytes = result.availableDiskBytes;
-      // A liked-auto job stopped because Wi-Fi went away (global Wi-Fi-only) is pending, not
-      // failed: the liked-auto runner waits for Wi-Fi and resumes those tracks.
+      // An auto job (liked or mix) stopped because Wi-Fi went away (global Wi-Fi-only) is
+      // pending, not failed: its runner waits for Wi-Fi and resumes those tracks.
       const realFailures = result.failures.filter((failure) =>
-        !(owner === 'liked-auto' && failure.code === WIFI_REQUIRED_CODE));
+        !(owner !== 'individual' && failure.code === WIFI_REQUIRED_CODE));
       publishContext(value, {
         error: realFailures.length > 0 ? 'download-failed' : null,
       });
       return { failures: result.failures, requested: requests.length };
     } catch (error) {
-      const waitingForWifi = owner === 'liked-auto' && nativeErrorCode(error) === WIFI_REQUIRED_CODE;
+      const waitingForWifi = owner !== 'individual' && nativeErrorCode(error) === WIFI_REQUIRED_CODE;
       if (value.epoch === runtimeEpoch && context === value && !waitingForWifi) {
         publishContext(value, { error: 'download-failed' });
       }
@@ -801,6 +820,14 @@ export function removeLikedAutoDownloadsOffline(
   trackIdValues: readonly unknown[],
 ): Promise<void> {
   return removeOwnersBatch(scope, trackIdValues, removeLikedAutoDownload);
+}
+
+/** Release the mix-auto owner of tracks; every other owner keeps its file. */
+export function removeMixAutoDownloadsOffline(
+  scope: string,
+  trackIdValues: readonly unknown[],
+): Promise<void> {
+  return removeOwnersBatch(scope, trackIdValues, removeMixAutoDownload);
 }
 
 function removeOwnersBatch(

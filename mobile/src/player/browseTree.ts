@@ -9,6 +9,7 @@ import { getConnectivitySnapshot } from '../connectivity/store';
 import { musicRepository } from '../data/repositories';
 import { strings } from '../localization';
 import { offlineScopeOrigin } from '../offline/scope';
+import { offlineMixShelvesForScope } from '../offline/autoMixDownloads';
 import { clearPlayerNotice, getPlayerNotice } from './notices';
 import {
   getOfflinePlaylistBrowseDetail,
@@ -20,7 +21,7 @@ import {
   type OfflineRuntimeSnapshot,
 } from '../offline/registry';
 
-type BrowseChange = 'all' | 'likes' | 'playlists' | 'radar';
+type BrowseChange = 'all' | 'likes' | 'playlists' | 'radar' | 'mixes';
 let publicationRevision = 0;
 let activeController: AbortController | null = null;
 let lastRemoteTree: { scope: string | null; categories: BrowseCategory[]; catalog: BrowseCatalogSession } | null = null;
@@ -44,6 +45,8 @@ function commitPublication(action: () => Promise<void>): Promise<void> {
 export interface OfflineBrowseTreeCopy {
   downloadsTitle: string;
   downloadedSongsTitle?: string;
+  /** Subtitle of a kept "Für dich" mix folder ("Mixe offline halten"). */
+  offlineMixSubtitle?: string;
   downloadedProgress(downloadedOccurrences: number, totalOccurrences: number): string;
 }
 
@@ -78,6 +81,7 @@ function currentOfflineCopy(): OfflineBrowseTreeCopy {
   return {
     downloadsTitle: strings.player.autoDownloads,
     downloadedSongsTitle: strings.player.autoDownloadedSongs,
+    offlineMixSubtitle: strings.player.autoOfflineMix,
     downloadedProgress: strings.player.autoDownloadedProgress,
   };
 }
@@ -98,6 +102,8 @@ export function buildOfflineDownloadsBrowseCategory(
   snapshot: OfflineRuntimeSnapshot,
   resolveTrackUri: OfflineTrackUriResolver,
   copy: OfflineBrowseTreeCopy,
+  /** "Mixe offline halten": kept mixes reduced to their downloaded tracks. */
+  offlineMixes: readonly HomeShelf[] = [],
 ): BrowseCategory | null {
   const { manifest, scope } = snapshot;
   if (
@@ -145,7 +151,52 @@ export function buildOfflineDownloadsBrowseCategory(
         },
       } satisfies BrowseItem];
     });
-  if (summaries.length === 0 && individualItems.length === 0) return null;
+  const verifiedUri = (track: Track): string | null => {
+    const uri = resolveTrackUri(track.id);
+    const entry = manifest.tracks[track.id];
+    if (
+      uri === null
+      || entry === undefined
+      || uri !== snapshot.trackUris[track.id]
+      || uri !== `${snapshot.directoryUri}${entry.fileName}`
+      || !uri.startsWith('file://')
+    ) return null;
+    return uri;
+  };
+  // Kept "Für dich" mixes: only verified files, so they play in the car without a connection.
+  // The native remote mix folders also swap in these file URIs by track id when opened online.
+  const mixItems = offlineMixes.flatMap((shelf): BrowseItem[] => {
+    const children = shelf.tracks.flatMap((track, position) => {
+      const uri = verifiedUri(track);
+      if (uri === null) return [];
+      return [{
+        mediaId: `download-mix:${shelf.key}:${position}:${track.id}`,
+        title: track.title,
+        artist: trackArtistLabel(track),
+        albumTitle: track.album,
+        artworkUrl: browseArtworkUrl(track.cover, origin),
+        url: { uri },
+        duration: track.duration_sec,
+        mimeType: 'audio/mpeg',
+        mediaType: 'music',
+        extras: {
+          track: track as unknown as Record<string, unknown>,
+          radio: false,
+          explicitDownload: true,
+        },
+      } satisfies BrowseItem];
+    });
+    if (children.length === 0) return [];
+    return [{
+      mediaId: `download-mix:${shelf.key}`,
+      title: shelf.title,
+      artist: copy.offlineMixSubtitle ?? strings.player.autoOfflineMix,
+      artworkUrl: browseArtworkUrl(shelf.cover, origin),
+      mediaType: 'playlist',
+      children,
+    }];
+  });
+  if (summaries.length === 0 && individualItems.length === 0 && mixItems.length === 0) return null;
 
   const items: BrowseItem[] = summaries.map((summary): BrowseItem => {
       const detail = getOfflinePlaylistBrowseDetail(manifest, scope, summary.id);
@@ -194,6 +245,8 @@ export function buildOfflineDownloadsBrowseCategory(
       };
     });
 
+  items.push(...mixItems);
+
   if (individualItems.length > 0) {
     items.push({
       mediaId: 'download-songs:all',
@@ -223,6 +276,7 @@ function offlineCategoryForScope(scope: string | null): BrowseCategory | null {
     snapshot,
     offlineUriForTrack,
     currentOfflineCopy(),
+    scope === null ? [] : offlineMixShelvesForScope(scope),
   );
 }
 
@@ -337,7 +391,9 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       items: (['chill', 'focus', 'workout', 'party'] as const).map((tag) => ({
         ...folder(`catalog:mood:${tag}`, strings.radio.moods[tag].title), mediaType: 'radio_station',
       })) });
-    let invalidate = { all: 'catalog:', likes: undefined, playlists: 'catalog:playlist:', radar: 'catalog:radar' }[change];
+    let invalidate = {
+      all: 'catalog:', likes: undefined, playlists: 'catalog:playlist:', radar: 'catalog:radar', mixes: 'catalog:mix:',
+    }[change];
     const commit = () => commitPublication(async () => {
       assertCurrent(revision, signal);
       const downloads = offlineCategoryForScope(publicationScope);
@@ -435,7 +491,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       } : undefined;
       setHome();
     }));
-    if (change === 'all') pending.push(update('Personal mixes', async () => {
+    if (change === 'all' || change === 'mixes') pending.push(update('Personal mixes', async () => {
       if (!musicRepository.getPersonalMixes) {
         throw new Error('HomeRepository.getPersonalMixes is not configured');
       }

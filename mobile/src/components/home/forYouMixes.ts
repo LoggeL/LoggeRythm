@@ -147,3 +147,39 @@ export function mergeForYouSources(sources: readonly ForYouSource[]): ForYouRail
     },
   };
 }
+
+/**
+ * "Mixe offline halten": when no remote source has loaded and every one of them is offline, the
+ * kept mixes (their downloaded tracks) join the rail as an extra source after the remote ones.
+ * The remote sources keep their own offline notices and retry, so the rail never pretends to be
+ * current. With any remote content, or a non-offline failure, the sources stay unchanged.
+ */
+export function withOfflineMixSource(
+  sources: readonly ForYouSource[],
+  offlineMixes: readonly HomeShelf[],
+  label: string,
+): ForYouSource[] {
+  const remoteOffline = sources.every((source) =>
+    !source.section.state.hasData
+    && isRemoteOffline(source.section.state.error, source.section.state.fetchStatus));
+  if (offlineMixes.length === 0 || !remoteOffline) return [...sources];
+  return [
+    ...sources,
+    {
+      id: 'offline-mixes',
+      label,
+      section: {
+        data: offlineMixes,
+        state: {
+          hasData: true,
+          pending: false,
+          fetching: false,
+          fetchStatus: 'idle',
+          stale: false,
+          error: null,
+          onRetry: retry(sources),
+        },
+      },
+    },
+  ];
+}

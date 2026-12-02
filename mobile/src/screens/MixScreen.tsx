@@ -20,6 +20,8 @@ import { AppText, EmptyState, ErrorState, RetryButton } from '../components/ui';
 import { useAuth } from '../auth/AuthContext';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries } from '../data';
+import { isRemoteOffline } from '../data/remoteState';
+import { offlineMixShelvesForScope } from '../offline/autoMixDownloads';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
 import { colors } from '../theme';
@@ -79,7 +81,14 @@ export default function MixScreen(props: MixScreenProps) {
     return <ErrorState testID="mix-invalid" layout="page" message={strings.home.mixNotFound} />;
   }
 
-  if (mixes.data === undefined) {
+  // "Mixe offline halten": without a connection a kept mix opens with its downloaded tracks; the
+  // content status below still says the page is offline.
+  const offlineMix = mixes.data === undefined && isRemoteOffline(mixes.error, mixes.fetchStatus)
+    ? offlineMixShelvesForScope(scope).find((shelf) => shelf.key === mixKey) ?? null
+    : null;
+  const shelves = mixes.data ?? (offlineMix === null ? undefined : [offlineMix]);
+
+  if (shelves === undefined) {
     return (
       <CatalogPageGate
         id="mix"
@@ -92,7 +101,7 @@ export default function MixScreen(props: MixScreenProps) {
   }
 
   const refreshing = mixes.isFetching && !mixes.isPending;
-  const mix = findHomeMix(mixes.data, mixKey);
+  const mix = findHomeMix(shelves, mixKey);
   if (mix === null) {
     return (
       <View testID="mix-not-found" style={styles.container}>

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HomeShelf, Track } from '../../api/types';
 import type { HomeFeedSection } from '../../screens/useHomeFeed';
-import { mergeForYouSources, type ForYouSource } from './forYouMixes';
+import { mergeForYouSources, withOfflineMixSource, type ForYouSource } from './forYouMixes';
 
 const track = { id: 't1' } as unknown as Track;
 
@@ -106,5 +106,32 @@ describe('mergeForYouSources', () => {
     const rail = mergeForYouSources(sources(section([]), section([shelf('silent', [])])));
     expect(rail.empty).toBe(true);
     expect(rail.state.hasData).toBe(true);
+  });
+});
+
+describe('withOfflineMixSource', () => {
+  it('adds the kept mixes when every remote source is offline, keeping their notices', () => {
+    const remote = sources(
+      section(undefined, { pending: false, error: offline }),
+      section(undefined, { pending: false, fetchStatus: 'paused' }),
+    );
+    const rail = mergeForYouSources(withOfflineMixSource(remote, [shelf('on-repeat')], 'Offline'));
+    expect(rail.shelves.map((item) => item.key)).toEqual(['on-repeat']);
+    expect(rail.failed.map((source) => source.id)).toEqual(['personal-mixes', 'mixes']);
+  });
+
+  it('leaves the rail alone with remote content, a real failure or nothing kept', () => {
+    const loaded = sources(section([shelf('daily')]), section(undefined, { pending: false, error: offline }));
+    expect(withOfflineMixSource(loaded, [shelf('on-repeat')], 'Offline')).toHaveLength(2);
+    const broken = sources(
+      section(undefined, { pending: false, error: failure }),
+      section(undefined, { pending: false, error: offline }),
+    );
+    expect(withOfflineMixSource(broken, [shelf('on-repeat')], 'Offline')).toHaveLength(2);
+    const offlineOnly = sources(
+      section(undefined, { pending: false, error: offline }),
+      section(undefined, { pending: false, error: offline }),
+    );
+    expect(withOfflineMixSource(offlineOnly, [], 'Offline')).toHaveLength(2);
   });
 });

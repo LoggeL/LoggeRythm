@@ -57,6 +57,7 @@ import { TabBarIcon, renderHiddenTabBar, tabBarScreenOptions } from './navigatio
 import type { AppTabParams, RootStackParams } from './navigation/types';
 import { useApprovedAccountScope } from './navigation/useApprovedAccountScope';
 import { useAutoLikedOfflineSync } from './offline/useAutoLikedOfflineSync';
+import { useAutoMixOfflineSync } from './offline/useAutoMixOfflineSync';
 import { useNavigationRestoration } from './navigation/useNavigationRestoration';
 import { usePlayerBootstrap } from './navigation/usePlayerBootstrap';
 import { appLinking } from './navigationLinking';
@@ -339,6 +340,12 @@ function AutoLikedOfflineHost({ accountScope }: { accountScope: string }) {
   return null;
 }
 
+/** Keeps the "Für dich" mixes offline when "Mixe offline halten" is on. */
+function AutoMixOfflineHost({ accountScope }: { accountScope: string }) {
+  useAutoMixOfflineSync(accountScope);
+  return null;
+}
+
 /** Authenticated navigator, gated until the native MediaController is connected. */
 export default function RootNavigator() {
   const localeRevision = useLocaleRevision();
@@ -431,6 +438,7 @@ export default function RootNavigator() {
       <TrackPresentationProvider>
         <RealtimeSessionsHost accountScope={accountScope} />
         <AutoLikedOfflineHost accountScope={accountScope} />
+        <AutoMixOfflineHost accountScope={accountScope} />
         <NavigationContainer
           ref={rootNavigation}
           theme={navTheme}

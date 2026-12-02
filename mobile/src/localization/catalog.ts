@@ -202,6 +202,7 @@ export interface StringCatalog {
     recentlyHeard: string;
     mixes: string;
     mixNotFound: string;
+    offlineMixesSource: string;
     releaseRadar: string;
     radarSubtitle: string;
     radarTypeLabel: string;
@@ -441,6 +442,17 @@ export interface StringCatalog {
     autoLikedExcludedUndo: string;
     autoLikedExcludedUndoLabel: (count: number) => string;
     autoLikedExcludedUndoFailed: string;
+    autoMixLabel: string;
+    autoMixHint: string;
+    autoMixProgress: (offline: number, total: number) => string;
+    autoMixSyncing: string;
+    autoMixWaitingForWifi: string;
+    autoMixSaveFailed: string;
+    autoMixLoadFailed: string;
+    autoMixFailedTitle: string;
+    autoMixFailed: (count: number) => string;
+    autoMixRetry: string;
+    autoMixSyncFailed: string;
     playTopTrack: (title: string) => string;
     openTopArtist: (name: string) => string;
     statActionFailed: string;
@@ -597,6 +609,7 @@ export interface StringCatalog {
     autoHome: string;
     autoRadio: string;
     autoDownloadedSongs: string;
+    autoOfflineMix: string;
     autoWeekly: string;
     autoChill: string;
     autoDiscover: string;
@@ -1642,6 +1655,7 @@ export const de: StringCatalog = {
     recentlyHeard: 'Zuletzt gehört',
     mixes: 'Für dich',
     mixNotFound: 'Diese persönliche Playlist wurde nicht gefunden.',
+    offlineMixesSource: 'Offline gespeicherte Mixe',
     releaseRadar: 'Dein Release Radar',
     radarSubtitle: 'Neues von Künstler:innen, die du hörst und folgst',
     radarTypeLabel: 'Playlist',
@@ -1895,6 +1909,20 @@ export const de: StringCatalog = {
       ? 'Ausgeschlossenen Lieblingstitel wieder automatisch offline speichern'
       : `${count} ausgeschlossene Lieblingstitel wieder automatisch offline speichern`),
     autoLikedExcludedUndoFailed: 'Ausschlüsse konnten nicht zurückgesetzt werden.',
+    autoMixLabel: 'Mixe offline halten',
+    autoMixHint:
+      'Deine „Für dich“-Mixe wie Auf Dauerschleife oder Dein Mix der Woche werden automatisch geladen und bei jeder Änderung aktualisiert. Titel, die du anders gespeichert hast, bleiben erhalten.',
+    autoMixProgress: (offline, total) => `${offline} von ${total} Mix-Titeln offline`,
+    autoMixSyncing: 'Mixe werden heruntergeladen …',
+    autoMixWaitingForWifi: 'Wartet auf WLAN',
+    autoMixSaveFailed: 'Einstellung für Mixe konnte nicht gespeichert werden.',
+    autoMixLoadFailed: 'Einstellung für Mixe konnte nicht gelesen werden.',
+    autoMixFailedTitle: 'Nicht alle Mix-Titel offline',
+    autoMixFailed: (count) => (count === 1
+      ? '1 Mix-Titel konnte nicht heruntergeladen werden.'
+      : `${count} Mix-Titel konnten nicht heruntergeladen werden.`),
+    autoMixRetry: 'Fehlgeschlagene Mix-Titel erneut laden',
+    autoMixSyncFailed: 'Mixe konnten nicht offline aktualisiert werden.',
     playTopTrack: (title) => `Top-Titel „${title}“ abspielen`,
     openTopArtist: (name) => `Top-Künstler:in ${name} öffnen`,
     statActionFailed: 'Konnte aus der Statistik nicht geöffnet werden.',
@@ -2054,6 +2082,7 @@ export const de: StringCatalog = {
     autoHome: 'Start',
     autoRadio: 'Radio',
     autoDownloadedSongs: 'Heruntergeladene Titel',
+    autoOfflineMix: 'Offline gespeicherter Mix',
     autoWeekly: 'Dein Mix der Woche',
     autoChill: 'Entspannt am Abend',
     autoDiscover: 'Entdecke Neues',
@@ -3082,7 +3111,7 @@ export const en: StringCatalog = {
     greeting: (salutation, name) => `${salutation}${name ? `, ${name}` : ''} 👋`,
     moods: { top: 'Top picks', chill: 'Chill', focus: 'Focus', workout: 'Workout', party: 'Party' },
     moodResults: (mood) => `${mood} for you`, recentlyHeard: 'Recently Heard',
-    mixes: 'For you', mixNotFound: 'This personal playlist was not found', releaseRadar: 'Your Release Radar',
+    mixes: 'For you', mixNotFound: 'This personal playlist was not found', offlineMixesSource: 'Mixes saved offline', releaseRadar: 'Your Release Radar',
     radarSubtitle: 'New from artists you listen to and follow', radarTypeLabel: 'Playlist',
     radarEmpty: 'Follow artists or listen more to fill your radar.',
     radarNewCount: (count) => `${count} new`,
@@ -3302,6 +3331,20 @@ export const en: StringCatalog = {
       ? 'Keep the excluded liked song offline again'
       : `Keep ${count} excluded liked songs offline again`),
     autoLikedExcludedUndoFailed: 'Could not undo the exclusions.',
+    autoMixLabel: 'Keep mixes offline',
+    autoMixHint:
+      'Your “Made for you” mixes such as On Repeat or Your Weekly Mix download automatically and update whenever they change. Songs you saved another way stay.',
+    autoMixProgress: (offline, total) => `${offline} of ${total} mix songs offline`,
+    autoMixSyncing: 'Downloading mixes…',
+    autoMixWaitingForWifi: 'Waiting for Wi-Fi',
+    autoMixSaveFailed: 'Could not save the mixes setting.',
+    autoMixLoadFailed: 'Could not read the mixes setting.',
+    autoMixFailedTitle: 'Not all mix songs are offline',
+    autoMixFailed: (count) => (count === 1
+      ? '1 mix song could not be downloaded.'
+      : `${count} mix songs could not be downloaded.`),
+    autoMixRetry: 'Retry failed mix song downloads',
+    autoMixSyncFailed: 'Could not update the offline mixes.',
     playTopTrack: (title) => `Play top track ${title}`,
     openTopArtist: (name) => `Open top artist ${name}`,
     statActionFailed: 'Could not open item from listening stats.',
@@ -3453,6 +3496,7 @@ export const en: StringCatalog = {
     autoHome: 'Home',
     autoRadio: 'Radio',
     autoDownloadedSongs: 'Downloaded Songs',
+    autoOfflineMix: 'Mix saved offline',
     autoWeekly: 'Your weekly mix',
     autoChill: 'Evening chill',
     autoDiscover: 'Discover music',

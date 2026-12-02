@@ -8,7 +8,7 @@ import { wave2Strings } from '../../localization/wave2Strings';
 import type { HomeFeedSection } from '../../screens/useHomeFeed';
 import { layout } from '../../theme';
 import { ErrorState } from '../ui';
-import { mergeForYouSources } from './forYouMixes';
+import { mergeForYouSources, withOfflineMixSource } from './forYouMixes';
 import { HomeShelfRail } from './HomeRails';
 import { HomeSection } from './HomeSection';
 
@@ -17,6 +17,8 @@ export interface ForYouHomeSectionProps {
   personalMixes: HomeFeedSection<readonly HomeShelf[]>;
   /** The other Home mixes. */
   mixes: HomeFeedSection<readonly HomeShelf[]>;
+  /** "Mixe offline halten": kept mixes (downloaded tracks only), shown when both sources are offline. */
+  offlineMixes?: readonly HomeShelf[];
   cardSize?: number;
   paddingHorizontal?: number;
   gap?: number;
@@ -37,6 +39,7 @@ export interface ForYouHomeSectionProps {
 export function ForYouHomeSection({
   personalMixes,
   mixes,
+  offlineMixes = [],
   cardSize,
   paddingHorizontal,
   gap,
@@ -46,10 +49,14 @@ export function ForYouHomeSection({
   onCardFocus,
   onOpenMix,
 }: ForYouHomeSectionProps) {
-  const rail = mergeForYouSources([
-    { id: 'personal-mixes', label: wave2Strings.homeMixes.personalSource, section: personalMixes },
-    { id: 'mixes', label: wave2Strings.homeMixes.mixesSource, section: mixes },
-  ]);
+  const rail = mergeForYouSources(withOfflineMixSource(
+    [
+      { id: 'personal-mixes', label: wave2Strings.homeMixes.personalSource, section: personalMixes },
+      { id: 'mixes', label: wave2Strings.homeMixes.mixesSource, section: mixes },
+    ],
+    offlineMixes,
+    strings.home.offlineMixesSource,
+  ));
   const noticeStyle =
     paddingHorizontal === undefined ? styles.gutter : { marginHorizontal: paddingHorizontal };
 
