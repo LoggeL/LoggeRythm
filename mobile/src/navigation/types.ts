@@ -19,7 +19,6 @@ export type SectionStackParams = {
   Home: undefined;
   Search: undefined;
   Discover: undefined;
-  Radio: undefined;
   Library: undefined;
   Mix: HomeMixRouteParams;
   Radar: undefined;
@@ -37,7 +36,6 @@ export type AppTabParams = {
   HomeTab: NavigatorScreenParams<SectionStackParams> | undefined;
   SearchTab: NavigatorScreenParams<SectionStackParams> | undefined;
   DiscoverTab: NavigatorScreenParams<SectionStackParams> | undefined;
-  RadioTab: NavigatorScreenParams<SectionStackParams> | undefined;
   LibraryTab: NavigatorScreenParams<SectionStackParams> | undefined;
 };
 

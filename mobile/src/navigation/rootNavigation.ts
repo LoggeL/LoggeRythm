@@ -21,7 +21,6 @@ export const APP_TAB_NAMES = [
   'HomeTab',
   'DiscoverTab',
   'SearchTab',
-  'RadioTab',
   'LibraryTab',
 ] as const;
 

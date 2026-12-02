@@ -30,7 +30,9 @@ export const appLinkingConfig: NonNullable<LinkingOptions<RootStackParams>['conf
           // Seed the Discover root so cold detail links retain a Back destination.
           initialRouteName: 'Discover' as never,
           screens: {
-            Discover: 'genre',
+            // Radio was merged into Entdecken: the launcher shortcut and old
+            // `loggerythm://radio` links land on its radio shelves.
+            Discover: { path: 'genre', alias: ['radio'] },
             Album: 'album/:albumId',
             Genre: 'genre/:genreId',
             Artist: 'artist/:artistId',
@@ -44,7 +46,6 @@ export const appLinkingConfig: NonNullable<LinkingOptions<RootStackParams>['conf
             },
           },
         },
-        RadioTab: { screens: { Radio: 'radio' } },
         LibraryTab: { screens: { Library: 'library' } },
       },
     },

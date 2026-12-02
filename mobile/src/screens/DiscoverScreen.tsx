@@ -1,37 +1,33 @@
-import { strings } from '../localization';
-import { useReleasesSnapshot } from './useCatalogSnapshot';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
-import type { AlbumSummary, Track } from '../api/types';
+import type { Track } from '../api/types';
 import {
-  CatalogAlbumCard,
-  CatalogPlaylistCard,
-  CatalogTrackCard,
-  HorizontalCatalogRail,
-} from '../components/catalog/CatalogCards';
-import { CatalogRuntimeError, CatalogSection } from '../components/catalog/CatalogStates';
+  DiscoverChartsSection,
+  DiscoverNewReleasesSection,
+  DiscoverPlaylistsSection,
+} from '../components/catalog/DiscoverCatalogSections';
+import {
+  GenreStationsSection,
+  MoodStationsSection,
+  OnAirStationStatus,
+  PersonalStationsSection,
+} from '../components/radio/RadioStationSections';
+import { useRadioStations } from '../components/radio/useRadioStations';
 import { ScreenHeader } from '../components/ui';
-import { showTrackActions } from '../components/trackActions';
-import { useAuth } from '../auth/AuthContext';
-import { getCurrentApiBase } from '../config';
-import { musicCacheScope, musicQueries } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
+import { TabRootProfileAction } from '../navigation/headerChrome';
 import { playTrackRow } from '../player/controller';
 import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import {
   assertDiscoverRouteCallbacks,
-  catalogTestIdSegment,
   playbackSelection,
-  trackContextKey,
   type DiscoverRouteCallbacks,
 } from './catalogModel';
 import { catalogFailureMessage } from './catalogFeedback';
 import { catalogStrings } from './catalogStrings';
-import { resolveDiscoverPlaylistsSection } from './discoverPlaylistsModel';
-import { TabRootProfileAction } from '../navigation/headerChrome';
+import { useDiscoverCatalog } from './useDiscoverCatalog';
 
 export type DiscoverScreenProps = DiscoverRouteCallbacks;
 export type {
@@ -41,75 +37,35 @@ export type {
   PublicPlaylistRouteParams,
 } from './catalogModel';
 
-const EMPTY_TRACKS: readonly Track[] = [];
-const EMPTY_ALBUMS: readonly AlbumSummary[] = [];
-
+/**
+ * Entdecken: the merged discovery + radio tab. It leads with listening
+ * (personal and mood radios), then the catalog shelves (charts, new
+ * releases, playlists) and ends with the long genre-radio rail.
+ *
+ * The screen itself does not subscribe to the player: the on-air line and the
+ * station shelves read `useOnAirStation()` themselves, so track changes and
+ * play/pause never re-render the catalog shelves. A failed chart start or
+ * chart track action is shown under the Charts shelf, where the user tapped.
+ */
 export default function DiscoverScreen(props: DiscoverScreenProps) {
   assertDiscoverRouteCallbacks(props);
   const { onOpenAlbum, onOpenArtist, onOpenPlaylist } = props;
-  const { user } = useAuth();
-  if (user === null) throw new Error('DiscoverScreen requires an authenticated user');
-
-  const apiBase = getCurrentApiBase();
-  const scope = musicCacheScope(apiBase, user.id);
+  const catalog = useDiscoverCatalog();
+  const radio = useRadioStations();
   const isFocused = useIsFocused();
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'discover', active: isFocused, enabled: tv.isTv });
-  const charts = useQuery(musicQueries.charts());
-  const releases = useReleasesSnapshot();
-  const ownPlaylists = useQuery(musicQueries.playlists(scope));
-  const communityPlaylists = useQuery(musicQueries.publicPlaylists(scope));
-  const playlistsModel = useMemo(
-    () =>
-      resolveDiscoverPlaylistsSection(
-        {
-          data: ownPlaylists.data,
-          isPending: ownPlaylists.isPending,
-          isFetching: ownPlaylists.isFetching,
-          isStale: ownPlaylists.isStale,
-          fetchStatus: ownPlaylists.fetchStatus,
-          error: ownPlaylists.error,
-        },
-        {
-          data: communityPlaylists.data,
-          isPending: communityPlaylists.isPending,
-          isFetching: communityPlaylists.isFetching,
-          isStale: communityPlaylists.isStale,
-          fetchStatus: communityPlaylists.fetchStatus,
-          error: communityPlaylists.error,
-        },
-      ),
-    [
-      ownPlaylists.data,
-      ownPlaylists.isPending,
-      ownPlaylists.isFetching,
-      ownPlaylists.isStale,
-      ownPlaylists.fetchStatus,
-      ownPlaylists.error,
-      communityPlaylists.data,
-      communityPlaylists.isPending,
-      communityPlaylists.isFetching,
-      communityPlaylists.isStale,
-      communityPlaylists.fetchStatus,
-      communityPlaylists.error,
-    ],
-  );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const bottomInset = useBottomInset();
 
+  const { refetchAll } = catalog;
+  const { refresh: refreshRadio } = radio;
   const refresh = useCallback(() => {
     setManualRefreshing(true);
-    void Promise.allSettled([
-      charts.refetch(),
-      releases.refetch(),
-      ownPlaylists.refetch(),
-      communityPlaylists.refetch(),
-    ]).finally(() => setManualRefreshing(false));
-  }, [charts, communityPlaylists, ownPlaylists, releases]);
-
-  const chartTracks = charts.data ?? EMPTY_TRACKS;
-  const releaseAlbums = releases.data ?? EMPTY_ALBUMS;
+    refreshRadio();
+    void refetchAll().finally(() => setManualRefreshing(false));
+  }, [refetchAll, refreshRadio]);
 
   const playChartTrack = useCallback((tracks: readonly Track[], index: number) => {
     let selected: ReturnType<typeof playbackSelection>;
@@ -128,17 +84,15 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
   }, []);
 
   const contentStyle = tv.isTv
-    ? [
-        styles.content,
-        {
-          gap: tv.sectionGap,
-          paddingBottom: bottomInset,
-        },
-      ]
+    ? [styles.content, { gap: tv.sectionGap, paddingBottom: bottomInset }]
     : [styles.content, { paddingBottom: bottomInset }];
-  const tvRailStyle = tv.isTv
+  const gutterStyle = tv.isTv
+    ? { marginHorizontal: tv.contentPaddingHorizontal }
+    : styles.gutter;
+  const catalogRailStyle = tv.isTv
     ? { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }
     : undefined;
+  const stationRailStyle = catalogRailStyle ?? styles.stationRail;
 
   return (
     <TvFocusScope scope="discover">
@@ -147,7 +101,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
           testID="discover-scroll"
           refreshControl={
             <RefreshControl
-              refreshing={manualRefreshing}
+              refreshing={manualRefreshing || radio.refreshing}
               onRefresh={refresh}
               accessibilityLabel={catalogStrings.common.refreshing}
               tintColor={colors.accent}
@@ -157,112 +111,51 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
           }
           contentContainerStyle={contentStyle}
         >
-          <ScreenHeader
-            titleTestID="discover-title"
-            title={catalogStrings.discover.title}
-            action={<TabRootProfileAction />}
-            style={tv.isTv ? { paddingHorizontal: tv.contentPaddingHorizontal } : styles.gutter}
+          <View style={styles.header}>
+            <ScreenHeader
+              titleTestID="discover-title"
+              title={catalogStrings.discover.title}
+              action={<TabRootProfileAction />}
+              style={gutterStyle}
+            />
+            <OnAirStationStatus style={gutterStyle} />
+          </View>
+
+          <PersonalStationsSection
+            radio={radio}
+            railStyle={stationRailStyle}
+            gutterStyle={gutterStyle}
           />
-          <CatalogRuntimeError id="discover" message={runtimeError} />
-
-          <CatalogSection
-            id="charts"
-            title={catalogStrings.discover.charts}
-            skeleton="tracks"
-            hasData={charts.data !== undefined}
-            empty={(charts.data?.length ?? 0) === 0}
-            isPending={charts.isPending}
-            isFetching={charts.isFetching}
-            isStale={charts.isStale}
-            fetchStatus={charts.fetchStatus}
-            error={charts.error}
-            onRetry={() => void charts.refetch()}
-          >
-            <HorizontalCatalogRail
-              id="discover-charts"
-              data={chartTracks}
-              contentContainerStyle={tvRailStyle}
-              keyExtractor={(track, index) => `${track.id}:${index}`}
-              renderItem={(track, index) => (
-                <CatalogTrackCard
-                  track={track}
-                  rank={index + 1}
-                  testID={`discover-chart-${trackContextKey(track, index)}`}
-                  occurrence={{
-                    queueContext: { type: 'chart', id: 'discover' },
-                    originalContextOrder: index,
-                  }}
-                  onPress={() => playChartTrack(chartTracks, index)}
-                  onLongPress={() =>
-                    showTrackActions(track, (message) => setRuntimeError(message))
-                  }
-                  onOpenAlbum={onOpenAlbum}
-                  onOpenArtist={onOpenArtist}
-                />
-              )}
-            />
-          </CatalogSection>
-
-          <CatalogSection
-            id="new-releases"
-            title={catalogStrings.discover.newReleases}
-            subtitle={[
-              releases.updatedAt && strings.home.lastUpdated(new Date(releases.updatedAt).toLocaleString()),
-              releases.isFetching && releases.total ? `${releases.completed}/${releases.total}` : null,
-            ].filter(Boolean).join(' · ') || undefined}
-            skeleton="rail"
-            hasData={releases.data !== undefined}
-            empty={(releases.data?.length ?? 0) === 0}
-            isPending={releases.isPending}
-            isFetching={releases.isFetching}
-            isStale={releases.isStale}
-            fetchStatus={releases.fetchStatus}
-            error={releases.error}
-            onRetry={() => void releases.refetch()}
-          >
-            <HorizontalCatalogRail
-              id="discover-new-releases"
-              data={releaseAlbums}
-              contentContainerStyle={tvRailStyle}
-              keyExtractor={(album) => album.id}
-              renderItem={(album) => (
-                <CatalogAlbumCard
-                  album={album}
-                  cardSize={tv.isTv ? tv.cardSize : undefined}
-                  testID={`discover-album-${catalogTestIdSegment(album.id)}`}
-                  onPress={() => onOpenAlbum({ albumId: album.id, title: album.title })}
-                />
-              )}
-            />
-          </CatalogSection>
-
-          <CatalogSection
-            id="playlists"
-            title={catalogStrings.discover.playlists}
-            skeleton="playlists"
-            {...playlistsModel.state}
-            empty={playlistsModel.empty}
-            onRetry={() => {
-              void Promise.allSettled([ownPlaylists.refetch(), communityPlaylists.refetch()]);
-            }}
-          >
-            <HorizontalCatalogRail
-              id="discover-playlists"
-              data={playlistsModel.entries}
-              contentContainerStyle={tvRailStyle}
-              keyExtractor={({ playlist }) => String(playlist.id)}
-              renderItem={({ playlist, own }) => (
-                <CatalogPlaylistCard
-                  titleLines={1}
-                  playlist={playlist}
-                  own={own}
-                  apiBase={apiBase}
-                  testID={`discover-playlist-${catalogTestIdSegment(playlist.id)}`}
-                  onPress={() => onOpenPlaylist({ playlistId: playlist.id, name: playlist.name })}
-                />
-              )}
-            />
-          </CatalogSection>
+          <MoodStationsSection
+            radio={radio}
+            railStyle={stationRailStyle}
+            gutterStyle={gutterStyle}
+          />
+          <DiscoverChartsSection
+            charts={catalog.charts}
+            railStyle={catalogRailStyle}
+            runtimeError={runtimeError}
+            onPlay={playChartTrack}
+            onError={setRuntimeError}
+            onOpenAlbum={onOpenAlbum}
+            onOpenArtist={onOpenArtist}
+          />
+          <DiscoverNewReleasesSection
+            releases={catalog.releases}
+            railStyle={catalogRailStyle}
+            cardSize={tv.isTv ? tv.cardSize : undefined}
+            onOpenAlbum={onOpenAlbum}
+          />
+          <DiscoverPlaylistsSection
+            catalog={catalog}
+            railStyle={catalogRailStyle}
+            onOpenPlaylist={onOpenPlaylist}
+          />
+          <GenreStationsSection
+            radio={radio}
+            railStyle={stationRailStyle}
+            gutterStyle={gutterStyle}
+          />
         </ScrollView>
       </View>
     </TvFocusScope>
@@ -272,5 +165,7 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { gap: layout.sectionGap, paddingTop: spacing.md },
-  gutter: { paddingHorizontal: layout.pagePadding },
+  header: { gap: spacing.sm },
+  gutter: { marginHorizontal: layout.pagePadding },
+  stationRail: { gap: layout.railGap, paddingHorizontal: layout.pagePadding },
 });

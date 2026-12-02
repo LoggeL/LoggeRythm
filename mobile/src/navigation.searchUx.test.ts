@@ -10,14 +10,14 @@ describe('native navigation search placement', () => {
   it('keeps SearchTab route identity in the exact middle bottom-tab position', () => {
     const tabNames = [...source.matchAll(/<Tab\.Screen\s+name="([^"]+)"/g)].map((match) => match[1]);
 
-    expect(tabNames.slice(0, 5)).toEqual([
+    // Radio is merged into Entdecken (DiscoverTab); there is no separate RadioTab.
+    expect(tabNames).toEqual([
       'HomeTab',
       'DiscoverTab',
       'SearchTab',
-      'RadioTab',
       'LibraryTab',
     ]);
-    expect(tabNames.indexOf('SearchTab')).toBe(Math.floor(tabNames.slice(0, 5).length / 2));
+    expect(tabNames.indexOf('SearchTab')).toBe(Math.floor(tabNames.length / 2));
     expect(source).toContain("tabBarButtonTestID: 'tab-search'");
     expect(source).toContain('tabBarAccessibilityLabel: strings.navigation.search');
   });
@@ -25,7 +25,7 @@ describe('native navigation search placement', () => {
   it('selects the Search tab while preserving the Home detail stack', () => {
     const router = TabRouter({ initialRouteName: 'HomeTab' });
     const config = {
-      routeNames: ['HomeTab', 'DiscoverTab', 'SearchTab', 'RadioTab', 'LibraryTab'],
+      routeNames: ['HomeTab', 'DiscoverTab', 'SearchTab', 'LibraryTab'],
       routeParamList: {},
       routeGetIdList: {},
     };

@@ -21,19 +21,28 @@ export const radioStationKey = {
   genre: (genreId: string) => `genre:${genreId}`,
 };
 
+/** The Entdecken shelf a station lives on; a start failure is shown on that shelf. */
+export type RadioShelf = keyof typeof radioStationKey;
+
+/** A station that could not start, with the shelf whose tile the user tapped. */
+export interface RadioStartError {
+  shelf: RadioShelf;
+  message: string;
+}
+
 /**
- * Everything the radio screen needs: the personal, mood and genre queries
+ * Everything the radio shelves on Entdecken need: the personal, mood and genre queries
  * mapped to visual states, a combined refresh, and the single-flight station
  * starters with their user-facing failure message.
  */
 export function useRadioStations() {
   const { user } = useAuth();
-  if (user === null) throw new Error('RadioScreen requires an authenticated user');
+  if (user === null) throw new Error('Radio stations on Entdecken require an authenticated user');
 
   const queryClient = useQueryClient();
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
   const [startingKey, setStartingKey] = useState<string | null>(null);
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<RadioStartError | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const stats = useQuery(musicQueries.stats(scope));
@@ -60,7 +69,12 @@ export function useRadioStations() {
     fetchStatus: genres.fetchStatus,
     error: genres.error,
   });
-  const runStation = async (key: string, title: string, action: () => Promise<void>) => {
+  const runStation = async (
+    shelf: RadioShelf,
+    key: string,
+    title: string,
+    action: () => Promise<void>,
+  ) => {
     if (startingKey !== null) return;
     setStartingKey(key);
     setStartError(null);
@@ -68,11 +82,12 @@ export function useRadioStations() {
       await action();
       AccessibilityInfo.announceForAccessibility(strings.radio.started(title));
     } catch (error) {
-      setStartError(
-        error instanceof Error && error.message === strings.radio.stationEmpty
+      setStartError({
+        shelf,
+        message: error instanceof Error && error.message === strings.radio.stationEmpty
           ? `${strings.radio.startFailed(title)}: ${strings.radio.stationEmpty}`
           : `${strings.radio.startFailed(title)}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      });
     } finally {
       setStartingKey(null);
     }
@@ -106,11 +121,16 @@ export function useRadioStations() {
     genresBusy: genres.isFetching,
     retryGenres: () => void genres.refetch(),
     startPersonal: (track: Track) =>
-      void runStation(radioStationKey.personal(String(track.id)), track.title, () => startRadio(track)),
+      void runStation(
+        'personal',
+        radioStationKey.personal(String(track.id)),
+        track.title,
+        () => startRadio(track),
+      ),
     startMood: (tag: (typeof RADIO_MOODS)[number]['tag']) => {
       const key = radioStationKey.mood(tag);
       const title = strings.radio.moods[tag].title;
-      void runStation(key, title, async () => {
+      void runStation('mood', key, title, async () => {
         const tracks = await queryClient.fetchQuery(musicQueries.mood(tag));
         await playStation(key, title, orderedUniqueRadioTracks(tracks));
       });
@@ -118,10 +138,13 @@ export function useRadioStations() {
     startGenre: (id: string, name: string) => {
       const key = radioStationKey.genre(id);
       const title = strings.radio.genreRadio(name);
-      void runStation(key, title, async () => {
+      void runStation('genre', key, title, async () => {
         const detail = await queryClient.fetchQuery(musicQueries.genreChart(id));
         await playStation(key, title, orderedUniqueRadioTracks(detail.tracks));
       });
     },
   };
 }
+
+/** The radio state the Entdecken screen hands to its station shelves. */
+export type RadioStations = ReturnType<typeof useRadioStations>;

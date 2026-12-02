@@ -167,7 +167,6 @@ export interface StringCatalog {
     home: string;
     search: string;
     discover: string;
-    radio: string;
     library: string;
     profile: string;
     album: string;
@@ -257,7 +256,6 @@ export interface StringCatalog {
   };
   radio: {
     badge: string;
-    title: string;
     personalTitle: string;
     personalSubtitle: string;
     personalLoading: string;
@@ -1639,7 +1637,6 @@ export const de: StringCatalog = {
     home: 'Start',
     search: 'Suche',
     discover: 'Entdecken',
-    radio: 'Radio',
     library: 'Mediathek',
     profile: 'Profil',
     album: 'Album',
@@ -1721,7 +1718,6 @@ export const de: StringCatalog = {
   },
   radio: {
     badge: 'RADIO',
-    title: 'Radio',
     personalTitle: 'Für dich gemacht',
     personalSubtitle: 'Radios auf Basis deiner zuletzt gehörten Titel.',
     personalLoading: 'Deine persönlichen Radios werden vorbereitet…',
@@ -3116,7 +3112,7 @@ export const en: StringCatalog = {
     passkeyNeverUsed: 'Never used',
   },
   navigation: {
-    home: 'Home', search: 'Search', discover: 'Discover', radio: 'Radio', library: 'Library',
+    home: 'Home', search: 'Search', discover: 'Discover', library: 'Library',
     profile: 'Profile', album: 'Album', artist: 'Artist', genre: 'Genre',
     likedSongs: 'Liked Songs', playlists: 'Playlists', insights: 'Listening insights', openProfile: 'Open profile',
     openProfileUpdateAvailable: 'Open profile, app update available',
@@ -3178,7 +3174,6 @@ export const en: StringCatalog = {
   },
   radio: {
     badge: 'RADIO',
-    title: 'Radio',
     personalTitle: 'Made for you', personalSubtitle: 'Stations based on your recent listening.',
     personalLoading: 'Preparing your personal stations…',
     personalEmpty: 'Listen to a few tracks and your personal stations will appear here.',

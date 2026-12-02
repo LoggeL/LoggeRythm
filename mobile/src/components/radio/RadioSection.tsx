@@ -19,6 +19,8 @@ export interface RadioSectionProps {
   onRetry: () => void;
   /** The station rail, rendered only for `content`. */
   children: ReactNode;
+  /** Shown below the shelf whatever its body state, e.g. this shelf's station-start failure. */
+  footer?: ReactNode;
 }
 
 /** The localized notice lines shared by the radio sections and mood stations. */
@@ -54,7 +56,7 @@ function RadioRailSkeleton({ testID, label }: { testID: string; label: string })
 }
 
 /**
- * RadioSection is one titled shelf of the radio screen. It maps the shared
+ * RadioSection is one titled radio shelf on Entdecken. It maps the shared
  * remote visual state to exactly one body — tile skeletons, an offline or
  * failure ErrorState with retry, an EmptyState, or the rail passed as
  * children — plus the single notice line that may accompany cached content.
@@ -69,6 +71,7 @@ export function RadioSection({
   busy,
   onRetry,
   children,
+  footer,
 }: RadioSectionProps) {
   const prefix = `radio-section-${id}`;
   const retryLabel = strings.radio.retryStation(title);
@@ -103,6 +106,7 @@ export function RadioSection({
         onRetry={onRetry}
         style={styles.gutter}
       />
+      {footer}
     </View>
   );
 }

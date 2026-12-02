@@ -17,11 +17,23 @@ const TAB_ROOTS = {
   HomeTab: 'Home',
   SearchTab: 'Search',
   DiscoverTab: 'Discover',
-  RadioTab: 'Radio',
   LibraryTab: 'Library',
 } as const;
 
 type TabName = keyof typeof TAB_ROOTS;
+
+/**
+ * Tabs that no longer exist, mapped to the tab that replaced them. Radio was
+ * merged into Entdecken, so a snapshot persisted by an older build still lists
+ * `RadioTab` (with its `Radio` stack). That route is dropped on purpose and, if
+ * it was the selected tab, the user lands on its successor instead of losing
+ * the whole snapshot to the unknown-tab rejection below.
+ */
+const RETIRED_TAB_SUCCESSORS = {
+  RadioTab: 'DiscoverTab',
+} as const satisfies Readonly<Record<string, TabName>>;
+
+type RetiredTabName = keyof typeof RETIRED_TAB_SUCCESSORS;
 
 export interface NavigationStateStorage {
   getItem(key: string): Promise<string | null>;
@@ -82,7 +94,6 @@ function sanitizeSectionRoute(value: unknown): SanitizedRoute | null {
     case 'Home':
     case 'Search':
     case 'Discover':
-    case 'Radio':
     case 'Library':
     case 'Radar':
     case 'PromptMix':
@@ -166,21 +177,37 @@ function sanitizeTabRoute(value: unknown): SanitizedRoute | null {
   return state === null ? null : { name: candidate.name, state };
 }
 
+function isRetiredTabName(value: unknown): value is RetiredTabName {
+  return typeof value === 'string'
+    && Object.prototype.hasOwnProperty.call(RETIRED_TAB_SUCCESSORS, value);
+}
+
 function sanitizeTabState(value: unknown): SanitizedState | null {
   const candidate = record(value);
   if (candidate === null || !Array.isArray(candidate.routes)) return null;
-  if (candidate.routes.length === 0 || candidate.routes.length > Object.keys(TAB_ROOTS).length) {
+  const persistedRoutes: readonly unknown[] = candidate.routes;
+  const activeName = record(persistedRoutes[stateIndex(candidate.index, persistedRoutes.length)])?.name;
+  const currentRoutes = persistedRoutes.filter((entry) => !isRetiredTabName(record(entry)?.name));
+  if (currentRoutes.length === 0 || currentRoutes.length > Object.keys(TAB_ROOTS).length) {
     return null;
   }
   const routes: SanitizedRoute[] = [];
   const names = new Set<string>();
-  for (const entry of candidate.routes) {
+  for (const entry of currentRoutes) {
     const sanitized = sanitizeTabRoute(entry);
     if (sanitized === null || names.has(sanitized.name)) return null;
     names.add(sanitized.name);
     routes.push(sanitized);
   }
-  return { index: stateIndex(candidate.index, routes.length), routes };
+  const focusName = isRetiredTabName(activeName) ? RETIRED_TAB_SUCCESSORS[activeName] : activeName;
+  if (isRetiredTabName(activeName) && !names.has(focusName as string)) {
+    routes.push(route(RETIRED_TAB_SUCCESSORS[activeName]));
+  }
+  const index = routes.findIndex((entry) => entry.name === focusName);
+  if (index === -1) {
+    throw new Error(`Persisted tab state lost its focused tab ${String(activeName)}`);
+  }
+  return { index, routes };
 }
 
 /**

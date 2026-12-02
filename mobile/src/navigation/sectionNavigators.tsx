@@ -25,7 +25,6 @@ import {
   PlaylistRoute,
   PromptMixRoute,
   RadarRoute,
-  RadioRoute,
   SearchRoute,
   UserProfileRoute,
 } from './routes';
@@ -35,7 +34,7 @@ type SectionRootProps<Name extends keyof SectionStackParams> = NativeStackScreen
 
 const SectionStack = createNativeStackNavigator<SectionStackParams>();
 
-type SectionRootName = 'Home' | 'Search' | 'Discover' | 'Radio' | 'Library';
+type SectionRootName = 'Home' | 'Search' | 'Discover' | 'Library';
 
 /** Detail screens show back + title only; Profile lives on the tab roots. */
 function createDetailOptionBuilders() {
@@ -71,7 +70,7 @@ function createDetailOptionBuilders() {
 }
 
 /**
- * One factory for the five tab stacks: the tab's root screen without a native
+ * One factory for the four tab stacks: the tab's root screen without a native
  * header (its in-content title row is the only one), followed by the shared
  * detail routes. Detail options are memoized per locale and reduced-motion so
  * detail screens avoid unnecessary option-object churn on re-renders.
@@ -167,5 +166,4 @@ function createSectionNavigator<Name extends SectionRootName>(
 export const HomeNavigator = createSectionNavigator('Home', HomeRoute);
 export const SearchNavigator = createSectionNavigator('Search', SearchRoute);
 export const DiscoverNavigator = createSectionNavigator('Discover', DiscoverRoute);
-export const RadioNavigator = createSectionNavigator('Radio', RadioRoute);
 export const LibraryNavigator = createSectionNavigator('Library', LibraryRoute);

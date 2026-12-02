@@ -212,7 +212,6 @@ vi.mock('../navigationLinking', () => ({ appLinking: {} }));
 vi.mock('../screens/HomeScreen', () => ({ default: 'HomeScreen' }));
 vi.mock('../screens/SearchScreen', () => ({ default: 'SearchScreen' }));
 vi.mock('../screens/DiscoverScreen', () => ({ default: 'DiscoverScreen' }));
-vi.mock('../screens/RadioScreen', () => ({ default: 'RadioScreen' }));
 vi.mock('../screens/LibraryScreen', () => ({ default: 'LibraryScreen' }));
 vi.mock('../screens/AlbumScreen', () => ({ default: 'AlbumScreen' }));
 vi.mock('../screens/ArtistScreen', () => ({ default: 'ArtistScreen' }));

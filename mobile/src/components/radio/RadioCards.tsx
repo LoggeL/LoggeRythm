@@ -1,5 +1,5 @@
 /**
- * The radio screen's building blocks, one file per component. This barrel
+ * The radio shelves' building blocks, one file per component. This barrel
  * keeps the established import path.
  */
 export { RadioQueryStation, type RadioQueryStationProps } from './RadioQueryStation';

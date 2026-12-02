@@ -9,7 +9,7 @@ import { useTvEnvironment } from './tvEnvironment';
 import { TvFocusScope } from './TvFocusRegistry';
 import { TvFocusable } from './TvFocusable';
 
-export type TvNavPrimaryKey = 'HomeTab' | 'SearchTab' | 'LibraryTab' | 'DiscoverTab' | 'RadioTab';
+export type TvNavPrimaryKey = 'HomeTab' | 'SearchTab' | 'LibraryTab' | 'DiscoverTab';
 export type TvNavDestinationKey = TvNavPrimaryKey | 'NowPlaying' | 'Queue' | 'Profile';
 
 export const TV_NAV_RAIL_SCOPE = 'tv-nav-rail';
@@ -19,7 +19,6 @@ export const TV_NAV_FOCUS_KEYS: Readonly<Record<TvNavDestinationKey, string>> = 
   SearchTab: 'tv-nav-search',
   LibraryTab: 'tv-nav-library',
   DiscoverTab: 'tv-nav-discover',
-  RadioTab: 'tv-nav-radio',
   NowPlaying: 'tv-nav-now-playing',
   Queue: 'tv-nav-queue',
   Profile: 'tv-nav-profile',
@@ -66,13 +65,6 @@ export const TV_PRIMARY_DESTINATIONS: readonly TvPrimaryDestinationMeta[] = Obje
     focusKey: TV_NAV_FOCUS_KEYS.DiscoverTab,
     getLabel: () => strings.navigation.discover,
   },
-  {
-    key: 'RadioTab',
-    icon: 'radio',
-    testID: 'tv-nav-radio',
-    focusKey: TV_NAV_FOCUS_KEYS.RadioTab,
-    getLabel: () => strings.navigation.radio,
-  },
 ]);
 
 export interface TvNavNowPlayingSummary {
@@ -97,8 +89,6 @@ export interface TvNavigationRailProps {
   nowPlaying?: TvNavNowPlayingSummary | null;
   /** Show an accent attention indicator on Profile (e.g. pending Android update). */
   profileAttention?: boolean;
-  /** Include the Radio tab in the primary rail. Defaults to `true`. */
-  showRadio?: boolean;
   /** Focus key in the main content area to jump to when pressing D-Pad Right. */
   contentEntryFocusKey?: string;
   /** Request initial TV focus on the active rail item. */
@@ -240,16 +230,12 @@ export function TvNavigationRail({
   onOpenProfile,
   nowPlaying = null,
   profileAttention = false,
-  showRadio = true,
   contentEntryFocusKey,
   preferredFocus = false,
   testID = 'tv-navigation-rail',
   style,
 }: TvNavigationRailProps) {
   const tv = useTvEnvironment();
-  const destinations = showRadio
-    ? TV_PRIMARY_DESTINATIONS
-    : TV_PRIMARY_DESTINATIONS.filter((item) => item.key !== 'RadioTab');
 
   const labelTextStyle = {
     fontSize: tv.typography.label.fontSize,
@@ -306,7 +292,7 @@ export function TvNavigationRail({
         </View>
 
         <View style={styles.primaryGroup}>
-          {destinations.map((destination) => {
+          {TV_PRIMARY_DESTINATIONS.map((destination) => {
             const label = destination.getLabel();
             const isActive = activeRoute === destination.key;
             return (

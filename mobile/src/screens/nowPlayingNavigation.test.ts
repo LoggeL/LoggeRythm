@@ -105,12 +105,11 @@ describe('Now Playing nested catalog destinations', () => {
           {
             name: 'Tabs',
             state: {
-              index: 4,
+              index: 3,
               routes: [
                 { name: 'HomeTab' },
                 { name: 'DiscoverTab' },
                 { name: 'SearchTab' },
-                { name: 'RadioTab' },
                 { name: 'LibraryTab' },
               ],
             },
@@ -122,6 +121,6 @@ describe('Now Playing nested catalog destinations', () => {
 
     expect(resolveActiveTabScreen(undefined)).toBe('HomeTab');
     expect(catalogAlbumDestination({ albumId: '1', title: 'A' }, 'HomeTab').screen).toBe('HomeTab');
-    expect(catalogArtistDestination({ artistId: '2', name: 'B' }, 'RadioTab').screen).toBe('RadioTab');
+    expect(catalogArtistDestination({ artistId: '2', name: 'B' }, 'DiscoverTab').screen).toBe('DiscoverTab');
   });
 });
