@@ -49,7 +49,7 @@ from ..schemas.connect import (
 )
 from ..schemas.track import Track
 from . import social_bus, storage
-from .loudness import with_server_loudness
+from .loudness import drop_untrusted_loudness, with_server_loudness
 from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 logger = logging.getLogger(__name__)
@@ -314,7 +314,8 @@ def _apply_playback_input(
     if incoming.muted is not None:
         device.muted = incoming.muted
     return ConnectPlaybackState(
-        queue=[track.model_copy(deep=True) for track in incoming.queue],
+        # Stale clients may publish pre-fix loudness; never relay it.
+        queue=[drop_untrusted_loudness(track.model_copy(deep=True)) for track in incoming.queue],
         origins=origins,
         queue_context=incoming.queue_context,
         current_index=incoming.current_index,

@@ -26,7 +26,7 @@ from typing import Any
 
 from sqlalchemy import update
 
-from ..db.models import Like, PlaylistTrack, StoredTrack
+from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack
 from ..db.session import SessionLocal
 from .loudness import gain_db_for_lufs
 
@@ -317,6 +317,14 @@ def _persist_analysis(deezer_id: str, result: dict[str, Any], sidecar_path: str)
                     .where(
                         PlaylistTrack.deezer_id == deezer_id,
                         PlaylistTrack.loudness_gain_db.is_(None),
+                    )
+                    .values(loudness_gain_db=gain_db)
+                )
+                db.execute(
+                    update(PartyTrack)
+                    .where(
+                        PartyTrack.deezer_id == deezer_id,
+                        PartyTrack.loudness_gain_db.is_(None),
                     )
                     .values(loudness_gain_db=gain_db)
                 )

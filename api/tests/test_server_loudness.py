@@ -22,7 +22,7 @@ from app.db.session import Base
 from app.schemas.track import Track
 from app.services import connect_hub, likes_dedup, storage
 from app.services import deezer_client as dc
-from app.services.loudness import with_server_loudness
+from app.services.loudness import drop_untrusted_loudness, has_trusted_loudness, with_server_loudness
 
 STALE = {"loudness_gain_db": -13.5, "loudness_lufs": None, "loudness_peak": 0.5}
 
@@ -69,10 +69,42 @@ class WithServerLoudnessTests(_DbTestCase):
             (track.loudness_gain_db, track.loudness_lufs, track.loudness_peak), (None, None, None)
         )
 
+    def test_trusted_server_values_are_kept_without_a_lookup(self):
+        # What this server sends since the fix (e.g. Track mix / Auto-DJ):
+        # gain = -14 - LUFS. Kept even though no stored row exists.
+        track = Track(id="5", title="T", artist="A", loudness_gain_db=-5.0, loudness_lufs=-9.0)
+        with patch.object(self.db, "get", side_effect=AssertionError("no lookup")):
+            kept = with_server_loudness(self.db, track)
+        self.assertIs(kept, track)
+
+    def test_gain_that_does_not_match_its_lufs_is_replaced(self):
+        self.stored("6", -5.0, -9.0)
+        track = Track(id="6", title="T", artist="A", loudness_gain_db=-8.5, loudness_lufs=-9.0)
+        self.assertEqual(with_server_loudness(self.db, track).loudness_gain_db, -5.0)
+
     def test_explicit_track_id_wins_over_the_body_id(self):
         self.stored("4", -2.0, -12.0)
         track = with_server_loudness(self.db, Track(id="", title="T", artist="A", **STALE), track_id="4")
         self.assertEqual(track.loudness_gain_db, -2.0)
+
+
+class TrustRuleTests(unittest.TestCase):
+    def test_trust_needs_both_fields_and_the_current_rule(self):
+        cases = [
+            ({"loudness_gain_db": -5.0, "loudness_lufs": -9.0}, True),
+            ({"loudness_gain_db": -5.03, "loudness_lufs": -9.0}, True),
+            ({"loudness_gain_db": -13.5}, False),
+            ({"loudness_lufs": -9.0}, False),
+            ({"loudness_gain_db": -8.5, "loudness_lufs": -9.0}, False),
+            ({}, False),
+        ]
+        for fields, trusted in cases:
+            with self.subTest(fields=fields):
+                self.assertIs(has_trusted_loudness(Track(id="1", title="T", artist="A", **fields)), trusted)
+
+    def test_drop_untrusted_clears_all_three_fields(self):
+        track = drop_untrusted_loudness(Track(id="1", title="T", artist="A", **STALE))
+        self.assertEqual((track.loudness_gain_db, track.loudness_lufs, track.loudness_peak), (None, None, None))
 
 
 class LikeWriteTests(_DbTestCase):
@@ -123,6 +155,24 @@ class ConnectQueueTests(_DbTestCase):
 
         self.assertEqual([t.loudness_gain_db for t in state.queue], [-0.5, None])
         self.assertEqual([t.loudness_lufs for t in state.queue], [-13.5, None])
+
+
+    def test_live_playback_input_never_relays_untrusted_loudness(self):
+        from app.schemas.connect import ConnectPlaybackInput, ConnectPlaybackState
+
+        incoming = ConnectPlaybackInput.model_validate({
+            "queue": [
+                {"id": "1", "title": "Stale", "artist": "A", **STALE},
+                {"id": "2", "title": "Fresh", "artist": "B", "loudness_gain_db": -5.0, "loudness_lufs": -9.0},
+            ],
+            "current_index": 0,
+        })
+        device = connect_hub.DeviceConnection.__new__(connect_hub.DeviceConnection)
+        device.volume, device.muted = 0.5, False
+        state = connect_hub._apply_playback_input(
+            ConnectPlaybackState(), incoming, device, "2026-12-02T00:00:00Z",
+        )
+        self.assertEqual([t.loudness_gain_db for t in state.queue], [None, -5.0])
 
 
 class SidecarRebuildTests(unittest.TestCase):

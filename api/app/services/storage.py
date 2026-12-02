@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import exists, select, update
 
 from ..config import STORAGE_RETENTION_DAYS
-from ..db.models import Like, PlaylistTrack, StoredTrack, TrackRequest
+from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack, TrackRequest
 from ..db.session import SessionLocal
 from . import audio_analysis, deezer
 from .loudness import gain_db_for_lufs
@@ -308,6 +308,14 @@ def _upsert_record(
                     .where(
                         PlaylistTrack.deezer_id == deezer_id,
                         PlaylistTrack.loudness_gain_db.is_(None),
+                    )
+                    .values(loudness_gain_db=gain_db)
+                )
+                db.execute(
+                    update(PartyTrack)
+                    .where(
+                        PartyTrack.deezer_id == deezer_id,
+                        PartyTrack.loudness_gain_db.is_(None),
                     )
                     .values(loudness_gain_db=gain_db)
                 )
