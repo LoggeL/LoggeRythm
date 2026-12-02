@@ -140,6 +140,13 @@ export interface ReleaseNotificationsAccess {
   reason: ReleaseNotificationsBlockedReason | null;
 }
 
+/** Playback ownership the auto-resume controller must respect (see setAutoResumePlaybackContext). */
+export interface AutoResumePlaybackContext {
+  remoteConnect: boolean;
+  partyGuest: boolean;
+  privateSession: boolean;
+}
+
 /** One new release; `url` must be a loggerythm:// deep link (opened on tap). */
 export interface ReleaseNotificationItem {
   albumId: string;
@@ -339,6 +346,19 @@ export interface LoggeRythmPlayerNativeSpec {
   getReleaseNotificationsEnabled(): Promise<boolean>;
   /** Persists the switch and schedules or cancels the ~12-hourly WorkManager release check. */
   setReleaseNotificationsEnabled(enabled: boolean): Promise<boolean>;
+  /**
+   * "Weiterspielen, wenn Kopfhörer verbunden werden" (device-local, default off). Resumes a
+   * playback paused by unplugging headphones within 30 minutes, only while the playback service
+   * is alive.
+   */
+  getAutoResumeOnHeadphones(): Promise<boolean>;
+  setAutoResumeOnHeadphones(enabled: boolean): Promise<boolean>;
+  /** Remote Connect target, Jam guest role, private session; a private-session toggle voids a pending resume. */
+  setAutoResumePlaybackContext(
+    remoteConnect: boolean,
+    partyGuest: boolean,
+    privateSession: boolean,
+  ): Promise<AutoResumePlaybackContext>;
   /** Whether Android currently blocks the app's notifications (permission or app switch). */
   getReleaseNotificationsAccess(): Promise<ReleaseNotificationsAccess>;
   /** Posts the batch; rejects when notifications are not permitted. Resolves to the count posted. */

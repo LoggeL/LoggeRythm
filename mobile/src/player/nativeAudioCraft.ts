@@ -2,6 +2,7 @@ import * as ReactNative from 'react-native';
 import type {
   ArtworkPaletteResult,
   AudioOutputDevice,
+  AutoResumePlaybackContext,
   AudioOutputSwitcherResult,
   BassBoostState,
   CrossfadeConfig,
@@ -36,6 +37,7 @@ export type RemoteVolumeEvent = RemoteVolumeChangeEvent;
 export type {
   ArtworkPaletteResult,
   AudioOutputDevice,
+  AutoResumePlaybackContext,
   AudioOutputSwitcherResult,
   BassBoostState,
   CrossfadeConfig,
@@ -314,6 +316,50 @@ export function finishInboxNotifyRun(
   error: string | null,
 ): Promise<boolean> {
   return requireMethod('finishInboxNotifyRun')(runId, outcome, error);
+}
+
+/** "Weiterspielen, wenn Kopfhörer verbunden werden" (device-local, default off). */
+export function isAutoResumeOnHeadphonesAvailable(): boolean {
+  return isNativeMethodAvailable('getAutoResumeOnHeadphones') && isNativeMethodAvailable('setAutoResumeOnHeadphones');
+}
+
+function requireBoolean(value: unknown, what: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new Error(`Native ${what} returned ${JSON.stringify(value)} instead of a boolean`);
+  }
+  return value;
+}
+
+export async function getAutoResumeOnHeadphones(): Promise<boolean> {
+  return requireBoolean(await requireMethod('getAutoResumeOnHeadphones')(), 'getAutoResumeOnHeadphones');
+}
+
+export async function setAutoResumeOnHeadphones(enabled: boolean): Promise<boolean> {
+  const stored = requireBoolean(await requireMethod('setAutoResumeOnHeadphones')(enabled), 'setAutoResumeOnHeadphones');
+  if (stored !== enabled) {
+    throw new Error(`Native player kept auto-resume on headphones ${stored ? 'on' : 'off'} after the change`);
+  }
+  return stored;
+}
+
+export async function setAutoResumePlaybackContext(
+  context: AutoResumePlaybackContext,
+): Promise<AutoResumePlaybackContext> {
+  const stored = await requireMethod('setAutoResumePlaybackContext')(
+    context.remoteConnect,
+    context.partyGuest,
+    context.privateSession,
+  );
+  if (
+    typeof stored !== 'object'
+    || stored === null
+    || stored.remoteConnect !== context.remoteConnect
+    || stored.partyGuest !== context.partyGuest
+    || stored.privateSession !== context.privateSession
+  ) {
+    throw new Error(`Native auto-resume context mismatch: sent ${JSON.stringify(context)}, stored ${JSON.stringify(stored)}`);
+  }
+  return stored;
 }
 
 export function openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult> {

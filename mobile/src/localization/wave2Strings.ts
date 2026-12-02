@@ -361,6 +361,17 @@ export interface Wave2Strings {
     resuming: string;
     resumeFailed: (detail: string) => string;
   };
+  autoResumeHeadphones: {
+    title: string;
+    subtitle: string;
+    scopeHint: string;
+    toggle: string;
+    enabled: string;
+    disabled: string;
+    nativeUnavailable: string;
+    loadFailed: (detail: string) => string;
+    saveFailed: (detail: string) => string;
+  };
 }
 
 const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
@@ -764,6 +775,20 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       resuming: 'Wird fortgesetzt …',
       resumeFailed: (detail) => `Sitzung konnte nicht fortgesetzt werden: ${detail}`,
     },
+    autoResumeHeadphones: {
+      title: 'Weiterspielen, wenn Kopfhörer verbunden werden',
+      subtitle:
+        'Setzt die Wiedergabe fort, wenn sie durch Trennen der Kopfhörer pausiert wurde (bis zu 30 Minuten danach)',
+      scopeHint:
+        'Nur solange die Wiedergabe von LoggeRythm noch aktiv ist (Benachrichtigung sichtbar). Gilt für dieses Gerät.',
+      toggle: 'Weiterspielen, wenn Kopfhörer verbunden werden',
+      enabled: 'Weiterspielen beim Verbinden von Kopfhörern ist an',
+      disabled: 'Weiterspielen beim Verbinden von Kopfhörern ist aus',
+      nativeUnavailable:
+        'Diese App-Version kann die Wiedergabe beim Verbinden von Kopfhörern nicht fortsetzen. Bitte aktualisiere die App.',
+      loadFailed: (detail) => `Einstellung konnte nicht geladen werden: ${detail}`,
+      saveFailed: (detail) => `Einstellung konnte nicht gespeichert werden: ${detail}`,
+    },
   },
   en: {
     audioEffects: {
@@ -1163,6 +1188,17 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       resumeAction: 'Resume here',
       resuming: 'Resuming…',
       resumeFailed: (detail) => `Could not resume session: ${detail}`,
+    },
+    autoResumeHeadphones: {
+      title: 'Resume when headphones connect',
+      subtitle: 'Resumes playback that was paused by disconnecting headphones (up to 30 minutes later)',
+      scopeHint: 'Only while LoggeRythm playback is still active (notification visible). Applies to this device.',
+      toggle: 'Resume when headphones connect',
+      enabled: 'Resume when headphones connect is on',
+      disabled: 'Resume when headphones connect is off',
+      nativeUnavailable: 'This app version cannot resume playback when headphones connect. Please update the app.',
+      loadFailed: (detail) => `Could not load the setting: ${detail}`,
+      saveFailed: (detail) => `Could not save the setting: ${detail}`,
     },
   },
 };
