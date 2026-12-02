@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { unhideItem, type HiddenItem, type HiddenKind } from '../../hidden/api';
+import { refreshAutoBrowseAfterHiddenChange } from '../../hidden/autoBrowse';
 import { hiddenStrings } from '../../hidden/hiddenStrings';
 import {
   invalidateAfterHiddenChange,
@@ -58,6 +59,8 @@ export async function unhideHiddenItem(
   await unhideItem(item.kind, item.id);
   removeFromHiddenCache(queryClient, scope, item);
   void invalidateAfterHiddenChange(queryClient, scope).catch(onRefreshFailed);
+  // Android Auto's inlined mixes follow too; its own failures go to diagnostics.
+  void refreshAutoBrowseAfterHiddenChange();
 }
 
 interface HiddenRowProps {

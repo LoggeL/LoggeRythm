@@ -12,7 +12,7 @@ export const RELEASE_NOTIFY_MAX_REMEMBERED = 500;
 
 export interface ReleaseNotifyState {
   version: 1;
-  /** Album ids already notified (or seeded), most recent last. */
+  /** Album ids already notified or seen in the radar (any reason), most recent last. */
   notifiedAlbumIds: string[];
 }
 
@@ -57,12 +57,10 @@ export function decodeReleaseNotifyState(raw: string | null): ReleaseNotifyState
 /** The followed artists' releases in radar order, one per album. */
 export function followedReleases(entries: readonly ReleaseRadarEntry[]): NewRelease[] {
   const byAlbum = new Map<string, NewRelease>();
-  for (const { track, radar_reason: reason } of entries) {
+  for (const entry of entries) {
+    const { track, radar_reason: reason } = entry;
     if (reason.kind !== 'followed') continue;
-    const albumId = String(track.album_id).trim();
-    if (albumId.length === 0 || albumId === '0') {
-      throw new Error(`Release Radar track ${String(track.id)} has no album id`);
-    }
+    const albumId = albumIdOf(entry);
     if (byAlbum.has(albumId)) continue;
     const artist = reason.artist_name.trim() || track.artist.trim();
     if (artist.length === 0) throw new Error(`Release Radar album ${albumId} has no artist name`);
@@ -71,15 +69,65 @@ export function followedReleases(entries: readonly ReleaseRadarEntry[]): NewRele
   return [...byAlbum.values()];
 }
 
+/**
+ * A followed artist's album is only "neu" for this many days after its release. The radar holds
+ * 90 days: without the window, following an artist (or unhiding one) announced albums that came
+ * out months ago.
+ */
+export const RELEASE_NOTIFY_MAX_AGE_DAYS = 7;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function albumIdOf(entry: ReleaseRadarEntry): string {
+  const albumId = String(entry.track.album_id).trim();
+  if (albumId.length === 0 || albumId === '0') {
+    throw new Error(`Release Radar track ${String(entry.track.id)} has no album id`);
+  }
+  return albumId;
+}
+
+/** Days from the album's release date to the device's calendar day of `now`. */
+function releaseAgeDays(releaseDate: string, albumId: string, now: Date): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(releaseDate.trim());
+  if (match === null) {
+    throw new Error(`Release Radar album ${albumId} has no valid release_date (got '${releaseDate}')`);
+  }
+  if (Number.isNaN(now.getTime())) throw new Error('Release notification check needs a valid date');
+  const released = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((today - released) / DAY_MS);
+}
+
+/**
+ * Plans one check. Every album the radar shows is remembered, whatever put it there, so an album
+ * the listener already saw in the radar (because they played the artist) is not announced when
+ * they follow the artist later. A followed artist's album is announced once, and only while it is
+ * at most {@link RELEASE_NOTIFY_MAX_AGE_DAYS} days old.
+ */
 export function planReleaseNotifications(
   entries: readonly ReleaseRadarEntry[],
   state: ReleaseNotifyState | null,
+  now: Date,
 ): ReleaseNotifyPlan {
-  const current = followedReleases(entries);
+  const followed = followedReleases(entries);
   const known = new Set(state?.notifiedAlbumIds ?? []);
-  const releases = state === null ? [] : current.filter((release) => !known.has(release.albumId));
+  const releaseDates = new Map<string, string>();
+  for (const entry of entries) {
+    const albumId = albumIdOf(entry);
+    if (!releaseDates.has(albumId)) releaseDates.set(albumId, entry.track.release_date);
+  }
+  const releases = state === null
+    ? []
+    : followed.filter((release) =>
+      !known.has(release.albumId)
+      && releaseAgeDays(releaseDates.get(release.albumId) ?? '', release.albumId, now) <= RELEASE_NOTIFY_MAX_AGE_DAYS);
   const merged = [...(state?.notifiedAlbumIds ?? [])];
-  for (const release of current) if (!known.has(release.albumId)) merged.push(release.albumId);
+  for (const albumId of releaseDates.keys()) {
+    if (!known.has(albumId)) {
+      merged.push(albumId);
+      known.add(albumId);
+    }
+  }
   return {
     releases,
     nextState: { version: 1, notifiedAlbumIds: merged.slice(-RELEASE_NOTIFY_MAX_REMEMBERED) },

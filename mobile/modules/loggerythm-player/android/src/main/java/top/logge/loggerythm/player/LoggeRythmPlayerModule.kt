@@ -1154,6 +1154,19 @@ class LoggeRythmPlayerModule(
     }
   }
 
+  /**
+   * A JS background job failed (the car library refresh at a daypart boundary, after the mix
+   * offline sync or after a hide): recorded as kind background with its stable kebab-case [code]
+   * and the one-line error [message]. Never shown to listeners; JS logs it as well.
+   */
+  @ReactMethod
+  fun recordBackgroundDiagnostic(code: String, message: String, promise: Promise) {
+    settleDiagnostics(promise) {
+      diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, linkedMapOf("message" to message))
+      true
+    }
+  }
+
   /** "Benachrichtigungen bei Neuerscheinungen": device-local, default off. */
   @ReactMethod
   fun getReleaseNotificationsEnabled(promise: Promise) {

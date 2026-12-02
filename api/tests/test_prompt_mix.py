@@ -415,6 +415,54 @@ class PromptMixRateLimitAndCacheTests(PromptMixApiTestCase):
         self.assertEqual(len(user_message["avoid"]), 35)
         self.assertEqual(user_message["avoid"][0], {"artist": "Artist 0", "title": "Song 0"})
 
+    def assert_cached_mix_survives(self, first: dict) -> None:
+        # The plain request still serves the mix the listener had, without Groq ...
+        again, post = self.mix()
+        self.assertEqual(again.status_code, 200, again.text)
+        post.assert_not_called()
+        self.assertEqual(again.json()["tracks"], first["tracks"])
+        # ... and the next reroll still avoids its tracks.
+        rerolled, post = self.mix({"prompt": PROMPT, "reroll": True})
+        self.assertEqual(rerolled.status_code, 200, rerolled.text)
+        user_message = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertEqual(len(user_message["avoid"]), 35)
+
+    def test_reroll_with_too_few_tracks_keeps_the_previous_mix(self) -> None:
+        first, _ = self.mix()
+        self.assertEqual(first.status_code, 200)
+        thin = FakeDeezer({("Artist %d" % i, "Song %d" % i): [] for i in range(8, 35)})
+        failed, _ = self.mix({"prompt": PROMPT, "reroll": True}, deezer=thin)
+        self.assertEqual(failed.status_code, 422, failed.text)
+        self.assert_cached_mix_survives(first.json())
+
+    def test_reroll_with_a_groq_error_keeps_the_previous_mix(self) -> None:
+        import requests
+
+        first, _ = self.mix()
+        failing = Mock(status_code=503, text="over capacity")
+        failing.raise_for_status.side_effect = requests.exceptions.HTTPError("503")
+        failed, _ = self.mix({"prompt": PROMPT, "reroll": True}, groq=failing)
+        self.assertEqual(failed.status_code, 500, failed.text)
+        self.assert_cached_mix_survives(first.json())
+
+    def test_reroll_left_too_thin_by_hidden_tracks_keeps_the_previous_mix(self) -> None:
+        first, _ = self.mix()
+        # The reroll resolves 35 tracks, but this listener hid all but 8 of the new ones.
+        reroll_hits = {
+            ("Artist %d" % i, "Song %d" % i): [_hit(str(5000 + i), f"Artist {i}", f"Song {i}")]
+            for i in range(35)
+        }
+        with self.SessionFactory() as db:
+            db.add_all([
+                HiddenRecommendation(user_id=self.alice.id, kind="track", item_id=str(5000 + i),
+                                     title=f"Song {i}", subtitle="", created_at=datetime.now(timezone.utc))
+                for i in range(8, 35)
+            ])
+            db.commit()
+        failed, _ = self.mix({"prompt": PROMPT, "reroll": True}, deezer=FakeDeezer(reroll_hits))
+        self.assertEqual(failed.status_code, 422, failed.text)
+        self.assert_cached_mix_survives(first.json())
+
     def test_twenty_one_requests_per_hour_hit_the_limit(self) -> None:
         for _ in range(prompt_mix.RATE_LIMIT_REQUESTS):
             response, _ = self.mix()

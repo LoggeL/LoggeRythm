@@ -251,6 +251,11 @@ export function enqueueDiagnosticsUpload(): Promise<boolean> {
   return requireMethod('enqueueDiagnosticsUpload')();
 }
 
+/** A failed JS background job goes to the diagnostics outbox (kind background), never to a toast. */
+export function recordBackgroundDiagnostic(code: string, message: string): Promise<boolean> {
+  return requireMethod('recordBackgroundDiagnostic')(code, message);
+}
+
 export function finishDiagnosticsUploadRun(
   runId: string,
   outcome: DiagnosticsUploadRunOutcome,

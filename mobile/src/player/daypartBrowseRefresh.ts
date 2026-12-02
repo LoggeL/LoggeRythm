@@ -1,4 +1,5 @@
 import { currentDaypart, deviceTimeZone } from '../data/daypart';
+import { BACKGROUND_FAILURE_CODES, reportBackgroundFailure } from '../diagnostics/backgroundFailure';
 
 /**
  * Every UTC offset in use is a multiple of 15 minutes, so each local daypart boundary
@@ -11,6 +12,19 @@ const BOUNDARY_SLACK_MS = 1_000;
 /** Milliseconds from `nowMs` until just after the next quarter hour. */
 export function delayUntilNextDaypartCheck(nowMs: number): number {
   return DAYPART_BOUNDARY_GRID_MS - (nowMs % DAYPART_BOUNDARY_GRID_MS) + BOUNDARY_SLACK_MS;
+}
+
+/**
+ * The app's `onError` for {@link startDaypartBrowseRefresh}: the boundary refresh runs four times a
+ * day whether or not a car was ever connected, so its failure is a background diagnostic (outbox,
+ * kind background), never a listener notice.
+ */
+export function reportDaypartBrowseRefreshFailure(error: unknown): void {
+  reportBackgroundFailure(
+    BACKGROUND_FAILURE_CODES.daypartBrowseRefresh,
+    'Android Auto Tagesmix refresh at a daypart boundary',
+    error,
+  );
 }
 
 export interface DaypartBrowseRefreshDeps {

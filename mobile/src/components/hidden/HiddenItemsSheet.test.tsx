@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   unhideItem: vi.fn(async (_kind: string, _id: string) => undefined),
   invalidate: vi.fn(async (_client: unknown, _scope: string) => undefined),
   removeFromHiddenCache: vi.fn(),
+  refreshAutoBrowse: vi.fn(async () => undefined),
   hidden: {
     isPending: false,
     isError: false,
@@ -50,6 +51,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ client: true }) }));
 vi.mock('../../hidden/api', () => ({ unhideItem: mocks.unhideItem }));
+vi.mock('../../hidden/autoBrowse', () => ({ refreshAutoBrowseAfterHiddenChange: mocks.refreshAutoBrowse }));
 vi.mock('../../hidden/queries', () => ({
   invalidateAfterHiddenChange: mocks.invalidate,
   removeFromHiddenCache: mocks.removeFromHiddenCache,
@@ -243,9 +245,18 @@ describe('HiddenItemsSheet', () => {
 
   it('unhideHiddenItem propagates a server failure', async () => {
     mocks.unhideItem.mockRejectedValue(new Error('HTTP 401'));
+    mocks.refreshAutoBrowse.mockClear();
     await expect(unhideHiddenItem({} as never, 'account-7', TRACK, vi.fn())).rejects.toThrow(
       'HTTP 401',
     );
+    expect(mocks.refreshAutoBrowse).not.toHaveBeenCalled();
+  });
+
+  it('unhideHiddenItem also republishes the car’s inlined mixes', async () => {
+    mocks.unhideItem.mockResolvedValue(undefined);
+    mocks.refreshAutoBrowse.mockClear();
+    await unhideHiddenItem({} as never, 'account-7', ARTIST, vi.fn());
+    expect(mocks.refreshAutoBrowse).toHaveBeenCalledOnce();
   });
 });
 

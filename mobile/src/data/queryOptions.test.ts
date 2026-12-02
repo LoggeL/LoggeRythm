@@ -53,6 +53,8 @@ interface ReadFactoryCase {
   expectedKey: readonly unknown[];
   expectedArguments: (signal: AbortSignal) => readonly unknown[];
   enabled?: boolean;
+  /** What the repository resolves with when the factory checks the answer (default `[]`). */
+  resolves?: unknown;
 }
 
 const playCountRequest = [{ id: '12', artist: 'AC/DC', title: 'One & Two' }];
@@ -157,6 +159,7 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     option: (queries) => queries.daypartMix('  account-a  ', 'Europe/Berlin', '2026-12-04:evening'),
     expectedKey: ['music', 'home', 'scope', 'account-a', 'daypart-mix', 'Europe/Berlin', '2026-12-04:evening'],
     expectedArguments: (signal) => ['Europe/Berlin', signal],
+    resolves: { key: 'daypart', daypart: 'evening', weekday: 5 },
   },
   {
     factory: 'audioMeta', repositoryMethod: 'getTrackAudioMeta',
@@ -466,8 +469,8 @@ describe('music query options', () => {
 
   it.each(READ_FACTORY_CASES)(
     '$factory uses its exact key, normalized payload, and AbortSignal',
-    async ({ repositoryMethod, option: buildOption, expectedKey, expectedArguments, enabled }) => {
-      const repositoryCall = vi.fn(async () => []);
+    async ({ repositoryMethod, option: buildOption, expectedKey, expectedArguments, enabled, resolves }) => {
+      const repositoryCall = vi.fn(async () => resolves ?? []);
       const repository = { [repositoryMethod]: repositoryCall } as unknown as MusicRepository;
       const factories = createMusicQueryOptions(repository);
       const option = buildOption(factories) as QueryOptionUnderTest;
@@ -483,6 +486,26 @@ describe('music query options', () => {
       expect(repositoryCall).toHaveBeenCalledWith(...expectedArguments(controller.signal));
     },
   );
+
+  it('never caches the previous daypart’s Tagesmix under the new daypart key', async () => {
+    vi.useFakeTimers();
+    try {
+      const afternoon = { key: 'daypart', title: 'Dein Freitagnachmittag', daypart: 'afternoon', weekday: 5 };
+      const evening = { key: 'daypart', title: 'Dein Freitagabend', daypart: 'evening', weekday: 5 };
+      const getDaypartMix = vi.fn()
+        .mockResolvedValueOnce(afternoon)
+        .mockResolvedValueOnce(evening);
+      const option = createMusicQueryOptions({ getDaypartMix } as unknown as MusicRepository)
+        .daypartMix('account-a', 'Europe/Berlin', '2026-12-04:evening') as QueryOptionUnderTest;
+      const queryFn = option.queryFn as (context: never) => Promise<unknown>;
+      const result = queryFn(queryContext(new AbortController().signal));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(result).resolves.toBe(evening);
+      expect(getDaypartMix).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('serves the radar as plain tracks and as reasoned entries from one cache entry', async () => {
     const track = { id: '12', title: 'New Song' };

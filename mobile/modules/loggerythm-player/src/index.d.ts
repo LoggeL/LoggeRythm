@@ -342,6 +342,11 @@ export interface LoggeRythmPlayerNativeSpec {
   /** Hands the outbox to WorkManager (KEEP, network constraint, backoff). */
   enqueueDiagnosticsUpload(): Promise<boolean>;
   finishDiagnosticsUploadRun(runId: string, outcome: DiagnosticsUploadRunOutcome): Promise<boolean>;
+  /**
+   * Records a failed JS background job in the diagnostics outbox (kind background). `code` is
+   * stable kebab-case, `message` one line of at most 160 characters; anything else rejects.
+   */
+  recordBackgroundDiagnostic(code: string, message: string): Promise<boolean>;
   /** "Benachrichtigungen bei Neuerscheinungen" (device-local, default off). */
   getReleaseNotificationsEnabled(): Promise<boolean>;
   /** Persists the switch and schedules or cancels the ~12-hourly WorkManager release check. */

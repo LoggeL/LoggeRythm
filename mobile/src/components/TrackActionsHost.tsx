@@ -41,6 +41,7 @@ import {
 } from '../hidden/api';
 import { hiddenStrings } from '../hidden/hiddenStrings';
 import { skipHiddenActiveRecommendation } from '../hidden/playback';
+import { refreshAutoBrowseAfterHiddenChange } from '../hidden/autoBrowse';
 import { invalidateAfterHiddenChange } from '../hidden/queries';
 import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
 import {
@@ -457,6 +458,8 @@ export default function TrackActionsHost() {
         `${hiddenStrings.actions.refreshFailed} (${errorDetail(error)})`,
       );
     });
+    // The car's inlined mixes follow too; its own failures go to diagnostics.
+    void refreshAutoBrowseAfterHiddenChange();
   };
 
   // „Nicht interessiert": hide the track or its artist from recommendations,

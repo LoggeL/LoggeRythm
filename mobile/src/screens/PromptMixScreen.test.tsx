@@ -11,6 +11,7 @@ import {
 } from './PromptMixScreen';
 import {
   promptInputState,
+  promptMixDisplay,
   promptMixFailure,
   promptMixSaveError,
   promptMixSaveVariables,
@@ -290,8 +291,38 @@ describe('PromptMixScreenView states', () => {
     expect(decode.message).toBe('PromptMixResponse.title must not be empty');
   });
 
+  it('a failed reroll shows its error next to the mix it kept, still playable and savable', () => {
+    const tooFew = new ApiError(422, '{"detail":"Zu wenige passende Titel gefunden (6 von 35)"}', 'POST … returned 422');
+    // Rerolling: the skeleton stands in for the mix, which is kept, not dropped.
+    const rerolling = promptMixDisplay({ pending: true, data: null, failed: false, error: null }, RESULT);
+    expect(rerolling).toMatchObject({ status: 'loading', result: RESULT });
+    const loadingTree = header(viewProps({ ...rerolling, rerolling: true }));
+    expect(queryByTestId(loadingTree, 'prompt-mix-result')).toBeNull();
+
+    const failed = promptMixDisplay({ pending: false, data: null, failed: true, error: tooFew }, RESULT);
+    expect(failed.status).toBe('error');
+    expect(failed.result).toBe(RESULT);
+    const props = viewProps({ ...failed, input: RESULT.prompt });
+    const tree = header(props);
+    expect(byTestId(tree, 'prompt-mix-error-too-few').props.retryLabel).toBe('Neu würfeln');
+    expect(texts(byTestId(tree, 'prompt-mix-result-title'))).toEqual(['Regen & Folk']);
+    expect(byTestId(tree, 'prompt-mix-play').props.disabled).toBe(false);
+    expect(byTestId(tree, 'prompt-mix-save').props.disabled).toBe(false);
+    expect(byTestId(PromptMixScreenView(props), 'prompt-mix-list').props.data).toBe(RESULT.tracks);
+  });
+
+  it('a new mix replaces the kept one; without one a failure shows only the error', () => {
+    const next = { ...RESULT, title: 'Neu gewürfelt' };
+    expect(promptMixDisplay({ pending: false, data: next, failed: false, error: null }, RESULT))
+      .toEqual({ status: 'result', result: next, failure: null });
+    const failed = promptMixDisplay({ pending: false, data: null, failed: true, error: new Error('offline') }, null);
+    expect(failed).toMatchObject({ status: 'error', result: null });
+    expect(promptMixDisplay({ pending: false, data: null, failed: false, error: null }, null).status).toBe('idle');
+  });
+
   it('fails loudly when status and data disagree', () => {
     expect(() => PromptMixScreenView(viewProps({ status: 'result' }))).toThrow(/does not match the result/);
+    expect(() => PromptMixScreenView(viewProps({ status: 'idle', result: RESULT }))).toThrow(/does not match the result/);
     expect(() => PromptMixScreenView(viewProps({ status: 'error' }))).toThrow(/does not match the failure/);
   });
 
