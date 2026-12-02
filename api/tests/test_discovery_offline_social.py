@@ -277,6 +277,35 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         ids = {t["id"] for t in resp.json()}
         self.assertEqual(ids, {"503", "504"})
 
+    def test_playlist_recommendations_skip_playlist_songs_and_hide_private_playlists(self) -> None:
+        with self.SessionFactory() as db:
+            pl = Playlist(user_id=self.alice.id, name="Recs", revision=1)
+            db.add(pl)
+            db.flush()
+            db.add(PlaylistTrack(
+                playlist_id=pl.id, deezer_id="1001", title="Seed", artist="Band",
+                artists_json='[{"id": "77", "name": "Band"}]', duration_sec=200, position=0,
+            ))
+            db.commit()
+            pl_id = pl.id
+
+        mix = [
+            {"id": "1001", "title": "Seed", "artist": "Band", "duration_sec": 200},
+            {"id": "3001", "title": "New One", "artist": "Other", "duration_sec": 180},
+        ]
+        with patch.object(playlists_router.deezer_discovery, "track_mix_pool", return_value=mix), \
+                patch.object(playlists_router.deezer_discovery, "related_artists_tracks", return_value=[]) as related:
+            resp = self.client.get(
+                f"/api/playlists/{pl_id}/recommendations?seed=x", headers=self.alice_headers
+            )
+            self.assertEqual(resp.status_code, 200, resp.text)
+            self.assertEqual([t["id"] for t in resp.json()], ["3001"])
+            related.assert_called_once_with("77")
+            hidden = self.client.get(
+                f"/api/playlists/{pl_id}/recommendations", headers=self.bob_headers
+            )
+            self.assertEqual(hidden.status_code, 404)
+
     def test_playlist_duplicates_and_deduplicate(self) -> None:
         with self.SessionFactory() as db:
             pl = Playlist(user_id=self.alice.id, name="Dupes", revision=1)

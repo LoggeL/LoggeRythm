@@ -31,6 +31,7 @@ import LeavePlaylistDialog from "../_components/LeavePlaylistDialog";
 import PlaylistActions from "../_components/PlaylistActions";
 import PlaylistCover from "../_components/PlaylistCover";
 import PlaylistQuickAdd from "../_components/PlaylistQuickAdd";
+import PlaylistRecommendations from "../_components/PlaylistRecommendations";
 import SortableTracks from "../_components/SortableTracks";
 import { tracksSummary } from "../_components/collectionMeta";
 import { usePlaylistCoverUpload } from "../_components/usePlaylistSettings";
@@ -319,6 +320,9 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
         )}
       </CollectionTracks>
 
+      {canEditTracks && tracks.length > 0 && !isFiltered && (
+        <PlaylistRecommendations playlistId={id} existingTrackIds={existingTrackIds} />
+      )}
       {canEditTracks && <PlaylistQuickAdd playlistId={id} existingTrackIds={existingTrackIds} />}
 
       {dialog === "edit" && <EditPlaylistDialog id={id} playlist={playlist} onClose={() => setDialog(null)} />}

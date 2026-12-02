@@ -238,8 +238,8 @@ class OpenApiContractTests(unittest.TestCase):
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
         self.assertEqual(len(schemas), 169)
-        self.assertEqual(len(schema["paths"]), 153)
-        self.assertEqual(len(operation_ids), 170)
+        self.assertEqual(len(schema["paths"]), 154)
+        self.assertEqual(len(operation_ids), 171)
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}
@@ -280,6 +280,7 @@ class OpenApiContractTests(unittest.TestCase):
             "/api/connect/transfer",
             "/api/playlists/{playlist_id}/sync-manifest",
             "/api/playlists/{playlist_id}/duplicates",
+            "/api/playlists/{playlist_id}/recommendations",
             "/api/playlists/{playlist_id}/deduplicate",
             "/api/playlists/{playlist_id}/events",
             "/api/playlists/blend/{other_user_id}",

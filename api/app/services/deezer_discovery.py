@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import random
 import re
 from copy import deepcopy
 
@@ -171,6 +172,67 @@ def related_artists_tracks(artist_id: str, *, artists: int = 8, per_artist: int 
             if position < len(items):
                 raw.append(items[position])
     return dc.dedupe_public_tracks(dc.normalize_public_tracks(raw))
+
+
+# "Passende Titel" under a playlist: Track mixes of a few playlist songs, one
+# of them from the recently added end so the suggestions follow where the
+# playlist is heading.
+_PLAYLIST_SEED_TRACKS = 3
+_PLAYLIST_RECENT_WINDOW = 10
+# Suggestions are drawn from this many times `limit` of the pool head: varied
+# across refreshes, but still from the most related part of the mixes.
+_PLAYLIST_DRAW_FACTOR = 3
+
+
+def playlist_recommendations(entries: list[dict], *, seed: str, limit: int) -> list[dict]:
+    """Deezer tracks that fit a playlist and are not in it yet.
+
+    `entries` are the playlist's tracks in playlist order (``id``, ``title``,
+    ``artist``, ``artist_id``, ``duration_sec``, ``isrc``). The same `seed`
+    gives the same draw; another seed picks other seed songs and another
+    sample, which is how clients load a new batch. Songs already in the
+    playlist are left out by id and by recording (ISRC, title+artist+duration).
+    When the mixes run short, the related artists of the newest seed's artist
+    fill up. An empty result means Deezer had nothing new to suggest; upstream
+    failures are raised.
+    """
+    if limit < 1:
+        raise ValueError("playlist_recommendations limit must be positive")
+    catalog = [e for e in entries if str(e.get("id") or "").strip().isdigit()]
+    if not catalog:
+        return []
+    rng = random.Random(f"playlist-recs\x00{seed}")
+    recent = catalog[-_PLAYLIST_RECENT_WINDOW:]
+    first = rng.choice(recent)
+    others = [e for e in catalog if e is not first]
+    picks = [first, *rng.sample(others, min(_PLAYLIST_SEED_TRACKS - 1, len(others)))]
+
+    existing = [descriptor_from_mapping(e) for e in entries]
+    existing_ids = {str(e.get("id") or "").strip() for e in entries}
+    fresh: list[dict] = []
+    fresh_descs: list[TrackDescriptor] = []
+
+    def take(tracks: list[dict]) -> None:
+        for track in tracks:
+            if str(track.get("id") or "").strip() in existing_ids:
+                continue
+            desc = descriptor_from_mapping(track)
+            if any(same_recording(d, desc) for d in existing) or any(
+                same_recording(d, desc) for d in fresh_descs
+            ):
+                continue
+            fresh_descs.append(desc)
+            fresh.append(track)
+
+    want = limit * _PLAYLIST_DRAW_FACTOR
+    take(track_mix_pool([str(p["id"]) for p in picks], exclude=existing_ids))
+    if len(fresh) < want:
+        artist_id = str(first.get("artist_id") or "").strip()
+        if artist_id:
+            take(related_artists_tracks(artist_id))
+    head = fresh[:want]
+    rng.shuffle(head)
+    return head[:limit]
 
 
 _TAG_RE = re.compile(r"<[^>]+>")
