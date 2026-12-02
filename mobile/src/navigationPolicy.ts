@@ -4,6 +4,7 @@ export const TRANSIENT_ROOT_ROUTE_NAMES = [
   'DevicesStorageSettings',
   'AccountAppSettings',
   'Insights',
+  'ListeningHistory',
   'NowPlaying',
   'Queue',
   'PartyStart',

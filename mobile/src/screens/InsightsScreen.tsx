@@ -31,6 +31,7 @@ import {
   Surface,
 } from '../components/ui';
 import { getCurrentApiBase } from '../config';
+import { historyStrings } from '../history/historyStrings';
 import { musicCacheScope, musicQueries, musicRepository } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { useHaptics } from '../hooks/useHaptics';
@@ -59,6 +60,7 @@ export function formatInsightsDuration(seconds: number): string {
 export interface InsightsScreenProps {
   onOpenArtist: (params: ArtistRouteParams) => void;
   onOpenAlbum: (params: AlbumRouteParams) => void;
+  onOpenHistory: () => void;
 }
 
 export interface InsightsScreenViewProps {
@@ -78,6 +80,35 @@ export interface InsightsScreenViewProps {
   onPlayTrack: (entry: InsightsStatEntry) => void;
   onOpenArtist: (entry: InsightsStatEntry) => void;
   onOpenAlbum: (entry: InsightsStatEntry) => void;
+  onOpenHistory: () => void;
+}
+
+/** Entry to the full listening history; independent of the selected range. */
+function HistoryEntryRow({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      testID="insights-history-entry"
+      accessibilityRole="button"
+      accessibilityLabel={historyStrings.entryTitle}
+      accessibilityHint={historyStrings.entrySummary}
+      focusable
+      onPress={onPress}
+      style={({ pressed }) => [styles.historyEntry, pressed ? styles.pressed : null]}
+    >
+      <View style={styles.historyGlyph}>
+        <AppIcon name="history" size={22} color={colors.accent} />
+      </View>
+      <View style={styles.rankCopy}>
+        <AppText variant="bodyStrong" numberOfLines={1}>
+          {historyStrings.entryTitle}
+        </AppText>
+        <AppText variant="caption" color="secondary" numberOfLines={1}>
+          {historyStrings.entrySummary}
+        </AppText>
+      </View>
+      <AppIcon name="chevron-right" size={22} color={colors.textSecondary} />
+    </Pressable>
+  );
 }
 
 function BarDistribution({
@@ -187,6 +218,7 @@ export function InsightsScreenView({
   onPlayTrack,
   onOpenArtist,
   onOpenAlbum,
+  onOpenHistory,
 }: InsightsScreenViewProps) {
   const hourLabels = Array.from({ length: 24 }, (_, h) => (h % 6 === 0 ? `${h}h` : ''));
   const wrappedCopy = wave2Strings.wrapped;
@@ -214,6 +246,8 @@ export function InsightsScreenView({
         testID="insights-header"
         title={wave2Strings.insights.title}
       />
+
+      <HistoryEntryRow onPress={onOpenHistory} />
 
       <View testID="insights-ranges" style={styles.chipRow}>
         {INSIGHTS_RANGES.map((item) => (
@@ -425,7 +459,11 @@ export function InsightsScreenView({
 }
 
 /** Personal Wrapped / Listening Insights screen backed by GET /api/me/stats/insights. */
-export default function InsightsScreen({ onOpenArtist, onOpenAlbum }: InsightsScreenProps) {
+export default function InsightsScreen({
+  onOpenArtist,
+  onOpenAlbum,
+  onOpenHistory,
+}: InsightsScreenProps) {
   const { user } = useAuth();
   if (user === null) throw new Error('InsightsScreen requires an authenticated user');
   const haptics = useHaptics();
@@ -486,6 +524,7 @@ export default function InsightsScreen({ onOpenArtist, onOpenAlbum }: InsightsSc
         onOpenAlbum={(entry) =>
           onOpenAlbum({ albumId: String(entry.key), title: entry.label })
         }
+        onOpenHistory={onOpenHistory}
       />
       {wrappedQuery.data !== undefined ? (
         <WrappedStudioModal
@@ -623,5 +662,23 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: opacity.pressed,
+  },
+  historyEntry: {
+    minHeight: metrics.minimumTouchTarget + spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+  },
+  historyGlyph: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.fill,
   },
 });

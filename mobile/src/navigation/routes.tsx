@@ -38,6 +38,7 @@ import PlaybackSettingsScreen from '../screens/PlaybackSettingsScreen';
 import PlaylistScreen from '../screens/PlaylistScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import InsightsScreen from '../screens/InsightsScreen';
+import ListeningHistoryScreen from '../screens/ListeningHistoryScreen';
 import QueueScreen from '../screens/QueueScreen';
 import RadarScreen from '../screens/RadarScreen';
 import RadioScreen from '../screens/RadioScreen';
@@ -438,23 +439,50 @@ export function AccountAppSettingsRoute() {
   );
 }
 
-export function InsightsRoute() {
+function openArtistFromProfileFamily(params: ArtistRouteParams): void {
+  rootNavigation.navigate('Tabs', {
+    screen: 'HomeTab',
+    params: { screen: 'Artist', params },
+  });
+}
+
+function openAlbumFromProfileFamily(params: AlbumRouteParams): void {
+  rootNavigation.navigate('Tabs', {
+    screen: 'HomeTab',
+    params: { screen: 'Album', params },
+  });
+}
+
+export function InsightsRoute({
+  navigation,
+}: NativeStackScreenProps<RootStackParams, 'Insights'>) {
   useLocaleRevision();
-  const onOpenArtist = useCallback((params: ArtistRouteParams) => {
-    rootNavigation.navigate('Tabs', {
-      screen: 'HomeTab',
-      params: { screen: 'Artist', params },
-    });
-  }, []);
-  const onOpenAlbum = useCallback((params: AlbumRouteParams) => {
-    rootNavigation.navigate('Tabs', {
-      screen: 'HomeTab',
-      params: { screen: 'Album', params },
-    });
-  }, []);
+  const onOpenHistory = useCallback(
+    () => navigation.navigate('ListeningHistory'),
+    [navigation],
+  );
   return (
     <View style={styles.fill}>
-      <InsightsScreen onOpenArtist={onOpenArtist} onOpenAlbum={onOpenAlbum} />
+      <InsightsScreen
+        onOpenArtist={openArtistFromProfileFamily}
+        onOpenAlbum={openAlbumFromProfileFamily}
+        onOpenHistory={onOpenHistory}
+      />
+      <PlayerErrorBanner hasTabBar={false} />
+      <PlayerNoticeWithoutMiniPlayer hasTabBar={false} />
+      <MiniPlayer hasTabBar={false} />
+    </View>
+  );
+}
+
+export function ListeningHistoryRoute() {
+  useLocaleRevision();
+  return (
+    <View style={styles.fill}>
+      <ListeningHistoryScreen
+        onOpenArtist={openArtistFromProfileFamily}
+        onOpenAlbum={openAlbumFromProfileFamily}
+      />
       <PlayerErrorBanner hasTabBar={false} />
       <PlayerNoticeWithoutMiniPlayer hasTabBar={false} />
       <MiniPlayer hasTabBar={false} />

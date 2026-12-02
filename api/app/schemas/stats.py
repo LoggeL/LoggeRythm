@@ -115,6 +115,28 @@ class TimestampedPlay(RecentPlay):
     played_at: datetime
 
 
+class HistoryEntry(RecentPlay):
+    """One stored play in the full listening history (``GET /api/me/history``)."""
+
+    play_id: int = Field(ge=1, le=MAX_SAFE_WIRE_INTEGER)
+    # Always UTC; the client groups by its own local calendar day.
+    played_at: datetime
+
+
+class HistoryPage(BaseModel):
+    """Keyset-paginated listening-history page, newest first."""
+
+    items: list[HistoryEntry] = Field(max_length=100)
+    # Opaque cursor for the next (older) page; ``None`` when this is the last page.
+    next_cursor: str | None = None
+
+
+class HistoryRangeDeletion(BaseModel):
+    """Result of deleting every own play inside a time window."""
+
+    deleted: NonNegativeCount
+
+
 class UserStatsInsights(BaseModel):
     """Rich personal listening insights & Wrapped analytics."""
 

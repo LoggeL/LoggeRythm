@@ -99,6 +99,7 @@ describe('rootNavigation active-tab routing', () => {
       'DevicesStorageSettings',
       'AccountAppSettings',
       'Insights',
+      'ListeningHistory',
     ]) {
       expect(resolveActiveTvRoute({
         index: 1,

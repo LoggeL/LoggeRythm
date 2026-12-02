@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "d3aa0f985b7e11566556e3cb149859a2a171d0358bff58aa001090bad5d3ddae" as const;
+export const GENERATED_OPENAPI_SHA256 = "16284038017725cfe09bda1c2d152958d8cace3fc21834dd4b82cc11387fabdd" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -554,6 +554,26 @@ export interface HiddenItemOutWire {
   kind: "track" | "artist";
   subtitle: string;
   title: string;
+}
+export interface HistoryEntryWire {
+  album?: string;
+  album_id?: string | number;
+  artist?: string;
+  artist_id?: string | number;
+  artists?: StatsArtistRefWire[];
+  cover?: string;
+  duration_sec?: number;
+  id: string | number;
+  play_id: number;
+  played_at: string;
+  title: string;
+}
+export interface HistoryPageWire {
+  items: HistoryEntryWire[];
+  next_cursor?: string | null;
+}
+export interface HistoryRangeDeletionWire {
+  deleted: number;
 }
 export interface ImportJobCreateWire {
   create_playlist_name?: string | null;
@@ -1534,6 +1554,9 @@ export interface GeneratedApiSchemas {
   "HTTPValidationError": HTTPValidationErrorWire;
   "HiddenItemIn": HiddenItemInWire;
   "HiddenItemOut": HiddenItemOutWire;
+  "HistoryEntry": HistoryEntryWire;
+  "HistoryPage": HistoryPageWire;
+  "HistoryRangeDeletion": HistoryRangeDeletionWire;
   "ImportJobCreate": ImportJobCreateWire;
   "ImportJobDetail": ImportJobDetailWire;
   "ImportJobStatus": ImportJobStatusWire;
@@ -2143,6 +2166,36 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "delete_history_entry_api_me_history__play_id__delete": {
+    request: {
+      path: {
+        play_id: number;
+      };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "404": { detail: string; };
+      "422": HTTPValidationErrorWire;
+    };
+    response: undefined;
+  };
+  "delete_history_range_api_me_history_delete": {
+    request: {
+      query: {
+        since: string;
+        until: string;
+      };
+    };
+    responses: {
+      "200": HistoryRangeDeletionWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: HistoryRangeDeletionWire;
+  };
   "delete_import_job_api_resolve_jobs__job_id__delete": {
     request: {
       path: {
@@ -2459,6 +2512,22 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: unknown;
+  };
+  "get_history_api_me_history_get": {
+    request: {
+      query?: {
+        cursor?: string | null;
+        limit?: number;
+        q?: string | null;
+      };
+    };
+    responses: {
+      "200": HistoryPageWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: HistoryPageWire;
   };
   "get_import_job_api_resolve_jobs__job_id__get": {
     request: {
@@ -4496,6 +4565,20 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [204],
   },
+  "delete_history_entry_api_me_history__play_id__delete": {
+    method: "DELETE",
+    path: "/api/me/history/{play_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "delete_history_range_api_me_history_delete": {
+    method: "DELETE",
+    path: "/api/me/history",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "delete_import_job_api_resolve_jobs__job_id__delete": {
     method: "DELETE",
     path: "/api/resolve/jobs/{job_id}",
@@ -4668,6 +4751,13 @@ export const GENERATED_API_OPERATIONS = {
     method: "GET",
     path: "/api/playlists/{playlist_id}/cover",
     auth: "optional",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_history_api_me_history_get": {
+    method: "GET",
+    path: "/api/me/history",
+    auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
   },

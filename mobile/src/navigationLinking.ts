@@ -50,6 +50,7 @@ export const appLinkingConfig: NonNullable<LinkingOptions<RootStackParams>['conf
     },
     Profile: 'account',
     Insights: 'insights',
+    ListeningHistory: 'history',
     NowPlaying: 'now-playing',
     Queue: 'queue',
     PartyStart: 'party/start',

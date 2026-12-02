@@ -202,6 +202,7 @@ vi.mock('../screens/PlaybackSettingsScreen', () => ({ default: 'PlaybackSettings
 vi.mock('../screens/DevicesStorageSettingsScreen', () => ({ default: 'DevicesStorageSettingsScreen' }));
 vi.mock('../screens/AccountAppSettingsScreen', () => ({ default: 'AccountAppSettingsScreen' }));
 vi.mock('../screens/InsightsScreen', () => ({ default: 'InsightsScreen' }));
+vi.mock('../screens/ListeningHistoryScreen', () => ({ default: 'ListeningHistoryScreen' }));
 vi.mock('../screens/UserProfileScreen', () => ({ default: 'UserProfileScreen' }));
 vi.mock('../screens/NowPlayingScreen', () => ({ default: 'NowPlayingScreen' }));
 vi.mock('../screens/QueueScreen', () => ({ default: 'QueueScreen' }));
