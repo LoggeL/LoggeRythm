@@ -65,8 +65,8 @@ def _seed_meta(deezer_id: str) -> dict:
 
 
 def _track_mix(deezer_id: str) -> list[dict]:
-    """Deezer's song-seeded recommender — the primary similarity source."""
-    return dc.track_mix(deezer_id)
+    """Deezer's song-seeded recommender — the primary similarity source (cached 6 h)."""
+    return deezer_discovery.track_mix(deezer_id)
 
 
 def _lastfm_similar(artist: str, title: str) -> list[dict]:

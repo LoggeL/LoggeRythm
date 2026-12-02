@@ -15,6 +15,10 @@ V = TypeVar("V")
 class SingleFlightTtlCache(Generic[K, V]):
     """Cache successful loads and let callers of an active key share its result.
 
+    Entries expire ``ttl_seconds`` after they were loaded. At ``max_entries``
+    the least recently used entry is evicted (a hit moves its key to the back
+    of the insertion-ordered dict). Failed loads are never cached.
+
     The loader runs outside the lock, so unrelated keys can load concurrently.
     Active loads are capped; a caller for a new key waits for capacity while
     callers for an already active key can still join its future.
@@ -46,24 +50,33 @@ class SingleFlightTtlCache(Generic[K, V]):
             if hit is None:
                 return False, None
             if self._clock() - hit[0] < self.ttl_seconds:
+                self._touch(key)
                 return True, hit[1]
             del self.cache[key]
             return False, None
+
+    def _touch(self, key: K) -> None:
+        """Mark `key` as most recently used. Caller holds the lock."""
+        self.cache[key] = self.cache.pop(key)
+
+    def _evict_for_insert(self, now: float) -> None:
+        """Drop expired entries, then least recently used ones until one fits."""
+        expired = [
+            cached_key
+            for cached_key, (cached_at, _) in self.cache.items()
+            if now - cached_at >= self.ttl_seconds
+        ]
+        for cached_key in expired:
+            del self.cache[cached_key]
+        while len(self.cache) >= self.max_entries:
+            del self.cache[next(iter(self.cache))]
 
     def put(self, key: K, value: V) -> None:
         """Store an already-loaded value while respecting TTL and max_entries."""
         with self._capacity:
             now = self._clock()
-            expired = [
-                cached_key
-                for cached_key, (cached_at, _) in self.cache.items()
-                if now - cached_at >= self.ttl_seconds
-            ]
-            for cached_key in expired:
-                del self.cache[cached_key]
-            while len(self.cache) >= self.max_entries and key not in self.cache:
-                oldest_key = min(self.cache, key=lambda k: self.cache[k][0])
-                del self.cache[oldest_key]
+            self.cache.pop(key, None)
+            self._evict_for_insert(now)
             self.cache[key] = (now, value)
 
     def get(self, key: K, loader: Callable[[], V], *, refresh: bool = False) -> V:
@@ -74,6 +87,7 @@ class SingleFlightTtlCache(Generic[K, V]):
                 hit = self.cache.get(key)
                 if hit is not None:
                     if self._clock() - hit[0] < self.ttl_seconds:
+                        self._touch(key)
                         return hit[1]
                     del self.cache[key]
 
@@ -104,16 +118,8 @@ class SingleFlightTtlCache(Generic[K, V]):
 
         with self._capacity:
             completed_at = self._clock()
-            expired = [
-                cached_key
-                for cached_key, (cached_at, _) in self.cache.items()
-                if completed_at - cached_at >= self.ttl_seconds
-            ]
-            for cached_key in expired:
-                del self.cache[cached_key]
-            while len(self.cache) >= self.max_entries:
-                oldest_key = min(self.cache, key=lambda k: self.cache[k][0])
-                del self.cache[oldest_key]
+            self.cache.pop(key, None)
+            self._evict_for_insert(completed_at)
             self.cache[key] = (completed_at, value)
             future.set_result(value)
             del self.inflight[key]

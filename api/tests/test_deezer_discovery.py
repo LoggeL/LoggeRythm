@@ -59,10 +59,8 @@ _track = _mix_track
 
 class _DiscoveryTestCase(unittest.TestCase):
     def setUp(self):
-        _clear(dd._tag_pool_cache)
-        _clear(dd._artist_about_cache)
-        self.addCleanup(_clear, dd._tag_pool_cache)
-        self.addCleanup(_clear, dd._artist_about_cache)
+        dd.clear_caches()
+        self.addCleanup(dd.clear_caches)
 
 
 class EditorialPlaylistsTests(_DiscoveryTestCase):
@@ -391,9 +389,13 @@ class RelatedArtistsTracksTests(_DiscoveryTestCase):
         get.assert_any_call("/artist/42/related?limit=8")
         get.assert_any_call("/artist/1/top?limit=3")
         get.assert_any_call("/artist/2/top?limit=3")
-        # Raw top tracks are normalized, then merged across releases.
-        normalized_ids = [str(t["id"]) for t in self.fakes["normalize_public_tracks"].call_args.args[0]]
-        self.assertEqual(normalized_ids, ["11", "21", "12", "22", "13"])
+        # Each artist's raw top tracks are normalized (and cached) on their own,
+        # then interleaved and merged across releases.
+        normalized = sorted(
+            [str(t["id"]) for t in call.args[0]]
+            for call in self.fakes["normalize_public_tracks"].call_args_list
+        )
+        self.assertEqual(normalized, [["11", "12", "13"], ["21", "22"]])
         self.fakes["dedupe_public_tracks"].assert_called_once()
         self.assertEqual(
             [t["id"] for t in self.fakes["dedupe_public_tracks"].call_args.args[0]],
@@ -472,6 +474,124 @@ class PlaylistRecommendationsTests(_DiscoveryTestCase):
         with mock.patch.object(dd, "track_mix_pool", side_effect=dc.AuthExpired("arl")):
             with self.assertRaises(dc.AuthExpired):
                 dd.playlist_recommendations(self._entries("1"), seed="", limit=10)
+
+
+class RecommendationCacheTests(_DiscoveryTestCase):
+    """Repeated recommendation requests with the same seeds cost no Deezer calls."""
+
+    def setUp(self):
+        super().setUp()
+        self.mixes = {
+            "1": [_mix_track("100"), _mix_track("101")],
+            "2": [_mix_track("102")],
+            "3": [_mix_track("103")],
+        }
+        self.related = {"7": [{"id": 70}, {"id": 71}]}
+        self.tops = {
+            "70": [_raw_track(700), _raw_track(701)],
+            "71": [_raw_track(710)],
+        }
+        self.track_mix = self._patch(dc, "track_mix", side_effect=self._track_mix)
+        self.public_get = self._patch(dc, "_public_get", side_effect=self._public_get)
+        self._patch(dc, "normalize_public_tracks", side_effect=_fake_normalize)
+        self._patch(dc, "dedupe_public_tracks", side_effect=_passthrough_dedupe)
+
+    def _patch(self, target, name, **kwargs):
+        patcher = mock.patch.object(target, name, **kwargs)
+        patched = patcher.start()
+        self.addCleanup(patcher.stop)
+        return patched
+
+    def _track_mix(self, seed):
+        result = self.mixes[seed]
+        if isinstance(result, Exception):
+            raise result
+        return deepcopy(result)
+
+    def _public_get(self, path, *args, **kwargs):
+        for artist_id, related in self.related.items():
+            if path.startswith(f"/artist/{artist_id}/related"):
+                return {"data": deepcopy(related)}
+        for artist_id, tracks in self.tops.items():
+            if path.startswith(f"/artist/{artist_id}/top"):
+                if isinstance(tracks, Exception):
+                    raise tracks
+                return {"data": deepcopy(tracks)}
+        raise AssertionError(f"unexpected public path {path}")
+
+    def _deezer_calls(self) -> int:
+        return self.track_mix.call_count + self.public_get.call_count
+
+    def _entries(self) -> list[dict]:
+        return [{**_mix_track(i), "artist_id": "7", "isrc": f"ISRC{i}"} for i in ("1", "2", "3")]
+
+    def test_second_playlist_recommendation_with_same_seeds_hits_deezer_zero_times(self):
+        first = dd.playlist_recommendations(self._entries(), seed="s", limit=10)
+        # Mixes are short, so the related artists of the seed artist filled up.
+        self.assertEqual(self.track_mix.call_count, 3)
+        self.assertEqual(self.public_get.call_count, 3)  # related + two top lists
+        self.assertIn("700", [t["id"] for t in first])
+
+        calls_before = self._deezer_calls()
+        again = dd.playlist_recommendations(self._entries(), seed="s", limit=10)
+        self.assertEqual(self._deezer_calls() - calls_before, 0)
+        self.assertEqual(again, first)
+
+    def test_track_mix_pool_reuses_cached_mixes_per_seed(self):
+        dd.track_mix_pool(["1", "2"])
+        self.assertEqual(self.track_mix.call_count, 2)
+        dd.track_mix_pool(["2", "1"])
+        self.assertEqual(self.track_mix.call_count, 2)
+        # A new seed only loads its own mix.
+        dd.track_mix_pool(["1", "3"])
+        self.assertEqual(sorted(c.args[0] for c in self.track_mix.call_args_list), ["1", "2", "3"])
+
+    def test_related_artists_tracks_are_cached_per_artist(self):
+        first = dd.related_artists_tracks("7")
+        calls = self.public_get.call_count
+        self.assertEqual(calls, 3)
+        self.assertEqual(dd.related_artists_tracks("7"), first)
+        self.assertEqual(self.public_get.call_count, calls)
+
+    def test_song_radio_and_blend_share_the_track_mix_cache(self):
+        from app.routers import radio
+
+        dd.track_mix_pool(["1"])
+        self.assertEqual([t["id"] for t in radio._track_mix("1")], ["100", "101"])
+        self.assertEqual(self.track_mix.call_count, 1)
+
+    def test_failures_are_not_cached(self):
+        self.mixes["1"] = dc.AuthExpired("arl expired")
+        with self.assertRaises(DiscoveryError):
+            dd.track_mix_pool(["1"])
+        self.mixes["1"] = [_mix_track("100")]
+        self.assertEqual([t["id"] for t in dd.track_mix_pool(["1"])], ["100"])
+        self.assertEqual(self.track_mix.call_count, 2)
+
+        self.tops["71"] = dc.RateLimited("429")
+        with self.assertRaises(DiscoveryError):
+            dd.related_artists_tracks("7")
+        self.tops["71"] = [_raw_track(710)]
+        top_calls = [c.args[0] for c in self.public_get.call_args_list if "/71/top" in c.args[0]]
+        dd.related_artists_tracks("7")
+        top_calls_after = [c.args[0] for c in self.public_get.call_args_list if "/71/top" in c.args[0]]
+        self.assertEqual(len(top_calls_after), len(top_calls) + 1)
+
+    def test_callers_cannot_mutate_cached_results(self):
+        dd.track_mix("1")[0]["title"] = "changed"
+        dd.related_artists_tracks("7")[0]["title"] = "changed"
+        self.assertEqual(dd.track_mix("1")[0]["title"], "Song 100")
+        self.assertEqual(dd.related_artists_tracks("7")[0]["title"], "Song 700")
+
+    def test_empty_track_mix_id_raises(self):
+        with self.assertRaises(dc.DeezerClientError):
+            dd.track_mix("  ")
+        self.track_mix.assert_not_called()
+
+    def test_caches_expire_after_six_hours_and_are_bounded(self):
+        for cache in (dd._track_mix_cache, dd._related_artist_ids_cache, dd._artist_top_tracks_cache):
+            self.assertEqual(cache.ttl_seconds, 6 * 3600)
+            self.assertLessEqual(cache.max_entries, 4096)
 
 
 class ArtistAboutTests(_DiscoveryTestCase):

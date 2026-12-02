@@ -32,12 +32,14 @@ from app.routers import playlists as playlists_router
 from app.routers import radio as radio_router
 from app.routers import social as social_router
 from app.schemas.connect import RegisterMessage
-from app.services import connect_hub, import_jobs, playlist_bus, social_bus, storage
+from app.services import connect_hub, deezer_discovery, import_jobs, playlist_bus, social_bus, storage
 from app.services.spotify_import import ResolvedImport
 
 
 class DiscoveryOfflineSocialTests(unittest.TestCase):
     def setUp(self) -> None:
+        deezer_discovery.clear_caches()
+        self.addCleanup(deezer_discovery.clear_caches)
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)

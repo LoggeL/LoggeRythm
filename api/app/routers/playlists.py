@@ -890,7 +890,7 @@ def create_blend_playlist(
         seed = shared_tracks[0]
         if seed["deezer_id"]:
             try:
-                bridges = dc.track_mix(seed["deezer_id"])[:10]
+                bridges = deezer_discovery.track_mix(seed["deezer_id"])[:10]
             except (dc.DeezerClientError, DiscoveryError) as error:
                 raise to_http(error) from error
             for track_dict in bridges:

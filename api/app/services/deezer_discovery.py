@@ -44,6 +44,36 @@ _tag_pool_cache = SingleFlightTtlCache[str, list[dict]](
 _artist_about_cache = SingleFlightTtlCache[str, dict | None](
     ttl_seconds=24 * 3600, max_entries=1024, max_inflight=4,
 )
+# "Passende Titel", Smart Shuffle, song radio, the blend bridge and the home
+# mixes all draw on the same per-song Track mixes and per-artist related/top
+# lists. Caching each one per Deezer id for 6 h turns a repeated request (a new
+# batch, the next Smart Shuffle top-up, another listener with the same seeds)
+# into zero Deezer calls. Bounded LRU; failures are never cached.
+_DISCOVERY_TTL_SEC = 6 * 3600
+_track_mix_cache = SingleFlightTtlCache[str, list[dict]](
+    ttl_seconds=_DISCOVERY_TTL_SEC, max_entries=2048, max_inflight=16,
+)
+_related_artist_ids_cache = SingleFlightTtlCache[tuple[str, int], list[str]](
+    ttl_seconds=_DISCOVERY_TTL_SEC, max_entries=1024, max_inflight=16,
+)
+_artist_top_tracks_cache = SingleFlightTtlCache[tuple[str, int], list[dict]](
+    ttl_seconds=_DISCOVERY_TTL_SEC, max_entries=4096, max_inflight=16,
+)
+
+_CACHES = (
+    _tag_pool_cache,
+    _artist_about_cache,
+    _track_mix_cache,
+    _related_artist_ids_cache,
+    _artist_top_tracks_cache,
+)
+
+
+def clear_caches() -> None:
+    """Drop every cached discovery result (tests that mock Deezer call this)."""
+    for cache in _CACHES:
+        with cache.lock:
+            cache.cache.clear()
 
 
 def editorial_playlists(tag: str) -> list[dict]:
@@ -116,6 +146,17 @@ def mood_tracks(tags: list[str], limit: int, *, seed: str | None = None) -> list
     return []
 
 
+def track_mix(deezer_id: str) -> list[dict]:
+    """Deezer's Track mix for one song (``dc.track_mix``), cached per song id.
+
+    Returns a copy, so callers may annotate the tracks freely.
+    """
+    key = str(deezer_id).strip()
+    if not key:
+        raise dc.DeezerClientError("Track mix needs a Deezer track id")
+    return deepcopy(_track_mix_cache.get(key, lambda: dc.track_mix(key)))
+
+
 def track_mix_pool(deezer_ids: list[str], *, exclude: set[str] | None = None) -> list[dict]:
     """Deezer Track mixes for several seed songs, merged without duplicates.
 
@@ -125,7 +166,7 @@ def track_mix_pool(deezer_ids: list[str], *, exclude: set[str] | None = None) ->
     seeds = [str(i).strip() for i in dict.fromkeys(deezer_ids) if str(i).strip()]
     if not seeds:
         return []
-    mixes = run_jobs({seed: lambda seed=seed: dc.track_mix(seed) for seed in seeds}, max_workers=3)
+    mixes = run_jobs({seed: lambda seed=seed: track_mix(seed) for seed in seeds}, max_workers=3)
     skip = set(seeds) | set(exclude or ())
     pool: list[dict] = []
     seen_descs: list[TrackDescriptor] = []
@@ -145,33 +186,52 @@ def track_mix_pool(deezer_ids: list[str], *, exclude: set[str] | None = None) ->
     return pool
 
 
-def related_artists_tracks(artist_id: str, *, artists: int = 8, per_artist: int = 3) -> list[dict]:
-    """Top tracks of the artists Deezer relates to `artist_id`."""
-    if not str(artist_id).strip():
-        raise dc.DeezerClientError("Related-artist discovery needs a Deezer artist id")
-    path = f"/artist/{artist_id}/related?limit={artists}"
-    related = dc._catalog_items(dc._public_get(path), path)[:artists]
+def _related_artist_ids(artist_id: str, limit: int) -> list[str]:
+    path = f"/artist/{artist_id}/related?limit={limit}"
+    related = dc._catalog_items(dc._public_get(path), path)[:limit]
     ids = []
     for index, artist in enumerate(related):
         rid = artist.get("id")
         if rid in (None, ""):
             raise dc.DeezerClientError(f"{path}: related artist {index} has no id")
         ids.append(str(rid))
+    return ids
+
+
+def _artist_top_tracks(artist_id: str, limit: int) -> list[dict]:
+    """An artist's normalized top tracks, in Deezer's order."""
+    path = f"/artist/{artist_id}/top"
+    raw = dc._catalog_items(dc._public_get(f"{path}?limit={limit}"), path)
+    return dc.normalize_public_tracks(raw)
+
+
+def related_artists_tracks(artist_id: str, *, artists: int = 8, per_artist: int = 3) -> list[dict]:
+    """Top tracks of the artists Deezer relates to `artist_id`.
+
+    The related-artist list and every artist's top tracks are cached (6 h), so
+    the same seed artist again costs no Deezer calls.
+    """
+    artist_id = str(artist_id).strip()
+    if not artist_id:
+        raise dc.DeezerClientError("Related-artist discovery needs a Deezer artist id")
+    ids = _related_artist_ids_cache.get(
+        (artist_id, artists), lambda: _related_artist_ids(artist_id, artists),
+    )
     if not ids:
         return []
     tops = run_jobs(
-        {rid: lambda rid=rid: dc._catalog_items(
-            dc._public_get(f"/artist/{rid}/top?limit={per_artist}"), f"/artist/{rid}/top",
+        {rid: lambda rid=rid: _artist_top_tracks_cache.get(
+            (rid, per_artist), lambda: _artist_top_tracks(rid, per_artist),
         ) for rid in ids},
         max_workers=4,
     )
-    raw: list[dict] = []
+    merged: list[dict] = []
     for position in range(per_artist):
         for rid in ids:
             items = tops[rid]
             if position < len(items):
-                raw.append(items[position])
-    return dc.dedupe_public_tracks(dc.normalize_public_tracks(raw))
+                merged.append(items[position])
+    return dc.dedupe_public_tracks(deepcopy(merged))
 
 
 # "Passende Titel" under a playlist: Track mixes of a few playlist songs, one
