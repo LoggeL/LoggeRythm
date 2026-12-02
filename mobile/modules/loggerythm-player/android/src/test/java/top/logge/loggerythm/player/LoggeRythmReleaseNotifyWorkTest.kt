@@ -71,6 +71,21 @@ class LoggeRythmReleaseNotifyWorkTest {
   }
 
   @Test
+  fun inboxChecksHaveTheirOwnRunsAndChannel() {
+    LoggeRythmInboxNotifyRuns.begin("shared-id")
+    // a release run with the same id is unknown to the release registry
+    assertThrows(IllegalStateException::class.java) {
+      LoggeRythmReleaseNotifyRuns.report("shared-id", LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.DONE, null))
+    }
+    LoggeRythmInboxNotifyRuns.report("shared-id", LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.DONE, null))
+    assertEquals(LoggeRythmReleaseNotifyOutcome.DONE, LoggeRythmInboxNotifyRuns.end("shared-id")?.outcome)
+    assertEquals("loggerythm.friend_items", LoggeRythmInboxNotifier.CHANNEL.id)
+    assertEquals(true, LoggeRythmInboxNotifier.CHANNEL.notificationId("7") != LoggeRythmReleaseNotifier.notificationId("7"))
+    // ids of existing release notifications stay the same after the refactor
+    assertEquals("release:42".hashCode(), LoggeRythmReleaseNotifier.notificationId("42"))
+  }
+
+  @Test
   fun unknownOutcomeThrows() {
     assertThrows(IllegalArgumentException::class.java) { LoggeRythmReleaseNotifyOutcome.parse("ok") }
   }

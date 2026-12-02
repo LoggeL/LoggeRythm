@@ -8,6 +8,10 @@ import {
   releaseNotifyStorageKey,
 } from '../notifications/releaseNotify';
 import {
+  INBOX_NOTIFY_STATE_PREFIX,
+  inboxNotifyStorageKey,
+} from '../notifications/inboxNotify';
+import {
   NAVIGATION_STATE_PREFIX,
   navigationStateStorageKey,
   waitForNavigationStateWrites,
@@ -49,6 +53,7 @@ export function accountScopedStorageKeys(accountScope: string): readonly string[
     recentSearchStorageKey(accountScope),
     releaseRadarSeenStorageKey(accountScope),
     releaseNotifyStorageKey(accountScope),
+    inboxNotifyStorageKey(accountScope),
     navigationStateStorageKey(accountScope),
     queryCacheStorageKey(accountScope),
     offlineLyricsStorageKey(accountScope),
@@ -77,6 +82,7 @@ export async function clearAccountScopedStorage(
           key.startsWith(RECENT_SEARCH_PREFIX) ||
           key.startsWith(RELEASE_RADAR_SEEN_PREFIX) ||
           key.startsWith(RELEASE_NOTIFY_STATE_PREFIX) ||
+          key.startsWith(INBOX_NOTIFY_STATE_PREFIX) ||
           key.startsWith(NAVIGATION_STATE_PREFIX) ||
           key.startsWith(QUERY_CACHE_PREFIX) ||
           LEGACY_QUERY_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)) ||

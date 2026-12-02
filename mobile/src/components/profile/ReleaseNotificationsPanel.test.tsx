@@ -22,6 +22,7 @@ vi.mock('./PrivacySettingsPanel', () => ({ ToggleRow: 'ToggleRow' }));
 function render(overrides: Partial<ReleaseNotificationsPanelViewProps> = {}) {
   const props: ReleaseNotificationsPanelViewProps = {
     enabled: true,
+    inbox: null,
     blocked: false,
     saving: false,
     error: null,
@@ -39,6 +40,24 @@ describe('ReleaseNotificationsPanelView', () => {
     expect(queryByTestId(render({ enabled: true, blocked: false }), 'profile-release-notifications-blocked')).toBeNull();
     expect(queryByTestId(render({ enabled: false, blocked: true }), 'profile-release-notifications-blocked')).toBeNull();
     expect(queryByTestId(render({ enabled: true, blocked: null }), 'profile-release-notifications-blocked')).toBeNull();
+    const inboxOn = { enabled: true, onChange: vi.fn() };
+    expect(
+      queryByTestId(render({ enabled: false, inbox: inboxOn, blocked: true }), 'profile-release-notifications-blocked'),
+    ).not.toBeNull();
+  });
+
+  it('shows the friends switch in the same group only when the native build supports it', () => {
+    expect(queryByTestId(render(), 'profile-inbox-notifications-toggle')).toBeNull();
+    const onChange = vi.fn();
+    const toggle = queryByTestId(render({ inbox: { enabled: false, onChange } }), 'profile-inbox-notifications-toggle');
+    expect(toggle).not.toBeNull();
+    const props = toggle!.props as { label: string; value: boolean; disabled: boolean; onChange: unknown };
+    expect(props.label).toBe('Benachrichtigungen bei Empfehlungen von Freund:innen');
+    expect(props.value).toBe(false);
+    expect(props.disabled).toBe(false);
+    expect(props.onChange).toBe(onChange);
+    const loading = queryByTestId(render({ inbox: { enabled: null, onChange } }), 'profile-inbox-notifications-toggle');
+    expect((loading!.props as { disabled: boolean }).disabled).toBe(true);
   });
 });
 

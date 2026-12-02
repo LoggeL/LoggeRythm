@@ -157,6 +157,23 @@ export interface ReleaseNotificationBatch {
   items: ReleaseNotificationItem[];
 }
 
+/** One new "Gesendet an dich" item; `url` must be a loggerythm:// deep link (opened on tap). */
+export interface InboxNotificationItem {
+  itemId: string;
+  title: string;
+  text: string;
+  url: string;
+}
+
+/** Strings are localized by JS; native posts one notification per item, grouped if several. */
+export interface InboxNotificationBatch {
+  channelName: string;
+  channelDescription: string;
+  summaryTitle: string;
+  summaryUrl: string;
+  items: InboxNotificationItem[];
+}
+
 export interface AudioOutputSwitcherResult {
   opened: boolean;
   method:
@@ -325,6 +342,17 @@ export interface LoggeRythmPlayerNativeSpec {
   /** Posts the batch; rejects when notifications are not permitted. Resolves to the count posted. */
   postReleaseNotifications(batch: ReleaseNotificationBatch): Promise<number>;
   finishReleaseNotifyRun(
+    runId: string,
+    outcome: ReleaseNotifyRunOutcome,
+    error: string | null,
+  ): Promise<boolean>;
+  /** "Benachrichtigungen bei Empfehlungen von Freund:innen" (device-local, default off). */
+  getInboxNotificationsEnabled(): Promise<boolean>;
+  /** Persists the switch and schedules or cancels the 30-minute WorkManager inbox check. */
+  setInboxNotificationsEnabled(enabled: boolean): Promise<boolean>;
+  /** Posts the batch on the "Von Freund:innen" channel; rejects when notifications are not permitted. */
+  postInboxNotifications(batch: InboxNotificationBatch): Promise<number>;
+  finishInboxNotifyRun(
     runId: string,
     outcome: ReleaseNotifyRunOutcome,
     error: string | null,

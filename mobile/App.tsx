@@ -12,6 +12,7 @@ import BrandLockup from './src/components/BrandLockup';
 import SessionRestoreError from './src/components/SessionRestoreError';
 import TrackActionsHost from './src/components/TrackActionsHost';
 import ShareSheetHost from './src/components/social/ShareSheetHost';
+import InboxNotificationReadHost from './src/components/social/InboxNotificationReadHost';
 import ConnectivityBanner from './src/components/ConnectivityBanner';
 import GoogleLinkCallbackHost from './src/components/GoogleLinkCallbackHost';
 import { AppText } from './src/components/ui/AppText';
@@ -97,6 +98,7 @@ function Gate() {
   return (
     <View style={styles.authenticatedApp}>
       <GoogleLinkCallbackHost />
+      <InboxNotificationReadHost />
       <RootNavigator />
       <ConnectivityBanner />
     </View>

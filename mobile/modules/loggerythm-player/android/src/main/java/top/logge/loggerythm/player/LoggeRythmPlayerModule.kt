@@ -1127,7 +1127,7 @@ class LoggeRythmPlayerModule(
   @ReactMethod
   fun postReleaseNotifications(batch: ReadableMap, promise: Promise) {
     settleDiagnostics(promise) {
-      LoggeRythmReleaseNotifier.post(reactApplicationContext, releaseNotificationBatch(batch))
+      LoggeRythmReleaseNotifier.post(reactApplicationContext, notifyBatch(batch, "albumId", "Release"))
     }
   }
 
@@ -1143,26 +1143,61 @@ class LoggeRythmPlayerModule(
     }
   }
 
-  private fun releaseNotificationBatch(map: ReadableMap): LoggeRythmReleaseNotificationBatch {
+  /** "Benachrichtigungen bei Empfehlungen von Freund:innen": device-local, default off. */
+  @ReactMethod
+  fun getInboxNotificationsEnabled(promise: Promise) {
+    settleDiagnostics(promise) { LoggeRythmInboxNotifySettings.isEnabled(reactApplicationContext) }
+  }
+
+  /** Persists the switch and schedules (KEEP) or cancels the 30-minute inbox check. */
+  @ReactMethod
+  fun setInboxNotificationsEnabled(enabled: Boolean, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmInboxNotifySettings.setEnabled(reactApplicationContext, enabled)
+      LoggeRythmInboxNotifySettings.isEnabled(reactApplicationContext)
+    }
+  }
+
+  /** Posts one notification per new inbox item (grouped if several); returns how many were posted. */
+  @ReactMethod
+  fun postInboxNotifications(batch: ReadableMap, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmInboxNotifier.post(reactApplicationContext, notifyBatch(batch, "itemId", "Inbox"))
+    }
+  }
+
+  /** The headless inbox check reports "done" or "retry" (with its error) to the waiting worker. */
+  @ReactMethod
+  fun finishInboxNotifyRun(runId: String, outcome: String, error: String?, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmInboxNotifyRuns.report(
+        runId,
+        LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.parse(outcome), error),
+      )
+      true
+    }
+  }
+
+  private fun notifyBatch(map: ReadableMap, keyField: String, label: String): LoggeRythmNotifyBatch {
     fun ReadableMap.requiredString(key: String): String {
-      require(hasKey(key) && getType(key) == ReadableType.String) { "Release notification batch needs string '$key'" }
+      require(hasKey(key) && getType(key) == ReadableType.String) { "$label notification batch needs string '$key'" }
       val value = getString(key)
-      require(!value.isNullOrBlank()) { "Release notification batch has an empty '$key'" }
+      require(!value.isNullOrBlank()) { "$label notification batch has an empty '$key'" }
       return value
     }
     require(map.hasKey("items") && map.getType("items") == ReadableType.Array) {
-      "Release notification batch needs an 'items' array"
+      "$label notification batch needs an 'items' array"
     }
-    val items = map.getArray("items") ?: throw IllegalArgumentException("Release notification items are null")
-    return LoggeRythmReleaseNotificationBatch(
+    val items = map.getArray("items") ?: throw IllegalArgumentException("$label notification items are null")
+    return LoggeRythmNotifyBatch(
       channelName = map.requiredString("channelName"),
       channelDescription = map.requiredString("channelDescription"),
       summaryTitle = map.requiredString("summaryTitle"),
       summaryUrl = map.requiredString("summaryUrl"),
       items = (0 until items.size()).map { index ->
-        val item = items.getMap(index) ?: throw IllegalArgumentException("Release notification item $index is null")
-        LoggeRythmReleaseNotification(
-          albumId = item.requiredString("albumId"),
+        val item = items.getMap(index) ?: throw IllegalArgumentException("$label notification item $index is null")
+        LoggeRythmNotifyItem(
+          key = item.requiredString(keyField),
           title = item.requiredString("title"),
           text = item.requiredString("text"),
           url = item.requiredString("url"),

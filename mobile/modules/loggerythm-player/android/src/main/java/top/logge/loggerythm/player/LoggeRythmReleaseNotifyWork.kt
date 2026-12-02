@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ListenableWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequest
@@ -40,14 +41,15 @@ import java.util.concurrent.atomic.AtomicReference
  * records one "release-notify-blocked" event per blocked period and the settings panel shows a hint.
  */
 
-internal object LoggeRythmReleaseNotifySettings {
-  private const val PREFS = "top.logge.loggerythm.player.release_notify"
-  private const val KEY_ENABLED = "enabled"
-  /** Set once the current blocked period was recorded; cleared when notifications work again. */
-  private const val KEY_BLOCKED_RECORDED = "blocked_recorded"
-
+/** A device-local notification switch (default off) plus its "blocked period recorded" marker. */
+internal open class LoggeRythmNotifySwitchPrefs(
+  private val prefsName: String,
+  private val label: String,
+  private val schedule: (Context) -> Unit,
+  private val cancel: (Context) -> Unit,
+) {
   private fun prefs(context: Context) =
-    context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
   fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
@@ -55,15 +57,30 @@ internal object LoggeRythmReleaseNotifySettings {
 
   fun setBlockedRecorded(context: Context, recorded: Boolean) {
     val committed = prefs(context).edit().putBoolean(KEY_BLOCKED_RECORDED, recorded).commit()
-    check(committed) { "Could not persist the release notification blocked marker ($recorded)" }
+    check(committed) { "Could not persist the $label blocked marker ($recorded)" }
   }
 
   fun setEnabled(context: Context, enabled: Boolean) {
     val committed = prefs(context).edit().putBoolean(KEY_ENABLED, enabled).commit()
-    check(committed) { "Could not persist the release notification setting ($enabled)" }
-    if (enabled) LoggeRythmReleaseNotifyScheduler.schedule(context) else LoggeRythmReleaseNotifyScheduler.cancel(context)
+    check(committed) { "Could not persist the $label setting ($enabled)" }
+    if (enabled) schedule(context) else cancel(context)
+  }
+
+  fun cancelScheduled(context: Context) = cancel(context)
+
+  private companion object {
+    const val KEY_ENABLED = "enabled"
+    /** Set once the current blocked period was recorded; cleared when notifications work again. */
+    const val KEY_BLOCKED_RECORDED = "blocked_recorded"
   }
 }
+
+internal object LoggeRythmReleaseNotifySettings : LoggeRythmNotifySwitchPrefs(
+  prefsName = "top.logge.loggerythm.player.release_notify",
+  label = "release notification",
+  schedule = { LoggeRythmReleaseNotifyScheduler.schedule(it) },
+  cancel = { LoggeRythmReleaseNotifyScheduler.cancel(it) },
+)
 
 internal object LoggeRythmReleaseNotifyScheduler {
   internal const val WORK_NAME = "top.logge.loggerythm.player.RELEASE_NOTIFY"
@@ -110,21 +127,23 @@ internal data class LoggeRythmReleaseNotifyReport(
 )
 
 /** Outcomes the headless task reports for the worker runs that are waiting for them. */
-internal object LoggeRythmReleaseNotifyRuns {
+internal open class LoggeRythmNotifyRunRegistry(private val label: String) {
   private val runs = ConcurrentHashMap<String, AtomicReference<LoggeRythmReleaseNotifyReport?>>()
 
   fun begin(runId: String) {
-    check(runs.putIfAbsent(runId, AtomicReference(null)) == null) { "Release notify run $runId already started" }
+    check(runs.putIfAbsent(runId, AtomicReference(null)) == null) { "$label run $runId already started" }
   }
 
   fun report(runId: String, report: LoggeRythmReleaseNotifyReport) {
     val slot = runs[runId]
-      ?: throw IllegalStateException("Release notify run $runId is unknown or already finished")
-    check(slot.compareAndSet(null, report)) { "Release notify run $runId already reported ${slot.get()}" }
+      ?: throw IllegalStateException("$label run $runId is unknown or already finished")
+    check(slot.compareAndSet(null, report)) { "$label run $runId already reported ${slot.get()}" }
   }
 
   fun end(runId: String): LoggeRythmReleaseNotifyReport? = runs.remove(runId)?.get()
 }
+
+internal object LoggeRythmReleaseNotifyRuns : LoggeRythmNotifyRunRegistry("Release notify")
 
 /** The diagnostics detail of a failed run; pure, so the rules are JVM-tested. */
 internal fun releaseNotifyFailureDetail(
@@ -168,89 +187,140 @@ internal fun releaseNotifyBlockedStep(blockedReason: String?, alreadyRecorded: B
     else -> LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP
   }
 
+/** What distinguishes one headless notification check (releases, inbox) from another. */
+internal class LoggeRythmNotifyCheckSpec(
+  /** Human-readable name for logs and errors, e.g. "Release notify". */
+  val label: String,
+  val taskKey: String,
+  val failureCode: String,
+  val blockedCode: String,
+  val switch: LoggeRythmNotifySwitchPrefs,
+  val runs: LoggeRythmNotifyRunRegistry,
+  val taskTimeoutMs: Long,
+)
+
+/**
+ * One worker run of a headless notification check: skips (and records once) while Android blocks
+ * notifications, otherwise starts the Headless JS task and waits for its "done"/"retry" report.
+ * A failure is recorded in the diagnostics outbox (kind background) and retried with backoff.
+ */
+internal fun runHeadlessNotifyCheck(context: Context, attempt: Int, spec: LoggeRythmNotifyCheckSpec): ListenableWorker.Result {
+  val app = context.applicationContext
+  if (!spec.switch.isEnabled(app)) {
+    // switched off after this run was already handed to WorkManager
+    spec.switch.cancelScheduled(app)
+    return ListenableWorker.Result.success()
+  }
+  val blockedReason = LoggeRythmReleaseNotifier.blockedReason(app)
+  val alreadyRecorded = spec.switch.isBlockedRecorded(app)
+  when (releaseNotifyBlockedStep(blockedReason, alreadyRecorded)) {
+    LoggeRythmReleaseNotifyBlockedStep.RUN ->
+      if (alreadyRecorded) spec.switch.setBlockedRecorded(app, false)
+    LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP -> {
+      Log.w(NOTIFY_TAG, "${spec.label}: notifications are blocked ($blockedReason); skipping the check until they are allowed")
+      LoggeRythmTransitionDiagnostics.process(app)
+        .record(LoggeRythmDiagnosticsKind.BACKGROUND, spec.blockedCode, linkedMapOf("reason" to blockedReason))
+      spec.switch.setBlockedRecorded(app, true)
+      return ListenableWorker.Result.success()
+    }
+    LoggeRythmReleaseNotifyBlockedStep.SKIP -> return ListenableWorker.Result.success()
+  }
+  val runId = UUID.randomUUID().toString()
+  spec.runs.begin(runId)
+  var report: LoggeRythmReleaseNotifyReport? = null
+  val runner = LoggeRythmPlaybackEventHeadlessTaskRunner(app) {
+    HeadlessJsTaskConfig(
+      spec.taskKey,
+      Arguments.createMap().apply { putString("runId", runId) },
+      spec.taskTimeoutMs,
+      true,
+    )
+  }
+  val finished = try {
+    runner.runUntilFinished()
+  } finally {
+    report = spec.runs.end(runId)
+  }
+  val detail = releaseNotifyFailureDetail(report, finished, runner.failure, attempt)
+    ?: return ListenableWorker.Result.success()
+  Log.e(NOTIFY_TAG, "${spec.label} run $runId failed: $detail", runner.failure)
+  LoggeRythmTransitionDiagnostics.process(app)
+    .record(LoggeRythmDiagnosticsKind.BACKGROUND, spec.failureCode, detail)
+  return ListenableWorker.Result.retry()
+}
+
+private const val NOTIFY_TAG = LoggeRythmTransitionDiagnostics.TAG
+
 class LoggeRythmReleaseNotifyWorker(
   appContext: Context,
   workerParameters: WorkerParameters,
 ) : Worker(appContext, workerParameters) {
-  override fun doWork(): Result {
-    if (!LoggeRythmReleaseNotifySettings.isEnabled(applicationContext)) {
-      // switched off after this run was already handed to WorkManager
-      LoggeRythmReleaseNotifyScheduler.cancel(applicationContext)
-      return Result.success()
-    }
-    val blockedReason = LoggeRythmReleaseNotifier.blockedReason(applicationContext)
-    val alreadyRecorded = LoggeRythmReleaseNotifySettings.isBlockedRecorded(applicationContext)
-    when (releaseNotifyBlockedStep(blockedReason, alreadyRecorded)) {
-      LoggeRythmReleaseNotifyBlockedStep.RUN ->
-        if (alreadyRecorded) LoggeRythmReleaseNotifySettings.setBlockedRecorded(applicationContext, false)
-      LoggeRythmReleaseNotifyBlockedStep.RECORD_AND_SKIP -> {
-        Log.w(TAG, "Release notifications are blocked ($blockedReason); skipping the check until they are allowed")
-        LoggeRythmTransitionDiagnostics.process(applicationContext)
-          .record(LoggeRythmDiagnosticsKind.BACKGROUND, BLOCKED_CODE, linkedMapOf("reason" to blockedReason))
-        LoggeRythmReleaseNotifySettings.setBlockedRecorded(applicationContext, true)
-        return Result.success()
-      }
-      LoggeRythmReleaseNotifyBlockedStep.SKIP -> return Result.success()
-    }
-    val runId = UUID.randomUUID().toString()
-    LoggeRythmReleaseNotifyRuns.begin(runId)
-    var report: LoggeRythmReleaseNotifyReport? = null
-    val runner = LoggeRythmPlaybackEventHeadlessTaskRunner(applicationContext) { taskConfig(runId) }
-    val finished = try {
-      runner.runUntilFinished()
-    } finally {
-      report = LoggeRythmReleaseNotifyRuns.end(runId)
-    }
-    val detail = releaseNotifyFailureDetail(report, finished, runner.failure, runAttemptCount + 1)
-      ?: return Result.success()
-    Log.e(TAG, "Release notify run $runId failed: $detail", runner.failure)
-    LoggeRythmTransitionDiagnostics.process(applicationContext)
-      .record(LoggeRythmDiagnosticsKind.BACKGROUND, FAILURE_CODE, detail)
-    return Result.retry()
-  }
+  override fun doWork(): Result = runHeadlessNotifyCheck(applicationContext, runAttemptCount + 1, SPEC)
 
   companion object {
     internal const val TASK_KEY = "LoggeRythmReleaseNotify"
     internal const val FAILURE_CODE = "release-notify-failed"
     internal const val BLOCKED_CODE = "release-notify-blocked"
-    private const val TAG = LoggeRythmTransitionDiagnostics.TAG
     private const val TASK_TIMEOUT_MS = 50_000L
 
-    internal fun taskConfig(runId: String): HeadlessJsTaskConfig =
-      HeadlessJsTaskConfig(
-        TASK_KEY,
-        Arguments.createMap().apply { putString("runId", runId) },
-        TASK_TIMEOUT_MS,
-        true,
-      )
+    private val SPEC = LoggeRythmNotifyCheckSpec(
+      label = "Release notify",
+      taskKey = TASK_KEY,
+      failureCode = FAILURE_CODE,
+      blockedCode = BLOCKED_CODE,
+      switch = LoggeRythmReleaseNotifySettings,
+      runs = LoggeRythmReleaseNotifyRuns,
+      taskTimeoutMs = TASK_TIMEOUT_MS,
+    )
   }
 }
 
-internal data class LoggeRythmReleaseNotification(
-  val albumId: String,
+/** One notification; `key` identifies the item (album id, inbox item id) for its stable notification id. */
+internal data class LoggeRythmNotifyItem(
+  val key: String,
   val title: String,
   val text: String,
   val url: String,
 )
 
-internal data class LoggeRythmReleaseNotificationBatch(
+/** Strings are localized by JS; native posts one notification per item, grouped if several. */
+internal data class LoggeRythmNotifyBatch(
   val channelName: String,
   val channelDescription: String,
   val summaryTitle: String,
   val summaryUrl: String,
-  val items: List<LoggeRythmReleaseNotification>,
+  val items: List<LoggeRythmNotifyItem>,
 )
+
+/** A notification channel with its group and the namespace of its notification ids. */
+internal class LoggeRythmNotifyChannel(
+  val id: String,
+  val groupKey: String,
+  val summaryId: Int,
+  /** Prefix of the per-item notification id hash, e.g. "release". */
+  val idPrefix: String,
+  val category: String,
+  /** Long texts (messages) are shown expanded instead of cut off after one line. */
+  val bigText: Boolean,
+) {
+  fun notificationId(key: String): Int = ("$idPrefix:$key").hashCode().let { if (it == summaryId) it + 1 else it }
+}
 
 /** Posts one notification per new release on the "Neuerscheinungen" channel, grouped if several. */
 internal object LoggeRythmReleaseNotifier {
-  internal const val CHANNEL_ID = "loggerythm.new_releases"
-  private const val GROUP_KEY = "top.logge.loggerythm.NEW_RELEASES"
-  private const val SUMMARY_ID = 0x4C520000
+  internal val CHANNEL = LoggeRythmNotifyChannel(
+    id = "loggerythm.new_releases",
+    groupKey = "top.logge.loggerythm.NEW_RELEASES",
+    summaryId = 0x4C520000,
+    idPrefix = "release",
+    category = NotificationCompat.CATEGORY_RECOMMENDATION,
+    bigText = false,
+  )
 
-  fun notificationId(albumId: String): Int = ("release:$albumId").hashCode().let { if (it == SUMMARY_ID) it + 1 else it }
+  fun notificationId(albumId: String): Int = CHANNEL.notificationId(albumId)
 
   /**
-   * Why Android would not show release notifications now ("post-notifications-not-granted" or
+   * Why Android would not show the app's notifications now ("post-notifications-not-granted" or
    * "notifications-disabled"), or null when they can be posted.
    */
   fun blockedReason(context: Context): String? {
@@ -265,65 +335,72 @@ internal object LoggeRythmReleaseNotifier {
     return null
   }
 
-  fun post(context: Context, batch: LoggeRythmReleaseNotificationBatch): Int {
-    val app = context.applicationContext
-    if (batch.items.isEmpty()) return 0
-    blockedReason(app)?.let { reason ->
-      throw IllegalStateException("Release notifications are blocked ($reason); cannot post ${batch.items.size} of them")
-    }
-    val manager = NotificationManagerCompat.from(app)
-    ensureChannel(app, batch)
-    val grouped = batch.items.size > 1
-    batch.items.forEach { item ->
-      val notification = NotificationCompat.Builder(app, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_loggerythm_widget_music_note)
-        .setContentTitle(item.title)
-        .setContentText(item.text)
-        .setAutoCancel(true)
-        .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
-        .setContentIntent(openIntent(app, item.url, notificationId(item.albumId)))
-        .apply { if (grouped) setGroup(GROUP_KEY) }
-        .build()
-      manager.notify(notificationId(item.albumId), notification)
-    }
-    if (grouped) {
-      val inbox = NotificationCompat.InboxStyle().setBigContentTitle(batch.summaryTitle)
-      batch.items.take(6).forEach { inbox.addLine("${it.title} – ${it.text}") }
-      val summary = NotificationCompat.Builder(app, CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_loggerythm_widget_music_note)
-        .setContentTitle(batch.summaryTitle)
-        .setStyle(inbox)
-        .setGroup(GROUP_KEY)
-        .setGroupSummary(true)
-        .setAutoCancel(true)
-        .setContentIntent(openIntent(app, batch.summaryUrl, SUMMARY_ID))
-        .build()
-      manager.notify(SUMMARY_ID, summary)
-    }
-    return batch.items.size
-  }
+  fun post(context: Context, batch: LoggeRythmNotifyBatch): Int = postNotifyBatch(context, CHANNEL, batch)
+}
 
-  private fun ensureChannel(context: Context, batch: LoggeRythmReleaseNotificationBatch) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val manager = context.getSystemService(NotificationManager::class.java)
-      ?: throw IllegalStateException("NotificationManager is unavailable")
-    val channel = NotificationChannel(CHANNEL_ID, batch.channelName, NotificationManager.IMPORTANCE_DEFAULT)
-      .apply { description = batch.channelDescription }
-    // creating an existing channel only updates its name and description (localized by JS)
-    manager.createNotificationChannel(channel)
+/** Posts the batch on [channel]: one notification per item, plus a group summary if several. */
+internal fun postNotifyBatch(context: Context, channel: LoggeRythmNotifyChannel, batch: LoggeRythmNotifyBatch): Int {
+  val app = context.applicationContext
+  if (batch.items.isEmpty()) return 0
+  LoggeRythmReleaseNotifier.blockedReason(app)?.let { reason ->
+    throw IllegalStateException("Notifications are blocked ($reason); cannot post ${batch.items.size} on ${channel.id}")
   }
+  val manager = NotificationManagerCompat.from(app)
+  ensureNotifyChannel(app, channel, batch)
+  val grouped = batch.items.size > 1
+  batch.items.forEach { item ->
+    val id = channel.notificationId(item.key)
+    val notification = NotificationCompat.Builder(app, channel.id)
+      .setSmallIcon(R.drawable.ic_loggerythm_widget_music_note)
+      .setContentTitle(item.title)
+      .setContentText(item.text)
+      .setAutoCancel(true)
+      .setCategory(channel.category)
+      .setContentIntent(notifyOpenIntent(app, item.url, id))
+      .apply {
+        if (channel.bigText) setStyle(NotificationCompat.BigTextStyle().bigText(item.text))
+        if (grouped) setGroup(channel.groupKey)
+      }
+      .build()
+    manager.notify(id, notification)
+  }
+  if (grouped) {
+    val inbox = NotificationCompat.InboxStyle().setBigContentTitle(batch.summaryTitle)
+    batch.items.take(6).forEach { inbox.addLine("${it.title} – ${it.text}") }
+    val summary = NotificationCompat.Builder(app, channel.id)
+      .setSmallIcon(R.drawable.ic_loggerythm_widget_music_note)
+      .setContentTitle(batch.summaryTitle)
+      .setStyle(inbox)
+      .setGroup(channel.groupKey)
+      .setGroupSummary(true)
+      .setAutoCancel(true)
+      .setContentIntent(notifyOpenIntent(app, batch.summaryUrl, channel.summaryId))
+      .build()
+    manager.notify(channel.summaryId, summary)
+  }
+  return batch.items.size
+}
 
-  private fun openIntent(context: Context, url: String, requestCode: Int): PendingIntent {
-    val uri = Uri.parse(url)
-    require(uri.scheme == "loggerythm") { "Release notification link must be a loggerythm:// deep link, got '$url'" }
-    val intent = Intent(Intent.ACTION_VIEW, uri)
-      .setPackage(context.packageName)
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    return PendingIntent.getActivity(
-      context,
-      requestCode,
-      intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-  }
+private fun ensureNotifyChannel(context: Context, channel: LoggeRythmNotifyChannel, batch: LoggeRythmNotifyBatch) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+  val manager = context.getSystemService(NotificationManager::class.java)
+    ?: throw IllegalStateException("NotificationManager is unavailable")
+  val created = NotificationChannel(channel.id, batch.channelName, NotificationManager.IMPORTANCE_DEFAULT)
+    .apply { description = batch.channelDescription }
+  // creating an existing channel only updates its name and description (localized by JS)
+  manager.createNotificationChannel(created)
+}
+
+private fun notifyOpenIntent(context: Context, url: String, requestCode: Int): PendingIntent {
+  val uri = Uri.parse(url)
+  require(uri.scheme == "loggerythm") { "Notification link must be a loggerythm:// deep link, got '$url'" }
+  val intent = Intent(Intent.ACTION_VIEW, uri)
+    .setPackage(context.packageName)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+  return PendingIntent.getActivity(
+    context,
+    requestCode,
+    intent,
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+  )
 }
