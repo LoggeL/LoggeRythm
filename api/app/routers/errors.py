@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from ..services import deezer_client as dc
 from ..services.deezer_rate_limit import DEFAULT_QUOTA_RETRY_AFTER_SEC
 from ..services.discovery import DiscoveryError
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 
 def _retry_after_seconds(exc: dc.RateLimited) -> int:
@@ -32,7 +33,7 @@ def to_http(exc: Exception) -> HTTPException:
         statuses = {to_http(error).status_code for error in exc.failures}
         # A batch of rate-limited (or unavailable) tracks should retain the
         # provider's retry/resource semantics, even through nested home jobs.
-        status = statuses.pop() if len(statuses) == 1 else 502
+        status = statuses.pop() if len(statuses) == 1 else UPSTREAM_FAILURE_STATUS
         headers = (
             {"Retry-After": str(_max_retry_after_from_failures(exc.failures))}
             if status == 429
@@ -44,7 +45,7 @@ def to_http(exc: Exception) -> HTTPException:
             headers=headers,
         )
     if isinstance(exc, dc.AuthExpired):
-        return HTTPException(status_code=502, detail="Deezer authentication expired")
+        return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail="Deezer authentication expired")
     if isinstance(exc, dc.TrackUnavailable):
         return HTTPException(status_code=404, detail="Resource not found on Deezer")
     if isinstance(exc, dc.RateLimited):
@@ -55,7 +56,7 @@ def to_http(exc: Exception) -> HTTPException:
             headers={"Retry-After": str(retry_after)},
         )
     if isinstance(exc, dc.DecryptFailed):
-        return HTTPException(status_code=502, detail="Track decryption failed")
+        return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail="Track decryption failed")
     if isinstance(exc, dc.DeezerClientError):
-        return HTTPException(status_code=502, detail=f"Deezer error: {exc}")
-    return HTTPException(status_code=502, detail=f"Upstream error: {exc}")
+        return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail=f"Deezer error: {exc}")
+    return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail=f"Upstream error: {exc}")

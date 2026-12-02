@@ -49,6 +49,8 @@ from ..schemas.connect import (
 )
 from ..schemas.track import Track
 from . import social_bus, storage
+from .loudness import drop_untrusted_loudness, with_server_loudness
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +177,9 @@ def _load_persisted_playback_state(
             return None
         raw_queue = json.loads(row.queue_json or "[]")
         raw_origins = json.loads(row.origins_json or "[]")
-        queue = [Track.model_validate(item) for item in raw_queue]
+        # Queues saved before the GAIN fix carry raw Deezer loudness as a
+        # gain; restore every track with the loudness the server knows.
+        queue = [with_server_loudness(db, Track.model_validate(item)) for item in raw_queue]
         origins = (
             [o if o in ("manual", "context") else "context" for o in raw_origins]
             if len(raw_origins) == len(queue)
@@ -310,7 +314,8 @@ def _apply_playback_input(
     if incoming.muted is not None:
         device.muted = incoming.muted
     return ConnectPlaybackState(
-        queue=[track.model_copy(deep=True) for track in incoming.queue],
+        # Stale clients may publish pre-fix loudness; never relay it.
+        queue=[drop_untrusted_loudness(track.model_copy(deep=True)) for track in incoming.queue],
         origins=origins,
         queue_context=incoming.queue_context,
         current_index=incoming.current_index,
@@ -1045,7 +1050,7 @@ class ConnectHub:
             await send_json(target, activate_payload)
         except Exception as exc:  # noqa: BLE001
             raise ConnectRestError(
-                502,
+                UPSTREAM_FAILURE_STATUS,
                 "device_unreachable",
                 f"Could not deliver transfer to device {target.name!r}: {exc}",
             ) from exc
@@ -1056,7 +1061,7 @@ class ConnectHub:
             room = self._rooms.get(user_id)
             if room is None or room.devices.get(target.device_id) is not target:
                 raise ConnectRestError(
-                    502,
+                    UPSTREAM_FAILURE_STATUS,
                     "device_unreachable",
                     f"Device {target.name!r} disconnected or reconnected during transfer",
                 )
@@ -1173,7 +1178,7 @@ class ConnectHub:
                 if room is not None:
                     room.pending_commands.pop(command_id, None)
             raise ConnectRestError(
-                502,
+                UPSTREAM_FAILURE_STATUS,
                 "device_unreachable",
                 f"Could not deliver command {action!r} to device {target.name!r}: {exc}",
             ) from exc
@@ -1186,7 +1191,7 @@ class ConnectHub:
                 if room is not None:
                     room.pending_commands.pop(command_id, None)
             raise ConnectRestError(
-                504,
+                UPSTREAM_FAILURE_STATUS,
                 "command_timeout",
                 f"Device {target.name!r} did not acknowledge command {action!r} within {timeout_sec}s",
             ) from exc

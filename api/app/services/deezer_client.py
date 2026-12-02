@@ -30,6 +30,7 @@ from .deezer_rate_limit import (
     RateLimitBudgetExceeded,
     parse_retry_after,
 )
+from .loudness import gain_db_for_lufs
 from .singleflight_cache import SingleFlightTtlCache
 from .track_identity import dedupe_tracks, normalize_isrc
 
@@ -128,25 +129,29 @@ def _optional_float(*values: object) -> float | None:
 
 
 def _loudness_fields(item: dict) -> dict:
-    """Extract ReplayGain/R128-style fields when an upstream payload has them.
+    """Extract loudness fields when an upstream payload has them.
 
-    Deezer's public ``/track/{id}`` payload exposes lowercase ``gain`` (in dB),
-    while private website payloads expose uppercase ``GAIN`` / ``REPLAYGAIN_*``.
-    Preserve real values without inventing defaults so clients normalize
-    consistently across the catalog.
+    Deezer's ``GAIN`` / ``gain`` is the track's integrated loudness (LUFS), not
+    a ReplayGain adjustment — see :mod:`app.services.loudness`. It fills
+    ``loudness_lufs`` and the gain is derived from it, exactly like a locally
+    measured track. Real ReplayGain fields still win for the gain.
     """
+    lufs = _optional_float(
+        item.get("loudness_lufs"),
+        item.get("integrated_loudness_lufs"),
+        item.get("GAIN"),
+        item.get("gain"),
+    )
+    gain_db = _optional_float(
+        item.get("loudness_gain_db"),
+        item.get("replaygain_track_gain_db"),
+        item.get("REPLAYGAIN_TRACK_GAIN"),
+    )
+    if gain_db is None and lufs is not None:
+        gain_db = gain_db_for_lufs(lufs)
     return {
-        "loudness_gain_db": _optional_float(
-            item.get("loudness_gain_db"),
-            item.get("replaygain_track_gain_db"),
-            item.get("REPLAYGAIN_TRACK_GAIN"),
-            item.get("GAIN"),
-            item.get("gain"),
-        ),
-        "loudness_lufs": _optional_float(
-            item.get("loudness_lufs"),
-            item.get("integrated_loudness_lufs"),
-        ),
+        "loudness_gain_db": gain_db,
+        "loudness_lufs": lufs,
         "loudness_peak": _optional_float(
             item.get("loudness_peak"),
             item.get("replaygain_track_peak"),
@@ -250,6 +255,134 @@ def normalize_public_track(t: dict) -> dict:
         **_loudness_fields(t),
         **_extra_track_fields(t),
     }
+
+
+def _gw_text(song: dict, field: str, context: str) -> str:
+    value = song.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise DeezerClientError(f"{context}: gw song has no valid {field}")
+    return value.strip()
+
+
+def _gw_artist_refs(song: dict, context: str) -> list[dict]:
+    """Main artists (role 0) in credit order, then featured ones (role 5)."""
+    raw = song.get("ARTISTS")
+    if not isinstance(raw, list) or not raw:
+        raise DeezerClientError(f"{context}: gw song has no ARTISTS list")
+
+    def order(artist: dict) -> tuple[int, int]:
+        role = 0 if str(artist.get("ROLE_ID")) == "0" else 1
+        try:
+            position = int(artist.get("ARTISTS_SONGS_ORDER") or 0)
+        except (TypeError, ValueError):
+            position = 0
+        return role, position
+
+    refs: list[dict] = []
+    seen: set[str] = set()
+    for index, artist in enumerate(sorted(raw, key=order)):
+        if not isinstance(artist, dict):
+            raise DeezerClientError(f"{context}: gw song ARTISTS[{index}] is not an object")
+        name = _gw_text(artist, "ART_NAME", f"{context} ARTISTS[{index}]")
+        artist_id = _gw_text(artist, "ART_ID", f"{context} ARTISTS[{index}]")
+        if artist_id in seen:
+            continue
+        seen.add(artist_id)
+        refs.append({"id": artist_id, "name": name})
+    return refs
+
+
+def _gw_preview(song: dict) -> str | None:
+    for media in song.get("MEDIA") or []:
+        if isinstance(media, dict) and media.get("TYPE") == "preview" and media.get("HREF"):
+            return str(media["HREF"])
+    return None
+
+
+def normalize_gw_song(song: dict) -> dict:
+    """Map a private gw-light song object (``SNG_ID``/``ART_NAME``/...) to Track.
+
+    Identity fields are required; a song without them is a broken upstream
+    payload, not a track to show with blanks.
+    """
+    context = f"Deezer gw song {song.get('SNG_ID')!r}"
+    song_id = _gw_text(song, "SNG_ID", context)
+    title = _gw_text(song, "SNG_TITLE", context)
+    version = song.get("VERSION")
+    if isinstance(version, str) and version.strip():
+        # The public API's ``title`` carries the version ("… (2007 Remaster)").
+        title = f"{title} {version.strip()}"
+    try:
+        duration = int(song.get("DURATION") or 0)
+        rank = int(song.get("RANK") or 0)
+    except (TypeError, ValueError) as exc:
+        raise DeezerClientError(f"{context}: gw song has a non-numeric DURATION/RANK") from exc
+    return {
+        "id": song_id,
+        "title": title,
+        "artist": _gw_text(song, "ART_NAME", context),
+        "artist_id": _gw_text(song, "ART_ID", context),
+        "artists": _gw_artist_refs(song, context),
+        "album": str(song.get("ALB_TITLE") or ""),
+        "album_id": str(song.get("ALB_ID") or ""),
+        "cover": _cover_from_picture(song.get("ALB_PICTURE")),
+        "duration_sec": duration,
+        "preview_url": _gw_preview(song),
+        "rank": rank,
+        "release_date": str(song.get("DIGITAL_RELEASE_DATE") or song.get("PHYSICAL_RELEASE_DATE") or ""),
+        "isrc": normalize_isrc(song.get("ISRC")),
+        **_loudness_fields(song),
+        **_extra_track_fields(song),
+    }
+
+
+def track_mix(deezer_id: str) -> list[dict]:
+    """Deezer's "Track mix" for a song, normalized; the seed itself is dropped."""
+    try:
+        songs = deezer.get_search_track_mix(deezer_id)
+    except deezer.Deezer403Exception as e:
+        raise AuthExpired(f"Track mix for {deezer_id}: {e}") from e
+    except deezer.DeezerApiException as e:
+        raise DeezerClientError(f"Track mix for {deezer_id}: {e}") from e
+    tracks = [normalize_gw_song(song) for song in songs]
+    return [t for t in tracks if t["id"] != str(deezer_id)]
+
+
+def playlist_songs(playlist_id: str, limit: int = 100) -> list[dict]:
+    """A playlist's tracks via the gw playlist page, normalized (no enrichment calls)."""
+    try:
+        songs = deezer.get_playlist_songs(playlist_id, nb=limit)
+    except deezer.Deezer403Exception as e:
+        raise AuthExpired(f"Playlist {playlist_id}: {e}") from e
+    except deezer.DeezerApiException as e:
+        raise DeezerClientError(f"Playlist {playlist_id}: {e}") from e
+    tracks: list[dict] = []
+    for song in songs:
+        playable = _gw_streamable_version(song, f"Playlist {playlist_id} song {song.get('SNG_ID')!r}")
+        if playable is not None:
+            tracks.append(normalize_gw_song(playable))
+    return tracks
+
+
+def _gw_can_stream(song: dict, context: str) -> bool:
+    rights = song.get("RIGHTS")
+    if not isinstance(rights, dict):
+        raise DeezerClientError(f"{context}: gw song has no RIGHTS object")
+    return bool(rights.get("STREAM_ADS_AVAILABLE") or rights.get("STREAM_SUB_AVAILABLE"))
+
+
+def _gw_streamable_version(song: dict, context: str) -> dict | None:
+    """The song itself, Deezer's replacement version (``FALLBACK``), or None.
+
+    Editorial playlists keep entries whose original release was withdrawn;
+    Deezer's own apps play the FALLBACK release in their place.
+    """
+    if _gw_can_stream(song, context):
+        return song
+    fallback = song.get("FALLBACK")
+    if isinstance(fallback, dict) and _gw_can_stream(fallback, f"{context} FALLBACK"):
+        return fallback
+    return None
 
 
 def normalize_artist_summary(a: dict) -> dict:

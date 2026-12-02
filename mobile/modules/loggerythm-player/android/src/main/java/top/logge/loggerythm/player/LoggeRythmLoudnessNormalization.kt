@@ -1,6 +1,7 @@
 package top.logge.loggerythm.player
 
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
@@ -48,6 +49,41 @@ internal object LoggeRythmLoudnessNormalization {
   internal const val MAX_BOOST_DB = 12.0
   internal const val MAX_BOOST_MILLIBELS = 1200
   internal const val MIN_GAIN_DB = -30.0
+
+  /** Normalization target; the server derives `loudness_gain_db = TARGET_LUFS - loudness_lufs`. */
+  internal const val TARGET_LUFS = -14.0
+
+  /**
+   * Maximum distance between `loudness_gain_db` and `TARGET_LUFS - loudness_lufs` for a track's
+   * loudness to count as trusted. Mirrors the server (api/app/services/loudness.py), which rounds
+   * the derived gain to 0.01 dB, and `LOUDNESS_TRUST_TOLERANCE_DB` in src/player/loudness.ts.
+   */
+  internal const val TRUST_TOLERANCE_DB = 0.05
+
+  /** Track loudness fields carried in queue/browse extras under [TRACK_KEY]. */
+  internal val TRACK_LOUDNESS_KEYS = listOf(TRACK_GAIN_DB, "loudness_lufs", TRACK_PEAK)
+
+  internal const val NORMALIZATION_KEY = KEY
+
+  /**
+   * Whether a track's loudness follows the current rule (gain = target - LUFS), the server's
+   * `has_trusted_loudness`. Copies written before the Deezer GAIN fix carry the raw Deezer
+   * loudness in `loudness_gain_db` (usually without LUFS); applying it inverts normalization.
+   * Only for data persisted by older app versions — fresh server data is correct as sent.
+   */
+  fun isTrustedTrackLoudness(gainDb: Double?, lufs: Double?): Boolean =
+    gainDb != null &&
+      lufs != null &&
+      gainDb.isFinite() &&
+      lufs.isFinite() &&
+      abs(gainDb - (TARGET_LUFS - lufs)) <= TRUST_TOLERANCE_DB
+
+  /** The block `calculateLoudnessGain` (src/player/loudness.ts) builds for a track without loudness. */
+  fun neutralNormalizationJson(): JSONObject = JSONObject()
+    .put("targetLufs", TARGET_LUFS)
+    .put(GAIN_DB, 0.0)
+    .put(GAIN_LINEAR, 1.0)
+    .put("source", "none")
 
   /** Backwards-compatible linear attenuation helper (clamped to `[0, 1]`). */
   fun gainLinearFromExtras(extrasJson: String): Float {

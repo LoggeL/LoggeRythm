@@ -12,6 +12,7 @@ import requests
 from fastapi import HTTPException
 
 from app.routers import browse, home, radio
+from app.services import deezer, deezer_discovery
 from app.services import deezer_client as dc
 from app.services import discovery, lastfm, lastfm_client, recommend, singleflight_cache
 from app.services.lastfm_client import LastfmError
@@ -391,6 +392,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(failure_type=type(failure)):
                 with (
                     patch.object(radio, "_seed_meta", return_value=seed),
+                    patch.object(radio, "_track_mix", return_value=[]),
                     patch.object(recommend, "LASTFM_API_KEY", "test-key"),
                     patch.object(lastfm_client.requests, "get", return_value=_response(payload)),
                     patch.object(dc, "search_tracks_public", side_effect=failure),
@@ -406,25 +408,39 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
         seed = {"title": "Seed", "artist": {"id": 1}, "album": {"id": 1}}
         with (
             patch.object(radio, "_seed_meta", return_value=seed),
+            patch.object(radio, "_track_mix", return_value=[]),
             patch.object(recommend, "LASTFM_API_KEY", "test-key"),
             patch.object(lastfm_client.requests, "get") as request,
         ):
             with self.assertRaises(HTTPException) as caught:
                 await radio.radio("11")
-        self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(caught.exception.status_code, 500)
         self.assertIn("requires artist and title", caught.exception.detail)
         request.assert_not_called()
 
     async def test_nested_home_provider_rate_limit_keeps_retry_status(self) -> None:
+        def public_get(path: str, *args: object, **kwargs: object) -> dict:
+            if path == "/artist/42/related?limit=8":
+                return {"data": [{"id": 99, "name": "Other"}]}
+            if path.startswith("/artist/99/top"):
+                raise dc.RateLimited("quota exhausted", retry_after_sec=17)
+            raise AssertionError(f"unexpected Deezer request {path}")
+
         with (
-            patch.object(home, "_user_top_artists", return_value=["Artist"]),
-            patch.object(recommend, "similar_artists", return_value=["Other"]),
-            patch.object(dc, "search_tracks_public", side_effect=dc.RateLimited("quota exhausted")),
+            patch.object(home, "_user_top_artists", return_value=[("Artist", "42")]),
+            patch.object(dc, "_public_get", side_effect=public_get) as request,
         ):
             with self.assertRaises(HTTPException) as caught:
                 home.because_you_listened(SimpleNamespace(id=1), object())
         self.assertEqual(caught.exception.status_code, 429)
-        self.assertIn("Other", caught.exception.detail)
+        self.assertEqual(caught.exception.headers, {"Retry-After": "17"})
+        self.assertIn("Artist", caught.exception.detail)
+        self.assertIn("99", caught.exception.detail)
+        self.assertIn("quota exhausted", caught.exception.detail)
+        self.assertEqual(
+            [call.args[0] for call in request.call_args_list],
+            ["/artist/42/related?limit=8", "/artist/99/top?limit=3"],
+        )
 
     async def test_play_count_failure_becomes_clear_502(self) -> None:
         body = browse.PlaysRequest(tracks=[browse.PlayQuery(id="11", artist="Artist", title="Track")])
@@ -434,20 +450,66 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(lastfm, "plays_for", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
                         await browse.track_plays(body, object())
-                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Play count provider unavailable", caught.exception.detail)
                 self.assertIs(caught.exception.__cause__, failure)
 
+    def _clear_artist_about_cache(self) -> None:
+        cache = deezer_discovery._artist_about_cache
+        with cache.lock:
+            cache.cache.clear()
+            self.assertEqual(cache.inflight, {})
+
     async def test_artist_metadata_failure_becomes_clear_502(self) -> None:
-        for failure_type in (LastfmError, discovery.DiscoveryError):
-            with self.subTest(failure_type=failure_type):
-                failure = failure_type("Artist metadata provider unavailable")
-                with patch.object(lastfm, "artist_info", side_effect=failure):
-                    with self.assertRaises(HTTPException) as caught:
-                        await browse.artist_about("Artist")
-                self.assertEqual(caught.exception.status_code, 502)
-                self.assertIn("Artist metadata provider unavailable", caught.exception.detail)
-                self.assertIs(caught.exception.__cause__, failure)
+        # Deezer artist-page failure: 500 with the cause in the detail.
+        self._clear_artist_about_cache()
+        self.addCleanup(self._clear_artist_about_cache)
+        upstream = deezer.DeezerApiException("Artist metadata provider unavailable")
+        with (
+            patch.object(dc, "search_artists", return_value=[{"id": 7, "name": "Artist"}]),
+            patch.object(deezer, "get_artist_page", side_effect=upstream) as page,
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                await browse.artist_about("Artist")
+        page.assert_called_once_with("7")
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertIn("Artist metadata provider unavailable", caught.exception.detail)
+        self.assertIn("'Artist' (7)", caught.exception.detail)
+        self.assertIsInstance(caught.exception.__cause__, dc.DeezerClientError)
+        self.assertIs(caught.exception.__cause__.__cause__, upstream)
+
+        # The failure was not cached: the next call asks Deezer again.
+        self.assertEqual(deezer_discovery._artist_about_cache.cache, {})
+        with (
+            patch.object(dc, "search_artists", return_value=[{"id": 7, "name": "Artist"}]),
+            patch.object(deezer, "get_artist_page", return_value={"BIO": False}) as page,
+            patch.object(dc, "artist_top", return_value=[]) as top,
+        ):
+            self.assertEqual(
+                await browse.artist_about("Artist"),
+                {"bio": "", "listeners": 0, "playcount": 0, "tags": []},
+            )
+        page.assert_called_once_with("7")
+        top.assert_called_once_with("7")
+
+        # A discovery batch failure keeps the same clear 500.
+        failure = discovery.DiscoveryError("Artist metadata provider unavailable")
+        with patch.object(deezer_discovery, "artist_about", side_effect=failure):
+            with self.assertRaises(HTTPException) as caught:
+                await browse.artist_about("Artist")
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertIn("Artist metadata provider unavailable", caught.exception.detail)
+        self.assertIs(caught.exception.__cause__, failure)
+
+    async def test_unknown_artist_about_is_an_empty_success(self) -> None:
+        self._clear_artist_about_cache()
+        self.addCleanup(self._clear_artist_about_cache)
+        with (
+            patch.object(dc, "search_artists", return_value=[{"id": 8, "name": "Artistic"}]),
+            patch.object(deezer, "get_artist_page") as page,
+        ):
+            self.assertEqual(await browse.artist_about("Artist"), {})
+        page.assert_not_called()
 
     async def test_radio_failure_becomes_clear_502(self) -> None:
         for failure_type in (LastfmError, discovery.DiscoveryError):
@@ -456,7 +518,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(radio, "_radio", side_effect=failure):
                     with self.assertRaises(HTTPException) as caught:
                         await radio.radio("11")
-                self.assertEqual(caught.exception.status_code, 502)
+                self.assertEqual(caught.exception.status_code, 500)
                 self.assertIn("Radio discovery provider unavailable", caught.exception.detail)
 
 

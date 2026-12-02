@@ -109,7 +109,7 @@ def _timed_words(payload: dict[str, Any]) -> list[_TimedWord]:
 
     # Whisper can return overlapping vocal tokens slightly out of timestamp order,
     # especially for music with backing vocals. The timestamps are still valid;
-    # rejecting the entire transcription turns a usable lyrics fallback into a 502.
+    # rejecting the entire transcription turns a usable lyrics fallback into a server failure.
     # Python's stable sort preserves provider order when words share a start time.
     return sorted(words, key=lambda word: word.start)
 

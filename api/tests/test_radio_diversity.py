@@ -42,6 +42,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=[]) as lastfm,
             mock.patch.object(radio, "_deezer_mix", return_value=own),
             mock.patch.object(radio, "_genre_charts", return_value=genre) as charts,
@@ -68,6 +69,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=[]),
             mock.patch.object(radio, "_deezer_mix", return_value=concentrated),
             mock.patch.object(radio, "_genre_charts", return_value=genre) as charts,
@@ -95,6 +97,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=[]),
             mock.patch.object(
                 radio,
@@ -122,6 +125,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=[]),
             mock.patch.object(radio, "_deezer_mix", return_value=[]),
             mock.patch.object(radio, "_genre_charts", return_value=[]),
@@ -169,6 +173,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=[]),
             mock.patch.object(radio, "_deezer_mix", return_value=[]),
             mock.patch.object(radio, "_genre_charts", return_value=[]),
@@ -186,6 +191,7 @@ class RadioDiversityTests(unittest.TestCase):
 
         with (
             mock.patch.object(radio, "_seed_meta", return_value=seed),
+            mock.patch.object(radio, "_track_mix", return_value=[]),
             mock.patch.object(radio, "_lastfm_similar", return_value=similar),
             mock.patch.object(radio.dc, "charts") as global_charts,
         ):

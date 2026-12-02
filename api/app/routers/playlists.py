@@ -59,9 +59,9 @@ from ..schemas.playlist import (
 )
 from ..schemas.track import Track, dump_artists, load_artists
 from ..services import deezer_client as dc
-from ..services import playlist_bus, recommend, storage
+from ..services import playlist_bus, storage
 from ..services.discovery import DiscoveryError
-from ..services.lastfm_client import LastfmError
+from ..services.loudness import with_server_loudness
 from ..services.playlist_export import (
     PlaylistExportError,
     PlaylistExportTrack,
@@ -79,6 +79,7 @@ from ..services.track_identity import (
 from ..uploads import image_extension, save_image_upload
 from .download_templates import resolve_patterns
 from .errors import to_http
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 _PLAYLIST_SSE_HEARTBEAT_SEC = 20.0
@@ -882,13 +883,14 @@ def create_blend_playlist(
         if len(blended) >= 40:
             break
 
-    # Optional Last.fm bridge tracks when the blend is still short and shared artists exist.
-    if len(blended) < 20 and shared_tracks and recommend.LASTFM_API_KEY:
+    # Bridge tracks from Deezer's Track mix when the blend is still short and
+    # both listeners share a song.
+    if len(blended) < 20 and shared_tracks:
         seed = shared_tracks[0]
-        if seed["artist"] and seed["title"]:
+        if seed["deezer_id"]:
             try:
-                bridges = recommend.similar_tracks(seed["artist"], seed["title"], 10)
-            except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
+                bridges = dc.track_mix(seed["deezer_id"])[:10]
+            except (dc.DeezerClientError, DiscoveryError) as error:
                 raise to_http(error) from error
             for track_dict in bridges:
                 desc = TrackDescriptor(
@@ -1436,7 +1438,7 @@ async def export_playlist(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PlaylistExportError as exc:
         raise HTTPException(
-            status_code=502,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail=f"Playlist export failed: {exc}",
         ) from exc
 
@@ -1812,6 +1814,7 @@ def add_track(
         track = dc.hydrate_track_for_persistence(track)
     except dc.DeezerClientError as exc:
         raise to_http(exc) from exc
+    track = with_server_loudness(db, track)
     next_pos = db.scalar(
         select(func.coalesce(func.max(PlaylistTrack.position), -1)).where(
             PlaylistTrack.playlist_id == pl.id
@@ -1866,7 +1869,7 @@ def add_tracks_bulk(
         if track.id in existing:
             continue
         existing.add(track.id)
-        track = dc.enrich_track_from_cache(track)
+        track = with_server_loudness(db, dc.enrich_track_from_cache(track))
         pos += 1
         db.add(
             PlaylistTrack(

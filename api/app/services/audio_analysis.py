@@ -26,15 +26,15 @@ from typing import Any
 
 from sqlalchemy import update
 
-from ..db.models import Like, PlaylistTrack, StoredTrack
+from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack
 from ..db.session import SessionLocal
+from .loudness import gain_db_for_lufs
 
 logger = logging.getLogger(__name__)
 
 NUM_PEAKS = 96
 _PCM_SAMPLE_RATE = 8000
 _SILENCE_THRESHOLD_NORM = 0.0056  # ~ -45 dBFS
-_TARGET_LUFS = -14.0
 _FFMPEG_TIMEOUT_SEC = 45
 
 _SUMMARY_I_RE = re.compile(r"\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS")
@@ -214,7 +214,7 @@ def _compute_ebur128(ffmpeg: str, file_path: str) -> tuple[float | None, float |
         val = float(m_i.group(1))
         if math.isfinite(val) and val > -70.0:
             lufs = round(val, 2)
-            gain_db = round(_TARGET_LUFS - lufs, 2)
+            gain_db = gain_db_for_lufs(lufs)
 
     m_peak = _SUMMARY_PEAK_RE.search(section)
     if m_peak:
@@ -317,6 +317,14 @@ def _persist_analysis(deezer_id: str, result: dict[str, Any], sidecar_path: str)
                     .where(
                         PlaylistTrack.deezer_id == deezer_id,
                         PlaylistTrack.loudness_gain_db.is_(None),
+                    )
+                    .values(loudness_gain_db=gain_db)
+                )
+                db.execute(
+                    update(PartyTrack)
+                    .where(
+                        PartyTrack.deezer_id == deezer_id,
+                        PartyTrack.loudness_gain_db.is_(None),
                     )
                     .values(loudness_gain_db=gain_db)
                 )

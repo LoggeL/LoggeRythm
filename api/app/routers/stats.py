@@ -38,6 +38,7 @@ from ..services.wrapped import (
     load_wrapped_artwork,
     render_wrapped_card_svg,
 )
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api/me", tags=["stats"])
 
@@ -459,7 +460,7 @@ def get_stats_wrapped(
                 }
             },
         },
-        502: {
+        UPSTREAM_FAILURE_STATUS: {
             "description": "Upstream artwork fetch failed, returned non-image content, or exceeded 5 MB.",
             "content": {
                 "application/json": {

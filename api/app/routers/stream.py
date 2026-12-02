@@ -36,6 +36,7 @@ from ..services.download_templates import (
 from ..services.track_album_info import load_album_info
 from .download_templates import resolve_patterns
 from .errors import to_http
+from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["stream"])
 
@@ -168,13 +169,13 @@ def _track_error(deezer_id: str, exc: Exception) -> HTTPException:
     if isinstance(exc, deezer.Deezer404Exception):
         # Withdrawn catalog entries (``readable: false``) 404 on Deezer. That
         # is a client-visible fact about the track, not a gateway failure, and
-        # a 502 body would be replaced by Cloudflare's HTML error page.
+        # a server-failure status would also hide it behind a generic error.
         return HTTPException(
             status_code=404,
             detail=f"Track {deezer_id} is not available on Deezer: {exc}",
         )
     return HTTPException(
-        status_code=502,
+        status_code=UPSTREAM_FAILURE_STATUS,
         detail=f"Could not materialize track: {exc}",
     )
 
@@ -382,7 +383,7 @@ async def track_audio_meta(
         ) from exc
     except audio_analysis.AudioAnalysisError as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=UPSTREAM_FAILURE_STATUS,
             detail=str(exc),
         ) from exc
     return TrackAudioMeta(**result)

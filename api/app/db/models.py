@@ -724,3 +724,16 @@ class DiagnosticEvent(Base):
     android_sdk: Mapped[int] = mapped_column(Integer, nullable=False)
     # Naive UTC (server clock), the basis for retention and the rate guard.
     received_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
+class DataMigration(Base):
+    """Ledger of one-shot data rewrites, so each runs exactly once per database.
+
+    Schema changes stay in ``main._run_column_migrations``; this is for
+    rewriting existing values whose meaning was wrong.
+    """
+
+    __tablename__ = "data_migrations"
+
+    name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utcnow)

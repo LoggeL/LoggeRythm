@@ -57,6 +57,50 @@ export function calculateLoudnessGain(
   return { targetLufs, gainDb, gainLinear, source: 'metadata' };
 }
 
+/**
+ * Maximum distance between `loudness_gain_db` and `LOUDNESS_TARGET_LUFS - loudness_lufs` for a
+ * track's loudness to count as trusted. Mirrors the server (api/app/services/loudness.py): it
+ * rounds the derived gain to 0.01 dB, anything further off was not derived from that LUFS.
+ */
+export const LOUDNESS_TRUST_TOLERANCE_DB = 0.05;
+
+const TRACK_LOUDNESS_KEYS = ['loudness_gain_db', 'loudness_lufs', 'loudness_peak'] as const;
+
+type TrackLoudnessFields = Pick<Track, 'loudness_gain_db' | 'loudness_lufs' | 'loudness_peak'>;
+
+/**
+ * Whether a track's loudness follows the current rule (gain = target - LUFS), the same check as
+ * the server's `has_trusted_loudness`. Since the Deezer GAIN fix the server sends both fields
+ * together; copies persisted before it carry the raw Deezer loudness in `loudness_gain_db`
+ * (usually without LUFS), which would invert normalization if applied.
+ */
+export function hasTrustedLoudness(track: TrackLoudnessFields): boolean {
+  const gainDb = finite(track.loudness_gain_db);
+  const lufs = finite(track.loudness_lufs);
+  return gainDb !== null
+    && lufs !== null
+    && Math.abs(gainDb - (LOUDNESS_TARGET_LUFS - lufs)) <= LOUDNESS_TRUST_TOLERANCE_DB;
+}
+
+/**
+ * One-shot cleanup for Track copies persisted by app versions before the GAIN fix. Trusted
+ * loudness is kept; otherwise every loudness value present is nulled (no normalization is the
+ * safe direction, an inverted one is not). Absent keys stay absent so strict persisted shapes
+ * keep their fields. Only for data written by older app versions: fresh server responses are
+ * correct as sent, including gain-only values.
+ */
+export function withoutUntrustedLoudness<T extends TrackLoudnessFields>(track: T): T {
+  if (hasTrustedLoudness(track)) return track;
+  if (TRACK_LOUDNESS_KEYS.every((key) => track[key] === undefined || track[key] === null)) {
+    return track;
+  }
+  const cleaned: TrackLoudnessFields = { ...track };
+  for (const key of TRACK_LOUDNESS_KEYS) {
+    if (key in cleaned) cleaned[key] = null;
+  }
+  return cleaned as T;
+}
+
 export function loudnessMetadataFromTrack(track: Pick<Track,
   'loudness_gain_db' | 'loudness_lufs' | 'loudness_peak'
 >): LoudnessMetadata {

@@ -25,7 +25,7 @@ from ..db.session import get_db
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
 from ..services.catalog_snapshot import CatalogSnapshots
 from ..services import deezer_client as dc
-from ..services import radar_preload, recommend
+from ..services import deezer_discovery, radar_preload
 from ..services.discovery import DiscoveryError, run_jobs
 from ..services.lastfm_client import LastfmError
 from ..services.singleflight_cache import SingleFlightTtlCache
@@ -97,16 +97,16 @@ def _dedupe(tracks: list[dict]) -> list[dict]:
     return dc.dedupe_public_tracks(valid)
 
 
-def _user_seed_tracks(db: Session, user: User, limit: int = 5) -> list[tuple[str, str]]:
-    """Top played (title, artist) for the user; falls back to recent likes."""
+def _user_seed_tracks(db: Session, user: User, limit: int = 5) -> list[str]:
+    """Deezer ids of the user's most played tracks; falls back to recent likes."""
     rows = db.execute(
-        select(Play.title, Play.artist, func.count().label("c"))
-        .where(Play.user_id == user.id, Play.title != "", Play.artist != "")
-        .group_by(Play.title, Play.artist)
-        .order_by(func.count().desc())
+        select(Play.deezer_id, func.count().label("c"))
+        .where(Play.user_id == user.id, Play.deezer_id != "")
+        .group_by(Play.deezer_id)
+        .order_by(func.count().desc(), Play.deezer_id)
         .limit(limit)
     ).all()
-    seeds = [(r.title, r.artist) for r in rows]
+    seeds = [str(r.deezer_id) for r in rows]
     if seeds:
         return seeds
     likes = db.scalars(
@@ -115,19 +115,23 @@ def _user_seed_tracks(db: Session, user: User, limit: int = 5) -> list[tuple[str
         .order_by(Like.created_at.desc())
         .limit(limit)
     ).all()
-    return [(lk.title, lk.artist) for lk in likes if lk.title and lk.artist]
+    return [str(lk.deezer_id) for lk in likes if lk.deezer_id]
 
 
-def _user_top_artists(db: Session, user: User, limit: int = 3) -> list[str]:
-    """Most played artists; falls back to followed artists."""
+def _user_top_artists(db: Session, user: User, limit: int = 3) -> list[tuple[str, str]]:
+    """Most played artists as (name, Deezer artist id); falls back to follows.
+
+    Grouped by artist id: similar-artist discovery needs the id, and plays
+    without one (old history) cannot seed it.
+    """
     rows = db.execute(
-        select(Play.artist, func.count().label("c"))
-        .where(Play.user_id == user.id, Play.artist != "")
-        .group_by(Play.artist)
-        .order_by(func.count().desc())
+        select(Play.artist_id, func.max(Play.artist).label("name"), func.count().label("c"))
+        .where(Play.user_id == user.id, Play.artist_id != "", Play.artist != "")
+        .group_by(Play.artist_id)
+        .order_by(func.count().desc(), Play.artist_id)
         .limit(limit)
     ).all()
-    arts = [r.artist for r in rows]
+    arts = [(str(r.name), str(r.artist_id)) for r in rows]
     if arts:
         return arts
     follows = db.scalars(
@@ -136,7 +140,7 @@ def _user_top_artists(db: Session, user: User, limit: int = 3) -> list[str]:
         .order_by(FollowedArtist.created_at.desc())
         .limit(limit)
     ).all()
-    return [f.name for f in follows if f.name]
+    return [(f.name, str(f.artist_id)) for f in follows if f.name and f.artist_id]
 
 
 _RADAR_MIN_PLAYS = 2
@@ -469,7 +473,7 @@ def charts_collections() -> list[Shelf]:
 def mood(tag: str) -> list[dict]:
     tags = _MOODS.get(tag, [tag])
     try:
-        return recommend.tag_top_tracks(tags, 40)
+        return deezer_discovery.mood_tracks(tags, 40)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
 
@@ -495,15 +499,12 @@ def because_you_listened(
     artists = _user_top_artists(db, user, limit=3)
 
     if key is not None:
-        artists = [artist for artist in artists if _because_key(artist) == key]
-
-    def artist_tracks(artist: str) -> list[dict]:
-        names = recommend.similar_artists(artist, 8)
-        return _dedupe(recommend.resolve_queries(names, 24)) if names else []
+        artists = [artist for artist in artists if _because_key(artist[0]) == key]
 
     try:
         results = run_jobs({
-            artist: lambda artist=artist: artist_tracks(artist) for artist in artists
+            name: lambda artist_id=artist_id: _dedupe(deezer_discovery.related_artists_tracks(artist_id))
+            for name, artist_id in artists
         }, max_workers=3)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
         raise to_http(error) from error
@@ -573,26 +574,23 @@ def _build_mixes(user: User | None, db: Session, key: str | None = None) -> list
     # Server-local date, like the release radar. Read here on the request
     # thread, where the user object belongs, not inside a provider job.
     chill_seed = _chill_draw_seed(user, date.today())
-    jobs = {
-        f"seed-{index}": lambda title=title, artist=artist: recommend.similar_tracks(artist, title, 12)
-        for index, (title, artist) in enumerate(seeds)
-    }
+    jobs: dict[str, Callable[[], list[dict]]] = {}
+    if seeds:
+        jobs["weekly"] = lambda: deezer_discovery.track_mix_pool(seeds)
     if key in (None, "chill"):
-        jobs["chill"] = lambda: recommend.tag_track_draw(
+        jobs["chill"] = lambda: deezer_discovery.mood_tracks(
             _MOODS["chill"], _CHILL_MIX_SIZE, seed=chill_seed,
         )
     jobs.update({
-        f"artist-{index}": lambda artist=artist: recommend.similar_artists(artist, 8)
-        for index, artist in enumerate(artists)
+        f"artist-{index}": lambda artist_id=artist_id: deezer_discovery.related_artists_tracks(artist_id)
+        for index, (_name, artist_id) in enumerate(artists)
     })
     results = run_jobs(jobs)
     shelves: list[Shelf] = []
 
     # 1) Dein Mix der Woche — similar to the user's most-played seeds.
     if user is not None:
-        pool = _dedupe([
-            track for index in range(len(seeds)) for track in results[f"seed-{index}"]
-        ])
+        pool = _dedupe(results.get("weekly", []))
         if pool:
             random.shuffle(pool)
             shelves.append(
@@ -621,10 +619,11 @@ def _build_mixes(user: User | None, db: Session, key: str | None = None) -> list
     # 3) Entdecke Neues — tracks from artists similar to the user's favourites.
     discover: list[dict] = []
     if user is not None:
-        names = [name for index in range(len(artists)) for name in results[f"artist-{index}"]]
-        discover = _dedupe(recommend.resolve_queries(names, 24))
+        discover = _dedupe([
+            track for index in range(len(artists)) for track in results[f"artist-{index}"]
+        ])[:24]
     if not discover and key in (None, "discover"):
-        discover = recommend.tag_top_tracks(_MOODS["party"], 24)
+        discover = deezer_discovery.mood_tracks(_MOODS["party"], 24)
     if discover:
         shelves.append(
             Shelf(
@@ -670,7 +669,7 @@ def section_keys(group: ShelfGroup, user: User | None = Depends(get_current_user
         return [chart["key"] for chart in _CHART_COLLECTIONS]
     if group == "mixes":
         return ["weekly", "chill", "discover"] if user else ["chill", "discover"]
-    return [_because_key(a) for a in _user_top_artists(db, user, limit=3)] if user else []
+    return [_because_key(name) for name, _id in _user_top_artists(db, user, limit=3)] if user else []
 
 
 @router.get("/sections/{group}/items", response_model=list[Shelf])

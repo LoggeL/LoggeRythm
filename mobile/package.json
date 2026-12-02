@@ -1,6 +1,6 @@
 {
   "name": "mobile",
-  "version": "1.0.36",
+  "version": "1.0.38",
   "main": "index.ts",
   "dependencies": {
     "@loggerythm/passkeys-native": "file:modules/loggerythm-passkeys",

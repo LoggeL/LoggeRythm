@@ -17,6 +17,8 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .loudness import with_server_loudness
+
 from ..db.models import Like, PlaylistTrack
 from ..db.session import SessionLocal
 from ..schemas.track import Track, dump_artists
@@ -221,6 +223,7 @@ def upsert_deduped_like(
 
     isrc = _resolve_incoming_isrc(deezer_id, track.isrc, isrc_resolver)
     track = dc.hydrate_track_for_persistence(track, track_id=deezer_id)
+    track = with_server_loudness(db, track, track_id=deezer_id)
     if not isrc:
         isrc = normalize_isrc(track.isrc)
     target = track_descriptor(deezer_id, track, isrc_override=isrc)

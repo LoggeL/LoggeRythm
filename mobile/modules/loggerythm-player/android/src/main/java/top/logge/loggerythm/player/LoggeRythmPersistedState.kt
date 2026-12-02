@@ -227,7 +227,7 @@ internal class LoggeRythmPersistedStateCodec(
       LEGACY_SCHEMA_VERSION -> requireExactKeys(root, LEGACY_ROOT_KEYS)
       V2_SCHEMA_VERSION -> requireExactKeys(root, V2_ROOT_KEYS)
       V3_SCHEMA_VERSION -> requireExactKeys(root, V3_ROOT_KEYS)
-      SCHEMA_VERSION -> requireExactKeys(root, ROOT_KEYS)
+      V4_SCHEMA_VERSION, SCHEMA_VERSION -> requireExactKeys(root, ROOT_KEYS)
       else -> fail("state-version-unsupported")
     }
     return root
@@ -243,6 +243,7 @@ internal class LoggeRythmPersistedStateCodec(
       requireValidBinding(expectedBinding)
       if (binding != expectedBinding) fail("session-binding-mismatch")
     }
+    if (schemaVersion <= PRE_LOUDNESS_FIX_SCHEMA_VERSION) dropPreFixLoudness(root, schemaVersion)
     val queueValues = requiredArray(root, "queue")
     val activeIndex = requiredNullableInt(root, "activeIndex")
     val positionMs = requiredLong(root, "positionMs")
@@ -320,6 +321,66 @@ internal class LoggeRythmPersistedStateCodec(
       likedTrackIds = state.likedTrackIds?.toSet(),
     )
   }
+
+  /**
+   * States written before the Deezer GAIN fix hold the raw Deezer loudness in the track extras'
+   * `loudness_gain_db` and a `loudnessNormalization` block derived from it; restoring them would
+   * play quiet tracks attenuated the most. Rewrites the raw queue and browse-tree extras in place
+   * before they are parsed, so the next encode persists the cleaned state as [SCHEMA_VERSION].
+   */
+  private fun dropPreFixLoudness(root: JSONObject, schemaVersion: Int) {
+    val queue = requiredArray(root, "queue")
+    repeat(queue.length()) { index -> dropPreFixLoudnessFromNode(requiredObject(queue, index)) }
+    if (schemaVersion < 2 || root.isNull("browseTree")) return
+    val pending = ArrayDeque<JSONObject>()
+    pending.add(requiredObject(requiredObject(root, "browseTree"), "root"))
+    while (pending.isNotEmpty()) {
+      val node = pending.removeLast()
+      dropPreFixLoudnessFromNode(node)
+      if (!node.has("children") || node.isNull("children")) continue
+      val children = node.opt("children") as? JSONArray ?: fail("browse-array-value-invalid")
+      repeat(children.length()) { index -> pending.add(requiredObject(children, index)) }
+    }
+  }
+
+  private fun dropPreFixLoudnessFromNode(node: JSONObject) {
+    // Shapes are validated by the protocol parse that follows (extras must be an object there);
+    // this pass only decides whether loudness is trusted, so it never rejects a state by itself.
+    val extras = node.opt("extras") as? JSONObject ?: return
+    // The protocol accepts any extras value under `track`; a non-object carries no loudness.
+    val track = extras.opt("track") as? JSONObject
+    val values = LoggeRythmLoudnessNormalization.TRACK_LOUDNESS_KEYS.associateWith { key ->
+      track?.let { legacyLoudnessNumber(it, key) }
+    }
+    if (
+      LoggeRythmLoudnessNormalization.isTrustedTrackLoudness(
+        values.getValue("loudness_gain_db"),
+        values.getValue("loudness_lufs"),
+      )
+    ) {
+      return
+    }
+    // No normalization is the safe direction for an unverifiable value; an inverted one is not.
+    track?.let { value ->
+      LoggeRythmLoudnessNormalization.TRACK_LOUDNESS_KEYS.forEach { key ->
+        if (value.has(key)) value.put(key, JSONObject.NULL)
+      }
+    }
+    if (extras.has(LoggeRythmLoudnessNormalization.NORMALIZATION_KEY)) {
+      extras.put(
+        LoggeRythmLoudnessNormalization.NORMALIZATION_KEY,
+        LoggeRythmLoudnessNormalization.neutralNormalizationJson(),
+      )
+    }
+  }
+
+  /**
+   * A finite number, or null for anything else. v4 extras accept any string or object here, and
+   * restored snapshots are known to carry Android's JSON-null sentinel string `"null"`; such a
+   * value cannot be trusted, so it is nulled with the rest instead of discarding the whole state.
+   */
+  private fun legacyLoudnessNumber(track: JSONObject, key: String): Double? =
+    (track.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }
 
   private fun normalizeBrowseTree(value: BrowseTreeSpec?): BrowseTreeSpec? {
     if (value == null) return null
@@ -996,7 +1057,10 @@ internal class LoggeRythmPersistedStateCodec(
   private fun fail(code: String): Nothing = throw LoggeRythmPersistedStateException(code)
 
   companion object {
-    internal const val SCHEMA_VERSION = 4
+    /** v5: written after the Deezer GAIN fix; v4 and older carry pre-fix track loudness. */
+    internal const val SCHEMA_VERSION = 5
+    private const val V4_SCHEMA_VERSION = 4
+    private const val PRE_LOUDNESS_FIX_SCHEMA_VERSION = V4_SCHEMA_VERSION
     private const val V3_SCHEMA_VERSION = 3
     private const val V2_SCHEMA_VERSION = 2
     private const val LEGACY_SCHEMA_VERSION = 1

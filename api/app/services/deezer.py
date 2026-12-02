@@ -973,6 +973,116 @@ def parse_deezer_playlist(playlist_id):
     return playlist_name, json_data["SONGS"]["data"]
 
 
+_GW_URL = "https://www.deezer.com/ajax/gw-light.php"
+
+
+def _gw_call(method: str, body: dict) -> dict:
+    """Call an authenticated gw-light method and return its ``results`` object.
+
+    gw-light answers HTTP 200 even for failures and puts them in ``error``;
+    every such answer is raised, never read as an empty result.
+    """
+    if session is None:
+        raise DeezerApiException("Deezer session is not initialized")
+    try:
+        user = session.post(
+            _GW_URL,
+            params={"method": "deezer.getUserData", "input": 3, "api_version": "1.0", "api_token": ""},
+            timeout=REQUEST_TIMEOUT,
+        )
+        user.raise_for_status()
+        user_results = user.json().get("results")
+    except (requests.exceptions.RequestException, ValueError, AttributeError) as exc:
+        raise DeezerApiException(
+            f"{method}: deezer.getUserData for the API token failed ({type(exc).__name__})"
+        ) from exc
+    if not isinstance(user_results, dict) or not isinstance(user_results.get("USER"), dict):
+        raise DeezerApiException(f"{method}: deezer.getUserData returned no USER metadata")
+    if user_results["USER"].get("USER_ID") in (0, "0"):
+        raise Deezer403Exception(
+            "DEEZER_ARL is invalid or expired: Deezer returned an anonymous user "
+            "(USER_ID=0). Update DEEZER_ARL in the server configuration."
+        )
+    token = user_results.get("checkForm")
+    if not isinstance(token, str) or not token:
+        raise DeezerApiException(f"{method}: deezer.getUserData returned no API token (checkForm)")
+    try:
+        response = session.post(
+            _GW_URL,
+            params={"method": method, "input": 3, "api_version": "1.0", "api_token": token},
+            json=body,
+            timeout=REQUEST_TIMEOUT,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except requests.exceptions.RequestException as exc:
+        raise DeezerApiException(f"{method} request failed ({type(exc).__name__})") from exc
+    except ValueError as exc:
+        raise DeezerApiException(f"{method} returned invalid JSON") from exc
+    if not isinstance(payload, dict):
+        raise DeezerApiException(f"{method} returned a non-object response")
+    if payload.get("error"):
+        raise DeezerApiException(f"{method} failed: Deezer said {payload['error']!r}")
+    results = payload.get("results")
+    if not isinstance(results, dict):
+        raise DeezerApiException(f"{method} returned no results object")
+    return results
+
+
+def get_search_track_mix(sng_id: str) -> list[dict]:
+    """Deezer's own "Track mix" for a song: similar songs across artists.
+
+    The same recommender the Deezer apps use for a song radio. Starts with the
+    seed itself; callers drop it. Returns raw gw song objects (``SNG_ID``,
+    ``ART_NAME``, ``ARTISTS``, ``ALB_PICTURE``, ``ISRC``, ...).
+    """
+    results = _gw_call(
+        "song.getSearchTrackMix",
+        {"sng_id": str(sng_id), "start_with_input_track": "true"},
+    )
+    data = results.get("data")
+    if not isinstance(data, list):
+        raise DeezerApiException(
+            f"song.getSearchTrackMix for {sng_id} returned no data list"
+        )
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise DeezerApiException(
+                f"song.getSearchTrackMix for {sng_id} returned a non-object item at {index}"
+            )
+    return data
+
+
+def get_artist_page(art_id: str, lang: str = "de") -> dict:
+    """The Deezer web app's artist page (``DATA``, ``BIO``, ``RELATED_ARTISTS``, ...)."""
+    results = _gw_call("deezer.pageArtist", {"art_id": str(art_id), "lang": lang, "tab": 0})
+    if not isinstance(results.get("DATA"), dict):
+        raise DeezerApiException(f"deezer.pageArtist for {art_id} returned no DATA object")
+    return results
+
+
+def get_playlist_songs(playlist_id: str, nb: int = 100, lang: str = "de") -> list[dict]:
+    """Songs of a playlist from the web app's playlist page, as raw gw objects.
+
+    Unlike the public ``/playlist/{id}/tracks`` these carry ``ARTISTS`` inline,
+    so normalizing them costs no per-track detail request.
+    """
+    results = _gw_call(
+        "deezer.pagePlaylist",
+        {"playlist_id": str(playlist_id), "start": 0, "nb": nb, "tab": 0, "header": True, "lang": lang},
+    )
+    songs = results.get("SONGS")
+    data = songs.get("data") if isinstance(songs, dict) else None
+    if not isinstance(data, list):
+        raise DeezerApiException(f"deezer.pagePlaylist for {playlist_id} returned no SONGS.data list")
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise DeezerApiException(
+                f"deezer.pagePlaylist for {playlist_id} returned a non-object song at {index}"
+            )
+    return data
+
+
 def get_deezer_favorites(user_id: str) -> Optional[Sequence[int]]:
     if not user_id.isnumeric():
         raise Exception(f"User id '{user_id}' must be numeric")

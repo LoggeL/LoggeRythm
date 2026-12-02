@@ -21,7 +21,7 @@ Android (track A playing, B next)
 | `planner.py` | `beatmatch` only for 4/4, a clear downbeat, local grid ≥ 90 % within ±25 ms, jitter ≤ 8 ms rms, a common phase reference, and at most ±6 % tempo. Otherwise `crossfade` with a reason |
 | `render.py` | The clip. See below |
 | `stretch.py` + `native/` | Signalsmith Stretch (MIT, headers vendored) via its own C API, streaming with a time-varying rate. Position map < 0.6 ms |
-| `service.py` | Analysis cache `STORAGE_DIR/dj/analysis/<id>.<quality>.json` (bound to file size and mtime), clips `STORAGE_DIR/dj/clips/` (audio and metadata are pruned together once unused for 3 days). One worker thread. The most recently requested job runs first, and jobs nobody has polled for 60 s are dropped (logged). Failed jobs are reported as HTTP 502 for 10 minutes, never as a crossfade. Clip constraints the planner cannot see (pre-roll, B enters too late) are stored as the decision `crossfade` / `RENDER_UNSUITABLE` |
+| `service.py` | Analysis cache `STORAGE_DIR/dj/analysis/<id>.<quality>.json` (bound to file size and mtime), clips `STORAGE_DIR/dj/clips/` (audio and metadata are pruned together once unused for 3 days). One worker thread. The most recently requested job runs first, and jobs nobody has polled for 60 s are dropped (logged). Failed jobs are reported as HTTP 500 with the failure in `detail` for 10 minutes, never as a crossfade. Clip constraints the planner cannot see (pre-roll, B enters too late) are stored as the decision `crossfade` / `RENDER_UNSUITABLE` |
 
 **The clip** (clip time t):
 - A plays at 1.0× until its cue downbeat.

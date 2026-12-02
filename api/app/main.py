@@ -11,12 +11,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from sqlalchemy import inspect, select
+from sqlalchemy import insert, inspect, select, text
 from sqlalchemy.schema import CreateColumn
 
 from .api_version import API_VERSION
 from .config import APP_ENV, CORS_ORIGINS, validate_runtime_config
 from .db.models import (
+    DataMigration,
     ImportJob,
     Like,
     OAuthExchangeCode,
@@ -325,6 +326,70 @@ def _run_column_migrations(target_engine=None) -> None:
                 index.create(bind=conn, checkfirst=True)
 
 
+# Deezer's GAIN is integrated loudness (LUFS), but until 2026-11-30 it was stored
+# as loudness_gain_db, which inverted normalization (quiet tracks were attenuated
+# the most). stored_tracks rows without loudness_lufs hold that raw value; rows
+# with loudness_lufs were measured by audio_analysis and are already correct.
+# Per-user copies (likes, playlist_tracks, party_tracks) take the corrected
+# stored_tracks gain when one exists and are converted in place otherwise.
+_DEEZER_GAIN_MIGRATION = "2026-11-30-deezer-gain-is-integrated-loudness"
+_PER_USER_LOUDNESS_TABLES = ("likes", "playlist_tracks", "party_tracks")
+
+
+def _migrate_deezer_gain_to_lufs(conn) -> dict[str, int]:
+    from .services.loudness import TARGET_LUFS
+
+    converted: dict[str, int] = {}
+    converted["stored_tracks"] = conn.execute(
+        text(
+            "UPDATE stored_tracks "
+            "SET loudness_lufs = loudness_gain_db, "
+            "loudness_gain_db = :target - loudness_gain_db "
+            "WHERE loudness_lufs IS NULL AND loudness_gain_db IS NOT NULL"
+        ),
+        {"target": TARGET_LUFS},
+    ).rowcount
+    for table in _PER_USER_LOUDNESS_TABLES:
+        stored = (
+            "FROM stored_tracks st WHERE st.deezer_id = "
+            f"{table}.deezer_id AND st.loudness_gain_db IS NOT NULL"
+        )
+        from_stored = conn.execute(
+            text(
+                f"UPDATE {table} SET loudness_gain_db = "
+                f"(SELECT st.loudness_gain_db {stored}) "
+                f"WHERE loudness_gain_db IS NOT NULL AND EXISTS (SELECT 1 {stored})"
+            )
+        ).rowcount
+        in_place = conn.execute(
+            text(
+                f"UPDATE {table} SET loudness_gain_db = :target - loudness_gain_db "
+                f"WHERE loudness_gain_db IS NOT NULL AND NOT EXISTS (SELECT 1 {stored})"
+            ),
+            {"target": TARGET_LUFS},
+        ).rowcount
+        converted[table] = from_stored + in_place
+    return converted
+
+
+def _run_data_migrations(target_engine=None) -> None:
+    """Apply one-shot data rewrites recorded in ``data_migrations``.
+
+    Each migration and its ledger row commit in one transaction, so a crash
+    either leaves the data untouched or marks it done — never half-applied.
+    """
+    active_engine = target_engine if target_engine is not None else engine
+    with active_engine.begin() as conn:
+        done = conn.execute(
+            select(DataMigration.name).where(DataMigration.name == _DEEZER_GAIN_MIGRATION)
+        ).first()
+        if done is not None:
+            return
+        converted = _migrate_deezer_gain_to_lufs(conn)
+        conn.execute(insert(DataMigration).values(name=_DEEZER_GAIN_MIGRATION))
+    print(f"Data migration {_DEEZER_GAIN_MIGRATION}: converted rows {converted}", flush=True)
+
+
 def _bootstrap_admin() -> None:
     """Promote the lowest-id user to admin if no admin exists yet."""
     with SessionLocal() as db:
@@ -378,6 +443,7 @@ def _startup() -> None:
     validate_runtime_config()
     init_db()
     _run_column_migrations()
+    _run_data_migrations()
     _bootstrap_admin()
     import_jobs.fail_interrupted()  # jobs a previous process left running
     deezer_client.init_session()

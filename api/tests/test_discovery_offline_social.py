@@ -32,7 +32,7 @@ from app.routers import playlists as playlists_router
 from app.routers import radio as radio_router
 from app.routers import social as social_router
 from app.schemas.connect import RegisterMessage
-from app.services import connect_hub, import_jobs, playlist_bus, recommend, social_bus, storage
+from app.services import connect_hub, import_jobs, playlist_bus, social_bus, storage
 from app.services.spotify_import import ResolvedImport
 
 
@@ -262,6 +262,7 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         ]
         with (
             patch.object(radio_router, "_seed_meta", side_effect=fake_seed_meta),
+            patch.object(radio_router, "_track_mix", return_value=[]),
             patch.object(radio_router, "_lastfm_similar", return_value=fake_candidates),
             patch.object(radio_router, "_deezer_mix", return_value=[]),
             patch.object(radio_router, "_genre_charts", return_value=[]),
@@ -661,11 +662,14 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         )
         self.assertEqual(self_blend.status_code, 400)
 
-        with patch.object(recommend, "LASTFM_API_KEY", ""):
+        # Short blend with a shared song: Deezer's Track mix of that song supplies
+        # bridge tracks; an empty mix keeps the blend to the listeners' own picks.
+        with patch.object(playlists_router.dc, "track_mix", return_value=[]) as mix:
             resp = self.client.post(
                 f"/api/playlists/blend/{self.bob.id}", headers=self.alice_headers
             )
-        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.status_code, 201, resp.text)
+        mix.assert_called_once_with("1")
         body = resp.json()
         self.assertGreater(body["match_percent"], 0)
         self.assertEqual(body["shared_artists"], ["Daft Punk"])
