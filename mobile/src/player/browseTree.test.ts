@@ -6,6 +6,7 @@ import { clearPlayerNotice, getPlayerNotice, reportPlayerNotice } from './notice
 
 import {
   attachDownloadedTrack,
+  attachMixAutoDownloadedTrack,
   beginPlaylistDownload,
   createEmptyOfflineManifest,
   settlePlaylistDownload,
@@ -283,6 +284,41 @@ describe('Android Auto browse-tree publication', () => {
     expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
     expect(mocks.getLikes).not.toHaveBeenCalled();
     expect(mocks.getPlaylists).not.toHaveBeenCalled();
+  });
+
+  it('offers kept mixes in Downloads with only their verified offline tracks', () => {
+    const manifest = attachMixAutoDownloadedTrack(
+      createEmptyOfflineManifest(offlineScope), track, 4096, offlineTime,
+    );
+    publishOfflineManifest({
+      manifest,
+      directoryUri: offlineDirectory,
+      trackUris: { [track.id]: `${offlineDirectory}${track.id}.mp3` },
+      availableDiskBytes: 1_000_000,
+    });
+    const missing = { ...track, id: '999' };
+    const category = buildOfflineDownloadsBrowseCategory(
+      getOfflineSnapshot(),
+      offlineUriForTrack,
+      { downloadsTitle: 'Downloads', offlineMixSubtitle: 'Offline mix', downloadedProgress: () => 'x' },
+      [
+        { key: 'on-repeat', title: 'On Repeat', subtitle: '', cover: '', tracks: [missing, track] },
+        { key: 'weekly', title: 'Weekly', subtitle: '', cover: '', tracks: [missing] },
+      ],
+    );
+    expect(category?.items).toHaveLength(1);
+    expect(category?.items[0]).toMatchObject({
+      mediaId: 'download-mix:on-repeat',
+      title: 'On Repeat',
+      artist: 'Offline mix',
+      mediaType: 'playlist',
+      children: [{
+        mediaId: `download-mix:on-repeat:1:${track.id}`,
+        url: { uri: `${offlineDirectory}${track.id}.mp3` },
+        extras: { explicitDownload: true },
+      }],
+    });
+    expect(() => mapBrowseTreeToNative([category!])).not.toThrow();
   });
 
   it('rejects a cross-account manifest before resolving any local URI', () => {

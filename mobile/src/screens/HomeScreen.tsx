@@ -38,6 +38,7 @@ import {
   type HomeRouteCallbacks,
 } from './homeModel';
 import { useHomeFeed } from './useHomeFeed';
+import { useOfflineMixShelves } from '../offline/useOfflineMixShelves';
 import { useHomePlayback } from './useHomePlayback';
 import { useReleaseRadarUnseen } from './useReleaseRadarUnseen';
 import { TabRootProfileAction } from '../navigation/headerChrome';
@@ -118,6 +119,7 @@ export default function HomeScreen(props: HomeScreenProps) {
     checkDiscoveryPosition();
   }, [checkDiscoveryPosition]);
   const feed = useHomeFeed(scope, activeMood.tag, nearDiscovery);
+  const offlineMixes = useOfflineMixShelves(scope);
   const recent = feed.stats.data?.recent ?? EMPTY_RECENT;
   const radarTracks = feed.radar.data ?? EMPTY_TRACKS;
   const radarUnseen = useReleaseRadarUnseen(scope, radarTracks);
@@ -244,6 +246,7 @@ export default function HomeScreen(props: HomeScreenProps) {
       <ForYouHomeSection
         personalMixes={feed.personalMixes}
         mixes={feed.mixes}
+        offlineMixes={offlineMixes}
         cardSize={tvCardSize}
         paddingHorizontal={tvPaddingHorizontal}
         gap={tvRailGap}

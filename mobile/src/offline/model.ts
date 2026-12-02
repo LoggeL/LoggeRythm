@@ -48,14 +48,20 @@ export interface OfflineTrackEntry {
    * before the feature keep their exact shape. Never implies an explicit user download.
    */
   likedAutoDownload?: true;
+  /**
+   * Owned by "Mixe offline halten" (the "Für dich" mixes). Present only when true, like
+   * `likedAutoDownload`. Never implies an explicit user download.
+   */
+  mixAutoDownload?: true;
   downloadedAt: string;
 }
 
-/** True when any owner (playlist, explicit, or liked-auto) still keeps the file. */
+/** True when any owner (playlist, explicit, liked-auto or mix-auto) still keeps the file. */
 export function offlineTrackHasOwner(entry: OfflineTrackEntry): boolean {
   return entry.ownerPlaylistIds.length > 0
     || entry.individualDownload
-    || entry.likedAutoDownload === true;
+    || entry.likedAutoDownload === true
+    || entry.mixAutoDownload === true;
 }
 
 export interface OfflinePlaylistEntry {
@@ -329,6 +335,7 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
       ...legacyKeys,
       ...('individualDownload' in record ? ['individualDownload'] : []),
       ...('likedAutoDownload' in record ? ['likedAutoDownload'] : []),
+      ...('mixAutoDownload' in record ? ['mixAutoDownload'] : []),
     ],
     `Offline track ${key}`,
   );
@@ -352,8 +359,13 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
   const likedAutoDownload = 'likedAutoDownload' in record
     ? boolean(record.likedAutoDownload, `Offline track ${key} liked-auto ownership`)
     : false;
-  if (ownerPlaylistIds.length === 0 && !individualDownload && !likedAutoDownload) {
-    throw new Error(`Offline track ${key} must have an individual, liked-auto or playlist owner`);
+  const mixAutoDownload = 'mixAutoDownload' in record
+    ? boolean(record.mixAutoDownload, `Offline track ${key} mix-auto ownership`)
+    : false;
+  if (ownerPlaylistIds.length === 0 && !individualDownload && !likedAutoDownload && !mixAutoDownload) {
+    throw new Error(
+      `Offline track ${key} must have an individual, liked-auto, mix-auto or playlist owner`,
+    );
   }
   return {
     track,
@@ -362,6 +374,7 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
     ownerPlaylistIds,
     individualDownload,
     ...(likedAutoDownload ? { likedAutoDownload: true as const } : {}),
+    ...(mixAutoDownload ? { mixAutoDownload: true as const } : {}),
     downloadedAt: isoTimestamp(record.downloadedAt, `Offline track ${key} timestamp`),
   };
 }
@@ -946,20 +959,23 @@ function releaseTrackOwner(
   return { manifest: { ...manifest, tracks }, orphanedFiles: [] };
 }
 
-/** Add the liked-auto owner to a verified file; explicit and playlist owners stay untouched. */
-export function attachLikedAutoDownloadedTrack(
+type AutoOwnerKey = 'likedAutoDownload' | 'mixAutoDownload';
+
+function attachAutoOwner(
   manifest: OfflineManifest,
   trackValue: Track,
   sizeBytes: number,
   downloadedAt: string,
+  owner: AutoOwnerKey,
+  label: string,
 ): OfflineManifest {
-  const track = decodeStrictTrack(trackValue, 'Auto-downloaded liked track');
+  const track = decodeStrictTrack(trackValue, label);
   const trackId = offlineTrackId(track.id);
-  const size = positiveSize(sizeBytes, 'Auto-downloaded liked track size');
-  const timestamp = isoTimestamp(downloadedAt, 'Auto-downloaded liked track timestamp');
+  const size = positiveSize(sizeBytes, `${label} size`);
+  const timestamp = isoTimestamp(downloadedAt, `${label} timestamp`);
   const current = manifest.tracks[trackId];
   if (current !== undefined && current.sizeBytes !== size) {
-    throw new Error('Liked auto-download size conflicts with the deduplicated offline file');
+    throw new Error(`${label} size conflicts with the deduplicated offline file`);
   }
   return {
     ...manifest,
@@ -972,12 +988,39 @@ export function attachLikedAutoDownloadedTrack(
           sizeBytes: size,
           ownerPlaylistIds: [],
           individualDownload: false,
-          likedAutoDownload: true,
+          [owner]: true,
           downloadedAt: timestamp,
         }
-        : { ...current, likedAutoDownload: true },
+        : { ...current, [owner]: true },
     },
   };
+}
+
+function removeAutoOwner(
+  manifest: OfflineManifest,
+  trackIdValue: unknown,
+  owner: AutoOwnerKey,
+): { manifest: OfflineManifest; orphanedFiles: string[] } {
+  const trackId = offlineTrackId(trackIdValue);
+  const current = manifest.tracks[trackId];
+  if (current === undefined || current[owner] !== true) {
+    return { manifest, orphanedFiles: [] };
+  }
+  const next: OfflineTrackEntry = { ...current };
+  delete next[owner];
+  return releaseTrackOwner(manifest, trackId, next);
+}
+
+/** Add the liked-auto owner to a verified file; explicit and playlist owners stay untouched. */
+export function attachLikedAutoDownloadedTrack(
+  manifest: OfflineManifest,
+  trackValue: Track,
+  sizeBytes: number,
+  downloadedAt: string,
+): OfflineManifest {
+  return attachAutoOwner(
+    manifest, trackValue, sizeBytes, downloadedAt, 'likedAutoDownload', 'Auto-downloaded liked track',
+  );
 }
 
 /** Drop only the liked-auto owner; a file the user downloaded explicitly is never orphaned here. */
@@ -985,14 +1028,27 @@ export function removeLikedAutoDownload(
   manifest: OfflineManifest,
   trackIdValue: unknown,
 ): { manifest: OfflineManifest; orphanedFiles: string[] } {
-  const trackId = offlineTrackId(trackIdValue);
-  const current = manifest.tracks[trackId];
-  if (current === undefined || current.likedAutoDownload !== true) {
-    return { manifest, orphanedFiles: [] };
-  }
-  const next: OfflineTrackEntry = { ...current };
-  delete next.likedAutoDownload;
-  return releaseTrackOwner(manifest, trackId, next);
+  return removeAutoOwner(manifest, trackIdValue, 'likedAutoDownload');
+}
+
+/** Add the mix-auto owner ("Mixe offline halten") to a verified file; other owners stay. */
+export function attachMixAutoDownloadedTrack(
+  manifest: OfflineManifest,
+  trackValue: Track,
+  sizeBytes: number,
+  downloadedAt: string,
+): OfflineManifest {
+  return attachAutoOwner(
+    manifest, trackValue, sizeBytes, downloadedAt, 'mixAutoDownload', 'Auto-downloaded mix track',
+  );
+}
+
+/** Drop only the mix-auto owner; files kept by any other owner stay on the device. */
+export function removeMixAutoDownload(
+  manifest: OfflineManifest,
+  trackIdValue: unknown,
+): { manifest: OfflineManifest; orphanedFiles: string[] } {
+  return removeAutoOwner(manifest, trackIdValue, 'mixAutoDownload');
 }
 
 function failuresEqual(

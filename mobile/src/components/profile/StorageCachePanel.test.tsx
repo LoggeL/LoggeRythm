@@ -21,6 +21,17 @@ const mocks = vi.hoisted(() => ({
   likes: undefined as { id: string }[] | undefined,
   setAutoLiked: vi.fn(async () => undefined),
   retryAutoLiked: vi.fn(async () => undefined),
+  autoMix: {
+    scope: 'https://music.example.test::user:7' as string | null,
+    hydrated: true,
+    settings: { enabled: false },
+    status: 'off',
+    failures: [] as { trackId: string; code: string }[],
+    settingsError: false,
+    kept: null as null | { savedAt: string; sources: { key: string; shelves: { key: string; tracks: { id: string }[] }[] }[] },
+  },
+  setAutoMix: vi.fn(async () => undefined),
+  retryAutoMix: vi.fn(async () => undefined),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -66,6 +77,19 @@ vi.mock('../../offline/autoLikedDownloads', () => {
     useAutoLikedOffline: () => mocks.autoLiked,
   };
 });
+vi.mock('../../offline/autoMixDownloads', () => ({
+  autoMixProgress: (
+    downloaded: ReadonlySet<string>,
+    kept: { sources: { shelves: { tracks: { id: string }[] }[] }[] },
+  ) => {
+    const ids = new Set(kept.sources.flatMap((source) =>
+      source.shelves.flatMap((shelf) => shelf.tracks.map((track) => track.id))));
+    return { offline: [...ids].filter((id) => downloaded.has(id)).length, total: ids.size };
+  },
+  retryAutoMixFailures: mocks.retryAutoMix,
+  setAutoMixSettings: mocks.setAutoMix,
+  useAutoMixOffline: () => mocks.autoMix,
+}));
 vi.mock('../../offline/hooks', () => ({
   useOfflineDownloads: () => ({
     scope: 'https://music.example.test::user:7',
@@ -97,6 +121,10 @@ describe('StorageCachePanel', () => {
     mocks.autoLiked.settings = { enabled: false };
     mocks.autoLiked.failures = [];
     mocks.likes = undefined;
+    mocks.autoMix.settings = { enabled: false };
+    mocks.autoMix.failures = [];
+    mocks.autoMix.status = 'off';
+    mocks.autoMix.kept = null;
     vi.clearAllMocks();
   });
 
@@ -150,5 +178,40 @@ describe('StorageCachePanel', () => {
     expect(() => byTestId(tree, 'profile-storage-auto-liked-wifi-only')).toThrow();
     const notice = byTestId(tree, 'profile-storage-auto-liked-failed');
     expect(notice.props.message).toBe(strings.profile.autoLikedFailed(1));
+  });
+
+  it('enables "Mixe offline halten" next to the liked-songs toggle, default off', async () => {
+    const tree = StorageCachePanel();
+    expect(() => byTestId(tree, 'profile-storage-auto-mixes-progress')).toThrow();
+    const toggle = byTestId(tree, 'profile-storage-auto-mixes-toggle');
+    expect(toggle.props.value).toBe(false);
+    (toggle.props.onValueChange as (next: boolean) => void)(true);
+    await vi.waitFor(() => expect(mocks.setAutoMix).toHaveBeenCalledExactlyOnceWith(
+      'https://music.example.test::user:7',
+      { enabled: true },
+    ));
+  });
+
+  it('shows "x von y Mix-Titeln offline", the Wi-Fi wait and failures when enabled', () => {
+    mocks.autoMix.settings = { enabled: true };
+    mocks.autoMix.status = 'waiting-for-wifi';
+    mocks.autoMix.failures = [{ trackId: '8', code: 'http-404' }];
+    mocks.autoMix.kept = {
+      savedAt: '2026-12-01T10:00:00.000Z',
+      sources: [
+        { key: 'personal', shelves: [{ key: 'on-repeat', tracks: [{ id: '1' }, { id: '8' }] }] },
+        { key: 'mixes:weekly', shelves: [{ key: 'weekly', tracks: [{ id: '2' }, { id: '1' }, { id: '9' }] }] },
+      ],
+    };
+    const tree = StorageCachePanel();
+    expect(byTestId(tree, 'profile-storage-auto-mixes-progress').props.children).toBe(
+      strings.profile.autoMixProgress(2, 4),
+    );
+    expect(byTestId(tree, 'profile-storage-auto-mixes-status').props.children).toBe(
+      strings.profile.autoMixWaitingForWifi,
+    );
+    expect(byTestId(tree, 'profile-storage-auto-mixes-failed').props.message).toBe(
+      strings.profile.autoMixFailed(1),
+    );
   });
 });
