@@ -11,6 +11,7 @@ import {
   subscribeTrackActions,
   TRACK_ACTION_ORDER,
   trackActionIdsForRequest,
+  trackHideActionIds,
 } from './trackActions';
 import { installActiveConnectRouter } from '../connect/activeConnect';
 import { IDLE_CONNECT_SNAPSHOT } from '../connect/connectModel';
@@ -239,8 +240,7 @@ describe('track action sheet contract', () => {
       'open-album',
       'open-artist',
       'share',
-      'hide-track',
-      'hide-artist',
+      'not-interested',
     ]);
 
     showTrackActions(track, vi.fn(), {
@@ -257,8 +257,7 @@ describe('track action sheet contract', () => {
       'open-album',
       'open-artist',
       'share',
-      'hide-track',
-      'hide-artist',
+      'not-interested',
       'remove',
     ]);
     expect(trackActionIdsForRequest(request, 'account-7', true)).toContain(
@@ -269,36 +268,46 @@ describe('track action sheet contract', () => {
     );
   });
 
-  it('ends the shared order with the „Nicht interessiert" rows, before Remove', () => {
+  it('ends the shared order with the one „Nicht interessiert …“ row, before Remove', () => {
     const order = [...TRACK_ACTION_ORDER];
-    expect(order.slice(-2)).toEqual(['hide-track', 'hide-artist']);
+    expect(order.slice(-1)).toEqual(['not-interested']);
+    expect(order).not.toContain('hide-track');
+    expect(order).not.toContain('hide-artist');
     showTrackActions(track, vi.fn(), {
       authorizedRemove: { accountScope: 'account-7', onRemove: vi.fn() },
     });
     expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7').slice(-3)).toEqual([
-      'hide-track',
-      'hide-artist',
+      'share',
+      'not-interested',
       'remove',
     ]);
   });
 
-  it('leaves out a hide row when the track or its artist has no id the server accepts', () => {
-    showTrackActions({ ...track, artist_id: '' }, vi.fn());
-    let ids = trackActionIdsForRequest(getTrackActionRequest(), 'account-7');
-    expect(ids).toContain('hide-track');
-    expect(ids).not.toContain('hide-artist');
+  it('offers the „Nicht interessiert …“ step only with an id the server accepts', () => {
+    expect(trackHideActionIds(track)).toEqual(['hide-track', 'hide-artist']);
 
-    showTrackActions({ ...track, artist_id: 0 }, vi.fn());
-    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).not.toContain(
-      'hide-artist',
+    showTrackActions({ ...track, artist_id: '' }, vi.fn());
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toContain(
+      'not-interested',
     );
+    expect(trackHideActionIds({ ...track, artist_id: '' })).toEqual(['hide-track']);
+    expect(trackHideActionIds({ ...track, artist_id: 0 })).toEqual(['hide-track']);
 
     showTrackActions({ ...track, id: 'local:file.mp3' }, vi.fn());
-    ids = trackActionIdsForRequest(getTrackActionRequest(), 'account-7');
-    expect(ids).not.toContain('hide-track');
-    expect(ids).toContain('hide-artist');
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).toContain(
+      'not-interested',
+    );
+    expect(trackHideActionIds({ ...track, id: 'local:file.mp3' })).toEqual(['hide-artist']);
 
-    expect(trackActionIdsForRequest(null, 'account-7')).not.toContain('hide-track');
+    // Neither the track nor its artist can be hidden: no step at all.
+    const unhideable = { ...track, id: 'local:file.mp3', artist_id: '' };
+    expect(trackHideActionIds(unhideable)).toEqual([]);
+    showTrackActions(unhideable, vi.fn());
+    expect(trackActionIdsForRequest(getTrackActionRequest(), 'account-7')).not.toContain(
+      'not-interested',
+    );
+
+    expect(trackActionIdsForRequest(null, 'account-7')).not.toContain('not-interested');
   });
 
   it('lists the Visualizer only for a caller that passes openVisualizer (Now Playing)', () => {
@@ -319,8 +328,7 @@ describe('track action sheet contract', () => {
       'open-album',
       'open-artist',
       'share',
-      'hide-track',
-      'hide-artist',
+      'not-interested',
       'open-visualizer',
     ]);
     expect(() =>
@@ -341,8 +349,7 @@ describe('track action sheet contract', () => {
       'open-album',
       'open-artist',
       'share',
-      'hide-track',
-      'hide-artist',
+      'not-interested',
     ]);
 
     showTrackActions(track, vi.fn(), { queueEntry: { moveNext: null } });

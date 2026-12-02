@@ -2,11 +2,9 @@ import { createRuntimeCatalog, type AppLocale } from './index';
 
 /** Copy for „Mix beschreiben": a playable mix from a free-text description. */
 export interface PromptMixStrings {
-  /** Screen title, entry card title and Home rail link. */
+  /** Screen title and Home rail link. */
   title: string;
-  /** Entry card subtitle on Search's browse mode. */
-  entryHint: string;
-  /** Spoken label of the entry card / Home link. */
+  /** Spoken label of the Home link. */
   entryAccessibility: string;
   inputLabel: string;
   inputPlaceholder: string;
@@ -54,7 +52,6 @@ export interface PromptMixStrings {
 const catalogs: Record<AppLocale, PromptMixStrings> = {
   de: {
     title: 'Mix beschreiben',
-    entryHint: 'Stimmung oder Szene eingeben – die KI stellt den Mix zusammen.',
     entryAccessibility: 'Mix beschreiben: Playlist aus einer Beschreibung erstellen',
     inputLabel: 'Beschreibung des Mixes',
     inputPlaceholder: 'z. B. Regenabend mit Indie-Folk',
@@ -106,7 +103,6 @@ const catalogs: Record<AppLocale, PromptMixStrings> = {
   },
   en: {
     title: 'Describe a mix',
-    entryHint: 'Type a mood or scene – AI puts the mix together.',
     entryAccessibility: 'Describe a mix: create a playlist from a description',
     inputLabel: 'Mix description',
     inputPlaceholder: 'e.g. rainy evening with indie folk',

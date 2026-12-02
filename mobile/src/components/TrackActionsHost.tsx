@@ -72,11 +72,13 @@ import {
   runTrackQueueAction,
   subscribeTrackActions,
   trackActionIdsForRequest,
+  trackHideActionIds,
   type TrackActionId,
+  type TrackHideAction,
   type TrackQueueAction,
 } from './trackActions';
 
-type Mode = 'actions' | 'playlists' | 'create' | 'duplicate';
+type Mode = 'actions' | 'hide' | 'playlists' | 'create' | 'duplicate';
 type PendingSheetAction =
   | TrackQueueAction
   | 'download'
@@ -84,7 +86,7 @@ type PendingSheetAction =
   | 'remove'
   | HideAction
   | 'undo-hide';
-type HideAction = 'hide-track' | 'hide-artist';
+type HideAction = TrackHideAction;
 
 function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -263,9 +265,15 @@ export default function TrackActionsHost() {
     if (!pending) dismissTrackActions(requestId ?? undefined);
   };
 
-  // Android system Back (and header Back) steps create -> playlists -> actions -> close.
+  // Android system Back (and header Back) steps create -> playlists -> actions
+  // and hide -> actions, then closes.
   const handleBack = () => {
     if (pending) return;
+    if (mode === 'hide') {
+      setRuntimeError(null);
+      setMode('actions');
+      return;
+    }
     if (mode === 'create' || mode === 'duplicate') {
       setRuntimeError(null);
       setDuplicateConfirm(null);
@@ -461,6 +469,8 @@ export default function TrackActionsHost() {
         }
         if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
           setHiddenFeedback({ requestId: actionRequest.requestId, target });
+          // Back to the action list, where the confirmation offers „Rückgängig“.
+          setMode('actions');
         }
         AccessibilityInfo.announceForAccessibility(
           target.kind === 'track'
@@ -515,6 +525,12 @@ export default function TrackActionsHost() {
           current?.requestId === actionRequest.requestId ? null : current,
         );
       });
+  };
+
+  const openHideStep = () => {
+    if (pending) return;
+    setRuntimeError(null);
+    setMode('hide');
   };
 
   const openPlaylists = () => {
@@ -743,23 +759,13 @@ export default function TrackActionsHost() {
       disabled: pending,
       onPress: runShareAction,
     },
-    'hide-track': {
-      testID: 'track-action-hide-track',
+    'not-interested': {
+      testID: 'track-action-not-interested',
       label: hiddenStrings.actions.hideTrack,
       icon: 'thumb-down-outline',
-      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'track',
-      busy: activePendingAction === 'hide-track',
-      onPress: () => runHide('hide-track'),
-    },
-    'hide-artist': {
-      testID: 'track-action-hide-artist',
-      label: request === null
-        ? hiddenStrings.actions.hideArtistGeneric
-        : hiddenStrings.actions.hideArtist(request.track.artist),
-      icon: 'account-cancel-outline',
-      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'artist',
-      busy: activePendingAction === 'hide-artist',
-      onPress: () => runHide('hide-artist'),
+      disabled: pending || accountScope === null,
+      opensStep: true,
+      onPress: openHideStep,
     },
     'move-next': {
       testID: 'track-action-move-next',
@@ -786,8 +792,37 @@ export default function TrackActionsHost() {
     },
   };
 
+  // Rows of the „Nicht interessiert …“ step.
+  const hideRows: Record<HideAction, TrackActionRowProps> = {
+    'hide-track': {
+      testID: 'track-action-hide-track',
+      label: hiddenStrings.actions.hideTrack,
+      icon: 'thumb-down-outline',
+      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'track',
+      busy: activePendingAction === 'hide-track',
+      onPress: () => runHide('hide-track'),
+    },
+    'hide-artist': {
+      testID: 'track-action-hide-artist',
+      label: request === null
+        ? hiddenStrings.actions.hideArtistGeneric
+        : hiddenStrings.actions.hideArtist(request.track.artist),
+      icon: 'account-cancel-outline',
+      disabled: pending || accountScope === null || activeHiddenFeedback?.target.kind === 'artist',
+      busy: activePendingAction === 'hide-artist',
+      onPress: () => runHide('hide-artist'),
+    },
+  };
+  const visibleHideIds = request === null ? [] : trackHideActionIds(request.track);
+
   const back =
-    mode === 'duplicate'
+    mode === 'hide'
+      ? {
+          testID: 'track-action-hide-back',
+          label: strings.trackActions.back,
+          onPress: handleBack,
+        }
+      : mode === 'duplicate'
       ? {
           testID: 'track-action-duplicate-back',
           label: strings.trackActions.backToPlaylists,
@@ -822,13 +857,17 @@ export default function TrackActionsHost() {
       testID="track-actions-modal"
       // Both playlist steps have a text field (filter, new name); the keyboard
       // does not resize the sheet, so it would cover their lists and buttons.
-      contentStyle={mode === 'actions' ? undefined : { paddingBottom: keyboardHeight }}
+      contentStyle={
+        mode === 'actions' || mode === 'hide' ? undefined : { paddingBottom: keyboardHeight }
+      }
     >
       <TrackActionsHeader
         title={
           mode === 'actions'
             ? request?.track.title ?? ''
-            : strings.trackActions.addToPlaylistTitle
+            : mode === 'hide'
+              ? hiddenStrings.actions.hideStepTitle
+              : strings.trackActions.addToPlaylistTitle
         }
         subtitle={
           request === null
@@ -890,6 +929,20 @@ export default function TrackActionsHost() {
             <TrackActionRow
               key={action}
               {...actionRows[action]}
+              hasTVPreferredFocus={isTv && visible && index === 0 ? true : undefined}
+            />
+          ))}
+        </ScrollView>
+      ) : mode === 'hide' ? (
+        <ScrollView
+          testID="track-action-hide-list"
+          style={styles.scroll}
+          contentContainerStyle={styles.list}
+        >
+          {visibleHideIds.map((action, index) => (
+            <TrackActionRow
+              key={action}
+              {...hideRows[action]}
               hasTVPreferredFocus={isTv && visible && index === 0 ? true : undefined}
             />
           ))}

@@ -28,6 +28,8 @@ export interface TrackActionRowProps extends TvFocusProps {
   busy?: boolean;
   /** Destructive actions are tinted with the danger colour. */
   destructive?: boolean;
+  /** The row opens a further step of the sheet: a trailing chevron says so. */
+  opensStep?: boolean;
   onPress: () => void;
 }
 
@@ -44,6 +46,7 @@ export function TrackActionRow({
   disabled,
   busy = false,
   destructive = false,
+  opensStep = false,
   focusable,
   hasTVPreferredFocus,
   onFocus,
@@ -88,6 +91,9 @@ export function TrackActionRow({
         {label}
       </AppText>
       {busy ? <ActivityIndicator accessible={false} color={colors.accentSoft} size="small" /> : null}
+      {opensStep && !busy ? (
+        <AppIcon name="chevron-right" color={colors.textSecondary} size={22} />
+      ) : null}
       <FocusRingOverlay
         controller={focusController}
         borderRadius={radii.md}
