@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -33,8 +34,11 @@ internal data class WrappedPosterRequest(val id: String, val step: Int?)
  * Renders Hörjahr frames and posters to app-private files (spec §5/§6).
  *
  * - Payload + strings are parsed strictly once per snapshot and kept for the last two snapshots.
- * - Story frames are JPEG 90 under `cache/wrapped/<snapshot>/`; a frame file is reused only when id,
- *   step, size and every render option match (the options hash is part of the name).
+ * - Story frames are JPEG 90 under `cache/wrapped/<snapshot>/`; a frame set is reused only when id,
+ *   step, size, every render option and the app build match (all part of the name) and the set was
+ *   completed with every image present (a `.complete` marker naming the set's token). A set painted
+ *   with a „COVER FEHLT“ is repainted under a new token on the next request, so a transient image
+ *   failure never sticks on disk and a file URI never changes its content.
  * - Posters are PNG under `cache/share-cards/wrapped/` (FileProvider path `share-cards/`).
  *
  * Every failure throws [LoggeRythmWrappedException] with a specific message; a missing image is
@@ -43,7 +47,13 @@ internal data class WrappedPosterRequest(val id: String, val step: Int?)
 internal class LoggeRythmWrappedExport(
   private val cacheDir: File,
   private val images: LoggeRythmWrappedImages,
+  /** Identifies the installed build; frames painted by another build are never reused. */
+  private val buildStamp: String,
 ) {
+  init {
+    require(buildStamp.matches(Regex("[A-Za-z0-9_.-]{1,64}"))) { "wrapped: invalid build stamp '$buildStamp'" }
+  }
+
   private class Loaded(val model: WrappedExhibitionModel, val stringsJson: String) {
     val strings = HashMap<String, WrappedStrings>()
     fun strings(locale: String): WrappedStrings = strings.getOrPut(locale) { WrappedStrings.parse(stringsJson, locale) }
@@ -107,46 +117,68 @@ internal class LoggeRythmWrappedExport(
     val strings = loaded.strings(options.locale)
     val dir = File(File(cacheDir, FRAME_DIR), safeName(snapshotId))
     ensureDir(dir)
-    val stem = "${exhibitId}-${options.step ?: "x"}-${width}x$height-${options.cacheKey()}"
-    val painter = LoggeRythmWrappedPainter(loaded.model, strings, images, options, width, height)
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val stem = "${exhibitId}-${options.step ?: "x"}-${width}x$height-${options.cacheKey()}-$buildStamp"
+    val setPrefix = "$stem-$frameCount-"
+    val marker = File(dir, "$stem-$frameCount.complete")
+    val storyLive = options.mode == "story_live"
     try {
-      val canvas = Canvas(bitmap)
-      val frames = (0 until frameCount).map { i ->
-        val file = File(dir, "$stem-$frameCount-$i.jpg")
-        val p = G.frameProgress(i, frameCount)
-        // A cached file is reused, but the paint still runs once for the last frame so alt text
-        // and image failures are always current.
-        if (!file.isFile || i == frameCount - 1) {
-          bitmap.eraseColor(Color.TRANSPARENT)
-          painter.paint(canvas, exhibitId, p, WrappedLayer.ALL)
-          if (!file.isFile) writeBitmap(bitmap, file, Bitmap.CompressFormat.JPEG, 90)
+      // A completed set (all images present) is reused; anything else is repainted under a fresh
+      // token, so file URIs never change content (image caches key by URI) and no stale
+      // „COVER FEHLT“ frame survives a later, successful render.
+      val reusedToken = completedToken(dir, marker, setPrefix, frameCount, storyLive)
+      val token = reusedToken ?: newToken().also { clearSet(dir, marker, setPrefix) }
+      val reuse = reusedToken != null
+      val painter = LoggeRythmWrappedPainter(loaded.model, strings, images, options, width, height)
+      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      try {
+        val canvas = Canvas(bitmap)
+        val frames = (0 until frameCount).map { i ->
+          val file = File(dir, "$setPrefix$token-$i.jpg")
+          // A reused set still paints its last frame once so alt text and image failures are current.
+          if (!reuse || i == frameCount - 1) {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            painter.paint(canvas, exhibitId, G.frameProgress(i, frameCount), WrappedLayer.ALL)
+            if (!reuse) writeBitmap(bitmap, file, Bitmap.CompressFormat.JPEG, 90)
+          }
+          file
         }
-        file
+        val alt = painter.alt
+        var finalArt: File? = null
+        var finalText: File? = null
+        if (storyLive) {
+          // Separate art and type layers of the last frame let JS breathe the art under still type.
+          finalArt = File(dir, "$setPrefix$token-art.png")
+          finalText = File(dir, "$setPrefix$token-text.png")
+          if (!reuse) {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            painter.paint(canvas, exhibitId, 1.0, WrappedLayer.ART)
+            writeBitmap(bitmap, finalArt, Bitmap.CompressFormat.PNG, 100)
+            bitmap.eraseColor(Color.TRANSPARENT)
+            painter.paint(canvas, exhibitId, 1.0, WrappedLayer.TEXT)
+            writeBitmap(bitmap, finalText, Bitmap.CompressFormat.PNG, 100)
+          }
+        }
+        val imageFailures = images.failuresAmong(painter.attemptedImages)
+        if (!reuse && imageFailures.isEmpty()) writeMarker(marker, token)
+        return WrappedFramesResult(
+          frames = frames,
+          imageFailures = imageFailures,
+          alt = alt,
+          finalArt = finalArt,
+          finalText = finalText,
+        )
+      } finally {
+        bitmap.recycle()
       }
-      val alt = painter.alt
-      var finalArt: File? = null
-      var finalText: File? = null
-      if (options.mode == "story_live") {
-        // Separate art and type layers of the last frame let JS breathe the art under still type.
-        finalArt = File(dir, "$stem-art.png")
-        bitmap.eraseColor(Color.TRANSPARENT)
-        painter.paint(canvas, exhibitId, 1.0, WrappedLayer.ART)
-        writeBitmap(bitmap, finalArt, Bitmap.CompressFormat.PNG, 100)
-        finalText = File(dir, "$stem-text.png")
-        bitmap.eraseColor(Color.TRANSPARENT)
-        painter.paint(canvas, exhibitId, 1.0, WrappedLayer.TEXT)
-        writeBitmap(bitmap, finalText, Bitmap.CompressFormat.PNG, 100)
-      }
-      return WrappedFramesResult(
-        frames = frames,
-        imageFailures = images.failuresAmong(painter.attemptedImages),
-        alt = alt,
-        finalArt = finalArt,
-        finalText = finalText,
+    } catch (error: LoggeRythmWrappedException) {
+      throw error
+    } catch (error: Throwable) {
+      // Painter/geometry checks (require, payload-missing, unknown string key, OOM …) keep their
+      // specific message and name the exhibit instead of collapsing into a generic module error.
+      throw LoggeRythmWrappedException(
+        "wrapped-render-failed",
+        "wrapped.$exhibitId: ${error.javaClass.simpleName}: ${error.message ?: "(no message)"}",
       )
-    } finally {
-      bitmap.recycle()
     }
   }
 
@@ -234,6 +266,50 @@ internal class LoggeRythmWrappedExport(
     }
   }
 
+  /**
+   * The token of a completed frame set, or null when it has to be painted: no marker yet, or the OS
+   * trimmed one of its files from the cache (a cache miss, not an error).
+   */
+  private fun completedToken(dir: File, marker: File, setPrefix: String, frameCount: Int, storyLive: Boolean): String? {
+    if (!marker.exists()) return null
+    if (!marker.isFile) throw LoggeRythmWrappedException("wrapped-cache-invalid", "wrapped: ${marker.name} is not a file")
+    val token = try {
+      marker.readText().trim()
+    } catch (error: IOException) {
+      throw LoggeRythmWrappedException("wrapped-cache-invalid", "wrapped: could not read ${marker.name} (${error.message})")
+    }
+    if (!TOKEN.matches(token)) throw LoggeRythmWrappedException("wrapped-cache-invalid", "wrapped: ${marker.name} holds no valid token")
+    val names = (0 until frameCount).map { "$setPrefix$token-$it.jpg" } +
+      if (storyLive) listOf("$setPrefix$token-art.png", "$setPrefix$token-text.png") else emptyList()
+    return token.takeIf { names.all { File(dir, it).isFile } }
+  }
+
+  /** Deletes the marker and every file of earlier paints of this set. */
+  private fun clearSet(dir: File, marker: File, setPrefix: String) {
+    if (marker.exists() && !marker.delete()) {
+      throw LoggeRythmWrappedException("wrapped-cache-cleanup-failed", "wrapped: could not delete ${marker.name}")
+    }
+    dir.listFiles()?.forEach { file ->
+      if (file.name.startsWith(setPrefix) && !file.delete()) {
+        throw LoggeRythmWrappedException("wrapped-cache-cleanup-failed", "wrapped: could not delete stale frame ${file.name}")
+      }
+    }
+  }
+
+  private fun newToken(): String = UUID.randomUUID().toString().replace("-", "").substring(0, 12)
+
+  private fun writeMarker(file: File, token: String) {
+    val tmp = File(file.parentFile, "${file.name}.tmp")
+    try {
+      tmp.writeText(token)
+    } catch (error: IOException) {
+      throw LoggeRythmWrappedException("wrapped-write-failed", "wrapped: could not write ${file.name} (${error.message})")
+    }
+    if (!tmp.renameTo(file)) {
+      throw LoggeRythmWrappedException("wrapped-write-failed", "wrapped: could not move ${file.name} into place")
+    }
+  }
+
   private fun writeBitmap(bitmap: Bitmap, file: File, format: Bitmap.CompressFormat, quality: Int) {
     val tmp = File(file.parentFile, "${file.name}.tmp")
     try {
@@ -257,6 +333,7 @@ internal class LoggeRythmWrappedExport(
     private const val MIN_SIDE = 64
     private const val MAX_SIDE = 2160
     private const val MAX_FRAMES = 48
+    private val TOKEN = Regex("[0-9a-f]{12}")
     internal val HALL_IDS = setOf("saal_1", "saal_2", "saal_3")
     internal val POSTER_SIZE = mapOf("story" to (1080 to 1920), "quadrat" to (1080 to 1080), "hochformat" to (1080 to 1350))
 

@@ -1659,7 +1659,9 @@ internal class LoggeRythmWrappedPainter(
 
   private fun reliefText(): ExhibitText {
     val r = m.relief ?: throw IllegalStateException("wrapped.relief: payload missing")
+    // The catalog's later dayparts are lowercase; whichever daypart opens the sentence is capitalised.
     val dayparts = r.dayparts.filterValues { it != null }.map { (k, v) -> s.t("relief.daypart.$k", "bpm" to v!!) }
+      .mapIndexed { i, part -> if (i == 0) part.replaceFirstChar { it.uppercaseChar() } else part }
     val lead = s.t("relief.lead", "bpm" to r.medianBpm) + if (dayparts.isEmpty()) "" else " " + dayparts.joinToString(", ") + "."
     val lines = buildList {
       if (!o.abstrakt) {
@@ -1744,6 +1746,12 @@ internal class LoggeRythmWrappedPainter(
 
   // ================================================================== 13 Die Fünf
 
+  /**
+   * Step n−1 is the guess board only when the Ohrwurm (which reveals the guess) is on show; without
+   * it the countdown simply runs on to #1.
+   */
+  private fun fuenfGuessBoard(step: Int, count: Int): Boolean = step == count - 1 && m.ohrwurm != null
+
   private fun fuenfStep(): Int {
     val f = m.dieFuenf ?: throw IllegalStateException("wrapped.die_fuenf: payload missing")
     val step = o.step ?: throw LoggeRythmWrappedException("wrapped-options-invalid", "wrapped.options.step: required for die_fuenf")
@@ -1757,7 +1765,7 @@ internal class LoggeRythmWrappedPainter(
     val count = f.entries.size
     val material = s.t("fuenf.material", "n" to count, "plays" to n(f.entries.sumOf { it.plays }))
     val masse = s.t("fuenf.masse", "n" to count)
-    if (step == count - 1) {
+    if (fuenfGuessBoard(step, count)) {
       val t1 = s.t("fuenf.guessTitle")
       val t2 = s.t("fuenf.guessSub")
       return ExhibitText(
@@ -1785,7 +1793,7 @@ internal class LoggeRythmWrappedPainter(
   private fun paintFuenf(canvas: Canvas, art: WRect, p: Double) {
     val f = m.dieFuenf ?: throw IllegalStateException("wrapped.die_fuenf: payload missing")
     val step = fuenfStep()
-    if (step == f.entries.size - 1) {
+    if (fuenfGuessBoard(step, f.entries.size)) {
       paintGuessBoard(canvas, art, p, f)
       return
     }

@@ -395,6 +395,15 @@ function hoerjahrProblem(error: unknown): HoerjahrHeroProps['problem'] {
 }
 
 /**
+ * The year the Hörjahr opens on: the current year once it has plays, otherwise the newest year
+ * that has some — in early January that is last year's finished Jahresausgabe, not an empty year.
+ */
+export function defaultHoerjahrYear(data: { years: readonly number[]; current_year: number }): number {
+  if (data.years.includes(data.current_year) || data.years.length === 0) return data.current_year;
+  return Math.max(...data.years);
+}
+
+/**
  * Hörjahr state for the Insights screen: years, the selected year's exhibition, its native
  * snapshot and which surface (story, studio) is open.
  */
@@ -412,10 +421,12 @@ function useHoerjahr(scope: string) {
     ...musicQueries.wrappedYears(scope, zone.tz ?? 'unknown'),
     enabled: zone.tz !== null,
   });
-  const year = chosenYear ?? yearsQuery.data?.current_year ?? new Date().getFullYear();
+  // The exhibition waits for the year list so it never asks for an empty current year first.
+  const resolvedYear = chosenYear ?? (yearsQuery.data === undefined ? null : defaultHoerjahrYear(yearsQuery.data));
+  const year = resolvedYear ?? new Date().getFullYear();
   const exhibitionQuery = useQuery({
     ...musicQueries.wrappedExhibition(scope, year, zone.tz ?? 'unknown'),
-    enabled: zone.tz !== null,
+    enabled: zone.tz !== null && resolvedYear !== null,
   });
   const [loaded, setLoaded] = useState<{ json: string; snapshotId: string; exhibition: WrappedExhibition } | null>(null);
   const [loadError, setLoadError] = useState<{ json: string; error: unknown } | null>(null);
@@ -452,13 +463,17 @@ function useHoerjahr(scope: string) {
 
   const current = loaded !== null && response !== undefined && loaded.json === response.json ? loaded : null;
   const currentLoadError = loadError !== null && response !== undefined && loadError.json === response.json ? loadError.error : null;
-  const problem = hoerjahrProblem(zone.error ?? exhibitionQuery.error ?? currentLoadError);
+  const yearsError = yearsQuery.data === undefined ? yearsQuery.error : null;
+  const problem = hoerjahrProblem(zone.error ?? yearsError ?? exhibitionQuery.error ?? currentLoadError);
   const hero: HoerjahrHeroProps = {
     locale,
     years: yearsQuery.data?.years ?? null,
     selectedYear: year,
     exhibition: current?.exhibition,
-    pending: exhibitionQuery.isFetching || (response !== undefined && current === null && currentLoadError === null),
+    pending:
+      (resolvedYear === null && yearsQuery.isFetching) ||
+      exhibitionQuery.isFetching ||
+      (response !== undefined && current === null && currentLoadError === null),
     problem,
     onSelectYear: (next) => {
       triggerHaptic('tap');

@@ -199,7 +199,7 @@ export type StageItem =
 export function stepsOf(data: WrappedExhibition, id: ExhibitId): number {
   if (id !== "die_fuenf") return 1;
   if (!data.die_fuenf) throw new Error("Hörjahr: Die Fünf ist verfügbar, aber ohne Daten.");
-  return data.die_fuenf.entries.length; // (n − 1) countdown steps + 1 guess board
+  return data.die_fuenf.entries.length; // (n − 1) countdown steps + the guess board (or #1 without the Ohrwurm)
 }
 
 /** The walk: every available exhibit in number order, a hall interstitial before each hall's first one. */
@@ -222,7 +222,8 @@ export function buildSequence(data: WrappedExhibition): StageItem[] {
         number: state.number,
         step,
         steps,
-        guessBoard: state.id === "die_fuenf" && step === steps - 1,
+        // Without the Ohrwurm nothing could answer the guess: the countdown then runs on to #1.
+        guessBoard: state.id === "die_fuenf" && data.ohrwurm !== null && step === steps - 1,
       });
     }
   }

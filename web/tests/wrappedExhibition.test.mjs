@@ -299,6 +299,22 @@ test("walk sequence: halls before their first exhibit, Die Fünf in steps", () =
   assert.equal(timeline.sequenceIndexOf(seq, "ohrwurm"), keys.indexOf("ohrwurm"));
 });
 
+test("walk sequence: without the Ohrwurm, Die Fünf counts down to #1 instead of asking an unanswered guess", () => {
+  const raw = fixture();
+  raw.ohrwurm = null;
+  const state = raw.exhibits.find((s) => s.id === "ohrwurm");
+  Object.assign(state, { available: false, reason: "too_few_plays", detail_de: "zu wenig", detail_en: "too few" });
+  const data = contract.decodeWrappedExhibition(raw);
+  const steps = timeline.buildSequence(data).filter((i) => i.kind === "exhibit" && i.id === "die_fuenf");
+  assert.equal(steps.length, data.die_fuenf.entries.length);
+  assert.ok(steps.every((i) => !i.guessBoard));
+  const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
+  const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 0 });
+  const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", step: steps.length - 1 }));
+  const copy = painters.PAINTERS.die_fuenf.copy(env);
+  assert.equal(copy.title, data.tracks[data.die_fuenf.entries[0].track].title);
+});
+
 // ------------------------------------------------------------------- grid --
 
 test("poster grid rects for every format", () => {

@@ -4,7 +4,7 @@ import type { UserStatsInsights } from '../api/types';
 import type { HoerjahrHeroProps } from '../components/wrapped/HoerjahrHero';
 import { decodeWrappedExhibition } from '../data/mappers/wrappedExhibition';
 import { byTestId, queryByTestId, textContent } from '../test/render';
-import { formatInsightsDuration, InsightsScreenView } from './InsightsScreen';
+import { defaultHoerjahrYear, formatInsightsDuration, InsightsScreenView } from './InsightsScreen';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -204,5 +204,13 @@ describe('InsightsScreenView', () => {
       (entry.props.onPress as () => void)();
       expect(onOpenHistory).toHaveBeenCalledOnce();
     }
+  });
+});
+
+describe('defaultHoerjahrYear', () => {
+  it('opens last year in early January instead of an empty current year', () => {
+    expect(defaultHoerjahrYear({ years: [2026, 2025], current_year: 2027 })).toBe(2026);
+    expect(defaultHoerjahrYear({ years: [2027, 2026], current_year: 2027 })).toBe(2027);
+    expect(defaultHoerjahrYear({ years: [], current_year: 2027 })).toBe(2027);
   });
 });

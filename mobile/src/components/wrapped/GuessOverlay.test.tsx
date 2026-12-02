@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { decodeWrappedExhibition } from '../../data/mappers/wrappedExhibition';
 import { byTestId, flatStyle, textContent } from '../../test/render';
 import { frameGrid, guessCandidateRects, guessCandidates } from '../../wrapped/exhibitionModel';
+import { storyStage } from './ExhibitionStoryModal';
 import { GuessOverlay } from './GuessOverlay';
+import { hoerjahrChipYears } from './HoerjahrHero';
 import { formatPixelSize, posterRequestFor, studioRenderOptions } from './PosterStudioSheet';
 
 vi.mock('react-native', () => ({
@@ -83,5 +85,35 @@ describe('poster studio helpers', () => {
     expect(
       studioRenderOptions({ exhibit: 'fries', format: 'quadrat', wall: 'tag', werkschild: false, zahlen: true, name: false, abstrakt: true }, 'en'),
     ).toEqual({ wall: 'tag', werkschild: false, zahlen: true, name: false, abstrakt: true, locale: 'en', mode: 'poster', format: 'quadrat' });
+  });
+});
+
+describe('story stage', () => {
+  const none = { top: 0, bottom: 0, left: 0, right: 0 };
+
+  it('stacks the chrome above and below the stage in portrait', () => {
+    const stage = storyStage({ width: 412, height: 915 }, { ...none, top: 24, bottom: 24 }, 2.625);
+    expect(stage).toMatchObject({ layout: 'stacked', width: 406, height: 721 });
+  });
+
+  it('moves the chrome beside the stage in landscape instead of failing', () => {
+    for (const window of [{ width: 800, height: 360 }, { width: 915, height: 412 }]) {
+      const stage = storyStage(window, none, 2.625);
+      expect(stage.layout).toBe('side');
+      expect(stage.width).toBeGreaterThanOrEqual(160);
+      if (stage.layout !== 'too_small') expect(stage.height).toBeLessThanOrEqual(window.height);
+    }
+  });
+
+  it('reports a window too small for any legible stage instead of throwing', () => {
+    expect(storyStage({ width: 300, height: 240 }, none, 2)).toMatchObject({ layout: 'too_small' });
+  });
+});
+
+describe('Hörjahr year chips', () => {
+  it('always offers the selected year, newest first', () => {
+    expect(hoerjahrChipYears([2026], 2027)).toEqual([2027, 2026]);
+    expect(hoerjahrChipYears([2026, 2025], 2025)).toEqual([2026, 2025]);
+    expect(hoerjahrChipYears([], 2027)).toEqual([2027]);
   });
 });

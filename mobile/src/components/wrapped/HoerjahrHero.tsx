@@ -28,6 +28,15 @@ export interface HoerjahrHeroProps {
 const MONO = 'monospace';
 
 /**
+ * Year chips, newest first. The selected year is always among them even before it has plays
+ * (the current year in early January), so the row never hides the way back to a finished year.
+ */
+export function hoerjahrChipYears(years: readonly number[], selectedYear: number): number[] {
+  const all = years.includes(selectedYear) ? [...years] : [...years, selectedYear];
+  return all.sort((a, b) => b - a);
+}
+
+/**
  * The Insights entry to the Hörjahr exhibition: a gallery invitation on the exhibition's own wall
  * colour with the five pigments of the year, the edition label and a year row (§6.2).
  */
@@ -44,7 +53,8 @@ export function HoerjahrHero({
   onRetry,
 }: HoerjahrHeroProps) {
   const t = (key: string, values: Record<string, string | number> = {}) => tx(key, values, locale);
-  const wall = exhibition?.palette.walls.nacht;
+  const wall = exhibition === undefined ? undefined : exhibition.palette.walls[exhibition.palette.default_wall];
+  const chipYears = years === null ? null : hoerjahrChipYears(years, selectedYear);
   const ready = exhibition !== undefined && problem === null;
   const cardStyle = [styles.card, wall ? { backgroundColor: wall.bg, borderColor: wall.muted } : null];
   const ink = wall?.ink ?? colors.textPrimary;
@@ -72,7 +82,7 @@ export function HoerjahrHero({
           <View testID="hoerjahr-hero-pigments" style={styles.pigmentRow} accessible={false}>
             {exhibition.palette.pigments.map((pigment) => (
               <View key={pigment.idx} style={styles.pigment}>
-                <View style={[styles.pigmentChip, { backgroundColor: pigment.on_wall.nacht }]} />
+                <View style={[styles.pigmentChip, { backgroundColor: pigment.on_wall[exhibition.palette.default_wall] }]} />
                 <AppText variant="micro" style={[styles.mono, { color: muted }]} numberOfLines={1}>
                   {`${pigment.share_pct}%`}
                 </AppText>
@@ -138,14 +148,14 @@ export function HoerjahrHero({
         </View>
       )}
 
-      {years !== null && years.length > 1 ? (
+      {chipYears !== null && chipYears.length > 1 ? (
         <View
           testID="hoerjahr-hero-years"
           style={styles.yearRow}
           accessibilityRole="radiogroup"
           accessibilityLabel={t('chrome.yearsLabel')}
         >
-          {years.map((year) => {
+          {chipYears.map((year) => {
             const selected = year === selectedYear;
             return (
               <Pressable

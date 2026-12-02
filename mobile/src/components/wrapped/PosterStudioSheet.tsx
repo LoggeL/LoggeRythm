@@ -342,15 +342,16 @@ function PosterStudioSession({ exhibition, snapshotId, locale, onClose }: Omit<P
       }),
     [exhibition],
   );
-  const [settings, setSettings] = useState<StudioSettings>({
-    exhibit: 'vernissage',
+  // Defaults match the web Druckstudio (§7.4): the Finissage on the exhibition's own wall.
+  const [settings, setSettings] = useState<StudioSettings>(() => ({
+    exhibit: 'finissage',
     format: 'story',
-    wall: 'nacht',
+    wall: exhibition.palette.default_wall,
     werkschild: true,
     zahlen: true,
     name: true,
     abstrakt: false,
-  });
+  }));
   const [thumbs, setThumbs] = useState<Record<string, ImageState>>({});
   const [preview, setPreview] = useState<ImageState>({ status: 'pending' });
   const [sharing, setSharing] = useState(false);

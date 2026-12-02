@@ -8,17 +8,26 @@ import type { PaintEnv } from "../scene";
 import type { ExFiveEntry } from "../contract";
 import { altText, baseCopy, need, type Painter } from "./common";
 
+/**
+ * Step n−1 is the guess board only when the Ohrwurm (which reveals the guess) is on show; without
+ * it the countdown simply runs on to #1. The Android painter applies the same rule.
+ */
+export function fuenfHasGuess(data: PaintEnv["data"]): boolean {
+  return data.ohrwurm !== null;
+}
+
 export function fuenfEntryForStep(env: PaintEnv): ExFiveEntry {
   const f = need(env.data.die_fuenf, "die_fuenf");
   const n = f.entries.length;
   const step = env.opts.step;
-  if (step < 0 || step > n - 2) throw new Error(`Hörjahr: Die Fünf hat keinen Countdown-Schritt ${step}.`);
+  const last = fuenfHasGuess(env.data) ? n - 2 : n - 1;
+  if (step < 0 || step > last) throw new Error(`Hörjahr: Die Fünf hat keinen Countdown-Schritt ${step}.`);
   return f.entries[n - 1 - step];
 }
 
 export function isGuessBoard(env: PaintEnv): boolean {
   const f = need(env.data.die_fuenf, "die_fuenf");
-  return env.opts.step === f.entries.length - 1;
+  return fuenfHasGuess(env.data) && env.opts.step === f.entries.length - 1;
 }
 
 /** Candidate rects of the guess board, in `guess_ranks` order (shared with the GuessBoard overlay). */
@@ -180,8 +189,8 @@ export const dieFuenf: Painter = {
       ctx.restore();
     }
     // Step dots
-    const n = f.entries.length;
-    for (let i = 0; i < n - 1; i++) {
+    const countdownSteps = fuenfHasGuess(env.data) ? f.entries.length - 1 : f.entries.length;
+    for (let i = 0; i < countdownSteps; i++) {
       ctx.fillStyle = i === opts.step ? colors.ink : rgba(colors.muted, 0.4);
       ctx.beginPath();
       ctx.arc(A.x + 8 * u + i * 22 * u, A.y + 290 * u, 5 * u, 0, Math.PI * 2);

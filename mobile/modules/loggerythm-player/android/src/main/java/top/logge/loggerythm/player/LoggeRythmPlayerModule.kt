@@ -1,6 +1,8 @@
 package top.logge.loggerythm.player
 
 import android.content.ComponentName
+import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -297,6 +299,7 @@ class LoggeRythmPlayerModule(
   private val wrappedExport = LoggeRythmWrappedExport(
     reactContext.cacheDir,
     LoggeRythmWrappedImages(artworkPaletteExtractor),
+    wrappedBuildStamp(reactContext),
   )
   private val deviceVolumeController = LoggeRythmDeviceVolumeController(
     context = reactContext.applicationContext,
@@ -952,7 +955,7 @@ class LoggeRythmPlayerModule(
                 },
               )
             },
-            onFailure = { error -> reject(promise, error) },
+            onFailure = { error -> reject(promise, wrappedFailure(error)) },
           )
         }
       }
@@ -977,6 +980,16 @@ class LoggeRythmPlayerModule(
     return value.toInt()
   }
 
+  /**
+   * Any Hörjahr failure reaches JS with its own message: an unexpected throwable (a painter check,
+   * a geometry `require`, OOM …) becomes a [LoggeRythmWrappedException] naming its class and message
+   * instead of the generic `player-operation-failed`.
+   */
+  private fun wrappedFailure(error: Throwable): Throwable = when (error) {
+    is LoggeRythmWrappedException, is PlayerProtocolException -> error
+    else -> LoggeRythmWrappedException("wrapped-failed", "wrapped: ${error.javaClass.simpleName}: ${error.message ?: "(no message)"}")
+  }
+
   private fun runWrapped(promise: Promise, work: () -> Any?) {
     if (invalidated.get()) {
       reject(promise, PlayerProtocolException("player-module-invalidated"))
@@ -990,7 +1003,7 @@ class LoggeRythmPlayerModule(
         }
         val outcome = runCatching(work)
         mainHandler.post {
-          outcome.fold(onSuccess = { value -> promise.resolve(value) }, onFailure = { error -> reject(promise, error) })
+          outcome.fold(onSuccess = { value -> promise.resolve(value) }, onFailure = { error -> reject(promise, wrappedFailure(error)) })
         }
       }
     } catch (error: Exception) {
@@ -2273,6 +2286,15 @@ class LoggeRythmPlayerModule(
     const val DEVICE_VOLUME_EVENT = "LoggeRythmDeviceVolume"
     private const val SNAPSHOT_SCHEMA_VERSION = 1
     private const val MAX_JS_SAFE_INTEGER = 9_007_199_254_740_991L
+    /** versionCode + install time: frames painted by another build of the app are never reused. */
+    private fun wrappedBuildStamp(context: Context): String {
+      @Suppress("DEPRECATION")
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      @Suppress("DEPRECATION")
+      val versionCode = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+      return "v$versionCode.${info.lastUpdateTime}"
+    }
+
     private val SAFE_CODE = Regex("[a-z][a-z0-9-]{1,63}")
   }
 }

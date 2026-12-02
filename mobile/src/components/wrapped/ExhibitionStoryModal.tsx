@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Modal,
   PanResponder,
@@ -56,6 +57,12 @@ import { GuessOverlay } from './GuessOverlay';
 const MAX_RENDER_WIDTH = 1080;
 const TOP_BAR_DP = 56;
 const BOTTOM_BAR_DP = 88;
+/** Landscape / split screen: width of the chrome column beside the stage. */
+const SIDE_PANEL_DP = 200;
+/** Vertical breathing room above and below the stage in the side layout. */
+const SIDE_STAGE_GAP_DP = 8;
+/** Below this stage width the painted type would be illegible. */
+const MIN_STAGE_DP = 160;
 /** No painted text below 10 dp on screen (§4.2). */
 const MIN_TEXT_DP = 10;
 
@@ -64,15 +71,32 @@ type RenderEntry =
   | { status: 'ready'; result: RenderedFrames }
   | { status: 'error'; message: string };
 
-/** The 9:16 stage that fits between the chrome bars, in dp, plus its render size in px. */
-export function storyStage(window: { width: number; height: number }, insets: { top: number; bottom: number }, pixelRatio: number) {
-  const availableH = window.height - insets.top - insets.bottom - TOP_BAR_DP - BOTTOM_BAR_DP;
-  const width = Math.floor(Math.min(window.width, (availableH * 9) / 16));
+export type StoryStage =
+  | { layout: 'stacked' | 'side'; width: number; height: number; pxW: number; pxH: number; pxPerDp: number }
+  | { layout: 'too_small'; width: number };
+
+/**
+ * The 9:16 stage in dp, plus its render size in px. Portrait puts the chrome bars above and below
+ * the stage (`stacked`); landscape and split screen put them in a column beside it (`side`),
+ * whichever gives the larger stage. A rotated phone is an ordinary state, so a window too small
+ * for either is reported as `too_small` (shown inline), never thrown during render.
+ */
+export function storyStage(
+  window: { width: number; height: number },
+  insets: { top: number; bottom: number; left: number; right: number },
+  pixelRatio: number,
+): StoryStage {
+  const innerW = window.width - insets.left - insets.right;
+  const innerH = window.height - insets.top - insets.bottom;
+  const stackedW = Math.floor(Math.min(innerW, ((innerH - TOP_BAR_DP - BOTTOM_BAR_DP) * 9) / 16));
+  const sideW = Math.floor(Math.min(innerW - SIDE_PANEL_DP, ((innerH - 2 * SIDE_STAGE_GAP_DP) * 9) / 16));
+  const layout = stackedW >= sideW ? 'stacked' : 'side';
+  const width = Math.max(stackedW, sideW);
+  if (width < MIN_STAGE_DP) return { layout: 'too_small', width };
   const height = Math.floor((width * 16) / 9);
-  if (width < 160) throw new Error(`Hörjahr stage too small (${window.width}×${window.height} dp)`);
   const pxW = Math.min(MAX_RENDER_WIDTH, Math.round(width * pixelRatio));
   const pxH = Math.round((pxW * 16) / 9);
-  return { width, height, pxW, pxH, pxPerDp: pxW / width };
+  return { layout, width, height, pxW, pxH, pxPerDp: pxW / width };
 }
 
 /** Key of one render: an item in one run, with the guess outcome for the Ohrwurm. */
@@ -85,8 +109,9 @@ export function renderKey(item: StoryItem, run: number, guess: StoryState['guess
 export interface ExhibitionStoryViewProps {
   locale: AppLocale;
   wall: { bg: string; ink: string; muted: string };
-  topInset: number;
-  bottomInset: number;
+  insets: { top: number; bottom: number; left: number; right: number };
+  /** `side`: chrome in a column beside the stage (landscape, split screen). */
+  layout: 'stacked' | 'side';
   stage: { width: number; height: number };
   segments: number;
   segmentIndex: number;
@@ -110,8 +135,8 @@ export interface ExhibitionStoryViewProps {
 export function ExhibitionStoryView({
   locale,
   wall,
-  topInset,
-  bottomInset,
+  insets,
+  layout,
   stage,
   segments,
   segmentIndex,
@@ -127,8 +152,8 @@ export function ExhibitionStoryView({
   onAccessibilityAction,
 }: ExhibitionStoryViewProps) {
   const t = (key: string, values: Record<string, string | number> = {}) => tx(key, values, locale);
-  return (
-    <View testID="story-root" style={[styles.root, { backgroundColor: wall.bg, paddingTop: topInset, paddingBottom: bottomInset }]}>
+  const side = layout === 'side';
+  const topBar = (
       <View style={styles.topBar}>
         <View
           testID="story-progress"
@@ -165,8 +190,9 @@ export function ExhibitionStoryView({
           <AppIcon name="close" size={24} color={wall.ink} />
         </Pressable>
       </View>
-
-      <View style={styles.stageRow}>
+  );
+  const stageNode = (
+      <View style={side ? styles.stageSide : styles.stageRow}>
         <Animated.View
           testID="story-stage"
           {...panHandlers}
@@ -211,7 +237,8 @@ export function ExhibitionStoryView({
           {guess}
         </Animated.View>
       </View>
-
+  );
+  const bottomBar = (
       <View style={styles.bottomBar}>
         {finissage !== null ? (
           <View testID="story-finissage-actions" style={styles.finActions}>
@@ -262,6 +289,70 @@ export function ExhibitionStoryView({
           </AppText>
         ) : null}
       </View>
+  );
+  return (
+    <View
+      testID="story-root"
+      style={[
+        styles.root,
+        side ? styles.rootSide : null,
+        { backgroundColor: wall.bg, paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
+      {side ? (
+        <>
+          {stageNode}
+          <View testID="story-side-panel" style={styles.sidePanel}>
+            {topBar}
+            {bottomBar}
+          </View>
+        </>
+      ) : (
+        <>
+          {topBar}
+          {stageNode}
+          {bottomBar}
+        </>
+      )}
+    </View>
+  );
+}
+
+/** The window cannot fit a legible stage (tiny split screen): say so, keep the way out. */
+export function ExhibitionStoryTooSmall({
+  locale,
+  wall,
+  insets,
+  onClose,
+}: {
+  locale: AppLocale;
+  wall: { bg: string; ink: string; muted: string };
+  insets: { top: number; bottom: number; left: number; right: number };
+  onClose: () => void;
+}) {
+  return (
+    <View
+      testID="story-too-small"
+      style={[
+        styles.root,
+        styles.tooSmall,
+        { backgroundColor: wall.bg, paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
+      <AppText variant="callout" style={{ color: wall.ink, textAlign: 'center' }}>
+        {tx('chrome.tooSmall', {}, locale)}
+      </AppText>
+      <Pressable
+        testID="story-close"
+        accessibilityRole="button"
+        accessibilityLabel={tx('chrome.close', {}, locale)}
+        onPress={onClose}
+        style={({ pressed }) => [styles.action, { borderColor: wall.muted }, pressed ? styles.pressed : null]}
+      >
+        <AppText variant="label" style={{ color: wall.ink }}>
+          {tx('chrome.close', {}, locale)}
+        </AppText>
+      </Pressable>
     </View>
   );
 }
@@ -299,31 +390,44 @@ export function ExhibitionStoryModal({ visible, exhibition, snapshotId, locale, 
 }
 
 /**
- * Story gestures (§6.2): tap thirds, hold-to-pause after TAP_MAX_MS, swipe down to close. The
- * grant lives in this closure; durations come from the touch events' own timestamps.
+ * The live touch of the story stage. It lives once per session, outside the responder, so a
+ * responder rebuilt by a re-render (a new onClose, a rotation) still sees the touch that began on
+ * its predecessor and its pending hold timer.
+ */
+class StoryTouch {
+  private grant: { at: number; x: number; holdTimer: ReturnType<typeof setTimeout> } | null = null;
+
+  start(at: number, x: number, onHold: () => void): void {
+    this.end();
+    this.grant = { at, x, holdTimer: setTimeout(onHold, TAP_MAX_MS) };
+  }
+
+  end(): { at: number; x: number } | null {
+    const started = this.grant;
+    this.grant = null;
+    if (started !== null) clearTimeout(started.holdTimer);
+    return started;
+  }
+}
+
+/**
+ * Story gestures (§6.2): tap thirds, hold-to-pause after TAP_MAX_MS, swipe down to close.
+ * Durations come from the touch events' own timestamps.
  */
 function createStoryResponder(input: {
   width: number;
+  touch: StoryTouch;
   onClose: () => void;
   dispatch: (action: StoryAction) => void;
 }) {
-  let grant: { at: number; x: number; holdTimer: ReturnType<typeof setTimeout> } | null = null;
-  const endGrant = () => {
-    const started = grant;
-    grant = null;
-    if (started !== null) clearTimeout(started.holdTimer);
-    return started;
-  };
   return PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 8,
     onPanResponderGrant: (event) => {
-      endGrant();
-      const holdTimer = setTimeout(() => input.dispatch({ type: 'hold' }), TAP_MAX_MS);
-      grant = { at: event.nativeEvent.timestamp, x: event.nativeEvent.locationX, holdTimer };
+      input.touch.start(event.nativeEvent.timestamp, event.nativeEvent.locationX, () => input.dispatch({ type: 'hold' }));
     },
     onPanResponderRelease: (event, g) => {
-      const started = endGrant();
+      const started = input.touch.end();
       if (started === null) throw new Error('Hörjahr story: touch released without a grant');
       const gesture = classifyStoryGesture({
         dx: g.dx,
@@ -338,7 +442,7 @@ function createStoryResponder(input: {
       else input.dispatch({ type: 'release' });
     },
     onPanResponderTerminate: () => {
-      endGrant();
+      input.touch.end();
       input.dispatch({ type: 'release' });
     },
   });
@@ -354,20 +458,36 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function ExhibitionStorySession({
+function ExhibitionStorySession(props: Omit<ExhibitionStoryModalProps, 'visible'>) {
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const stage = useMemo(() => storyStage(window, insets, PixelRatio.get()), [window, insets]);
+  if (stage.layout === 'too_small') {
+    return (
+      <ExhibitionStoryTooSmall
+        locale={props.locale}
+        wall={props.exhibition.palette.walls[props.exhibition.palette.default_wall]}
+        insets={insets}
+        onClose={props.onClose}
+      />
+    );
+  }
+  return <ExhibitionStoryPlayer {...props} stage={stage} insets={insets} />;
+}
+
+function ExhibitionStoryPlayer({
   exhibition,
   snapshotId,
   locale,
   onClose,
   onOpenStudio,
-}: Omit<ExhibitionStoryModalProps, 'visible'>) {
+  stage,
+  insets,
+}: Omit<ExhibitionStoryModalProps, 'visible'> & {
+  stage: Exclude<StoryStage, { layout: 'too_small' }>;
+  insets: { top: number; bottom: number; left: number; right: number };
+}) {
   const reducedMotion = useReducedMotion();
-  const window = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const stage = useMemo(
-    () => storyStage(window, insets, PixelRatio.get()),
-    [window, insets],
-  );
   const plan: StoryPlan = useMemo(() => buildStoryPlan(exhibition), [exhibition]);
   const [state, dispatch] = useReducer(
     (current: StoryState, action: StoryAction) => storyReducer(plan, current, action),
@@ -378,11 +498,13 @@ function ExhibitionStorySession({
   const bpm = exhibition.tempo_clock.bpm;
   const beat = beatMsFor(bpm);
   const timing = itemTiming(item, bpm, reducedMotion);
-  const wall = exhibition.palette.walls.nacht;
+  // The exhibition's own wall (§4.4): „tag“ unless the year was listened to mostly at night.
+  const wallId = exhibition.palette.default_wall;
+  const wall = exhibition.palette.walls[wallId];
 
   const baseOptions = useMemo<Omit<RenderOptions, 'step' | 'guessResult' | 'guessedTrack'>>(
     () => ({
-      wall: 'nacht',
+      wall: wallId,
       werkschild: true,
       zahlen: true,
       name: true,
@@ -392,7 +514,7 @@ function ExhibitionStorySession({
       format: 'story',
       minTextPx: Math.round(MIN_TEXT_DP * stage.pxPerDp),
     }),
-    [locale, stage.pxPerDp],
+    [locale, stage.pxPerDp, wallId],
   );
 
   // ----------------------------------------------------------------- frame renders
@@ -512,10 +634,23 @@ function ExhibitionStorySession({
     return () => fade.stop();
   }, [state.index, state.run, stageOpacity, timing.crossfadeMs]);
 
+  // ----------------------------------------------------------------- app state
+  // Leaving the app pauses the story like a hold: no exhibit is skipped by an overdue dwell timer
+  // on return, and headless playback tasks cannot advance (and render) it while nobody watches.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      dispatch({ type: next === 'active' ? 'release' : 'hold' });
+    });
+    if (AppState.currentState !== 'active') dispatch({ type: 'hold' });
+    return () => subscription.remove();
+  }, []);
+
   // ----------------------------------------------------------------- gestures
+  const [touch] = useState(() => new StoryTouch());
+  useEffect(() => () => void touch.end(), [touch]);
   const panResponder = useMemo(
-    () => createStoryResponder({ width: stage.width, onClose, dispatch }),
-    [onClose, stage.width],
+    () => createStoryResponder({ width: stage.width, touch, onClose, dispatch }),
+    [onClose, stage.width, touch],
   );
 
   const onAccessibilityAction = useCallback((event: AccessibilityActionEvent) => {
@@ -621,8 +756,8 @@ function ExhibitionStorySession({
     <ExhibitionStoryView
       locale={locale}
       wall={wall}
-      topInset={insets.top}
-      bottomInset={insets.bottom}
+      insets={insets}
+      layout={stage.layout}
       stage={stage}
       segments={plan.segments.length}
       segmentIndex={segmentIndex}
@@ -647,6 +782,19 @@ function ExhibitionStorySession({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  rootSide: {
+    flexDirection: 'row',
+  },
+  sidePanel: {
+    width: SIDE_PANEL_DP,
+    justifyContent: 'space-between',
+  },
+  tooSmall: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
   },
   topBar: {
     height: TOP_BAR_DP,
@@ -684,6 +832,11 @@ const styles = StyleSheet.create({
   },
   stageRow: {
     alignItems: 'center',
+  },
+  stageSide: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stage: {
     overflow: 'hidden',

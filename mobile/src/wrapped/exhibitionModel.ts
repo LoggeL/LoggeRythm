@@ -91,10 +91,19 @@ export interface StoryPlan {
   segments: ExhibitId[];
 }
 
-/** Die Fünf: countdown steps #n … #2 (s = 0..n−2), then the guess board (s = n−1). */
+/**
+ * Die Fünf: countdown steps #n … #2 (s = 0..n−2), then s = n−1. That last step is the guess board
+ * when the Ohrwurm (which reveals the guess) is on show; without it the countdown simply runs on
+ * to #1, so no guess is ever left unanswered. The native painter applies the same rule.
+ */
 export function dieFuenfStepCount(ex: WrappedExhibition): number {
   if (ex.die_fuenf === null) throw new Error('die_fuenf payload is missing');
   return ex.die_fuenf.entries.length;
+}
+
+/** Whether Die Fünf ends on the guess board (only when the Ohrwurm can answer it). */
+export function dieFuenfHasGuess(ex: WrappedExhibition): boolean {
+  return ex.ohrwurm !== null;
 }
 
 /** Rank shown at countdown step s. */
@@ -117,6 +126,7 @@ export function buildStoryPlan(ex: WrappedExhibition): StoryPlan {
     segments.push(state.id);
     if (state.id === 'die_fuenf') {
       const n = dieFuenfStepCount(ex);
+      const withGuess = dieFuenfHasGuess(ex);
       for (let step = 0; step <= n - 1; step += 1) {
         items.push({
           kind: 'exhibit',
@@ -124,7 +134,7 @@ export function buildStoryPlan(ex: WrappedExhibition): StoryPlan {
           id: 'die_fuenf',
           number: state.number,
           step,
-          guessBoard: step === n - 1,
+          guessBoard: withGuess && step === n - 1,
         });
       }
     } else {

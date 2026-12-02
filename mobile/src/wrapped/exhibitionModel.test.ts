@@ -75,6 +75,18 @@ describe('story plan', () => {
     expect(nativeItemId(item('die_fuenf:2'))).toBe('die_fuenf');
   });
 
+  it('runs Die Fünf on to #1 without a guess when no Ohrwurm can answer it', () => {
+    const noOhrwurm = {
+      ...exhibition,
+      ohrwurm: null,
+      exhibits: exhibition.exhibits.map((state) => (state.id === 'ohrwurm' ? { ...state, available: false } : state)),
+    };
+    const items = buildStoryPlan(noOhrwurm).items.filter((entry) => entry.kind === 'exhibit' && entry.id === 'die_fuenf');
+    expect(items).toHaveLength(5);
+    expect(items.every((entry) => entry.kind === 'exhibit' && !entry.guessBoard)).toBe(true);
+    expect(itemTiming(items[4], 120, false).dwellMs).not.toBeNull();
+  });
+
   it('maps interstitials onto the next exhibit segment', () => {
     expect(segmentIndexFor(plan, 1)).toBe(1);
     expect(segmentIndexFor(plan, 0)).toBe(0);
