@@ -175,6 +175,10 @@ export function RadioRoute() {
   return <RadioScreen />;
 }
 
+function openListeningHistory() {
+  rootNavigation.navigate('ListeningHistory');
+}
+
 export function LibraryRoute({ navigation }: SectionProps<'Library'>) {
   useLocaleRevision();
   const { onOpenPlaylist, onOpenAlbum, onOpenArtist, onOpenFolder } =
@@ -185,6 +189,7 @@ export function LibraryRoute({ navigation }: SectionProps<'Library'>) {
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
       onOpenFolder={onOpenFolder}
+      onOpenHistory={openListeningHistory}
     />
   );
 }

@@ -10,7 +10,7 @@ import { LibrarySectionHeader } from '../components/library/LibrarySection';
 import { LIBRARY_SECTION_ORDER } from '../components/library/LibraryVirtualizedList';
 import { libraryQuerySectionState } from '../components/library/librarySectionState';
 import type { SavedAlbum } from '../data/savedAlbums';
-import { LibraryDownloadsList, LibraryLikedTrackRow } from './LibraryScreen';
+import { LibraryDownloadsList, LibraryLikedTrackRow, showLibrarySection } from './LibraryScreen';
 import { libraryStrings } from './libraryStrings';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
@@ -291,6 +291,50 @@ describe('LibraryDownloadsList', () => {
       .toContain(libraryStrings.library.noDownloads);
     expect(byTestID(unavailable, 'library-downloads-unavailable').props)
       .toMatchObject({ accessibilityRole: 'alert', accessibilityLiveRegion: 'polite' });
+  });
+});
+
+describe('Library "Zuletzt gehört" opens the listening history', () => {
+  it('has no "Zuletzt gehört" filter chip; six chips remain', () => {
+    const bar = LibraryFilterBar({ filter: 'all', onChange: vi.fn() });
+    const ids = elements(bar)
+      .filter((node) => typeof node.type === 'string')
+      .map((node) => node.props.testID)
+      .filter((id): id is string => typeof id === 'string' && id.startsWith('library-filter-'));
+
+    expect(ids).not.toContain('library-filter-recent');
+    expect(ids).toEqual([
+      'library-filter-all',
+      'library-filter-playlists',
+      'library-filter-albums',
+      'library-filter-liked',
+      'library-filter-downloads',
+      'library-filter-following',
+    ]);
+    // The overview preview section itself stays.
+    expect(LIBRARY_SECTION_ORDER).toContain('recent');
+  });
+
+  it('"Alle anzeigen" on "Zuletzt gehört" opens the history instead of filtering', () => {
+    const setFilter = vi.fn();
+    const onOpenHistory = vi.fn();
+
+    showLibrarySection('recent', { setFilter, onOpenHistory });
+
+    expect(onOpenHistory).toHaveBeenCalledOnce();
+    expect(setFilter).not.toHaveBeenCalled();
+  });
+
+  it('"Alle anzeigen" on every other section focuses that section filter', () => {
+    for (const id of LIBRARY_SECTION_ORDER.filter((section) => section !== 'recent')) {
+      const setFilter = vi.fn();
+      const onOpenHistory = vi.fn();
+
+      showLibrarySection(id, { setFilter, onOpenHistory });
+
+      expect(setFilter).toHaveBeenCalledExactlyOnceWith(id);
+      expect(onOpenHistory).not.toHaveBeenCalled();
+    }
   });
 });
 

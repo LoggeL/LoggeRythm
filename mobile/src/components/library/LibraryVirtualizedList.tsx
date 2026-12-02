@@ -39,10 +39,20 @@ export const LIBRARY_SECTION_ORDER = [
 
 export type LibrarySectionId = (typeof LIBRARY_SECTION_ORDER)[number];
 
-/** `all` lists every section; a section id focuses the list on that one section. */
-export type LibraryFilter = 'all' | LibrarySectionId;
+/**
+ * Sections that get their own filter chip. "Zuletzt gehört" stays a 5-row preview in
+ * the overview only; its "show all" opens the full listening history instead of a
+ * truncated filter view (stats.recent is capped server-side).
+ */
+export type LibraryFilterSectionId = Exclude<LibrarySectionId, 'recent'>;
 
-export const LIBRARY_FILTER_ORDER: readonly LibraryFilter[] = ['all', ...LIBRARY_SECTION_ORDER];
+export const LIBRARY_FILTER_ORDER = [
+  'all',
+  ...LIBRARY_SECTION_ORDER.filter((id): id is LibraryFilterSectionId => id !== 'recent'),
+] as const;
+
+/** `all` lists every section; a section id focuses the list on that one section. */
+export type LibraryFilter = (typeof LIBRARY_FILTER_ORDER)[number];
 
 export interface LibraryFolderGroup {
   folder: PlaylistFolder;

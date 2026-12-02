@@ -15,6 +15,7 @@ import {
 } from './librarySectionState';
 import {
   createLibraryListSections,
+  LIBRARY_FILTER_ORDER,
   LIBRARY_SECTION_ORDER,
   LibraryVirtualizedList,
   libraryListItemKey,
@@ -260,7 +261,8 @@ describe('Library virtualized presentation', () => {
     }, { downloadsEmpty: true });
 
     expect(createLibraryListSections(collections(), allEmpty)).toEqual([]);
-    for (const id of LIBRARY_SECTION_ORDER) {
+    for (const id of LIBRARY_FILTER_ORDER) {
+      if (id === 'all') continue;
       // A focused chip keeps its empty state (e.g. "create playlist").
       expect(createLibraryListSections(collections(), allEmpty, { filter: id })
         .map((section) => section.id)).toEqual([id]);
@@ -300,9 +302,11 @@ describe('Library virtualized presentation', () => {
   it('uses occurrence-aware keys for duplicate play and history rows', () => {
     const liked = createLibraryListSections(collections(), presentations(), { filter: 'liked' })[0]
       .data;
-    const recentItems = createLibraryListSections(collections(), presentations(), {
-      filter: 'recent',
-    })[0].data;
+    // "Zuletzt gehört" has no filter chip; without a previewCount the overview lists it fully.
+    const recentSection = createLibraryListSections(collections(), presentations())
+      .find((section) => section.id === 'recent');
+    if (recentSection === undefined) throw new Error('overview is missing the recent section');
+    const recentItems = recentSection.data;
     const keys = [...liked, ...recentItems].map(libraryListItemKey);
 
     expect(keys).toEqual([
@@ -317,14 +321,15 @@ describe('Library virtualized presentation', () => {
 
   it('focuses one section and lists it completely when a filter chip is selected', () => {
     const sections = createLibraryListSections(collections(), presentations(), {
-      filter: 'recent',
+      filter: 'liked',
       previewCount: 1,
     });
 
-    expect(sections.map((section) => section.id)).toEqual(['recent']);
+    expect(sections.map((section) => section.id)).toEqual(['liked']);
     expect(sections[0].data.map(libraryListItemKey)).toEqual([
-      'recent:duplicate:0',
-      'recent:duplicate:1',
+      'liked:collection',
+      'liked:duplicate:0',
+      'liked:duplicate:1',
     ]);
     expect(sections[0].truncated).toBe(false);
   });

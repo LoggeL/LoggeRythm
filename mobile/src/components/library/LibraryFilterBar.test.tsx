@@ -15,10 +15,14 @@ vi.mock('react-native', () => ({
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 
 describe('LibraryFilterBar', () => {
-  it('offers the overview first and then one tab per section in product order', () => {
+  it('offers the overview first and then one tab per section except "Zuletzt gehört" in product order', () => {
     const bar = LibraryFilterBar({ filter: 'all', onChange: vi.fn() });
 
-    expect(LIBRARY_FILTER_ORDER).toEqual(['all', ...LIBRARY_SECTION_ORDER]);
+    expect(LIBRARY_FILTER_ORDER).toEqual(['all', 'playlists', 'albums', 'liked', 'downloads', 'following']);
+    expect(LIBRARY_FILTER_ORDER).toEqual([
+      'all',
+      ...LIBRARY_SECTION_ORDER.filter((id) => id !== 'recent'),
+    ]);
     expect(byTestId(bar, 'library-filters').props).toMatchObject({
       horizontal: true,
       accessibilityRole: 'tablist',
