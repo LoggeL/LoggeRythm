@@ -17,6 +17,7 @@ import {
   type ExFiveEntry,
   type ExFluss,
   type ExFries,
+  type ExFinissage,
   type ExGap,
   type ExhibitId,
   type ExhibitState,
@@ -38,6 +39,9 @@ import {
   type ExSpan,
   type ExStar,
   type ExSternbild,
+  type ExSummary,
+  type ExSummaryArtist,
+  type ExSummaryTrack,
   type ExTotals,
   type ExTrack,
   type ExTrait,
@@ -64,6 +68,20 @@ export class ExhibitionContractError extends Error {
     super(`wrapped.${path}: ${problem}`);
     this.name = 'ExhibitionContractError';
     this.path = path;
+  }
+}
+
+/** Minimum payload revision this client draws (additive fields such as `finissage.summary`). */
+export const MIN_EXHIBITION_REVISION = 2;
+
+/** The server answered with an exhibition built before the fields this client needs existed. */
+export class ExhibitionRevisionError extends ExhibitionContractError {
+  constructor(found: number | null) {
+    super('root.revision', `below ${MIN_EXHIBITION_REVISION}`);
+    this.name = 'ExhibitionRevisionError';
+    this.message =
+      `Hörjahr: Der Server liefert eine ältere Ausstellung (Revision ${found === null ? 'fehlt' : found}); ` +
+      'bitte später erneut laden.';
   }
 }
 
@@ -288,6 +306,8 @@ function decodePigment(v: unknown, p: string): ExPigment {
     pigment_id: r.str('pigment_id'),
     name_de: r.str('name_de'),
     name_en: r.str('name_en'),
+    plain_de: r.str('plain_de'),
+    plain_en: r.str('plain_en'),
     hex: r.hex('hex'),
     oklch: [oklch[0], oklch[1], oklch[2]],
     on_wall: r.sub('on_wall', decodePerWall),
@@ -905,6 +925,25 @@ function validateInvariants(ex: WrappedExhibition): void {
   moment(ex.erster_ton.first, 'erster_ton.first');
   moment(ex.erster_ton.last, 'erster_ton.last');
   moment(ex.finissage.last, 'finissage.last');
+  const summary = ex.finissage.summary;
+  summary.top_artists.forEach((a, i) => {
+    artist(a.artist, `finissage.summary.top_artists[${i}].artist`);
+    if (a.rank !== i + 1) fail(`finissage.summary.top_artists[${i}].rank`, `must be ${i + 1}`);
+    if ((a.picture === null) === (a.picture_error === null)) {
+      fail(`finissage.summary.top_artists[${i}]`, 'exactly one of picture and picture_error must be set');
+    }
+  });
+  summary.top_tracks.forEach((t, i) => {
+    track(t.track, `finissage.summary.top_tracks[${i}].track`);
+    if (t.rank !== i + 1) fail(`finissage.summary.top_tracks[${i}].rank`, `must be ${i + 1}`);
+  });
+  if (summary.listening_min !== Math.floor(ex.totals.listening_sec / 60)) {
+    fail('finissage.summary.listening_min', `must be ${Math.floor(ex.totals.listening_sec / 60)} (totals.listening_sec / 60)`);
+  }
+  if (new Set(ex.palette.pigments.map((pg) => pg.plain_de)).size !== ex.palette.pigments.length) {
+    fail('palette.pigments', 'plain_de must be unique');
+  }
+  if (ex.streaks.longest === null) fail('streaks.longest', 'missing although the year has plays');
   ex.pigment?.tiles.forEach((tile, i) => track(tile.track, `pigment.tiles[${i}].track`));
   if (ex.bohrkern) {
     track(ex.bohrkern.heaviest_day.top_track, 'bohrkern.heaviest_day.top_track');
@@ -966,10 +1005,46 @@ function validateInvariants(ex: WrappedExhibition): void {
   ex.diagnostics.covers_failed.forEach((c, i) => track(c.track, `diagnostics.covers_failed[${i}].track`));
 }
 
+function decodeSummaryArtist(v: unknown, p: string): ExSummaryArtist {
+  const r = reader(v, p);
+  return {
+    artist: r.int('artist', 0),
+    rank: r.int('rank', 1, 5),
+    sec: r.int('sec', 0),
+    plays: r.int('plays', 1),
+    picture: r.nstr('picture'),
+    picture_error: r.nstr('picture_error'),
+  };
+}
+
+function decodeSummaryTrack(v: unknown, p: string): ExSummaryTrack {
+  const r = reader(v, p);
+  return { track: r.int('track', 0), rank: r.int('rank', 1, 5), plays: r.int('plays', 1), sec: r.int('sec', 0) };
+}
+
+function decodeSummary(v: unknown, p: string): ExSummary {
+  const r = reader(v, p);
+  return {
+    listening_min: r.int('listening_min', 0),
+    peak_hour: r.int('peak_hour', 0, 23),
+    top_artists: r.arr('top_artists', decodeSummaryArtist, 1, 5),
+    top_tracks: r.arr('top_tracks', decodeSummaryTrack, 1, 5),
+  };
+}
+
+function decodeFinissage(v: unknown, p: string): ExFinissage {
+  const r = reader(v, p);
+  return { last: r.sub('last', decodeMoment), summary: r.sub('summary', decodeSummary) };
+}
+
 export function decodeWrappedExhibition(value: unknown): WrappedExhibition {
   const r = reader(value, 'root');
   const schemaVersion = r.int('schema_version');
   if (schemaVersion !== 1) fail('root.schema_version', `must be 1 (got ${schemaVersion})`);
+  const root = obj(value, 'root');
+  if (!Object.prototype.hasOwnProperty.call(root, 'revision')) throw new ExhibitionRevisionError(null);
+  const revision = r.int('revision', 0);
+  if (revision < MIN_EXHIBITION_REVISION) throw new ExhibitionRevisionError(revision);
   const unikat = r.str('unikat');
   if (!UNIKAT_RE.test(unikat)) fail('root.unikat', `must be 4 uppercase hex digits (got ${unikat})`);
   const exhibits = r.arr('exhibits', decodeExhibitState, 16, 16);
@@ -980,6 +1055,7 @@ export function decodeWrappedExhibition(value: unknown): WrappedExhibition {
   });
   const ex: WrappedExhibition = {
     schema_version: 1,
+    revision,
     snapshot_id: r.str('snapshot_id'),
     year: r.int('year', 2000, 9999),
     tz: r.str('tz'),
@@ -1020,7 +1096,7 @@ export function decodeWrappedExhibition(value: unknown): WrappedExhibition {
     vernissage: r.sub('vernissage', decodeVernissage),
     erster_ton: r.sub('erster_ton', decodeErsterTon),
     ...optional,
-    finissage: r.sub('finissage', (fv, fp) => ({ last: reader(fv, fp).sub('last', decodeMoment) })),
+    finissage: r.sub('finissage', decodeFinissage),
     diagnostics: r.sub('diagnostics', decodeDiagnostics),
   };
   validateInvariants(ex);

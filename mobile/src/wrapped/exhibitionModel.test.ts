@@ -241,6 +241,6 @@ describe('formatting', () => {
     expect(formatTime('2026-03-14T02:41:00')).toBe('02:41');
     expect(formatTime(161)).toBe('02:41');
     expect(formatDuration(59 * 60, 'de')).toContain('59');
-    expect(editionLabel(exhibition, 'de')).toMatch(/^VORPREMIERE · STAND /);
+    expect(editionLabel(exhibition, 'de')).toMatch(/^STAND \d/u);
   });
 });

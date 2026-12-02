@@ -1,5 +1,5 @@
 import { win } from "../timeline";
-import { t, tn, type StringKey } from "../strings";
+import { t, type StringKey } from "../strings";
 import { fmtDate, fmtDuration, fmtInt, monthName, monthShort, quote } from "../format";
 import { duotoneMatrix, friezeCell, type Rect } from "../geometry";
 import { drawCropped, drawImageSlot, matrixImage, mono } from "../draw";
@@ -36,7 +36,7 @@ export const fries: Painter = {
         .map((s) => t(`fries.season.${s.season}` as StringKey, { title: data.tracks[s.top_track as number].title }));
       for (let i = 0; i < lines.length; i += 2) notes.push(lines.slice(i, i + 2).join(" "));
     }
-    if (f.discovery_month) notes.push(tn("fries.discovery", f.discovery_month.new_artists, { month: monthName(f.discovery_month.month), n: f.discovery_month.new_artists }));
+    if (f.discovery_month) notes.push(t("fries.discovery", { month: monthName(f.discovery_month.month), n: f.discovery_month.new_artists }));
     const elapsed = data.months.filter((m) => m.elapsed).length;
     const foot = imageFailureFootnote(env, data.months.filter((m) => m.top[0]).map((m) => {
       const tr = data.tracks[m.top[0].track];

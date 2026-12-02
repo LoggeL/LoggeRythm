@@ -19,6 +19,11 @@ from pydantic import BaseModel, Field, model_validator
 from .wrapped import WrappedUser
 
 EXHIBITION_SCHEMA_VERSION = 1
+# Payload revision: additive changes within schema_version 1. Old clients
+# ignore the extra fields; new clients require at least this revision. It is
+# also the snapshot cache key (stored in WrappedSnapshot.schema_version), so
+# rows built by an older revision are never served again.
+EXHIBITION_REVISION = 2
 
 ExhibitId = Literal[
     "vernissage",
@@ -167,6 +172,9 @@ class ExPigment(BaseModel):
     pigment_id: str
     name_de: str
     name_en: str
+    # Everyday colour word („Blau“, „Hellblau“), unique across the five pigments.
+    plain_de: str = Field(min_length=1)
+    plain_en: str = Field(min_length=1)
     hex: Hex
     # [L, C, h°]; a fixed-length list (wire-identical to a 3-tuple) because the
     # Android contract generator does not support prefixItems.
@@ -627,8 +635,37 @@ class ExSelbstportraet(BaseModel):
     traits: list[ExTrait] = Field(min_length=3, max_length=3)
 
 
+class ExSummaryArtist(BaseModel):
+    artist: ArtistRef
+    rank: int = Field(ge=1, le=5)
+    sec: Sec
+    plays: int = Field(ge=1)
+    # Exactly one of picture and picture_error is set.
+    picture: str | None
+    picture_error: str | None
+
+
+class ExSummaryTrack(BaseModel):
+    track: TrackRef
+    rank: int = Field(ge=1, le=5)
+    plays: int = Field(ge=1)
+    sec: Sec
+
+
+class ExSummary(BaseModel):
+    """The at-a-glance year card (Finissage), available for every user."""
+
+    listening_min: int = Field(ge=0)  # totals.listening_sec // 60
+    peak_hour: Hour
+    # Salon order (sec desc, plays desc): the first five artists.
+    top_artists: list[ExSummaryArtist] = Field(min_length=1, max_length=5)
+    # Die Fünf / Ohrwurm order (plays desc, sec desc), without the ≥2-plays filter.
+    top_tracks: list[ExSummaryTrack] = Field(min_length=1, max_length=5)
+
+
 class ExFinissage(BaseModel):
     last: ExMoment
+    summary: ExSummary
 
 
 class ExCoverFailure(BaseModel):
@@ -674,6 +711,7 @@ class ExDiagnostics(BaseModel):
 
 class WrappedExhibition(BaseModel):
     schema_version: Literal[1]
+    revision: Literal[2]
     snapshot_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     year: int = Field(ge=2000)
     tz: str = Field(min_length=1, max_length=64)
@@ -823,6 +861,7 @@ def _validate_exhibition(ex: WrappedExhibition) -> None:
     moment("erster_ton.first", e.first)
     moment("erster_ton.last", e.last)
     moment("finissage.last", ex.finissage.last)
+    _validate_summary(ex, track, artist)
     if ex.pigment is not None:
         for i, tile in enumerate(ex.pigment.tiles):
             track(f"pigment.tiles[{i}].track", tile.track)
@@ -937,3 +976,64 @@ def _validate_exhibition(ex: WrappedExhibition) -> None:
             _fail("selbstportraet.axes", f"order must be {AXIS_ORDER}, got {axes}")
     for i, failure in enumerate(ex.diagnostics.covers_failed):
         track(f"diagnostics.covers_failed[{i}].track", failure.track)
+    plain = [p.plain_de for p in ex.palette.pigments]
+    if len(set(plain)) != len(plain):
+        _fail("palette.pigments", f"plain_de must be unique, got {plain}")
+    plain_en = [p.plain_en for p in ex.palette.pigments]
+    if len(set(plain_en)) != len(plain_en):
+        _fail("palette.pigments", f"plain_en must be unique, got {plain_en}")
+    if ex.streaks.longest is None:
+        _fail("streaks.longest", "missing although the year has plays")
+
+
+def _validate_summary(ex: WrappedExhibition, track, artist) -> None:
+    s = ex.finissage.summary
+    if s.listening_min != ex.totals.listening_sec // 60:
+        _fail(
+            "finissage.summary.listening_min",
+            f"expected {ex.totals.listening_sec // 60}, got {s.listening_min}",
+        )
+    want_artists = min(5, ex.totals.unique_artists)
+    if len(s.top_artists) != want_artists:
+        _fail("finissage.summary.top_artists", f"expected {want_artists} entries, got {len(s.top_artists)}")
+    want_tracks = min(5, ex.totals.unique_recordings)
+    if len(s.top_tracks) != want_tracks:
+        _fail("finissage.summary.top_tracks", f"expected {want_tracks} entries, got {len(s.top_tracks)}")
+    for i, a in enumerate(s.top_artists):
+        path = f"finissage.summary.top_artists[{i}]"
+        artist(f"{path}.artist", a.artist)
+        if a.rank != i + 1:
+            _fail(f"{path}.rank", f"expected {i + 1}, got {a.rank}")
+        if (a.picture is None) == (a.picture_error is None):
+            _fail(path, "exactly one of picture and picture_error must be set")
+    for i, t in enumerate(s.top_tracks):
+        path = f"finissage.summary.top_tracks[{i}]"
+        track(f"{path}.track", t.track)
+        if t.rank != i + 1:
+            _fail(f"{path}.rank", f"expected {i + 1}, got {t.rank}")
+    if ex.salon is not None:
+        for i, a in enumerate(s.top_artists):
+            if i >= len(ex.salon.artists):
+                _fail(f"finissage.summary.top_artists[{i}]", "salon has fewer artists than the summary")
+            if a.artist != ex.salon.artists[i].artist:
+                _fail(
+                    f"finissage.summary.top_artists[{i}].artist",
+                    f"must match salon.artists[{i}].artist ({ex.salon.artists[i].artist}), got {a.artist}",
+                )
+    if ex.die_fuenf is not None:
+        for i, entry in enumerate(ex.die_fuenf.entries):
+            if i >= len(s.top_tracks) or entry.track != s.top_tracks[i].track:
+                _fail(
+                    f"finissage.summary.top_tracks[{i}].track",
+                    f"must match die_fuenf.entries[{i}].track ({entry.track})",
+                )
+    if ex.ohrwurm is not None and ex.ohrwurm.track != s.top_tracks[0].track:
+        _fail(
+            "finissage.summary.top_tracks[0].track",
+            f"must match ohrwurm.track ({ex.ohrwurm.track}), got {s.top_tracks[0].track}",
+        )
+    if ex.jahresuhr is not None and ex.jahresuhr.peak_hour != s.peak_hour:
+        _fail(
+            "finissage.summary.peak_hour",
+            f"must match jahresuhr.peak_hour ({ex.jahresuhr.peak_hour}), got {s.peak_hour}",
+        )

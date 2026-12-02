@@ -264,6 +264,7 @@ internal class LoggeRythmWrappedPainter(
   private fun inkOn(hex: String): Int = col(G.inkOn(hex))
 
   private fun pigmentName(idx: Int): String = m.palette.pigments[idx].let { if (de) it.nameDe else it.nameEn }
+  private fun plainName(idx: Int): String = m.palette.pigments[idx].let { if (de) it.plainDe else it.plainEn }
 
   private fun goldShader(r: RectF): Shader = LinearGradient(
     r.left, r.top, r.right, r.bottom,
@@ -403,7 +404,11 @@ internal class LoggeRythmWrappedPainter(
       canvas.drawRect(frame, stroke(withAlpha(muted, 0.4), 2.0 * u))
     }
     val header = mono(32.0, muted)
-    val left = s.t(if (m.vorpremiere) "header.vorpremiere" else "header.title", "year" to m.year)
+    val left = if (m.vorpremiere) {
+      s.t("header.vorpremiere", "year" to m.year, "date" to date(m.cutoffLocal.substring(0, 10)).uppercase())
+    } else {
+      s.t("header.title", "year" to m.year)
+    }
     canvas.drawText(left, box.x.toFloat(), (box.y + 32 * u).toFloat(), header)
     if (o.name) {
       header.textAlign = Paint.Align.RIGHT
@@ -604,7 +609,7 @@ internal class LoggeRythmWrappedPainter(
     val lead = when {
       !o.zahlen -> s.t("vernissage.leadNoCount")
       v.sampled || stride > 1 -> s.t("vernissage.leadSampled", "plays" to n(m.totals.playCount), "yearPhrase" to yearPhrase(), "ppp" to F.oneDecimal(ppp, o.locale))
-      else -> s.t("vernissage.lead", "plays" to n(m.totals.playCount), "yearPhrase" to yearPhrase())
+      else -> s.t("vernissage.lead", "year_phrase" to yearPhrase())
     }
     val subtitle = s.t("vernissage.subtitle", "count" to m.availableCount)
     return ExhibitText(
@@ -620,7 +625,7 @@ internal class LoggeRythmWrappedPainter(
         "days" to s.tn("count.daysCaps", m.totals.activeDays, "n" to n(m.totals.activeDays)),
       ),
       masse = s.t("vernissage.masse", "days" to m.totals.daysInYear),
-      footnotes = if (v.grisaillePct > 0) listOf(s.t("vernissage.footnote", "pct" to v.grisaillePct)) else emptyList(),
+      footnotes = if (v.grisaillePct > 0) listOf(s.t("vernissage.footnote", "grisaille_pct" to v.grisaillePct)) else emptyList(),
       werkschildFrom = 0.85,
       alt = altFor("vernissage", "$title.", subtitle + ".", lead),
     )
@@ -720,7 +725,7 @@ internal class LoggeRythmWrappedPainter(
       ),
     )
     val display = s.t("pigment.display", "pct" to p1.sharePct)
-    val lead = s.t("pigment.lead", "pct" to p1.sharePct, "name" to name)
+    val lead = s.t("pigment.lead", "share_pct" to p1.sharePct, "plain" to plainName(0))
     return ExhibitText(
       items = listOf(TItem(TKind.DISPLAY, display, 0.75, 0.95), TItem(TKind.LEAD, lead, 0.8, 1.0)),
       material = if (o.zahlen) s.t("pigment.material", "covers" to n(m.palette.coversSampled), "pixels" to n(m.palette.coversSampled * 144)) else s.t("pigment.materialNoCount"),
@@ -783,7 +788,7 @@ internal class LoggeRythmWrappedPainter(
       }
       if (labels > 0 && w >= 40 * u) {
         val inkColor = inkOn(pigmentHex(idx))
-        val label = s.t("pigment.field", "name" to pigmentName(idx).uppercase(), "pct" to pig.sharePct)
+        val label = s.t("pigment.field", "plain" to plainName(idx).uppercase(), "share_pct" to pig.sharePct)
         val second = pig.dominantMonth?.let { s.t("pigment.fieldMonth", "month" to month(it).uppercase()) }
         val paint = mono(24.0, inkColor)
         canvas.save()
@@ -805,7 +810,7 @@ internal class LoggeRythmWrappedPainter(
     val b = m.bohrkern ?: throw IllegalStateException("wrapped.bohrkern: payload missing")
     val t = m.totals
     val lead = if (o.zahlen) {
-      s.t("bohrkern.lead", "active" to n(t.activeDays), "total" to n(t.totalDays), "avg" to dur(t.avgActiveDaySec))
+      s.t("bohrkern.lead", "year_phrase" to yearPhrase())
     } else {
       s.t("bohrkern.leadNoCount", "pct" to if (t.totalDays > 0) (t.activeDays * 100.0 / t.totalDays).roundToInt() else 0)
     }
@@ -923,8 +928,8 @@ internal class LoggeRythmWrappedPainter(
 
   private fun jahresuhrText(): ExhibitText {
     val j = m.jahresuhr ?: throw IllegalStateException("wrapped.jahresuhr: payload missing")
-    val display = s.t("jahresuhr.display", "hour" to j.peakHour)
-    val lead = s.t("jahresuhr.lead", "hour" to j.peakHour, "pct" to j.nightSharePct)
+    val display = s.t("jahresuhr.display", "peak_hour" to j.peakHour)
+    val lead = s.t("jahresuhr.lead", "peak_hour" to j.peakHour)
     val lines = buildList {
       j.latestNight?.let { l ->
         add(
@@ -1166,7 +1171,7 @@ internal class LoggeRythmWrappedPainter(
     val lead = if (o.zahlen) s.t("fries.lead", "month" to month(f.busiestMonth), "dur" to dur(busiest.sec)) else s.t("fries.leadNoCount", "month" to month(f.busiestMonth))
     val lines = buildList {
       if (f.discoveryMonth != null && f.discoveryNewArtists != null && o.zahlen) {
-        add(TItem(TKind.LINE, s.tn("fries.discovery", f.discoveryNewArtists, "month" to month(f.discoveryMonth), "n" to n(f.discoveryNewArtists)), 0.85, 1.0))
+        add(TItem(TKind.LINE, s.t("fries.discovery", "month" to month(f.discoveryMonth), "n" to n(f.discoveryNewArtists)), 0.85, 1.0))
       }
       if (!o.abstrakt) {
         f.seasons.forEach { season ->
@@ -1246,9 +1251,9 @@ internal class LoggeRythmWrappedPainter(
     val f = m.fluss ?: throw IllegalStateException("wrapped.fluss: payload missing")
     val loyal = m.artist(f.loyalArtist).name
     val lead = if (o.abstrakt) {
-      s.t("fluss.lead", "artist" to "#1", "months" to f.loyalMonths, "elapsed" to f.monthsElapsed)
+      s.t("fluss.lead", "artist" to "#1", "months" to f.loyalMonths, "months_elapsed" to f.monthsElapsed)
     } else {
-      s.t("fluss.lead", "artist" to loyal, "months" to f.loyalMonths, "elapsed" to f.monthsElapsed)
+      s.t("fluss.lead", "artist" to loyal, "months" to f.loyalMonths, "months_elapsed" to f.monthsElapsed)
     }
     val lines = buildList {
       if (!o.abstrakt) {
@@ -1654,7 +1659,7 @@ internal class LoggeRythmWrappedPainter(
         val label = when {
           o.abstrakt -> "#${portrait.rank}"
           portrait.picture == null -> "${name.uppercase()} · ${s.t("image.portraitMissing")}"
-          o.zahlen -> s.t("salon.plaque", "name" to name.uppercase(), "plays" to n(portrait.plays))
+          o.zahlen -> s.t("salon.plaque", "rank" to portrait.rank, "name" to name.uppercase(), "dur" to dur(portrait.sec))
           else -> s.t("salon.plaqueRank", "name" to name.uppercase(), "rank" to portrait.rank)
         }
         val paint = mono(if (i == 0) 24.0 else 18.0, withAlpha(ink, 0.85 * plaqueE)).apply { textAlign = Paint.Align.CENTER }
@@ -1917,7 +1922,7 @@ internal class LoggeRythmWrappedPainter(
       else -> s.t("ohrwurm.eyebrowNone")
     }
     val heading = if (o.abstrakt) s.t("title.ohrwurm") else s.t("ohrwurm.title", "title" to track.title)
-    val lead = if (o.abstrakt) null else s.t("ohrwurm.lead", "artist" to track.artist, "share" to ow.sharePct)
+    val lead = if (o.abstrakt) null else s.t("ohrwurm.lead", "artist" to track.artist, "plays" to n(ow.plays))
     val facts = buildList {
       if (o.zahlen) add(s.tn("ohrwurm.factOpener", ow.sessionOpenerDays, "n" to n(ow.sessionOpenerDays)))
       add(s.t("ohrwurm.factHour", "h" to ow.topHour))

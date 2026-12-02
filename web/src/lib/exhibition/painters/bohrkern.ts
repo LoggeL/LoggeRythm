@@ -1,6 +1,6 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtHoursNumber, fmtInt, quote } from "../format";
+import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtHoursNumber, fmtInt, quote, yearPhrase } from "../format";
 import { line, measureMono, mono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
@@ -96,7 +96,7 @@ export const bohrkern: Painter = {
       }
     }
     const lead = opts.zahlen
-      ? t("bohrkern.lead", { active_days: fmtInt(tot.active_days), total_days: fmtInt(tot.total_days), avg: fmtDuration(tot.avg_active_day_sec) })
+      ? t("bohrkern.lead", { year_phrase: yearPhrase(data.edition, data.year) })
       : null;
     const hours = fmtHoursNumber(tot.listening_sec);
     return {

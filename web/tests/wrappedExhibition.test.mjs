@@ -309,7 +309,7 @@ test("Die Fünf: guess board first, then the countdown #5…#2; #1 is left to th
   const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 0 });
   const envAt = (step) => scene.makeEnv(s, frame, scene.defaultOptions(data, { step }));
   const board = painters.PAINTERS.die_fuenf.copy(envAt(0));
-  assert.equal(board.title, "Was war deine Nummer 1?");
+  assert.equal(board.title, "Was war dein meistgehörter Song?");
   assert.ok(fuenf.isGuessBoard(envAt(0)));
   const ranks = [1, 2, 3, 4].map((step) => fuenf.fuenfEntryForStep(envAt(step)).rank);
   assert.deepEqual(ranks, [5, 4, 3, 2]);
@@ -331,11 +331,13 @@ test("Ohrwurm reveals #1 with the guess: richtig, or knapp daneben with the rank
   const s = { data, images: images.failedImageBank(images.collectImageUrls(data), "test: keine Bilder"), fonts: { display: "D", sans: "S", mono: "M" } };
   const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 0 });
   const eyebrow = (o) => painters.PAINTERS.ohrwurm.copy(scene.makeEnv(s, frame, scene.defaultOptions(data, o))).eyebrow;
-  assert.equal(eyebrow({ guessResult: "correct", guessedTrack: data.die_fuenf.entries[0].track }), "DEIN SONG DES JAHRES · RICHTIG GETIPPT");
+  // The guess result moves into the first note (ohrwurm.guessCorrect/guessWrong); the eyebrow stays plain.
+  assert.equal(eyebrow({ guessResult: "correct", guessedTrack: data.die_fuenf.entries[0].track }), "DEIN SONG DES JAHRES");
   const fourth = data.die_fuenf.entries[3];
+  assert.equal(eyebrow({ guessResult: "wrong", guessedTrack: fourth.track }), "DEIN SONG DES JAHRES");
   assert.equal(
-    eyebrow({ guessResult: "wrong", guessedTrack: fourth.track }),
-    `DEIN SONG DES JAHRES · KNAPP DANEBEN: „${data.tracks[fourth.track].title.toUpperCase()}“ IST DEINE #4`,
+    strings.t("ohrwurm.guessWrong", { guessed: data.tracks[fourth.track].title, rank: 4 }),
+    `Dein Tipp „${data.tracks[fourth.track].title}“ ist Platz 4.`,
   );
   assert.equal(eyebrow({ guessResult: "none" }), "DEIN SONG DES JAHRES");
   assert.throws(() => eyebrow({ guessResult: "wrong", guessedTrack: null }), /ohne getippten Titel/);
@@ -451,18 +453,21 @@ test("strings: placeholders are checked, umlauts are real", () => {
 test("strings: count templates use the singular for 1", () => {
   assert.equal(strings.tn("regal.complete", 1, { n: 1 }), "Komplett gehört: 1 Album.");
   assert.equal(strings.tn("regal.complete", 2, { n: 2 }), "Komplett gehört: 2 Alben.");
-  assert.equal(strings.tn("webteppich.current", 1, { days: 1 }), "Aktuell: 1 Tag in Folge.");
-  assert.equal(strings.tn("fries.discovery", 1, { month: "Mai", n: 1 }), "Die meisten Entdeckungen: Mai (1 neuer Künstler).");
-  assert.equal(strings.tn("ohrwurm.pause", 1, { days: 1 }), "PAUSE 1 TAG");
-  assert.equal(strings.tn("salon.footnote", 1, { n: 1, names: "AVA" }), "1 PORTRÄT NICHT LADBAR: AVA");
-  assert.equal(strings.tn("ohrwurm.material", 1, { plays: "7", days: 1 }), "7 PLAYS · 1 TAG");
+  assert.equal(strings.tn("webteppich.current", 1, { days: 1 }), "Gerade läuft eine neue Serie: 1 Tag.");
+  assert.equal(strings.tn("webteppich.current", 3, { days: 3 }), "Gerade läuft eine Serie: 3 Tage in Folge.");
+  assert.equal(strings.t("fries.discovery", { month: "Mai", n: 1 }), "Die meisten neuen Künstler kamen im Mai dazu: 1.");
+  assert.equal(strings.tn("ohrwurm.pause", 1, { days: 1 }), "LÄNGSTE PAUSE 1 TAG");
+  assert.equal(strings.tn("salon.footnote", 1, { n: 1, names: "AVA" }), "1 BILD NICHT GELADEN: AVA");
+  assert.equal(strings.tn("ohrwurm.material", 1, { plays: "7", days: 1 }), "7 WIEDERGABEN · 1 TAG");
+  assert.equal(strings.tn("fin.statStreak", 1), "Tag am Stück");
+  assert.equal(strings.tn("fin.heroSub", 1, { dur: "3 Minuten", plays: 1 }), "3 Minuten · 1 Wiedergabe");
   assert.equal(
-    strings.t("salon.lead", { plays: strings.tn("count.plays", 1, { n: 1 }), dur: "3 min", distinct: strings.tn("salon.distinct", 1, { n: 1 }) }),
-    "1 Play, 3 min — 1 Song.",
+    strings.t("salon.count", { plays: strings.tn("count.times", 1, { n: 1 }), distinct: strings.tn("salon.distinct", 1, { n: 1 }) }),
+    "einmal gehört, 1 Song.",
   );
   assert.equal(
-    strings.t("salon.lead", { plays: strings.tn("count.plays", 9, { n: 9 }), dur: "30 min", distinct: strings.tn("salon.distinct", 4, { n: 4 }) }),
-    "9 Plays, 30 min — 4 verschiedene Songs.",
+    strings.t("salon.count", { plays: strings.tn("count.times", 312, { n: 312 }), distinct: strings.tn("salon.distinct", 4, { n: 4 }) }),
+    "312-mal gehört, 4 verschiedene Songs.",
   );
   for (const key of Object.keys(strings.SINGULAR)) {
     assert.deepEqual(

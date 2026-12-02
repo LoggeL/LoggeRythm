@@ -97,7 +97,7 @@ function plaque(env: PaintEnv, a: ExPortrait): string {
   if (!env.opts.abstrakt && pictureFailed(env, a)) return t("salon.missing");
   const name = env.opts.abstrakt ? `RANG ${a.rank}` : env.data.artists[a.artist].name.toUpperCase();
   if (env.opts.abstrakt) return name;
-  return env.opts.zahlen ? t("salon.plaque", { name, plays: fmtInt(a.plays) }) : t("salon.plaqueRank", { name, rank: a.rank });
+  return env.opts.zahlen ? t("salon.plaque", { rank: a.rank, name, dur: fmtDuration(a.sec) }) : t("salon.plaqueRank", { name, rank: a.rank });
 }
 
 export const salon: Painter = {

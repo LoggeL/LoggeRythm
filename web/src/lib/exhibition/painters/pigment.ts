@@ -56,7 +56,7 @@ export const pigment: Painter = {
     const tiles = need(data.pigment, "pigment").tiles;
     const clientFoot = imageFailureFootnote(env, tiles.map((tile) => ({ url: data.tracks[tile.track].cover, label: data.tracks[tile.track].title })));
     if (clientFoot) footnotes.push(clientFoot);
-    const lead = t("pigment.lead", { share_pct: p1.share_pct, name: p1.name_de });
+    const lead = t("pigment.lead", { share_pct: p1.share_pct, plain: p1.plain_de });
     return {
       ...baseCopy("pigment"),
       display: t("pigment.display", { share_pct: p1.share_pct }),
@@ -143,7 +143,7 @@ export const pigment: Painter = {
       fields.forEach((f, i) => {
         const pig = data.palette.pigments[i];
         const ink = inkOn(colors.pigSolid(i));
-        const line1 = t("pigment.field", { name: pig.name_de.toUpperCase(), share_pct: pig.share_pct });
+        const line1 = t("pigment.field", { plain: pig.plain_de.toUpperCase(), share_pct: pig.share_pct });
         const size = f.w < 70 * u ? Math.max(14, f.w / u / 3.4) : 22;
         ctx.save();
         ctx.translate(f.x + Math.min(f.w * 0.5, 26 * u), A.y + A.h - 26 * u);

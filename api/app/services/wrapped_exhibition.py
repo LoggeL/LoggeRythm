@@ -39,6 +39,7 @@ from ..schemas.wrapped import WrappedUser
 from ..schemas.wrapped_exhibition import (
     AXIS_ORDER,
     EXHIBIT_ORDER,
+    EXHIBITION_REVISION,
     EXHIBITION_SCHEMA_VERSION,
     ExAlbum,
     ExAlbumFailure,
@@ -66,6 +67,9 @@ from ..schemas.wrapped_exhibition import (
     ExEra,
     ExErsterTon,
     ExFinissage,
+    ExSummary,
+    ExSummaryArtist,
+    ExSummaryTrack,
     ExFiveEntry,
     ExFluss,
     ExFries,
@@ -431,6 +435,7 @@ class _Builder:
         self.artist_order: list[str] = []
         self.cover_failures: list[ExCoverFailure] = []
         self.artist_failures: list[ExArtistFailure] = []
+        self.artist_failure_keys: set[str] = set()
         self.album_failures: list[ExAlbumFailure] = []
 
     # --- refs ---
@@ -897,6 +902,8 @@ class _Builder:
                     pigment_id=pig.pigment_id,
                     name_de=pig.name_de,
                     name_en=pig.name_en,
+                    plain_de=pig.plain_de,
+                    plain_en=pig.plain_en,
                     hex=pig.hex,
                     oklch=pig.oklch,
                     on_wall=ExPerWall(**pig.on_wall),
@@ -1494,8 +1501,8 @@ class _Builder:
             era=era,
         )
 
-    def ex_salon(self) -> ExSalon:
-        top = self.art_rank[:SALON_SIZE]
+    def load_pictures(self, top: list[_Art]) -> dict:
+        """Portraits for ``top``; each failure is recorded once per artist."""
         pictures = enrichment.load_artist_pictures(
             self.db,
             [
@@ -1506,14 +1513,54 @@ class _Builder:
             year=self.year,
             now_naive_utc=_naive_utc(self.now_utc),
         )
+        for a in top:
+            pic = pictures[a.key]
+            if pic.error is not None and a.key not in self.artist_failure_keys:
+                self.artist_failure_keys.add(a.key)
+                self.artist_failures.append(
+                    ExArtistFailure(
+                        artist_id=a.key if not a.key.startswith("name:") else "",
+                        name=self.latest_name[a.key][1],
+                        error=pic.error,
+                    )
+                )
+        return pictures
+
+    def ex_summary(self, salon: ExSalon | None) -> ExSummary:
+        top_arts = self.art_rank[:5]
+        if salon is not None:
+            pics = [(p.picture, p.picture_error) for p in salon.artists[: len(top_arts)]]
+        else:
+            loaded = self.load_pictures(top_arts)
+            pics = [(loaded[a.key].picture, loaded[a.key].error) for a in top_arts]
+        artists = [
+            ExSummaryArtist(
+                artist=self.aref(a.key),
+                rank=rank,
+                sec=a.sec,
+                plays=a.plays,
+                picture=pic,
+                picture_error=err,
+            )
+            for rank, (a, (pic, err)) in enumerate(zip(top_arts, pics), start=1)
+        ]
+        tracks = [
+            ExSummaryTrack(track=self.tref(r.key), rank=rank, plays=r.plays, sec=r.sec)
+            for rank, r in enumerate(self.rec_rank[:5], start=1)
+        ]
+        return ExSummary(
+            listening_min=self.listening_sec // 60,
+            peak_hour=self.peak_hour,
+            top_artists=artists,
+            top_tracks=tracks,
+        )
+
+    def ex_salon(self) -> ExSalon:
+        top = self.art_rank[:SALON_SIZE]
+        pictures = self.load_pictures(top)
         portraits = []
         for rank, a in enumerate(top, start=1):
             pic = pictures[a.key]
-            artist_id = a.key if not a.key.startswith("name:") else ""
-            if pic.error is not None:
-                self.artist_failures.append(
-                    ExArtistFailure(artist_id=artist_id, name=self.latest_name[a.key][1], error=pic.error)
-                )
             if rank == 1:
                 frame = "gold"
             else:
@@ -1917,7 +1964,10 @@ class _Builder:
         vielfalt = self.klangvielfalt()
         if gate("selbstportraet", plays >= 50, "too_few_plays", _needs(play_words, 50)):
             payloads["selbstportraet"] = self.ex_selbstportraet("relief" in payloads, vielfalt)
-        payloads["finissage"] = ExFinissage(last=self.moment(self.plays[-1]))
+        payloads["finissage"] = ExFinissage(
+            last=self.moment(self.plays[-1]),
+            summary=self.ex_summary(payloads.get("salon")),
+        )
 
         exhibits = []
         for eid, number, hall in EXHIBIT_ORDER:
@@ -1987,6 +2037,7 @@ class _Builder:
         )
         return WrappedExhibition(
             schema_version=EXHIBITION_SCHEMA_VERSION,
+            revision=EXHIBITION_REVISION,
             snapshot_id="0" * 64,
             year=self.year,
             tz=self.tz,
@@ -2104,7 +2155,7 @@ def get_wrapped_exhibition_json(
             WrappedSnapshot.user_id == user.id,
             WrappedSnapshot.year == year,
             WrappedSnapshot.tz == tz,
-            WrappedSnapshot.schema_version == EXHIBITION_SCHEMA_VERSION,
+            WrappedSnapshot.schema_version == EXHIBITION_REVISION,
         )
     )
     if (
@@ -2142,7 +2193,7 @@ def get_wrapped_exhibition_json(
             WrappedSnapshot.user_id == user.id,
             WrappedSnapshot.year == year,
             WrappedSnapshot.tz == tz,
-            WrappedSnapshot.schema_version == EXHIBITION_SCHEMA_VERSION,
+            WrappedSnapshot.schema_version == EXHIBITION_REVISION,
         )
     )
     db.add(
@@ -2150,7 +2201,9 @@ def get_wrapped_exhibition_json(
             user_id=user.id,
             year=year,
             tz=tz,
-            schema_version=EXHIBITION_SCHEMA_VERSION,
+            # The column stores the payload revision: rows of an older
+            # revision lack newer fields and are never served again.
+            schema_version=EXHIBITION_REVISION,
             watermark_max_id=max_id,
             watermark_count=count,
             built_local_date=today_local,

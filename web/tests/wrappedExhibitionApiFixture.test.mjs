@@ -115,6 +115,39 @@ test("decoder accepts the API sparse fixture; unavailable exhibits carry server 
   assert.equal(webteppich.detail_de, "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.");
 });
 
+test("revision 2: summary and plain colour names decode; the summary follows the Salon and Die Fünf", async () => {
+  const data = contract.decodeWrappedExhibition(await load("full"));
+  assert.equal(data.revision, 2);
+  const s = data.finissage.summary;
+  assert.equal(s.listening_min, Math.floor(data.totals.listening_sec / 60));
+  assert.equal(s.peak_hour, data.jahresuhr.peak_hour);
+  assert.deepEqual(s.top_artists.map((a) => a.artist), data.salon.artists.slice(0, 5).map((p) => p.artist));
+  assert.deepEqual(s.top_tracks.map((t) => t.track), data.die_fuenf.entries.map((e) => e.track));
+  assert.equal(new Set(data.palette.pigments.map((p) => p.plain_de)).size, 5);
+  const sparse = contract.decodeWrappedExhibition(await load("sparse"));
+  assert.equal(sparse.salon, null);
+  assert.equal(sparse.finissage.summary.top_artists.length, 2);
+  assert.deepEqual(sparse.palette.pigments.map((p) => p.plain_de), ["Grau", "Dunkelgrau", "Hellgrau", "Schwarz", "Weiß"]);
+});
+
+test("an exhibition without revision (or an older one) fails loud with the revision message", async () => {
+  const raw = await load("full");
+  delete raw.revision;
+  assert.throws(
+    () => contract.decodeWrappedExhibition(raw),
+    (err) => err instanceof contract.ExhibitionContractError &&
+      err.message === "Hörjahr: Der Server liefert eine ältere Ausstellung (Revision fehlt); bitte später erneut laden.",
+  );
+  raw.revision = 1;
+  assert.throws(() => contract.decodeWrappedExhibition(raw), /Revision 1\)/);
+  const noSummary = await load("full");
+  delete noSummary.finissage.summary;
+  assert.throws(() => contract.decodeWrappedExhibition(noSummary), /finissage\.summary: missing field/);
+  const badPicture = await load("full");
+  badPicture.finissage.summary.top_artists[0].picture_error = "kaputt";
+  assert.throws(() => contract.decodeWrappedExhibition(badPicture), /exactly one of picture and picture_error/);
+});
+
 test("sparse walk skips unavailable exhibits and empty halls", async () => {
   const data = contract.decodeWrappedExhibition(await load("sparse"));
   const seq = timeline.buildSequence(data);
@@ -162,7 +195,7 @@ for (const name of Object.keys(FIXTURES)) {
         assert.equal(catalog.length, 15, "the Finissage catalog lists exhibits 01–15, available or not");
         const salon = catalog[10];
         assert.equal(salon.available, false);
-        assert.equal(salon.value, "IN RESTAURIERUNG – ERST 2 KÜNSTLER – DIESES EXPONAT BRAUCHT MINDESTENS 3.");
+        assert.equal(salon.value, "FEHLT DIESES JAHR: ERST 2 KÜNSTLER – DIESES EXPONAT BRAUCHT MINDESTENS 3.");
       }
     } finally {
       globalThis.OffscreenCanvas = previous.OffscreenCanvas;

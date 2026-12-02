@@ -99,6 +99,39 @@ class LoggeRythmWrappedModelTest {
   }
 
   @Test
+  fun parsesTheRevision2Summary() {
+    val model = LoggeRythmWrappedModel.parse(fixture)
+    assertEquals(2, model.revision)
+    val summary = model.finissageSummary
+    assertEquals(model.totals.listeningSec / 60, summary.listeningMin)
+    assertEquals(model.jahresuhr!!.peakHour, summary.peakHour)
+    assertEquals(model.salon!!.artists.take(5).map { it.artist }, summary.topArtists.map { it.artist })
+    assertEquals(model.dieFuenf!!.entries.map { it.track }, summary.topTracks.map { it.track })
+    assertEquals(listOf("Blau", "Dunkeltürkis", "Helltürkis", "Grün", "Gelb"), model.palette.pigments.map { it.plainDe })
+    val sparse = LoggeRythmWrappedModel.parse(resource("wrappedExhibitionApiSparse.json"))
+    assertEquals(2, sparse.finissageSummary.topArtists.size)
+    assertEquals(listOf("Grau", "Dunkelgrau", "Hellgrau", "Schwarz", "Weiß"), sparse.palette.pigments.map { it.plainDe })
+  }
+
+  @Test
+  fun rejectsAnOlderRevisionLoudly() {
+    assertEquals(
+      "Hörjahr: Der Server liefert eine ältere Ausstellung (Revision fehlt); bitte später erneut laden.",
+      parseError(mutated { it.remove("revision") }),
+    )
+    assertTrue(parseError(mutated { it.put("revision", 1) }).contains("(Revision 1)"))
+    val noSummary = parseError(mutated { it.getJSONObject("finissage").remove("summary") })
+    assertTrue(noSummary, noSummary.contains("finissage.summary"))
+    val both = parseError(
+      mutated { root ->
+        root.getJSONObject("finissage").getJSONObject("summary").getJSONArray("top_artists").getJSONObject(0)
+          .put("picture_error", "kaputt")
+      },
+    )
+    assertTrue(both, both.contains("exactly one of picture and picture_error"))
+  }
+
+  @Test
   fun rejectsWrongSchemaVersion() {
     assertTrue(parseError(mutated { it.put("schema_version", 2) }).contains("schema_version"))
   }
@@ -162,23 +195,25 @@ class LoggeRythmWrappedModelTest {
     assertEquals("Komplett gehört: 2 Alben.", de.tn("regal.complete", 2, "n" to "2"))
     assertEquals("Komplett gehört: 0 Alben.", de.tn("regal.complete", 0, "n" to "0"))
     assertEquals("1 Tag", de.tn("webteppich.display", 1, "days" to "1"))
-    assertEquals("Aktuell: 1 Tag in Folge.", de.tn("webteppich.current", 1, "days" to "1"))
+    assertEquals("Gerade läuft eine neue Serie: 1 Tag.", de.tn("webteppich.current", 1, "days" to "1"))
     assertEquals("Der dichteste Monat: Mai mit 1 aktiven Tag.", de.tn("webteppich.month", 1, "month" to "Mai", "n" to "1"))
-    assertEquals("Deine längste Serie: 1 Tag, 3. Mai.", de.tn("webteppich.lead", 1, "days" to "1", "start" to "3. Mai", "end" to "3. Mai"))
-    assertEquals("Die meisten Entdeckungen: Mai (1 neuer Künstler).", de.tn("fries.discovery", 1, "month" to "Mai", "n" to "1"))
+    assertEquals("Deine längste Serie war ein einzelner Tag: 3. Mai.", de.tn("webteppich.lead", 1, "start" to "3. Mai", "end" to "3. Mai"))
+    assertEquals("Die meisten neuen Künstler kamen im Mai dazu: 1.", de.t("fries.discovery", "month" to "Mai", "n" to "1"))
     assertEquals("Häufigster Gast: Ava (1 Play als Feature).", de.tn("sternbild.guest", 1, "name" to "Ava", "plays" to "1"))
     assertEquals("1 TAG", de.tn("cat.webteppich", 1, "days" to "1"))
-    assertEquals("1 PLAY · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 1, "n" to "1"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
-    assertEquals("2 PLAYS · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 2, "n" to "2"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
-    assertEquals("12 PLAYS · 1 TAG", de.tn("ohrwurm.material", 1, "plays" to "12", "days" to "1"))
+    assertEquals("1 WIEDERGABE · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 1, "n" to "1"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
+    assertEquals("2 WIEDERGABEN · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 2, "n" to "2"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
+    assertEquals("12 WIEDERGABEN · 1 TAG", de.tn("ohrwurm.material", 1, "plays" to "12", "days" to "1"))
     assertEquals(
-      "3 Plays, 9 min — 1 Song.",
-      de.t("salon.lead", "plays" to de.tn("count.plays", 3, "n" to "3"), "dur" to "9 min", "distinct" to de.tn("salon.distinct", 1, "n" to "1")),
+      "3-mal gehört, 1 Song.",
+      de.t("salon.count", "plays" to de.tn("count.times", 3, "n" to "3"), "distinct" to de.tn("salon.distinct", 1, "n" to "1")),
     )
-    assertEquals("1 PORTRAIT, 2 ALBUMS NOT LOADABLE.", en.t("finissage.noteFailures", "parts" to listOf(en.tn("count.portraitsCaps", 1, "n" to "1"), en.tn("count.albumsCaps", 2, "n" to "2")).joinToString(", ")))
+    assertEquals("einmal gehört, 2 verschiedene Songs.", de.t("salon.count", "plays" to de.tn("count.times", 1, "n" to "1"), "distinct" to de.tn("salon.distinct", 2, "n" to "2")))
+    assertEquals("Tag am Stück", de.tn("fin.statStreak", 1))
+    assertEquals("1 ARTIST IMAGE, 2 ALBUMS NOT LOADABLE.", en.t("finissage.noteFailures", "parts" to listOf(en.tn("count.portraitsCaps", 1, "n" to "1"), en.tn("count.albumsCaps", 2, "n" to "2")).joinToString(", ")))
     assertEquals("Heard in full: 1 album.", en.tn("regal.complete", 1, "n" to "1"))
-    assertEquals("After that the song played 1 more time.", en.tn("ersterTon.repeat", 1, "n" to "1"))
-    assertEquals("After that the song played 4 more times.", en.tn("ersterTon.repeat", 4L, "n" to "4"))
+    assertEquals("You played it once more.", en.tn("ersterTon.repeat", 1, "n" to "1"))
+    assertEquals("You played it 4 more times.", en.tn("ersterTon.repeat", 4L, "n" to "4"))
     assertTrue(
       assertThrows(IllegalArgumentException::class.java) { de.tn("header.title", 1, "year" to 2026) }.message!!.contains("header.title"),
     )

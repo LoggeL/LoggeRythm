@@ -65,7 +65,7 @@ export const ohrwurm: Painter = {
       t("ohrwurm.factOutplayed", { k: o.outplayed_artists }),
     ];
     const title = opts.abstrakt ? "Biografie eines Ohrwurms" : t("ohrwurm.title", { title: track.title });
-    const lead = opts.abstrakt ? null : t("ohrwurm.lead", { artist: track.artist, share: o.share_pct });
+    const lead = opts.abstrakt ? null : t("ohrwurm.lead", { artist: track.artist, plays: fmtInt(o.plays) });
     const foot = imageFailureFootnote(env, [{ url: track.cover, label: track.title }]);
     return {
       ...baseCopy("ohrwurm"),

@@ -9,7 +9,7 @@ import type { Frame } from "./grid";
 import { FOOT_LINE_U, FOOT_SIZE_U, WERK_LINE_U, WERK_SIZE_U } from "./grid";
 import type { PaintOptions, WallPalette } from "./scene";
 import { t } from "./strings";
-import { exhibitNo } from "./format";
+import { dateOfLocal, exhibitNo, fmtDateMono } from "./format";
 
 export type Window = [number, number];
 export type RevealAnim = "fade" | "rise" | "letters" | "odometer" | "type" | "cut";
@@ -181,7 +181,7 @@ interface Block {
 /** Werkschild lines (§4.7). */
 export function werkLines(copy: ExhibitCopy, data: WrappedExhibition, opts: PaintOptions): string[] {
   return [
-    t("werk.number", { nn: exhibitNo(copy.number) }),
+    t("werk.number", { nn: exhibitNo(copy.number), total: 16 }),
     copy.werkTitle.toUpperCase(),
     opts.zahlen ? t("werk.material", { material: copy.material }) : t("werk.materialPrivate", { year: data.year }),
     t("werk.masse", { masse: copy.masse }),
@@ -206,7 +206,7 @@ export function layoutExhibit(
 
   // Header row
   const headerFont = fontSpec("header", u);
-  const headerText = data.edition === "vorpremiere" ? t("frame.headerPreview", { year: data.year }) : t("frame.header", { year: data.year });
+  const headerText = data.edition === "vorpremiere" ? t("frame.headerPreview", { year: data.year, date: fmtDateMono(dateOfLocal(data.cutoff_local), data.year) }) : t("frame.header", { year: data.year });
   const showName = opts.name && data.user.display_name.trim().length > 0;
   const headerLeft = fitLine(headerText, showName ? B.w * 0.62 : B.w, headerFont, 20 * u, m);
   const chromeWindow: Window = [0, 0];

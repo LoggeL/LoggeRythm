@@ -1,6 +1,7 @@
 {
  "schema_version": 1,
- "snapshot_id": "c166c2b74a44098b3855764af07a306e0d71258ea68f8ccb2580093b0be6658f",
+ "revision": 2,
+ "snapshot_id": "ef0c0de7d217fc0efc5bcf958e3d61e19b6e2c5c7d757cf06d48bfbb22698fad",
  "year": 2026,
  "tz": "Europe/Berlin",
  "edition": "vorpremiere",
@@ -49,6 +50,8 @@
     "pigment_id": "davygrau",
     "name_de": "Davygrau",
     "name_en": "Davy's Grey",
+    "plain_de": "Dunkelgrün",
+    "plain_en": "Dark green",
     "hex": "#426A4F",
     "oklch": [
      0.4854,
@@ -77,6 +80,8 @@
     "pigment_id": "manganviolett",
     "name_de": "Manganviolett",
     "name_en": "Manganese Violet",
+    "plain_de": "Pink",
+    "plain_en": "Magenta",
     "hex": "#6A367C",
     "oklch": [
      0.4292,
@@ -105,6 +110,8 @@
     "pigment_id": "siena_gebrannt",
     "name_de": "Siena gebrannt",
     "name_en": "Burnt Sienna",
+    "plain_de": "Rot",
+    "plain_en": "Red",
     "hex": "#E5609A",
     "oklch": [
      0.6716,
@@ -133,6 +140,8 @@
     "pigment_id": "preussischblau",
     "name_de": "Preußischblau",
     "name_en": "Prussian Blue",
+    "plain_de": "Grau",
+    "plain_en": "Grey",
     "hex": "#272A3E",
     "oklch": [
      0.2912,
@@ -161,6 +170,8 @@
     "pigment_id": "auripigment",
     "name_de": "Auripigment",
     "name_en": "Orpiment",
+    "plain_de": "Hellgrün",
+    "plain_en": "Light green",
     "hex": "#A9D069",
     "oklch": [
      0.8079,
@@ -20500,6 +20511,84 @@
    "day_index": 334,
    "minute_of_day": 1269,
    "track": 25
+  },
+  "summary": {
+   "listening_min": 10727,
+   "peak_hour": 23,
+   "top_artists": [
+    {
+     "artist": 0,
+     "rank": 1,
+     "sec": 190524,
+     "plays": 828,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/69d687ee6fcc521c3f95551086a83b0c/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 1,
+     "rank": 2,
+     "sec": 84377,
+     "plays": 404,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/c881e347798eb0cd9f15d1840acb3140/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 2,
+     "rank": 3,
+     "sec": 51854,
+     "plays": 215,
+     "picture": "https://cdn.example/followed-portrait.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 3,
+     "rank": 4,
+     "sec": 41616,
+     "plays": 169,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/682961a3c3845bda2c42ac9f5387e179/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 4,
+     "rank": 5,
+     "sec": 40415,
+     "plays": 152,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/795f13ec959ebcfce58fc42c6c5f89d0/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    }
+   ],
+   "top_tracks": [
+    {
+     "track": 0,
+     "rank": 1,
+     "plays": 197,
+     "sec": 45704
+    },
+    {
+     "track": 1,
+     "rank": 2,
+     "plays": 117,
+     "sec": 21996
+    },
+    {
+     "track": 2,
+     "rank": 3,
+     "plays": 98,
+     "sec": 28126
+    },
+    {
+     "track": 3,
+     "rank": 4,
+     "plays": 85,
+     "sec": 14790
+    },
+    {
+     "track": 4,
+     "rank": 5,
+     "plays": 70,
+     "sec": 17010
+    }
+   ]
   }
  },
  "diagnostics": {
@@ -20516,7 +20605,7 @@
   "bpm_coverage_pct": 72,
   "snapshot": {
    "cache_hit": false,
-   "built_ms": 204,
+   "built_ms": 285,
    "watermark_max_id": 3093,
    "watermark_count": 3093,
    "built_at": "2026-12-02T12:00:00Z"

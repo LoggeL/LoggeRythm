@@ -1,6 +1,7 @@
 {
  "schema_version": 1,
- "snapshot_id": "396ef20983b525cb3935e742970efd5355d51e332ff39556340b2e154d59e5a5",
+ "revision": 2,
+ "snapshot_id": "9eff2e7893b75306ef5847a7efeeb9cd3858daeee99e48a289861fec96737b48",
  "year": 2026,
  "tz": "Europe/Berlin",
  "edition": "vorpremiere",
@@ -49,6 +50,8 @@
     "pigment_id": "paynes_grau",
     "name_de": "Payne's Grau",
     "name_en": "Payne's Grey",
+    "plain_de": "Grau",
+    "plain_en": "Grey",
     "hex": "#536878",
     "oklch": [
      0.5063,
@@ -77,6 +80,8 @@
     "pigment_id": "davygrau",
     "name_de": "Davygrau",
     "name_en": "Davy's Grey",
+    "plain_de": "Dunkelgrau",
+    "plain_en": "Dark grey",
     "hex": "#555555",
     "oklch": [
      0.4495,
@@ -105,6 +110,8 @@
     "pigment_id": "silbergrau",
     "name_de": "Silbergrau",
     "name_en": "Silver Grey",
+    "plain_de": "Hellgrau",
+    "plain_en": "Light grey",
     "hex": "#B4B2AD",
     "oklch": [
      0.7637,
@@ -133,6 +140,8 @@
     "pigment_id": "elfenbeinschwarz",
     "name_de": "Elfenbeinschwarz",
     "name_en": "Ivory Black",
+    "plain_de": "Schwarz",
+    "plain_en": "Black",
     "hex": "#231F20",
     "oklch": [
      0.2442,
@@ -161,6 +170,8 @@
     "pigment_id": "bleiweiss",
     "name_de": "Bleiweiß",
     "name_en": "Lead White",
+    "plain_de": "Weiß",
+    "plain_en": "White",
     "hex": "#F4F1E8",
     "oklch": [
      0.958,
@@ -3099,6 +3110,48 @@
    "day_index": 334,
    "minute_of_day": 50,
    "track": 1
+  },
+  "summary": {
+   "listening_min": 20,
+   "peak_hour": 8,
+   "top_artists": [
+    {
+     "artist": 0,
+     "rank": 1,
+     "sec": 600,
+     "plays": 3,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/86b555988e1f429ce36a51a681a524c4/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 1,
+     "rank": 2,
+     "sec": 600,
+     "plays": 3,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/4841ce85f0f92c56697d79adc09e4f62/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    }
+   ],
+   "top_tracks": [
+    {
+     "track": 0,
+     "rank": 1,
+     "plays": 3,
+     "sec": 600
+    },
+    {
+     "track": 1,
+     "rank": 2,
+     "plays": 2,
+     "sec": 400
+    },
+    {
+     "track": 2,
+     "rank": 3,
+     "plays": 1,
+     "sec": 200
+    }
+   ]
   }
  },
  "diagnostics": {
@@ -3115,7 +3168,7 @@
   "bpm_coverage_pct": 0,
   "snapshot": {
    "cache_hit": false,
-   "built_ms": 13,
+   "built_ms": 16,
    "watermark_max_id": 6,
    "watermark_count": 6,
    "built_at": "2026-12-02T12:00:00Z"

@@ -35,7 +35,7 @@ from app.db.models import (
 from app.db.session import Base, get_db
 from app.main import app
 from app.openapi_contract import build_schema
-from app.schemas.wrapped_exhibition import EXHIBIT_ORDER, WrappedExhibition
+from app.schemas.wrapped_exhibition import EXHIBIT_ORDER, EXHIBITION_REVISION, WrappedExhibition
 from app.services import wrapped_exhibition as svc
 from app.services.deezer_client import DeezerClientError
 from app.services.wrapped import ARTWORK_CACHE
@@ -43,6 +43,8 @@ from app.services.wrapped_layout import force_layout, inside_out_order, stream_b
 from app.services.wrapped_palette import (
     PIGMENT_LEXICON,
     build_cover_palette,
+    plain_base_name,
+    plain_color_names,
     contrast_ratio,
     hex_to_oklab,
     largest_remainder_pct,
@@ -1152,6 +1154,161 @@ class PerformanceTests(_Base):
         hit = time.perf_counter() - started
         self.assertTrue(json.loads(body)["diagnostics"]["snapshot"]["cache_hit"])
         self.assertLess(hit, 0.06)
+
+
+class SummaryTests(_Base):
+    """The Finissage summary card (revision 2): top artists, top songs, peak hour."""
+
+    def _low_data(self) -> None:
+        """Five plays, two artists, two songs: salon, jahresuhr and die_fuenf are unavailable."""
+        base = datetime(2026, 2, 3, 9, tzinfo=timezone.utc)
+        rows = [("1", "Eins", "A1"), ("1", "Eins", "A1"), ("1", "Eins", "A1"), ("2", "Zwei", "B1"), ("2", "Zwei", "B1")]
+        for i, (aid, name, title) in enumerate(rows):
+            self.add_play(base + timedelta(days=i), deezer_id=f"{aid}-{title}", artist=name, artist_id=aid,
+                          title=title, duration=180 + 10 * int(aid))
+        self.db.commit()
+
+    def test_full_year_summary_matches_salon_die_fuenf_and_jahresuhr(self) -> None:
+        seed_year(self.db, self.user.id)
+        ex = self.build()
+        self.assertEqual(ex.revision, EXHIBITION_REVISION)
+        self.assertEqual(ex.revision, 2)
+        s = ex.finissage.summary
+        self.assertEqual(s.listening_min, ex.totals.listening_sec // 60)
+        self.assertEqual(s.peak_hour, ex.jahresuhr.peak_hour)
+        self.assertEqual(len(s.top_artists), 5)
+        self.assertEqual(len(s.top_tracks), 5)
+        self.assertEqual([a.artist for a in s.top_artists], [p.artist for p in ex.salon.artists[:5]])
+        self.assertEqual([a.picture for a in s.top_artists], [p.picture for p in ex.salon.artists[:5]])
+        self.assertEqual([a.sec for a in s.top_artists], [p.sec for p in ex.salon.artists[:5]])
+        self.assertEqual([t.track for t in s.top_tracks[: len(ex.die_fuenf.entries)]],
+                         [e.track for e in ex.die_fuenf.entries])
+        self.assertEqual(s.top_tracks[0].track, ex.ohrwurm.track)
+        self.assertEqual([a.rank for a in s.top_artists], [1, 2, 3, 4, 5])
+        plays = [t.plays for t in s.top_tracks]
+        self.assertEqual(plays, sorted(plays, reverse=True))
+        plain = [p.plain_de for p in ex.palette.pigments]
+        self.assertEqual(len(set(plain)), 5, plain)
+        self.assertEqual(len({p.plain_en for p in ex.palette.pigments}), 5)
+
+    def test_low_data_user_still_gets_a_summary(self) -> None:
+        self._low_data()
+        ex = self.build()
+        for eid in ("salon", "jahresuhr", "die_fuenf"):
+            self.assertFalse(self.state(ex, eid).available, eid)
+        s = ex.finissage.summary
+        self.assertEqual([ex.artists[a.artist].name for a in s.top_artists], ["Eins", "Zwei"])
+        self.assertEqual([(a.plays, a.sec) for a in s.top_artists], [(3, 3 * 190), (2, 2 * 200)])
+        self.assertEqual(s.top_artists[0].picture, portrait_url("1"))
+        self.assertIsNone(s.top_artists[0].picture_error)
+        self.assertEqual([ex.tracks[t.track].title for t in s.top_tracks], ["A1", "B1"])
+        self.assertEqual([t.plays for t in s.top_tracks], [3, 2])
+        self.assertEqual(s.peak_hour, 10)  # 09:00 UTC = 10:00 Berlin
+        self.assertEqual(s.listening_min, (3 * 190 + 2 * 200) // 60)
+
+    def test_summary_picture_failure_is_reported_once(self) -> None:
+        self._low_data()
+
+        def picture(artist_id: str) -> str:
+            if artist_id == "1":
+                raise DeezerClientError("Deezer artist 1 has no picture_xl")
+            return portrait_url(artist_id)
+
+        self.picture_fetch.side_effect = picture
+        with self.assertLogs("app.services.wrapped_enrichment", "ERROR"):
+            ex = self.build()
+        first = ex.finissage.summary.top_artists[0]
+        self.assertIsNone(first.picture)
+        self.assertEqual(first.picture_error, "DeezerClientError: Deezer artist 1 has no picture_xl")
+        self.assertEqual([f.artist_id for f in ex.diagnostics.artist_pictures_failed], ["1"])
+
+    def test_salon_and_summary_share_one_failure_entry(self) -> None:
+        base = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
+        for i, (aid, name) in enumerate((("1", "Eins"), ("2", "Zwei"), ("3", "Drei"))):
+            for k in range(3 - i):
+                self.add_play(base + timedelta(days=i, hours=k), deezer_id=f"{aid}{k}", artist=name, artist_id=aid,
+                              title=f"{name}{k}")
+        self.db.commit()
+        self.picture_fetch.side_effect = lambda aid: (_ for _ in ()).throw(DeezerClientError("kaputt")) if aid == "1" else portrait_url(aid)
+        with self.assertLogs("app.services.wrapped_enrichment", "ERROR"):
+            ex = self.build()
+        self.assertTrue(self.state(ex, "salon").available)
+        self.assertEqual([f.artist_id for f in ex.diagnostics.artist_pictures_failed], ["1"])
+        self.assertEqual(ex.finissage.summary.top_artists[0].picture_error, ex.salon.artists[0].picture_error)
+
+    def test_validator_rejects_a_summary_out_of_salon_order(self) -> None:
+        seed_year(self.db, self.user.id, sessions=(1, 1), per_session=(2, 4))
+        ex = self.build()
+        self.assertIsNotNone(ex.salon)
+        data = json.loads(ex.model_dump_json())
+        arts = data["finissage"]["summary"]["top_artists"]
+        arts[0]["artist"], arts[1]["artist"] = arts[1]["artist"], arts[0]["artist"]
+        with self.assertRaisesRegex(ValidationError, r"finissage\.summary\.top_artists\[0\]\.artist: must match salon"):
+            WrappedExhibition.model_validate(data)
+        data = json.loads(ex.model_dump_json())
+        data["finissage"]["summary"]["listening_min"] += 1
+        with self.assertRaisesRegex(ValidationError, r"finissage\.summary\.listening_min"):
+            WrappedExhibition.model_validate(data)
+        data = json.loads(ex.model_dump_json())
+        data["palette"]["pigments"][1]["plain_de"] = data["palette"]["pigments"][0]["plain_de"]
+        with self.assertRaisesRegex(ValidationError, "plain_de must be unique"):
+            WrappedExhibition.model_validate(data)
+        data = json.loads(ex.model_dump_json())
+        del data["revision"]
+        with self.assertRaises(ValidationError):
+            WrappedExhibition.model_validate(data)
+
+    def test_snapshot_of_an_older_revision_is_not_served(self) -> None:
+        self._low_data()
+        body, _ = svc.get_wrapped_exhibition_json(self.db, self.user, 2026, TZ, now=NOW)
+        row = self.db.scalar(select(WrappedSnapshot))
+        self.assertEqual(row.schema_version, EXHIBITION_REVISION)
+        # Pretend the cached row was built by revision 1 (no summary).
+        old = json.loads(body)
+        old.pop("revision")
+        old["finissage"].pop("summary")
+        row.schema_version = 1
+        row.payload_json = json.dumps(old)
+        self.db.commit()
+        body, _ = svc.get_wrapped_exhibition_json(self.db, self.user, 2026, TZ, now=NOW)
+        payload = json.loads(body)
+        self.assertFalse(payload["diagnostics"]["snapshot"]["cache_hit"])
+        self.assertEqual(payload["revision"], 2)
+        self.assertIn("summary", payload["finissage"])
+        versions = sorted(self.db.scalars(select(WrappedSnapshot.schema_version)).all())
+        self.assertEqual(versions, [1, 2])
+
+
+class PlainColourNameTests(unittest.TestCase):
+    def test_base_names(self) -> None:
+        cases = [
+            ((0.9, 0.01, 0.0), "Weiß"), ((0.2, 0.01, 0.0), "Schwarz"), ((0.5, 0.02, 90.0), "Grau"),
+            ((0.6, 0.15, 10.0), "Rot"), ((0.8, 0.1, 0.0), "Rosa"), ((0.4, 0.1, 30.0), "Braun"),
+            ((0.7, 0.15, 55.0), "Orange"), ((0.45, 0.1, 90.0), "Oliv"), ((0.85, 0.15, 95.0), "Gelb"),
+            ((0.6, 0.15, 140.0), "Grün"), ((0.6, 0.1, 190.0), "Türkis"), ((0.5, 0.15, 250.0), "Blau"),
+            ((0.5, 0.15, 290.0), "Violett"), ((0.6, 0.2, 330.0), "Pink"), ((0.75, 0.1, 330.0), "Rosa"),
+        ]
+        for oklch, want in cases:
+            with self.subTest(oklch=oklch):
+                self.assertEqual(plain_base_name(*oklch), want)
+
+    def test_two_blues_become_light_and_dark(self) -> None:
+        names = plain_color_names([
+            (0.40, 0.12, 250.0), (0.6, 0.15, 30.0), (0.75, 0.12, 240.0), (0.2, 0.01, 0.0), (0.9, 0.02, 80.0),
+        ])
+        self.assertEqual(names, [
+            ("Dunkelblau", "Dark blue"), ("Rot", "Red"), ("Hellblau", "Light blue"),
+            ("Schwarz", "Black"), ("Weiß", "White"),
+        ])
+
+    def test_five_greys_are_distinct(self) -> None:
+        names = plain_color_names([(L, 0.01, 0.0) for L in (0.3, 0.4, 0.5, 0.6, 0.7)])
+        self.assertEqual([de for de, _ in names], ["Tiefgrau", "Dunkelgrau", "Grau", "Hellgrau", "Blassgrau"])
+        self.assertEqual(names[4][1], "Pale grey")
+
+    def test_invalid_colour_raises(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Ungültige OKLCH-Farbe"):
+            plain_base_name(1.5, 0.1, 10.0)
 
 
 class FixtureTests(_Base):

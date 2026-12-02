@@ -1,5 +1,6 @@
 {
  "schema_version": 1,
+ "revision": 2,
  "snapshot_id": "c0ffee0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
  "year": 2026,
  "tz": "Europe/Berlin",
@@ -49,6 +50,8 @@
     "pigment_id": "azurit",
     "name_de": "Azurit",
     "name_en": "Azurite",
+    "plain_de": "Blau",
+    "plain_en": "Blue",
     "hex": "#3C5A8C",
     "oklch": [
      0.45,
@@ -77,6 +80,8 @@
     "pigment_id": "siena_gebrannt",
     "name_de": "Siena gebrannt",
     "name_en": "Burnt Sienna",
+    "plain_de": "Dunkeltürkis",
+    "plain_en": "Dark turquoise",
     "hex": "#C2643B",
     "oklch": [
      0.53,
@@ -105,6 +110,8 @@
     "pigment_id": "auripigment",
     "name_de": "Auripigment",
     "name_en": "Orpiment",
+    "plain_de": "Helltürkis",
+    "plain_en": "Light turquoise",
     "hex": "#E0B43A",
     "oklch": [
      0.61,
@@ -133,6 +140,8 @@
     "pigment_id": "indigo",
     "name_de": "Indigo",
     "name_en": "Indigo",
+    "plain_de": "Grün",
+    "plain_en": "Green",
     "hex": "#22303F",
     "oklch": [
      0.69,
@@ -161,6 +170,8 @@
     "pigment_id": "silbergrau",
     "name_de": "Silbergrau",
     "name_en": "Silver Grey",
+    "plain_de": "Gelb",
+    "plain_en": "Yellow",
     "hex": "#D9D2C2",
     "oklch": [
      0.77,
@@ -14944,6 +14955,84 @@
    "day_index": 334,
    "minute_of_day": 724,
    "track": 10
+  },
+  "summary": {
+   "listening_min": 9493,
+   "peak_hour": 14,
+   "top_artists": [
+    {
+     "artist": 0,
+     "rank": 1,
+     "sec": 28800,
+     "plays": 120,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000000f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 1,
+     "rank": 2,
+     "sec": 27120,
+     "plays": 113,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000083f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 2,
+     "rank": 3,
+     "sec": 25440,
+     "plays": 106,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000106f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 3,
+     "rank": 4,
+     "sec": 23760,
+     "plays": 99,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000189f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 4,
+     "rank": 5,
+     "sec": 22080,
+     "plays": 92,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/00020cf00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    }
+   ],
+   "top_tracks": [
+    {
+     "track": 0,
+     "rank": 1,
+     "plays": 322,
+     "sec": 75992
+    },
+    {
+     "track": 1,
+     "rank": 2,
+     "plays": 144,
+     "sec": 52848
+    },
+    {
+     "track": 2,
+     "rank": 3,
+     "plays": 124,
+     "sec": 21948
+    },
+    {
+     "track": 4,
+     "rank": 4,
+     "plays": 100,
+     "sec": 29200
+    },
+    {
+     "track": 6,
+     "rank": 5,
+     "plays": 95,
+     "sec": 16150
+    }
+   ]
   }
  },
  "diagnostics": {
