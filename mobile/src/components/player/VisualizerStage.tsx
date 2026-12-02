@@ -5,6 +5,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useAppIsActive } from '../../hooks/useAppIsActive';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
@@ -171,8 +172,16 @@ export function VisualizerStage({
     }
   }, [nativeSupported]);
 
+  // Screen off or another app in front: nothing is visible, so the native 20 Hz FFT capture and
+  // the per-frame bridge/re-render must stop. The effect cleanup disables it; coming back to the
+  // foreground re-runs boot, which re-checks the permission and enables it again. The system
+  // permission dialog also backgrounds the app; `starting` keeps the stage through it so the
+  // request's own result (granted or the denied notice) is what the user sees.
+  const appActive = useAppIsActive();
+  const capturing = active && (appActive || starting);
+
   useEffect(() => {
-    if (!active || !nativeSupported) return undefined;
+    if (!capturing || !nativeSupported) return undefined;
     let disposed = false;
     const unsubscribe = subscribeVisualizerFrames((nextFrame) => {
       if (!disposed) setFrame(nextFrame);
@@ -208,7 +217,7 @@ export function VisualizerStage({
         console.error('[LoggeRythm] Failed to stop native visualizer:', cause);
       });
     };
-  }, [active, nativeSupported]);
+  }, [capturing, nativeSupported]);
 
   if (needsPermission) {
     return (

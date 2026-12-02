@@ -385,7 +385,8 @@ export type PlayerOperationName =
   | 'setupPlayer'
   | 'setBrowseTree'
   | 'clearPersistedQueue'
-  | 'clearCache';
+  | 'clearCache'
+  | 'resyncSnapshot';
 
 export interface BrowseCatalogSession extends PlayerSessionBinding {
   headers: Readonly<Record<string, string>>;

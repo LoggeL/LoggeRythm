@@ -283,6 +283,7 @@ export interface LoggeRythmPlayerNativeSpec {
     cacheResourcesRemoved: number;
     cacheVerified: boolean;
   }>;
+  getSnapshot(): Promise<{ snapshotJson: string }>;
   claimPlaybackEvents(maxEvents: number, leaseMs: number): Promise<string>;
   ackPlaybackEvent(leaseId: string, eventId: string): Promise<null>;
   retryPlaybackEvent(leaseId: string, eventId: string, notBeforeEpochMs: number): Promise<null>;

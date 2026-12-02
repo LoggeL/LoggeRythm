@@ -42,7 +42,12 @@ internal object LoggeRythmInboxNotifyScheduler {
       INTERVAL_MINUTES, TimeUnit.MINUTES,
       FLEX_MINUTES, TimeUnit.MINUTES,
     )
-      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+      .setConstraints(
+        Constraints.Builder()
+          .setRequiredNetworkType(NetworkType.CONNECTED)
+          .setRequiresBatteryNotLow(true)
+          .build(),
+      )
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, MIN_BACKOFF_MS, TimeUnit.MILLISECONDS)
       .build()
     WorkManager.getInstance(context.applicationContext)
