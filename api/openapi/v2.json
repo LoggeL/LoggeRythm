@@ -2540,6 +2540,11 @@
             "title": "A Mime",
             "type": "string"
           },
+          "a_sample_rate": {
+            "description": "Sample rate in Hz of A's file; the server renders a clip only when it equals sample_rate (the player's mixer never resamples), the player still declines on a mismatch",
+            "title": "A Sample Rate",
+            "type": "integer"
+          },
           "a_speed": {
             "title": "A Speed",
             "type": "number"
@@ -2565,6 +2570,11 @@
           "b_offset_s": {
             "title": "B Offset S",
             "type": "number"
+          },
+          "b_sample_rate": {
+            "description": "Same for B",
+            "title": "B Sample Rate",
+            "type": "integer"
           },
           "b_start_skip_s": {
             "description": "Same for B",
@@ -2619,6 +2629,11 @@
           "render_version": {
             "title": "Render Version",
             "type": "integer"
+          },
+          "sample_rate": {
+            "description": "The clip's sample rate in Hz; every clip second maps to clip frames at this rate",
+            "title": "Sample Rate",
+            "type": "integer"
           }
         },
         "required": [
@@ -2640,7 +2655,10 @@
           "a_start_skip_s",
           "b_start_skip_s",
           "a_mime",
-          "b_mime"
+          "b_mime",
+          "sample_rate",
+          "a_sample_rate",
+          "b_sample_rate"
         ],
         "title": "DjTransitionClip",
         "type": "object"

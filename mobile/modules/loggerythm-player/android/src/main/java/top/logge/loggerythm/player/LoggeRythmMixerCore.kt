@@ -234,6 +234,17 @@ internal class LoggeRythmMixerCore(
 
   data class Source(val channel: String, val segmentId: Int, val segmentFrame: Long)
 
+  /**
+   * Positions both segments must have when a guarded [splice] executes: [fromSegment] at
+   * [fromFrame] and [toSegment] at [toFrame], each being the segment frame mixed at the splice frame.
+   */
+  data class SpliceGuard(
+    val fromSegment: Segment,
+    val fromFrame: Long,
+    val toSegment: Segment,
+    val toFrame: Long,
+  )
+
   data class ChannelDiagnostics(
     val name: String,
     val underrunEvents: Long,
@@ -399,6 +410,13 @@ internal class LoggeRythmMixerCore(
    * [identicalFrames] frames to be bit-identical ("mixer-splice-content-mismatch" otherwise), so a
    * same-content handoff never splices on a guess. [report] = false leaves the failure to the
    * caller, which must read [Operation.failure] and surface it itself.
+   *
+   * With a [guard], the splice also requires, at the exact frame and under the mixer lock, that
+   * [from] still feeds [SpliceGuard.fromSegment] continuously at segment frame
+   * [SpliceGuard.fromFrame] and that [to] feeds [SpliceGuard.toSegment] at [SpliceGuard.toFrame]
+   * ("mixer-splice-position-mismatch" otherwise, and nothing changes). A hold, a drop, an underrun
+   * or a replaced segment since scheduling all leave a segment off its expected frame, so a
+   * position-exact join never runs on stale positions. [segmentFrameAt] gives the expected frames.
    */
   fun splice(
     from: Channel,
@@ -408,6 +426,7 @@ internal class LoggeRythmMixerCore(
     curve: LoggeRythmGainCurve = LoggeRythmGainCurve.LINEAR,
     identicalFrames: Int = 0,
     report: Boolean = true,
+    guard: SpliceGuard? = null,
   ): Operation = locked {
     checkUsable()
     requireRegistered(from)
@@ -415,6 +434,13 @@ internal class LoggeRythmMixerCore(
     require(from !== to) { "Splice needs two different channels, got '${from.name}' twice" }
     require(rampFrames > 0) { "Splice ramp must be positive, was $rampFrames" }
     require(identicalFrames >= 0) { "identicalFrames must be >= 0, was $identicalFrames" }
+    require(guard == null || (guard.fromSegment.channel === from && guard.toSegment.channel === to)) {
+      "Splice guard ${guard?.fromSegment?.label} -> ${guard?.toSegment?.label} does not belong to " +
+        "'${from.name}' -> '${to.name}'"
+    }
+    require(guard == null || (guard.fromFrame >= 0 && guard.toFrame >= 0)) {
+      "Splice guard frames must be >= 0, were ${guard?.fromFrame} and ${guard?.toFrame}"
+    }
     checkFuture(atMixerFrame, "splice '${from.name}' -> '${to.name}'")
     schedule(
       PendingOp.Splice(
@@ -425,6 +451,7 @@ internal class LoggeRythmMixerCore(
         curve,
         identicalFrames,
         report,
+        guard,
       ),
     )
   }
@@ -536,16 +563,34 @@ internal class LoggeRythmMixerCore(
    */
   fun mixerFrameAt(segment: Segment, segmentFrame: Long): Long = locked {
     checkUsable()
+    checkPredictable(segment, "mixer frame")
+    require(segmentFrame >= segment.consumed) {
+      "Frame $segmentFrame of ${segment.label} was already mixed (consumed ${segment.consumed})"
+    }
+    mixedFrames + (segmentFrame - segment.consumed)
+  }
+
+  /**
+   * Segment frame [segment] mixes at [mixerFrame], assuming no underrun until then: the inverse of
+   * [mixerFrameAt], with the same preconditions. Holds, drops and splices that are scheduled but not
+   * executed yet are not visible here; a caller that needs an exact answer also checks
+   * [Channel.alignmentPending] in the same [atomically] section.
+   */
+  fun segmentFrameAt(segment: Segment, mixerFrame: Long): Long = locked {
+    checkUsable()
+    checkPredictable(segment, "segment frame")
+    require(mixerFrame >= mixedFrames) { "Mixer frame $mixerFrame was already mixed (next $mixedFrames)" }
+    segment.consumed + (mixerFrame - mixedFrames)
+  }
+
+  /** Throws unless [segment] is its channel's front and will be mixed continuously from the next frame on. */
+  private fun checkPredictable(segment: Segment, what: String) {
     val channel = segment.channel
     val front = channel.settle()
     check(
       front === segment && segment.state == PLAYING && !segment.pausing && !segment.retiring &&
         segment.started && channel.holdRemaining == 0L && !channel.hasPendingDropFor(segment),
-    ) { "Cannot predict mixer frame for ${segment.label}: ${segment.describe()}" }
-    require(segmentFrame >= segment.consumed) {
-      "Frame $segmentFrame of ${segment.label} was already mixed (consumed ${segment.consumed})"
-    }
-    mixedFrames + (segmentFrame - segment.consumed)
+    ) { "Cannot predict $what for ${segment.label}: ${segment.describe()}" }
   }
 
   /** Which segment frames make up [mixerFrame] (chunk log lookup; pruned once played). */
@@ -991,6 +1036,13 @@ internal class LoggeRythmMixerCore(
       fail(pending, "mixer-splice-target-not-ready", "splice ${pending.from.name} -> ${to.name} at mixer frame $mixedFrames: ${to.name} $notReady")
       return
     }
+    pending.guard?.let { guard ->
+      val drift = guardDrift(pending.from, segment!!, guard)
+      if (drift != null) {
+        fail(pending, "mixer-splice-position-mismatch", "splice ${pending.from.name} -> ${to.name} at mixer frame $mixedFrames: $drift")
+        return
+      }
+    }
     if (pending.identicalFrames > 0) {
       val mismatch = identityMismatch(pending.from, segment!!, pending.identicalFrames)
       if (mismatch != null) {
@@ -1005,6 +1057,30 @@ internal class LoggeRythmMixerCore(
     pending.from.addEnvelope(Envelope(mixedFrames, pending.rampFrames, 0f, pending.curve))
     to.addEnvelope(Envelope(mixedFrames, pending.rampFrames, 1f, pending.curve))
     pending.op.status = OpStatus.DONE
+  }
+
+  /**
+   * Null when, at the frame about to be mixed, [from] feeds [SpliceGuard.fromSegment] at
+   * [SpliceGuard.fromFrame] and [toSegment] (the target's settled front) is [SpliceGuard.toSegment]
+   * at [SpliceGuard.toFrame]; otherwise what drifted. Runs before [Channel.mixInto] of the frame, so
+   * `consumed` is exactly the segment frame that would be mixed next.
+   */
+  private fun guardDrift(from: Channel, toSegment: Segment, guard: SpliceGuard): String? {
+    val fromSegment = from.settle()
+    return when {
+      fromSegment == null -> "${from.name} feeds nothing, not ${guard.fromSegment.label}"
+      fromSegment !== guard.fromSegment -> "${from.name} feeds ${fromSegment.label}, not ${guard.fromSegment.label}"
+      !fromSegment.feedingNow() ->
+        "${from.name} is not feeding: ${fromSegment.label} at frame ${fromSegment.consumed}, " +
+          "expected ${guard.fromFrame} (${fromSegment.describe()})"
+      fromSegment.consumed != guard.fromFrame ->
+        "${fromSegment.label} at frame ${fromSegment.consumed}, expected ${guard.fromFrame}"
+      toSegment !== guard.toSegment ->
+        "${toSegment.channel.name} feeds ${toSegment.label}, not ${guard.toSegment.label}"
+      toSegment.consumed != guard.toFrame ->
+        "${toSegment.label} at frame ${toSegment.consumed}, expected ${guard.toFrame}"
+      else -> null
+    }
   }
 
   /** Null when [from]'s next [frames] frames equal [toSegment]'s next [frames], else why not. */
@@ -1156,6 +1232,7 @@ internal class LoggeRythmMixerCore(
       val curve: LoggeRythmGainCurve,
       val identicalFrames: Int,
       val report: Boolean,
+      val guard: SpliceGuard?,
     ) : PendingOp(op) {
       override fun touches(channel: Channel) = channel === from || channel === to
     }

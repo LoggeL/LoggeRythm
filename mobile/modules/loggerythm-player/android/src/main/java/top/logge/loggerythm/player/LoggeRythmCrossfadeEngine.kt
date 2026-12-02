@@ -354,7 +354,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     var deadline: Runnable? = null
   }
 
-  private val primaryLane = laneOf(primaryAudio)
+  private val primaryLane = primaryAudio.lane()
 
   private val monitorRunnable = object : Runnable {
     override fun run() {
@@ -629,7 +629,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       return
     }
     val audio = checkNotNull(deckAudio) { "Smart deck exists without its mixer channel" }
-    val handoff = LoggeRythmSmartHandoff(mixerCore, primaryLane, laneOf(audio))
+    val handoff = LoggeRythmSmartHandoff(mixerCore, primaryLane, audio.lane())
     val gen = ++generation
     val entry = try {
       handoff.scheduleEntry(
@@ -990,14 +990,6 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   }
 
   // ---- deck -----------------------------------------------------------------------------------
-
-  private fun laneOf(audio: LoggeRythmMixerPlayerAudio) = object : LoggeRythmSmartHandoff.Lane {
-    override val channel: LoggeRythmMixerCore.Channel = audio.channelProvider.channel
-
-    override fun segment(): LoggeRythmMixerCore.Segment? = audio.channelProvider.currentOutput?.segment
-
-    override fun mapping(): LoggeRythmSegmentMediaMap.Mapping? = audio.mediaMap.current
-  }
 
   /** Stops the deck; the mixer declicks it if it is still audible next to the primary. */
   private fun stopDeck() {

@@ -458,10 +458,9 @@ class LoggeRythmMediaLibraryService :
         activeExtrasJson = activeExtras,
         isSleepFading = isFading,
       )
-      // the Smart crossfade fades in the mixer and never owns player.volume
+      // the Smart crossfade and the DJ transition fade in the mixer and never own player.volume
       if (
         !isFading &&
-        !djController.ownsPrimaryVolume() &&
         player.volume != volumeScale
       ) {
         player.volume = volumeScale
@@ -681,15 +680,17 @@ class LoggeRythmMediaLibraryService :
       context = this,
       primaryPlayer = player,
       audioAttributes = audioAttributes,
+      primaryAudio = primaryAudio,
+      mixerCore = mixer.core,
       newDeckAudio = { mixer.newPlayerAudio(this, "dj-deck") },
+      audioSessionId = audioSessionId,
       diagnostics = diagnostics,
+      mixerStats = mixer::stats,
       isSleepFading = persistedCoordinator::isSleepFading,
       sleepsAfterCurrentItem = persistedCoordinator::sleepsAfterCurrentItem,
       isCrossfadeActive = { crossfadeController.isCrossfadeActive() },
       loudnessPlanForMediaId = loudnessPlanForMediaId,
-      restorePrimaryLoudness = persistedCoordinator::refreshLoudnessGain,
     )
-    persistedCoordinator.primaryVolumeOwnedElsewhere = djController::ownsPrimaryVolume
     crossfadeController = LoggeRythmDualPlayerCrossfadeController(
       context = this,
       primaryPlayer = player,

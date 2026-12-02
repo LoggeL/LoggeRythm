@@ -1142,6 +1142,235 @@ class LoggeRythmMixerCoreTest {
     assertEquals("the primary's queued frames stay in the output", 0, rig.sink.flushes)
   }
 
+  // ---- guarded splice (DJ joins) -------------------------------------------------------------
+
+  @Test
+  fun guardedSpliceRunsWhenBothChannelsFedContinuously() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val (op, guard) = g.scheduleGuardedSplice(lead = 50)
+    val s = op.mixerFrame
+    // the deck joined later, so the two segments sit at different frames: the guard pins both
+    assertTrue("from ${guard.fromFrame} to ${guard.toFrame}", guard.fromFrame != guard.toFrame)
+    g.runUntilHeard(s + g.ramp + 100)
+    assertEquals(LoggeRythmMixerCore.OpStatus.DONE, op.status)
+    assertEquals(null, op.failure)
+    val sink = g.rig.sink
+    // before S only the primary sounds (the deck is muted): bit-exact
+    for (f in s - 100 until s) {
+      assertTrue("frame $f", g.primaryLeft(guard.fromFrame - (s - f)) == sink.left(f.toInt()))
+    }
+    // the ramp starts on S exactly: from = primary at fromFrame + k, to = deck at toFrame + k
+    for (k in 0 until g.ramp) {
+      val t = k.toDouble() / g.ramp
+      val a = g.primaryLeft(guard.fromFrame + k).toDouble()
+      val b = g.deckLeft(guard.toFrame + k).toDouble()
+      assertEquals("ramp frame $k", (1 - t) * a + t * b, sink.left((s + k).toInt()).toDouble(), 1e-6)
+    }
+    for (k in g.ramp.toLong() until g.ramp + 100L) {
+      assertTrue("after ramp $k", g.deckLeft(guard.toFrame + k) == sink.left((s + k).toInt()))
+    }
+    assertEquals(0f, g.primary.transitionGainNow())
+    assertEquals(1f, g.deck.transitionGainNow())
+    assertTrue(g.rig.reports.isEmpty())
+    assertTrue(g.rig.errors.toString(), g.rig.errors.isEmpty())
+  }
+
+  @Test
+  fun guardFailsWhenFromUnderrunsBeforeTheFrame() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val (op, guard) = g.scheduleGuardedSplice(lead = 150)
+    // the primary's producer delivers only up to 10 frames before the guarded frame
+    g.primaryStopAt = guard.fromFrame - 10
+    g.runUntilMixed(op.mixerFrame + g.ramp + 100)
+    assertGuardFailedAndNothingChanged(g, op)
+    assertTrue(op.message!!, op.message!!.contains("primary#0 at frame ${guard.fromFrame - 10}, expected ${guard.fromFrame}"))
+    assertEquals("the underrun itself is logged too", 1L, g.rig.core.diagnostics().channels.single { it.name == "primary" }.underrunEvents)
+  }
+
+  @Test
+  fun guardFailsWhenToSegmentWasReplaced() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val (op, guard) = g.scheduleGuardedSplice(lead = 150)
+    // a new deck segment replaces the guarded one before the frame; it is ready, but not the one
+    g.runUntilMixed(op.mixerFrame - 100)
+    g.replaceDeckSegment()
+    g.runUntilMixed(op.mixerFrame + g.ramp + 100)
+    assertGuardFailedAndNothingChanged(g, op)
+    assertTrue(guard.toSegment !== g.sd)
+    assertTrue(op.message!!, op.message!!.contains("deck feeds ${g.sd.label}, not ${guard.toSegment.label}"))
+  }
+
+  @Test
+  fun guardFailsWhenFromGetsHeld() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val (op, guard) = g.scheduleGuardedSplice(lead = 150)
+    val hold = g.rig.core.hold(g.primary, op.mixerFrame - 5, 20)
+    g.runUntilMixed(op.mixerFrame + g.ramp + 100)
+    assertEquals(LoggeRythmMixerCore.OpStatus.DONE, hold.status)
+    assertGuardFailedAndNothingChanged(g, op)
+    assertTrue(op.message!!, op.message!!.contains("primary is not feeding: primary#0 at frame ${guard.fromFrame - 5}, expected ${guard.fromFrame}"))
+  }
+
+  @Test
+  fun segmentFrameAtIsTheInverseOfMixerFrameAtAndRefusesHeldSegments() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val core = g.rig.core
+    val next = core.nextMixerFrame()
+    for (seg in listOf(g.sp, g.sd)) {
+      for (ahead in listOf(0L, 1L, 37L, 1_000L)) {
+        val segFrame = core.segmentFrameAt(seg, next + ahead)
+        assertEquals(seg.consumedFrames() + ahead, segFrame)
+        assertEquals(next + ahead, core.mixerFrameAt(seg, segFrame))
+      }
+    }
+    assertTrue(core.segmentFrameAt(g.sp, next) != core.segmentFrameAt(g.sd, next))
+    val past = runCatching { core.segmentFrameAt(g.sp, next - 1) }.exceptionOrNull()
+    assertTrue("$past", past is IllegalArgumentException && past.message!!.contains("already mixed"))
+
+    // a scheduled hold is invisible here (the caller checks alignmentPending), an executed one refuses
+    core.hold(g.primary, next, 30)
+    assertTrue(g.primary.alignmentPending())
+    assertEquals(g.sp.consumedFrames() + 5, core.segmentFrameAt(g.sp, next + 5))
+    g.step()
+    val held = runCatching { core.segmentFrameAt(g.sp, core.nextMixerFrame()) }.exceptionOrNull()
+    assertTrue("$held", held is IllegalStateException && held.message!!.contains("Cannot predict segment frame for primary#0"))
+    val heldInverse = runCatching { core.mixerFrameAt(g.sp, g.sp.consumedFrames()) }.exceptionOrNull()
+    assertTrue("$heldInverse", heldInverse is IllegalStateException && heldInverse.message!!.contains("Cannot predict mixer frame"))
+    // the unheld deck still answers
+    assertEquals(g.sd.consumedFrames(), core.segmentFrameAt(g.sd, core.nextMixerFrame()))
+
+    // a waiting drop and a paused segment refuse as well
+    core.drop(g.sd, core.nextMixerFrame(), 100_000)
+    g.step()
+    val dropping = runCatching { core.segmentFrameAt(g.sd, core.nextMixerFrame()) }.exceptionOrNull()
+    assertTrue("$dropping", dropping is IllegalStateException)
+    val paused = g.deck.openSegment(rate, 2)
+    val notFront = runCatching { core.segmentFrameAt(paused, core.nextMixerFrame()) }.exceptionOrNull()
+    assertTrue("$notFront", notFront is IllegalStateException)
+  }
+
+  @Test
+  fun guardMustBelongToTheSplicedChannels() {
+    val g = GuardRig()
+    g.startDeck(afterMixerFrames = 300)
+    val core = g.rig.core
+    val at = core.nextMixerFrame() + 50
+    val swapped = LoggeRythmMixerCore.SpliceGuard(g.sd, 0, g.sp, 0)
+    val wrong = runCatching {
+      core.splice(g.primary, g.deck, at, g.ramp.toLong(), report = false, guard = swapped)
+    }.exceptionOrNull()
+    assertTrue("$wrong", wrong is IllegalArgumentException && wrong.message!!.contains("does not belong"))
+    val negative = LoggeRythmMixerCore.SpliceGuard(g.sp, -1, g.sd, 0)
+    val bad = runCatching {
+      core.splice(g.primary, g.deck, at, g.ramp.toLong(), report = false, guard = negative)
+    }.exceptionOrNull()
+    assertTrue("$bad", bad is IllegalArgumentException)
+    assertTrue("nothing was scheduled", !g.primary.alignmentPending() && !g.deck.alignmentPending())
+  }
+
+  private fun assertGuardFailedAndNothingChanged(g: GuardRig, op: LoggeRythmMixerCore.Operation) {
+    assertEquals(LoggeRythmMixerCore.OpStatus.FAILED, op.status)
+    assertEquals("mixer-splice-position-mismatch", op.failure)
+    assertTrue(op.message!!, op.message!!.startsWith("splice primary -> deck at mixer frame ${op.mixerFrame}: "))
+    assertEquals(1f, g.primary.transitionGainNow())
+    assertEquals(0f, g.deck.transitionGainNow())
+    assertTrue("report = false: the caller owns it", g.rig.reports.isEmpty())
+    val logged = g.rig.errors.filter { it.contains("mixer-splice-position-mismatch") }
+    assertEquals(g.rig.errors.toString(), 1, logged.size)
+    assertTrue("only the splice and underruns are logged: ${g.rig.errors}", g.rig.errors.all { it in logged || it.contains("underrun") })
+  }
+
+  /**
+   * Primary (audible) and deck (muted) both fed from noise, with a shallow ring so a producer stop
+   * shows up within a few blocks. One [step] plays and mixes [stepFrames] frames.
+   */
+  private inner class GuardRig {
+    val rig = Rig(rate = rate)
+    val ramp = 20
+    val stepFrames = 10L
+    private val lead = 60
+    val primary = rig.core.addChannel("primary")
+    val deck = rig.core.addChannel("deck")
+    private val primaryContent = noise(seed = 11, frames = 6_000)
+    private var deckContent = noise(seed = 12, frames = 6_000)
+    val sp: LoggeRythmMixerCore.Segment = primary.openSegment(rate, 2)
+    lateinit var sd: LoggeRythmMixerCore.Segment
+    var primaryStopAt = Long.MAX_VALUE
+
+    init {
+      rig.core.scheduleGainRamp(deck, 0, 0, 0f, LoggeRythmGainCurve.LINEAR)
+      // the first tick fills the whole 200 frame queue, then each step needs only stepFrames
+      sp.write(primaryContent, 0, 200 + lead)
+      sp.play()
+      rig.core.tick()
+    }
+
+    fun primaryLeft(segFrame: Long): Float = primaryContent[(segFrame * 2).toInt()] / 32768f
+
+    fun deckLeft(segFrame: Long): Float = deckContent[(segFrame * 2).toInt()] / 32768f
+
+    fun startDeck(afterMixerFrames: Long) {
+      runUntilMixed(afterMixerFrames)
+      sd = deck.openSegment(rate, 2)
+      sd.write(deckContent, 0, lead)
+      sd.play()
+      repeat(5) { step() }
+      assertTrue(sp.isFeeding() && sd.isFeeding())
+    }
+
+    fun replaceDeckSegment() {
+      sd.release()
+      deckContent = noise(seed = 13, frames = 6_000)
+      sd = deck.openSegment(rate, 2)
+      sd.write(deckContent, 0, lead)
+      sd.play()
+    }
+
+    /** Guard from [LoggeRythmMixerCore.segmentFrameAt], scheduled atomically [lead] frames ahead. */
+    fun scheduleGuardedSplice(lead: Long): Pair<LoggeRythmMixerCore.Operation, LoggeRythmMixerCore.SpliceGuard> =
+      rig.core.atomically {
+        assertTrue(sp.isFeeding() && sd.isFeeding())
+        assertTrue(!primary.alignmentPending() && !deck.alignmentPending())
+        val s = rig.core.nextMixerFrame() + lead
+        val guard = LoggeRythmMixerCore.SpliceGuard(sp, rig.core.segmentFrameAt(sp, s), sd, rig.core.segmentFrameAt(sd, s))
+        val op = rig.core.splice(primary, deck, s, ramp.toLong(), LoggeRythmGainCurve.LINEAR, report = false, guard = guard)
+        op to guard
+      }
+
+    fun step() {
+      feed(sp, primaryContent, primaryStopAt)
+      if (::sd.isInitialized) feed(sd, deckContent, Long.MAX_VALUE)
+      rig.step(stepFrames)
+    }
+
+    fun runUntilMixed(mixerFrame: Long) {
+      var guard = 0
+      while (rig.core.nextMixerFrame() < mixerFrame) {
+        step()
+        check(++guard < 10_000) { "mixer stuck at ${rig.core.nextMixerFrame()}" }
+      }
+    }
+
+    fun runUntilHeard(mixerFrame: Long) {
+      var guard = 0
+      while (rig.sink.heard.size / 2 <= mixerFrame) {
+        step()
+        check(++guard < 10_000) { "sink stuck at ${rig.sink.heard.size / 2} heard frames" }
+      }
+    }
+
+    private fun feed(segment: LoggeRythmMixerCore.Segment, content: ShortArray, stopAt: Long) {
+      val target = minOf(segment.consumedFrames() + lead, stopAt, content.size / 2L)
+      val n = (target - segment.writtenFrames).toInt()
+      if (n > 0) assertEquals(n, segment.write(content, segment.writtenFrames.toInt(), n))
+    }
+  }
+
   // ---- harness --------------------------------------------------------------------------------
 
   private class MemorySink(

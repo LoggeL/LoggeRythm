@@ -32,51 +32,56 @@ Android (track A playing, B next)
 - Contract with the player: `a_media = a_start_s + t` (before `cue_s`), `b_media = t + b_offset_s`.
 - Format: 16-bit FLAC. MP3 would be wrong here: Media3 trims the LAME encoder delay only on the first flush, so every deck seek would shift the audio by about 25 ms against the reported position.
 - Without `quality`, the server resolves the quality the same way as `/api/tracks/{id}/stream` (the account's preferred quality).
+- The clip JSON carries `sample_rate` (the clip FLAC's rate, 44100) and `a_sample_rate` / `b_sample_rate` (the sources' rates from ffprobe). The mixer never resamples, so the worker refuses sources at any other rate before rendering; such a pair is stored as `crossfade` / `RENDER_UNSUITABLE`. `RENDER_VERSION` is 3 and part of the clip id, so older clip metadata without these fields is never served.
 
-**Android** (`LoggeRythmDjTransition.kt`). The second deck is invisible to the session, Auto and persistence. It shares the primary player's audio session, so EQ, bass boost and the LoudnessEnhancer apply to the clip as well.
-1. The deck starts muted at `deck_start_s` and phase-locks to the primary player (A), see "Phase lock" below. While the primary rebuffers, the deck pauses with it.
-2. At `join_in_s` (between two beats) there is a 150 ms equal-gain join from primary to deck. Both play the same audio there.
-3. At `primary_seek_s` the muted primary player seeks into B and locks onto the deck's B audio.
-4. At `join_out_s` it joins back to the primary player and the deck stops.
+**Android: DJ handoff on mixer frames** (`LoggeRythmDjTransition.kt` controller, `LoggeRythmDjHandoff` choreography, `LoggeRythmDjTimeline`, `LoggeRythmDjEventPolicy`). The second deck is invisible to the session, Auto and persistence. It writes into its own channel of the service mixer, whose single output runs on the mixer's audio session, so EQ, bass boost and the LoudnessEnhancer apply to the clip as well. Both players always play at 1.0×; every alignment is an integer number of frames at the clip rate R (`sample_rate`, which must equal A's, B's, the deck's and the mixer's rate), and the DJ never writes `player.volume`.
 
-The following abort the DJ transition and restore the loudness: user pause, skip or seek, a speed change, queue changes, focus loss, and the sleep fade. The controller's own seeks are matched exactly (index and position), so every other seek counts as a user action. A sleep fade aborts before it reads the base volume.
+1. **Pre-roll and arm.** About 8 s before the clip's `deck_start_s` the deck prepares the clip FLAC (paused). About 400 ms before A reaches that position the run arms: the deck is muted by mixer transition gain and held or dropped so that it carries the same clip content as A at the same mixer frame. Then it plays.
+2. **ALIGN_A** (the muted deck follows A). The content relation K comes from both media→frame mappings plus A's decoder skew (`m0()` per segment, frozen once). Every 10 mixer-ms the offset is recomputed from both segments' consumed frames and corrected with `hold`/`drop` on the deck only. Two cross-correlation Matches at lag ≤ 1 frame, at least 100 ms apart, confirm K (`LoggeRythmPcmAligner.correlate`: ±100 ms, 4× decimated coarse pass on first-differenced mono plus a ±6-frame full-rate refine, gain-invariant). While A does not feed (underrun, rebuffer) the deck is parked with re-issued holds.
+3. **JOIN_IN.** A position-guarded 150 ms LINEAR (equal-gain) splice A → deck at the mixer frame where the deck plays `max(join_in, next + 20 ms)`, scheduled at most 400 ms ahead. The mixer refuses it under its lock if either channel moved since scheduling (`mixer-splice-position-mismatch`); the handoff realigns and retries (at most 4 attempts).
+4. **CLIP.** The deck is audible; the primary stays muted at transition gain 0, also across its later segment change (A ending on its own under the clip is expected).
+5. **Self-seek.** At deck clip frame ≥ `primary_seek` the muted primary seeks into B about 250 ms ahead of the deck frontier. The seek is matched by (index, position), so the event policy does not abort on it. The coordinator applies B's loudness at that item transition.
+6. **ALIGN_B** (the muted primary follows the deck). Same loop with B's skew, hold/drop on the primary. It is confirmed only in the clip's pure-B tail (deck clip frame ≥ `mix_end`). If it is still unconfirmed shortly before the latest join-out, it joins on the prior and records `dj-align-b-unconfirmed` (the deck would run out; there is no safe exit).
+7. **JOIN_OUT.** Guarded 150 ms splice deck → primary at `max(join_out, next + 20 ms)`; then the deck stops.
 
-The app falls back to the regular transition (logged) in these cases:
-- the deck does not lock before the cue, or the crossfade is already running;
-- a "sleep after this track" timer targets A (also when it is set during the run, as long as the primary is still on A);
+`sourcesAt` markers at the first and last frame of both join ramps prove that both channels mixed the same content there (`dj-join-in-glitched`/`dj-join-out-glitched` otherwise, which with the guard can only be an underrun inside the ramp).
+
+**Aborts** (`LoggeRythmDjEventPolicy`, applied per `onEvents` batch):
+
+| Event | Kind | Recorded |
+|---|---|---|
+| Queue, repeat or shuffle change that breaks A → B | JUMP | no (`queue-changed`) |
+| User seek, skip or removal | JUMP | no (`position-discontinuity`) |
+| AUTO (other than A → B under the clip) or INTERNAL discontinuity | JUMP | `dj-aborted-unexpected-discontinuity` |
+| Media item change that is not the run's own | JUMP | no (`media-item-changed`) |
+| Audio session changed | JUMP | `dj-aborted-session-changed` |
+| Pause | PAUSE | no (`paused`) |
+| Playback stopped (IDLE/ENDED) | JUMP | `dj-aborted-playback-stopped` |
+| Playback suppressed (focus loss) | PAUSE | `dj-aborted-playback-suppressed` |
+| Speed, pitch or skip silence changed | JUMP | no (`playback-parameters-changed`) |
+
+A rebuffer never aborts a run. Before the join-in an abort just removes the muted deck. After it, JUMP unmutes the primary over 10 ms; PAUSE keeps the listener's place where it can (drops the paused primary onto the deck's content) and records `dj-pause-unaligned` where it cannot. A sleep fade, or a "sleep after this track" timer while the primary is still on A, hands the sound back to the primary (aligned while the deck still plays unstretched A) before the fade reads its base volume. The deck's base gain mirrors the primary's focus duck (`LoggeRythmDuckMirror`); `dj-gain-drift` records a loudness or duck change that would make the join-out level differ.
+
+The app falls back to the regular transition in these cases (all recorded, see the code table below):
+- the server answers `crossfade` (a verdict, logged only), or the clip timeline cannot be played frame-exactly;
+- the crossfade is already running, or the deck is not ready or too late;
+- a "sleep after this track" timer targets A (a verdict, logged only);
 - A and B have different quality tiers, or need different LoudnessEnhancer boosts;
-- the player plays a different codec than the server analysed (`a_mime` / `b_mime`), for example a cached MP3 after the account switched to lossless.
+- the player plays a different codec than the server analysed (`a_mime` / `b_mime`), for example a cached MP3 after the account switched to lossless, or any rate differs from the clip's;
+- A's alignment cannot be confirmed before the clip leaves pure A, or the join-in cannot run in time.
 
-Declines that depend on position or transient state (past the clip start, crossfade running, deck lock timeout, decoder not known yet) are planned again after a user seek.
+Declines that depend on position or transient state (`dj-no-session-for-origin`, `dj-start-too-late`, `dj-crossfade-already-running`, `dj-deck-not-ready`, `dj-deck-late`, `dj-unverified-primary-timing`, `dj-mixer-no-output`, `dj-primary-not-feeding`, `dj-primary-unmapped`, `dj-align-a-unconfirmed`, `dj-join-in-too-late`, `dj-align-a-timeout`) are planned again after a user seek.
 
-**Timing.** The server analyses and renders on ffmpeg's decode timeline. The player's positions differ from it by a per-track offset (`LoggeRythmDjDecoderOffset`; source: Media3 1.10.1, AOSP codec2):
+**Timing.** The server analyses and renders on ffmpeg's decode timeline. The player's media samples differ from it by a per-track integer skew (`LoggeRythmDjDecoderOffset.skewFrames`, ffmpeg sample = player sample + skew; source: Media3 1.10.1, AOSP codec2):
 - MP3: `c2.android.mp3.decoder` drops its 529-sample delay after every start and every flush.
 - Media3 trims the LAME encoder delay D only after a reconfiguration (prepare, item change, cross-item seek). A seek within the same item does not trim it again.
 - ffmpeg drops (D + 529) samples for tagged MP3 files and nothing for untagged ones. The clip carries that value as `a_start_skip_s` / `b_start_skip_s` (from ffprobe).
-- The controller tracks whether the primary is currently "trimmed". It only mixes with verified decoders (`c2.android.mp3.decoder`, `c2.android.flac.decoder`); with any other decoder it declines and logs the decoder name.
-- Seeks start at the next frame (MP3 26 ms, clip FLAC 1024 samples = 23 ms).
+- The controller tracks whether the primary is currently "trimmed". It only mixes with verified decoders (`c2.android.mp3.decoder`, `c2.android.flac.decoder`); with any other decoder it declines (`dj-unverified-primary-timing` with the decoder name).
+- The skews are **priors**: the correlation confirms and corrects them, and a residual of more than one frame is recorded as `dj-a-prior-off` / `dj-b-prior-off` (with mime, trim state and encoder delay).
+- A's and B's format and decoder come from `onAudioInputFormatChanged` / `onAudioDecoderInitialized`, attributed to the queue window of the event (never `player.audioFormat`, which can still be A's after the seek into B).
+- The B seek target uses an estimate of B's skew; its error (≤ about 37 ms) is removed by hold/drop.
 
-**Phase lock** (`LoggeRythmDjPhaseLock`, `LoggeRythmDjClockEnvelope`).
-- What it measures: in Media3 1.10.1, `Player.getCurrentPosition()` is the snapshot that the player's playback thread published last. It is refreshed about every 10 ms and never extrapolated. If that thread is busy, the position freezes while the audio keeps playing. On the emulator that happened about 35 % of the time, for up to 400 ms per player. Main-thread ticks were sometimes 40–160 ms late.
-- How it estimates: a read can lag the audio but is never ahead of it. So for each player the lock tracks `position − speed·now` over 600 ms of fresh reads and takes its upper envelope.
-- When it acts: only on an error that stayed stable (three estimates at least 100 ms apart, within 8 ms of each other).
-- How it corrects:
-  - Mainly with **timed speed nudges**, up to 10 %. The follower is muted in both lock phases, so a large nudge is inaudible. A speed change reaches the audio (and the reported position) only once the AudioTrack buffer has drained. That is 250–750 ms, read from `onAudioTrackInitialized`. Because the start and the end of a nudge are delayed by the same amount, a timed nudge integrates exactly, where a continuous controller hunts.
-  - If the ending tick comes late, the predicted residual is corrected by a follow-up nudge right away, at most twice.
-  - It seeks only when no nudge can close the gap in time. Seeks are imprecise: the restart delay varies and playback resumes on a frame boundary. The lock learns the lead as the median of the restart lags it measured. The deck keeps a back buffer, so backward corrections stay in memory.
-- Locked: within 5 ms at 1.0×. Once locked it stays locked up to 12 ms. If no time is left for a nudge, an error of up to 12 ms also counts as locked, since a held lock tolerates the same.
-- Rebuffer: if the leader stops during a nudge, the nudge is cancelled and speed goes back to 1.0 on resume. The drain wait is paused, and the lock measures again from scratch.
-- Failures are loud. The DJ transition is declined, or in PRIMARY_LOCK it joins back unlocked, with the measurement state in the log in each of these cases:
-  - `timing-too-noisy`: no stable error within 2.5 s;
-  - `leader-stalled`: more than 3 interruptions;
-  - `lock-infeasible`: the error can no longer be removed before the deadline.
-- Simulation (`LoggeRythmDjTransitionTest`, 6.5 s budget, randomized publish phase, lock time near 1e9 ms like `elapsedRealtime`):
-  - start errors of −140 to +90 ms lock without a seek, within 6–6.3 s, and stay within the 12 ms latch;
-  - −350/+420 ms lock after 1–3 seeks;
-  - with 50–400 ms snapshot freezes twice a second, at least 36 of 40 seeds lock within 8 ms;
-  - a rebuffer in the middle of a nudge and a follower that starts 3 s late still lock;
-  - slow 600 ms stream restarts either lock or fail with `lock-infeasible`.
-- Trace: `adb shell setprop log.tag.LoggeRythmDj VERBOSE` logs both positions on every tick.
+The earlier position-based phase lock (Sonic speed nudges and AudioTrack-drain modelling) was removed: speed nudges make the mixer's media mapping inexact, and with the single mixer output there is no per-player AudioTrack drain to model any more.
 
 Logs: `adb logcat -s LoggeRythmDj`.
 
@@ -91,6 +96,7 @@ There is no second output path. If the track cannot be created, or dies for good
 - **Gains.** Each channel has a base gain (the player's `volume` × its focus duck) and transition envelopes (LINEAR or EQUAL_POWER) evaluated per output frame.
 - **Exact-frame operations.** `hold` (the channel waits until mixer frame N), `drop` (skip N of the channel's frames), `splice` (from → to at frame N with a short ramp, optionally only if the next frames are bit-identical) and `scheduleCallback`. Every operation reports DONE, FAILED or CANCELLED.
 - **Positions.** The segment that is playing, the first mixed frame, consumed and buffered frames, and a `peekPcm` of the ring.
+- **Position-guarded splices.** `splice(..., guard = SpliceGuard(fromSegment, fromFrame, toSegment, toFrame))` checks under the mixer lock, at the exact frame, that both channels still feed those segments and are at those segment frames. Otherwise it fails with `mixer-splice-position-mismatch` and changes nothing. `segmentFrameAt(segment, mixerFrame)` predicts the segment frame a continuously feeding segment plays at a future mixer frame (scheduled but not yet executed holds and drops are invisible to it, so callers also check `alignmentPending()` inside `atomically`).
 - **Flushing.** Releasing one channel never flushes the sink while another channel is running or still has queued audio. A paused primary keeps what it has queued.
 
 ### Smart crossfade handoff
@@ -132,10 +138,10 @@ The monitor poll stays at 100 ms and only plans. The fade and the splice run on 
 
 ### Failure surfacing
 
-The end user sees nothing: no toast and no JS event. Every Smart failure and every DJ decline is recorded once per transition in `LoggeRythmTransitionDiagnostics`:
+The end user sees nothing: no toast and no JS event. Every Smart failure and every DJ failure and decline except verdicts (the server's crossfade reason, sleep-after-current-item) is recorded once per transition in `LoggeRythmTransitionDiagnostics`:
 
-- Logged with `Log.e` (tag `LoggeRythmCrossfade`).
-- Written to the native diagnostics outbox as kind `smart`, with a reason code, numbers (frames, lags, corrections, mixer stats) and the stage (`fading`, `handoff` or `finishing`).
+- Logged with `Log.e` (tag `LoggeRythmCrossfade` / `LoggeRythmDj`).
+- Written to the native diagnostics outbox as kind `smart` or `dj`, with a reason code, numbers (frames, lags, corrections, mixer stats) and the stage (Smart: `fading`, `handoff` or `finishing`; DJ: `plan`, `align-a`, `join-in`, `clip`, `seeking`, `align-b`, `join-out` or `finishing`). Every in-run DJ record carries the 17 summary numbers (`sample_rate`, `entry_frame`, `entry_late_frames`, `a_skew_frames`, `a_prior_k_frames`, `a_k_frames`, `a_correction_frames`, `join_in_frame`, `b_skew_frames`, `b_prior_k_frames`, `b_k_frames`, `b_correction_frames`, `join_out_frame`, `measurements`, `splice_attempts`, `last_lag_frames`, `last_peak_permille`) plus at most 5 code-specific extras. There is no clip id: the server derives it from the track pair, so it would identify A → B without the track consent.
 - Uploaded only with the "transitions" diagnostics consent. Track ids are included only with the track consent.
 
 Mixer health events (kind `mixer`) go the same way with the "audio performance" consent.
@@ -182,11 +188,54 @@ A failure during the fade aborts the transition, so A keeps playing. A failure a
 - Otherwise the primary is unmuted over 10 ms and the deck stops.
 - It never splices on a guess, so the cut may jump by up to the unresolved lag.
 
+**DJ codes** (kind `dj`):
+
+| Code | Stage | Meaning |
+| --- | --- | --- |
+| `dj-no-session-for-origin` | plan | No session cookie for the stream origin (retryable) |
+| `dj-quality-mismatch` | plan | A and B stream at different quality tiers |
+| `dj-loudness-boost-differs` | plan | A and B need different LoudnessEnhancer boosts |
+| `dj-plan-fetch-failed` / `dj-plan-invalid` / `dj-clip-download-failed` | plan | Plan request, plan JSON or clip download failed (retried after 60 s) |
+| `dj-clip-timeline-invalid` | plan | The clip's frames leave no room for a frame-exact run (`what`) |
+| `dj-start-too-late` | plan | A is already too close to the latest join-in (retryable) |
+| `dj-crossfade-already-running` | plan | The crossfade started first (retryable) |
+| `dj-deck-prepare-failed` / `dj-deck-not-ready` / `dj-deck-late` | plan | The clip deck failed, was not ready, or A ran past its second pre-roll |
+| `dj-session-changed` | plan | The primary is not on the mixer's audio session |
+| `dj-unverified-primary-timing` | plan / align-b | Decoder or format without verified delay handling (`side`) |
+| `dj-source-codec-mismatch` | plan / align-b | The player plays another codec than the server analysed (`side`) |
+| `dj-rate-mismatch` | plan / any | Clip, A, B, primary, deck or mixer rates differ |
+| `dj-mixer-failed` / `dj-mixer-no-output` | plan / any | The mixer failed internally / has no running output. A mixer that dies during a run is recorded as `dj-mixer-failed` (`abort_reason` when an abort found it), never as the deck error, stopped primary or deadline it causes |
+| `dj-primary-not-feeding` / `dj-primary-unmapped` | plan | A's channel does not feed or is not mapped yet when arming had to happen |
+| `dj-mapping-inexact` | plan / align-a / align-b | A media→frame mapping is not exact (`side`) |
+| `dj-primary-gain-busy` | plan | The primary's transition gain is already in use |
+| `dj-primary-segment-changed` / `dj-deck-segment-changed` / `dj-deck-ended` / `dj-deck-error` | any | A channel changed or failed under the run |
+| `dj-align-a-not-converged` / `dj-align-b-not-converged` | align-a / align-b | The offset did not reach 0 within 12 corrections |
+| `dj-align-a-disagrees` / `dj-align-b-disagrees` | align-a / align-b | Measurements kept moving K |
+| `dj-align-a-unconfirmed` | align-a | No two Matches before the clip leaves pure A (retryable) |
+| `dj-align-too-short` / `dj-align-error` / `dj-step-error` | any | A measurement or a step failed (`error`) |
+| `dj-join-in-too-late` / `dj-join-out-too-late` | align-a / align-b | The join can no longer start in time |
+| `dj-join-in-failed` / `dj-join-out-failed` | align-a / align-b | The mixer refused the join for good |
+| `dj-align-a-timeout` / `dj-align-b-timeout` / `dj-run-timeout` | any | A wall-clock safety deadline passed |
+| `dj-primary-no-frames` / `dj-b-format-unknown` | seeking / align-b | The primary delivered no B audio, or B's format was never reported |
+| `dj-target-moved` | clip | B is no longer at its queue index at the seek (no seek is issued; the hand-back cuts on side A) |
+| `dj-aborted-<reason>` | any | An abort nobody asked for (see the abort table); not recorded when the run already recorded its failure and the abort only ends the hand-back |
+| `dj-pause-unaligned` | any | A pause could not keep the listener's place |
+| `dj-cut-unaligned` / `dj-fallback-ramp-failed` | finishing | The hand-back was not aligned / its ramp failed |
+| `dj-a-prior-off` / `dj-b-prior-off` | align-a / align-b | Notice: the decoder skew prior was off by more than one frame |
+| `dj-align-b-unconfirmed` | align-b | Notice: joined B on the unconfirmed prior |
+| `dj-join-in-glitched` / `dj-join-out-glitched` | join-in / join-out | Notice: a join ramp did not mix the same content |
+| `dj-deck-underrun` | join-out | Notice: the deck underran while audible |
+| `dj-gain-drift` | align-b | Notice: the primary's base gain differs from the join-out's expectation by more than 1 % (plus the 0.001 step of the per-mille loudness gain) |
+
+A DJ failure before the join-in declines the run: nothing audible changed (the deck was muted) and the regular transition takes over. After it, the sound moves back to the primary: aligned while the deck still plays unstretched A or once the primary carries B (10 ms splice), otherwise a 10 ms jump (`dj-cut-unaligned`).
+
 ## Known gaps
 
 - Pairs with different LoudnessEnhancer boosts (quiet tracks with loudness normalization on) are not mixed. The enhancer is per session and would jump in the middle of the song.
 - Offline downloads (local files) are not mixed. Neither are pairs with different quality tiers.
 - Half/double tempo is rejected (`HALF_DOUBLE_TEMPO`), and there is no key or vocal detection.
+- Sources that are not 44.1 kHz (for example 48 kHz) are not mixed (`RENDER_UNSUITABLE`): the mixer never resamples.
+- The DJ handoff on mixer frames is verified only by the JVM tests (frame exactness). Real-device validation is pending: deck pre-roll, decoder-skew priors, VBR seek PTS error, correlation thresholds, B's format event, guard refusal rates and level match at the joins.
 
 ## Prototype results (20 tracks, Nov 26 2026)
 

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "58d994320ddb4a91687714f7197e6b4cdc6a2ed90583a12a75142c2d0290e421" as const;
+export const GENERATED_OPENAPI_SHA256 = "9e61d3e22967e5fa8d9a521f9c3180d4386d28a8deb312bfcb32fe565491510c" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -439,11 +439,13 @@ export interface DjTransitionWire {
 }
 export interface DjTransitionClipWire {
   a_mime: "audio/mpeg" | "audio/flac";
+  a_sample_rate: number;
   a_speed: number;
   a_start_s: number;
   a_start_skip_s: number;
   b_mime: "audio/mpeg" | "audio/flac";
   b_offset_s: number;
+  b_sample_rate: number;
   b_start_skip_s: number;
   bass_swap_s: number;
   cue_s: number;
@@ -457,6 +459,7 @@ export interface DjTransitionClipWire {
   mix_start_s: number;
   primary_seek_s: number;
   render_version: number;
+  sample_rate: number;
 }
 export interface DownloadPlaceholderWire {
   description: string;

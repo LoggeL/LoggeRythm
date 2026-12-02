@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import time
@@ -346,12 +347,13 @@ class DjApiTests(unittest.TestCase):
         clip_id = jobs[0][0].split(":", 1)[1]
         flac, meta = service.clip_paths(clip_id)
         Path(flac).write_bytes(b"fLaC" + b"\0" * 4096)
-        timeline = {"render_version": 1, "duration_s": 27.0, "a_start_s": 150.0, "b_offset_s": -4.0,
+        timeline = {"render_version": render.RENDER_VERSION, "duration_s": 27.0, "a_start_s": 150.0, "b_offset_s": -4.0,
                     "cue_s": 8.0, "deck_start_s": 1.0, "join_in_s": 6.1, "primary_seek_s": 6.4,
                     "mix_start_s": 8.0, "bass_swap_s": 15.5, "mix_end_s": 23.0, "join_out_s": 24.2,
                     "a_speed": 1.024, "limiter_reduction_db": 1.2,
                     "a_start_skip_s": 0.025057, "b_start_skip_s": 0.0,
-                    "a_mime": "audio/mpeg", "b_mime": "audio/mpeg"}
+                    "a_mime": "audio/mpeg", "b_mime": "audio/mpeg",
+                    "sample_rate": 44100, "a_sample_rate": 44100, "b_sample_rate": 44100}
         Path(meta).write_text(json.dumps(timeline))
         r = self.client.get("/api/dj/transition", params=self._query(), headers=self.headers)
         self.assertEqual(r.status_code, 200, r.text)
@@ -359,6 +361,10 @@ class DjApiTests(unittest.TestCase):
         self.assertEqual((body["status"], body["kind"]), ("ready", "beatmatch"))
         self.assertEqual(body["clip"]["id"], clip_id)
         self.assertEqual(body["clip"]["join_out_s"], 24.2)
+        self.assertEqual(
+            (body["clip"]["sample_rate"], body["clip"]["a_sample_rate"], body["clip"]["b_sample_rate"]),
+            (44100, 44100, 44100),
+        )
         r = self.client.get(f"/api/dj/clips/{clip_id}", headers={**self.headers, "Range": "bytes=0-9"})
         self.assertEqual(r.status_code, 206)
         self.assertEqual(r.headers["content-type"], "audio/flac")
@@ -385,6 +391,15 @@ class DjApiTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual((r.json()["kind"], r.json()["reason"]), ("crossfade", "RENDER_UNSUITABLE"))
         self.assertEqual(r.json()["detail"], "B enters too late")
+
+    def test_render_version_is_part_of_the_clip_id(self) -> None:
+        # v3 added the rate fields: a cached v2 clip (without them) must never be served
+        self.assertEqual(render.RENDER_VERSION, 3)
+        self._enable()
+        current = self._render_job_for_pair()
+        with patch.object(render, "RENDER_VERSION", 2):
+            older = self._render_job_for_pair()
+        self.assertNotEqual(current, older)
 
     def test_clip_metadata_without_audio_is_an_error(self) -> None:
         self._enable()
@@ -470,13 +485,11 @@ class DjAudioIoTest(unittest.TestCase):
             path = os.path.join(tmp, "clip.flac")
             audio.write_flac(path, x)
             y = audio.decode(path)
-            self.assertEqual(audio.probe(path), (0.0, "audio/flac"))
+            self.assertEqual(audio.probe(path), (0.0, "audio/flac", 44100))
         self.assertEqual(y.shape, x.shape)
         self.assertLess(float(np.max(np.abs(x - y))), 2.0 / 32768)
 
     def test_start_skip_of_a_tagged_mp3_is_encoder_plus_decoder_delay(self) -> None:
-        import subprocess
-
         from app.services.dj import audio
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -486,9 +499,112 @@ class DjAudioIoTest(unittest.TestCase):
                  "-t", "1", "-codec:a", "libmp3lame", "-b:a", "320k", path],
                 check=True, capture_output=True,
             )
-            skip, mime = audio.probe(path)
+            skip, mime, rate = audio.probe(path)
             self.assertAlmostEqual(skip * SR, 576 + 529, delta=0.5)
             self.assertEqual(mime, "audio/mpeg")
+            self.assertEqual(rate, 44100)
+
+    def test_probe_reports_the_source_rate_not_the_decode_rate(self) -> None:
+        from app.services.dj import audio
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "t48.flac")
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                 "-t", "1", "-codec:a", "flac", path],
+                check=True, capture_output=True,
+            )
+            self.assertEqual(audio.probe(path), (0.0, "audio/flac", 48000))
+
+
+class DjProbeOutputTest(unittest.TestCase):
+    """``probe()`` fails loudly on an ffprobe answer without a usable sample rate."""
+
+    def _probe_with_stream(self, stream: dict) -> tuple:
+        from app.services.dj import audio
+
+        out = json.dumps({"streams": [stream]}).encode()
+        done = subprocess.CompletedProcess(args=[], returncode=0, stdout=out, stderr=b"")
+        with patch.object(audio.shutil, "which", return_value="/usr/bin/ffprobe"), \
+                patch.object(audio.subprocess, "run", return_value=done) as run:
+            result = audio.probe("/music/a.mp3")
+        self.assertIn("stream=codec_name,start_time,sample_rate", run.call_args.args[0])
+        return result
+
+    def test_sample_rate_is_returned_as_int(self) -> None:
+        stream = {"codec_name": "mp3", "start_time": "0.025057", "sample_rate": "44100"}
+        self.assertEqual(self._probe_with_stream(stream), (0.025057, "audio/mpeg", 44100))
+
+    def test_missing_or_invalid_sample_rate_is_an_audio_error(self) -> None:
+        from app.services.dj import audio
+
+        base = {"codec_name": "flac", "start_time": "0.000000"}
+        for rate in (None, "0", "-44100", "n/a"):
+            with self.subTest(rate=rate):
+                stream = dict(base) if rate is None else dict(base, sample_rate=rate)
+                with self.assertRaises(audio.AudioError) as ctx:
+                    self._probe_with_stream(stream)
+                self.assertIn("sample rate" if rate in ("0", "-44100") else "sample_rate", str(ctx.exception))
+
+
+class DjRenderWorkerTest(unittest.TestCase):
+    """``worker.cmd_render`` refuses sources the player's mixer cannot join to a 44.1 kHz
+    clip and stamps the rates into the clip timeline. Decoding and rendering are stubbed."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.plan = os.path.join(self.dir, "plan.json")
+        Path(self.plan).write_text(json.dumps({"kind": "beatmatch"}))
+        self.flac = os.path.join(self.dir, "clip.flac")
+        self.meta = os.path.join(self.dir, "clip.json")
+
+    def _run(self, rates: dict[str, int], render_clip) -> dict:
+        from app.services.dj import audio, worker
+
+        probes = {"a.mp3": (0.025057, "audio/mpeg"), "b.flac": (0.0, "audio/flac")}
+
+        def probe(path: str) -> tuple[float, str, int]:
+            name = os.path.basename(path)
+            return (*probes[name], rates[name])
+
+        def write_flac(path: str, clip: np.ndarray) -> None:
+            Path(path).write_bytes(b"fLaC")
+
+        with patch.object(audio, "probe", side_effect=probe), \
+                patch.object(audio, "decode", return_value=np.zeros((SR, 2), np.float32)) as decode, \
+                patch.object(audio, "write_flac", side_effect=write_flac), \
+                patch.object(render, "render_clip", side_effect=render_clip) as rendered:
+            worker.cmd_render(os.path.join(self.dir, "a.mp3"), os.path.join(self.dir, "b.flac"),
+                              self.plan, "0.7", "0.9", self.flac, self.meta)
+        self.decode_calls, self.render_calls = decode.call_count, rendered.call_count
+        return json.loads(Path(self.meta).read_text())
+
+    @staticmethod
+    def _must_not_render(*_args) -> None:
+        raise AssertionError("render_clip must not run for a source at a foreign sample rate")
+
+    def test_48k_source_is_unsuitable_before_rendering(self) -> None:
+        for name, label in (("a.mp3", "A"), ("b.flac", "B")):
+            with self.subTest(source=label):
+                rates = {"a.mp3": 44100, "b.flac": 44100, name: 48000}
+                result = self._run(rates, self._must_not_render)
+                self.assertEqual(result, {"status": "unsuitable",
+                                          "detail": f"{label} sample rate 48000 Hz != clip rate 44100 Hz"})
+                self.assertEqual((self.decode_calls, self.render_calls), (0, 0))
+                self.assertFalse(os.path.exists(self.flac))
+
+    def test_clip_timeline_carries_the_rates(self) -> None:
+        result = self._run({"a.mp3": 44100, "b.flac": 44100},
+                           lambda *_: (np.zeros((SR, 2), np.float32), {"render_version": render.RENDER_VERSION}))
+        self.assertEqual(result, {
+            "render_version": 3,
+            "a_start_skip_s": 0.025057, "a_mime": "audio/mpeg",
+            "b_start_skip_s": 0.0, "b_mime": "audio/flac",
+            "sample_rate": 44100, "a_sample_rate": 44100, "b_sample_rate": 44100,
+        })
+        self.assertEqual(Path(self.flac).read_bytes(), b"fLaC")
 
 
 class DjClipPruneTest(unittest.TestCase):

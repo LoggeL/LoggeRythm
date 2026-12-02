@@ -11,16 +11,14 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioSink
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -29,7 +27,6 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONException
@@ -46,7 +43,7 @@ internal data class LoggeRythmDjStreamRef(
   val quality: String?,
 ) {
   companion object {
-    private val PATH = Regex("^/api/tracks/(\\d+)/stream$")
+    private val PATH = Regex("^/api/tracks/(\\d{1,64})/stream$")
     private val QUALITIES = setOf("lossless", "high", "saver")
 
     /** `null` for anything that is not an HTTPS API stream (local downloads, previews). */
@@ -92,20 +89,26 @@ internal data class LoggeRythmDjClip(
   /** Codec of the files the server analysed; the primary must play the same one. */
   val aMime: String,
   val bMime: String,
+  /**
+   * Rate of the clip FLAC and of the A and B sources the server rendered it from (Hz). The server
+   * refuses sources whose rate differs from the clip's (render v3); they are not required to be
+   * equal here because the mixer never resamples and the run checks them against the primary's
+   * and the mixer's rate at arm (`dj-rate-mismatch`).
+   */
+  val sampleRate: Int,
+  val aSampleRate: Int,
+  val bSampleRate: Int,
 ) {
   init {
     require(Regex("^[0-9a-f]{32}$").matches(id)) { "dj-clip-id-invalid" }
+    require(sampleRate > 0 && aSampleRate > 0 && bSampleRate > 0) {
+      "dj-clip-sample-rate (clip $sampleRate Hz, a $aSampleRate Hz, b $bSampleRate Hz)"
+    }
     require(deckStartS < joinInS && joinInS < cueS && cueS <= mixStartS + 1.0) { "dj-clip-timeline-order" }
     require(primarySeekS < mixEndS && mixEndS < joinOutS && joinOutS < durationS) { "dj-clip-timeline-order" }
     require(aStartSkipS in 0.0..0.2 && bStartSkipS in 0.0..0.2) { "dj-clip-start-skip-range" }
     require(aMime in CLIP_SOURCE_MIMES && bMime in CLIP_SOURCE_MIMES) { "dj-clip-source-mime" }
   }
-
-  /** A media position (ms) for a clip position (ms); valid before [cueS]. */
-  fun aMediaMs(clipMs: Long): Long = clipMs + (aStartS * 1000).toLong()
-
-  /** B media position (ms) for a clip position (ms). */
-  fun bMediaMs(clipMs: Long): Long = clipMs + Math.round(bOffsetS * 1000)
 
   companion object {
     fun fromJson(json: JSONObject): LoggeRythmDjClip = LoggeRythmDjClip(
@@ -125,6 +128,9 @@ internal data class LoggeRythmDjClip(
       bStartSkipS = json.getDouble("b_start_skip_s"),
       aMime = json.getString("a_mime"),
       bMime = json.getString("b_mime"),
+      sampleRate = json.getInt("sample_rate"),
+      aSampleRate = json.getInt("a_sample_rate"),
+      bSampleRate = json.getInt("b_sample_rate"),
     )
 
     private val CLIP_SOURCE_MIMES = setOf(MimeTypes.AUDIO_MPEG, MimeTypes.AUDIO_FLAC)
@@ -171,435 +177,82 @@ internal sealed class LoggeRythmDjPlanResponse {
  *   files and nothing for untagged ones.
  * - FLAC: no delay anywhere.
  *
- * ffmpeg position = player position + [offsetMs].
+ * ffmpeg sample = player media sample + [skewFrames]. The value is a prior: the DJ handoff
+ * confirms and corrects it by cross-correlation and reports residuals (`dj-a-prior-off`,
+ * `dj-b-prior-off`).
  */
 internal object LoggeRythmDjDecoderOffset {
   const val MP3_DECODER_DELAY_SAMPLES = 529
   /** Decoders whose delay handling the offsets above were derived from. */
   val VERIFIED_DECODERS = setOf("c2.android.mp3.decoder", "c2.android.flac.decoder")
 
-  fun offsetMs(mimeType: String?, sampleRate: Int, encoderDelay: Int, trimmed: Boolean, startSkipS: Double): Double {
+  /**
+   * Integer sample skew between the player's media timeline and ffmpeg's (Media3 1.10.1, codec2
+   * software decoders): ffmpeg sample = player media sample + skewFrames. [encoderDelay] is the
+   * Format's value with `Format.NO_VALUE` already mapped to 0 by the caller.
+   */
+  fun skewFrames(mimeType: String?, sampleRate: Int, encoderDelay: Int, trimmed: Boolean, startSkipS: Double): Long {
     require(sampleRate > 0) { "dj-offset-sample-rate:$sampleRate" }
-    val playerSkipSamples = when (mimeType) {
+    require(encoderDelay >= 0) { "dj-offset-encoder-delay:$encoderDelay (map Format.NO_VALUE to 0 first)" }
+    require(startSkipS.isFinite() && startSkipS >= 0.0) { "dj-offset-start-skip:$startSkipS" }
+    val playerSkip = when (mimeType) {
       MimeTypes.AUDIO_MPEG -> (if (trimmed) encoderDelay else 0) + MP3_DECODER_DELAY_SAMPLES
       MimeTypes.AUDIO_FLAC -> 0
       else -> throw IllegalArgumentException("dj-offset-unsupported-mime:$mimeType")
     }
-    return playerSkipSamples * 1000.0 / sampleRate - startSkipS * 1000.0
+    return playerSkip - Math.round(startSkipS * sampleRate)
   }
 }
 
-/**
- * One player's clock as seen through Media3 1.10.1's `Player.getCurrentPosition()`.
- *
- * That value is the snapshot the player's playback thread published last (every ~10 ms; the
- * application thread does not extrapolate it). A busy or stalled playback thread freezes it while
- * the audio keeps playing, and the next snapshot jumps to the true position. The emulator showed
- * freezes of up to ~400 ms per player. A read can lag the audio but is never ahead of it, so
- * c = position - speed * now is at most the true offset, and the upper envelope of c over a short
- * window estimates the true offset. Frozen reads carry no new information and are skipped.
- */
-internal class LoggeRythmDjClockEnvelope {
-  private val offsets = ArrayDeque<Pair<Long, Double>>()
-  private var lastPositionMs: Double? = null
-  private var lastFreshMs: Long? = null
-  private var inStall = false
-  /** Episodes in which the position stood still for more than [STALL_MS] while playing. */
-  var stalls = 0
-    private set
-
-  fun clear() {
-    offsets.clear()
-    lastPositionMs = null
-    lastFreshMs = null
-    inStall = false
-  }
-
-  /** [slope]: the speed the reported position advances at (the commanded playback speed). */
-  fun add(nowMs: Long, positionMs: Double, slope: Double) {
-    val previous = lastPositionMs
-    lastPositionMs = positionMs
-    if (previous != null && positionMs == previous) {
-      val fresh = lastFreshMs
-      if (!inStall && fresh != null && nowMs - fresh > STALL_MS) {
-        inStall = true
-        stalls += 1
-      }
-      return
-    }
-    inStall = false
-    lastFreshMs = nowMs
-    offsets.addLast(nowMs to positionMs - slope * nowMs)
-    prune(nowMs)
-  }
-
-  /** Estimated true offset (position - slope * now) in ms, or null while the window is too thin. */
-  fun offsetMs(nowMs: Long): Double? {
-    prune(nowMs)
-    if (offsets.size < MIN_SAMPLES || offsets.last().first - offsets.first().first < MIN_SPAN_MS) return null
-    // second-highest: one read that overshoots (rare tracker correction) cannot set the estimate
-    return offsets.map { it.second }.sortedDescending()[1]
-  }
-
-  /** Envelope minus median of the window: how stale the typical read was (diagnostics). */
-  fun stalenessMs(nowMs: Long): Double? {
-    val envelope = offsetMs(nowMs) ?: return null
-    val sorted = offsets.map { it.second }.sorted()
-    return envelope - sorted[sorted.size / 2]
-  }
-
-  private fun prune(nowMs: Long) {
-    while (offsets.isNotEmpty() && nowMs - offsets.first().first > WINDOW_MS) offsets.removeFirst()
-  }
-
-  companion object {
-    /** Longer than the longest freezes seen (~400 ms), so a window always holds fresh reads. */
-    const val WINDOW_MS = 600L
-    const val MIN_SAMPLES = 4
-    const val MIN_SPAN_MS = 250L
-    const val STALL_MS = 120L
-  }
-}
-
-/**
- * Keeps a muted follower player phase-locked to a leader that plays the same audio at 1.0x.
- *
- * Both positions come in on one timeline (the follower's). Each player's clock is estimated with
- * [LoggeRythmDjClockEnvelope]; the lock acts only on an error that stayed stable over three
- * estimates at least [ESTIMATE_GAP_MS] apart:
- * - more than [HOLD_MS] off: a timed speed nudge (Sonic, at most [MAX_NUDGE] off 1.0; the follower
- *   is muted in both lock phases) that removes the error over at least [NUDGE_MS], then back to
- *   1.0 and measure again. Speed changes reach the reported position and the audio only after the
- *   AudioTrack buffer drained, at the start and at the end alike, so a timed nudge integrates
- *   correctly where a continuous controller hunts.
- * - an error no nudge can remove within [NUDGE_MAX_MS] or the time left: seek, leading by the
- *   median restart lag measured so far. Seeks are the coarse tool: their restart lag varies and
- *   playback resumes on a frame boundary.
- * - within [HOLD_MS] at 1.0x: Locked (stays locked while the error stays within [RELOCK_MS])
- *
- * It fails loudly (Action.Fail with the measurement state) instead of guessing when the timing is
- * too noisy to measure, the leader keeps stalling, or the remaining time cannot fix the error.
- * Pure arithmetic so it is JVM-testable; the controller feeds it raw positions.
- */
-internal class LoggeRythmDjPhaseLock(private val initialSeekLeadMs: Long) {
-  sealed class Action {
-    data object Wait : Action()
-    /** Seek the follower to [targetMs] (follower timeline); [errorMs] is the stable error acted on. */
-    data class Seek(val targetMs: Long, val errorMs: Double) : Action()
-    data class SetSpeed(val speed: Float) : Action()
-    data object Locked : Action()
-    data class Fail(val reason: String) : Action()
-  }
-
-  private val leader = LoggeRythmDjClockEnvelope()
-  private val follower = LoggeRythmDjClockEnvelope()
-  private val estimates = ArrayDeque<Pair<Long, Double>>()
-  private var playingSinceMs: Long? = null
-  /** Measuring (settled, playing) without a stable estimate since then; the noisy-timeout clock. */
-  private var measuringSinceMs: Long? = null
-  /** Until then the follower still plays audio processed at its previous speed. */
-  private var drainUntilMs: Long? = null
-  /** Drain still owed when the follower stopped playing; it resumes with the playback. */
-  private var pausedDrainMs: Long? = null
-  /** A nudge was cancelled while step() was not called; the next step commands 1.0. */
-  private var speedResetPending = false
-  private var nudgeEndMs: Long? = null
-  private var nudgeStartMs = 0L
-  /** Error (ms) the running nudge is meant to remove; follower ahead > 0. */
-  private var nudgeErrorMs = 0.0
-  private var chainedNudges = 0
-  private var pendingSeek: Pair<Double, Double>? = null
-  private val restartLagsMs = mutableListOf<Double>()
-  private var locked = false
-  private var leaderInterruptions = 0
-  private var lastInterruptionMs: Long? = null
-
-  var speed = 1f
-    private set
-  var seeks = 0
-    private set
-  var nudges = 0
-    private set
-  /**
-   * Audio the follower's AudioTrack buffers (from onAudioTrackInitialized): a speed change reaches
-   * the audio and the reported position only after it played out. Media3's worst case until known.
-   */
-  var followerDrainMs = MAX_DRAIN_MS
-    set(value) {
-      require(value in 0L..MAX_DRAIN_MS * 2) { "dj-lock-drain-implausible:$value" }
-      field = value
-    }
-
-  private fun speedSettleMs(): Long = followerDrainMs + DRAIN_MARGIN_MS
-  /** Last stable error (ms, follower ahead > 0) and when it was measured; never cleared. */
-  var lastStableErrorMs: Double? = null
-    private set
-  var lastStableAtMs: Long? = null
-    private set
-
-  /**
-   * The leader stopped playing (rebuffer): both clocks restart, learned state stays.
-   * Returns true when this starts a new interruption episode.
-   */
-  fun leaderInterrupted(nowMs: Long): Boolean {
-    val last = lastInterruptionMs
-    lastInterruptionMs = nowMs
-    // the controller pauses the follower meanwhile: a running nudge removes nothing while paused
-    if (cancelNudge()) speedResetPending = true
-    pauseDrain(nowMs)
-    newEpoch()
-    if (last != null && nowMs - last <= INTERRUPTION_GAP_MS) return false
-    leaderInterruptions += 1
-    return true
-  }
-
-  /**
-   * [leaderMs]/[followerMs]: raw reported positions mapped onto the follower's timeline;
-   * [remainingMs]: time left (follower timeline) until the lock must be done.
-   */
-  fun step(nowMs: Long, followerPlaying: Boolean, leaderMs: Double, followerMs: Double, remainingMs: Long): Action {
-    if (speedResetPending) {
-      speedResetPending = false
-      return commandSpeedOne(nowMs)
-    }
-    if (!followerPlaying) {
-      // restarting after a seek, paused, or rebuffering: its clock is not running
-      val cancelled = cancelNudge()
-      pauseDrain(nowMs)
-      newEpoch()
-      if (cancelled) {
-        pausedDrainMs = speedSettleMs()
-        return Action.SetSpeed(1f)
-      }
-      return Action.Wait
-    }
-    nudgeEndMs?.let { end ->
-      if (nowMs < end) return Action.Wait
-      // the tick that ends the nudge can come late (main thread); what the nudge really removed
-      // is (1 - speed) * its actual length, since both speed edges wait for the same drain
-      val residualMs = nudgeErrorMs - (1.0 - speed) * (nowMs - nudgeStartMs)
-      nudgeEndMs = null
-      val allowedMs = minOf(NUDGE_MAX_MS, remainingMs - speedSettleMs() - MEASURE_MS)
-      val fits = Math.ceil(abs(residualMs) / MAX_NUDGE) <= allowedMs
-      if (abs(residualMs) > HOLD_MS && chainedNudges < MAX_CHAINED_NUDGES && fits) {
-        chainedNudges += 1
-        return startNudge(nowMs, residualMs, NUDGE_MS)
-      }
-      chainedNudges = 0
-      return commandSpeedOne(nowMs)
-    }
-    if (leaderInterruptions > MAX_LEADER_INTERRUPTIONS) {
-      return Action.Fail("leader-stalled: $leaderInterruptions interruptions; ${describe(nowMs)}")
-    }
-    val playingSince = playingSinceMs ?: nowMs.also { now ->
-      playingSinceMs = now
-      pausedDrainMs?.let { owed -> drainUntilMs = now + owed }
-      pausedDrainMs = null
-    }
-    if (nowMs - playingSince < SETTLE_MS) return Action.Wait
-    drainUntilMs?.let { until ->
-      if (nowMs < until) return Action.Wait
-      drainUntilMs = null
-    }
-    val measuringSince = measuringSinceMs ?: nowMs.also { measuringSinceMs = it }
-    leader.add(nowMs, leaderMs, 1.0)
-    follower.add(nowMs, followerMs, speed.toDouble())
-    val cl = leader.offsetMs(nowMs)
-    val cf = follower.offsetMs(nowMs)
-    if (cl == null || cf == null) return noisyCheck(nowMs, measuringSince)
-    val e = cf - cl
-    if (estimates.isEmpty() || nowMs - estimates.last().first >= ESTIMATE_GAP_MS) {
-      estimates.addLast(nowMs to e)
-      while (estimates.size > STABLE_ESTIMATES) estimates.removeFirst()
-    }
-    if (estimates.size < STABLE_ESTIMATES) return noisyCheck(nowMs, measuringSince)
-    val values = estimates.map { it.second }.sorted()
-    if (values.last() - values.first() > STABLE_SPREAD_MS) return noisyCheck(nowMs, measuringSince)
-    val stable = values[values.size / 2]
-    lastStableErrorMs = stable
-    lastStableAtMs = nowMs
-    measuringSinceMs = nowMs
-    pendingSeek?.let { (before, correction) ->
-      // e_after = e_before + correction - lag
-      restartLagsMs += before + correction - stable
-      pendingSeek = null
-    }
-    // Double arithmetic: elapsedRealtime reaches 1e9 ms, where a Float product is 64 ms coarse
-    return decide(nowMs, stable, followerNowMs = cf + speed.toDouble() * nowMs, remainingMs = remainingMs)
-  }
-
-  /** Back to 1.0x; measuring resumes once the audio processed at the old speed played out. */
-  private fun commandSpeedOne(nowMs: Long): Action {
-    speed = 1f
-    newEpoch()
-    drainUntilMs = nowMs + speedSettleMs()
-    pausedDrainMs = null
-    return Action.SetSpeed(1f)
-  }
-
-  /** Stops a running nudge (true when one ran); the caller commands 1.0. */
-  private fun cancelNudge(): Boolean {
-    if (nudgeEndMs == null) return false
-    nudgeEndMs = null
-    chainedNudges = 0
-    speed = 1f
-    return true
-  }
-
-  private fun pauseDrain(nowMs: Long) {
-    drainUntilMs?.let { until -> if (until > nowMs) pausedDrainMs = until - nowMs }
-    drainUntilMs = null
-  }
-
-  private fun decide(nowMs: Long, e: Double, followerNowMs: Double, remainingMs: Long): Action {
-    val absE = abs(e)
-    if (locked) {
-      if (absE <= RELOCK_MS) return Action.Locked
-      locked = false
-    }
-    if (absE <= HOLD_MS) {
-      locked = true
-      return Action.Locked
-    }
-    // nudges integrate exactly; a seek restarts with a variable lag on a frame boundary, so seek
-    // only when a nudge cannot remove the error in the time left (or within NUDGE_MAX_MS)
-    val neededMs = Math.ceil(absE / MAX_NUDGE).toLong()
-    val availableMs = remainingMs - speedSettleMs() - MEASURE_MS
-    val nudgeFits = neededMs <= minOf(availableMs, NUDGE_MAX_MS)
-    if (!nudgeFits && seeks < MAX_SEEKS && remainingMs >= SEEK_MIN_REMAINING_MS) {
-      seeks += 1
-      val correction = Math.round(-e) + seekLeadMs()
-      pendingSeek = e to correction.toDouble()
-      newEpoch()
-      // a seek flushes the AudioTrack: nothing at an old speed is left to drain
-      drainUntilMs = null
-      pausedDrainMs = null
-      return Action.Seek(targetMs = Math.round(followerNowMs) + correction, errorMs = e)
-    }
-    // at most MAX_NUDGE off 1.0; as gentle as the remaining time allows, at least NUDGE_MS long
-    if (neededMs > availableMs && absE <= RELOCK_MS) {
-      // no time left to trim a few ms; this is inside the tolerance a held lock keeps anyway
-      locked = true
-      return Action.Locked
-    }
-    if (neededMs > availableMs) {
-      return Action.Fail(
-        String.format(
-          Locale.ROOT,
-          "lock-infeasible: error %.1f ms needs a %d ms nudge, %d ms left; %s",
-          e, neededMs, remainingMs, describe(nowMs),
-        ),
-      )
-    }
-    return startNudge(nowMs, e, maxOf(neededMs, minOf(NUDGE_MS, availableMs)))
-  }
-
-  private fun startNudge(nowMs: Long, errorMs: Double, durationMs: Long): Action {
-    val duration = maxOf(durationMs, Math.ceil(abs(errorMs) / MAX_NUDGE).toLong())
-    nudges += 1
-    nudgeStartMs = nowMs
-    nudgeErrorMs = errorMs
-    speed = (1.0 - errorMs / duration).toFloat()
-    nudgeEndMs = nowMs + duration
-    return Action.SetSpeed(speed)
-  }
-
-  private fun noisyCheck(nowMs: Long, measuringSinceMs: Long): Action =
-    if (nowMs - measuringSinceMs > NOISY_TIMEOUT_MS) {
-      Action.Fail("timing-too-noisy: no stable error within $NOISY_TIMEOUT_MS ms; ${describe(nowMs)}")
-    } else {
-      Action.Wait
-    }
-
-  /** Median measured restart lag, or the initial guess before the first seek was measured. */
-  fun seekLeadMs(): Long =
-    if (restartLagsMs.isEmpty()) {
-      initialSeekLeadMs
-    } else {
-      Math.round(restartLagsMs.sorted()[restartLagsMs.size / 2]).coerceIn(0L, MAX_SEEK_LEAD_MS)
-    }
-
-  private fun newEpoch() {
-    playingSinceMs = null
-    measuringSinceMs = null
-    leader.clear()
-    follower.clear()
-    estimates.clear()
-  }
-
-  fun describe(nowMs: Long): String =
-    String.format(
-      Locale.ROOT,
-      "seeks %d/%d (restart lags %s ms, lead %d), nudges %d, speed %.4f, drain %d ms, last stable error %s, " +
-        "stalls leader %d follower %d, leader interruptions %d, staleness leader %s follower %s ms",
-      seeks, MAX_SEEKS, restartLagsMs.map { Math.round(it) }, seekLeadMs(), nudges, speed, followerDrainMs,
-      lastStableErrorMs?.let { String.format(Locale.ROOT, "%.1f ms (%d ms ago)", it, nowMs - (lastStableAtMs ?: nowMs)) } ?: "none",
-      leader.stalls, follower.stalls, leaderInterruptions,
-      leader.stalenessMs(nowMs)?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "-",
-      follower.stalenessMs(nowMs)?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "-",
-    )
-
-  companion object {
-    const val SETTLE_MS = 300L
-    /** Media3 sizes the PCM AudioTrack buffer to at most 750 ms; the old speed plays out of it. */
-    const val MAX_DRAIN_MS = 750L
-    /** Sonic's own buffering plus the 10 ms snapshot cadence. */
-    const val DRAIN_MARGIN_MS = 100L
-    const val ESTIMATE_GAP_MS = 100L
-    const val STABLE_ESTIMATES = 3
-    const val STABLE_SPREAD_MS = 8.0
-    const val NOISY_TIMEOUT_MS = 2_500L
-    const val MAX_SEEKS = 3
-    /** A seek needs its restart, a settle and a measurement before the deadline. */
-    const val SEEK_MIN_REMAINING_MS = 1_500L
-    const val HOLD_MS = 5.0
-    const val RELOCK_MS = 12.0
-    const val NUDGE_MS = 400L
-    const val NUDGE_MAX_MS = 2_000L
-    /** Open-loop follow-ups for a nudge that ended late, before measuring again. */
-    const val MAX_CHAINED_NUDGES = 2
-    const val MAX_NUDGE = 0.10
-    /** Settle plus three estimates after a nudge. */
-    const val MEASURE_MS = 700L
-    const val MAX_SEEK_LEAD_MS = 400L
-    const val MAX_LEADER_INTERRUPTIONS = 3
-    const val INTERRUPTION_GAP_MS = 500L
-  }
-}
 
 /**
  * Beat-matched DJ transitions (opt-in account setting).
  *
  * For the pair (current item A, next item B) the server plans the transition and, when the two
  * tracks can be beat-matched, renders a clip: A's tail time-stretched onto B's tempo with B
- * entering on the downbeat. This controller plays that clip on a second, session-invisible deck:
+ * entering on the downbeat. This controller plays that clip on a second, session-invisible deck
+ * through the service mixer; [LoggeRythmDjHandoff] does all audio work on exact mixer frames:
  *
- * 1. deck starts muted in the clip's A-only pre-roll and phase-locks to the primary player (A)
- * 2. equal-gain join A -> deck between two beats (same audio on both, so a few ms do not matter)
- * 3. primary is muted and seeks to B; it phase-locks, muted, to the deck's B audio
- * 4. equal-gain join deck -> primary in the clip's B-only tail; the deck stops
+ * 1. the deck is pre-rolled on the clip, muted by transition gain and held or dropped onto A
+ * 2. the muted deck follows A (hold/drop, confirmed by cross-correlation), then a guarded 150 ms
+ *    splice A -> deck at the clip's join-in frame
+ * 3. the muted primary self-seeks into B ahead of the deck and is held or dropped onto it
+ * 4. a guarded 150 ms splice deck -> primary in the clip's pure-B tail; the deck stops
  *
- * Pairs the server declines (`crossfade` + reason) use the regular crossfade settings.
+ * Both players stay at speed 1 and the DJ never writes `primaryPlayer.volume`. Every failure has a
+ * stable `dj-*` code, is logged and recorded once in [LoggeRythmTransitionDiagnostics]; the
+ * listener never sees anything: before the join-in the regular transition takes over, after it
+ * the sound moves back to the primary (aligned where possible). Pairs the server declines
+ * (`crossfade` + reason) use the regular crossfade settings.
+ *
+ * Threads: everything here runs on the main thread; mixer callbacks and the measurement worker
+ * hop back with [post].
  */
 @UnstableApi
 internal class LoggeRythmDjTransitionController(
   private val context: Context,
   private val primaryPlayer: ExoPlayer,
   private val audioAttributes: AudioAttributes,
+  /** The primary's mixer channel; [primaryPlayer] was built with its renderers factory. */
+  private val primaryAudio: LoggeRythmMixerPlayerAudio,
+  private val mixerCore: LoggeRythmMixerCore,
   /** A fresh mixer channel (and renderers factory) for each clip deck ExoPlayer. */
   private val newDeckAudio: () -> LoggeRythmMixerPlayerAudio,
+  /** The mixer's session (= the primary's), so the session effects cover the deck too. */
+  private val audioSessionId: Int,
   private val diagnostics: LoggeRythmTransitionDiagnostics,
+  private val mixerStats: () -> Map<String, Long>,
   private val isSleepFading: () -> Boolean,
   /** True while a "sleep after this track" timer targets the current item. */
   private val sleepsAfterCurrentItem: () -> Boolean,
   private val isCrossfadeActive: () -> Boolean,
   private val loudnessPlanForMediaId: (String?) -> LoggeRythmLoudnessPlan,
-  private val restorePrimaryLoudness: () -> Unit,
   private val httpClient: OkHttpClient = defaultHttpClient(),
 ) {
   private data class DjPair(
     val fromMediaId: String,
     val toMediaId: String,
+    val fromIndex: Int,
     val toIndex: Int,
     val from: LoggeRythmDjStreamRef,
     val to: LoggeRythmDjStreamRef,
@@ -617,64 +270,79 @@ internal class LoggeRythmDjTransitionController(
     data class Ready(val clip: LoggeRythmDjClip, val file: File) : PlanState()
   }
 
-  private enum class Phase { DECK_LOCK, JOIN_IN, CLIP, PRIMARY_LOCK, JOIN_OUT }
+  /** One plan-stage record per transition occurrence and code. */
+  private data class PlanDeclineKey(val fromMediaId: String, val toMediaId: String, val itemEntry: Int, val code: String)
 
-  private class Run(val pair: DjPair, val clip: LoggeRythmDjClip, val deck: ExoPlayer) {
-    var phase = Phase.DECK_LOCK
-    var lock = LoggeRythmDjPhaseLock(DECK_INITIAL_LEAD_MS)
-    var rampStartMs = 0L
-    var lastStatusLogMs = 0L
-    /** Why the primary's lock onto B gave up; the join back then happens unlocked. */
-    var primaryLockFailure: String? = null
+  /** The latest audio format and decoder the primary reported for one queue window. */
+  private data class SourceSeen(val format: Format?, val decoder: String?)
+
+  private sealed interface TimingCheck {
+    data class Ok(val timing: LoggeRythmDjSourceTiming) : TimingCheck
+    data class Rejected(val failure: LoggeRythmDjHandoff.Failure) : TimingCheck
   }
 
-  private enum class LockState { LOCKED, UNLOCKED, FAILED }
+  private class Run(
+    val generation: Int,
+    val pair: DjPair,
+    val clip: LoggeRythmDjClip,
+    val timeline: LoggeRythmDjTimeline,
+    val deck: ExoPlayer,
+    val handoff: LoggeRythmDjHandoff,
+  ) {
+    /** The sound is moving back to the primary (hand-back cut); only the cut's own paths run. */
+    var finishing = false
+    /** The run's failure was recorded (at most one per run). */
+    var failureRecorded = false
+    val deadlines = ArrayList<Runnable>()
+  }
+
+  private class PlanHttpException(val status: Int, message: String) : IOException(message)
+
+  /** The plan was fine; downloading its clip failed. */
+  private class ClipDownloadException(cause: Exception) :
+    IOException("dj-clip-download-failed: ${cause.message ?: cause.javaClass.name}", cause)
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val io: ExecutorService = Executors.newSingleThreadExecutor()
+  private val alignExecutor: ExecutorService =
+    Executors.newSingleThreadExecutor { task -> Thread(task, "LoggeRythmDjAlign") }
   private var enabled = false
   private var released = false
   private var planPair: DjPair? = null
   private var planState: PlanState? = null
+  private val planDeclines = HashSet<PlanDeclineKey>()
   private var generation = 0
   private var deck: ExoPlayer? = null
+  private var deckAudio: LoggeRythmMixerPlayerAudio? = null
   private var deckPreparedFor: String? = null
+  /** Clip frame the deck was prepared at. */
+  private var deckPreparedAt = 0L
+  private var deckReprepared = false
+  private var timelineCache: LoggeRythmDjTimeline? = null
+  /** The handoff's last transient arm result for this clip; declined with its code once too late. */
+  private var notReady: Pair<String, LoggeRythmDjHandoff.Failure>? = null
   private var run: Run? = null
-  /**
-   * The transition last recorded as declined for the pending mixer rework: (from, to, item entry).
-   * Keyed on identity, not on the pair's gains, so loudness updates do not record it again, and on
-   * the primary's item entry, so the same A -> B after A is played again is recorded again.
-   */
-  private var reworkDeclinedKey: Triple<String, String, Int>? = null
   /** Bumped on every media item transition of the primary: one "occurrence" of the current item. */
   private var itemEntry = 0
-  /** Seeks this controller issued on the primary player, matched exactly in onPositionDiscontinuity. */
-  private val pendingSelfSeeks = ArrayDeque<Pair<Int, Long>>()
-  /** Whether Media3 trimmed the current item's encoder delay since its last flush; see [LoggeRythmDjDecoderOffset]. */
-  private var primaryTrimmed = true
-  /** A reconfiguration (prepare, item change) has armed the trim but no audio went through yet. */
-  private var trimPending = true
-  private var primaryDecoderName: String? = null
-  /** Duration the primary's / deck's current AudioTrack buffers; null until one was created. */
-  private var primaryDrainMs: Long? = null
-  private var deckDrainMs: Long? = null
-  /** Why the current AudioTrack of the primary / deck cannot be phase-locked (not plain PCM). */
-  private var primaryTrackProblem: String? = null
-  private var deckTrackProblem: String? = null
-  /** The primary's playback parameters as this controller last set them during a run. */
-  private var expectedPrimaryParameters = PlaybackParameters.DEFAULT
+  private val selfSeeks = LoggeRythmSelfSeekTracker()
+  private val duckMirror = LoggeRythmDuckMirror()
+  private var unexpectedDiscontinuity = false
+  private var unexpectedDiscontinuityIsFailure = false
+  /** Whether Media3 trimmed the current item's encoder delay since its last flush. */
+  private val trim = LoggeRythmDjTrimTracker()
+  /** Keyed by the queue window's uid (stable across queue edits, unlike its index). */
+  private val sourcesSeen = object : LinkedHashMap<Any, SourceSeen>() {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, SourceSeen>?): Boolean = size > MAX_SOURCES_SEEN
+  }
   private var monitorScheduled = false
+  private val primaryLane = primaryAudio.lane()
+  private val scratchWindow = Timeline.Window()
 
   private val monitor = object : Runnable {
     override fun run() {
       monitorScheduled = false
       if (released) return
-      try {
-        tick()
-      } catch (error: RuntimeException) {
-        Log.e(TAG, "DJ transition tick failed; aborting (${error.message})", error)
-        abort("tick-error")
-      }
+      tick()
       scheduleMonitor()
     }
   }
@@ -685,85 +353,70 @@ internal class LoggeRythmDjTransitionController(
       newPosition: Player.PositionInfo,
       reason: Int,
     ) {
-      when (reason) {
-        Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT ->
-          if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
-            armTrim()
-          } else if (!trimPending) {
-            // a seek within the item after audio flowed flushes without reconfiguring the
-            // sink, so the encoder delay is not trimmed again; before that the armed trim holds
-            primaryTrimmed = false
-          }
-        // reported once the new item already plays: its trim (gapless reconfiguration) is spent
-        Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> trimSpent()
-        Player.DISCONTINUITY_REASON_REMOVE -> armTrim()
-        else -> Unit
-      }
-      val active = run
-      if (active == null) {
+      trim.onPositionDiscontinuity(reason, oldPosition.mediaItemIndex, newPosition.mediaItemIndex)
+      val r = run
+      if (r == null) {
         val declined = planState as? PlanState.Declined
         if (reason == Player.DISCONTINUITY_REASON_SEEK && declined?.retryable == true) clearPlan()
         return
       }
-      if (reason == Player.DISCONTINUITY_REASON_SEEK && consumeSelfSeek(newPosition)) return
-      if (
-        reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
-        active.phase == Phase.CLIP &&
-        newPosition.mediaItemIndex == active.pair.toIndex
-      ) {
-        return // A ended naturally under the clip; the planned seek into B still follows
-      }
-      abort(
-        "primary-discontinuity:$reason (item ${newPosition.mediaItemIndex} at ${newPosition.positionMs} ms; " +
-          "not one of this controller's seeks)",
-      )
-    }
-
-    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-      if (run != null && playbackParameters != expectedPrimaryParameters) {
-        abort("primary-speed-changed:${playbackParameters.speed}/${playbackParameters.pitch}")
+      val ours = selfSeeks.consume(reason, newPosition.mediaItemIndex, newPosition.positionMs) ||
+        (
+          reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+            r.handoff.committed &&
+            (r.handoff.phase == LoggeRythmDjHandoff.Phase.JOIN_IN || r.handoff.phase == LoggeRythmDjHandoff.Phase.CLIP) &&
+            oldPosition.mediaItemIndex == r.pair.fromIndex &&
+            oldPosition.mediaItem?.mediaId == r.pair.fromMediaId &&
+            newPosition.mediaItemIndex == r.pair.toIndex &&
+            newPosition.mediaItem?.mediaId == r.pair.toMediaId
+          )
+      if (!ours) {
+        unexpectedDiscontinuity = true
+        if (LoggeRythmDjEventPolicy.isFailureDiscontinuity(reason)) unexpectedDiscontinuityIsFailure = true
       }
     }
 
-    override fun onAudioSessionIdChanged(audioSessionId: Int) {
-      if (run != null) abort("audio-session-changed:$audioSessionId")
-    }
-
-    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-      val active = run ?: return
-      if (!targetStillAt(active.pair)) abort("queue-changed")
-    }
-
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-      if (!playWhenReady) abort("paused")
+    override fun onEvents(player: Player, events: Player.Events) {
+      if (released) return
+      val unexpected = unexpectedDiscontinuity
+      val unexpectedFailure = unexpectedDiscontinuityIsFailure
+      unexpectedDiscontinuity = false
+      unexpectedDiscontinuityIsFailure = false
+      val r = run
+      if (r != null) {
+        val queueEvent = events.containsAny(
+          Player.EVENT_TIMELINE_CHANGED,
+          Player.EVENT_REPEAT_MODE_CHANGED,
+          Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+        )
+        val abort = LoggeRythmDjEventPolicy.abortFor(
+          LoggeRythmDjEventPolicy.Batch(
+            // a source update or an append after B leaves the transition alone
+            queueMoved = queueEvent && !pairIntact(r),
+            mediaItemTransition = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION),
+            discontinuity = events.contains(Player.EVENT_POSITION_DISCONTINUITY),
+            discontinuitiesExpected = !unexpected,
+            unexpectedDiscontinuityIsFailure = unexpectedFailure,
+            playbackParametersChanged = events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED),
+            audioSessionChanged = events.contains(Player.EVENT_AUDIO_SESSION_ID),
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
+            suppressed = player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+          ),
+        )
+        if (abort != null) guarded(r) { abortRun(abort.reason, abort.kind, abort.isFailure) }
+      }
       scheduleMonitor()
-    }
-
-    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-      if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) abort("playback-suppressed")
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
       itemEntry++
-      when (reason) {
-        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> trimSpent()
-        else -> armTrim() // seek to another item or playlist change: reconfigured, trim pending
-      }
+      planDeclines.clear()
+      trim.onMediaItemTransition(reason)
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
-      when (playbackState) {
-        Player.STATE_IDLE -> armTrim() // the next prepare reconfigures the sink
-        // READY: the renderer has pushed audio through the sink, so the armed trim is spent
-        Player.STATE_READY -> trimPending = false
-        else -> Unit
-      }
-      if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) abort("primary-state:$playbackState")
-      scheduleMonitor()
-    }
-
-    override fun onIsPlayingChanged(isPlaying: Boolean) {
-      scheduleMonitor()
+      trim.onPlaybackStateChanged(playbackState)
     }
   }
 
@@ -774,21 +427,13 @@ internal class LoggeRythmDjTransitionController(
       initializedTimestampMs: Long,
       initializationDurationMs: Long,
     ) {
-      primaryDecoderName = decoderName
-      Log.i(TAG, "Primary audio decoder: $decoderName")
+      Log.i(TAG, "Primary audio decoder: $decoderName (window ${eventTime.windowIndex})")
+      val uid = eventWindowUid(eventTime, "decoder $decoderName") ?: return
+      sourcesSeen[uid] = (sourcesSeen[uid] ?: SourceSeen(null, null)).copy(decoder = decoderName)
     }
 
     override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
-      trimPending = false // audio reached the output, so an armed trim has been applied
-    }
-
-    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-      primaryTrackProblem = unsupportedTrack(audioTrackConfig)
-      primaryDrainMs = if (primaryTrackProblem == null) audioTrackDrainMs("primary", audioTrackConfig) else null
-    }
-
-    override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
-      logUnderrun("primary", bufferSizeMs, elapsedSinceLastFeedMs)
+      trim.onAudioPositionAdvancing()
     }
 
     override fun onAudioInputFormatChanged(
@@ -796,7 +441,23 @@ internal class LoggeRythmDjTransitionController(
       format: Format,
       decoderReuseEvaluation: DecoderReuseEvaluation?,
     ) {
-      decoderReuseEvaluation?.let { primaryDecoderName = it.decoderName }
+      val uid = eventWindowUid(eventTime, "format ${format.sampleMimeType}") ?: return
+      // a fresh decoder reports onAudioDecoderInitialized first (no evaluation); a kept one names itself here
+      val decoder = decoderReuseEvaluation?.decoderName ?: sourcesSeen[uid]?.decoder
+      sourcesSeen[uid] = SourceSeen(format, decoder)
+    }
+  }
+
+  private val deckListener = object : Player.Listener {
+    override fun onPlayerError(error: PlaybackException) {
+      onDeckError(error)
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      if (playbackState != Player.STATE_ENDED) return
+      val r = run ?: return
+      if (r.finishing || r.handoff.phase == LoggeRythmDjHandoff.Phase.DONE) return
+      guarded(r) { fail(r, r.handoff.failExternally("dj-deck-ended", "the clip deck reached the end of the clip during the run")) }
     }
   }
 
@@ -810,7 +471,7 @@ internal class LoggeRythmDjTransitionController(
   fun setEnabled(next: Boolean) {
     enabled = next
     if (!next) {
-      abort("disabled")
+      run?.let { r -> guarded(r) { abortRun("disabled", LoggeRythmDjHandoff.AbortKind.JUMP, isFailure = false) } }
       clearPlan()
       releaseDeck()
     }
@@ -820,26 +481,35 @@ internal class LoggeRythmDjTransitionController(
   /** True while this controller will (or does) handle the A -> B transition itself. */
   fun claimsTransition(): Boolean = run != null || (planState is PlanState.Ready && planPair == currentPair())
 
-  /** True while the primary player's volume is driven by a DJ transition. */
-  fun ownsPrimaryVolume(): Boolean = run?.phase.let { it != null && it != Phase.DECK_LOCK }
-
   /**
-   * Called when a sleep fade starts, before the fade reads the primary's volume as its base:
-   * hand the audio back to the primary at its loudness gain so the fade starts from there.
+   * Called when a sleep fade starts, before the fade reads the primary's volume as its base: the
+   * fade only moves `player.volume`, so the deck would not fade. Before the join-in the run simply
+   * ends; after it the sound moves back to the primary (aligned where possible).
    */
   fun abortForSleepFade() {
-    abort("sleep-fade")
+    val r = run ?: return
+    if (r.finishing) return
+    guarded(r) {
+      if (!r.handoff.committed) {
+        abortRun("sleep-fade", LoggeRythmDjHandoff.AbortKind.JUMP, isFailure = false)
+      } else {
+        Log.i(TAG, "DJ ${describe(r.pair)}: sleep fade started; handing the sound back to the primary")
+        planState = PlanState.Declined("sleep-fade")
+        cutToPrimary(r)
+      }
+    }
   }
 
   fun release() {
     if (released) return
-    abort("released")
+    run?.let { r -> guarded(r) { abortRun("released", LoggeRythmDjHandoff.AbortKind.JUMP, isFailure = false) } }
     released = true
     mainHandler.removeCallbacks(monitor)
     primaryPlayer.removeListener(primaryListener)
     primaryPlayer.removeAnalyticsListener(primaryAnalytics)
     releaseDeck()
     io.shutdownNow()
+    alignExecutor.shutdownNow()
   }
 
   // ------------------------------------------------------------------ pair + plan
@@ -850,9 +520,12 @@ internal class LoggeRythmDjTransitionController(
     // "sleep after this track" timer would not see as the end of the track
     if (sleepsAfterCurrentItem()) return null
     if (primaryPlayer.repeatMode == Player.REPEAT_MODE_ONE) return null
+    // the mixer frames map onto media time only at speed 1 without silence skipping; Smart
+    // handles (and records) that transition
     val params = primaryPlayer.playbackParameters
-    if (params.speed != 1f || params.pitch != 1f) return null
+    if (params.speed != 1f || params.pitch != 1f || primaryPlayer.skipSilenceEnabled) return null
     val current = primaryPlayer.currentMediaItem ?: return null
+    val currentIndex = primaryPlayer.currentMediaItemIndex
     val nextIndex = primaryPlayer.nextMediaItemIndex
     if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until primaryPlayer.mediaItemCount) return null
     val next = primaryPlayer.getMediaItemAt(nextIndex)
@@ -864,109 +537,145 @@ internal class LoggeRythmDjTransitionController(
     val aGain = (aPlan.volumeScale * 1000).toInt()
     val bGain = (bPlan.volumeScale * 1000).toInt()
     if (aGain !in 1..1000 || bGain !in 1..1000) return null
-    return DjPair(current.mediaId, next.mediaId, nextIndex, from, to, aGain, bGain, aPlan.boostMillibels, bPlan.boostMillibels)
+    return DjPair(
+      current.mediaId, next.mediaId, currentIndex, nextIndex, from, to, aGain, bGain, aPlan.boostMillibels, bPlan.boostMillibels,
+    )
   }
 
   private fun clearPlan() {
     generation += 1
     planPair = null
     planState = null
-    if (run == null && deckPreparedFor != null) {
-      deck?.let { d ->
-        d.stop()
-        d.clearMediaItems()
-      }
-      deckPreparedFor = null
+    notReady = null
+    if (run == null) stopDeck()
+  }
+
+  /** A server or user verdict, not a failure: logged only, the regular transition plays. */
+  private fun verdict(pair: DjPair, reason: String) {
+    Log.i(TAG, "DJ transition ${describe(pair)}: $reason; regular transition instead")
+    planState = PlanState.Declined(reason)
+    if (run == null) stopDeck()
+  }
+
+  /** A plan-stage failure: recorded once per transition occurrence and code; the regular transition plays. */
+  private fun declinePlan(pair: DjPair, failure: LoggeRythmDjHandoff.Failure) {
+    planState = PlanState.Declined(failure.code, retryable = failure.code in RETRYABLE)
+    if (run == null) stopDeck()
+    if (!planDeclines.add(PlanDeclineKey(pair.fromMediaId, pair.toMediaId, itemEntry, failure.code))) {
+      Log.w(TAG, "DJ transition ${describe(pair)} declined again [${failure.code}]: ${failure.message}")
+      return
     }
+    record(pair, failure, STAGE_PLAN)
   }
 
-  private fun decline(pair: DjPair, reason: String, retryable: Boolean = false) {
-    Log.i(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} declined: $reason; regular transition instead")
-    planState = PlanState.Declined(reason, retryable)
-  }
-
-  /**
-   * The phase lock estimates AudioTrack drain, which no longer exists now that every player writes
-   * into the mixer; until the DJ joins are rebuilt on mixer frames every pair is declined (and
-   * reported) and the regular transition plays instead.
-   */
-  private fun declineAwaitingMixerRework(pair: DjPair) {
-    planState = PlanState.Declined(REWORK_DECLINE_REASON)
-    val key = Triple(pair.fromMediaId, pair.toMediaId, itemEntry)
-    if (reworkDeclinedKey == key) return
-    reworkDeclinedKey = key
-    diagnostics.record(
-      LoggeRythmDiagnosticsKind.DJ,
-      REWORK_DECLINE_REASON,
-      fromTrackId = pair.from.trackId,
-      toTrackId = pair.to.trackId,
-    )
-  }
-
-  private fun armTrim() {
-    primaryTrimmed = true
-    trimPending = true
-  }
-
-  private fun trimSpent() {
-    primaryTrimmed = true
-    trimPending = false
-  }
+  private fun planFailure(code: String, message: String, vararg extra: Pair<String, Any?>) =
+    LoggeRythmDjHandoff.Failure(code, message, extra.toMap())
 
   private fun fetchPlan(pair: DjPair) {
     val session = LoggeRythmPlayerRuntime.sessionCookieForCurrentOrigin()
     if (session == null || session.first != pair.from.origin) {
-      planState = PlanState.Declined("no-session-for-origin", retryable = true)
-      Log.e(TAG, "DJ transition skipped: no session cookie for ${pair.from.origin}")
-      return
+      return declinePlan(pair, planFailure("dj-no-session-for-origin", "no session cookie for ${pair.from.origin}"))
     }
     if (pair.to.quality != pair.from.quality) {
-      return decline(pair, "quality-mismatch:${pair.from.quality}/${pair.to.quality}")
+      return declinePlan(
+        pair,
+        planFailure(
+          "dj-quality-mismatch",
+          "A streams at ${pair.from.quality ?: "account-default"}, B at ${pair.to.quality ?: "account-default"}",
+          "from_quality" to (pair.from.quality ?: "account-default"),
+          "to_quality" to (pair.to.quality ?: "account-default"),
+        ),
+      )
     }
     if (pair.aBoostMillibels != pair.bBoostMillibels) {
       // the LoudnessEnhancer boost is per session and switches abruptly; mid-song that is audible
-      return decline(pair, "loudness-boost-differs:${pair.aBoostMillibels}/${pair.bBoostMillibels} mB")
+      return declinePlan(
+        pair,
+        planFailure(
+          "dj-loudness-boost-differs",
+          "loudness boosts differ: A ${pair.aBoostMillibels} mB, B ${pair.bBoostMillibels} mB",
+          "a_boost_mb" to pair.aBoostMillibels,
+          "b_boost_mb" to pair.bBoostMillibels,
+        ),
+      )
     }
     val (origin, cookie) = session
     val gen = generation
     planState = PlanState.Fetching
     io.execute {
-      val outcome: Result<PlanState> = runCatching {
+      val outcome: Result<PlanState> = try {
         val url = String.format(
           Locale.ROOT,
           "%s/api/dj/transition?from_id=%s&to_id=%s&a_gain=%.3f&b_gain=%.3f",
           origin, pair.from.trackId, pair.to.trackId, pair.aGainMilli / 1000.0, pair.bGainMilli / 1000.0,
         ) + (pair.from.quality?.let { "&quality=$it" } ?: "")
-        when (val response = LoggeRythmDjPlanResponse.parse(httpGetString(url, cookie))) {
-          is LoggeRythmDjPlanResponse.Pending ->
-            PlanState.RetryAt(SystemClock.elapsedRealtime() + response.retryAfterMs)
-          is LoggeRythmDjPlanResponse.Crossfade -> {
-            Log.i(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId}: crossfade (${response.reason}: ${response.detail})")
-            PlanState.Declined(response.reason)
-          }
-          is LoggeRythmDjPlanResponse.Beatmatch -> {
-            val file = downloadClip(origin, cookie, response.clip.id)
-            Log.i(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId}: beatmatch (${response.detail})")
-            PlanState.Ready(response.clip, file)
-          }
-        }
+        Result.success(
+          when (val response = LoggeRythmDjPlanResponse.parse(httpGetString(url, cookie))) {
+            is LoggeRythmDjPlanResponse.Pending ->
+              PlanState.RetryAt(SystemClock.elapsedRealtime() + response.retryAfterMs)
+            is LoggeRythmDjPlanResponse.Crossfade -> {
+              Log.i(TAG, "DJ transition ${describe(pair)}: crossfade (${response.reason}: ${response.detail})")
+              PlanState.Declined(response.reason)
+            }
+            is LoggeRythmDjPlanResponse.Beatmatch -> {
+              val file = try {
+                downloadClip(origin, cookie, response.clip.id)
+              } catch (error: Exception) {
+                throw ClipDownloadException(error)
+              }
+              Log.i(TAG, "DJ transition ${describe(pair)}: beatmatch (${response.detail})")
+              PlanState.Ready(response.clip, file)
+            }
+          },
+        )
+      } catch (error: Exception) {
+        Result.failure(error)
       }
       mainHandler.post {
         if (released || gen != generation) return@post
-        planState = outcome.getOrElse { error ->
-          Log.e(TAG, "DJ transition plan for ${pair.from.trackId}->${pair.to.trackId} failed: ${error.message}", error)
-          PlanState.RetryAt(SystemClock.elapsedRealtime() + ERROR_RETRY_MS)
-        }
+        outcome.fold(
+          onSuccess = { planState = it },
+          onFailure = { error ->
+            Log.e(TAG, "DJ transition plan for ${describe(pair)} failed: ${error.message}", error)
+            declinePlan(pair, planErrorFailure(error))
+            // retried in a minute; the record above happens once per transition occurrence
+            planState = PlanState.RetryAt(SystemClock.elapsedRealtime() + ERROR_RETRY_MS)
+          },
+        )
         scheduleMonitor()
       }
+    }
+  }
+
+  private fun planErrorFailure(error: Throwable): LoggeRythmDjHandoff.Failure {
+    val message = error.message ?: error.javaClass.name
+    return when {
+      error is ClipDownloadException -> {
+        val cause = error.cause ?: error
+        planFailure(
+          "dj-clip-download-failed",
+          message,
+          "error_class" to className(cause),
+          "http_status" to (cause as? PlanHttpException)?.status,
+        )
+      }
+      (error is IllegalStateException || error is IllegalArgumentException) &&
+        (message.startsWith("dj-plan-") || message.startsWith("dj-clip-")) ->
+        planFailure("dj-plan-invalid", message, "error" to message.lineSequence().first().take(160))
+      else -> planFailure(
+        "dj-plan-fetch-failed",
+        message,
+        "error_class" to className(error),
+        "http_status" to (error as? PlanHttpException)?.status,
+      )
     }
   }
 
   private fun httpGetString(url: String, cookie: String): String {
     val request = Request.Builder().url(url).header("Accept", "application/json").header("Cookie", cookie).get().build()
     httpClient.newCall(request).execute().use { response ->
-      val body = response.body?.string() ?: throw IOException("dj-plan-empty-body:${response.code}")
-      if (response.code != 200) throw IOException("dj-plan-http-${response.code}: ${body.take(300)}")
+      val body = response.body?.string() ?: throw PlanHttpException(response.code, "dj-plan-empty-body:${response.code}")
+      if (response.code != 200) throw PlanHttpException(response.code, "dj-plan-http-${response.code}: ${body.take(300)}")
       return body
     }
   }
@@ -977,7 +686,7 @@ internal class LoggeRythmDjTransitionController(
     if (target.isFile && target.length() > 0) return target
     val request = Request.Builder().url("$origin/api/dj/clips/$clipId").header("Cookie", cookie).get().build()
     httpClient.newCall(request).execute().use { response ->
-      if (response.code != 200) throw IOException("dj-clip-http-${response.code}")
+      if (response.code != 200) throw PlanHttpException(response.code, "dj-clip-http-${response.code}")
       val body = response.body ?: throw IOException("dj-clip-empty-body")
       val tmp = File(dir, "$clipId.part")
       tmp.outputStream().use { out -> body.byteStream().use { it.copyTo(out) } }
@@ -991,11 +700,11 @@ internal class LoggeRythmDjTransitionController(
     return target
   }
 
-  // ------------------------------------------------------------------ tick
+  // ------------------------------------------------------------------ monitor (100 ms)
 
   private fun tick() {
-    run?.let {
-      advance(it)
+    run?.let { r ->
+      guarded(r) { monitorRun(r) }
       return
     }
     if (!enabled || !primaryPlayer.isPlaying) return
@@ -1007,7 +716,7 @@ internal class LoggeRythmDjTransitionController(
     if (pair != planPair) {
       clearPlan()
       planPair = pair
-      declineAwaitingMixerRework(pair)
+      fetchPlan(pair)
       return
     }
     when (val state = planState) {
@@ -1017,355 +726,700 @@ internal class LoggeRythmDjTransitionController(
     }
   }
 
+  private fun monitorRun(r: Run) {
+    if (r.finishing) return
+    // a dead mixer fires no step, marker or cut callback again: end the run under its real cause
+    r.handoff.mixerFailure()?.let { return fail(r, it) }
+    val onA = primaryOnA(r)
+    when {
+      isSleepFading() -> abortForSleepFade()
+      onA && sleepsAfterCurrentItem() -> {
+        // A must end naturally so the sleep timer sees its auto transition
+        planState = PlanState.Declined("sleep-after-current-item")
+        if (!r.handoff.committed) {
+          Log.i(TAG, "DJ ${describe(r.pair)}: sleep after the current item; regular transition instead")
+          abortRun("sleep-after-current-item", LoggeRythmDjHandoff.AbortKind.JUMP, isFailure = false)
+        } else {
+          Log.i(TAG, "DJ ${describe(r.pair)}: sleep after the current item; handing the sound back to A")
+          cutToPrimary(r)
+        }
+      }
+      else -> mirrorDucking(r)
+    }
+  }
+
   private fun maybeStart(pair: DjPair, ready: PlanState.Ready) {
     val clip = ready.clip
-    val positionMs = primaryPlayer.currentPosition
-    val deckStartAMs = clip.aMediaMs((clip.deckStartS * 1000).toLong())
-    if (positionMs > deckStartAMs + LATE_START_TOLERANCE_MS) {
-      val deckError = deck?.playerError
-      if (deckPreparedFor == clip.id && deckError != null) {
-        Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: the clip deck failed to prepare", deckError)
-        planState = PlanState.Declined("deck-prepare-failed")
-      } else {
-        decline(pair, "past-clip-start (at ${positionMs} ms, deck starts at A ${deckStartAMs} ms)", retryable = true)
-      }
+    val timeline = timelineFor(pair, clip) ?: return
+    val rate = timeline.sampleRate.toLong()
+    fun f(ms: Long): Long = timeline.frames(ms)
+    // approximate A clip position, only a trigger: the handoff works on mixer frames
+    val skew = (aTimingCheck(clip) as? TimingCheck.Ok)?.timing?.skewFrames ?: 0L
+    val cNow = Math.floorDiv(primaryPlayer.currentPosition * rate, 1000L) + skew - timeline.aStart
+    val latestStart = timeline.latestJoinIn - f(MIN_REHEARSAL_MS)
+    if (cNow > latestStart) {
+      val transient = notReady?.takeIf { it.first == clip.id }?.second
+      declinePlan(
+        pair,
+        transient ?: planFailure(
+          "dj-start-too-late",
+          "A plays clip frame $cNow, later than $latestStart (latest join-in ${timeline.latestJoinIn} - rehearsal)",
+          "late_frames" to (cNow - latestStart),
+          "sample_rate" to timeline.sampleRate,
+        ),
+      )
       return
     }
-    if (positionMs < deckStartAMs - DECK_PREPARE_LEAD_MS) return
+    if (cNow < timeline.deckStart - f(DECK_PREPARE_LEAD_MS)) return
     if (isCrossfadeActive()) {
       // the crossfade started while the plan was still pending; it owns this transition now
-      return decline(pair, "crossfade-already-running", retryable = true)
-    }
-    val sessionId = primaryPlayer.audioSessionId
-    if (sessionId == C.AUDIO_SESSION_ID_UNSET) {
-      Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: primary player has no audio session id")
-      planState = PlanState.Declined("no-audio-session")
-      return
+      return declinePlan(pair, planFailure("dj-crossfade-already-running", "the crossfade started before the DJ run"))
     }
     val d = ensureDeck()
     if (deckPreparedFor != clip.id) {
-      d.stop()
-      d.clearMediaItems()
-      d.volume = 0f
-      d.playbackParameters = PlaybackParameters.DEFAULT
-      // same session as the primary: its EQ, bass boost and loudness enhancer apply to the
-      // clip too, so both joins compare identically processed audio
-      d.setAudioSessionId(sessionId)
-      d.setMediaItem(MediaItem.fromUri(Uri.fromFile(ready.file)), (clip.deckStartS * 1000).toLong())
-      d.prepare()
-      deckPreparedFor = clip.id
+      prepareDeck(d, ready.file, clip.id, timeline, maxOf(timeline.deckStart, cNow + f(DECK_PREROLL_LEAD_MS)))
+      deckReprepared = false
     }
     d.playerError?.let { error ->
-      Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: the clip deck failed to prepare", error)
-      planState = PlanState.Declined("deck-prepare-failed")
-      d.stop()
-      d.clearMediaItems()
-      deckPreparedFor = null
+      declineDeckError(pair, error)
       return
     }
-    if (positionMs >= deckStartAMs && d.playbackState == Player.STATE_READY) {
-      primaryTrackProblem?.let { problem ->
-        Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: primary AudioTrack not plain PCM ($problem)")
-        planState = PlanState.Declined("unsupported-audio-track")
+    val deckReady = d.playbackState == Player.STATE_READY
+    if (deckReady && cNow > deckPreparedAt + f(DECK_LATE_MS)) {
+      // A ran far past the pre-roll (e.g. a user seek): prepare once more ahead of A
+      if (!deckReprepared) {
+        Log.i(TAG, "DJ ${describe(pair)}: A at clip frame $cNow ran past the pre-roll at $deckPreparedAt; preparing again")
+        prepareDeck(d, ready.file, clip.id, timeline, cNow + f(DECK_PREROLL_LEAD_MS))
+        deckReprepared = true
         return
       }
-      unverifiedPrimaryTiming()?.let { problem ->
-        Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: $problem")
-        planState = PlanState.Declined("unverified-primary-timing", retryable = true)
-        return
-      }
-      val playing = primaryPlayer.audioFormat?.sampleMimeType
-      if (playing != clip.aMime) {
-        // e.g. the player still plays a cached MP3 after the account switched to lossless
-        Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: server analysed ${clip.aMime}, player plays $playing")
-        planState = PlanState.Declined("source-codec-mismatch")
-        return
-      }
-      if (d.audioSessionId != sessionId) {
-        Log.e(TAG, "DJ transition ${pair.from.trackId}->${pair.to.trackId} skipped: deck session ${d.audioSessionId} != primary $sessionId")
-        planState = PlanState.Declined("audio-session-mismatch")
-        return
-      }
-      d.seekTo(positionMs - (clip.aStartS * 1000).toLong() + DECK_INITIAL_LEAD_MS)
-      d.play()
-      pendingSelfSeeks.clear()
-      expectedPrimaryParameters = PlaybackParameters.DEFAULT
-      run = Run(pair, clip, d)
-    }
-  }
-
-  private fun advance(r: Run) {
-    if (isSleepFading()) return abort("sleep-fade")
-    if (r.phase <= Phase.CLIP && sleepsAfterCurrentItem()) {
-      // still on A: hand back so A ends naturally and the sleep timer sees an AUTO transition
-      planState = PlanState.Declined("sleep-after-current-item")
-      return abort("sleep-after-current-item")
-    }
-    val now = SystemClock.elapsedRealtime()
-    // both snapshots back to back, before any other player call, so the pair is as close in time
-    // as the main thread allows
-    val clipMs = r.deck.currentPosition
-    val primaryMs = primaryPlayer.currentPosition
-    r.deck.playerError?.let { error ->
-      Log.e(TAG, "DJ transition clip deck failed", error)
-      return abort("deck-error:${error.errorCodeName}")
-    }
-    if (r.deck.playbackState == Player.STATE_ENDED) return abort("deck-ended")
-    (primaryTrackProblem?.let { "primary $it" } ?: deckTrackProblem?.let { "deck $it" })?.let { problem ->
-      Log.e(TAG, "DJ transition: AudioTrack not plain PCM ($problem); the phase lock cannot model it")
-      planState = PlanState.Declined("unsupported-audio-track")
-      return abort("unsupported-audio-track")
-    }
-    when (r.phase) {
-      Phase.DECK_LOCK -> {
-        if (primaryPlayer.currentMediaItem?.mediaId != r.pair.fromMediaId) return abort("primary-left-a")
-        // the leader may rebuffer; its position then stands still, so the muted deck waits too
-        // instead of burning its corrective seeks on a moving target
-        if (!primaryPlayer.isPlaying) {
-          if (r.lock.leaderInterrupted(now)) {
-            Log.w(TAG, "DJ lock DECK_LOCK: primary not playing (state ${primaryPlayer.playbackState}); deck waits")
-          }
-          if (r.deck.playWhenReady) r.deck.pause()
-          return
-        }
-        if (!r.deck.playWhenReady) r.deck.play()
-        val aOffsetMs = primaryOffsetMs(r.clip.aStartSkipS) ?: return abort("primary-format-unknown")
-        val joinWindowEndMs = ((r.clip.cueS - JOIN_IN_LATEST_BEFORE_CUE_S) * 1000).toLong()
-        val state = applyLock(
-          r, r.deck,
-          leaderMs = primaryMs + aOffsetMs - r.clip.aStartS * 1000,
-          followerMs = clipMs.toDouble(),
-          remainingMs = joinWindowEndMs - clipMs,
-          now = now,
-        ) { targetMs -> r.deck.seekTo(targetMs) }
-        if (state == LockState.FAILED) return
-        if (state == LockState.LOCKED && clipMs >= (r.clip.joinInS * 1000).toLong() && clipMs < joinWindowEndMs) {
-          r.phase = Phase.JOIN_IN
-          r.rampStartMs = now
-        } else if (clipMs >= joinWindowEndMs) {
-          Log.w(TAG, "DJ transition deck never locked onto A: ${r.lock.describe(now)}; regular transition instead")
-          planState = PlanState.Declined("deck-lock-timeout", retryable = true)
-          abort("deck-lock-timeout")
-        }
-      }
-      Phase.JOIN_IN -> {
-        val p = ((now - r.rampStartMs).toDouble() / JOIN_MS).coerceIn(0.0, 1.0)
-        r.deck.volume = p.toFloat()
-        primaryPlayer.volume = ((1 - p) * r.pair.aGainMilli / 1000.0).toFloat()
-        if (p >= 1.0) {
-          primaryPlayer.volume = 0f
-          r.phase = Phase.CLIP
-        }
-      }
-      Phase.CLIP -> {
-        if (clipMs >= (r.clip.primarySeekS * 1000).toLong()) {
-          if (!targetStillAt(r.pair)) return abort("queue-changed")
-          primaryPlayer.volume = 0f
-          selfSeek(r.pair.toIndex, r.clip.bMediaMs(clipMs) + PRIMARY_SEEK_LEAD_MS)
-          r.lock = LoggeRythmDjPhaseLock(PRIMARY_SEEK_LEAD_MS)
-          r.phase = Phase.PRIMARY_LOCK
-        }
-      }
-      Phase.PRIMARY_LOCK -> {
-        if (primaryPlayer.currentMediaItem?.mediaId != r.pair.toMediaId) return abort("primary-left-b")
-        primaryPlayer.volume = 0f
-        primaryPlayer.audioFormat?.sampleMimeType?.let { playing ->
-          if (playing != r.clip.bMime) {
-            Log.e(TAG, "DJ transition: server analysed B as ${r.clip.bMime}, player plays $playing")
-            return abort("source-codec-mismatch-b")
-          }
-        }
-        val joinOutMs = (r.clip.joinOutS * 1000).toLong()
-        val deadlineMs = ((r.clip.durationS - JOIN_OUT_LATEST_BEFORE_END_S) * 1000).toLong()
-        val bOffsetMs = primaryOffsetMs(r.clip.bStartSkipS)
-        val state = when {
-          r.primaryLockFailure != null -> LockState.FAILED
-          bOffsetMs == null -> LockState.UNLOCKED // B's format not known yet right after the seek
-          else -> applyLock(
-            r, primaryPlayer,
-            leaderMs = r.clip.bMediaMs(clipMs).toDouble(),
-            followerMs = primaryMs + bOffsetMs,
-            remainingMs = deadlineMs - clipMs,
-            now = now,
-          ) { targetMs ->
-            // a seek within B after audio flowed flushes without trimming the encoder delay again
-            // (see the discontinuity listener), so the target maps with the offset that will hold
-            val afterSeekOffsetMs = checkNotNull(primaryOffsetMs(r.clip.bStartSkipS, trimmed = trimPending && primaryTrimmed)) {
-              "dj-primary-offset-lost: B's format vanished between two reads of one tick"
-            }
-            selfSeek(primaryPlayer.currentMediaItemIndex, Math.round(targetMs - afterSeekOffsetMs))
-          }
-        }
-        val giveUp = state == LockState.FAILED && clipMs >= joinOutMs
-        if ((state == LockState.LOCKED && clipMs >= joinOutMs) || giveUp || clipMs >= deadlineMs) {
-          if (state != LockState.LOCKED) {
-            Log.w(
-              TAG,
-              "DJ transition joins back to B unlocked (${r.primaryLockFailure ?: "deadline: ${r.lock.describe(now)}"}; " +
-                "timing ${unverifiedPrimaryTiming() ?: "verified"})",
-            )
-          }
-          setPrimaryParameters(PlaybackParameters.DEFAULT)
-          r.phase = Phase.JOIN_OUT
-          r.rampStartMs = now
-        }
-      }
-      Phase.JOIN_OUT -> {
-        if (primaryPlayer.currentMediaItem?.mediaId != r.pair.toMediaId) return abort("primary-left-b")
-        val p = ((now - r.rampStartMs).toDouble() / JOIN_MS).coerceIn(0.0, 1.0)
-        r.deck.volume = (1 - p).toFloat()
-        primaryPlayer.volume = (p * r.pair.bGainMilli / 1000.0).toFloat()
-        if (p >= 1.0) finish(r)
-      }
-    }
-  }
-
-  /**
-   * Runs one phase-lock step on positions mapped onto the follower's timeline. On a lock failure
-   * in DECK_LOCK the run is declined and aborted here; in PRIMARY_LOCK the failure is recorded
-   * and the caller joins back unlocked.
-   */
-  private fun applyLock(
-    r: Run,
-    follower: ExoPlayer,
-    leaderMs: Double,
-    followerMs: Double,
-    remainingMs: Long,
-    now: Long,
-    seek: (Long) -> Unit,
-  ): LockState {
-    if (Log.isLoggable(TAG, Log.VERBOSE)) {
-      // raw per-tick trace: `adb shell setprop log.tag.LoggeRythmDj VERBOSE`
-      Log.v(
-        TAG,
-        String.format(
-          Locale.ROOT,
-          "tick %s t=%d leader=%.1f follower=%.1f raw=%.1f left=%d playing=%b/%b",
-          r.phase, now, leaderMs, followerMs, followerMs - leaderMs, remainingMs,
-          primaryPlayer.isPlaying, r.deck.isPlaying,
-        ),
+      return declinePlan(
+        pair,
+        planFailure("dj-deck-late", "A at clip frame $cNow ran past the second pre-roll at $deckPreparedAt"),
       )
     }
-    if (now - r.lastStatusLogMs >= STATUS_LOG_INTERVAL_MS) {
-      r.lastStatusLogMs = now
-      Log.d(
-        TAG,
-        String.format(
-          Locale.ROOT,
-          "DJ lock %s: raw error %.1f ms, follower state=%d playing=%b, %d ms left, trimmed=%b; %s",
-          r.phase, followerMs - leaderMs, follower.playbackState, follower.isPlaying, remainingMs,
-          primaryTrimmed, r.lock.describe(now),
-        ),
-      )
-    }
-    (if (follower === primaryPlayer) primaryDrainMs else deckDrainMs)?.let { r.lock.followerDrainMs = it }
-    return when (val action = r.lock.step(now, follower.isPlaying, leaderMs, followerMs, remainingMs)) {
-      LoggeRythmDjPhaseLock.Action.Wait -> LockState.UNLOCKED
-      LoggeRythmDjPhaseLock.Action.Locked -> LockState.LOCKED
-      is LoggeRythmDjPhaseLock.Action.Seek -> {
-        Log.i(
-          TAG,
-          String.format(
-            Locale.ROOT,
-            "DJ lock %s: stable error %.1f ms, seek follower %.0f -> %d ms (lead %d ms)",
-            r.phase, action.errorMs, followerMs, action.targetMs, r.lock.seekLeadMs(),
-          ),
+    if (cNow < deckPreparedAt - f(ARM_LEAD_MS)) return
+    if (!deckReady) {
+      if (cNow > deckPreparedAt + f(DECK_LATE_MS)) {
+        declinePlan(
+          pair,
+          planFailure("dj-deck-not-ready", "the clip deck was not ready (state ${d.playbackState}) when A reached clip frame $cNow"),
         )
-        seek(action.targetMs)
-        LockState.UNLOCKED
       }
-      is LoggeRythmDjPhaseLock.Action.SetSpeed -> {
-        Log.i(TAG, "DJ lock ${r.phase}: speed ${action.speed} (stable error ${r.lock.lastStableErrorMs} ms)")
-        if (follower === primaryPlayer) {
-          setPrimaryParameters(PlaybackParameters(action.speed))
-        } else {
-          follower.playbackParameters = PlaybackParameters(action.speed)
-        }
-        LockState.UNLOCKED
+      return
+    }
+    arm(pair, clip, timeline, d, cNow)
+  }
+
+  /** Built once per clip; an invalid clip is declined (not retryable). */
+  private fun timelineFor(pair: DjPair, clip: LoggeRythmDjClip): LoggeRythmDjTimeline? {
+    timelineCache?.takeIf { it.clipId == clip.id }?.let { return it }
+    return try {
+      LoggeRythmDjTimeline.of(clip, JOIN_RAMP_MS).also { timelineCache = it }
+    } catch (invalid: LoggeRythmDjTimeline.Invalid) {
+      declinePlan(pair, planFailure("dj-clip-timeline-invalid", invalid.message ?: invalid.what, "what" to invalid.what))
+      null
+    }
+  }
+
+  private fun prepareDeck(d: ExoPlayer, file: File, clipId: String, timeline: LoggeRythmDjTimeline, startFrame: Long) {
+    d.stop()
+    d.clearMediaItems()
+    d.playbackParameters = PlaybackParameters.DEFAULT
+    // base gain only; the mixer's transition gain mutes the deck from the arm on
+    d.volume = 1f
+    d.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), Math.floorDiv(startFrame * 1000L, timeline.sampleRate.toLong()))
+    d.prepare()
+    deckPreparedFor = clipId
+    deckPreparedAt = startFrame
+  }
+
+  private fun declineDeckError(pair: DjPair, error: PlaybackException) {
+    Log.e(TAG, "DJ transition ${describe(pair)}: the clip deck failed to prepare", error)
+    val mixerFailure = deckAudio?.channelProvider?.lastFailure
+    declinePlan(
+      pair,
+      if (mixerFailure?.code == "mixer-rate-mismatch") {
+        planFailure(
+          "dj-rate-mismatch",
+          "the clip deck's rate does not match the running mix (${mixerFailure.message})",
+          "channel_rate" to mixerFailure.detail["channel_rate"],
+          "mix_rate" to mixerFailure.detail["mix_rate"],
+        )
+      } else {
+        planFailure(
+          "dj-deck-prepare-failed",
+          error.message ?: error.errorCodeName,
+          "error_code" to error.errorCode,
+          "error_name" to error.errorCodeName,
+        )
+      },
+    )
+  }
+
+  /** The arm checks (§6.1 item 6), then the handoff's own (§6.2). */
+  private fun arm(pair: DjPair, clip: LoggeRythmDjClip, timeline: LoggeRythmDjTimeline, d: ExoPlayer, cNow: Long) {
+    if (primaryPlayer.audioSessionId != audioSessionId) {
+      return declinePlan(
+        pair,
+        planFailure(
+          "dj-session-changed",
+          "the primary plays on session ${primaryPlayer.audioSessionId}, the mixer on $audioSessionId",
+          "player_session" to primaryPlayer.audioSessionId,
+          "mixer_session" to audioSessionId,
+        ),
+      )
+    }
+    if (sleepsAfterCurrentItem()) return verdict(pair, "sleep-after-current-item")
+    val aTiming = when (val check = aTimingCheck(clip)) {
+      is TimingCheck.Rejected -> return declinePlan(pair, check.failure)
+      is TimingCheck.Ok -> check.timing
+    }
+    val audio = checkNotNull(deckAudio) { "DJ deck exists without its mixer channel" }
+    val gen = ++generation
+    val handoff = LoggeRythmDjHandoff(
+      mixerCore,
+      primaryLane,
+      audio.lane(),
+      timeline,
+      markerSink = { marker -> post(gen) { run?.let { r -> guarded(r) { onMarker(r, marker) } } } },
+    )
+    val armed = try {
+      handoff.arm(aTiming)
+    } catch (failed: LoggeRythmMixerFailedException) {
+      Log.e(TAG, "DJ ${describe(pair)}: the mixer failed while arming", failed)
+      handoff.abort(LoggeRythmDjHandoff.AbortKind.JUMP)
+      handoff.close()
+      return declinePlan(pair, planFailure("dj-mixer-failed", failed.message ?: "the mixer failed internally"))
+    }
+    when (armed) {
+      is LoggeRythmDjHandoff.Arm.NotReady -> {
+        // transient (no output yet, primary not feeding or not mapped): retried on the next tick
+        Log.i(TAG, "DJ ${describe(pair)} not ready to arm [${armed.failure.code}]: ${armed.failure.message}")
+        notReady = clip.id to armed.failure
+        handoff.close()
       }
-      is LoggeRythmDjPhaseLock.Action.Fail -> {
-        Log.e(TAG, "DJ lock ${r.phase} failed: ${action.reason}")
-        if (r.phase == Phase.DECK_LOCK) {
-          planState = PlanState.Declined(action.reason.substringBefore(':'), retryable = true)
-          abort("lock-failed:${action.reason.substringBefore(':')}")
-        } else {
-          setPrimaryParameters(PlaybackParameters.DEFAULT)
-          r.primaryLockFailure = action.reason
+      is LoggeRythmDjHandoff.Arm.Declined -> {
+        handoff.close()
+        declinePlan(pair, armed.failure)
+      }
+      is LoggeRythmDjHandoff.Arm.Armed -> {
+        notReady = null
+        duckMirror.reset(primaryPlayer.volume, primaryAudio.channelProvider.channel.baseGainTarget())
+        d.volume = duckMirror.factor
+        d.play()
+        selfSeeks.clear()
+        val r = Run(gen, pair, clip, timeline, d, handoff)
+        run = r
+        // the mixer may fail on its thread right after the arm: scheduleStep then throws, and that
+        // must end the run as dj-mixer-failed instead of escaping the monitor (§6.4)
+        guarded(r) {
+          val rate = timeline.sampleRate.toLong()
+          // safety nets only (the handoff's clip-frame deadlines are the real ones); x2 covers a slow
+          // audio clock, and steps stop whenever the mixer stops
+          val aDeadlineMs = 2 * maxOf(0L, timeline.latestJoinIn - cNow) * 1000L / rate + A_DEADLINE_SLACK_MS
+          val runDeadlineMs = 2 * maxOf(0L, timeline.duration - cNow) * 1000L / rate + RUN_DEADLINE_SLACK_MS
+          postDeadline(r, aDeadlineMs) { if (!r.finishing && !r.handoff.committed) fail(r, r.handoff.timeoutFailure()) }
+          postDeadline(r, runDeadlineMs) { if (!r.finishing) fail(r, r.handoff.timeoutFailure()) }
+          scheduleStep(r)
+          Log.i(
+            TAG,
+            "DJ transition ${describe(pair)} armed at ${armed.sampleRate} Hz (A clip frame ~$cNow, " +
+              "A skew ${aTiming.skewFrames}, ${aTiming.mime}, trimmed ${aTiming.trimmed})",
+          )
         }
-        LockState.FAILED
       }
     }
   }
 
-  /** Why the primary's position cannot be mapped onto the clip timeline, or null when it can. */
-  private fun unverifiedPrimaryTiming(): String? {
-    val decoder = primaryDecoderName ?: return "primary audio decoder not known yet"
-    if (decoder !in LoggeRythmDjDecoderOffset.VERIFIED_DECODERS) {
-      return "primary audio decoder $decoder has no verified delay handling"
+  // ------------------------------------------------------------------ source timing (§4.4)
+
+  private fun windowUid(index: Int): Any? {
+    val timeline = primaryPlayer.currentTimeline
+    if (index !in 0 until timeline.windowCount) return null
+    return timeline.getWindow(index, scratchWindow).uid
+  }
+
+  private fun eventWindowUid(eventTime: AnalyticsListener.EventTime, what: String): Any? {
+    if (eventTime.timeline.isEmpty || eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) {
+      // nothing can be attributed; a run that needs it fails loudly (unverified timing / B format unknown)
+      Log.e(TAG, "Primary $what reported for window ${eventTime.windowIndex} outside its timeline; not attributed")
+      return null
     }
-    val format = primaryPlayer.audioFormat ?: return "primary audio format not known yet"
+    return eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).uid
+  }
+
+  private fun seenAt(index: Int): SourceSeen? = windowUid(index)?.let { sourcesSeen[it] }
+
+  private fun rateMismatch(clip: LoggeRythmDjClip, primaryRate: Int?, what: String): LoggeRythmDjHandoff.Failure? {
+    val mix = mixerCore.mixSampleRate()
+    val rates = listOfNotNull(clip.sampleRate, clip.aSampleRate, clip.bSampleRate, primaryRate, mix)
+    if (rates.distinct().size == 1) return null
+    return planFailure(
+      "dj-rate-mismatch",
+      "$what: clip ${clip.sampleRate} Hz, A ${clip.aSampleRate} Hz, B ${clip.bSampleRate} Hz, primary ${primaryRate ?: "-"} Hz, mix ${mix ?: "-"} Hz",
+      "clip_rate" to clip.sampleRate,
+      "a_rate" to clip.aSampleRate,
+      "b_rate" to clip.bSampleRate,
+      "primary_rate" to primaryRate,
+      "mix_rate" to mix,
+    )
+  }
+
+  /** A's timing from the latest format/decoder the primary reported for its current window. */
+  private fun aTimingCheck(clip: LoggeRythmDjClip): TimingCheck {
+    val seen = seenAt(primaryPlayer.currentMediaItemIndex)
+    val format = seen?.format
+    val decoder = seen?.decoder
+    val mime = format?.sampleMimeType
+    if (
+      decoder == null || decoder !in LoggeRythmDjDecoderOffset.VERIFIED_DECODERS || format == null || mime == null ||
+      (mime != MimeTypes.AUDIO_MPEG && mime != MimeTypes.AUDIO_FLAC) || format.sampleRate <= 0
+    ) {
+      return TimingCheck.Rejected(
+        planFailure(
+          "dj-unverified-primary-timing",
+          "A's decoder/format has no verified delay handling (decoder ${decoder ?: "unknown"}, mime ${mime ?: "unknown"}, " +
+            "rate ${format?.sampleRate ?: "unknown"})",
+          "side" to "a",
+          "decoder" to (decoder ?: "unknown"),
+          "mime" to (mime ?: "unknown"),
+        ),
+      )
+    }
+    if (mime != clip.aMime) {
+      // e.g. the player still plays a cached MP3 after the account switched to lossless
+      return TimingCheck.Rejected(
+        planFailure(
+          "dj-source-codec-mismatch",
+          "the server analysed A as ${clip.aMime}, the primary plays $mime",
+          "side" to "a",
+          "expected_mime" to clip.aMime,
+          "playing_mime" to mime,
+        ),
+      )
+    }
+    rateMismatch(clip, format.sampleRate, "A")?.let { return TimingCheck.Rejected(it) }
+    val delay = if (format.encoderDelay == Format.NO_VALUE) 0 else format.encoderDelay
+    return TimingCheck.Ok(LoggeRythmDjSourceTiming.of(mime, format.sampleRate, delay, trim.trimmed, decoder, clip.aStartSkipS))
+  }
+
+  /** After the self-seek: B's format from the primary's reports for B's window, or the failure. */
+  private fun offerBTiming(r: Run): LoggeRythmDjHandoff.Failure? {
+    val seen = seenAt(r.pair.toIndex) ?: return null
+    val format = seen.format ?: return null
     val mime = format.sampleMimeType
-    if (mime != MimeTypes.AUDIO_MPEG && mime != MimeTypes.AUDIO_FLAC) return "unsupported primary format $mime"
-    if (format.sampleRate <= 0) return "primary sample rate unknown"
+    if (mime == null || mime != r.clip.bMime) {
+      return r.handoff.failExternally(
+        "dj-source-codec-mismatch",
+        "the server analysed B as ${r.clip.bMime}, the primary plays ${mime ?: "unknown"}",
+        "side" to "b",
+        "expected_mime" to r.clip.bMime,
+        "playing_mime" to (mime ?: "unknown"),
+      )
+    }
+    val decoder = seen.decoder
+    if (decoder == null || decoder !in LoggeRythmDjDecoderOffset.VERIFIED_DECODERS) {
+      return r.handoff.failExternally(
+        "dj-unverified-primary-timing",
+        "B's decoder ${decoder ?: "unknown"} has no verified delay handling",
+        "side" to "b",
+        "decoder" to (decoder ?: "unknown"),
+        "mime" to mime,
+      )
+    }
+    if (format.sampleRate != r.timeline.sampleRate) {
+      return r.handoff.failExternally(
+        "dj-rate-mismatch",
+        "the primary plays B at ${format.sampleRate} Hz, the clip runs at ${r.timeline.sampleRate} Hz",
+        "clip_rate" to r.clip.sampleRate,
+        "a_rate" to r.clip.aSampleRate,
+        "b_rate" to r.clip.bSampleRate,
+        "primary_rate" to format.sampleRate,
+        "mix_rate" to mixerCore.mixSampleRate(),
+      )
+    }
+    val delay = if (format.encoderDelay == Format.NO_VALUE) 0 else format.encoderDelay
+    val timing = LoggeRythmDjSourceTiming.of(mime, format.sampleRate, delay, trim.trimmed, decoder, r.clip.bStartSkipS)
+    Log.i(TAG, "DJ ${describe(r.pair)}: B timing $mime, delay $delay, trimmed ${timing.trimmed}, skew ${timing.skewFrames}")
+    r.handoff.setBTiming(timing)
     return null
   }
 
-  /** ms to add to the primary's position to get ffmpeg's timeline; null while the format is not known. */
-  private fun primaryOffsetMs(startSkipS: Double, trimmed: Boolean = primaryTrimmed): Double? {
-    if (unverifiedPrimaryTiming() != null) return null
-    val format = primaryPlayer.audioFormat ?: return null
-    val encoderDelay = if (format.encoderDelay == Format.NO_VALUE) 0 else format.encoderDelay
-    return LoggeRythmDjDecoderOffset.offsetMs(format.sampleMimeType, format.sampleRate, encoderDelay, trimmed, startSkipS)
+  // ------------------------------------------------------------------ run (mixer-driven steps)
+
+  /** Runs [onStep] (or [block]) on main once ~10 ms more audio was mixed. */
+  private fun scheduleStep(r: Run, block: () -> Unit = { onStep(r) }) {
+    val frame = mixerCore.nextMixerFrame() + r.timeline.sampleRate.toLong() * STEP_MS / 1000L
+    mixerCore.scheduleCallbackAtOrAfter(frame) { post(r.generation) { guarded(r) { block() } } }
   }
 
-  /** Seeks the primary and records the seek so the discontinuity is not taken for the user's. */
-  private fun selfSeek(index: Int, positionMs: Long) {
-    pendingSelfSeeks.addLast(index to positionMs)
-    primaryPlayer.seekTo(index, positionMs)
-  }
-
-  private fun consumeSelfSeek(position: Player.PositionInfo): Boolean {
-    val match = pendingSelfSeeks.firstOrNull { (index, positionMs) ->
-      index == position.mediaItemIndex && abs(positionMs - position.positionMs) <= SELF_SEEK_MATCH_MS
-    } ?: return false
-    pendingSelfSeeks.remove(match)
-    return true
-  }
-
-  private fun setPrimaryParameters(parameters: PlaybackParameters) {
-    expectedPrimaryParameters = parameters
-    if (primaryPlayer.playbackParameters != parameters) primaryPlayer.playbackParameters = parameters
-  }
-
-  private fun finish(r: Run) {
-    run = null
-    pendingSelfSeeks.clear()
-    r.deck.pause()
-    r.deck.stop()
-    r.deck.clearMediaItems()
-    deckPreparedFor = null
-    clearPlan()
-    restorePrimaryLoudness()
-    Log.i(TAG, "DJ transition ${r.pair.from.trackId}->${r.pair.to.trackId} completed")
-  }
-
-  private fun abort(reason: String) {
-    val active = run ?: return
-    run = null
-    pendingSelfSeeks.clear()
-    active.deck.pause()
-    active.deck.stop()
-    active.deck.clearMediaItems()
-    deckPreparedFor = null
-    // undo only our own Sonic nudge; a speed the user just chose (the abort reason) stays
-    if (expectedPrimaryParameters != PlaybackParameters.DEFAULT && primaryPlayer.playbackParameters == expectedPrimaryParameters) {
-      primaryPlayer.playbackParameters = PlaybackParameters.DEFAULT
+  /**
+   * Every entry into a run goes through here: a failed mixer ends it with `dj-mixer-failed`, any
+   * other runtime error with `dj-step-error` (logged with its stack). Playback always continues.
+   */
+  private inline fun guarded(r: Run, block: () -> Unit) {
+    try {
+      block()
+    } catch (failed: LoggeRythmMixerFailedException) {
+      onRunError(r, "dj-mixer-failed", failed)
+    } catch (error: RuntimeException) {
+      onRunError(r, "dj-step-error", error)
     }
-    expectedPrimaryParameters = PlaybackParameters.DEFAULT
-    if (active.phase != Phase.DECK_LOCK && !isSleepFading()) restorePrimaryLoudness()
-    if (planState !is PlanState.Declined) clearPlan()
-    Log.w(TAG, "DJ transition ${active.pair.from.trackId}->${active.pair.to.trackId} aborted in ${active.phase}: $reason")
   }
+
+  private fun onRunError(r: Run, code: String, error: RuntimeException) {
+    Log.e(TAG, "DJ ${describe(r.pair)} [$code] in ${stage(r)}: ${error.message}", error)
+    // an error after the run ended is a bug in this controller: never hide it
+    if (run !== r) throw IllegalStateException("DJ run ${describe(r.pair)} hit $code after it ended", error)
+    if (r.finishing) {
+      endWithForcedCut(r, if (code == "dj-mixer-failed") "mixer-failed" else "step-error")
+      return
+    }
+    val failure = if (code == "dj-mixer-failed") {
+      r.handoff.failExternally(code, error.message ?: "the mixer failed internally")
+    } else {
+      r.handoff.failExternally(code, error.message ?: error.javaClass.name, "error" to className(error))
+    }
+    fail(r, failure)
+  }
+
+  private fun onStep(r: Run) {
+    if (run !== r || r.finishing) return
+    if (primaryPlayer.playbackParameters != PlaybackParameters.DEFAULT || primaryPlayer.skipSilenceEnabled) {
+      // skip silence has no player event; the exact frame mapping no longer holds
+      return abortRun("playback-parameters-changed", LoggeRythmDjHandoff.AbortKind.JUMP, isFailure = false)
+    }
+    mirrorDucking(r)
+    r.handoff.setExpectedPrimaryGain(r.pair.bGainMilli / 1000f * duckMirror.factor)
+    if (r.handoff.needsBTiming) {
+      offerBTiming(r)?.let { return fail(r, it) }
+    }
+    val step = r.handoff.step()
+    recordNotices(r)
+    handleStep(r, step, chain = true)
+  }
+
+  /** [chain]: a step callback produced [step], so a Wait schedules the next one (one chain per run). */
+  private fun handleStep(r: Run, step: LoggeRythmDjHandoff.Step, chain: Boolean) {
+    if (run !== r || r.finishing) return
+    when (step) {
+      LoggeRythmDjHandoff.Step.Wait -> if (chain) scheduleStep(r)
+      is LoggeRythmDjHandoff.Step.Measure -> {
+        measure(r, step.snapshot)
+        // steps go on while the measurement runs (corrections, deadlines); only a new one waits
+        if (chain) scheduleStep(r)
+      }
+      is LoggeRythmDjHandoff.Step.SeekPrimary -> seekPrimary(r, step.positionMs, chain)
+      is LoggeRythmDjHandoff.Step.Done -> finishRun(r, step.detail)
+      is LoggeRythmDjHandoff.Step.Failed -> fail(r, step.failure)
+    }
+  }
+
+  private fun measure(r: Run, snapshot: LoggeRythmDjHandoff.Snapshot) {
+    alignExecutor.execute {
+      val result = try {
+        LoggeRythmDjHandoff.measure(snapshot)
+      } catch (error: RuntimeException) {
+        Log.e(TAG, "DJ alignment measurement failed", error)
+        post(r.generation) {
+          if (run === r && !r.finishing) {
+            guarded(r) {
+              fail(r, r.handoff.failExternally("dj-align-error", error.message ?: error.javaClass.name, "error" to className(error)))
+            }
+          }
+        }
+        return@execute
+      }
+      post(r.generation) {
+        if (run === r && !r.finishing) {
+          guarded(r) {
+            val step = r.handoff.onMeasured(snapshot, result)
+            recordNotices(r)
+            handleStep(r, step, chain = false)
+          }
+        }
+      }
+    }
+  }
+
+  private fun seekPrimary(r: Run, positionMs: Long, chain: Boolean) {
+    if (!targetStillAt(r.pair)) {
+      // no seek was issued: the primary still plays A, so the hand-back cuts on side A (stage clip)
+      r.handoff.seekNotIssued()
+      return fail(r, r.handoff.failExternally("dj-target-moved", "B is no longer at queue index ${r.pair.toIndex}"))
+    }
+    // also right when A already ended under the clip: B is then the current item at toIndex
+    Log.i(TAG, "DJ ${describe(r.pair)}: muted primary seeks into B at $positionMs ms")
+    selfSeeks.expect(r.pair.toIndex, positionMs)
+    primaryPlayer.seekTo(r.pair.toIndex, positionMs)
+    if (chain && run === r && !r.finishing) scheduleStep(r)
+  }
+
+  private fun onMarker(r: Run, marker: LoggeRythmDjHandoff.Marker) {
+    if (r.finishing) return
+    r.handoff.onMarker(marker)
+    recordNotices(r)
+  }
+
+  private fun finishRun(r: Run, detail: Map<String, Any?>) {
+    endRun(r)
+    clearPlan()
+    Log.i(TAG, "DJ transition ${describe(r.pair)} completed on mixer frames: $detail")
+  }
+
+  /**
+   * A failure is recorded once and never left silent. Before the join-in committed the muted deck
+   * goes away (A was never touched; the regular transition may take over). After it the sound moves
+   * back to the primary: aligned while the deck still plays unstretched A or once the primary
+   * carries B, else a short cut.
+   */
+  private fun fail(r: Run, failure: LoggeRythmDjHandoff.Failure) {
+    if (run !== r || r.finishing) return
+    if (!r.failureRecorded) {
+      r.failureRecorded = true
+      record(r.pair, failure, stage(r))
+    }
+    if (!r.handoff.committed) {
+      r.handoff.abort(LoggeRythmDjHandoff.AbortKind.JUMP)
+      endRun(r)
+      planState = PlanState.Declined(failure.code, retryable = failure.code in RETRYABLE)
+      return
+    }
+    planState = PlanState.Declined(failure.code)
+    cutToPrimary(r)
+  }
+
+  /** After the join-in: moves the sound from the deck back to the primary (FINISHING), bounded in time. */
+  private fun cutToPrimary(r: Run) {
+    r.finishing = true
+    clearDeadlines(r)
+    postDeadline(r, CUT_TIMEOUT_MS) { endWithForcedCut(r, "cut-timeout") }
+    handleCut(r, r.handoff.handBack { post(r.generation) { guarded(r) { onCutEnd(r) } } })
+  }
+
+  private fun handleCut(r: Run, cut: LoggeRythmDjHandoff.Cut) {
+    when (cut) {
+      is LoggeRythmDjHandoff.Cut.Scheduled -> Unit // onCutEnd fires at its end frame
+      LoggeRythmDjHandoff.Cut.Waiting -> scheduleStep(r) { pollCut(r) }
+      is LoggeRythmDjHandoff.Cut.Unmuted -> {
+        recordUnalignedCut(r, cut.why)
+        endRun(r)
+      }
+    }
+  }
+
+  private fun pollCut(r: Run) {
+    if (run !== r || !r.finishing) return
+    handleCut(r, r.handoff.cutStep { post(r.generation) { guarded(r) { onCutEnd(r) } } })
+  }
+
+  private fun endWithForcedCut(r: Run, why: String) {
+    if (run !== r) return
+    r.handoff.forceCut(why)
+    recordUnalignedCut(r, why)
+    endRun(r)
+  }
+
+  private fun recordUnalignedCut(r: Run, why: String) {
+    record(
+      r.pair,
+      LoggeRythmDjHandoff.Failure(
+        "dj-cut-unaligned",
+        "the primary was unmuted without aligning it to the deck ($why)",
+        r.handoff.summary() + mapOf("why" to why, "side" to r.handoff.handBackSide.name.lowercase()),
+      ),
+      STAGE_FINISHING,
+    )
+  }
+
+  private fun onCutEnd(r: Run) {
+    if (run !== r) return
+    r.handoff.finishCut()?.let { failureCode ->
+      record(
+        r.pair,
+        LoggeRythmDjHandoff.Failure(
+          "dj-fallback-ramp-failed",
+          "the hand-back ramp to the primary failed ($failureCode); primary unmuted directly",
+          r.handoff.summary() + ("mixer_failure" to failureCode),
+        ),
+        STAGE_FINISHING,
+      )
+    }
+    endRun(r)
+  }
+
+  /**
+   * Ends the run for [reason] (user actions, state changes). [isFailure] reasons are recorded as
+   * `dj-aborted-<reason>`, a dead mixer as `dj-mixer-failed`; a run that already recorded its
+   * failure (it is handing back) records no second one. A pause that cannot keep the listener's
+   * place adds `dj-pause-unaligned`.
+   */
+  private fun abortRun(reason: String, kind: LoggeRythmDjHandoff.AbortKind, isFailure: Boolean) {
+    val r = run ?: return
+    val stage = stage(r)
+    val failure = r.handoff.abortFailure(reason, isFailure, alreadyRecorded = r.failureRecorded)
+    if (failure != null) {
+      r.failureRecorded = true
+      record(r.pair, failure, stage)
+      if (failure.code == "dj-mixer-failed") planState = PlanState.Declined(failure.code)
+    } else if (r.failureRecorded) {
+      Log.w(TAG, "DJ ${describe(r.pair)}: $reason ends the hand-back of the already recorded failure (stage $stage)")
+    }
+    val result = r.handoff.abort(kind)
+    endRun(r)
+    if (!result.aligned) {
+      record(
+        r.pair,
+        LoggeRythmDjHandoff.Failure(
+          "dj-pause-unaligned",
+          "the DJ run ended ($reason) without keeping the listener's place (${result.why})",
+          r.handoff.summary() + mapOf("why" to result.why, "reason" to reason),
+        ),
+        stage,
+      )
+    }
+    if (planState !is PlanState.Declined) clearPlan()
+    Log.i(TAG, "DJ transition ${describe(r.pair)} ended in $stage ($reason)")
+  }
+
+  private fun endRun(r: Run) {
+    clearDeadlines(r)
+    r.handoff.close()
+    if (run === r) run = null
+    selfSeeks.clear()
+    stopDeck()
+    scheduleMonitor()
+  }
+
+  private fun recordNotices(r: Run) {
+    r.handoff.takeNotices().forEach { notice -> record(r.pair, notice, stage(r), notice = true) }
+  }
+
+  private fun mirrorDucking(r: Run) {
+    val factor = duckMirror.observe(primaryPlayer.volume, primaryAudio.channelProvider.channel.baseGainTarget()) ?: return
+    r.deck.volume = factor
+  }
+
+  /** A -> B is still the transition the primary is in (index, media id, next item, repeat mode). */
+  private fun pairIntact(r: Run): Boolean {
+    val current = primaryPlayer.currentMediaItemIndex
+    val currentId = primaryPlayer.currentMediaItem?.mediaId
+    val onB = current == r.pair.toIndex && currentId == r.pair.toMediaId
+    if (!targetStillAt(r.pair)) return false
+    return if (primaryOnAPhase(r)) {
+      val onA = current == r.pair.fromIndex && currentId == r.pair.fromMediaId &&
+        primaryPlayer.nextMediaItemIndex == r.pair.toIndex && primaryPlayer.repeatMode != Player.REPEAT_MODE_ONE
+      // A may end on its own under the clip; the planned seek into B still follows
+      onA || (r.handoff.committed && onB)
+    } else {
+      onB
+    }
+  }
+
+  private fun primaryOnAPhase(r: Run): Boolean = r.handoff.lastActivePhase in A_PHASES
+
+  private fun primaryOnA(r: Run): Boolean =
+    primaryOnAPhase(r) && primaryPlayer.currentMediaItemIndex == r.pair.fromIndex &&
+      primaryPlayer.currentMediaItem?.mediaId == r.pair.fromMediaId
+
+  private fun stage(r: Run): String =
+    if (r.finishing) {
+      STAGE_FINISHING
+    } else {
+      when (r.handoff.lastActivePhase) {
+        LoggeRythmDjHandoff.Phase.ALIGN_A -> "align-a"
+        LoggeRythmDjHandoff.Phase.JOIN_IN -> "join-in"
+        LoggeRythmDjHandoff.Phase.CLIP -> "clip"
+        LoggeRythmDjHandoff.Phase.SEEKING -> "seeking"
+        LoggeRythmDjHandoff.Phase.ALIGN_B -> "align-b"
+        LoggeRythmDjHandoff.Phase.JOIN_OUT, LoggeRythmDjHandoff.Phase.DONE -> "join-out"
+        else -> STAGE_PLAN
+      }
+    }
+
+  private fun postDeadline(r: Run, delayMs: Long, block: () -> Unit) {
+    val runnable = Runnable { if (!released && run === r) guarded(r) { block() } }
+    r.deadlines += runnable
+    mainHandler.postDelayed(runnable, delayMs)
+  }
+
+  private fun clearDeadlines(r: Run) {
+    r.deadlines.forEach(mainHandler::removeCallbacks)
+    r.deadlines.clear()
+  }
+
+  /** The deck failed (e.g. its rate differs from the running mix, which is never resampled). */
+  private fun onDeckError(error: PlaybackException) {
+    val r = run
+    if (r == null) {
+      val pair = planPair
+      if (pair == null) {
+        // a deck is only prepared for a planned pair; this is a bug, say so loudly
+        Log.e(TAG, "DJ clip deck failed without a planned pair", error)
+        diagnostics.record(
+          LoggeRythmDiagnosticsKind.DJ,
+          "dj-deck-prepare-failed",
+          mapOf("error_code" to error.errorCode, "error_name" to error.errorCodeName, "stage" to STAGE_PLAN),
+          mixerStats = mixerStats(),
+        )
+        stopDeck()
+        return
+      }
+      declineDeckError(pair, error)
+      return
+    }
+    Log.e(TAG, "DJ ${describe(r.pair)}: the clip deck failed", error)
+    guarded(r) {
+      if (r.finishing) {
+        // the cut is under way; it no longer needs the deck
+        endWithForcedCut(r, "deck-error")
+        return@guarded
+      }
+      val mixerFailure = deckAudio?.channelProvider?.lastFailure
+      // a dead mixer fails every write; the deck's write error is its symptom, not the cause
+      val failure = r.handoff.mixerFailure("error_code" to error.errorCode, "error_name" to error.errorCodeName)
+        ?: if (mixerFailure?.code == "mixer-rate-mismatch") {
+          r.handoff.failExternally(
+            "dj-rate-mismatch",
+            "the clip deck's rate does not match the running mix (${mixerFailure.message})",
+            "clip_rate" to r.clip.sampleRate,
+            "channel_rate" to mixerFailure.detail["channel_rate"],
+            "mix_rate" to mixerFailure.detail["mix_rate"],
+          )
+        } else {
+          // a provider failure's full detail is recorded by the mixer itself (kind mixer)
+          r.handoff.failExternally(
+            "dj-deck-error",
+            error.message ?: error.errorCodeName,
+            "error_code" to error.errorCode,
+            "error_name" to error.errorCodeName,
+            "mixer_failure" to mixerFailure?.code,
+            "channel_rate" to mixerFailure?.detail?.get("channel_rate"),
+            "mix_rate" to mixerFailure?.detail?.get("mix_rate"),
+          )
+        }
+      fail(r, failure)
+    }
+  }
+
+  private fun record(pair: DjPair, failure: LoggeRythmDjHandoff.Failure, stage: String, notice: Boolean = false) {
+    val line = "DJ transition ${describe(pair)} [${failure.code}] in $stage: ${failure.message}"
+    if (notice) Log.w(TAG, line) else Log.e(TAG, line)
+    diagnostics.record(
+      LoggeRythmDiagnosticsKind.DJ,
+      failure.code,
+      failure.detail + ("stage" to stage),
+      fromTrackId = pair.from.trackId,
+      toTrackId = pair.to.trackId,
+      mixerStats = mixerStats(),
+    )
+  }
+
+  private fun describe(pair: DjPair): String = "${pair.from.trackId}->${pair.to.trackId}"
+
+  private fun className(error: Throwable): String =
+    (error.javaClass.simpleName.ifEmpty { error.javaClass.name }).take(80)
 
   private fun targetStillAt(pair: DjPair): Boolean =
     pair.toIndex in 0 until primaryPlayer.mediaItemCount &&
@@ -1373,61 +1427,41 @@ internal class LoggeRythmDjTransitionController(
 
   private fun ensureDeck(): ExoPlayer {
     deck?.let { return it }
-    return ExoPlayer.Builder(context.applicationContext, newDeckAudio().renderersFactory)
+    val audio = newDeckAudio()
+    return ExoPlayer.Builder(context.applicationContext, audio.renderersFactory)
       // never request audio focus: the primary player keeps it
       .setAudioAttributes(audioAttributes, false)
-      // keep played clip samples: a backward lock correction then stays inside the buffer
-      // instead of reloading, so forward and backward seeks restart alike
-      .setLoadControl(DefaultLoadControl.Builder().setBackBuffer(DECK_BACK_BUFFER_MS, true).build())
       .build()
-      .apply {
-        addAnalyticsListener(
-          object : AnalyticsListener {
-            override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-              deckTrackProblem = unsupportedTrack(audioTrackConfig)
-              deckDrainMs = if (deckTrackProblem == null) audioTrackDrainMs("deck", audioTrackConfig) else null
-            }
-
-            override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
-              logUnderrun("deck", bufferSizeMs, elapsedSinceLastFeedMs)
-            }
-          },
-        )
+      .also { d ->
+        d.setAudioSessionId(audioSessionId)
+        d.addListener(deckListener)
+        deckAudio = audio
+        deck = d
       }
-      .also { deck = it }
   }
 
-  /** An underrun during a run is a real gap in that player's audio: the lock's positions jump with it. */
-  private fun logUnderrun(player: String, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
-    val active = run ?: return
-    Log.w(
-      TAG,
-      "DJ ${active.phase}: $player audio underrun (buffer $bufferSizeMs ms, last fed $elapsedSinceLastFeedMs ms ago)",
-    )
-  }
-
-  /** Why the lock cannot model this AudioTrack (Sonic speed + buffer drain), or null for plain PCM. */
-  private fun unsupportedTrack(config: AudioSink.AudioTrackConfig): String? =
-    if (!Util.isEncodingLinearPcm(config.encoding) || config.offload || config.tunneling) {
-      "encoding ${config.encoding}, offload ${config.offload}, tunneling ${config.tunneling}"
-    } else {
-      null
+  /** Stops the deck; the mixer declicks it if it is still audible next to the primary. */
+  private fun stopDeck() {
+    deck?.let { d ->
+      d.pause()
+      d.stop()
+      d.clearMediaItems()
     }
-
-  /** How long a plain-PCM AudioTrack's buffer plays. */
-  private fun audioTrackDrainMs(player: String, config: AudioSink.AudioTrackConfig): Long {
-    val channels = Integer.bitCount(config.channelConfig)
-    val frameBytes = Util.getPcmFrameSize(config.encoding, channels)
-    check(frameBytes > 0 && config.sampleRate > 0) { "dj-audiotrack-config-invalid:$player ${config.encoding}/${config.channelConfig}/${config.sampleRate}" }
-    val drainMs = config.bufferSize.toLong() / frameBytes * 1000 / config.sampleRate
-    Log.d(TAG, "DJ: $player AudioTrack buffers $drainMs ms (${config.bufferSize} bytes)")
-    return drainMs
+    deckPreparedFor = null
   }
 
   private fun releaseDeck() {
-    deck?.release()
+    deck?.let { d ->
+      d.removeListener(deckListener)
+      d.release()
+    }
     deck = null
+    deckAudio = null
     deckPreparedFor = null
+  }
+
+  private fun post(gen: Int, block: () -> Unit) {
+    mainHandler.post { if (!released && run?.generation == gen) block() }
   }
 
   private fun scheduleMonitor() {
@@ -1435,26 +1469,57 @@ internal class LoggeRythmDjTransitionController(
     if (!enabled && run == null) return
     if (run == null && !primaryPlayer.isPlaying) return
     monitorScheduled = true
-    mainHandler.postDelayed(monitor, if (run != null) RUN_TICK_MS else IDLE_TICK_MS)
+    mainHandler.postDelayed(monitor, MONITOR_MS)
   }
 
   companion object {
     private const val TAG = "LoggeRythmDj"
-    private const val REWORK_DECLINE_REASON = "dj-awaiting-mixer-rework"
-    private const val IDLE_TICK_MS = 100L
-    private const val RUN_TICK_MS = 16L
-    private const val STATUS_LOG_INTERVAL_MS = 500L
-    private const val JOIN_MS = 150.0
+    private const val STAGE_PLAN = "plan"
+    private const val STAGE_FINISHING = "finishing"
+    /** Planning, arming, sleep checks and the duck mirror; the run itself steps on mixer frames. */
+    private const val MONITOR_MS = 100L
+    /** Run steps fire every this many ms of mixed audio. */
+    private const val STEP_MS = 10L
     private const val ERROR_RETRY_MS = 60_000L
+    /** The deck is prepared once A is this close to the clip's deck start. */
     private const val DECK_PREPARE_LEAD_MS = 8_000L
-    private const val DECK_INITIAL_LEAD_MS = 80L
-    private const val DECK_BACK_BUFFER_MS = 60_000
-    private const val LATE_START_TOLERANCE_MS = 1_500L
-    private const val PRIMARY_SEEK_LEAD_MS = 250L
-    private const val SELF_SEEK_MATCH_MS = 1L
-    private const val JOIN_IN_LATEST_BEFORE_CUE_S = 0.4
-    private const val JOIN_OUT_LATEST_BEFORE_END_S = 0.6
+    /** A late deck is pre-rolled this far ahead of A. */
+    private const val DECK_PREROLL_LEAD_MS = 1_500L
+    /** Arm this long before A reaches the deck's pre-roll (the deck is held until then). */
+    private const val ARM_LEAD_MS = 400L
+    /** A ran this far past the pre-roll: prepare again (once), or the deck is not ready. */
+    private const val DECK_LATE_MS = 1_000L
+    private val JOIN_RAMP_MS = LoggeRythmDjHandoff.Config().joinRampMs
+    private val MIN_REHEARSAL_MS = LoggeRythmDjHandoff.Config().minRehearsalMs
+    private const val A_DEADLINE_SLACK_MS = 2_000L
+    private const val RUN_DEADLINE_SLACK_MS = 5_000L
+    /** The hand-back cut may wait this long for the primary while the deck stays audible. */
+    private const val CUT_TIMEOUT_MS = 1_500L
     private const val MAX_CACHED_CLIPS = 6
+    private const val MAX_SOURCES_SEEN = 8
+
+    private val A_PHASES = setOf(
+      LoggeRythmDjHandoff.Phase.IDLE,
+      LoggeRythmDjHandoff.Phase.ALIGN_A,
+      LoggeRythmDjHandoff.Phase.JOIN_IN,
+      LoggeRythmDjHandoff.Phase.CLIP,
+    )
+
+    /** Declines that depend on position or transient state: a user seek plans the pair again. */
+    private val RETRYABLE = setOf(
+      "dj-no-session-for-origin",
+      "dj-start-too-late",
+      "dj-crossfade-already-running",
+      "dj-deck-not-ready",
+      "dj-deck-late",
+      "dj-unverified-primary-timing",
+      "dj-mixer-no-output",
+      "dj-primary-not-feeding",
+      "dj-primary-unmapped",
+      "dj-align-a-unconfirmed",
+      "dj-join-in-too-late",
+      "dj-align-a-timeout",
+    )
 
     internal fun defaultHttpClient(): OkHttpClient = failClosedMediaHttpClient {
       connectTimeout(10, TimeUnit.SECONDS)

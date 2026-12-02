@@ -35,6 +35,14 @@ class DjTransitionClip(BaseModel):
         description="Codec of the analysed A file; the player declines when it plays a different one",
     )
     b_mime: Literal["audio/mpeg", "audio/flac"] = Field(description="Same for B")
+    sample_rate: int = Field(
+        description="The clip's sample rate in Hz; every clip second maps to clip frames at this rate",
+    )
+    a_sample_rate: int = Field(
+        description="Sample rate in Hz of A's file; the server renders a clip only when it equals sample_rate "
+        "(the player's mixer never resamples), the player still declines on a mismatch",
+    )
+    b_sample_rate: int = Field(description="Same for B")
 
 
 class DjTransition(BaseModel):

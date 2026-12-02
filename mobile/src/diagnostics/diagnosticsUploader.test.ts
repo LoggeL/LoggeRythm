@@ -274,12 +274,12 @@ describe('diagnostics uploader', () => {
   });
 
   it('never sends a kind whose consent is off: native returning one throws', async () => {
-    const { deps, uploader } = harness([event(1, { kind: 'dj', code: 'dj-awaiting-mixer-rework' })], {
+    const { deps, uploader } = harness([event(1, { kind: 'dj', code: 'dj-join-in-too-late' })], {
       transitions: false,
       audioPerformance: true,
       includeTracks: false,
     });
-    await expect(uploader.upload()).rejects.toThrow(/dj\/dj-awaiting-mixer-rework.*consent is off/);
+    await expect(uploader.upload()).rejects.toThrow(/dj\/dj-join-in-too-late.*consent is off/);
     expect(deps.upload).not.toHaveBeenCalled();
   });
 

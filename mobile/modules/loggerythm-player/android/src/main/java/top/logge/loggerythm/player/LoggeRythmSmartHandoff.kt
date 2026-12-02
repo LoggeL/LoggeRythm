@@ -27,21 +27,10 @@ import kotlin.math.min
  */
 internal class LoggeRythmSmartHandoff(
   private val core: LoggeRythmMixerCore,
-  private val primary: Lane,
-  private val deck: Lane,
+  private val primary: LoggeRythmMixerLane,
+  private val deck: LoggeRythmMixerLane,
   private val config: Config = Config(),
 ) {
-  /** One player's view into the mixer. */
-  interface Lane {
-    val channel: LoggeRythmMixerCore.Channel
-
-    /** The segment the player writes to right now (its live AudioOutput), or null. */
-    fun segment(): LoggeRythmMixerCore.Segment?
-
-    /** The player's sink mapping between segment frames and media time, or null before audio. */
-    fun mapping(): LoggeRythmSegmentMediaMap.Mapping?
-  }
-
   data class Config(
     /** The fade starts at least this far after the next mixed frame (the deck needs to start). */
     val minLeadMs: Int = 120,

@@ -125,7 +125,7 @@ class LoggeRythmTransitionDiagnosticsTest {
   fun trackIdsAreNullKeysWithoutTheTrackOptIn() {
     val diag = recorder(LoggeRythmDiagnosticsOutbox(file))
     diag.setConsent(LoggeRythmDiagnosticsConsent(transitions = true))
-    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-awaiting-mixer-rework", fromTrackId = "1", toTrackId = "2")
+    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-join-in-too-late", fromTrackId = "1", toTrackId = "2")
     diag.awaitPendingWrites()
     val wire = diag.readForUpload(10).events.single()
     assertTrue(wire.containsKey("from_track_id") && wire.containsKey("to_track_id"))
@@ -136,9 +136,9 @@ class LoggeRythmTransitionDiagnosticsTest {
   @Test
   fun everyRecordIsLoggedWithItsCodeEvenWhenNothingIsStored() {
     val diag = recorder(LoggeRythmDiagnosticsOutbox(file))
-    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-awaiting-mixer-rework", fromTrackId = "1", toTrackId = "2")
+    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-join-in-too-late", fromTrackId = "1", toTrackId = "2")
     diag.awaitPendingWrites()
-    assertTrue(logged.single().first.contains("[dj/dj-awaiting-mixer-rework]"))
+    assertTrue(logged.single().first.contains("[dj/dj-join-in-too-late]"))
     assertFalse("no consent: nothing may reach the outbox file", file.exists())
     assertTrue(diag.snapshot().events.isEmpty())
     assertEquals(LoggeRythmDiagnosticsUploadBatch(null, emptyList()), diag.readForUpload(200))
@@ -303,6 +303,9 @@ class LoggeRythmTransitionDiagnosticsTest {
     file.writeText("{\"type\":\"header\",\"version\":1,\"nextSeq\":2,\"dropped\":{}}\n")
     val diag = recorder(LoggeRythmDiagnosticsOutbox(file))
     diag.setConsent(allOn())
+    // the constructor's reconcile and the consent's purge both fail on the executor; without
+    // waiting, one of them could land after the first snapshot and fail the second one
+    diag.awaitPendingWrites()
     expectOutboxError("version-3") { diag.snapshot() }
     diag.clearOutbox()
     assertTrue(diag.snapshot().events.isEmpty())
@@ -381,12 +384,12 @@ class LoggeRythmTransitionDiagnosticsTest {
     val diag = recorder(LoggeRythmDiagnosticsOutbox(file))
     diag.setConsent(LoggeRythmDiagnosticsConsent(transitions = true))
     diag.record(LoggeRythmDiagnosticsKind.SMART, "smart-deck-error", fromTrackId = "1", toTrackId = "2")
-    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-awaiting-mixer-rework", fromTrackId = "1", toTrackId = "2")
+    diag.record(LoggeRythmDiagnosticsKind.DJ, "dj-join-in-too-late", fromTrackId = "1", toTrackId = "2")
     diag.record(LoggeRythmDiagnosticsKind.MIXER, "mixer-clipping")
     diag.awaitPendingWrites()
 
     val events = diag.snapshot().events
-    assertEquals(listOf("smart-deck-error", "dj-awaiting-mixer-rework"), events.map { it.code })
+    assertEquals(listOf("smart-deck-error", "dj-join-in-too-late"), events.map { it.code })
     events.forEach {
       assertNull(it.fromTrackId)
       assertNull(it.toTrackId)

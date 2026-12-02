@@ -7,7 +7,8 @@ in the API process.
 Exit code 0 means OUT_JSON was written. ``analyze`` also exits 0 for a track that
 cannot be beat-matched; its JSON then has ``status: "unsuitable"`` and the reason.
 ``render`` likewise exits 0 without writing OUT_FLAC when the pair violates a clip
-constraint (``render.RenderUnsuitable``); OUT_JSON then has ``status: "unsuitable"``.
+constraint (``render.RenderUnsuitable``, including a source whose sample rate is not
+the clip's ``audio.SR``); OUT_JSON then has ``status: "unsuitable"``.
 Any other failure exits non-zero with the error on stderr.
 """
 from __future__ import annotations
@@ -45,20 +46,37 @@ def cmd_analyze(audio_path: str, out_json: str) -> None:
     _write_json_atomic(out_json, result)
 
 
+def _require_clip_rate(label: str, sample_rate: int) -> None:
+    """The player's mixer never resamples: a source at another rate than the clip would
+    fail the mixer's rate check at the join (a player error the listener hears)."""
+    if sample_rate != audio.SR:
+        raise render.RenderUnsuitable(
+            f"{label} sample rate {sample_rate} Hz != clip rate {audio.SR} Hz"
+        )
+
+
 def cmd_render(a_path: str, b_path: str, plan_json: str, a_gain: str, b_gain: str,
                out_flac: str, out_json: str) -> None:
     with open(plan_json, "r", encoding="utf-8") as fh:
         plan = json.load(fh)
+    # how far ffmpeg's timeline (the clip's) is shifted against each source file's start,
+    # and each file's own rate (decode() resamples, the player does not)
+    a_skip, a_mime, a_rate = audio.probe(a_path)
+    b_skip, b_mime, b_rate = audio.probe(b_path)
     try:
+        _require_clip_rate("A", a_rate)
+        _require_clip_rate("B", b_rate)
         clip, timeline = render.render_clip(
             audio.decode(a_path), audio.decode(b_path), plan, float(a_gain), float(b_gain)
         )
     except render.RenderUnsuitable as exc:
         _write_json_atomic(out_json, {"status": "unsuitable", "detail": str(exc)})
         return
-    # how far ffmpeg's timeline (the clip's) is shifted against each source file's start
-    timeline["a_start_skip_s"], timeline["a_mime"] = audio.probe(a_path)
-    timeline["b_start_skip_s"], timeline["b_mime"] = audio.probe(b_path)
+    timeline["a_start_skip_s"], timeline["a_mime"] = a_skip, a_mime
+    timeline["b_start_skip_s"], timeline["b_mime"] = b_skip, b_mime
+    timeline["sample_rate"] = audio.SR
+    timeline["a_sample_rate"] = a_rate
+    timeline["b_sample_rate"] = b_rate
     tmp = out_flac + ".part"
     audio.write_flac(tmp, clip)
     os.replace(tmp, out_flac)

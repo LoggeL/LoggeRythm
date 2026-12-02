@@ -1,6 +1,5 @@
 package top.logge.loggerythm.player
 
-import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -9,8 +8,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * The Smart handoff against the real mixer core, an in-memory output and simulated players (a
- * "decoder" per segment that writes song PCM as fast as the ring takes it). Nothing is played.
+ * The Smart handoff against the real mixer core, an in-memory output and simulated players (the
+ * shared harness in LoggeRythmMixerTestWorld.kt: a "decoder" per segment that writes song PCM as
+ * fast as the ring takes it). Nothing is played.
  */
 class LoggeRythmSmartHandoffTest {
   // 8 kHz keeps the numbers small: 1 frame = 125 us, 10 ms = 80 frames, ring 4000, queue 1600.
@@ -478,191 +478,5 @@ class LoggeRythmSmartHandoffTest {
       }
       fail("never mixed frame $frame")
     }
-  }
-
-  // ---- simulated world ------------------------------------------------------------------------
-
-  private class TestLane(override val channel: LoggeRythmMixerCore.Channel) : LoggeRythmSmartHandoff.Lane {
-    var seg: LoggeRythmMixerCore.Segment? = null
-    var map: LoggeRythmSegmentMediaMap.Mapping? = null
-
-    override fun segment(): LoggeRythmMixerCore.Segment? = seg
-
-    override fun mapping(): LoggeRythmSegmentMediaMap.Mapping? = map
-  }
-
-  /** A player's decoder: writes its content into the segment as fast as the ring takes it. */
-  private class Producer(
-    val segment: LoggeRythmMixerCore.Segment,
-    private val content: ShortArray,
-    private var next: Int,
-    private val warmup: Boolean,
-    private val transform: (Short) -> Short,
-  ) {
-    private var written = 0
-    private val chunk = ShortArray(400 * 2)
-
-    fun fill() {
-      while (next < content.size / 2) {
-        val count = minOf(400, content.size / 2 - next)
-        for (f in 0 until count) {
-          for (c in 0..1) {
-            var v = transform(content[(next + f) * 2 + c]).toInt()
-            val segFrame = written + f
-            // DefaultAudioSink's 20 ms ramp-up and a decoder warm-up after the seek
-            if (warmup && segFrame < 160) v = v * segFrame / 160
-            if (warmup && segFrame < 300) v = v xor 0x15
-            chunk[f * 2 + c] = v.toShort()
-          }
-        }
-        val n = segment.write(chunk, 0, count)
-        next += n
-        written += n
-        if (n < count) return
-      }
-    }
-  }
-
-  private class World(val rate: Int) {
-    val sinks = ArrayList<MemorySink>()
-    val reports = ArrayList<Pair<String, String>>()
-    private val mainQueue = ArrayList<() -> Unit>()
-    private val producers = ArrayList<Producer>()
-    val core = LoggeRythmMixerCore(
-      sinkFactory = { r -> MemorySink(r).also { sinks += it } },
-      log = object : LoggeRythmMixerLog {
-        override fun error(message: String) = Unit
-
-        override fun info(message: String) = Unit
-      },
-      reporter = { code, message -> reports += code to message },
-    )
-    val primary = core.addChannel("primary")
-    val deck = core.addChannel("deck")
-    val primaryLane = TestLane(primary)
-    val deckLane = TestLane(deck)
-
-    val sink: MemorySink get() = sinks.single()
-
-    fun post(block: () -> Unit) {
-      mainQueue += block
-    }
-
-    fun openPrimary(
-      content: ShortArray,
-      contentStart: Int,
-      mediaStartFrame: Int,
-      warmup: Boolean = false,
-      transform: (Short) -> Short = { it },
-    ) {
-      val segment = primary.openSegment(rate, 2)
-      producers += Producer(segment, content, contentStart, warmup, transform)
-      primaryLane.seg = segment
-      primaryLane.map = mapping(segment.id, mediaStartFrame)
-      segment.play()
-    }
-
-    fun openDeck(content: ShortArray, contentStart: Int) {
-      val segment = deck.openSegment(rate, 2)
-      producers += Producer(segment, content, contentStart, warmup = false, transform = { it })
-      deckLane.seg = segment
-      deckLane.map = mapping(segment.id, contentStart)
-    }
-
-    fun releasePrimarySegment() {
-      val segment = primaryLane.seg!!
-      stopProducer(segment)
-      segment.release()
-      primaryLane.seg = null
-      primaryLane.map = null
-    }
-
-    fun stopProducer(segment: LoggeRythmMixerCore.Segment) {
-      producers.removeAll { it.segment === segment }
-      if (segment === deckLane.seg) segment.stop()
-    }
-
-    private fun mapping(segmentId: Int, mediaStartFrame: Int) = LoggeRythmSegmentMediaMap.Mapping(
-      segmentId = segmentId,
-      sampleRate = rate,
-      anchorFrame = 0,
-      anchorRendererUs = mediaStartFrame * 1_000_000L / rate,
-      streamOffsetUs = 0,
-      exact = true,
-    )
-
-    /** One 10 ms step: decoders fill, the mixer ticks, the output plays 10 ms, main thread runs. */
-    fun tick() {
-      producers.forEach { it.fill() }
-      core.tick()
-      sinks.lastOrNull()?.advance(80)
-      val due = ArrayList(mainQueue)
-      mainQueue.clear()
-      due.forEach { it() }
-    }
-
-    fun drain() {
-      repeat(10_000) {
-        val result = core.tick()
-        val s = sinks.last()
-        if (result.idle && (s.queuedFrames() == 0 || !s.playing)) return
-        s.advance(1_000)
-      }
-      fail("mixer did not drain")
-    }
-  }
-
-  private class MemorySink(override val sampleRate: Int) : LoggeRythmMixerSink {
-    val heard = ArrayList<Float>()
-    private val queue = ArrayList<Float>()
-    private var queueRead = 0
-    private var played = 0L
-    var playing = false
-    var flushes = 0
-    var failOnWrite: Throwable? = null
-
-    fun queuedFrames(): Int = (queue.size - queueRead) / 2
-
-    fun advance(frames: Long) {
-      if (!playing) return
-      val n = minOf(frames, queuedFrames().toLong()).toInt()
-      for (i in 0 until n * 2) heard += queue[queueRead + i]
-      queueRead += n * 2
-      played += n
-    }
-
-    override fun writeFloat(interleaved: FloatArray, offsetFrames: Int, frameCount: Int): Int {
-      failOnWrite?.let { throw it }
-      for (i in 0 until frameCount * 2) queue += interleaved[offsetFrames * 2 + i]
-      return frameCount
-    }
-
-    override fun playedFrames(): Long = played
-
-    override fun play() {
-      playing = true
-    }
-
-    override fun pause() {
-      playing = false
-    }
-
-    /** Only a pause-abort during the fade flushes (the queued A+B mix must not play on resume). */
-    override fun flush() {
-      flushes++
-      queue.subList(queueRead, queue.size).clear()
-      played = 0
-      playing = false
-    }
-
-    override fun release() {
-      playing = false
-    }
-  }
-
-  private fun song(seed: Int, frames: Int): ShortArray {
-    val random = Random(seed)
-    // below 0.62 FS, so A * cos + B * sin stays under full scale
-    return ShortArray(frames * 2) { random.nextInt(-20_000, 20_000).toShort() }
   }
 }
