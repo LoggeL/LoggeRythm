@@ -1008,6 +1008,29 @@ export function removePlaylistEntry(id: number, entryId: number): Promise<void> 
   );
 }
 
+/** Most occurrences/tracks one selection-mode request may remove (server limit). */
+export const BULK_REMOVE_LIMIT = 500;
+
+function assertBulkRemoveIds(name: string, ids: readonly unknown[]): void {
+  if (ids.length === 0) throw new Error(`${name} needs at least one id`);
+  if (ids.length > BULK_REMOVE_LIMIT) {
+    throw new Error(`${name} accepts at most ${BULK_REMOVE_LIMIT} ids, got ${ids.length}`);
+  }
+  if (new Set(ids).size !== ids.length) throw new Error(`${name} got a repeated id`);
+}
+
+/**
+ * Atomically remove several stable playlist occurrences. A missing or foreign
+ * entry rejects the whole request (404 naming the ids); nothing is removed.
+ */
+export function removePlaylistEntries(id: number, entryIds: readonly number[]): Promise<void> {
+  assertBulkRemoveIds('removePlaylistEntries', entryIds);
+  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/entries/remove`, {
+    method: 'POST',
+    body: { entry_ids: [...entryIds] },
+  });
+}
+
 export function reorderPlaylistTracks(id: number, deezerIds: DeezerId[]): Promise<void> {
   return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/order`, {
     method: 'PATCH',
@@ -1265,6 +1288,18 @@ export function unlikeTrack(
     ...(authenticatedRequestAuthority === undefined
       ? {}
       : { authenticatedRequestAuthority }),
+  });
+}
+
+/**
+ * Atomically unlike several liked tracks (with their alternate releases). An id
+ * that is not liked rejects the whole request (404 naming it); nothing is removed.
+ */
+export function unlikeTracks(deezerIds: readonly DeezerId[]): Promise<void> {
+  assertBulkRemoveIds('unlikeTracks', deezerIds);
+  return apiRequest<void>('/api/me/likes/remove', {
+    method: 'POST',
+    body: { deezer_ids: deezerIds.map(String) },
   });
 }
 

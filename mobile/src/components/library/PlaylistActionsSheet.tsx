@@ -74,6 +74,8 @@ export interface PlaylistActionsSheetProps {
   folder?: { currentName: string | null; onMove: () => void };
   /** „Anheften“ / „Lösen“ (playlists in the viewer's library only). */
   pin?: LibraryPinControlState;
+  /** „Auswählen“: enters selection mode (needs at least one track). */
+  onSelect?: () => void;
 }
 
 /**
@@ -96,6 +98,7 @@ export function PlaylistActionsSheet({
   onFindDuplicates,
   folder,
   pin,
+  onSelect,
 }: PlaylistActionsSheetProps) {
   const offlineStatus = offline !== null && offline.state.kind !== 'idle' ? offline : null;
   return (
@@ -132,6 +135,16 @@ export function PlaylistActionsSheet({
               onRemove={offlineStatus.onRemove}
             />
           </View>
+        )}
+
+        {onSelect === undefined ? null : (
+          <SheetActionRow
+            testID="playlist-select"
+            icon="checkbox-multiple-marked-outline"
+            label={libraryStrings.selection.enter}
+            description={libraryStrings.selection.enterHint}
+            onPress={onSelect}
+          />
         )}
 
         {onSmartShuffle === undefined ? null : (

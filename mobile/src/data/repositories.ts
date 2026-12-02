@@ -178,6 +178,8 @@ export interface PlaylistsRepository {
   reorderPlaylistTracks(id: number, deezerIds: DeezerId[]): Promise<void>;
   removePlaylistEntry(id: number, entryId: PlaylistEntryId): Promise<void>;
   reorderPlaylistEntries(id: number, entryIds: PlaylistEntryId[]): Promise<void>;
+  /** Atomic multi-select removal; every entry must belong to the playlist. */
+  removePlaylistEntries?(id: number, entryIds: readonly PlaylistEntryId[]): Promise<void>;
   addTracksBulk(
     id: number,
     tracks: TrackInput[],
@@ -237,6 +239,8 @@ export interface LibraryRepository {
     timeoutMs?: number,
     authenticatedRequestAuthority?: AuthenticatedRequestAuthority,
   ): Promise<void>;
+  /** Atomic multi-select unlike; every id must be liked. */
+  unlikeTracks?(deezerIds: readonly DeezerId[]): Promise<void>;
 }
 
 export interface SavedAlbumsRepository {
@@ -409,6 +413,7 @@ export const musicRepository: MusicRepository = {
   reorderPlaylistTracks: api.reorderPlaylistTracks,
   removePlaylistEntry: api.removePlaylistEntry,
   reorderPlaylistEntries: api.reorderPlaylistEntries,
+  removePlaylistEntries: api.removePlaylistEntries,
   addTracksBulk: api.addTracksBulk,
   setPlaylistVisibility: api.setPlaylistVisibility,
   setPlaylistCollaborative: api.setPlaylistCollaborative,
@@ -437,6 +442,7 @@ export const musicRepository: MusicRepository = {
   getLikes: api.getLikes,
   likeTrack: api.likeTrack,
   unlikeTrack: api.unlikeTrack,
+  unlikeTracks: api.unlikeTracks,
   getFollowingArtists: api.getFollowingArtists,
   followingContains: api.followingContains,
   followArtist: api.followArtist,

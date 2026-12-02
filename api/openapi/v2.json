@@ -4193,6 +4193,27 @@
         "title": "LikesDeduplicationResult",
         "type": "object"
       },
+      "LikesRemove": {
+        "description": "Liked tracks to unlike in one atomic request (selection mode \"Entfernen\").",
+        "properties": {
+          "deezer_ids": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Deezer Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "deezer_ids"
+        ],
+        "title": "LikesRemove",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -5796,6 +5817,26 @@
           "total_duplicates"
         ],
         "title": "PlaylistDuplicatesOut",
+        "type": "object"
+      },
+      "PlaylistEntriesRemove": {
+        "description": "Stable playlist occurrences to remove in one atomic request.\n\nEvery ID must belong to the playlist; duplicate occurrences of the same\ntrack are addressed independently by their own entry ID.",
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Entry Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry_ids"
+        ],
+        "title": "PlaylistEntriesRemove",
         "type": "object"
       },
       "PlaylistEntryReorder": {
@@ -15498,6 +15539,66 @@
         ]
       }
     },
+    "/api/me/likes/remove": {
+      "post": {
+        "description": "Atomically unlike several liked tracks (and their alternate releases).\n\nIf any ID is not liked, nothing is removed and the 404 names those IDs.",
+        "operationId": "remove_likes_api_me_likes_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LikesRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Remove Likes",
+        "tags": [
+          "likes"
+        ]
+      }
+    },
     "/api/me/likes/{deezer_id}": {
       "delete": {
         "operationId": "remove_like_api_me_likes__deezer_id__delete",
@@ -20619,6 +20720,77 @@
           }
         ],
         "summary": "Reorder Playlist Entries",
+        "tags": [
+          "playlists"
+        ]
+      }
+    },
+    "/api/playlists/{playlist_id}/tracks/entries/remove": {
+      "post": {
+        "description": "Atomically remove several stable playlist occurrences (\"Entfernen\" in selection mode).\n\nEvery ID must belong to this playlist; otherwise nothing is removed and the\n404 names the missing IDs. The playlist gets exactly one new revision, so\nlive sync sees one change instead of one per removed entry.",
+        "operationId": "remove_playlist_entries_api_playlists__playlist_id__tracks_entries_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistEntriesRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Remove Playlist Entries",
         "tags": [
           "playlists"
         ]

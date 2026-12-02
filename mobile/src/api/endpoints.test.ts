@@ -74,6 +74,7 @@ import {
   searchPlaylistInviteCandidates,
   withdrawPlaylistInvitation,
   removePlaylistEntry,
+  removePlaylistEntries,
   reorderPlaylistEntries,
   reorderPlaylistTracks,
   setPlaylistCollaborative,
@@ -81,6 +82,7 @@ import {
   startGoogleMobileLink,
   startImportJob,
   unlikeTrack,
+  unlikeTracks,
   updatePlaylist,
   updatePlaybackSettings,
   uploadDiagnosticEvents,
@@ -473,6 +475,26 @@ describe('web-parity endpoint contracts', () => {
       '/api/playlists/7/tracks/entries/order',
       { method: 'PATCH', body: { entry_ids: [92, 91] } },
     );
+  });
+
+  it('posts atomic multi-select removals and rejects malformed id lists before sending', () => {
+    removePlaylistEntries(7, [91, 93]);
+    unlikeTracks(['12', '13']);
+
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      1,
+      '/api/playlists/7/tracks/entries/remove',
+      { method: 'POST', body: { entry_ids: [91, 93] } },
+    );
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      2,
+      '/api/me/likes/remove',
+      { method: 'POST', body: { deezer_ids: ['12', '13'] } },
+    );
+    expect(() => removePlaylistEntries(7, [])).toThrow(/at least one id/);
+    expect(() => removePlaylistEntries(7, [1, 1])).toThrow(/repeated id/);
+    expect(() => unlikeTracks(Array.from({ length: 501 }, (_, i) => String(i)))).toThrow(/at most 500/);
+    expect(mocks.apiRequest).toHaveBeenCalledTimes(2);
   });
 
   it('constructs every collaborative playlist endpoint with exact paths, encoding, bodies, and statuses', () => {

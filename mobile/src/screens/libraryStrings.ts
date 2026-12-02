@@ -279,6 +279,44 @@ const catalogs = {
       kindLiked: 'Sammlung',
       folderCount: (count: number) => `${count} ${count === 1 ? 'Playlist' : 'Playlists'}`,
     },
+    selection: {
+      enter: 'Auswählen',
+      enterHint: 'Mehrere Titel markieren und gemeinsam bearbeiten',
+      selectedCount: (count: number) => `${count} ausgewählt`,
+      selectAll: 'Alle auswählen',
+      clearSelection: 'Auswahl aufheben',
+      close: 'Auswahl beenden',
+      toggleRow: (title: string) => `${title} auswählen`,
+      actionsLabel: 'Aktionen für die Auswahl',
+      playNext: 'Als Nächstes',
+      addToQueue: 'Zur Warteschlange',
+      addToPlaylist: 'Zu Playlist hinzufügen',
+      remove: 'Entfernen',
+      removeTitle: (count: number) => `${count} Titel entfernen?`,
+      removePlaylistMessage: (name: string) =>
+        `Die ausgewählten Titel werden aus „${name}“ entfernt.`,
+      removeLikedMessage: 'Die ausgewählten Titel werden aus deinen Lieblingstiteln entfernt.',
+      removeConfirm: (count: number) => `${count} Titel entfernen`,
+      removing: 'Wird entfernt …',
+      queuedNext: (count: number) => `${count} Titel werden als Nächstes gespielt`,
+      queued: (count: number) => `${count} Titel zur Warteschlange hinzugefügt`,
+      addedToPlaylist: (count: number, name: string) =>
+        `${count} Titel zu „${name}“ hinzugefügt`,
+      removed: (count: number) => `${count} Titel entfernt`,
+      queueFailed: (done: number, total: number, detail: string) =>
+        done === 0
+          ? `Die Titel konnten nicht eingereiht werden. (${detail})`
+          : `Nur ${done} von ${total} Titeln wurden eingereiht. (${detail})`,
+      removeFailed: (detail: string) =>
+        `Die Titel konnten nicht entfernt werden. Es wurde nichts geändert. (${detail})`,
+      tooMany: (max: number) => `Wähle höchstens ${max} Titel auf einmal aus.`,
+      pickTitle: 'Zu Playlist hinzufügen',
+      pickSummary: (count: number) => `${count} ausgewählte Titel`,
+      checking: 'Wird geprüft …',
+      adding: 'Wird hinzugefügt …',
+      addFailed: (detail: string) =>
+        `Die Titel konnten nicht hinzugefügt werden. Es wurde nichts geändert. (${detail})`,
+    },
   },
   en: {
     common: {
@@ -558,6 +596,46 @@ const catalogs = {
       kindArtist: 'Artist',
       kindLiked: 'Collection',
       folderCount: (count: number) => `${count} ${count === 1 ? 'playlist' : 'playlists'}`,
+    },
+    selection: {
+      enter: 'Select',
+      enterHint: 'Mark several tracks and act on them together',
+      selectedCount: (count: number) => `${count} selected`,
+      selectAll: 'Select all',
+      clearSelection: 'Clear selection',
+      close: 'Exit selection',
+      toggleRow: (title: string) => `Select ${title}`,
+      actionsLabel: 'Actions for the selection',
+      playNext: 'Play next',
+      addToQueue: 'Add to queue',
+      addToPlaylist: 'Add to playlist',
+      remove: 'Remove',
+      removeTitle: (count: number) =>
+        `Remove ${count} ${count === 1 ? 'track' : 'tracks'}?`,
+      removePlaylistMessage: (name: string) =>
+        `The selected tracks will be removed from “${name}”.`,
+      removeLikedMessage: 'The selected tracks will be removed from your liked songs.',
+      removeConfirm: (count: number) => `Remove ${count} ${count === 1 ? 'track' : 'tracks'}`,
+      removing: 'Removing…',
+      queuedNext: (count: number) => `${count} ${count === 1 ? 'track plays' : 'tracks play'} next`,
+      queued: (count: number) =>
+        `${count} ${count === 1 ? 'track' : 'tracks'} added to the queue`,
+      addedToPlaylist: (count: number, name: string) =>
+        `${count} ${count === 1 ? 'track' : 'tracks'} added to “${name}”`,
+      removed: (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'} removed`,
+      queueFailed: (done: number, total: number, detail: string) =>
+        done === 0
+          ? `The tracks could not be queued. (${detail})`
+          : `Only ${done} of ${total} tracks were queued. (${detail})`,
+      removeFailed: (detail: string) =>
+        `The tracks could not be removed. Nothing was changed. (${detail})`,
+      tooMany: (max: number) => `Select at most ${max} tracks at once.`,
+      pickTitle: 'Add to playlist',
+      pickSummary: (count: number) => `${count} selected ${count === 1 ? 'track' : 'tracks'}`,
+      checking: 'Checking…',
+      adding: 'Adding…',
+      addFailed: (detail: string) =>
+        `The tracks could not be added. Nothing was changed. (${detail})`,
     },
   },
 } satisfies Record<AppLocale, object>;
