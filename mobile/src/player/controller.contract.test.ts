@@ -297,6 +297,23 @@ describe('controller Phase-0 queue contract', () => {
     expect(mocks.play).toHaveBeenCalledOnce();
   });
 
+  it('tags album queue items with their album position for gapless album playback', async () => {
+    const foreign = { ...track('guest'), album_id: '99' };
+    await playTracks([track('a'), track('b'), foreign], 0, {
+      context: { type: 'album', id: '20', label: 'Contract Album' },
+    });
+    expect(mocks.queue.map((item) => item.extras?.albumPosition)).toEqual([
+      { albumId: '20', index: 0 },
+      { albumId: '20', index: 1 },
+      undefined,
+    ]);
+
+    await playTracks([track('a'), track('b')], 0, {
+      context: { type: 'playlist', id: 'playlist-42', label: 'Road-trip mix' },
+    });
+    expect(mocks.queue.map((item) => item.extras?.albumPosition)).toEqual([undefined, undefined]);
+  });
+
   it('starts a wholly explicit-download queue without auth or compatibility preflight', async () => {
     mocks.offlineUriForTrack.mockImplementation((id: string) => explicitUri(id));
 

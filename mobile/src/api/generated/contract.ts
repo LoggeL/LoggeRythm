@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "f09bbd362c8a584c7c8690b7c71f5e4b8981bc2f23d953ab058ab46edd39e9d4" as const;
+export const GENERATED_OPENAPI_SHA256 = "f84709d4d6bb5dd40b306fd6a56a10c492671a6d1e0c265eb1a36c16ca101af9" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -804,6 +804,7 @@ export interface PlaybackSettingsWire {
   crossfade_duration_sec: number;
   crossfade_enabled: boolean;
   dj_transitions_enabled?: boolean;
+  gapless_albums_enabled?: boolean;
   preferred_quality?: "lossless" | "high" | "saver";
   privacy: PrivacySettingsWire;
   private_session_until?: string | null;
@@ -813,6 +814,7 @@ export interface PlaybackSettingsUpdateWire {
   crossfade_duration_sec?: number | null;
   crossfade_enabled?: boolean | null;
   dj_transitions_enabled?: boolean | null;
+  gapless_albums_enabled?: boolean | null;
   preferred_quality?: "lossless" | "high" | "saver" | null;
   privacy?: PrivacySettingsUpdateWire | null;
   private_session?: boolean | null;

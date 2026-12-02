@@ -205,6 +205,15 @@ export function setDjTransitionsEnabled(enabled: boolean): Promise<boolean> {
   return requireMethod('setDjTransitionsEnabled')(enabled);
 }
 
+export function getGaplessAlbumsEnabled(): Promise<boolean> {
+  return requireMethod('getGaplessAlbumsEnabled')();
+}
+
+/** "Alben lückenlos abspielen": adjacent tracks of one album skip the crossfade and DJ transition. */
+export function setGaplessAlbumsEnabled(enabled: boolean): Promise<boolean> {
+  return requireMethod('setGaplessAlbumsEnabled')(enabled);
+}
+
 export function getDiagnosticsConsent(): Promise<DiagnosticsConsentState> {
   return requireMethod('getDiagnosticsConsent')();
 }

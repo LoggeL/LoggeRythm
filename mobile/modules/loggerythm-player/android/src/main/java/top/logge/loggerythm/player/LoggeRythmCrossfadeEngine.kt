@@ -333,6 +333,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private val loudnessScaleForMediaId: (String?) -> Float,
   /** True while a DJ transition owns the current A -> B transition. */
   private val isTransitionClaimed: () -> Boolean = { false },
+  /** True when A -> B (media ids) are adjacent album tracks that play gapless ([LoggeRythmAlbumGaplessPolicy]). */
+  private val playsAlbumGapless: (String, String) -> Boolean = { _, _ -> false },
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
   private val alignExecutor: ExecutorService =
@@ -530,6 +532,11 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     val nextItem = primaryPlayer.getMediaItemAt(nextIndex)
     val pair = currentItem.mediaId to nextItem.mediaId
     if (failedTransition == pair) return
+    if (playsAlbumGapless(currentItem.mediaId, nextItem.mediaId)) {
+      // adjacent tracks of one album: Media3 plays them gapless, no crossfade
+      releasePreparedDeck()
+      return
+    }
     val durationMs = primaryPlayer.duration
     if (durationMs == C.TIME_UNSET || durationMs <= 0L) return
 

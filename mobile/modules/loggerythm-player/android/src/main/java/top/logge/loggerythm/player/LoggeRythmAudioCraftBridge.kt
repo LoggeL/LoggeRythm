@@ -28,6 +28,8 @@ internal interface LoggeRythmAudioCraftServiceControl {
   fun setCrossfadeConfig(enabled: Boolean, durationSec: Double): LoggeRythmCrossfadeConfig
   fun getDjTransitionsEnabled(): Boolean
   fun setDjTransitionsEnabled(enabled: Boolean): Boolean
+  fun getGaplessAlbumsEnabled(): Boolean
+  fun setGaplessAlbumsEnabled(enabled: Boolean): Boolean
   fun setRemoteVolumeControl(
     active: Boolean,
     currentVolume: Int,

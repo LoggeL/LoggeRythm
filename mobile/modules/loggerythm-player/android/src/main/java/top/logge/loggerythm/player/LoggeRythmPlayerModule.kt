@@ -1009,6 +1009,24 @@ class LoggeRythmPlayerModule(
     }
   }
 
+  @ReactMethod
+  fun getGaplessAlbumsEnabled(promise: Promise) {
+    withController(promise) {
+      settleOnMain(promise) {
+        LoggeRythmAudioCraftServiceBridge.requireControl().getGaplessAlbumsEnabled()
+      }
+    }
+  }
+
+  @ReactMethod
+  fun setGaplessAlbumsEnabled(enabled: Boolean, promise: Promise) {
+    withController(promise) {
+      settleOnMain(promise) {
+        LoggeRythmAudioCraftServiceBridge.requireControl().setGaplessAlbumsEnabled(enabled)
+      }
+    }
+  }
+
   // ---- diagnostics ---------------------------------------------------------------------------
   // These work without the media service: the outbox and the persisted consent belong to the
   // process (LoggeRythmTransitionDiagnostics.process), not to the service.

@@ -17,6 +17,7 @@ from sqlalchemy import (
     Uuid,
     false,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -75,6 +76,11 @@ class User(Base):
     # Beat-matched DJ transitions in the Android player (opt-in).
     dj_transitions_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Adjacent tracks of the same album play gapless, without crossfade or DJ
+    # transition, in the Android player (live albums, DJ mixes; opt-out).
+    gapless_albums_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
     )
     # Privacy consent for uploading Android diagnostics (all opt-in). See
     # docs/CLIENT_DIAGNOSTICS.md: the server refuses events without consent.

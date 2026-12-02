@@ -2,6 +2,7 @@ import type { MediaItem } from './player';
 import { describe, expect, it } from 'vitest';
 import type { Track } from '../api/types';
 import {
+  ALBUM_POSITION_EXTRA,
   mediaItemToTrack,
   mediaItemUsesExplicitDownload,
   trackToMediaItem,
@@ -24,6 +25,25 @@ const track: Track = {
   rank: 1,
   release_date: '2026-07-15',
 };
+
+describe('trackToMediaItem album position', () => {
+  it('stores the album position extra the native gapless policy reads', () => {
+    const item = trackToMediaItem(track, 'https://api.test', {}, {
+      albumPosition: { albumId: '789', index: 3 },
+    });
+    expect(item.extras?.[ALBUM_POSITION_EXTRA]).toEqual({ albumId: '789', index: 3 });
+    expect(trackToMediaItem(track, 'https://api.test', {}).extras).not.toHaveProperty(ALBUM_POSITION_EXTRA);
+  });
+
+  it('refuses an invalid or foreign album position', () => {
+    expect(() => trackToMediaItem(track, 'https://api.test', {}, {
+      albumPosition: { albumId: '789', index: -1 },
+    })).toThrow(/invalid album position/);
+    expect(() => trackToMediaItem(track, 'https://api.test', {}, {
+      albumPosition: { albumId: '999', index: 0 },
+    })).toThrow(/cannot sit at a position of album 999/);
+  });
+});
 
 describe('mediaItemToTrack', () => {
   it('round-trips ordinary JavaScript Track metadata', () => {

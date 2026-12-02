@@ -248,6 +248,8 @@ internal class LoggeRythmDjTransitionController(
   private val isCrossfadeActive: () -> Boolean,
   private val loudnessPlanForMediaId: (String?) -> LoggeRythmLoudnessPlan,
   private val httpClient: OkHttpClient = defaultHttpClient(),
+  /** True when A -> B (media ids) are adjacent album tracks that play gapless ([LoggeRythmAlbumGaplessPolicy]). */
+  private val playsAlbumGapless: (String, String) -> Boolean = { _, _ -> false },
 ) {
   private data class DjPair(
     val fromMediaId: String,
@@ -529,6 +531,8 @@ internal class LoggeRythmDjTransitionController(
     val nextIndex = primaryPlayer.nextMediaItemIndex
     if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until primaryPlayer.mediaItemCount) return null
     val next = primaryPlayer.getMediaItemAt(nextIndex)
+    // adjacent tracks of one album: Media3 plays them gapless, no DJ transition
+    if (playsAlbumGapless(current.mediaId, next.mediaId)) return null
     val from = LoggeRythmDjStreamRef.parse(current.localConfiguration?.uri?.toString()) ?: return null
     val to = LoggeRythmDjStreamRef.parse(next.localConfiguration?.uri?.toString()) ?: return null
     if (from.origin != to.origin || from.trackId == to.trackId) return null

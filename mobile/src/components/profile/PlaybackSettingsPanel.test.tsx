@@ -95,6 +95,34 @@ describe('PlaybackSettingsPanelView', () => {
     expect(onUpdate).toHaveBeenCalledWith({ dj_transitions_enabled: true });
   });
 
+  it('shows the gapless albums toggle on by default and saves its change', () => {
+    const onUpdate = vi.fn();
+    const props = {
+      isPending: false,
+      isError: false,
+      saving: false,
+      savedNotice: false,
+      saveError: null,
+      onRetry: vi.fn(),
+      onUpdate,
+    };
+    const tree = PlaybackSettingsPanelView({
+      ...props,
+      settings: { crossfade_enabled: true, crossfade_duration_sec: 4 },
+    });
+    const toggle = byTestId(tree, 'profile-gapless-albums-toggle');
+    expect(toggle.props.value).toBe(true);
+    expect(toggle.props.accessibilityLabel).toBe(strings.profile.gaplessAlbumsEnabled);
+    (toggle.props.onValueChange as (next: boolean) => void)(false);
+    expect(onUpdate).toHaveBeenCalledWith({ gapless_albums_enabled: false });
+
+    const offTree = PlaybackSettingsPanelView({
+      ...props,
+      settings: { crossfade_enabled: true, crossfade_duration_sec: 4, gapless_albums_enabled: false },
+    });
+    expect(byTestId(offTree, 'profile-gapless-albums-toggle').props.value).toBe(false);
+  });
+
   it('shows retryable load error and assertive save errors', () => {
     const onRetry = vi.fn();
     const errTree = PlaybackSettingsPanelView({

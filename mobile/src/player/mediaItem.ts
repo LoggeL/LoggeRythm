@@ -31,6 +31,19 @@ function normalizeOptionalNumber(value: unknown): number | null | undefined {
 }
 
 /**
+ * A queue item's 0-based place in its album's track list. The native player plays two adjacent
+ * album tracks (same album, index + 1) gapless, without crossfade or DJ transition, while the
+ * account's "Alben lückenlos abspielen" setting is on.
+ */
+export interface AlbumPosition {
+  albumId: string;
+  index: number;
+}
+
+/** Media item extra read by LoggeRythmAlbumPosition.fromExtras (Kotlin). */
+export const ALBUM_POSITION_EXTRA = 'albumPosition';
+
+/**
  * Convert a backend Track into a first-party player MediaItem. The stream endpoint supports
  * HTTP Range requests and receives the account cookie through native URL headers.
  * The full Track is stashed in `extras` so it can be recovered from the queue
@@ -46,6 +59,7 @@ export function trackToMediaItem(
     explicitDownloadUri?: string;
     quality?: AudioQualityTier;
     crossfade?: { introEndSec?: number | null; outroStartSec?: number | null };
+    albumPosition?: AlbumPosition;
   } = {},
 ): MediaItem {
   const explicitDownloadUri = options.explicitDownloadUri?.trim();
@@ -62,6 +76,18 @@ export function trackToMediaItem(
   };
   if (options.crossfade !== undefined) {
     extras.crossfade = options.crossfade;
+  }
+  if (options.albumPosition !== undefined) {
+    const { albumId, index } = options.albumPosition;
+    if (albumId.trim().length === 0 || !Number.isInteger(index) || index < 0) {
+      throw new Error(
+        `Track ${track.id} has an invalid album position ${JSON.stringify(options.albumPosition)}`,
+      );
+    }
+    if (String(track.album_id) !== albumId) {
+      throw new Error(`Track ${track.id} of album ${String(track.album_id)} cannot sit at a position of album ${albumId}`);
+    }
+    extras[ALBUM_POSITION_EXTRA] = { albumId, index };
   }
   const item: MediaItem = {
     mediaId: options.mediaId ?? `track:${track.id}`,

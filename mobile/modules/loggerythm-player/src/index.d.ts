@@ -320,6 +320,8 @@ export interface LoggeRythmPlayerNativeSpec {
   setCrossfadeConfig(enabled: boolean, durationSec: number): Promise<CrossfadeConfig>;
   getDjTransitionsEnabled(): Promise<boolean>;
   setDjTransitionsEnabled(enabled: boolean): Promise<boolean>;
+  getGaplessAlbumsEnabled(): Promise<boolean>;
+  setGaplessAlbumsEnabled(enabled: boolean): Promise<boolean>;
   getDiagnosticsConsent(): Promise<DiagnosticsConsentState>;
   setDiagnosticsConsent(
     transitions: boolean,
