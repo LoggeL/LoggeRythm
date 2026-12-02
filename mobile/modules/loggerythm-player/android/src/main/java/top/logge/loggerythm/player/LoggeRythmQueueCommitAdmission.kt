@@ -1,13 +1,16 @@
 package top.logge.loggerythm.player
 
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+
 /**
- * Serializes service-owned voice queue commands behind an in-flight playback-event journal commit.
+ * Serializes structural queue edits behind an in-flight playback-event journal commit.
  *
  * Every Media3 track transition durably journals its PLAY event as a complete encrypted player
  * snapshot, and [LoggeRythmJournalQueueCommitGate] blocks structural queue mutations across that
- * fsync/rename. A voice command ("play X", "queue Y next") landing inside that window is ordinary
- * user input, not a conflict: it waits here instead of failing with
- * `playback-event-queue-commit-active`.
+ * fsync/rename. A queue edit landing inside that window (a voice command, an Android Auto /
+ * Assistant play request, the music alarm firing, a queue edit from the app) is ordinary input,
+ * not a conflict: it waits here instead of failing with `playback-event-queue-commit-active`.
  *
  * Contract:
  * - [runWhenAdmitted] runs `onAdmitted` in the same main-thread turn as the `isBlocked()` check
@@ -57,6 +60,28 @@ internal class LoggeRythmQueueCommitAdmission(
     }
     waiters.addLast(Waiter(nowMs() + timeoutMs, onAdmitted, onRejected))
     schedulePoll()
+  }
+
+  /**
+   * Future form for callbacks that must hand Media3 a [ListenableFuture] instead of blocking the
+   * main thread: [produce] runs in the admitted main-thread turn and its value (or exception)
+   * completes the returned future in that same turn. A timeout or [close] fails it loudly.
+   */
+  fun <T> admit(produce: () -> T): ListenableFuture<T> {
+    val future = SettableFuture.create<T>()
+    runWhenAdmitted(
+      onAdmitted = {
+        val value = try {
+          produce()
+        } catch (error: Throwable) {
+          future.setException(error)
+          return@runWhenAdmitted
+        }
+        future.set(value)
+      },
+      onRejected = { error -> future.setException(error) },
+    )
+    return future
   }
 
   fun close(error: Throwable) {

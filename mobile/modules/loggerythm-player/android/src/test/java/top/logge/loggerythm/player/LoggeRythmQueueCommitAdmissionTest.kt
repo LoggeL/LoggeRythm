@@ -1,7 +1,10 @@
 package top.logge.loggerythm.player
 
+import java.util.concurrent.ExecutionException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -141,5 +144,79 @@ class LoggeRythmQueueCommitAdmissionTest {
     assertEquals(listOf("reject:pending:IllegalStateException"), events)
     assertEquals(2, rejected.size)
     rejected.forEach { assertSame(destroyed, it) }
+  }
+
+  @Test
+  fun admitFutureCompletesOnlyInTheAdmittedTurnWithoutBlocking() {
+    // A Media3 car/Assistant callback lands during a commit: it gets a pending future, not a throw.
+    blocked = true
+    val future = admission.admit {
+      events += "produce:blocked=$blocked"
+      "queue"
+    }
+    assertFalse(future.isDone)
+    assertTrue(events.isEmpty())
+
+    blocked = false
+    loop.advanceBy(20L)
+    assertTrue(future.isDone)
+    assertEquals("queue", future.get())
+    assertEquals(listOf("produce:blocked=false"), events)
+  }
+
+  @Test
+  fun admitFutureOnAnOpenGateCompletesSynchronously() {
+    val future = admission.admit { 42 }
+
+    assertTrue(future.isDone)
+    assertEquals(42, future.get())
+    assertEquals(0, loop.pendingTasks())
+  }
+
+  @Test
+  fun admitFutureCarriesAProducerFailureLoudly() {
+    val failure = IllegalStateException("nothing-to-play")
+    val future = admission.admit<String> { throw failure }
+
+    val thrown = assertThrows(ExecutionException::class.java) { future.get() }
+    assertSame(failure, thrown.cause)
+  }
+
+  @Test
+  fun admitFutureFailsWithTheTimeoutErrorWhenTheCommitOutlastsTheBound() {
+    blocked = true
+    val future = admission.admit { events += "late" }
+
+    loop.advanceBy(1_020L)
+    val thrown = assertThrows(ExecutionException::class.java) { future.get() }
+    assertTrue(thrown.cause is Timeout)
+    blocked = false
+    loop.advanceBy(1_000L)
+    assertTrue(events.isEmpty())
+  }
+
+  @Test
+  fun futureAndCallbackRequestsShareOneFifo() {
+    // A car play request and an alarm start that both wait keep their arrival order.
+    blocked = true
+    val car = admission.admit { events += "car" }
+    request("alarm")
+
+    blocked = false
+    loop.advanceBy(20L)
+    assertTrue(car.isDone)
+    assertEquals(listOf("car", "admit:alarm:blocked=false"), events)
+  }
+
+  @Test
+  fun closeFailsAPendingAdmitFuture() {
+    blocked = true
+    val future = admission.admit { events += "never" }
+    val destroyed = IllegalStateException("player-module-invalidated")
+
+    admission.close(destroyed)
+    val thrown = assertThrows(ExecutionException::class.java) { future.get() }
+    assertSame(destroyed, thrown.cause)
+    assertTrue(events.isEmpty())
   }
 }
