@@ -129,6 +129,13 @@ interface HostBroadcast {
   itemId: number | null;
 }
 
+/** A host broadcast the server should store, until a frame confirms it. */
+interface UnconfirmedBroadcast {
+  sent: HostBroadcast;
+  /** party.playback_revision when it was sent; a newer frame supersedes it. */
+  revision: number;
+}
+
 interface Engine {
   code: string;
   closeStream: (() => void) | null;
@@ -145,8 +152,16 @@ interface Engine {
   synced: boolean;
   lastActiveItemId: number | null;
   lastIntent: boolean | null;
-  /** What the host last sent; the baseline for its local drift check. */
+  /** What the host last sent; it times the keep-alive, never the drift check. */
   lastBroadcast: HostBroadcast | null;
+  /**
+   * A broadcast the server will store but whose frame has not arrived yet. The
+   * drift baseline is otherwise the server-held one from the latest frame,
+   * because the server ignores restatements within MAX_PARTY_DRIFT_SEC.
+   */
+  unconfirmedBroadcast: UnconfirmedBroadcast | null;
+  /** Server clock minus deps.now(), from the latest frame's server_time. */
+  serverClockOffsetMs: number | null;
   lastAppliedPlaybackRevision: number;
   forceApplyRemotePlayback: boolean;
   autoDjRequest?: string | null;
@@ -487,6 +502,8 @@ export class PartySession {
       lastActiveItemId: null,
       lastIntent: null,
       lastBroadcast: null,
+      unconfirmedBroadcast: null,
+      serverClockOffsetMs: null,
       lastAppliedPlaybackRevision: -1,
       forceApplyRemotePlayback: false,
       knownStoredIds: new Set<string>(),
@@ -627,6 +644,18 @@ export class PartySession {
       throw new Error(`Party frame for ${party.code} arrived on the ${engine.code} session`);
     }
     if (engine.exiting) return;
+    const serverTime = Date.parse(party.server_time);
+    if (!Number.isFinite(serverTime)) {
+      throw new Error(`Party frame server_time ${JSON.stringify(party.server_time)} is not a date`);
+    }
+    engine.serverClockOffsetMs = serverTime - this.deps.now();
+    if (
+      engine.unconfirmedBroadcast !== null
+      && party.playback_revision > engine.unconfirmedBroadcast.revision
+    ) {
+      // The server stored it (or something newer): this frame is the baseline.
+      engine.unconfirmedBroadcast = null;
+    }
     if (party.ended) {
       this.terminateWithNotice(engine, strings.party.endedNotice);
       return;
@@ -827,31 +856,60 @@ export class PartySession {
     const itemId = this.deps.activePartyItemId(engine.code);
     if (itemId === null || itemId !== currentItemId(party)) return;
     const snapshot = this.deps.player.getSnapshot();
-    if (!this.hostBroadcastDue(engine, snapshot, itemId)) return;
+    if (!this.hostBroadcastDue(engine, party, snapshot, itemId)) return;
     this.broadcast(engine, snapshot);
   }
 
   /**
-   * Whether guests' extrapolation from the last broadcast is no longer right:
-   * play state or entry changed, the host seeked or stalled (position off the
-   * extrapolated one by more than the guests' drift tolerance), or the
-   * keep-alive is due. Play/pause and track changes are also sent at once by
-   * onPlayerChange; this catches what that intent check cannot see.
+   * Whether guests' extrapolation is no longer right: play state or entry
+   * changed, the host seeked or stalled (position off the extrapolated one by
+   * more than the guests' drift tolerance), or the keep-alive is due. Play/pause
+   * and track changes are also sent at once by onPlayerChange; this catches
+   * what that intent check cannot see.
+   *
+   * Guests extrapolate the server-held baseline, not what the host last sent:
+   * the server ignores a restatement within MAX_PARTY_DRIFT_SEC, so small
+   * stalls would add up unseen against the host's own last send.
    */
   private hostBroadcastDue(
     engine: Engine,
+    party: PartyState,
     snapshot: Readonly<PlayerSnapshot>,
     itemId: number,
   ): boolean {
     const last = engine.lastBroadcast;
     if (last === null) return true;
-    const playing = intendsToPlay(snapshot);
-    if (last.playing !== playing || last.itemId !== itemId) return true;
     const now = this.deps.now();
-    const elapsedMs = now - last.atMs;
-    if (elapsedMs < 0 || elapsedMs >= PARTY_BROADCAST_KEEPALIVE_MS) return true;
-    const expected = last.positionSec + (playing ? elapsedMs / 1000 : 0);
-    return Math.abs(Math.max(0, snapshot.progress.position) - expected) > MAX_PARTY_DRIFT_SEC;
+    const sinceLastMs = now - last.atMs;
+    if (sinceLastMs < 0 || sinceLastMs >= PARTY_BROADCAST_KEEPALIVE_MS) return true;
+    const playing = intendsToPlay(snapshot);
+    const position = Math.max(0, snapshot.progress.position);
+    const pending = engine.unconfirmedBroadcast?.sent ?? null;
+    if (pending !== null) {
+      if (pending.playing !== playing || pending.itemId !== itemId) return true;
+      const expected = pending.positionSec + (playing ? (now - pending.atMs) / 1000 : 0);
+      return Math.abs(position - expected) > MAX_PARTY_DRIFT_SEC;
+    }
+    if (party.is_playing !== playing || currentItemId(party) !== itemId) return true;
+    if (party.playback_updated_at === null) return true;
+    return Math.abs(position - this.serverExpectedPosition(engine, party)) > MAX_PARTY_DRIFT_SEC;
+  }
+
+  /** The latest frame's playback extrapolated to now, on the server's clock. */
+  private serverExpectedPosition(engine: Engine, party: PartyState): number {
+    if (engine.serverClockOffsetMs === null) {
+      throw new Error('No party frame has set the server clock offset yet');
+    }
+    return expectedHostPosition(party, this.deps.now() + engine.serverClockOffsetMs);
+  }
+
+  /** Whether the server will ignore `sent` as a restatement of what it holds. */
+  private serverIgnoresBroadcast(engine: Engine, party: PartyState, sent: HostBroadcast): boolean {
+    return party.playback_updated_at !== null
+      && party.playback_changed_by === party.viewer_key
+      && party.is_playing === sent.playing
+      && sent.itemId === currentItemId(party)
+      && Math.abs(sent.positionSec - this.serverExpectedPosition(engine, party)) < MAX_PARTY_DRIFT_SEC;
   }
 
   private broadcast(engine: Engine, snapshot: Readonly<PlayerSnapshot>): void {
@@ -864,6 +922,16 @@ export class PartySession {
       itemId: this.deps.activePartyItemId(engine.code),
     };
     engine.lastBroadcast = sent;
+    const pending = engine.unconfirmedBroadcast;
+    // A broadcast still unconfirmed after a keep-alive period was ignored by
+    // the server (no frame followed): the latest frame is the baseline again.
+    const pendingLive = pending !== null
+      && sent.atMs - pending.sent.atMs < PARTY_BROADCAST_KEEPALIVE_MS;
+    // While one is pending the frame is out of date, so predicting a no-op
+    // against it would be wrong: the newer send becomes the baseline instead.
+    engine.unconfirmedBroadcast = pendingLive || !this.serverIgnoresBroadcast(engine, party, sent)
+      ? { sent, revision: party.playback_revision }
+      : null;
     const request = this.deps.repository.partySetPlayback(engine.code, {
       is_playing: sent.playing,
       position_sec: sent.positionSec,
@@ -871,6 +939,7 @@ export class PartySession {
     // A failed broadcast never reached the guests: the next tick sends again.
     request.catch(() => {
       if (engine.lastBroadcast === sent) engine.lastBroadcast = null;
+      if (engine.unconfirmedBroadcast?.sent === sent) engine.unconfirmedBroadcast = null;
     });
     this.report(request, strings.party.broadcastFailed);
   }

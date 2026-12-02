@@ -1438,8 +1438,22 @@ def set_playback(
         # The host's keep-alive confirms what listeners already extrapolate:
         # no commit, no revision bump and no full-party fan-out to every member.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+    position_sec = body.position_sec
+    if (
+        session.is_playing
+        and not body.is_playing
+        and session.playback_updated_at is not None
+        and not _is_host(session, actor)
+    ):
+        # A participant's pause means "stop where the music is now". A client
+        # that sent the stored baseline without extrapolating it (it can be
+        # minutes old, since host restatements are no-ops) would otherwise
+        # rewind everyone; the host's own position stays authoritative.
+        expected = _extrapolated_position(session, now)
+        if body.position_sec < expected - _PLAYBACK_NOOP_TOLERANCE_SEC:
+            position_sec = expected
     session.is_playing = body.is_playing
-    session.position_sec = body.position_sec
+    session.position_sec = position_sec
     session.playback_updated_at = now
     session.playback_changed_by = actor.key
     session.playback_revision = (session.playback_revision or 0) + 1
@@ -1465,14 +1479,21 @@ def _playback_update_is_noop(
         return False
     if session.is_playing != body.is_playing or session.playback_changed_by != actor_key:
         return False
+    expected = _extrapolated_position(session, now)
+    return abs(body.position_sec - expected) < _PLAYBACK_NOOP_TOLERANCE_SEC
+
+
+def _extrapolated_position(session: PartySession, now: datetime) -> float:
+    """The stored position plus the time since it was stored, while playing."""
     updated_at = session.playback_updated_at
+    if updated_at is None:
+        raise ValueError(f"Party {session.code} has no playback timestamp to extrapolate from")
     if updated_at.tzinfo is None:
         # SQLite returns naive datetimes for values written by _utcnow().
         updated_at = updated_at.replace(tzinfo=timezone.utc)
-    expected = session.position_sec
-    if session.is_playing:
-        expected += max(0.0, (now - updated_at).total_seconds())
-    return abs(body.position_sec - expected) < _PLAYBACK_NOOP_TOLERANCE_SEC
+    if not session.is_playing:
+        return session.position_sec
+    return session.position_sec + max(0.0, (now - updated_at).total_seconds())
 
 
 @router.get(

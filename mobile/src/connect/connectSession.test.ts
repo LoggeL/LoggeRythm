@@ -474,6 +474,7 @@ describe('ConnectSession', () => {
 
     // Progress-only ticks keep the queue reference: nothing is projected or sent.
     for (let second = 13; second < 20; second += 1) {
+      h.state.nowMs += 1_000;
       h.state.snapshot = {
         ...h.state.snapshot,
         progress: { ...h.state.snapshot.progress, position: second },
@@ -501,6 +502,124 @@ describe('ConnectSession', () => {
     // Paused: the tick sends nothing.
     h.tick(CONNECT_PLAYBACK_TICK_MS);
     expect(h.sentFrames).toHaveLength(3);
+  });
+
+  it('republishes at once when the playhead drifts from the extrapolated position (seek, stall, repeat-one)', async () => {
+    const h = harness();
+    h.state.snapshot = playerSnapshot({ isPlaying: true });
+    await h.session.start();
+    h.sockets[0].handlers.onOpen();
+    h.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('phone-1', [device('phone-1'), device('web-1')]),
+    });
+    h.sentFrames.length = 0;
+    h.emitPlayerChange();
+    expect(h.sentFrames).toHaveLength(1);
+    const progressTo = (position: number, advanceMs: number) => {
+      h.state.nowMs += advanceMs;
+      h.state.snapshot = {
+        ...h.state.snapshot,
+        progress: { ...h.state.snapshot.progress, position },
+      };
+      h.emitPlayerChange();
+    };
+
+    // Within tolerance of the extrapolation: nothing is sent.
+    progressTo(13, 1_000);
+    progressTo(15.5, 1_000);
+    expect(h.sentFrames).toHaveLength(1);
+
+    // Seek forward: published immediately with force, not at the 15 s keep-alive.
+    progressTo(200, 1_000);
+    expect(h.sentFrames).toHaveLength(2);
+    expect(h.sentFrames[1]).toMatchObject({
+      type: 'playback_state',
+      state: { position_sec: 200, is_playing: true },
+    });
+    progressTo(201, 1_000);
+    expect(h.sentFrames).toHaveLength(2);
+
+    // Stall (still reported as playing, playhead frozen): republished once it lags > 2 s.
+    progressTo(201, 1_000);
+    progressTo(201, 1_000);
+    expect(h.sentFrames).toHaveLength(2);
+    progressTo(201, 1_000);
+    expect(h.sentFrames).toHaveLength(3);
+    expect(h.sentFrames[2]).toMatchObject({ state: { position_sec: 201 } });
+
+    // Natural end of track: receivers clamp at the duration, so no resend while it sits there.
+    progressTo(429, 228_000);
+    expect(h.sentFrames).toHaveLength(3);
+    progressTo(429, 5_000);
+    expect(h.sentFrames).toHaveLength(3);
+
+    // Repeat-one restart (same structure, playhead back to 0).
+    progressTo(0.5, 1_000);
+    expect(h.sentFrames).toHaveLength(4);
+    expect(h.sentFrames[3]).toMatchObject({ state: { position_sec: 0.5 } });
+
+    // Paused: no extrapolation, so a seek while paused still publishes but time passing does not.
+    h.state.snapshot = { ...h.state.snapshot, isPlaying: false };
+    h.emitPlayerChange();
+    expect(h.sentFrames).toHaveLength(5);
+    progressTo(0.5, 60_000);
+    expect(h.sentFrames).toHaveLength(5);
+    progressTo(90, 0);
+    expect(h.sentFrames).toHaveLength(6);
+    expect(h.sentFrames[5]).toMatchObject({ state: { position_sec: 90, is_playing: false } });
+
+    // A phone that is not the active device never publishes on drift.
+    h.sockets[0].handlers.onFrame({
+      type: 'state',
+      state: serverState('web-1', [device('phone-1'), device('web-1')]),
+    });
+    const before = h.sentFrames.length;
+    progressTo(300, 0);
+    expect(h.sentFrames).toHaveLength(before);
+  });
+
+  it('never parks the active phone in the background, even when paused, so a remote can resume it', async () => {
+    const h = harness();
+    h.state.snapshot = playerSnapshot({ isPlaying: true });
+    await h.session.start();
+    h.sockets[0].handlers.onOpen();
+    h.sockets[0].handlers.onFrame({
+      type: 'welcome',
+      self_device_id: 'phone-1',
+      heartbeat_interval_sec: 20,
+      state: serverState('phone-1', [device('phone-1'), device('web-1')]),
+    });
+    h.emitAppState('background');
+    h.state.nowMs += CONNECT_BACKGROUND_GRACE_MS * 10;
+
+    // Remote pause arrives long after the app was backgrounded.
+    vi.mocked(h.deps.player.executeRemoteCommand).mockImplementation(async () => {
+      h.state.snapshot = { ...h.state.snapshot, isPlaying: false };
+    });
+    h.sockets[0].handlers.onFrame({
+      type: 'command',
+      command_id: 'cmd-pause',
+      request_id: null,
+      action: 'pause',
+      payload: {},
+      from_device_id: 'web-1',
+    });
+    await h.settle();
+    h.sockets[0].handlers.onFrame({ type: 'ping', ts: '2026-11-24T00:01:00Z' });
+    h.tick(CONNECT_BACKGROUND_GRACE_MS);
+    expect(h.sockets[0].close).not.toHaveBeenCalled();
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'connected', isSelfActive: true });
+
+    // Once another device takes over and this phone is idle, it parks.
+    h.sockets[0].handlers.onFrame({
+      type: 'state',
+      state: serverState('web-1', [device('phone-1'), device('web-1')]),
+    });
+    expect(h.sockets[0].close).toHaveBeenCalledOnce();
+    expect(h.session.getSnapshot().phase).toBe('idle');
   });
 
   it('parks the socket of an idle backgrounded phone without an error and reconnects on resume', async () => {

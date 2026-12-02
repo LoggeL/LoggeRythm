@@ -363,5 +363,49 @@ class PartyPlaybackKeepAliveTests(unittest.TestCase):
         self.assertEqual(self.session.playback_changed_by, f"u:{self.guest.id}")
 
 
+class PartyParticipantPauseTests(unittest.TestCase):
+    """A participant pausing with a stale baseline does not rewind everyone."""
+
+    add_track = PartyQueueTests.add_track
+    tearDown = PartyQueueTests.tearDown
+    patch_now = PartyPlaybackKeepAliveTests.patch_now
+    send = PartyPlaybackKeepAliveTests.send
+
+    def setUp(self) -> None:
+        PartyQueueTests.setUp(self)  # type: ignore[arg-type]
+        self.session.guests_can_control = True
+        self.session.playback_changed_by = f"u:{self.host.id}"
+        self.session.playback_revision = 5
+        self.db.commit()
+
+    def test_participant_pause_with_stale_baseline_uses_extrapolated_position(self):
+        # Stored 42 s three minutes ago; the client sends the raw baseline.
+        with self.patch_now(180.0):
+            self.send(is_playing=False, position_sec=42.0, user=self.guest)
+        self.db.refresh(self.session)
+        self.assertFalse(self.session.is_playing)
+        self.assertEqual(self.session.position_sec, 222.0)
+        self.assertEqual(self.session.playback_revision, 6)
+
+    def test_participant_pause_near_extrapolated_position_is_kept(self):
+        with self.patch_now(180.0):
+            self.send(is_playing=False, position_sec=221.0, user=self.guest)
+        self.db.refresh(self.session)
+        self.assertEqual(self.session.position_sec, 221.0)
+
+    def test_participant_seek_backwards_while_playing_is_kept(self):
+        with self.patch_now(180.0):
+            self.send(is_playing=True, position_sec=5.0, user=self.guest)
+        self.db.refresh(self.session)
+        self.assertTrue(self.session.is_playing)
+        self.assertEqual(self.session.position_sec, 5.0)
+
+    def test_host_pause_position_is_authoritative(self):
+        with self.patch_now(180.0):
+            self.send(is_playing=False, position_sec=42.0)
+        self.db.refresh(self.session)
+        self.assertEqual(self.session.position_sec, 42.0)
+
+
 if __name__ == "__main__":
     unittest.main()

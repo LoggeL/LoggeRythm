@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { expectedPartyPosition } from "@/lib/partyPosition";
 import { openPartyStream, type PartyLiveState } from "@/lib/partySocket";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
@@ -10,7 +11,8 @@ import { partyFailureMessage } from "../requests";
 export type GuestPhase =
   | { kind: "checking" }
   | { kind: "nickname" }
-  | { kind: "joined"; party: PartyLiveState }
+  /** `receivedAt` is Date.now() when `party` arrived, to extrapolate its position. */
+  | { kind: "joined"; party: PartyLiveState; receivedAt: number }
   | { kind: "left" }
   | { kind: "ended"; reason: string }
   | { kind: "error"; message: string };
@@ -30,7 +32,7 @@ async function readPhase(code: string): Promise<GuestPhase> {
     if (party.ended) {
       return { kind: "ended", reason: "Diese Jam wurde vom Host beendet." };
     }
-    return { kind: "joined", party };
+    return { kind: "joined", party, receivedAt: Date.now() };
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401) return { kind: "nickname" };
     return { kind: "error", message: partyFailureMessage("Jam konnte nicht geladen werden", cause) };
@@ -137,7 +139,7 @@ export function useGuestParty(code: string) {
           return next;
         });
       }
-      setPhase({ kind: "joined", party });
+      setPhase({ kind: "joined", party, receivedAt: Date.now() });
     });
     return () => {
       cancelled = true;
@@ -150,7 +152,7 @@ export function useGuestParty(code: string) {
     setJoinError(null);
     try {
       const party = await api.joinPartyAsGuest(code, nickname);
-      setPhase({ kind: "joined", party });
+      setPhase({ kind: "joined", party, receivedAt: Date.now() });
     } catch (cause) {
       setJoinError(partyFailureMessage("Beitritt fehlgeschlagen", cause));
     } finally {
@@ -192,6 +194,7 @@ export function useGuestParty(code: string) {
   };
 
   const party = phase.kind === "joined" ? phase.party : null;
+  const partyReceivedAt = phase.kind === "joined" ? phase.receivedAt : 0;
   const trackIds = party ? party.tracks.map((track) => track.id) : [];
 
   return {
@@ -229,8 +232,14 @@ export function useGuestParty(code: string) {
       ),
     togglePlayback: () => {
       if (!party || party.current_index < 0 || party.current_index >= party.tracks.length) return;
+      // party.position_sec is the server's stored baseline, which can be minutes
+      // old while playing: send where the song is now, or pausing rewinds everyone.
       void mutate("Wiedergabe konnte nicht umgeschaltet werden", () =>
-        api.partyPatchPlayback(code, !party.is_playing, party.position_sec),
+        api.partyPatchPlayback(
+          code,
+          !party.is_playing,
+          expectedPartyPosition(party, Date.now(), partyReceivedAt),
+        ),
       );
     },
     nextTrack: () => {

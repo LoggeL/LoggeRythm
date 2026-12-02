@@ -769,13 +769,13 @@ internal class LoggeRythmPersistedPlayerCoordinator(
   private val saveRunnable = Runnable {
     if (ready && !boundaryActive && !closed) persistNow(generation.current())
   }
-  private val heartbeatRunnable = object : Runnable {
-    override fun run() {
-      if (!ready || boundaryActive || closed || !player.isPlaying) return
-      persistNow(generation.current())
-      mainHandler.postDelayed(this, POSITION_HEARTBEAT_MS)
-    }
-  }
+  private val heartbeat = LoggeRythmPositionHeartbeat(
+    intervalMs = POSITION_HEARTBEAT_MS,
+    postDelayed = { task, delayMs -> mainHandler.postDelayed(task, delayMs) },
+    removeCallbacks = { task -> mainHandler.removeCallbacks(task) },
+    shouldRun = { isReady() && player.isPlaying },
+    persist = { persistNow(generation.current()) },
+  )
   private val sleepRunnable = Runnable { handleTimeSleepTick() }
   private val playbackJournalWakeRunnable = Runnable { handlePlaybackJournalWake() }
 
@@ -804,7 +804,9 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           player.playbackState == Player.STATE_ENDED
         requestSave(immediate)
       }
-      updateHeartbeat()
+      if (LoggeRythmPositionHeartbeat.affectsSchedule(List(events.size()) { events.get(it) })) {
+        heartbeat.sync()
+      }
       lastKnownIndex = player.currentMediaItemIndex
     }
 
@@ -1892,7 +1894,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     ready = true
     lastKnownIndex = player.currentMediaItemIndex
     scheduleSleep()
-    updateHeartbeat()
+    heartbeat.sync()
     schedulePlaybackJournalWake()
     notifyFavoriteStateChanged()
     callback(Result.success(Unit))
@@ -2827,16 +2829,9 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     }
   }
 
-  private fun updateHeartbeat() {
-    mainHandler.removeCallbacks(heartbeatRunnable)
-    if (isReady() && player.isPlaying) {
-      mainHandler.postDelayed(heartbeatRunnable, POSITION_HEARTBEAT_MS)
-    }
-  }
-
   private fun cancelScheduledWork() {
     mainHandler.removeCallbacks(saveRunnable)
-    mainHandler.removeCallbacks(heartbeatRunnable)
+    heartbeat.cancel()
     mainHandler.removeCallbacks(sleepRunnable)
     mainHandler.removeCallbacks(playbackJournalWakeRunnable)
     restoreFadeVolume()

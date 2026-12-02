@@ -328,6 +328,110 @@ describe('PartySession', () => {
     expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(5);
   });
 
+  it('as host measures drift against the server-held baseline, so stalls across a no-op keep-alive add up', async () => {
+    const h = harness(1);
+    // Server baseline: 10 s at 12:00:00, playing, last stated by this host.
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    const position = (seconds: number) =>
+      snapshot({ progress: { position: seconds, duration: 200, buffered: 0, cached: 0 } });
+
+    // On the server's extrapolation: the first tick only restates it (a server no-op).
+    h.state.snapshot = position(15);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+
+    // A 1.2 s stall: inside the tolerance, nothing to send.
+    h.state.now = NOW + 3_000;
+    h.state.snapshot = position(18 - 1.2);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+
+    // The keep-alive restates 1.2 s behind; the server ignores it and keeps its baseline.
+    h.state.now = NOW + PARTY_BROADCAST_KEEPALIVE_MS;
+    h.state.snapshot = position(45 - 1.2);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+
+    // A second 1.2 s stall: 2.4 s off what guests extrapolate, so it is sent.
+    h.state.now += 3_000;
+    h.state.snapshot = position(48 - 2.4);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(3);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenLastCalledWith('ABC123', {
+      is_playing: true,
+      position_sec: 48 - 2.4,
+    });
+  });
+
+  it('as host keeps a stored broadcast as baseline until its frame arrives, then follows the frame', async () => {
+    const h = harness(1);
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    const position = (seconds: number) =>
+      snapshot({ progress: { position: seconds, duration: 200, buffered: 0, cached: 0 } });
+    h.state.snapshot = position(15);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+
+    // Seek to 120: sent; the frame has not arrived yet, so the old one must not
+    // make the next tick resend.
+    h.state.now = NOW + 3_000;
+    h.state.snapshot = position(120);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+    h.state.now = NOW + 6_000;
+    h.state.snapshot = position(123);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+
+    // The server stored it at 12:00:08 and its frame arrives.
+    h.streams[0].onState(party({
+      is_host: true,
+      viewer_key: 'u:1',
+      position_sec: 120,
+      playback_updated_at: '2026-11-20T12:00:08Z',
+      server_time: '2026-11-20T12:00:11Z',
+      playback_revision: 2,
+    }));
+    await h.settle();
+    h.state.now = NOW + 9_000;
+    h.state.snapshot = position(126);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(2);
+
+    // Drift is now measured against that frame.
+    h.state.now = NOW + 12_000;
+    h.state.snapshot = position(127);
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledTimes(3);
+  });
+
+  it('as host reads the server baseline on the server clock, so a skewed phone clock causes no resends', async () => {
+    const h = harness(1);
+    // The phone's clock runs an hour ahead of the server.
+    const skew = 3_600_000;
+    h.state.now = NOW + skew;
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    h.state.snapshot = snapshot({ progress: { position: 15, duration: 200, buffered: 0, cached: 0 } });
+    h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    for (let second = 3; second <= 27; second += 3) {
+      h.state.now = NOW + skew + second * 1000;
+      h.state.snapshot = snapshot({ progress: { position: 15 + second, duration: 200, buffered: 0, cached: 0 } });
+      h.tick(PARTY_BROADCAST_INTERVAL_MS);
+    }
+    expect(h.deps.repository.partySetPlayback).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a party frame whose server_time is not a date', async () => {
+    const h = harness(1);
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    expect(() => h.streams[0].onState(party({ server_time: '' }))).toThrow(
+      'Party frame server_time "" is not a date',
+    );
+  });
+
   it('as host resends after a failed broadcast instead of waiting for the keep-alive', async () => {
     const h = harness(1);
     h.deps.repository.partySetPlayback.mockRejectedValueOnce(new ApiError(0, '', 'offline'));

@@ -33,6 +33,12 @@ export const CONNECT_RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as cons
  * from position_sec + updated_at, so the periodic resend only corrects slow drift.
  */
 export const CONNECT_PLAYBACK_TICK_MS = 15_000;
+/**
+ * Mirrors the server's POSITION_DRIFT_BROADCAST_SEC: when the local playhead differs from what
+ * receivers extrapolate from the last published state by more than this (seek, stall, repeat-one
+ * restart), the active phone republishes right away instead of waiting for the keep-alive tick.
+ */
+export const CONNECT_POSITION_DRIFT_SEC = 2;
 export const CONNECT_COMMAND_TIMEOUT_MS = 10_000;
 /**
  * How long a backgrounded phone that is not the active, playing device keeps its Connect socket.
@@ -168,6 +174,13 @@ export class ConnectSession {
   private lastLocalStructure: LocalPlayerStructure | null = null;
   private applyingRemoteDepth = 0;
   private lastPublishedSignature: string | null = null;
+  /** Playhead baseline of the last sent playback_state, as receivers extrapolate it. */
+  private lastPublishedPosition: {
+    readonly positionSec: number;
+    readonly durationSec: number;
+    readonly isPlaying: boolean;
+    readonly atMs: number;
+  } | null = null;
   private lastLocalWasPlaying = false;
   private requestCounter = 0;
   private readonly pendingRequests = new Map<string, PendingRequest>();
@@ -269,6 +282,7 @@ export class ConnectSession {
       this.playbackTickTimer = null;
     }
     this.lastPublishedSignature = null;
+    this.lastPublishedPosition = null;
     this.lastLocalStructure = null;
     this.lastLocalWasPlaying = false;
     this.publish({
@@ -585,10 +599,10 @@ export class ConnectSession {
 
   /**
    * Close the socket of a phone that has been in the background past the grace period and is not
-   * the active, playing Connect device. This is an intentional, silent disconnect (phase 'idle',
-   * no error): the phone simply leaves other devices' lists until the app is opened again. The
-   * active playing phone, a remote command or activation in flight, and pending requests always
-   * keep the socket, so local playback is never affected.
+   * the active Connect device. This is an intentional, silent disconnect (phase 'idle', no
+   * error): the phone simply leaves other devices' lists until the app is opened again. The
+   * active phone (playing or paused: a remote must be able to resume it), a remote command or
+   * activation in flight, and pending requests always keep the socket.
    */
   private maybeParkInBackground(): void {
     if (
@@ -601,16 +615,19 @@ export class ConnectSession {
     ) {
       return;
     }
-    // A phone that plays locally is (or is about to become, via take_active / claim) the active
-    // device. Only a non-host Jam follower plays without ever claiming Connect.
+    // The active device stays reachable even while paused, or a remote could never resume it.
+    if (this.snapshot.isSelfActive) return;
+    // A phone that plays locally is about to become the active device (take_active / claim).
+    // Only a non-host Jam follower plays without ever claiming Connect.
     if (this.isLocalPlaybackActive()) {
       const party = this.deps.getActivePartyState();
-      if (this.snapshot.isSelfActive || party.code === null || party.isHost) return;
+      if (party.code === null || party.isHost) return;
     }
     if (this.socket === null && this.reconnectTimer === null) return;
     this.parkedInBackground = true;
     this.teardownConnection('App backgrounded');
     this.lastPublishedSignature = null;
+    this.lastPublishedPosition = null;
     this.lastLocalStructure = null;
     this.publish({
       ...this.currentBase(),
@@ -1007,8 +1024,12 @@ export class ConnectSession {
     }
     const snap = this.deps.player.getSnapshot();
     // The player store publishes every progress tick (about 1 Hz while playing, also with the
-    // screen off). Connect only cares about structure; receivers extrapolate the position.
-    if (sameLocalPlayerStructure(this.lastLocalStructure, snap)) return;
+    // screen off). Connect only cares about structure; receivers extrapolate the position, so a
+    // progress-only tick just checks that extrapolation against the real playhead.
+    if (sameLocalPlayerStructure(this.lastLocalStructure, snap)) {
+      this.publishIfPositionDrifted(snap);
+      return;
+    }
     this.lastLocalStructure = {
       queue: snap.queue,
       activeIndex: snap.activeIndex,
@@ -1031,9 +1052,40 @@ export class ConnectSession {
 
     if (this.snapshot.isSelfActive) {
       this.publishLocalPlaybackState(false, false);
+      this.publishIfPositionDrifted(snap);
     } else if (startedLocally) {
       this.publishLocalPlaybackState(true, true);
     }
+  }
+
+  /**
+   * Republish (forced) when the local playhead is more than CONNECT_POSITION_DRIFT_SEC away from
+   * where receivers extrapolate it from the last sent state (same clamp as
+   * extrapolatedConnectPosition). Seeks, stalls and repeat-one restarts thereby reach
+   * controllers within about a second instead of at the next keep-alive tick. Costs arithmetic
+   * only; nothing is projected unless it publishes.
+   */
+  private publishIfPositionDrifted(snap: Readonly<PlayerSnapshot>): void {
+    const baseline = this.lastPublishedPosition;
+    if (
+      baseline === null
+      || !this.snapshot.isSelfActive
+      || snap.activeIndex === null
+      || !Number.isFinite(snap.progress.position)
+    ) {
+      return;
+    }
+    const party = this.deps.getActivePartyState();
+    if (party.code !== null && !party.isHost) return;
+    const elapsedSec = baseline.isPlaying
+      ? Math.max(0, (this.deps.now() - baseline.atMs) / 1000)
+      : 0;
+    const candidate = Math.max(0, baseline.positionSec + elapsedSec);
+    const expected = baseline.durationSec > 0 ? Math.min(candidate, baseline.durationSec) : candidate;
+    if (Math.abs(Math.max(0, snap.progress.position) - expected) <= CONNECT_POSITION_DRIFT_SEC) {
+      return;
+    }
+    this.publishLocalPlaybackState(false, true);
   }
 
   private onPlaybackTick(): void {
@@ -1080,6 +1132,12 @@ export class ConnectSession {
         ...(claimActive ? { claim_active: true } : {}),
         state: playback,
       });
+      this.lastPublishedPosition = {
+        positionSec: playback.position_sec,
+        durationSec: playback.duration_sec,
+        isPlaying: playback.is_playing,
+        atMs: this.deps.now(),
+      };
     } catch (error) {
       this.publish({
         ...this.currentBase(),
