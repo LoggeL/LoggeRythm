@@ -313,6 +313,20 @@ export interface LyricsResponse {
   instrumental?: boolean;
 }
 
+export type LyricsTranslationLanguage = "de" | "en" | "es" | "fr" | "it" | "pt" | "nl" | "pl" | "tr";
+
+/** GET /lyrics/translation — `lines` is null exactly when `already_in_target`. */
+export interface LyricsTranslationResponse {
+  deezer_id: string;
+  language: LyricsTranslationLanguage;
+  variant: "default" | "ai";
+  source_language: string;
+  already_in_target: boolean;
+  lines: { t: number; text: string; translation: string }[] | null;
+  model: string;
+  cached: boolean;
+}
+
 export type StatsInsightsRange = "7d" | "30d" | "90d" | "year" | "all";
 
 export interface TimestampedPlay extends RecentPlay {

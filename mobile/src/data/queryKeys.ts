@@ -99,6 +99,14 @@ export const queryKeys = {
           scalar(title, 'lyrics title'),
           deezerId === undefined ? null : scalar(deezerId, 'lyrics track id'),
         ] as const),
+  lyricsTranslation: (deezerId: DeezerId, language: string, variant: 'default' | 'ai') =>
+    [
+      ...root,
+      'lyrics-translation',
+      scalar(deezerId, 'lyrics translation track id'),
+      scalar(language, 'lyrics translation language'),
+      variant,
+    ] as const,
   storage: {
     root: () => [...root, 'storage'] as const,
     cachedTrackIds: () => [...queryKeys.storage.root(), 'cached-track-ids'] as const,

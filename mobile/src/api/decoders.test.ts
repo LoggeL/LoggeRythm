@@ -23,6 +23,7 @@ import {
   decodeGoogleMobileStart,
   decodeHomeShelves,
   decodeLyricsResponse,
+  decodeLyricsTranslationResponse,
   decodeNullablePartyState,
   decodePartyState,
   decodePlaybackSettings,
@@ -654,6 +655,33 @@ describe('API response decoders', () => {
     expect(() => decodeTrackPlayCounts({ bad: { plays: 1, listeners: 1 } })).toThrow(
       /digit-only Deezer ID/,
     );
+  });
+
+  it('strictly decodes lyrics translations and their already-in-target flag', () => {
+    const base = {
+      deezer_id: '12',
+      language: 'de',
+      variant: 'default',
+      source_language: 'en',
+      model: 'openai/gpt-oss-120b',
+      cached: false,
+    };
+    expect(
+      decodeLyricsTranslationResponse({
+        ...base,
+        already_in_target: false,
+        lines: [{ t: 1.25, text: 'Hello', translation: 'Hallo' }],
+      }).lines,
+    ).toEqual([{ t: 1.25, text: 'Hello', translation: 'Hallo' }]);
+    expect(
+      decodeLyricsTranslationResponse({ ...base, already_in_target: true, lines: null }).lines,
+    ).toBeNull();
+    expect(() =>
+      decodeLyricsTranslationResponse({ ...base, already_in_target: false, lines: null }),
+    ).toThrow(/lines must be null exactly when already_in_target/);
+    expect(() =>
+      decodeLyricsTranslationResponse({ ...base, language: 'xx', already_in_target: true, lines: null }),
+    ).toThrow(/LyricsTranslationResponse.language/);
   });
 
   it('decodes the complete REST party state including host playback and Jam fields', () => {

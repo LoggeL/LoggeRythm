@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { usePlayerStore } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
+import { useLyricsTranslation } from "@/hooks/useLyricsTranslation";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import KaraokeLine from "@/components/KaraokeLine";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
@@ -24,6 +26,21 @@ export default function LyricsPanel({ track }: { track: Track }) {
   const { lines, active, hasTimedLines, hasWordTimings, instrumental } = lyrics;
   const { scrollRef, activeRef, userScrolled, resumeSync } = useActiveLineScroll(active, lines.length);
   const showLines = !instrumental && lines.length > 0 && !lyrics.isError;
+  const [translateOn, setTranslateOn] = useState(false);
+  const translation = useLyricsTranslation(track.id, lyrics, translateOn);
+  const translationNotice =
+    translation.status === "loading"
+      ? "Wird übersetzt…"
+      : translation.status === "already-in-language"
+        ? "Bereits auf Deutsch"
+        : translation.status === "unavailable"
+          ? "Übersetzung nicht eingerichtet"
+          : translation.status === "mismatch"
+            ? "Übersetzung passt nicht"
+            : translation.status === "failed"
+              ? "Übersetzung fehlgeschlagen"
+              : null;
+  const translationFailed = translation.status === "failed" || translation.status === "mismatch";
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -40,6 +57,38 @@ export default function LyricsPanel({ track }: { track: Track }) {
             <span className="label-mono rounded-full border border-accent/45 bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px] text-accent-soft">
               Karaoke
             </span>
+          )}
+          {showLines && translation.available && (
+            <button
+              type="button"
+              onClick={() => setTranslateOn((on) => !on)}
+              aria-pressed={translateOn}
+              title={translateOn ? "Übersetzung ausblenden" : "Übersetzung unter jeder Zeile anzeigen"}
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                translateOn
+                  ? "border-accent/40 bg-[#0f0e11]/75 text-accent-soft"
+                  : "border-white/14 bg-[#0f0e11]/70 text-foreground/80 hover:text-foreground"
+              } ${translation.status === "loading" ? "animate-pulse motion-reduce:animate-none" : ""}`}
+            >
+              Übersetzen
+            </button>
+          )}
+          {showLines && translationNotice && (
+            translationFailed ? (
+              <button
+                type="button"
+                role="alert"
+                onClick={translation.retry}
+                title={`${translation.error?.message ?? ""} – erneut versuchen`}
+                className="text-[11px] text-danger underline-offset-2 hover:underline"
+              >
+                {translationNotice} · Erneut versuchen
+              </button>
+            ) : (
+              <span role="status" className="text-[11px] text-foreground/70">
+                {translationNotice}
+              </span>
+            )
           )}
         </div>
         {showLines && hasTimedLines && userScrolled && (
@@ -95,6 +144,11 @@ export default function LyricsPanel({ track }: { track: Track }) {
                     isPast={isPast}
                     currentTime={currentTime}
                   />
+                  {translation.translations?.[i] ? (
+                    <span className="mt-1 block font-sans text-base font-medium leading-snug tracking-normal text-foreground/55 lg:text-lg">
+                      {translation.translations[i]}
+                    </span>
+                  ) : null}
                 </span>
               </button>
             );

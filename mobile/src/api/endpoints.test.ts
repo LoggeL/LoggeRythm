@@ -34,6 +34,7 @@ import {
   getImportJob,
   getImportJobs,
   getLyrics,
+  getLyricsTranslation,
   getMood,
   getPartyCachedTrackIds,
   getPlaylist,
@@ -531,6 +532,14 @@ describe('web-parity endpoint contracts', () => {
         successStatuses: [200],
         decode: expect.any(Function),
       }),
+    );
+  });
+
+  it('requests lyrics translations with a Groq-sized timeout', () => {
+    getLyricsTranslation('12', 'en', 'ai');
+    expect(mocks.apiRequest).toHaveBeenCalledWith(
+      '/api/lyrics/translation?deezer_id=12&lang=en&variant=ai',
+      expect.objectContaining({ decode: expect.any(Function), timeoutMs: 120_000 }),
     );
   });
 

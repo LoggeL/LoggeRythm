@@ -58,6 +58,10 @@ GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 GROQ_TRANSCRIPTION_MODEL: str = os.getenv(
     "GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo"
 )
+# Chat model for line-by-line lyrics translation (/api/lyrics/translation).
+GROQ_TRANSLATION_MODEL: str = os.getenv(
+    "GROQ_TRANSLATION_MODEL", "openai/gpt-oss-120b"
+).strip()
 
 # --- Resend (optional transactional mail: password reset, admin notices) ---
 # Without RESEND_API_KEY mail features are off: password reset answers 503 and

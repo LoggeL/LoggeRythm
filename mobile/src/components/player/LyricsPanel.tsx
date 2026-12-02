@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { LyricsVariant } from '../../api/endpoints';
@@ -7,7 +7,7 @@ import { musicQueries } from '../../data';
 import type { RemoteFetchStatus } from '../../data/remoteState';
 import { triggerHaptic } from '../../hooks/useHaptics';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { strings } from '../../localization';
+import { getActiveLocale, strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { useEffectiveProgress } from '../../connect/effectivePlaybackState';
 import { shareLyricQuote } from '../../share/outboundShare';
@@ -28,11 +28,15 @@ import {
   lyricLineKey,
   lyricsFollowTarget,
   lyricsSourceKind,
+  resolveLyricsTranslation,
   resolveLyricsVisualState,
   type LyricsFollowIdentity,
+  type LyricsTranslationView,
 } from '../../screens/lyricsModel';
 
 const EMPTY_LINES: readonly LyricsLine[] = Object.freeze([]);
+const TRANSLATION_OFF: LyricsTranslationView = Object.freeze({ status: 'off', translations: null });
+const DEEZER_TRACK_ID = /^\d+$/;
 
 export interface LyricsPanelProps {
   track: Track;
@@ -65,6 +69,10 @@ export interface LyricsPanelViewProps {
   onToggleVariant?: () => void;
   onShareLine?: (index: number) => void;
   shareError?: string | null;
+  /** Shown only when the parent can translate these lyrics. */
+  onToggleTranslation?: () => void;
+  translation?: LyricsTranslationView;
+  onRetryTranslation?: () => void;
   onScrollToIndexFailed?: (info: {
     index: number;
     highestMeasuredFrameIndex: number;
@@ -124,6 +132,37 @@ function Badge({
     <View testID={testID} style={styles.badge}>
       <AppText variant="micro" color={tone}>{label}</AppText>
     </View>
+  );
+}
+
+interface HeaderToggleProps {
+  testID: string;
+  checked: boolean;
+  icon: React.ComponentProps<typeof AppIcon>['name'];
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}
+
+/** Compact on/off pill in the lyrics header (variant and translation toggles). */
+function HeaderToggle({ testID, checked, icon, label, accessibilityLabel, onPress }: HeaderToggleProps) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="switch"
+      accessibilityState={{ checked }}
+      accessibilityLabel={accessibilityLabel}
+      focusable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.variantPill,
+        checked ? styles.variantPillActive : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      <AppIcon name={icon} size={14} color={checked ? colors.accentSoft : colors.textSecondary} />
+      <AppText variant="micro" color={checked ? 'accent' : 'secondary'}>{label}</AppText>
+    </Pressable>
   );
 }
 
@@ -207,8 +246,13 @@ export function LyricsPanelView({
   onToggleVariant,
   onShareLine,
   shareError = null,
+  onToggleTranslation,
+  translation = TRANSLATION_OFF,
+  onRetryTranslation,
   onScrollToIndexFailed,
 }: LyricsPanelViewProps) {
+  const translationOn = translation.status !== 'off';
+  const translations = translation.translations;
   const visual = resolveLyricsVisualState({
     data: response,
     error,
@@ -237,37 +281,36 @@ export function LyricsPanelView({
           {strings.player.lyrics.title}
         </AppText>
         {onToggleVariant !== undefined ? (
-          <Pressable
+          <HeaderToggle
             testID="lyrics-variant-toggle"
-            accessibilityRole="switch"
-            accessibilityState={{ checked: variant === 'ai' }}
+            checked={variant === 'ai'}
+            icon="auto-fix"
+            label={
+              variant === 'ai'
+                ? strings.player.lyrics.aiVariant
+                : strings.player.lyrics.standardVariant
+            }
             accessibilityLabel={
               variant === 'ai'
                 ? strings.player.lyrics.switchToStandard
                 : strings.player.lyrics.switchToAi
             }
-            focusable
             onPress={onToggleVariant}
-            style={({ pressed }) => [
-              styles.variantPill,
-              variant === 'ai' ? styles.variantPillActive : null,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <AppIcon
-              name="auto-fix"
-              size={14}
-              color={variant === 'ai' ? colors.accentSoft : colors.textSecondary}
-            />
-            <AppText
-              variant="micro"
-              color={variant === 'ai' ? 'accent' : 'secondary'}
-            >
-              {variant === 'ai'
-                ? strings.player.lyrics.aiVariant
-                : strings.player.lyrics.standardVariant}
-            </AppText>
-          </Pressable>
+          />
+        ) : null}
+        {onToggleTranslation !== undefined ? (
+          <HeaderToggle
+            testID="lyrics-translate-toggle"
+            checked={translationOn}
+            icon="translate"
+            label={strings.player.lyrics.translate}
+            accessibilityLabel={
+              translationOn
+                ? strings.player.lyrics.hideTranslation
+                : strings.player.lyrics.showTranslation
+            }
+            onPress={onToggleTranslation}
+          />
         ) : null}
         {response !== undefined ? (
           <View testID="lyrics-metadata" style={styles.badges}>
@@ -363,6 +406,17 @@ export function LyricsPanelView({
               const rawText = item.text.trim();
               const text = rawText || strings.player.lyrics.instrumentalLine;
               const canShareLine = onShareLine !== undefined && rawText.length > 0;
+              const translated = translations?.[index]?.trim() ?? '';
+              const translationLine = translated.length > 0 ? (
+                <AppText
+                  testID={`lyrics-translation-${index}`}
+                  variant="caption"
+                  color={active ? 'secondary' : 'muted'}
+                  style={styles.translation}
+                >
+                  {translated}
+                </AppText>
+              ) : null;
               if (!isSynced) {
                 if (!canShareLine) {
                   return (
@@ -370,6 +424,7 @@ export function LyricsPanelView({
                       <AppText variant="section" color="primary">
                         {text}
                       </AppText>
+                      {translationLine}
                     </View>
                   );
                 }
@@ -389,6 +444,7 @@ export function LyricsPanelView({
                     <AppText variant="section" color="primary">
                       {text}
                     </AppText>
+                    {translationLine}
                   </Pressable>
                 );
               }
@@ -398,7 +454,7 @@ export function LyricsPanelView({
                   testID={`lyrics-line-${index}`}
                   accessibilityRole="button"
                   accessibilityLabel={strings.player.lyrics.lineLabel(
-                    text,
+                    translated.length > 0 ? `${text}. ${translated}` : text,
                     formatTimestamp(item.t),
                   )}
                   accessibilityHint={
@@ -433,6 +489,7 @@ export function LyricsPanelView({
                       {text}
                     </AppText>
                   )}
+                  {translationLine}
                   <FocusRingOverlay controller={focusController} borderRadius={radii.sm} />
                 </Pressable>
               );
@@ -491,6 +548,50 @@ export function LyricsPanelView({
           retryBusy={isFetching}
           onRetry={onRetry}
         />
+      ) : null}
+
+      {translation.status === 'loading' ? (
+        <AppText
+          testID="lyrics-translating"
+          accessibilityRole="progressbar"
+          accessibilityLabel={strings.player.lyrics.translating}
+          accessibilityLiveRegion="polite"
+          variant="caption"
+          color="secondary"
+          align="center"
+          style={styles.status}
+        >
+          {strings.player.lyrics.translating}
+        </AppText>
+      ) : null}
+
+      {(translation.status === 'failed' || translation.status === 'mismatch')
+        && onRetryTranslation !== undefined ? (
+        <CachedNotice
+          testID="lyrics-translation-error"
+          message={
+            translation.status === 'mismatch'
+              ? strings.player.lyrics.translationMismatch
+              : strings.player.lyrics.translationFailed
+          }
+          retryBusy={false}
+          onRetry={onRetryTranslation}
+        />
+      ) : null}
+
+      {translation.status === 'unavailable' || translation.status === 'already-in-language' ? (
+        <AppText
+          testID="lyrics-translation-info"
+          accessibilityLiveRegion="polite"
+          variant="caption"
+          color="secondary"
+          align="center"
+          style={styles.status}
+        >
+          {translation.status === 'unavailable'
+            ? strings.player.lyrics.translationUnavailable
+            : strings.player.lyrics.translationAlreadyInLanguage}
+        </AppText>
       ) : null}
 
       {shareError !== null ? (
@@ -553,6 +654,45 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
   const isSynced = response?.synced === true;
   const lines = response?.lines ?? EMPTY_LINES;
   const activeIndex = isSynced ? activeLyricIndex(lines, position) : -1;
+  const [translationOn, setTranslationOn] = useState(false);
+  const canTranslate =
+    DEEZER_TRACK_ID.test(track.id)
+    && response !== undefined
+    && response.instrumental !== true
+    && lines.some((line) => line.text.trim().length > 0);
+  // The standard lyrics stand in while the AI transcription is unavailable;
+  // translate exactly what is on screen.
+  const translationVariant: LyricsVariant = showingStandardForAi ? 'default' : variant;
+  const translationQuery = useQuery({
+    ...musicQueries.lyricsTranslation(track.id, getActiveLocale(), translationVariant),
+    enabled: translationOn && canTranslate,
+  });
+  const translation = useMemo(
+    () => resolveLyricsTranslation({
+      enabled: translationOn && canTranslate,
+      lines,
+      data: translationQuery.data,
+      error: translationQuery.error,
+      isFetching: translationQuery.isFetching,
+    }),
+    [
+      canTranslate,
+      lines,
+      translationOn,
+      translationQuery.data,
+      translationQuery.error,
+      translationQuery.isFetching,
+    ],
+  );
+  useEffect(() => {
+    if (translation.status === 'mismatch') {
+      console.error(
+        `[LoggeRythm] Lyrics translation for track ${track.id} does not align with the displayed lyrics.`,
+      );
+    } else if (translation.status === 'failed') {
+      console.error('[LoggeRythm] Lyrics translation failed:', translationQuery.error);
+    }
+  }, [track.id, translation.status, translationQuery.error]);
   const listRef = useRef<FlatList<LyricsLine>>(null);
   const previousFollow = useRef<LyricsFollowIdentity | null>(null);
   const [pausedTrackId, setPausedTrackId] = useState<string | null>(null);
@@ -570,6 +710,15 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
       };
     });
   }, [track.id]);
+
+  const handleToggleTranslation = useCallback(() => {
+    triggerHaptic('tap');
+    setTranslationOn((current) => !current);
+  }, []);
+
+  const handleRetryTranslation = useCallback(() => {
+    void translationQuery.refetch();
+  }, [translationQuery]);
 
   const handleShareLine = useCallback(
     (index: number) => {
@@ -660,6 +809,9 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
       onToggleVariant={handleToggleVariant}
       onShareLine={handleShareLine}
       shareError={shareError}
+      onToggleTranslation={canTranslate ? handleToggleTranslation : undefined}
+      translation={translation}
+      onRetryTranslation={handleRetryTranslation}
       onScrollToIndexFailed={handleScrollFailure}
     />
   );
@@ -754,6 +906,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxs,
   },
   noticeCopy: { flex: 1 },
+  translation: { marginTop: spacing.xxs },
   status: { paddingVertical: spacing.xxs },
   pressed: { opacity: opacity.pressed },
 });

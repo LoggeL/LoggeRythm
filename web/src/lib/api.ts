@@ -46,6 +46,8 @@ import type {
   DownloadTemplateInput,
   DownloadTemplateList,
   LyricsResponse,
+  LyricsTranslationLanguage,
+  LyricsTranslationResponse,
   PartyReaction,
   PartyVoteSkipResult,
   RadarTrack,
@@ -560,6 +562,14 @@ export const api = {
     }
     return req<LyricsResponse>(`/lyrics?${parts.join("&")}`, { timeoutMs: 300_000 });
   },
+
+  // Line-by-line Groq translation of the lyrics the server stored for a track
+  // (load them via `lyrics` first). Synced lines keep their timestamps.
+  lyricsTranslation: (deezerId: string, lang: LyricsTranslationLanguage, variant: "default" | "ai") =>
+    req<LyricsTranslationResponse>(
+      `/lyrics/translation?deezer_id=${encodeURIComponent(deezerId)}&lang=${lang}&variant=${variant}`,
+      { timeoutMs: 120_000 },
+    ),
 
   // Deezer playlist (public) → playable tracks
   deezerPlaylist: (id: string) =>

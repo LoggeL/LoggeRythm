@@ -686,6 +686,14 @@ export interface StringCatalog {
       shareQuote: string;
       shareQuoteHint: string;
       shareQuoteFailed: string;
+      translate: string;
+      showTranslation: string;
+      hideTranslation: string;
+      translating: string;
+      translationFailed: string;
+      translationUnavailable: string;
+      translationAlreadyInLanguage: string;
+      translationMismatch: string;
     };
     sleepTimer: string;
     sleepTimerActive: (label: string) => string;
@@ -2112,6 +2120,14 @@ export const de: StringCatalog = {
       shareQuote: 'Textzeile als Zitat teilen',
       shareQuoteHint: 'Lange drücken, um diese Zeile als Zitat zu teilen',
       shareQuoteFailed: 'Zitat konnte nicht geteilt werden.',
+      translate: 'Übersetzen',
+      showTranslation: 'Übersetzung unter jeder Zeile anzeigen',
+      hideTranslation: 'Übersetzung ausblenden',
+      translating: 'Songtext wird übersetzt…',
+      translationFailed: 'Übersetzung fehlgeschlagen.',
+      translationUnavailable: 'Übersetzung ist auf dem Server nicht eingerichtet.',
+      translationAlreadyInLanguage: 'Der Songtext ist bereits auf Deutsch.',
+      translationMismatch: 'Die Übersetzung passt nicht zum angezeigten Songtext.',
     },
     sleepTimer: 'Sleep-Timer',
     sleepTimerActive: (label) => `Sleep-Timer aktiv: ${label}`,
@@ -3465,6 +3481,14 @@ export const en: StringCatalog = {
       shareQuote: 'Share lyric quote',
       shareQuoteHint: 'Long press to share this line as a quote',
       shareQuoteFailed: 'Could not share lyric quote.',
+      translate: 'Translate',
+      showTranslation: 'Show a translation under each line',
+      hideTranslation: 'Hide translation',
+      translating: 'Translating lyrics…',
+      translationFailed: 'Translation failed.',
+      translationUnavailable: 'Translation is not set up on the server.',
+      translationAlreadyInLanguage: 'The lyrics are already in English.',
+      translationMismatch: "The translation doesn't match the lyrics shown.",
     },
     sleepTimer: 'Sleep timer',
     sleepTimerActive: (label) => `Sleep timer active: ${label}`,

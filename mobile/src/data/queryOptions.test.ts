@@ -277,6 +277,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => ['AC/DC', 'One & Two', '48', signal],
   },
   {
+    factory: 'lyricsTranslation', repositoryMethod: 'getLyricsTranslation',
+    option: (queries) => queries.lyricsTranslation('48', 'de', 'ai'),
+    expectedKey: ['music', 'lyrics-translation', '48', 'de', 'ai'],
+    expectedArguments: (signal) => ['48', 'de', 'ai', signal],
+  },
+  {
     factory: 'cachedTrackIds', repositoryMethod: 'getCachedTrackIds',
     option: (queries) => queries.cachedTrackIds(),
     expectedKey: ['music', 'storage', 'cached-track-ids'], expectedArguments: (signal) => [signal],

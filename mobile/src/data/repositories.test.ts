@@ -92,6 +92,7 @@ const endpoints = vi.hoisted(() => ({
   deleteImportJob: vi.fn(),
   getDeezerPlaylist: vi.fn(),
   getLyrics: vi.fn(),
+  getLyricsTranslation: vi.fn(),
   getCachedTrackIds: vi.fn(),
   preloadTrack: vi.fn(),
   preloadTracksBatch: vi.fn(),

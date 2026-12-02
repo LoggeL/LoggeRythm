@@ -23,7 +23,7 @@ vi.mock('../ui', async (original) => ({
   ...(await original<typeof import('../ui')>()),
   Skeleton: 'Skeleton',
 }));
-vi.mock('../../data', () => ({ musicQueries: { lyrics: vi.fn() } }));
+vi.mock('../../data', () => ({ musicQueries: { lyrics: vi.fn(), lyricsTranslation: vi.fn() } }));
 
 type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
 
@@ -87,6 +87,63 @@ describe('LyricsPanelView', () => {
     });
     expect(byTestId(empty, 'lyrics-empty')).not.toBeNull();
     expect(byTestId(empty, 'lyrics-list')).toBeNull();
+  });
+
+  it('toggles translation from the header and shows it muted under each line', () => {
+    const onToggleTranslation = vi.fn();
+    const off = view({
+      response: response(),
+      isPending: false,
+      isFetching: false,
+      onToggleTranslation,
+    });
+    const toggle = byTestId(off, 'lyrics-translate-toggle');
+    expect(toggle?.props.accessibilityState).toEqual({ checked: false });
+    expect(textContent(toggle)).toBe(strings.player.lyrics.translate);
+    (toggle?.props.onPress as () => void)();
+    expect(onToggleTranslation).toHaveBeenCalledOnce();
+
+    const on = view({
+      response: response(),
+      isPending: false,
+      isFetching: false,
+      activeIndex: 0,
+      onToggleTranslation,
+      translation: { status: 'ready', translations: ['Signal im Dunkeln', ''] },
+    });
+    expect(byTestId(on, 'lyrics-translate-toggle')?.props.accessibilityState).toEqual({
+      checked: true,
+    });
+    const renderItem = byTestId(on, 'lyrics-list')?.props.renderItem as (info: {
+      item: LyricsLine;
+      index: number;
+    }) => React.ReactElement<ElementProps>;
+    const first = renderItem({ item: lines[0], index: 0 });
+    const translated = byTestId(first, 'lyrics-translation-0');
+    expect(textContent(translated)).toBe('Signal im Dunkeln');
+    expect(byTestId(renderItem({ item: lines[1], index: 1 }), 'lyrics-translation-1')).toBeNull();
+  });
+
+  it('explains translation progress, failures and already-translated lyrics', () => {
+    const props = { response: response(), isPending: false, isFetching: false };
+    expect(
+      textContent(view({ ...props, translation: { status: 'loading', translations: null } })),
+    ).toContain(strings.player.lyrics.translating);
+    const retry = vi.fn();
+    const failed = view({
+      ...props,
+      translation: { status: 'failed', translations: null },
+      onRetryTranslation: retry,
+    });
+    expect(textContent(byTestId(failed, 'lyrics-translation-error'))).toContain(
+      strings.player.lyrics.translationFailed,
+    );
+    expect(
+      textContent(view({ ...props, translation: { status: 'already-in-language', translations: null } })),
+    ).toContain(strings.player.lyrics.translationAlreadyInLanguage);
+    expect(
+      textContent(view({ ...props, translation: { status: 'unavailable', translations: null } })),
+    ).toContain(strings.player.lyrics.translationUnavailable);
   });
 
   it('exposes synchronized/source/AI/cache provenance without raw provider text', () => {
