@@ -435,6 +435,11 @@ export interface StringCatalog {
     autoLikedFailedTitle: string;
     autoLikedFailed: (count: number) => string;
     autoLikedRetry: string;
+    autoLikedExcluded: (count: number) => string;
+    autoLikedExcludedHint: string;
+    autoLikedExcludedUndo: string;
+    autoLikedExcludedUndoLabel: (count: number) => string;
+    autoLikedExcludedUndoFailed: string;
     playTopTrack: (title: string) => string;
     openTopArtist: (name: string) => string;
     statActionFailed: string;
@@ -1870,6 +1875,13 @@ export const de: StringCatalog = {
       ? '1 Lieblingstitel konnte nicht heruntergeladen werden.'
       : `${count} Lieblingstitel konnten nicht heruntergeladen werden.`),
     autoLikedRetry: 'Fehlgeschlagene Lieblingstitel erneut laden',
+    autoLikedExcluded: (count) => `${count} ausgeschlossen`,
+    autoLikedExcludedHint: 'Diese Lieblingstitel hast du per „Song-Download entfernen“ vom automatischen Offline-Speichern ausgenommen.',
+    autoLikedExcludedUndo: 'Rückgängig',
+    autoLikedExcludedUndoLabel: (count) => (count === 1
+      ? 'Ausgeschlossenen Lieblingstitel wieder automatisch offline speichern'
+      : `${count} ausgeschlossene Lieblingstitel wieder automatisch offline speichern`),
+    autoLikedExcludedUndoFailed: 'Ausschlüsse konnten nicht zurückgesetzt werden.',
     playTopTrack: (title) => `Top-Titel „${title}“ abspielen`,
     openTopArtist: (name) => `Top-Künstler:in ${name} öffnen`,
     statActionFailed: 'Konnte aus der Statistik nicht geöffnet werden.',
@@ -3259,6 +3271,13 @@ export const en: StringCatalog = {
       ? '1 liked song could not be downloaded.'
       : `${count} liked songs could not be downloaded.`),
     autoLikedRetry: 'Retry failed liked song downloads',
+    autoLikedExcluded: (count) => `${count} excluded`,
+    autoLikedExcludedHint: 'You removed these liked songs via “Remove track download”, so they are not kept offline automatically.',
+    autoLikedExcludedUndo: 'Undo',
+    autoLikedExcludedUndoLabel: (count) => (count === 1
+      ? 'Keep the excluded liked song offline again'
+      : `Keep ${count} excluded liked songs offline again`),
+    autoLikedExcludedUndoFailed: 'Could not undo the exclusions.',
     playTopTrack: (title) => `Play top track ${title}`,
     openTopArtist: (name) => `Open top artist ${name}`,
     statActionFailed: 'Could not open item from listening stats.',

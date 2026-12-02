@@ -2,7 +2,8 @@ import type React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
 import type { OfflinePlaylistBrowseSummary } from '../offline/browse';
-import { byTestId as byTestID, textContent as textLines } from '../test/render';
+import { byTestId as byTestID, elements, textContent as textLines } from '../test/render';
+import { strings } from '../localization';
 import { LibraryDownloadsList, LibraryLikedTrackRow } from './LibraryScreen';
 import { libraryStrings } from './libraryStrings';
 
@@ -50,13 +51,21 @@ vi.mock('../player/browseTree', () => ({ refreshBrowseTree: vi.fn() }));
 vi.mock('../player/controller', () => ({ playTracks: vi.fn(), playTrackRow: vi.fn() }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
 vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn() }));
-vi.mock('../offline/autoLikedDownloads', () => ({
-  useAutoLikedOffline: () => ({
+const autoLikedMock = vi.hoisted(() => ({
+  state: {
+    scope: 'scope-1' as string | null,
     settings: { enabled: false, wifiOnly: true },
-    failures: [],
+    failures: [] as unknown[],
     status: 'off',
-  }),
+    excludedTrackIds: [] as string[],
+    exclusionUndo: 'idle',
+  },
+  clearAutoLikedExclusions: vi.fn(async () => undefined),
+}));
+vi.mock('../offline/autoLikedDownloads', () => ({
+  useAutoLikedOffline: () => autoLikedMock.state,
   retryAutoLikedFailures: vi.fn(async () => undefined),
+  clearAutoLikedExclusions: autoLikedMock.clearAutoLikedExclusions,
 }));
 
 type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
@@ -221,6 +230,41 @@ describe('LibraryDownloadsList', () => {
       playlistId: 13,
       name: 'Partial local',
     });
+  });
+
+  it('shows "x ausgeschlossen" with an undo for liked songs removed from auto-offline', () => {
+    const props = {
+      availability: 'ready' as const,
+      playlists: offlinePlaylists,
+      apiBase: 'https://music.test',
+      onOpenPlaylist: vi.fn(),
+    };
+    expect(() => byTestID(LibraryDownloadsList(props), 'library-downloads-auto-liked-excluded'))
+      .toThrow();
+    autoLikedMock.state = {
+      ...autoLikedMock.state,
+      settings: { enabled: true, wifiOnly: true },
+      status: 'idle',
+      excludedTrackIds: ['4', '9'],
+    };
+    try {
+      const tree = LibraryDownloadsList(props);
+      const notice = elements(tree).find((element) =>
+        element.props.testID === 'library-downloads-auto-liked-excluded' && element.props.retry !== undefined);
+      if (notice === undefined) throw new Error('exclusion notice missing');
+      expect(notice.props.title).toBe(strings.profile.autoLikedExcluded(2));
+      const undo = notice.props.retry as { label: string; onRetry: () => void };
+      expect(undo.label).toBe(strings.profile.autoLikedExcludedUndo);
+      undo.onRetry();
+      expect(autoLikedMock.clearAutoLikedExclusions).toHaveBeenCalledWith('scope-1');
+    } finally {
+      autoLikedMock.state = {
+        ...autoLikedMock.state,
+        settings: { enabled: false, wifiOnly: true },
+        status: 'off',
+        excludedTrackIds: [],
+      };
+    }
   });
 
   it('distinguishes hydration, empty, and unavailable storage accessibly', () => {

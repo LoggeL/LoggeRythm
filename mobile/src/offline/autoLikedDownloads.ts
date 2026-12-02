@@ -42,6 +42,13 @@ export interface AutoLikedState {
   failures: readonly AutoLikedFailure[];
   /** The persisted setting could not be read; the toggle is unusable until it is. */
   settingsError: boolean;
+  /**
+   * Liked songs the listener removed via "Download entfernen": never auto-downloaded again until
+   * the exclusion is undone in Downloads. Sorted, unique offline track ids.
+   */
+  excludedTrackIds: readonly string[];
+  /** The Downloads "Rückgängig" action: running, or failed (shown in the notice). */
+  exclusionUndo: 'idle' | 'busy' | 'failed';
 }
 
 export interface AutoLikedStorage {
@@ -61,10 +68,39 @@ export interface AutoLikedDeps {
 }
 
 const STORAGE_PREFIX = 'lr.offline-auto-liked.v1:';
+const EXCLUSIONS_PREFIX = 'lr.offline-auto-liked-excluded.v1:';
 
 export function autoLikedStorageKey(scope: string): string {
   if (scope.trim().length === 0) throw new Error('Auto-liked offline scope must not be empty');
   return `${STORAGE_PREFIX}${scope}`;
+}
+
+export function autoLikedExclusionsStorageKey(scope: string): string {
+  if (scope.trim().length === 0) throw new Error('Auto-liked offline scope must not be empty');
+  return `${EXCLUSIONS_PREFIX}${scope}`;
+}
+
+export function decodeAutoLikedExclusions(raw: string | null, key: string): string[] {
+  if (raw === null) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid persisted auto-liked exclusions in ${key}: ${(error as Error).message}`);
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Invalid persisted auto-liked exclusions in ${key}: ${raw}`);
+  }
+  const ids = value.map((id: unknown) => {
+    if (typeof id !== 'string') {
+      throw new Error(`Invalid persisted auto-liked exclusions in ${key}: ${raw}`);
+    }
+    return offlineTrackId(id);
+  });
+  if (new Set(ids).size !== ids.length) {
+    throw new Error(`Invalid persisted auto-liked exclusions in ${key}: duplicate track ids`);
+  }
+  return [...ids].sort();
 }
 
 export function decodeAutoLikedSettings(raw: string | null, key: string): AutoLikedSettings {
@@ -107,6 +143,8 @@ const INITIAL_STATE: AutoLikedState = {
   status: 'off',
   failures: [],
   settingsError: false,
+  excludedTrackIds: [],
+  exclusionUndo: 'idle',
 };
 
 let state: AutoLikedState = INITIAL_STATE;
@@ -135,10 +173,16 @@ export async function hydrateAutoLikedSettings(
   storage?: AutoLikedStorage,
 ): Promise<AutoLikedSettings> {
   const key = autoLikedStorageKey(scope);
+  const exclusionsKey = autoLikedExclusionsStorageKey(scope);
   let settings: AutoLikedSettings;
+  let excludedTrackIds: string[];
   try {
     const resolved = storage ?? await defaultStorage();
     settings = decodeAutoLikedSettings(await resolved.getItem(key), key);
+    excludedTrackIds = decodeAutoLikedExclusions(
+      await resolved.getItem(exclusionsKey),
+      exclusionsKey,
+    );
   } catch (error) {
     publish({ ...INITIAL_STATE, scope, settingsError: true });
     throw error;
@@ -148,6 +192,8 @@ export async function hydrateAutoLikedSettings(
     hydrated: true,
     settingsError: false,
     settings,
+    excludedTrackIds,
+    exclusionUndo: 'idle',
     status: settings.enabled ? 'idle' : 'off',
     failures: state.scope === scope ? state.failures : [],
   });
@@ -174,6 +220,72 @@ export async function setAutoLikedSettings(
   return next;
 }
 
+function requireHydratedScope(scope: string): void {
+  if (!state.hydrated || state.scope !== scope) {
+    throw new Error('Auto-liked offline settings are not hydrated for this account');
+  }
+}
+
+async function persistExclusions(
+  scope: string,
+  ids: readonly string[],
+  storage?: AutoLikedStorage,
+): Promise<void> {
+  const resolved = storage ?? await defaultStorage();
+  await resolved.setItem(autoLikedExclusionsStorageKey(scope), JSON.stringify(ids));
+}
+
+/**
+ * "Download entfernen" on a song kept by "Lieblingstitel automatisch offline": persist the
+ * exclusion first (so no concurrent pass re-downloads it), then release the liked-auto owner.
+ * Explicit and playlist downloads of the same song are untouched.
+ */
+export async function excludeAutoLikedTrack(
+  scope: string,
+  trackIdValue: unknown,
+  storage?: AutoLikedStorage,
+): Promise<void> {
+  requireHydratedScope(scope);
+  const trackId = offlineTrackId(trackIdValue);
+  if (!state.excludedTrackIds.includes(trackId)) {
+    const next = [...state.excludedTrackIds, trackId].sort();
+    await persistExclusions(scope, next, storage);
+    if (state.scope !== scope) throw new Error('Account changed while excluding a liked song');
+    publish({
+      excludedTrackIds: next,
+      failures: state.failures.filter((failure) => failure.trackId !== trackId),
+    });
+  }
+  const { removeLikedAutoDownloadsOffline } = await loadRuntime();
+  await removeLikedAutoDownloadsOffline(scope, [trackId]);
+  await refreshLikedBrowse(scope);
+}
+
+/** Undo every "Download entfernen" exclusion; the next pass downloads those songs again. */
+export async function clearAutoLikedExclusions(
+  scope: string,
+  storage?: AutoLikedStorage,
+): Promise<void> {
+  requireHydratedScope(scope);
+  if (state.excludedTrackIds.length === 0) return;
+  publish({ exclusionUndo: 'busy' });
+  try {
+    await persistExclusions(scope, [], storage);
+    if (state.scope !== scope) throw new Error('Account changed while restoring liked songs');
+  } catch (error) {
+    if (state.scope === scope) publish({ exclusionUndo: 'failed' });
+    throw error;
+  }
+  publish({ excludedTrackIds: [], exclusionUndo: 'idle' });
+  const input = latestInput;
+  if (input === null || input.scope !== scope) return;
+  // Downloads can take long; the undo itself is done. A failing pass marks the store as 'error'
+  // (shown in Downloads and the storage settings) and is logged here.
+  void requestAutoLikedSync(input.scope, input.likes).catch((error: unknown) => {
+    console.error('[LoggeRythm] Auto-offline liked songs sync after undo failed:', error);
+  });
+}
+
 // ---- planning ----------------------------------------------------------------------------------
 
 export interface AutoLikedPlan {
@@ -192,24 +304,33 @@ function uniqueLiked(likes: readonly Track[]): Map<string, Track> {
   return byId;
 }
 
+/**
+ * @param skippedTrackIds recorded failures: not retried automatically.
+ * @param excludedTrackIds the listener's "Download entfernen" exclusions: never downloaded, and a
+ *   liked-auto owner that a concurrent pass re-attached is released again.
+ */
 export function planAutoLikedSync(
   manifest: OfflineManifest,
   likes: readonly Track[] | null,
   settings: AutoLikedSettings,
+  skippedTrackIds: ReadonlySet<string> = new Set(),
   excludedTrackIds: ReadonlySet<string> = new Set(),
 ): AutoLikedPlan {
   const autoOwned = Object.entries(manifest.tracks)
     .filter(([, entry]) => entry.likedAutoDownload === true)
     .map(([trackId]) => trackId);
   if (!settings.enabled) return { download: [], release: autoOwned };
-  // Without a loaded likes list nothing is known to be unliked: release nothing.
-  if (likes === null) return { download: [], release: [] };
+  // Without a loaded likes list nothing is known to be unliked: release only exclusions.
+  if (likes === null) {
+    return { download: [], release: autoOwned.filter((trackId) => excludedTrackIds.has(trackId)) };
+  }
   const liked = uniqueLiked(likes);
   return {
     download: [...liked].filter(([trackId]) =>
       manifest.tracks[trackId]?.likedAutoDownload !== true
+      && !skippedTrackIds.has(trackId)
       && !excludedTrackIds.has(trackId)).map(([, track]) => track),
-    release: autoOwned.filter((trackId) => !liked.has(trackId)),
+    release: autoOwned.filter((trackId) => !liked.has(trackId) || excludedTrackIds.has(trackId)),
   };
 }
 
@@ -229,6 +350,9 @@ export function autoLikedProgress(
     total: liked.size,
   };
 }
+
+/** Native code for a job (or its rest) stopped because no unmetered network is active. */
+const WIFI_REQUIRED_CODE = 'wifi-required';
 
 function failureCode(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -272,6 +396,7 @@ async function syncOnce(input: SyncInput): Promise<void> {
     input.likes,
     settings,
     new Set(state.failures.map((failure) => failure.trackId)),
+    new Set(state.excludedTrackIds),
   );
 
   const { downloadLikedTracksAutoOffline, removeLikedAutoDownloadsOffline } = await loadRuntime();
@@ -304,15 +429,23 @@ async function syncOnce(input: SyncInput): Promise<void> {
 
   publish({ failures: prunedFailures, status: 'syncing' });
   let added: AutoLikedFailure[];
+  let waitingForWifi = 0;
   try {
+    // The native worker enforces the feature's Wi-Fi rule per job (WorkManager UNMETERED
+    // constraint plus a per-track check), so a switch to mobile data mid-batch stops it.
     const result = await downloadLikedTracksAutoOffline(
       input.scope,
       plan.download[0].id,
       plan.download,
+      { requireUnmetered: settings.wifiOnly },
     );
-    added = result.failures.map(({ trackId, code }) => ({ trackId, code }));
+    // Tracks the native job stopped for lack of Wi-Fi are pending, not failed.
+    waitingForWifi = result.failures.filter(({ code }) => code === WIFI_REQUIRED_CODE).length;
+    added = result.failures
+      .filter(({ code }) => code !== WIFI_REQUIRED_CODE)
+      .map(({ trackId, code }) => ({ trackId, code }));
   } catch (error) {
-    if (error instanceof WifiOnlyDownloadError) {
+    if (error instanceof WifiOnlyDownloadError || failureCode(error) === WIFI_REQUIRED_CODE) {
       // The global "Nur über WLAN herunterladen" guard: wait for Wi-Fi instead of failing.
       publish({ status: 'waiting-for-wifi' });
       if (plan.release.length > 0) await refreshLikedBrowse(input.scope);
@@ -330,8 +463,11 @@ async function syncOnce(input: SyncInput): Promise<void> {
       added,
     );
   }
-  publish({ failures, status: failures.length > 0 ? 'error' : 'idle' });
-  const completed = plan.download.length - added.length;
+  publish({
+    failures,
+    status: failures.length > 0 ? 'error' : waitingForWifi > 0 ? 'waiting-for-wifi' : 'idle',
+  });
+  const completed = plan.download.length - added.length - waitingForWifi;
   if (completed > 0 || plan.release.length > 0) await refreshLikedBrowse(input.scope);
 }
 

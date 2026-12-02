@@ -222,6 +222,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     tracks: props.kind === 'liked' ? remoteTracks : EMPTY_TRACKS,
     downloadFailedMessage: libraryStrings.playlist.collectionDownloadFailed,
     removeFailedMessage: libraryStrings.playlist.collectionRemoveFailed,
+    autoOfflineKeptMessage: libraryStrings.playlist.collectionAutoOfflineKept,
     onError: setRuntimeError,
   });
   const query = props.kind === 'liked' ? likedQuery : playlistQuery;

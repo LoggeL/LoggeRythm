@@ -3,6 +3,7 @@ import type { Track } from '../api/types';
 import { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
 import { WifiOnlyDownloadError } from './downloadSettings';
 import { useOfflineDownloads } from './hooks';
+import { getOfflineSnapshot, type OfflineRuntimeSnapshot } from './registry';
 import {
   downloadTracksBatchForOffline,
   removeTracksBatchOffline,
@@ -16,6 +17,12 @@ export interface UseTrackCollectionOfflineOptions {
   tracks: readonly Track[];
   downloadFailedMessage: string;
   removeFailedMessage: string;
+  /**
+   * Liked Songs only: songs kept by "Lieblingstitel automatisch offline" count as downloaded, and
+   * this message explains why removing the explicit downloads left them on the device. `null` for
+   * collections the feature does not cover (albums).
+   */
+  autoOfflineKeptMessage: string | null;
   onError: (message: string) => void;
 }
 
@@ -29,6 +36,25 @@ export interface TrackCollectionOfflineState {
 }
 
 /**
+ * Tracks of a collection with a verified file and an owner the collection control speaks for:
+ * explicit downloads, plus (Liked Songs) songs kept by "Lieblingstitel automatisch offline".
+ */
+export function collectionDownloadedCount(
+  snapshot: Pick<OfflineRuntimeSnapshot, 'hydrated' | 'scope' | 'manifest' | 'downloadedTrackIds'>,
+  scope: string | null,
+  uniqueTrackIds: readonly string[],
+  countLikedAuto: boolean,
+): number {
+  if (scope === null || !snapshot.hydrated || snapshot.scope !== scope) return 0;
+  return uniqueTrackIds.filter((id) => {
+    const entry = snapshot.manifest?.tracks[id];
+    const owned = entry?.individualDownload === true
+      || (countLikedAuto && entry?.likedAutoDownload === true);
+    return owned && snapshot.downloadedTrackIds.has(id);
+  }).length;
+}
+
+/**
  * Shared offline batch controller for non-playlist track collections
  * (Liked Songs and Albums). Tracks live downloaded coverage from the
  * account-scoped OfflineRuntimeSnapshot and reports Wi-Fi/download errors loudly.
@@ -39,8 +65,10 @@ export function useTrackCollectionOffline({
   tracks,
   downloadFailedMessage,
   removeFailedMessage,
+  autoOfflineKeptMessage,
   onError,
 }: UseTrackCollectionOfflineOptions): TrackCollectionOfflineState {
+  const countLikedAuto = autoOfflineKeptMessage !== null;
   const snapshot = useOfflineDownloads();
   const [operation, setOperation] = useState<'downloading' | 'removing' | null>(null);
 
@@ -48,13 +76,10 @@ export function useTrackCollectionOffline({
     () => [...new Set(tracks.map((track) => track.id))],
     [tracks],
   );
-  const downloadedCount = useMemo(() => {
-    if (scope === null || !snapshot.hydrated || snapshot.scope !== scope) return 0;
-    return uniqueTrackIds.filter(
-      (id) => snapshot.manifest?.tracks[id]?.individualDownload === true
-        && snapshot.downloadedTrackIds.has(id),
-    ).length;
-  }, [scope, snapshot, uniqueTrackIds]);
+  const downloadedCount = useMemo(
+    () => collectionDownloadedCount(snapshot, scope, uniqueTrackIds, countLikedAuto),
+    [countLikedAuto, scope, snapshot, uniqueTrackIds],
+  );
 
   const totalCount = uniqueTrackIds.length;
   const allDownloaded = totalCount > 0 && downloadedCount === totalCount;
@@ -88,12 +113,24 @@ export function useTrackCollectionOffline({
     if (scope === null || operation !== null || uniqueTrackIds.length === 0) return;
     setOperation('removing');
     void removeTracksBatchOffline(scope, uniqueTrackIds)
-      .then(() => refreshOfflineAutoBrowse())
+      .then(async () => {
+        await refreshOfflineAutoBrowse();
+        if (autoOfflineKeptMessage === null) return;
+        // Explicit owners are gone; auto-offline still keeps these files, so the control stays
+        // "downloaded". Say why instead of looking like the tap did nothing.
+        const kept = getOfflineSnapshot();
+        if (
+          kept.scope === scope
+          && uniqueTrackIds.some((id) => kept.manifest?.tracks[id]?.likedAutoDownload === true)
+        ) {
+          onError(autoOfflineKeptMessage);
+        }
+      })
       .catch(() => {
         onError(removeFailedMessage);
       })
       .finally(() => setOperation(null));
-  }, [onError, operation, removeFailedMessage, scope, uniqueTrackIds]);
+  }, [autoOfflineKeptMessage, onError, operation, removeFailedMessage, scope, uniqueTrackIds]);
 
   return {
     phase,

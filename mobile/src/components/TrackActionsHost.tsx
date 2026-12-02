@@ -27,10 +27,8 @@ import {
 } from '../navigation';
 import { trackAlbumRoute, trackArtistRoute } from '../navigationLinks';
 import { useOfflineDownloads } from '../offline/hooks';
-import {
-  downloadTrackForOffline,
-  removeOfflineTrack,
-} from '../offline/runtime';
+import { downloadTrackForOffline } from '../offline/runtime';
+import { removeTrackDownload, trackDownloadOwners } from '../offline/trackDownloadRemoval';
 import { refreshBrowseTree, refreshOfflineBrowseTree } from '../player/browseTree';
 import { reportPlayerNotice } from '../player/notices';
 import { openShareSheet } from '../social/sendToFriend/shareSheetStore';
@@ -321,7 +319,7 @@ export default function TrackActionsHost() {
     setPendingAction({ requestId: actionRequest.requestId, action });
     const operation = action === 'download'
       ? downloadTrackForOffline(accountScope, actionRequest.track)
-      : removeOfflineTrack(accountScope, actionRequest.track.id);
+      : removeTrackDownload(accountScope, actionRequest.track.id, downloadOwners);
     void operation
       .then(async () => {
         await refreshOfflineAutoBrowse();
@@ -428,12 +426,16 @@ export default function TrackActionsHost() {
 
   const albumRoute = request === null ? null : trackAlbumRoute(request.track);
   const artistRoute = request === null ? null : trackArtistRoute(request.track);
-  const individuallyDownloaded =
-    request !== null
-    && accountScope !== null
-    && offlineSnapshot.hydrated
-    && offlineSnapshot.scope === accountScope
-    && offlineSnapshot.manifest?.tracks[request.track.id]?.individualDownload === true;
+  const downloadOwners = trackDownloadOwners(
+    request === null
+      || accountScope === null
+      || !offlineSnapshot.hydrated
+      || offlineSnapshot.scope !== accountScope
+      ? undefined
+      : offlineSnapshot.manifest?.tracks[request.track.id],
+  );
+  // "Download entfernen" also covers songs kept only by "Lieblingstitel automatisch offline".
+  const individuallyDownloaded = downloadOwners.individual || downloadOwners.likedAuto;
   const actionRows: Record<TrackActionId, TrackActionRowProps> = {
     'play-next': {
       testID: 'track-action-play-next',

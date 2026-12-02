@@ -166,6 +166,10 @@ vi.mock('../offline/runtime', () => ({
   downloadTrackForOffline: vi.fn(),
   removeOfflineTrack: vi.fn(),
 }));
+vi.mock('../offline/trackDownloadRemoval', () => ({
+  removeTrackDownload: vi.fn(),
+  trackDownloadOwners: () => ({ individual: false, likedAuto: false }),
+}));
 vi.mock('../player/browseTree', () => ({
   refreshBrowseTree: vi.fn(),
   refreshOfflineBrowseTree: vi.fn(),

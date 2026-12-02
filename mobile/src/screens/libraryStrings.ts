@@ -248,6 +248,8 @@ const catalogs = {
       collectionDownloading: 'Wird heruntergeladen…',
       collectionDownloadFailed: 'Download fehlgeschlagen.',
       collectionRemoveFailed: 'Downloads konnten nicht entfernt werden.',
+      collectionAutoOfflineKept:
+        '„Lieblingstitel automatisch offline“ hält diese Titel weiter offline. Ausschalten in den Speicher-Einstellungen oder einzeln über ⋯ → „Song-Download entfernen“.',
     },
   },
   en: {
@@ -496,6 +498,8 @@ const catalogs = {
       collectionDownloading: 'Downloading…',
       collectionDownloadFailed: 'Download failed.',
       collectionRemoveFailed: 'Could not remove downloads.',
+      collectionAutoOfflineKept:
+        '“Keep liked songs offline” still keeps these songs on the device. Turn it off in storage settings, or remove single songs via ⋯ → “Remove track download”.',
     },
   },
 } satisfies Record<AppLocale, object>;
