@@ -95,7 +95,12 @@ internal object LoggeRythmReleaseNotifyScheduler {
       INTERVAL_HOURS, TimeUnit.HOURS,
       FLEX_HOURS, TimeUnit.HOURS,
     )
-      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+      .setConstraints(
+        Constraints.Builder()
+          .setRequiredNetworkType(NetworkType.CONNECTED)
+          .setRequiresBatteryNotLow(true)
+          .build(),
+      )
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, MIN_BACKOFF_MS, TimeUnit.MILLISECONDS)
       .build()
     WorkManager.getInstance(context.applicationContext)

@@ -47,6 +47,7 @@ function nativeModule(): LoggeRythmPlayerNativeModule {
     setBrowseTree: vi.fn(async () => undefined),
     clearPersistedState: vi.fn(async () => undefined),
     clearCache: vi.fn(async () => undefined),
+    getSnapshot: vi.fn(async () => undefined),
     claimPlaybackEvents: vi.fn(async () => ''),
     ackPlaybackEvent: vi.fn(async () => undefined),
     retryPlaybackEvent: vi.fn(async () => undefined),
@@ -156,6 +157,7 @@ describe('first-party player hooks', () => {
       listeners.get(NATIVE_SNAPSHOT_EVENT)?.({
         snapshotJson: JSON.stringify({
           schemaVersion: 1,
+          snapshotRevision: 1,
           playbackState: 'ready',
           playWhenReady: true,
           isPlaying: true,

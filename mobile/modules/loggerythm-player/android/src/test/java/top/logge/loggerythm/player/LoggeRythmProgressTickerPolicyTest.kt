@@ -1,5 +1,6 @@
 package top.logge.loggerythm.player
 
+import androidx.media3.common.Player
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,6 +20,39 @@ class LoggeRythmProgressTickerPolicyTest {
   fun intervalIsApproximatelyOneSecond() {
     assertTrue(LoggeRythmProgressTickerPolicy.INTERVAL_MS in 900L..1_100L)
   }
+
+  @Test
+  fun loadingAndPlayStateBatchesOnlyNeedTheSmallProgressPayload() {
+    assertFalse(full(Player.EVENT_IS_LOADING_CHANGED))
+    assertFalse(full(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED))
+    assertFalse(full(Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED))
+  }
+
+  @Test
+  fun queueMetadataModeAndErrorChangesAlwaysNeedTheFullSnapshot() {
+    for (event in listOf(
+      Player.EVENT_TIMELINE_CHANGED,
+      Player.EVENT_MEDIA_ITEM_TRANSITION,
+      Player.EVENT_MEDIA_METADATA_CHANGED,
+      Player.EVENT_PLAYLIST_METADATA_CHANGED,
+      Player.EVENT_REPEAT_MODE_CHANGED,
+      Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+      Player.EVENT_PLAYER_ERROR,
+      Player.EVENT_POSITION_DISCONTINUITY,
+      Player.EVENT_PLAY_WHEN_READY_CHANGED,
+    )) {
+      assertTrue("event $event", full(event))
+      assertTrue("event $event mixed with loading", full(Player.EVENT_IS_LOADING_CHANGED, event))
+    }
+  }
+
+  @Test
+  fun anEmptyBatchFailsSafeToTheFullSnapshot() {
+    assertTrue(full())
+  }
+
+  private fun full(vararg events: Int): Boolean =
+    LoggeRythmProgressTickerPolicy.needsFullSnapshot(events.toList())
 
   private fun policy(
     listenerCount: Int = 1,

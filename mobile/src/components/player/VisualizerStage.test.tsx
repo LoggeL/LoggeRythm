@@ -15,6 +15,7 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('../../hooks/useReducedMotion', () => ({ useReducedMotion: () => false }));
+vi.mock('../../hooks/useAppIsActive', () => ({ useAppIsActive: () => true }));
 vi.mock('../../player/nativeAudioCraft', () => ({
   isNativeMethodAvailable: () => true,
   setVisualizerEnabled: vi.fn(),

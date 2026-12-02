@@ -102,12 +102,25 @@ values) and rejects cookie/header/auth/token/secret/password/session-like keys.
 The player event `LoggeRythmPlayerEvent` carries `{ eventJson }`. V1 emits only
 sanitized `error` and `media-item-transition` events.
 
+The full snapshot (queue with extras) goes out through `LoggeRythmPlayerSnapshot`
+only from Media3 `onEvents` batches that change more than progress, and from
+command results. Every full snapshot carries a monotonically increasing
+`snapshotRevision`. `getSnapshot()` returns the current one on request.
+
 While playback is active (or waiting in `buffering` with `playWhenReady`), a
-main-thread ticker emits the same sanitized snapshot approximately once per
-second through both `LoggeRythmPlayerSnapshot` and
-`LoggeRythmPlayerProgress`. The ticker exists only while at least one native
-event listener is registered and stops on pause, listener removal, and module
-invalidation.
+main-thread ticker emits a small `{ progressJson }` payload approximately once
+per second through `LoggeRythmPlayerProgress`: `schemaVersion`,
+`snapshotRevision` (latest built), `playbackState`, `isPlaying`, `positionMs`,
+`durationMs`, `bufferedPositionMs`, `currentIndex`, `currentItemId`,
+`queueLength`, `sleepTimer`, and `errorCode`. It never carries the queue.
+`onEvents` batches made only of loading/play-state changes are answered with
+the same payload. JS applies it to the held snapshot only when the current item
+and queue length match, and re-reads the full snapshot with `getSnapshot()`
+when they do not or when the revision is newer than the one it holds. The
+ticker keeps running with the screen off, because Connect position publishing
+and playback-error recovery read the position in the background. It exists only
+while at least one native event listener is registered and stops on pause,
+listener removal, and module invalidation.
 
 The browse-tree setter accepts exactly `{ "root": Node }`. A node requires
 `id` and `title`, and may contain `subtitle`, `artist`, `album`, `artworkUrl`,

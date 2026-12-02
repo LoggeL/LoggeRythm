@@ -9,7 +9,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -213,6 +215,12 @@ internal class LoggeRythmPlaybackJournalScheduler(
       OneTimeWorkRequest.Builder(LoggeRythmPlaybackJournalWorker::class.java)
         .addTag(workTag(slot))
         .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+        // The drain posts to the server; offline it would bind the media service and start
+        // Headless JS only to fail and re-arm every few minutes. The prearm protocol only needs
+        // this WorkSpec committed, not running, so waiting for a network keeps it intact.
+        .setConstraints(
+          Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
+        )
         .setBackoffCriteria(
           BackoffPolicy.EXPONENTIAL,
           MIN_BACKOFF_MS,

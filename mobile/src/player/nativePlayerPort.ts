@@ -45,6 +45,8 @@ import {
 
 export const NATIVE_SNAPSHOT_EVENT = 'LoggeRythmPlayerSnapshot';
 export const NATIVE_PLAYER_EVENT = 'LoggeRythmPlayerEvent';
+/** Small per-second payload (position, play state, current item); never carries the queue. */
+export const NATIVE_PROGRESS_EVENT = 'LoggeRythmPlayerProgress';
 
 export type NativePlayerCommandName =
   | 'setQueue'
@@ -120,6 +122,8 @@ export interface LoggeRythmPlayerNativeModule {
   setBrowseTree(treeJson: string): Promise<unknown>;
   clearPersistedState(): Promise<unknown>;
   clearCache(): Promise<unknown>;
+  /** Full `{ snapshotJson }`, read when a progress payload shows the held queue is stale. */
+  getSnapshot(): Promise<unknown>;
   claimPlaybackEvents(maxEvents: number, leaseMs: number): Promise<string>;
   ackPlaybackEvent(leaseId: string, eventId: string): Promise<unknown>;
   retryPlaybackEvent(
@@ -744,6 +748,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
   private readonly failures: PlayerNativeCommandError[] = [];
   private sessionBinding: Readonly<PlayerSessionBinding> | null = null;
   private disposed = false;
+  /**
+   * `snapshotRevision` of the native snapshot decoded last. Every decode is adopted as the
+   * authoritative state in the same turn, so this is the revision `authoritative` came from.
+   */
+  private nativeRevision: number | null = null;
+  private snapshotResyncInFlight = false;
   private readonly now: () => number;
 
   constructor(private readonly dependencies: NativePlayerPortDependencies) {
@@ -754,6 +764,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
       }),
       dependencies.emitter.addListener(NATIVE_PLAYER_EVENT, (payload) => {
         this.handleNativeEvent(payload);
+      }),
+      dependencies.emitter.addListener(NATIVE_PROGRESS_EVENT, (payload) => {
+        this.handleNativeProgress(payload);
       }),
     );
 
@@ -1690,6 +1703,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     if (!isRecord(raw) || raw.schemaVersion !== 1) {
       throw new TypeError('Native snapshot schema is unsupported');
     }
+    const snapshotRevision = exactSafeInteger(raw.snapshotRevision, 'snapshotRevision');
     const states = ['idle', 'buffering', 'ready', 'ended'] as const;
     if (!states.includes(raw.playbackState as typeof states[number])) {
       throw new TypeError('Native playback state is invalid');
@@ -1802,6 +1816,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     const playbackState = raw.errorCode === null
       ? raw.playbackState as PlaybackState
       : PlaybackState.Error;
+    this.nativeRevision = snapshotRevision;
     return nextSnapshot(fallback, {
       isSetup: true,
       queue: stableQueue,
@@ -1837,6 +1852,112 @@ export class NativeBackedPlayerPort implements PlayerPort {
     } catch {
       this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
     }
+  }
+
+  /**
+   * Applies the native 1 Hz progress payload to the authoritative snapshot without touching
+   * the queue. The payload is checked against the held queue first: when native built a newer
+   * full snapshot than the one held (revision), or its current item/queue length disagree,
+   * the full snapshot is re-read; a misaligned position is never applied to the wrong item.
+   */
+  private handleNativeProgress(payload: unknown): void {
+    if (this.disposed) return;
+    try {
+      if (!isRecord(payload) || typeof payload.progressJson !== 'string') {
+        throw new TypeError('Native progress event is invalid');
+      }
+      const raw = parseJson(payload.progressJson, 'native progress');
+      if (!isRecord(raw) || raw.schemaVersion !== 1) {
+        throw new TypeError('Native progress schema is unsupported');
+      }
+      requireExactKeys(raw, [
+        'schemaVersion',
+        'snapshotRevision',
+        'playbackState',
+        'isPlaying',
+        'positionMs',
+        'durationMs',
+        'bufferedPositionMs',
+        'currentIndex',
+        'currentItemId',
+        'queueLength',
+        'sleepTimer',
+        'errorCode',
+      ], 'Native progress');
+      const revision = exactSafeInteger(raw.snapshotRevision, 'progress snapshotRevision');
+      const states = ['idle', 'buffering', 'ready', 'ended'] as const;
+      if (!states.includes(raw.playbackState as typeof states[number])) {
+        throw new TypeError('Native progress playback state is invalid');
+      }
+      if (typeof raw.isPlaying !== 'boolean') {
+        throw new TypeError('Native progress playing flag is invalid');
+      }
+      const positionMs = exactInteger(raw.positionMs, 'progress positionMs') as number;
+      const durationMs = exactInteger(raw.durationMs, 'progress durationMs', true);
+      const bufferedMs = exactInteger(raw.bufferedPositionMs, 'progress bufferedPositionMs') as number;
+      const queueLength = exactInteger(raw.queueLength, 'progress queueLength') as number;
+      if (queueLength > 2_000) throw new TypeError('Native progress queue length is invalid');
+      const currentIndex = exactInteger(raw.currentIndex, 'progress currentIndex', true);
+      const currentItemId = raw.currentItemId === null
+        ? null
+        : requireMediaId(raw.currentItemId, 'progress currentItemId');
+      if ((currentIndex === null) !== (currentItemId === null)) {
+        throw new Error('Native progress index and item ID must both be null or non-null');
+      }
+      if (currentIndex !== null) requireQueueIndex(currentIndex, queueLength, 'Native progress');
+      if (raw.errorCode !== null && typeof raw.errorCode !== 'string') {
+        throw new TypeError('Native progress error code is invalid');
+      }
+
+      const base = this.authoritative;
+      const aligned = queueLength === base.queue.length
+        && currentIndex === base.activeIndex
+        && (currentIndex === null || base.queue[currentIndex].mediaId === currentItemId);
+      if (!aligned || revision !== this.nativeRevision) this.requestSnapshotResync();
+      if (!aligned) return;
+
+      const decodedSleepTimer = decodeNativeSleepTimer(raw.sleepTimer, base.queue.length);
+      this.authoritative = nextSnapshot(base, {
+        playbackState: raw.errorCode === null
+          ? raw.playbackState as PlaybackState
+          : PlaybackState.Error,
+        isPlaying: raw.isPlaying,
+        progress: {
+          position: millisecondsToSeconds(positionMs),
+          duration: durationMs === null ? 0 : millisecondsToSeconds(durationMs),
+          buffered: millisecondsToSeconds(bufferedMs),
+          cached: 0,
+        },
+        sleepTimer: sleepTimersEqual(decodedSleepTimer, base.sleepTimer)
+          ? base.sleepTimer
+          : decodedSleepTimer,
+      });
+      this.recomputeVisible();
+    } catch {
+      this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
+    }
+  }
+
+  /** One full-snapshot re-read at a time, ordered behind any queued command. */
+  private requestSnapshotResync(): void {
+    if (this.snapshotResyncInFlight || this.disposed) return;
+    this.snapshotResyncInFlight = true;
+    const release = () => {
+      this.snapshotResyncInFlight = false;
+    };
+    // A failed re-read is already reported through recordFailure (CommandRejected); the
+    // returned rejection only mirrors it, so both outcomes just release the guard.
+    this.scheduleAwaitable(
+      'resyncSnapshot',
+      () => this.dependencies.nativeModule.getSnapshot(),
+      (result) => {
+        const fromNative = this.snapshotFromResult(result, this.authoritative);
+        if (fromNative === null) throw new TypeError('Native snapshot re-read returned no snapshot');
+        this.authoritative = fromNative;
+        this.recomputeVisible();
+      },
+      false,
+    ).then(release, release);
   }
 
   private handleNativeEvent(payload: unknown): void {

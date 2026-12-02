@@ -2903,7 +2903,10 @@ internal class LoggeRythmPersistedPlayerCoordinator(
 
   companion object {
     private const val SAVE_DEBOUNCE_MS = 300L
-    private const val POSITION_HEARTBEAT_MS = 15_000L
+    // Pause, play/pause changes, transitions, seeks and ended/idle already save at once; the
+    // heartbeat only bounds position loss after a hard process kill during steady playback.
+    // Each save re-encodes and re-encrypts the whole queue state with two fsyncs.
+    private const val POSITION_HEARTBEAT_MS = 60_000L
     private const val SLEEP_FADE_TICK_MS = 250L
     private const val PLAYBACK_EVENT_DISPATCH_RETRY_MS = 5_000L
     private const val PLAYBACK_EVENT_MAX_RETRY_DELAY_MS = 5L * 60L * 1_000L

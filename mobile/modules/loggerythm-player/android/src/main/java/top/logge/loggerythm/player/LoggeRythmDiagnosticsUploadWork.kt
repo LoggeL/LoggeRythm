@@ -33,6 +33,12 @@ import java.util.concurrent.atomic.AtomicReference
 internal object LoggeRythmDiagnosticsUploadScheduler {
   internal const val WORK_NAME = "top.logge.loggerythm.player.DIAGNOSTICS_UPLOAD"
   internal const val MIN_BACKOFF_MS = 30_000L
+  /**
+   * Batching window: findings stored in a burst (mixer health can report once a minute) go out
+   * in one run and one Headless JS start instead of one each. The outbox keeps every event
+   * durably meanwhile, and foreground passes still upload directly.
+   */
+  internal const val BATCH_DELAY_MINUTES = 15L
 
   /** Every request, also those KEEP ignored while a run was in progress (same process). */
   private val requests = AtomicLong(0)
@@ -54,7 +60,13 @@ internal object LoggeRythmDiagnosticsUploadScheduler {
 
   private fun request(): OneTimeWorkRequest =
     OneTimeWorkRequest.Builder(LoggeRythmDiagnosticsUploadWorker::class.java)
-      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+      .setInitialDelay(BATCH_DELAY_MINUTES, TimeUnit.MINUTES)
+      .setConstraints(
+        Constraints.Builder()
+          .setRequiredNetworkType(NetworkType.CONNECTED)
+          .setRequiresBatteryNotLow(true)
+          .build(),
+      )
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, MIN_BACKOFF_MS, TimeUnit.MILLISECONDS)
       .build()
 }

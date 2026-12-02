@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NATIVE_COMMAND_TRANSLATION,
   NATIVE_PLAYER_EVENT,
+  NATIVE_PROGRESS_EVENT,
   NATIVE_SNAPSHOT_EVENT,
   createNativePlayerPort,
   mapBrowseTreeToNative,
@@ -56,6 +57,7 @@ function nativeModule(overrides: Partial<LoggeRythmPlayerNativeModule> = {}) {
     setBrowseTree: vi.fn(async () => undefined),
     clearPersistedState: vi.fn(async () => undefined),
     clearCache: vi.fn(async () => undefined),
+    getSnapshot: vi.fn(async () => undefined),
     claimPlaybackEvents: vi.fn(async () => ''),
     ackPlaybackEvent: vi.fn(async () => undefined),
     retryPlaybackEvent: vi.fn(async () => undefined),
@@ -104,11 +106,13 @@ function nativeSnapshot(
     shuffleEnabled?: unknown;
     autoRadioEnabled?: unknown;
     sleepTimer?: unknown;
+    snapshotRevision?: number;
   } = {},
 ): string {
   const currentIndex = options.currentIndex === undefined ? 0 : options.currentIndex;
   return JSON.stringify({
     schemaVersion: 1,
+    snapshotRevision: options.snapshotRevision ?? 1,
     playbackState: ids.length === 0 ? 'idle' : 'ready',
     playWhenReady: options.isPlaying ?? false,
     isPlaying: options.isPlaying ?? false,
@@ -136,6 +140,35 @@ function nativeSnapshot(
     })),
     errorCode: null,
   });
+}
+
+function nativeProgress(options: {
+  snapshotRevision?: number;
+  positionMs?: number;
+  isPlaying?: boolean;
+  currentIndex?: number | null;
+  currentItemId?: string | null;
+  queueLength?: number;
+  sleepTimer?: unknown;
+  extra?: Record<string, unknown>;
+} = {}): { progressJson: string } {
+  return {
+    progressJson: JSON.stringify({
+      schemaVersion: 1,
+      snapshotRevision: options.snapshotRevision ?? 1,
+      playbackState: 'ready',
+      isPlaying: options.isPlaying ?? true,
+      positionMs: options.positionMs ?? 0,
+      durationMs: 12_500,
+      bufferedPositionMs: 9_000,
+      currentIndex: options.currentIndex === undefined ? 0 : options.currentIndex,
+      currentItemId: options.currentItemId === undefined ? 'one' : options.currentItemId,
+      queueLength: options.queueLength ?? 2,
+      sleepTimer: options.sleepTimer ?? null,
+      errorCode: null,
+      ...options.extra,
+    }),
+  };
 }
 
 describe('NativeBackedPlayerPort', () => {
@@ -576,6 +609,115 @@ describe('NativeBackedPlayerPort', () => {
       { mediaId: 'one', position: 2, duration: 12.5, timestamp: 123_456 },
     ]);
     expect(JSON.stringify(progress)).not.toContain('Cookie');
+    port.dispose();
+  });
+
+  it('applies the small progress payload without re-decoding or replacing the queue', () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter, now: () => 42 });
+    const progress: unknown[] = [];
+    port.addEventListener(Event.PlaybackProgressUpdated, (event) => progress.push(event));
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { positionMs: 1_000, isPlaying: true }),
+    });
+    const before = port.getSnapshot();
+
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({
+      positionMs: 2_500,
+      sleepTimer: { type: 'time', remainingMs: 60_000, fadeOutMs: 5_000 },
+    }));
+
+    const after = port.getSnapshot();
+    expect(after.queue).toBe(before.queue);
+    expect(after.queuePersistence).toBe(before.queuePersistence);
+    expect(after.progress).toEqual({ position: 2.5, duration: 12.5, buffered: 9, cached: 0 });
+    expect(after.isPlaying).toBe(true);
+    expect(after.sleepTimer).toEqual({ type: 'time', remainingSeconds: 60, fadeOutSeconds: 5 });
+    expect(progress.at(-1)).toEqual({ mediaId: 'one', position: 2.5, duration: 12.5, timestamp: 42 });
+    expect(module.getSnapshot).not.toHaveBeenCalled();
+    port.dispose();
+  });
+
+  it('re-reads the full snapshot once when progress reports a newer native revision', async () => {
+    const reread = deferred<unknown>();
+    const module = nativeModule({ getSnapshot: vi.fn(() => reread.promise) });
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { isPlaying: true, snapshotRevision: 4 }),
+    });
+
+    // Same current item: the position is still applied while the queue is re-read.
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ snapshotRevision: 5, positionMs: 3_000 }));
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ snapshotRevision: 5, positionMs: 4_000 }));
+    await Promise.resolve();
+    expect(port.getSnapshot().progress.position).toBe(4);
+    expect(module.getSnapshot).toHaveBeenCalledTimes(1);
+
+    reread.resolve({
+      snapshotJson: nativeSnapshot(['one', 'two', 'three'], {
+        isPlaying: true,
+        positionMs: 4_000,
+        snapshotRevision: 6,
+      }),
+    });
+    await port.flush();
+    expect(port.getQueue().map((item) => item.mediaId)).toEqual(['one', 'two', 'three']);
+
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({
+      snapshotRevision: 6,
+      positionMs: 5_000,
+      queueLength: 3,
+    }));
+    await Promise.resolve();
+    expect(port.getSnapshot().progress.position).toBe(5);
+    expect(module.getSnapshot).toHaveBeenCalledTimes(1);
+    port.dispose();
+  });
+
+  it('never applies a position to a different current item and re-reads the queue instead', async () => {
+    const module = nativeModule({
+      getSnapshot: vi.fn(async () => ({
+        snapshotJson: nativeSnapshot(['one', 'two'], {
+          currentIndex: 1,
+          positionMs: 700,
+          isPlaying: true,
+          snapshotRevision: 2,
+        }),
+      })),
+    });
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { positionMs: 9_000, isPlaying: true }),
+    });
+
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({
+      currentIndex: 1,
+      currentItemId: 'two',
+      positionMs: 500,
+    }));
+    expect(port.getSnapshot().activeIndex).toBe(0);
+    expect(port.getSnapshot().progress.position).toBe(9);
+
+    await port.flush();
+    expect(module.getSnapshot).toHaveBeenCalledTimes(1);
+    expect(port.getSnapshot().activeIndex).toBe(1);
+    expect(port.getSnapshot().progress.position).toBe(0.7);
+    port.dispose();
+  });
+
+  it('rejects malformed progress payloads loudly with the generic playback error', () => {
+    const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, { snapshotJson: nativeSnapshot(['one', 'two']) });
+    const errors: unknown[] = [];
+    port.addEventListener(Event.PlaybackError, (event) => errors.push(event));
+
+    emitter.emit(NATIVE_PROGRESS_EVENT, { snapshotJson: nativeSnapshot(['one', 'two']) });
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ extra: { queue: [] } }));
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ extra: { positionMs: -1 } }));
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ currentItemId: null }));
+
+    expect(errors).toHaveLength(4);
+    expect(port.getSnapshot().progress.position).toBe(0);
     port.dispose();
   });
 
