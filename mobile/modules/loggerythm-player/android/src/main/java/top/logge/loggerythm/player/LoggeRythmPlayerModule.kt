@@ -700,6 +700,66 @@ class LoggeRythmPlayerModule(
   }
 
   @ReactMethod
+  fun shareLyricsCard(
+    lines: ReadableArray,
+    title: String,
+    artist: String,
+    backgroundColor: String,
+    shareText: String,
+    chooserTitle: String,
+    promise: Promise,
+  ) {
+    if (invalidated.get()) {
+      reject(promise, PlayerProtocolException("player-module-invalidated"))
+      return
+    }
+    val spec = try {
+      val rawLines = (0 until lines.size()).map { index ->
+        if (lines.getType(index) != ReadableType.String) {
+          throw LoggeRythmShareCardException("share-card-line-invalid")
+        }
+        lines.getString(index)
+      }
+      LyricsShareCardSpec.parse(rawLines, title, artist, backgroundColor, shareText, chooserTitle)
+    } catch (error: Exception) {
+      reject(promise, error)
+      return
+    }
+    try {
+      artworkExecutor.execute {
+        val rendered = runCatching {
+          LoggeRythmLyricsShareCard.renderToUri(reactApplicationContext, spec)
+        }
+        mainHandler.post {
+          rendered.fold(
+            onSuccess = { uri ->
+              val activity = reactApplicationContext.currentActivity
+              if (activity == null) {
+                reject(promise, LoggeRythmShareCardException("share-card-activity-unavailable"))
+                return@fold
+              }
+              runCatching { LoggeRythmLyricsShareCard.openShareSheet(activity, uri, spec) }
+                .fold(
+                  onSuccess = { promise.resolve(null) },
+                  onFailure = { error ->
+                    android.util.Log.e(NAME, "Lyrics share sheet failed", error)
+                    reject(promise, LoggeRythmShareCardException("share-card-chooser-failed"))
+                  },
+                )
+            },
+            onFailure = { error ->
+              android.util.Log.e(NAME, "Lyrics share card render failed", error)
+              reject(promise, error)
+            },
+          )
+        }
+      }
+    } catch (error: Exception) {
+      reject(promise, error)
+    }
+  }
+
+  @ReactMethod
   fun extractArtworkPalette(uri: String, promise: Promise) {
     if (invalidated.get()) {
       reject(promise, PlayerProtocolException("player-module-invalidated"))
@@ -1682,6 +1742,7 @@ class LoggeRythmPlayerModule(
       is LoggeRythmAudioEffectException -> error.code.takeIf(SAFE_CODE::matches)
       is LoggeRythmAudioOutputException -> error.code.takeIf(SAFE_CODE::matches)
       is LoggeRythmVisualizerException -> error.code.takeIf(SAFE_CODE::matches)
+      is LoggeRythmShareCardException -> error.code.takeIf(SAFE_CODE::matches)
       else -> null
     } ?: "player-operation-failed"
     promise.reject(code, "Player operation failed: $code")

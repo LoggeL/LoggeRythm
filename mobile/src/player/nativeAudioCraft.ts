@@ -261,6 +261,27 @@ export function extractArtworkPalette(uri: string): Promise<ArtworkPalette> {
   return requireMethod('extractArtworkPalette')(trimmed);
 }
 
+export interface LyricsShareCardRequest {
+  lines: readonly string[];
+  title: string;
+  artist: string;
+  /** `#rrggbb`, cover-derived. */
+  backgroundColor: string;
+  shareText: string;
+  chooserTitle: string;
+}
+
+export function shareLyricsCardNative(request: LyricsShareCardRequest): Promise<void> {
+  return requireMethod('shareLyricsCard')(
+    [...request.lines],
+    request.title,
+    request.artist,
+    request.backgroundColor,
+    request.shareText,
+    request.chooserTitle,
+  );
+}
+
 export function setVisualizerEnabled(enabled: boolean): Promise<VisualizerState> {
   return requireMethod('setVisualizerEnabled')(enabled);
 }

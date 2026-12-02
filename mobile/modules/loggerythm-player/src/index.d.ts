@@ -236,6 +236,15 @@ export interface LoggeRythmPlayerNativeSpec {
   // Wave 1 native extensions
   performHaptic(style: HapticStyle): Promise<HapticResult>;
   extractArtworkPalette(uri: string): Promise<ArtworkPaletteResult>;
+  /** Render the lyrics share card PNG natively and open the Android share sheet. */
+  shareLyricsCard(
+    lines: string[],
+    title: string,
+    artist: string,
+    backgroundColor: string,
+    shareText: string,
+    chooserTitle: string,
+  ): Promise<void>;
   getAudioSessionId(): Promise<number>;
   getEqualizerState(): Promise<EqualizerState>;
   setEqualizerEnabled(enabled: boolean): Promise<EqualizerState>;

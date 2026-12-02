@@ -26,6 +26,16 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Lyrics share cards: cache/share-cards only, never exported, read grant per share. -->
+        <provider
+            android:name=".LoggeRythmShareCardProvider"
+            android:authorities="${applicationId}.loggerythm.sharecards"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/loggerythm_share_card_paths" />
+        </provider>
         <service
             android:name=".LoggeRythmPlaybackEventHeadlessService"
             android:exported="false" />

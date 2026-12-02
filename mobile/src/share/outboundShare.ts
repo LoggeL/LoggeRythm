@@ -1,5 +1,5 @@
 import { Share } from 'react-native';
-import type { DeezerId, LyricsLine, Track } from '../api/types';
+import type { DeezerId, Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getCurrentApiBase } from '../config';
 import { strings } from '../localization';
@@ -45,25 +45,6 @@ export function buildPlaylistShareUrl(playlistId: number): string {
   return `${requireOrigin()}/playlist/${encodeURIComponent(String(playlistId))}`;
 }
 
-export function formatLyricQuoteExcerpt(
-  lines: readonly LyricsLine[],
-  index: number,
-): string {
-  if (!Number.isInteger(index) || index < 0 || index >= lines.length) {
-    throw new RangeError(`Lyric quote index ${String(index)} is out of bounds`);
-  }
-  const selected = lines[index].text.trim();
-  if (selected.length === 0) {
-    throw new Error('Cannot share an empty instrumental lyric line');
-  }
-  const excerpt = [selected];
-  const next = lines[index + 1]?.text.trim() ?? '';
-  if (next.length > 0) {
-    excerpt.push(next);
-  }
-  return excerpt.join('\n');
-}
-
 export async function shareTrack(track: Track): Promise<void> {
   const url = buildTrackShareUrl(track);
   const artist = trackArtistLabel(track);
@@ -101,21 +82,6 @@ export async function sharePlaylist(playlistId: number, name: string): Promise<v
   await Share.share({
     title: name,
     message: strings.share.playlistMessage(name, url),
-    url,
-  });
-}
-
-export async function shareLyricQuote(
-  track: Track,
-  lines: readonly LyricsLine[],
-  index: number,
-): Promise<void> {
-  const quote = formatLyricQuoteExcerpt(lines, index);
-  const url = buildTrackShareUrl(track);
-  const artist = trackArtistLabel(track);
-  await Share.share({
-    title: track.title,
-    message: strings.share.lyricQuoteMessage(quote, track.title, artist, url),
     url,
   });
 }

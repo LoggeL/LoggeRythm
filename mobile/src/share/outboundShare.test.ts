@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LyricsLine, Track } from '../api/types';
+import type { Track } from '../api/types';
 import {
   buildAlbumShareUrl,
   buildArtistShareUrl,
   buildPlaylistShareUrl,
   buildTrackShareUrl,
-  formatLyricQuoteExcerpt,
   shareAlbum,
   shareArtist,
-  shareLyricQuote,
   sharePlaylist,
   shareTrack,
 } from './outboundShare';
@@ -83,23 +81,6 @@ describe('outboundShare', () => {
     await sharePlaylist(42, 'Night Drive');
     expect(mocks.share).toHaveBeenLastCalledWith(expect.objectContaining({
       url: 'https://music.example.test/playlist/42',
-    }));
-  });
-
-  it('formats a lyric quote card with the tapped line and following context line', async () => {
-    const lines: LyricsLine[] = [
-      { t: 10, text: 'Work it harder' },
-      { t: 14, text: 'Make it better' },
-      { t: 18, text: '' },
-    ];
-    expect(formatLyricQuoteExcerpt(lines, 0)).toBe('Work it harder\nMake it better');
-    expect(formatLyricQuoteExcerpt(lines, 1)).toBe('Make it better');
-    expect(() => formatLyricQuoteExcerpt(lines, 2)).toThrow('instrumental');
-
-    await shareLyricQuote(track, lines, 0);
-    expect(mocks.share).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Work it harder\nMake it better'),
-      url: 'https://music.example.test/album/302127',
     }));
   });
 });
