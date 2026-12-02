@@ -575,9 +575,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7_pro
-          # Always a fresh AVD and a cold boot. A cached AVD snapshot (tried in #17) left the
-          # emulator's audio HAL failing every pcmWrite after the snapshot load, so playback
-          # stalled and the player's instrumented tests timed out.
+          # Always a fresh AVD and a cold boot. A cached AVD snapshot (tried in #17) saved about a
+          # minute of boot, but its runs failed and the snapshot was never shown to be safe, so it
+          # stays out. The emulator's audio HAL logs pcmWrite failures on cold boots as well; they
+          # are not a test failure signal.
           # SwiftShader's GLES renderer segfaults in its RenderThread on the
           # Homebox CPU (Ryzen 7 8845HS); ANGLE on SwiftShader Vulkan boots.
           emulator-options: ${{ runner.environment == 'self-hosted' && '-no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}

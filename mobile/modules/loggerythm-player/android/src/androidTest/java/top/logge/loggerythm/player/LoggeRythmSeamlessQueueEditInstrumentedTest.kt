@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -110,8 +111,8 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       }
       awaitPlayingAtLeast(connected, expectedMediaId = "queue:b", minPosMs = 800L)
 
-      val controllerObserver = ContinuityObserver()
-      val exoObserver = ContinuityObserver()
+      val controllerObserver = ContinuityObserver("controller")
+      val exoObserver = ContinuityObserver("exo")
       val audioObserver = AudioPipelineObserver()
       onLooper(connected.handler) {
         connected.controller.addListener(controllerObserver)
@@ -356,18 +357,22 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
           PlayerCommand.RemoveQueueItems(fromIndex = 0, toIndex = 1),
         )
       }
+      // The MediaController masks the removal and reports queue:c (and extrapolates its position)
+      // before the service has applied it. On a loaded emulator the service's main thread can lag
+      // by hundreds of milliseconds, so wait for the live ExoPlayer itself before judging it.
+      awaitObserved(
+        "Removing active track must emit an intentional ExoPlayer transition to queue:c with " +
+          "DISCONTINUITY_REASON_REMOVE",
+        exoObserver,
+        controllerObserver,
+      ) {
+        it.transitionIds.contains("queue:c") &&
+          it.discontinuityReasons.contains(Player.DISCONTINUITY_REASON_REMOVE)
+      }
       awaitPlayingAtLeast(connected, expectedMediaId = "queue:c", minPosMs = 150L)
       val afterActiveRemove = readPlayerState(connected)
       assertEquals("queue:c", afterActiveRemove.mediaId)
       assertEquals(0, afterActiveRemove.index)
-      assertTrue(
-        "Removing active track must emit an intentional ExoPlayer transition to queue:c",
-        exoObserver.transitionIds.contains("queue:c"),
-      )
-      assertTrue(
-        "Removing active track must emit an intentional ExoPlayer DISCONTINUITY_REASON_REMOVE",
-        exoObserver.discontinuityReasons.contains(Player.DISCONTINUITY_REASON_REMOVE),
-      )
 
       onLooper(connected.handler) {
         connected.controller.removeListener(controllerObserver)
@@ -391,7 +396,7 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     val connected = connectController()
     try {
       bindPersistenceOnMain(binding)
-      val observer = ContinuityObserver()
+      val observer = ContinuityObserver("exo")
       instrumentation.runOnMainSync {
         LoggeRythmAudioCraftServiceBridge.requireControl().setCrossfadeConfig(true, 4.0)
         assertTrue(LoggeRythmExoPlayerObservationHook.addListeners(observer, AudioPipelineObserver()))
@@ -572,6 +577,23 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     throw AssertionError("Timed out waiting for queue $expected; got $last")
   }
 
+  private fun awaitObserved(
+    description: String,
+    observer: ContinuityObserver,
+    controllerObserver: ContinuityObserver,
+    condition: (ContinuityObserver) -> Boolean,
+  ) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
+    while (System.nanoTime() < deadline) {
+      if (condition(observer)) return
+      Thread.sleep(POLL_MS)
+    }
+    throw AssertionError(
+      "$description; timed out after ${TIMEOUT_SECONDS}s with exo=${observer.describe()} " +
+        "controller=${controllerObserver.describe()}",
+    )
+  }
+
   private fun awaitServiceStopped() {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
     while (System.nanoTime() < deadline) {
@@ -601,24 +623,31 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     return value.get()
   }
 
-  private class ContinuityObserver : Player.Listener {
+  private class ContinuityObserver(private val name: String) : Player.Listener {
     val bufferingCount = AtomicInteger(0)
     val isPlayingFalseCount = AtomicInteger(0)
     val discontinuityReasons = CopyOnWriteArrayList<Int>()
     val transitionIds = CopyOnWriteArrayList<String>()
 
     fun reset() {
+      Log.i(LOG_TAG, "$name: reset")
       bufferingCount.set(0)
       isPlayingFalseCount.set(0)
       discontinuityReasons.clear()
       transitionIds.clear()
     }
 
+    fun describe(): String =
+      "{transitions=$transitionIds discontinuities=$discontinuityReasons " +
+        "buffering=${bufferingCount.get()} isPlayingFalse=${isPlayingFalseCount.get()}}"
+
     override fun onPlaybackStateChanged(playbackState: Int) {
+      Log.i(LOG_TAG, "$name: playbackState=$playbackState")
       if (playbackState == Player.STATE_BUFFERING) bufferingCount.incrementAndGet()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+      Log.i(LOG_TAG, "$name: isPlaying=$isPlaying")
       if (!isPlaying) isPlayingFalseCount.incrementAndGet()
     }
 
@@ -627,10 +656,16 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       newPosition: Player.PositionInfo,
       reason: Int,
     ) {
+      Log.i(
+        LOG_TAG,
+        "$name: discontinuity reason=$reason ${oldPosition.mediaItem?.mediaId}@${oldPosition.positionMs}" +
+          " -> ${newPosition.mediaItem?.mediaId}@${newPosition.positionMs}",
+      )
       discontinuityReasons += reason
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      Log.i(LOG_TAG, "$name: transition to ${mediaItem?.mediaId} reason=$reason")
       transitionIds += (mediaItem?.mediaId ?: "<null>")
     }
   }
@@ -693,5 +728,6 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
   private companion object {
     const val TIMEOUT_SECONDS = 15L
     const val POLL_MS = 50L
+    const val LOG_TAG = "SeamlessQueueEditTest"
   }
 }
