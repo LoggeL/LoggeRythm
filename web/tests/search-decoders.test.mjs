@@ -14,6 +14,9 @@ const resolver = registerHooks({
     if (specifier === "@/lib/sendToFriend") {
       return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
     }
+    if (specifier === "@/lib/exhibition/contract") {
+      return nextResolve(new URL("../src/lib/exhibition/contract.ts", import.meta.url).href, context);
+    }
     return nextResolve(specifier, context);
   },
 });

@@ -71,6 +71,12 @@ import {
   type SendItemRequest,
 } from "@/lib/sendToFriend";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
+import {
+  decodeWrappedExhibition,
+  decodeWrappedYears,
+  type WrappedExhibition,
+  type WrappedYears,
+} from "@/lib/exhibition/contract";
 
 const BASE = "/api";
 // Cold personalized discovery resolves many provider records before replying.
@@ -135,6 +141,17 @@ class ApiError extends Error {
 }
 
 type ApiRequestOptions = RequestInit & { timeoutMs?: number };
+
+/** Run a strict decoder on a 2xx payload; a contract violation surfaces as an ApiError naming the path. */
+function decodeOrThrow<T>(path: string, payload: unknown, decode: (raw: unknown) => T): T {
+  try {
+    return decode(payload);
+  } catch (cause) {
+    const error = new ApiError(200, `API ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, payload);
+    error.cause = cause;
+    throw error;
+  }
+}
 
 function isHtmlResponse(res: Response, text: string): boolean {
   if (res.headers.get("content-type")?.includes("text/html")) return true;
@@ -722,8 +739,16 @@ export const api = {
   stats: () => req<unknown>(`/me/stats`),
   statsInsights: (range: StatsInsightsRange = "30d") =>
     req<unknown>(`/me/stats/insights?range=${encodeURIComponent(range)}`),
-  statsWrapped: (range: StatsInsightsRange = "30d") =>
-    req<unknown>(`/me/stats/wrapped?range=${encodeURIComponent(range)}`),
+  /** Years with at least one play in `tz` (Hörjahr year chips). */
+  statsWrappedYears: async (tz: string): Promise<WrappedYears> => {
+    const path = `/me/stats/wrapped/years?tz=${encodeURIComponent(tz)}`;
+    return decodeOrThrow(path, await req<unknown>(path), decodeWrappedYears);
+  },
+  /** The Hörjahr exhibition of `year`, strictly decoded (§3.7). */
+  statsWrappedExhibition: async (year: number, tz: string): Promise<WrappedExhibition> => {
+    const path = `/me/stats/wrapped/exhibition?year=${encodeURIComponent(String(year))}&tz=${encodeURIComponent(tz)}`;
+    return decodeOrThrow(path, await req<unknown>(path, { timeoutMs: 120_000 }), decodeWrappedExhibition);
+  },
 
   // Track ids cached on the server (no Deezer re-fetch needed)
   cachedTracks: () => req<{ ids: string[] }>(`/cached-tracks`),

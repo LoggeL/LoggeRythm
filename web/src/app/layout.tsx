@@ -17,6 +17,8 @@ const geistMono = Geist_Mono({
 const displayFace = Bricolage_Grotesque({
   variable: "--font-display-face",
   subsets: ["latin"],
+  // The Hörjahr display numerals use the condensed width (wdth 75) and optical size.
+  axes: ["wdth", "opsz"],
 });
 
 export const metadata: Metadata = {
