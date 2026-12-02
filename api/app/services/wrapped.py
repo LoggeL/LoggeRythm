@@ -6,7 +6,8 @@ import math
 import mimetypes
 import os
 import re
-from collections import Counter, defaultdict
+import threading
+from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote, urlparse
@@ -18,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import config as app_config
-from ..db.models import Play, StoredTrack, User
+from ..db.models import ArtistMeta, FollowedArtist, Like, Play, StoredTrack, User
 from ..schemas.stats import InsightsRange, MAX_SAFE_WIRE_INTEGER
 from ..schemas.wrapped import (
     WrappedAura,
@@ -1005,21 +1006,107 @@ def _load_local_artwork(raw_url: str) -> tuple[bytes, str]:
     raise HTTPException(status_code=403, detail="Lokaler Bildpfad ist nicht freigegeben.")
 
 
-def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, str]:
-    """Load allowlisted cover or avatar image bytes for Canvas export without SSRF."""
-    if not raw_url:
-        raise HTTPException(status_code=403, detail="Artwork-URL darf nicht leer sein.")
+class _ArtworkLru:
+    """Process-wide, thread-safe LRU of artwork bytes (keyed by URL, byte-bounded)."""
 
-    is_avatar = bool(user.avatar_url) and raw_url == user.avatar_url
-    has_play_cover = (
+    def __init__(self, max_bytes: int) -> None:
+        self._max_bytes = max_bytes
+        self._entries: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._bytes = 0
+        self._lock = threading.Lock()
+
+    def get(self, url: str) -> tuple[bytes, str] | None:
+        with self._lock:
+            hit = self._entries.get(url)
+            if hit is not None:
+                self._entries.move_to_end(url)
+            return hit
+
+    def put(self, url: str, data: bytes, media_type: str) -> None:
+        if len(data) > self._max_bytes:
+            return
+        with self._lock:
+            previous = self._entries.pop(url, None)
+            if previous is not None:
+                self._bytes -= len(previous[0])
+            self._entries[url] = (data, media_type)
+            self._bytes += len(data)
+            while self._bytes > self._max_bytes:
+                _, (evicted, _) = self._entries.popitem(last=False)
+                self._bytes -= len(evicted)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._bytes = 0
+
+    @property
+    def size_bytes(self) -> int:
+        with self._lock:
+            return self._bytes
+
+
+ARTWORK_CACHE_MAX_BYTES = 64 * 1024 * 1024
+ARTWORK_CACHE = _ArtworkLru(ARTWORK_CACHE_MAX_BYTES)
+
+
+def artwork_url_is_immutable(raw_url: str) -> bool:
+    """Deezer CDN files are content-addressed and album image links are stable.
+
+    Only those are cached: local avatars, playlist covers and uploads keep
+    their URL when the file changes, and arbitrary hosts promise nothing.
+    """
+    host = (urlparse(raw_url).hostname or "").lower()
+    return host.endswith(".dzcdn.net") or host == "api.deezer.com"
+
+
+def _artwork_allowlisted(db: Session, user: User, raw_url: str) -> bool:
+    if user.avatar_url and raw_url == user.avatar_url:
+        return True
+    if (
+        db.scalar(select(Play.id).where(Play.user_id == user.id, Play.cover_url == raw_url).limit(1))
+        is not None
+    ):
+        return True
+    # Hörjahr portraits: a cached Deezer picture of an artist this user has played …
+    portrait_artist_ids = [
+        artist_id
+        for artist_id in db.scalars(
+            select(ArtistMeta.artist_id).where(ArtistMeta.picture_url == raw_url)
+        ).all()
+        if artist_id
+    ]
+    if portrait_artist_ids and (
         db.scalar(
             select(Play.id)
-            .where(Play.user_id == user.id, Play.cover_url == raw_url)
+            .where(Play.user_id == user.id, Play.artist_id.in_(portrait_artist_ids))
             .limit(1)
         )
         is not None
+    ):
+        return True
+    # … or the picture stored with one of the user's own follows / likes.
+    if (
+        db.scalar(
+            select(FollowedArtist.id)
+            .where(FollowedArtist.user_id == user.id, FollowedArtist.picture_url == raw_url)
+            .limit(1)
+        )
+        is not None
+    ):
+        return True
+    return (
+        db.scalar(select(Like.id).where(Like.user_id == user.id, Like.cover_url == raw_url).limit(1))
+        is not None
     )
-    if not (is_avatar or has_play_cover):
+
+
+def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, str]:
+    """Load allowlisted cover, portrait or avatar image bytes for Canvas export without SSRF."""
+    if not raw_url:
+        raise HTTPException(status_code=403, detail="Artwork-URL darf nicht leer sein.")
+
+    if not _artwork_allowlisted(db, user, raw_url):
         raise HTTPException(
             status_code=403,
             detail="Artwork-URL ist für das angemeldete Konto nicht freigegeben.",
@@ -1028,6 +1115,21 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
     if raw_url.startswith("/"):
         return _load_local_artwork(raw_url)
 
+    cacheable = artwork_url_is_immutable(raw_url)
+    if cacheable:
+        hit = ARTWORK_CACHE.get(raw_url)
+        if hit is not None:
+            return hit
+    data, media_type = fetch_remote_artwork(raw_url)
+    if cacheable:
+        ARTWORK_CACHE.put(raw_url, data, media_type)
+    return data, media_type
+
+
+def fetch_remote_artwork(
+    raw_url: str, *, timeout: float = _ARTWORK_FETCH_TIMEOUT_SEC
+) -> tuple[bytes, str]:
+    """Fetch an http(s) image (≤ 5 MB, image/* only); every failure raises HTTPException."""
     parsed = urlparse(raw_url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise HTTPException(
@@ -1036,7 +1138,7 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
         )
 
     try:
-        resp = requests.get(raw_url, timeout=_ARTWORK_FETCH_TIMEOUT_SEC, stream=True)
+        resp = requests.get(raw_url, timeout=timeout, stream=True)
     except requests.RequestException as exc:
         raise HTTPException(
             status_code=UPSTREAM_FAILURE_STATUS,

@@ -24,6 +24,7 @@ from app.db.models import (
     StoredTrack,
     TrackRequest,
     User,
+    WrappedSnapshot,
 )
 from app.db.session import Base
 from app.routers import profile
@@ -81,6 +82,18 @@ class AccountDeletionTests(unittest.TestCase):
                 Like(user_id=deleted.id, deezer_id="102", title="Liked track"),
                 FollowedArtist(user_id=deleted.id, artist_id="103", name="Followed"),
                 Play(user_id=deleted.id, deezer_id="104", title="Played track"),
+                WrappedSnapshot(
+                    user_id=deleted.id,
+                    year=2026,
+                    tz="Europe/Berlin",
+                    schema_version=1,
+                    watermark_max_id=1,
+                    watermark_count=1,
+                    built_local_date="2026-12-02",
+                    built_at=datetime(2026, 12, 2, 12, 0),
+                    snapshot_id="0" * 64,
+                    payload_json="{}",
+                ),
                 DiagnosticEvent(
                     user_id=deleted.id,
                     event_id=uuid.uuid4(),
@@ -186,6 +199,7 @@ class AccountDeletionTests(unittest.TestCase):
         self.assertEqual(self.count(Like), 0)
         self.assertEqual(self.count(FollowedArtist), 0)
         self.assertEqual(self.count(Play), 0)
+        self.assertEqual(self.count(WrappedSnapshot), 0)
         self.assertEqual(self.count(DiagnosticEvent), 0)
         self.assertEqual(self.count(TrackRequest), 0)
         surviving_stored = self.db.get(StoredTrack, "104")

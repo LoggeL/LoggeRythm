@@ -37,6 +37,7 @@ from ..db.models import (
     User,
     UserFollow,
     UserPlaybackState,
+    WrappedSnapshot,
 )
 from ..db.session import get_db
 from ..email_identity import find_user_by_email, normalize_email
@@ -279,6 +280,7 @@ def purge_user_account(db: Session, user: User) -> None:
         db.delete(session)
 
     db.execute(delete(Play).where(Play.user_id == user_id))
+    db.execute(delete(WrappedSnapshot).where(WrappedSnapshot.user_id == user_id))
     db.execute(
         delete(PrivateSessionInterval).where(PrivateSessionInterval.user_id == user_id)
     )

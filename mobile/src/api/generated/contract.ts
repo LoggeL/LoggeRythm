@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "99b74f3da590eb3fc7df5aa32a838726e61a91577a7e5f65ce9c0de3d662207e" as const;
+export const GENERATED_OPENAPI_SHA256 = "aa62887b9016bf462e5011846e554e3924a9f1c851fca571be7a085fac24b613" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -503,6 +503,510 @@ export interface DownloadTemplateUpdateWire {
   name?: string | null;
   playlist_pattern?: string | null;
   track_pattern?: string | null;
+}
+export interface ExAlbumWire {
+  album_id: string;
+  artist: string;
+  complete: boolean | null;
+  cover: string | null;
+  distinct_played: number;
+  pigment: number;
+  plays: number;
+  release_year: number | null;
+  sec: number;
+  title: string;
+  top_track: number;
+  track_count: number | null;
+  track_count_source: "saved" | "deezer" | null;
+}
+export interface ExAlbumFailureWire {
+  album_id: string;
+  error: string;
+  title: string;
+}
+export interface ExArchetypeWire {
+  distance: number;
+  id: string;
+  meaning_de: string;
+  meaning_en: string;
+  name_de: string;
+  name_en: string;
+}
+export interface ExArtistWire {
+  artist_id: string;
+  key: string;
+  name: string;
+  pigment: number;
+}
+export interface ExArtistFailureWire {
+  artist_id: string;
+  error: string;
+  name: string;
+}
+export interface ExAxisWire {
+  axis: "nacht" | "treue" | "entdeckung" | "vielfalt" | "tempo" | "wochenende";
+  raw: number | null;
+  raw_label_de: string;
+  raw_label_en: string;
+  value: number | null;
+}
+export interface ExBingeWire {
+  date: string;
+  plays: number;
+}
+export interface ExBohrkernWire {
+  equivalents: ExEquivalentWire[];
+  heaviest_day: ExDayWire;
+  longest_session: ExSessionWire | null;
+}
+export interface ExBpmTrackWire {
+  bpm: number;
+  track: number;
+}
+export interface ExBreakoutWire {
+  artist: number;
+  days_to_top10: number;
+  first_local: string;
+  first_track: number;
+  rank: number;
+}
+export interface ExBusiestMonthWire {
+  active_days: number;
+  month: number;
+}
+export interface ExCollaboratorWire {
+  artist_id: string;
+  name: string;
+  plays: number;
+}
+export interface ExConstellationWire {
+  id: number;
+  members: number[];
+  name_artist: number;
+}
+export interface ExCoverFailureWire {
+  error: string;
+  track: number | null;
+  url: string;
+}
+export interface ExDayWire {
+  date: string;
+  day_index: number;
+  plays: number;
+  sec: number;
+  top_track: number;
+}
+export interface ExDayCellWire {
+  day_index: number;
+  pigment: number | null;
+  plays: number;
+  sec: number;
+  top_track: number | null;
+}
+export interface ExDaypartsWire {
+  abends: number | null;
+  morgens: number | null;
+  nachts: number | null;
+  tags: number | null;
+}
+export interface ExDecadeWire {
+  albums: number;
+  decade: number;
+}
+export interface ExDiagnosticsWire {
+  album_meta_failed: ExAlbumFailureWire[];
+  artist_pictures_failed: ExArtistFailureWire[];
+  bpm_coverage_pct: number;
+  covers_considered: number;
+  covers_failed: ExCoverFailureWire[];
+  cutoff_local: string;
+  grisaille_pct: number;
+  plays_per_point: number;
+  plays_without_cover: number;
+  signatur_sampled: boolean;
+  snapshot: ExSnapshotInfoWire;
+  tz: string;
+}
+export interface ExDieFuenfWire {
+  entries: ExFiveEntryWire[];
+  guess_ranks: number[];
+}
+export interface ExDiscoveryMonthWire {
+  month: number;
+  new_artists: number;
+}
+export interface ExEdgeWire {
+  a: number;
+  b: number;
+  w: number;
+}
+export interface ExEquivalentWire {
+  album_artist: string | null;
+  album_title: string | null;
+  kind: "top_track_loops" | "top_album_runs";
+  times: number;
+  track: number | null;
+  unit_sec: number;
+}
+export interface ExEraWire {
+  decades: ExDecadeWire[];
+  oldest: number;
+}
+export interface ExErsterTonWire {
+  first: ExMomentWire;
+  first_is_last: boolean;
+  first_like: ExLikeWire | null;
+  first_track_plays_in_year: number;
+  last: ExMomentWire;
+}
+export interface ExFinissageWire {
+  last: ExMomentWire;
+}
+export interface ExFiveEntryWire {
+  binge: ExBingeWire;
+  daily: number[];
+  first_local: string;
+  plays: number;
+  rank: number;
+  sec: number;
+  share_pct: number;
+  track: number;
+}
+export interface ExFlussWire {
+  fader: ExShiftWire | null;
+  halves_comparable: boolean;
+  layers: ExLayerWire[];
+  loyal: ExLoyalWire;
+  months_elapsed: number;
+  riser: ExShiftWire | null;
+  strohfeuer: ExStrohfeuerWire | null;
+  y_max: number;
+  y_min: number;
+}
+export interface ExFriesWire {
+  busiest_month: number;
+  discovery_month: ExDiscoveryMonthWire | null;
+  seasons: ExSeasonWire[];
+}
+export interface ExGapWire {
+  comeback: ExMomentWire;
+  days: number;
+  end: string;
+  end_index: number;
+  start: string;
+  start_index: number;
+}
+export interface ExJahresuhrWire {
+  earliest_morning: ExMomentWire | null;
+  hour_top_track: (number | null)[];
+  latest_night: ExMomentWire | null;
+  matrix: number[][];
+  night_share_pct: number;
+  peak_hour: number;
+  weekday_top_track: number | null;
+  weekend_share_pct: number;
+  weekend_top_track: number | null;
+}
+export interface ExLayerWire {
+  artist: number;
+  values: number[];
+  y0: number[];
+}
+export interface ExLikeWire {
+  artist: string;
+  at_local: string;
+  cover: string | null;
+  date: string;
+  deezer_id: string;
+  title: string;
+}
+export interface ExLoyalWire {
+  artist: number;
+  months: number;
+}
+export interface ExMomentWire {
+  at_local: string;
+  date: string;
+  day_index: number;
+  minute_of_day: number;
+  track: number;
+}
+export interface ExMonthWire {
+  active_days: number;
+  elapsed: boolean;
+  month: number;
+  new_artists: number;
+  pigment: number | null;
+  plays: number;
+  sec: number;
+  top: ExRankedPlaysWire[];
+}
+export interface ExNeighbourWire {
+  distance: number;
+  id: string;
+  name_de: string;
+  name_en: string;
+}
+export interface ExOhrwurmWire {
+  binge: ExBingeWire;
+  daily: number[];
+  days_played: number;
+  first_ever_local: string;
+  first_in_year_local: string;
+  last_in_year_local: string;
+  longest_pause: ExPauseWire | null;
+  loops: number;
+  outplayed_artists: number;
+  peak_week: ExWeekWire;
+  plays: number;
+  sec: number;
+  session_opener_days: number;
+  share_pct: number;
+  top_hour: number;
+  track: number;
+}
+export interface ExPaletteWire {
+  covers_sampled: number;
+  default_wall: "nacht" | "tag";
+  gold: string[];
+  pigments: ExPigmentWire[];
+  source: "covers" | "monochrome";
+  walls: ExWallsWire;
+}
+export interface ExPauseWire {
+  days: number;
+  end: string;
+  start: string;
+}
+export interface ExPeakCellWire {
+  bpm: number;
+  hour: number;
+  month: number;
+}
+export interface ExPerWallWire {
+  nacht: string;
+  pigment: string;
+  tag: string;
+}
+export interface ExPigmentWire {
+  clamped: boolean;
+  dominant_month: number | null;
+  hex: string;
+  idx: number;
+  name_de: string;
+  name_en: string;
+  oklch: number[];
+  on_wall: ExPerWallWire;
+  pigment_id: string;
+  role: "leit" | "gegen" | "akzent" | "tiefe" | "licht";
+  share: number;
+  share_pct: number;
+  text: ExPerWallWire;
+  top_cover_track: number | null;
+}
+export interface ExPigmentExhibitWire {
+  tiles: ExTileWire[];
+}
+export interface ExPlattenregalWire {
+  albums: ExAlbumWire[];
+  albums_count: number;
+  complete_count: number;
+  durchgehoert: ExRunWire | null;
+  era: ExEraWire | null;
+}
+export interface ExPortraitWire {
+  artist: number;
+  distinct_tracks: number;
+  first_local: string;
+  frame: "gold" | "lack" | "eiche" | "zinn";
+  picture: string | null;
+  picture_error: string | null;
+  plays: number;
+  rank: number;
+  sec: number;
+  share_pct: number;
+  top_track: number;
+}
+export interface ExRankedPlaysWire {
+  plays: number;
+  track: number;
+}
+export interface ExReliefWire {
+  counts: number[][];
+  coverage_pct: number;
+  dayparts: ExDaypartsWire;
+  fastest: ExBpmTrackWire;
+  fastest_month: number | null;
+  grid: ((number | null)[])[];
+  max_bpm: number;
+  measured_plays: number;
+  median_bpm: number;
+  min_bpm: number;
+  peak: ExPeakCellWire;
+  slowest: ExBpmTrackWire;
+}
+export interface ExRunWire {
+  album: number;
+  runs: number;
+}
+export interface ExSalonWire {
+  artists: ExPortraitWire[];
+  deepest: number;
+}
+export interface ExSeasonWire {
+  months: number[];
+  season: "winter" | "fruehling" | "sommer" | "herbst";
+  sec: number;
+  top_track: number | null;
+}
+export interface ExSelbstportraetWire {
+  archetype: ExArchetypeWire;
+  axes: ExAxisWire[];
+  neighbour: ExNeighbourWire;
+  traits: ExTraitWire[];
+}
+export interface ExSessionWire {
+  date: string;
+  duration_sec: number;
+  end_local: string;
+  start_local: string;
+  track_count: number;
+  tracks: number[];
+}
+export interface ExShiftWire {
+  artist: number;
+  h1_share_pct: number;
+  h2_share_pct: number;
+}
+export interface ExSnapshotInfoWire {
+  built_at: string;
+  built_ms: number;
+  cache_hit: boolean;
+  watermark_count: number;
+  watermark_max_id: number;
+}
+export interface ExSpanWire {
+  days: number;
+  end: string;
+  end_index: number;
+  start: string;
+  start_index: number;
+}
+export interface ExStarWire {
+  artist: number;
+  constellation: number | null;
+  discovery_month: number | null;
+  first_ever: string;
+  is_new: boolean;
+  plays: number;
+  recency: number;
+  sec: number;
+  x: number;
+  y: number;
+}
+export interface ExSternbildWire {
+  breakout: ExBreakoutWire | null;
+  collaborator: ExCollaboratorWire | null;
+  constellations: ExConstellationWire[];
+  edges: ExEdgeWire[];
+  klangvielfalt: number;
+  new_artists: number;
+  new_per_month: number[];
+  nodes: ExStarWire[];
+  top10_share_pct: number;
+  unique_artists: number;
+}
+export interface ExStreaksWire {
+  current: ExSpanWire | null;
+  longest: ExSpanWire | null;
+  longest_gap: ExGapWire | null;
+}
+export interface ExStrohfeuerWire {
+  artist: number;
+  end: string;
+  plays: number;
+  share_pct: number;
+  start: string;
+  window_plays: number;
+}
+export interface ExTempoClockWire {
+  bpm: number;
+  coverage_pct: number;
+  source: "measured" | "default";
+}
+export interface ExTileWire {
+  pigment: number;
+  sec: number;
+  track: number;
+}
+export interface ExTotalsWire {
+  active_days: number;
+  avg_active_day_sec: number;
+  avg_session_sec: number;
+  days_in_year: 365 | 366;
+  jan1_weekday: number;
+  listening_sec: number;
+  new_artists: number;
+  play_count: number;
+  sessions: number;
+  sessions_over_3h: number;
+  total_days: number;
+  unique_albums: number;
+  unique_artists: number;
+  unique_recordings: number;
+}
+export interface ExTrackWire {
+  album: string;
+  album_id: string;
+  artist: string;
+  artist_id: string;
+  cover: string | null;
+  deezer_id: string;
+  deezer_ids: string[];
+  duration_sec: number;
+  key: string;
+  pigment: number;
+  title: string;
+}
+export interface ExTraitWire {
+  axis: "nacht" | "treue" | "entdeckung" | "vielfalt" | "tempo" | "wochenende";
+  text_de: string;
+  text_en: string;
+}
+export interface ExVernissageWire {
+  grisaille_pct: number;
+  plays_per_point: number;
+  point_count: number;
+  points: number[];
+  sampled: boolean;
+}
+export interface ExWallColorsWire {
+  bg: string;
+  grisaille: string;
+  ink: string;
+  muted: string;
+}
+export interface ExWallsWire {
+  nacht: ExWallColorsWire;
+  pigment: ExWallColorsWire;
+  tag: ExWallColorsWire;
+}
+export interface ExWebteppichWire {
+  busiest_month: ExBusiestMonthWire;
+  weeks: number;
+}
+export interface ExWeekWire {
+  plays: number;
+  start: string;
+}
+export interface ExhibitStateWire {
+  available: boolean;
+  detail_de: string | null;
+  detail_en: string | null;
+  hall: "saal_1" | "saal_2" | "saal_3" | null;
+  id: "vernissage" | "erster_ton" | "pigment" | "bohrkern" | "jahresuhr" | "webteppich" | "fries" | "fluss" | "sternbild" | "plattenregal" | "salon" | "relief" | "die_fuenf" | "ohrwurm" | "selbstportraet" | "finissage";
+  number: number;
+  reason: "too_few_plays" | "too_few_active_days" | "too_few_months" | "too_few_artists" | "too_few_albums" | "too_few_tracks" | "too_few_edges" | "tempo_coverage_low" | "no_covers" | null;
 }
 export interface FriendWire {
   avatar_url?: string | null;
@@ -1457,6 +1961,46 @@ export interface WrappedEquivalentWire {
   label: string;
   value: string;
 }
+export interface WrappedExhibitionWire {
+  artists: ExArtistWire[];
+  bohrkern: ExBohrkernWire | null;
+  calendar: ExDayCellWire[];
+  cutoff_local: string;
+  diagnostics: ExDiagnosticsWire;
+  die_fuenf: ExDieFuenfWire | null;
+  edition: "vorpremiere" | "jahresausgabe";
+  erster_ton: ExErsterTonWire;
+  exhibits: ExhibitStateWire[];
+  finissage: ExFinissageWire;
+  fluss: ExFlussWire | null;
+  fries: ExFriesWire | null;
+  generated_at: string;
+  jahresuhr: ExJahresuhrWire | null;
+  months: ExMonthWire[];
+  ohrwurm: ExOhrwurmWire | null;
+  palette: ExPaletteWire;
+  period_end: string;
+  period_start: string;
+  pigment: ExPigmentExhibitWire | null;
+  plattenregal: ExPlattenregalWire | null;
+  relief: ExReliefWire | null;
+  salon: ExSalonWire | null;
+  schema_version: number;
+  seed: number;
+  selbstportraet: ExSelbstportraetWire | null;
+  snapshot_id: string;
+  sternbild: ExSternbildWire | null;
+  streaks: ExStreaksWire;
+  tempo_clock: ExTempoClockWire;
+  totals: ExTotalsWire;
+  tracks: ExTrackWire[];
+  tz: string;
+  unikat: string;
+  user: WrappedUserWire;
+  vernissage: ExVernissageWire;
+  webteppich: ExWebteppichWire | null;
+  year: number;
+}
 export interface WrappedObsessionWire {
   album: string;
   artist: string;
@@ -1549,6 +2093,10 @@ export interface WrappedUserWire {
   avatar_url: string;
   display_name: string;
 }
+export interface WrappedYearsWire {
+  current_year: number;
+  years: number[];
+}
 export interface _VisibilityUpdateWire {
   is_public: boolean;
 }
@@ -1616,6 +2164,77 @@ export interface GeneratedApiSchemas {
   "DownloadTemplateList": DownloadTemplateListWire;
   "DownloadTemplateOut": DownloadTemplateOutWire;
   "DownloadTemplateUpdate": DownloadTemplateUpdateWire;
+  "ExAlbum": ExAlbumWire;
+  "ExAlbumFailure": ExAlbumFailureWire;
+  "ExArchetype": ExArchetypeWire;
+  "ExArtist": ExArtistWire;
+  "ExArtistFailure": ExArtistFailureWire;
+  "ExAxis": ExAxisWire;
+  "ExBinge": ExBingeWire;
+  "ExBohrkern": ExBohrkernWire;
+  "ExBpmTrack": ExBpmTrackWire;
+  "ExBreakout": ExBreakoutWire;
+  "ExBusiestMonth": ExBusiestMonthWire;
+  "ExCollaborator": ExCollaboratorWire;
+  "ExConstellation": ExConstellationWire;
+  "ExCoverFailure": ExCoverFailureWire;
+  "ExDay": ExDayWire;
+  "ExDayCell": ExDayCellWire;
+  "ExDayparts": ExDaypartsWire;
+  "ExDecade": ExDecadeWire;
+  "ExDiagnostics": ExDiagnosticsWire;
+  "ExDieFuenf": ExDieFuenfWire;
+  "ExDiscoveryMonth": ExDiscoveryMonthWire;
+  "ExEdge": ExEdgeWire;
+  "ExEquivalent": ExEquivalentWire;
+  "ExEra": ExEraWire;
+  "ExErsterTon": ExErsterTonWire;
+  "ExFinissage": ExFinissageWire;
+  "ExFiveEntry": ExFiveEntryWire;
+  "ExFluss": ExFlussWire;
+  "ExFries": ExFriesWire;
+  "ExGap": ExGapWire;
+  "ExJahresuhr": ExJahresuhrWire;
+  "ExLayer": ExLayerWire;
+  "ExLike": ExLikeWire;
+  "ExLoyal": ExLoyalWire;
+  "ExMoment": ExMomentWire;
+  "ExMonth": ExMonthWire;
+  "ExNeighbour": ExNeighbourWire;
+  "ExOhrwurm": ExOhrwurmWire;
+  "ExPalette": ExPaletteWire;
+  "ExPause": ExPauseWire;
+  "ExPeakCell": ExPeakCellWire;
+  "ExPerWall": ExPerWallWire;
+  "ExPigment": ExPigmentWire;
+  "ExPigmentExhibit": ExPigmentExhibitWire;
+  "ExPlattenregal": ExPlattenregalWire;
+  "ExPortrait": ExPortraitWire;
+  "ExRankedPlays": ExRankedPlaysWire;
+  "ExRelief": ExReliefWire;
+  "ExRun": ExRunWire;
+  "ExSalon": ExSalonWire;
+  "ExSeason": ExSeasonWire;
+  "ExSelbstportraet": ExSelbstportraetWire;
+  "ExSession": ExSessionWire;
+  "ExShift": ExShiftWire;
+  "ExSnapshotInfo": ExSnapshotInfoWire;
+  "ExSpan": ExSpanWire;
+  "ExStar": ExStarWire;
+  "ExSternbild": ExSternbildWire;
+  "ExStreaks": ExStreaksWire;
+  "ExStrohfeuer": ExStrohfeuerWire;
+  "ExTempoClock": ExTempoClockWire;
+  "ExTile": ExTileWire;
+  "ExTotals": ExTotalsWire;
+  "ExTrack": ExTrackWire;
+  "ExTrait": ExTraitWire;
+  "ExVernissage": ExVernissageWire;
+  "ExWallColors": ExWallColorsWire;
+  "ExWalls": ExWallsWire;
+  "ExWebteppich": ExWebteppichWire;
+  "ExWeek": ExWeekWire;
+  "ExhibitState": ExhibitStateWire;
   "Friend": FriendWire;
   "FriendActivityItem": FriendActivityItemWire;
   "Genre": GenreWire;
@@ -1751,6 +2370,7 @@ export interface GeneratedApiSchemas {
   "ValidationError": ValidationErrorWire;
   "WrappedAura": WrappedAuraWire;
   "WrappedEquivalent": WrappedEquivalentWire;
+  "WrappedExhibition": WrappedExhibitionWire;
   "WrappedObsession": WrappedObsessionWire;
   "WrappedPeakDay": WrappedPeakDayWire;
   "WrappedPersona": WrappedPersonaWire;
@@ -1760,6 +2380,7 @@ export interface GeneratedApiSchemas {
   "WrappedTempo": WrappedTempoWire;
   "WrappedTotals": WrappedTotalsWire;
   "WrappedUser": WrappedUserWire;
+  "WrappedYears": WrappedYearsWire;
   "_VisibilityUpdate": _VisibilityUpdateWire;
 }
 
@@ -2799,6 +3420,41 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: WrappedReportWire;
+  };
+  "get_stats_wrapped_exhibition_api_me_stats_wrapped_exhibition_get": {
+    request: {
+      query: {
+        tz: string;
+        year: number;
+      };
+      header?: {
+        "if-none-match"?: string | null;
+      };
+    };
+    responses: {
+      "200": WrappedExhibitionWire;
+      "304": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "409": { detail: string; };
+      "422": { detail: string; } | HTTPValidationErrorWire;
+      "500": { detail: string; failures?: ({ artist: string; error: string; title: string; url: string; })[]; };
+    };
+    response: WrappedExhibitionWire;
+  };
+  "get_stats_wrapped_years_api_me_stats_wrapped_years_get": {
+    request: {
+      query: {
+        tz: string;
+      };
+    };
+    responses: {
+      "200": WrappedYearsWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": { detail: string; } | HTTPValidationErrorWire;
+    };
+    response: WrappedYearsWire;
   };
   "get_transition_api_dj_transition_get": {
     request: {
@@ -5089,6 +5745,20 @@ export const GENERATED_API_OPERATIONS = {
   "get_stats_wrapped_api_me_stats_wrapped_get": {
     method: "GET",
     path: "/api/me/stats/wrapped",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_stats_wrapped_exhibition_api_me_stats_wrapped_exhibition_get": {
+    method: "GET",
+    path: "/api/me/stats/wrapped/exhibition",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_stats_wrapped_years_api_me_stats_wrapped_years_get": {
+    method: "GET",
+    path: "/api/me/stats/wrapped/years",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
