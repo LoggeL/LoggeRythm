@@ -17,8 +17,15 @@ const {
   movePlaylistToFolder,
   removePlaylistFromFolder,
   renamePlaylistFolder,
+  reorderFolderPlaylists,
+  reorderPlaylistFolders,
 } = await import('../../api/endpoints');
-const { folderOfPlaylist, groupPlaylistsByFolder } = await import('./usePlaylistFolders');
+const {
+  applyFolderOrder,
+  folderOfPlaylist,
+  groupPlaylistsByFolder,
+  mergeShownPlaylistOrder,
+} = await import('./usePlaylistFolders');
 
 function playlist(id: number): PlaylistSummary {
   return { id, name: `P${id}` } as PlaylistSummary;
@@ -90,5 +97,36 @@ describe('playlist folders', () => {
       method: 'DELETE',
       decode: expect.any(Function),
     });
+  });
+
+  it('builds the reorder requests', () => {
+    reorderPlaylistFolders([2, 1]);
+    reorderFolderPlaylists(3, [9, 7]);
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(1, '/api/playlist-folders/order', {
+      method: 'PUT',
+      body: { folder_ids: [2, 1] },
+      decode: expect.any(Function),
+    });
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(2, '/api/playlist-folders/3/order', {
+      method: 'PUT',
+      body: { playlist_ids: [9, 7] },
+      decode: expect.any(Function),
+    });
+  });
+
+  it('applies a complete folder order and renumbers positions', () => {
+    const ordered = applyFolderOrder([folder(10, []), folder(11, [1])], [11, 10]);
+    expect(ordered.map((f) => [f.id, f.position])).toEqual([[11, 0], [10, 1]]);
+    expect(() => applyFolderOrder([folder(10, []), folder(11, [])], [11])).toThrow('once');
+    expect(() => applyFolderOrder([folder(10, []), folder(11, [])], [11, 11])).toThrow('once');
+    expect(() => applyFolderOrder([folder(10, []), folder(11, [])], [11, 12])).toThrow('unknown');
+  });
+
+  it('keeps hidden playlists in their slots when the shown ones are reordered', () => {
+    expect(mergeShownPlaylistOrder([1, 2, 3], [3, 1, 2])).toEqual([3, 1, 2]);
+    // 2 is not in the loaded playlist list yet: it keeps the middle slot.
+    expect(mergeShownPlaylistOrder([1, 2, 3], [3, 1])).toEqual([3, 2, 1]);
+    expect(() => mergeShownPlaylistOrder([1, 2], [1, 1])).toThrow('twice');
+    expect(() => mergeShownPlaylistOrder([1, 2], [4])).toThrow('not in this folder');
   });
 });

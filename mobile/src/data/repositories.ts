@@ -206,6 +206,8 @@ export interface PlaylistsRepository {
   deletePlaylistFolder?(id: number): Promise<void>;
   movePlaylistToFolder?(folderId: number, playlistId: number): Promise<PlaylistFolder[]>;
   removePlaylistFromFolder?(folderId: number, playlistId: number): Promise<PlaylistFolder>;
+  reorderPlaylistFolders?(folderIds: readonly number[]): Promise<PlaylistFolder[]>;
+  reorderFolderPlaylists?(folderId: number, playlistIds: readonly number[]): Promise<PlaylistFolder>;
 }
 
 export interface LibraryRepository {
@@ -406,6 +408,8 @@ export const musicRepository: MusicRepository = {
   deletePlaylistFolder: api.deletePlaylistFolder,
   movePlaylistToFolder: api.movePlaylistToFolder,
   removePlaylistFromFolder: api.removePlaylistFromFolder,
+  reorderPlaylistFolders: api.reorderPlaylistFolders,
+  reorderFolderPlaylists: api.reorderFolderPlaylists,
   getLikes: api.getLikes,
   likeTrack: api.likeTrack,
   unlikeTrack: api.unlikeTrack,

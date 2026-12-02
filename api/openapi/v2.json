@@ -5339,6 +5339,20 @@
         "title": "PlaylistFolderOut",
         "type": "object"
       },
+      "PlaylistFolderPlaylistOrder": {
+        "description": "The complete new order of one folder's playlists (every playlist id exactly once).",
+        "properties": {
+          "playlist_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Playlist Ids",
+            "type": "array"
+          }
+        },
+        "title": "PlaylistFolderPlaylistOrder",
+        "type": "object"
+      },
       "PlaylistFolderUpdate": {
         "properties": {
           "name": {
@@ -16320,6 +16334,84 @@
           }
         ],
         "summary": "Rename Folder",
+        "tags": [
+          "playlist-folders"
+        ]
+      }
+    },
+    "/api/playlist-folders/{folder_id}/order": {
+      "put": {
+        "description": "Set the order of the playlists inside one folder (every playlist exactly once).",
+        "operationId": "reorder_folder_playlists_api_playlist_folders__folder_id__order_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "title": "Folder Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistFolderPlaylistOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistFolderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Reorder Folder Playlists",
         "tags": [
           "playlist-folders"
         ]

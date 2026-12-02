@@ -14,6 +14,7 @@ from ..schemas.playlist_folder import (
     PlaylistFolderCreate,
     PlaylistFolderOrder,
     PlaylistFolderOut,
+    PlaylistFolderPlaylistOrder,
     PlaylistFolderUpdate,
 )
 from ..services.playlist_folders import library_playlist_ids
@@ -161,6 +162,34 @@ def delete_folder(
     db.delete(folder)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{folder_id}/order", response_model=PlaylistFolderOut)
+def reorder_folder_playlists(
+    folder_id: int,
+    body: PlaylistFolderPlaylistOrder,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PlaylistFolderOut:
+    """Set the order of the playlists inside one folder (every playlist exactly once)."""
+    folder = _require_folder(db, folder_id, user)
+    entries = {
+        entry.playlist_id: entry
+        for entry in db.scalars(
+            select(PlaylistFolderEntry).where(PlaylistFolderEntry.folder_id == folder.id)
+        ).all()
+    }
+    if len(set(body.playlist_ids)) != len(body.playlist_ids) or set(
+        body.playlist_ids
+    ) != set(entries):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Die Reihenfolge muss jede Playlist dieses Ordners genau einmal enthalten.",
+        )
+    for position, playlist_id in enumerate(body.playlist_ids):
+        entries[playlist_id].position = position
+    db.commit()
+    return _folder_out(db, folder, user)
 
 
 @router.put("/{folder_id}/playlists/{playlist_id}", response_model=list[PlaylistFolderOut])

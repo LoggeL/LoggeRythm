@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "1f658b9ea44ae300298bdb7ca8e8a665ebda9148b8365e5532baff538a54c477" as const;
+export const GENERATED_OPENAPI_SHA256 = "008257ea038e4d73040e5844df2f6366042e2c0f586f8e7969714d1d84ac15b5" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -902,6 +902,9 @@ export interface PlaylistFolderOutWire {
   playlist_ids: number[];
   position: number;
 }
+export interface PlaylistFolderPlaylistOrderWire {
+  playlist_ids?: number[];
+}
 export interface PlaylistFolderUpdateWire {
   name: string;
 }
@@ -1533,6 +1536,7 @@ export interface GeneratedApiSchemas {
   "PlaylistFolderCreate": PlaylistFolderCreateWire;
   "PlaylistFolderOrder": PlaylistFolderOrderWire;
   "PlaylistFolderOut": PlaylistFolderOutWire;
+  "PlaylistFolderPlaylistOrder": PlaylistFolderPlaylistOrderWire;
   "PlaylistFolderUpdate": PlaylistFolderUpdateWire;
   "PlaylistIncomingInvitation": PlaylistIncomingInvitationWire;
   "PlaylistInvitationCreate": PlaylistInvitationCreateWire;
@@ -3371,6 +3375,21 @@ export interface GeneratedApiOperations {
     };
     response: PasskeyOutWire;
   };
+  "reorder_folder_playlists_api_playlist_folders__folder_id__order_put": {
+    request: {
+      path: {
+        folder_id: number;
+      };
+      body: PlaylistFolderPlaylistOrderWire;
+    };
+    responses: {
+      "200": PlaylistFolderOutWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: PlaylistFolderOutWire;
+  };
   "reorder_folders_api_playlist_folders_order_put": {
     request: {
       body: PlaylistFolderOrderWire;
@@ -5016,6 +5035,13 @@ export const GENERATED_API_OPERATIONS = {
   "rename_passkey_api_auth_passkeys__passkey_id__patch": {
     method: "PATCH",
     path: "/api/auth/passkeys/{passkey_id}",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "reorder_folder_playlists_api_playlist_folders__folder_id__order_put": {
+    method: "PUT",
+    path: "/api/playlist-folders/{folder_id}/order",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],

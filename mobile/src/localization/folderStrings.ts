@@ -38,6 +38,19 @@ export interface FolderStrings {
   removed: string;
   moveFailed: string;
   currentFolder: string;
+  /** Reordering folders (Library + menu) and a folder's playlists (folder ⋯ sheet). */
+  reorderPlaylists: string;
+  reorderPlaylistsHint: string;
+  sortFolders: string;
+  sortFoldersHint: string;
+  sortFoldersTitle: string;
+  reorderDone: string;
+  reorderHint: string;
+  dragHandle: (name: string) => string;
+  moveUp: string;
+  moveDown: string;
+  reorderSaved: string;
+  reorderFailed: string;
 }
 
 const catalogs: Record<AppLocale, FolderStrings> = {
@@ -78,6 +91,18 @@ const catalogs: Record<AppLocale, FolderStrings> = {
     removed: 'Aus dem Ordner entfernt.',
     moveFailed: 'Die Playlist konnte nicht verschoben werden.',
     currentFolder: 'Aktueller Ordner',
+    reorderPlaylists: 'Reihenfolge ändern',
+    reorderPlaylistsHint: 'Playlists in diesem Ordner per Ziehen sortieren',
+    sortFolders: 'Ordner sortieren',
+    sortFoldersHint: 'Die Reihenfolge deiner Ordner per Ziehen ändern',
+    sortFoldersTitle: 'Ordner sortieren',
+    reorderDone: 'Fertig',
+    reorderHint: 'Halte den Griff rechts gedrückt und ziehe die Zeile an ihre neue Stelle.',
+    dragHandle: (name) => `„${name}“ verschieben`,
+    moveUp: 'Nach oben',
+    moveDown: 'Nach unten',
+    reorderSaved: 'Reihenfolge gespeichert.',
+    reorderFailed: 'Die Reihenfolge konnte nicht gespeichert werden. Die vorherige Reihenfolge ist wiederhergestellt.',
   },
   en: {
     createMenuTitle: 'Create',
@@ -116,6 +141,18 @@ const catalogs: Record<AppLocale, FolderStrings> = {
     removed: 'Removed from the folder.',
     moveFailed: 'The playlist could not be moved.',
     currentFolder: 'Current folder',
+    reorderPlaylists: 'Change order',
+    reorderPlaylistsHint: 'Drag to sort the playlists in this folder',
+    sortFolders: 'Sort folders',
+    sortFoldersHint: 'Drag to change the order of your folders',
+    sortFoldersTitle: 'Sort folders',
+    reorderDone: 'Done',
+    reorderHint: 'Hold the handle on the right and drag the row to its new place.',
+    dragHandle: (name) => `Move “${name}”`,
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    reorderSaved: 'Order saved.',
+    reorderFailed: 'The order could not be saved. The previous order has been restored.',
   },
 };
 

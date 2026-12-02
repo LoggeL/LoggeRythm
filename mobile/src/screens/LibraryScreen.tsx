@@ -19,6 +19,7 @@ import {
 } from '../components/library/LibraryRows';
 import {
   FolderNameSheet,
+  FolderOrderSheet,
   LibraryCreateMenuSheet,
   useFolderNameForm,
 } from '../components/library/PlaylistFolderSheets';
@@ -168,6 +169,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const folders = usePlaylistFolders(scope);
   const folderForm = useFolderNameForm();
   const [createMenuVisible, setCreateMenuVisible] = useState(false);
+  const [folderOrderVisible, setFolderOrderVisible] = useState(false);
+  const [folderOrderError, setFolderOrderError] = useState<string | null>(null);
   const createForm = useCreatePlaylist(scope, (created) =>
     onOpenPlaylist({ kind: 'playlist', playlistId: created.id, name: created.name }),
   );
@@ -211,6 +214,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       onOpenFolder({ folderId: folder.id, name: folder.name }),
     [onOpenFolder],
   );
+  const reorderFolders = folders.reorderFolders;
+  const saveFolderOrder = useCallback((folderIds: number[]) => {
+    setFolderOrderError(null);
+    reorderFolders.mutate(folderIds, {
+      onSuccess: () => AccessibilityInfo.announceForAccessibility(folderStrings.reorderSaved),
+      onError: (cause) => {
+        const detail = cause instanceof Error ? ` (${cause.message})` : '';
+        setFolderOrderError(`${folderStrings.reorderFailed}${detail}`);
+        AccessibilityInfo.announceForAccessibility(folderStrings.reorderFailed);
+      },
+    });
+  }, [reorderFolders]);
   const createFormWithFocusReturn = useMemo(
     () => ({
       ...createForm,
@@ -224,7 +239,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
 
   // Android Back resets an active section filter back to "All" before leaving the tab.
   useBackHandler(
-    isFocused && filter !== 'all' && !createForm.visible && !createMenuVisible && !folderForm.visible,
+    isFocused && filter !== 'all' && !createForm.visible && !createMenuVisible && !folderForm.visible
+      && !folderOrderVisible,
     () => {
     setFilter('all');
     return true;
@@ -731,6 +747,26 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           onCreateFolder={() => {
             setCreateMenuVisible(false);
             folderForm.open();
+          }}
+          onSortFolders={tv.isTv ? undefined : {
+            disabled: folderGroups.length < 2,
+            onPress: () => {
+              setCreateMenuVisible(false);
+              setFolderOrderError(null);
+              setFolderOrderVisible(true);
+            },
+          }}
+        />
+        <FolderOrderSheet
+          visible={folderOrderVisible}
+          onClose={() => setFolderOrderVisible(false)}
+          folders={folderGroups}
+          busy={reorderFolders.isPending}
+          error={folderOrderError}
+          onReorder={saveFolderOrder}
+          onOpenFolder={(folder) => {
+            setFolderOrderVisible(false);
+            openFolder(folder);
           }}
         />
         <FolderNameSheet

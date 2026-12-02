@@ -70,6 +70,8 @@ const endpoints = vi.hoisted(() => ({
   deletePlaylistFolder: vi.fn(),
   movePlaylistToFolder: vi.fn(),
   removePlaylistFromFolder: vi.fn(),
+  reorderPlaylistFolders: vi.fn(),
+  reorderFolderPlaylists: vi.fn(),
   getLikes: vi.fn(),
   likeTrack: vi.fn(),
   unlikeTrack: vi.fn(),

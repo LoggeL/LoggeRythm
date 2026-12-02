@@ -6,6 +6,8 @@ import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { AppText, BottomSheet } from '../ui';
+import { DragReorderList } from './DragReorderList';
+import { LibraryFolderRow } from './LibraryRows';
 import { PlaylistFormSheet } from './PlaylistFormSheet';
 import { SheetActionRow } from './SheetActionRow';
 
@@ -92,11 +94,14 @@ export function LibraryCreateMenuSheet({
   onClose,
   onCreatePlaylist,
   onCreateFolder,
+  onSortFolders,
 }: {
   visible: boolean;
   onClose: () => void;
   onCreatePlaylist: () => void;
   onCreateFolder: () => void;
+  /** Opens the folder order sheet; omitted where dragging is unavailable (Android TV). */
+  onSortFolders?: { onPress: () => void; disabled: boolean };
 }) {
   return (
     <BottomSheet
@@ -121,6 +126,16 @@ export function LibraryCreateMenuSheet({
         description={folderStrings.newFolderHint}
         onPress={onCreateFolder}
       />
+      {onSortFolders === undefined ? null : (
+        <SheetActionRow
+          testID="library-create-menu-sort-folders"
+          icon="swap-vertical"
+          label={folderStrings.sortFolders}
+          description={folderStrings.sortFoldersHint}
+          disabled={onSortFolders.disabled}
+          onPress={onSortFolders.onPress}
+        />
+      )}
     </BottomSheet>
   );
 }
@@ -212,12 +227,13 @@ export function PlaylistFolderPickerSheet({
   );
 }
 
-/** ⋯ menu of a folder screen: rename and delete (playlists are kept). */
+/** ⋯ menu of a folder screen: reorder, rename and delete (playlists are kept). */
 export function FolderActionsSheet({
   visible,
   onClose,
   busy,
   error,
+  onReorder,
   onRename,
   onDelete,
 }: {
@@ -225,6 +241,8 @@ export function FolderActionsSheet({
   onClose: () => void;
   busy: boolean;
   error: string | null;
+  /** Enters drag-to-reorder mode; omitted where dragging is unavailable (Android TV). */
+  onReorder?: { onPress: () => void; disabled: boolean };
   onRename: () => void;
   onDelete: () => void;
 }) {
@@ -238,6 +256,16 @@ export function FolderActionsSheet({
       contentStyle={styles.sheet}
     >
       <View style={styles.content}>
+        {onReorder === undefined ? null : (
+          <SheetActionRow
+            testID="folder-reorder"
+            icon="swap-vertical"
+            label={folderStrings.reorderPlaylists}
+            description={folderStrings.reorderPlaylistsHint}
+            disabled={busy || onReorder.disabled}
+            onPress={onReorder.onPress}
+          />
+        )}
         <SheetActionRow
           testID="folder-rename"
           icon="pencil-outline"
@@ -271,7 +299,80 @@ export function FolderActionsSheet({
   );
 }
 
+/** Library + menu → "Sort folders": the folder rows with drag handles. */
+export function FolderOrderSheet({
+  visible,
+  onClose,
+  folders,
+  busy,
+  error,
+  onReorder,
+  onOpenFolder,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  folders: readonly { folder: PlaylistFolder; playlists: readonly unknown[] }[];
+  busy: boolean;
+  error: string | null;
+  onReorder: (folderIds: number[]) => void;
+  onOpenFolder: (folder: PlaylistFolder) => void;
+}) {
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      closeLabel={libraryStrings.common.dismiss}
+      title={folderStrings.sortFoldersTitle}
+      testID="folder-order"
+      contentStyle={styles.sheet}
+    >
+      <AppText variant="callout" color="secondary" style={styles.notice}>
+        {folderStrings.reorderHint}
+      </AppText>
+      {error === null ? null : (
+        <AppText
+          testID="folder-order-error"
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          variant="callout"
+          color="danger"
+          style={styles.notice}
+        >
+          {error}
+        </AppText>
+      )}
+      <DragReorderList
+        testID="folder-order-list"
+        items={folders}
+        keyOf={folderGroupKey}
+        labelOf={folderGroupName}
+        disabled={busy}
+        style={styles.orderList}
+        contentContainerStyle={styles.content}
+        onReorder={(next) => onReorder(next.map((group) => group.folder.id))}
+        renderRow={(group, { handle }) => (
+          <LibraryFolderRow
+            folder={group.folder}
+            playlistCount={group.playlists.length}
+            onOpenFolder={onOpenFolder}
+            trailing={handle}
+          />
+        )}
+      />
+    </BottomSheet>
+  );
+}
+
+function folderGroupKey(group: { folder: PlaylistFolder }): string {
+  return String(group.folder.id);
+}
+
+function folderGroupName(group: { folder: PlaylistFolder }): string {
+  return group.folder.name;
+}
+
 const styles = StyleSheet.create({
+  orderList: { maxHeight: 440 },
   sheet: { paddingHorizontal: spacing.sm },
   content: { gap: spacing.xs, paddingBottom: spacing.xs },
   notice: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
