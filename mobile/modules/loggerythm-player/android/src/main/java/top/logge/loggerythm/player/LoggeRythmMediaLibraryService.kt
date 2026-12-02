@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -366,6 +367,12 @@ class LoggeRythmMediaLibraryService :
   private val audioEffects = LoggeRythmAudioEffectsController()
   private lateinit var soundRoutes: LoggeRythmSoundRouteManager
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val voiceQueueAdmission = LoggeRythmQueueCommitAdmission(
+    isBlocked = { persistedCoordinator.isQueueMutationBlocked() },
+    postDelayed = { delayMs, task -> mainHandler.postDelayed(task, delayMs) },
+    nowMs = SystemClock::elapsedRealtime,
+    timeoutError = { LoggeRythmCarRequestException(LoggeRythmCarError.QUEUE_COMMIT_ACTIVE) },
+  )
   private val voiceSearchExecutor: ExecutorService = Executors.newSingleThreadExecutor { task ->
     Thread(
       {
@@ -822,6 +829,9 @@ class LoggeRythmMediaLibraryService :
 
   override fun onDestroy() {
     serviceDestroyed = true
+    voiceQueueAdmission.close(
+      LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE, "voice-service-destroyed"),
+    )
     failedLegacySearchErrors.clear()
     voiceSearchExecutor.shutdownNow()
     LoggeRythmExoPlayerObservationHook.detach(player)
@@ -1217,13 +1227,50 @@ class LoggeRythmMediaLibraryService :
 
   /** Mutable-queue admission shared by every external and internal queue replacement. */
   private fun requireQueueReplacementAdmitted() {
+    requireQueueReplacementReady()
+    if (persistedCoordinator.isQueueMutationBlocked()) {
+      throw LoggeRythmCarRequestException(LoggeRythmCarError.QUEUE_COMMIT_ACTIVE)
+    }
+  }
+
+  /** The non-transient half of [requireQueueReplacementAdmitted]; checked before any waiting. */
+  private fun requireQueueReplacementReady() {
     if (playerCache.isClearing()) {
       throw LoggeRythmCarRequestException(LoggeRythmCarError.CACHE_CLEARING)
     }
     if (!persistedCoordinator.isReady()) throw LoggeRythmCarRequestException(notReadyError())
-    if (persistedCoordinator.isQueueMutationBlocked()) {
-      throw LoggeRythmCarRequestException(LoggeRythmCarError.QUEUE_COMMIT_ACTIVE)
-    }
+  }
+
+  /**
+   * Voice form of [requireQueueReplacementAdmitted]. Every track transition durably journals its
+   * PLAY event and blocks structural queue edits across that encrypted commit; a voice command
+   * landing in that window waits (FIFO, bounded) instead of failing. [mutate] runs in the same
+   * main-thread turn as the final admission check, and any failure (including a commit that
+   * outlasts the bounded wait) is reported through [callback].
+   */
+  private fun <T> admitVoiceQueueMutation(
+    callback: (Result<T>) -> Unit,
+    mutate: () -> Unit,
+  ) {
+    voiceQueueAdmission.runWhenAdmitted(
+      onAdmitted = {
+        try {
+          if (serviceDestroyed) {
+            throw LoggeRythmVoiceException(
+              LoggeRythmVoiceErrorCode.SERVICE_UNAVAILABLE,
+              "voice-service-destroyed",
+            )
+          }
+          requireQueueReplacementAdmitted()
+          mutate()
+        } catch (error: Throwable) {
+          callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
+        }
+      },
+      onRejected = { error ->
+        callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
+      },
+    )
   }
 
   /**
@@ -1774,29 +1821,16 @@ class LoggeRythmMediaLibraryService :
         rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
         if (playerCache.isClearing()) throw LoggeRythmCarRequestException(LoggeRythmCarError.CACHE_CLEARING)
         if (!persistedCoordinator.isReady()) throw LoggeRythmCarRequestException(notReadyError())
-        when (action) {
-          LoggeRythmVoicePlaybackAction.PLAY -> {
-            if (player.mediaItemCount == 0) {
-              requireQueueReplacementAdmitted()
-              val queue = resumableQueue()
-              player.setMediaItems(queue.mediaItems, queue.startIndex, queue.startPositionMs)
-              player.prepare()
-            } else {
-              if (player.playbackState == Player.STATE_ENDED) {
-                player.seekToDefaultPosition()
-              }
-              if (
-                LoggeRythmSessionClosePolicy.requiresPrepareBeforePlay(
-                  playbackState = player.playbackState,
-                  hasPlayerError = player.playerError != null,
-                  mediaItemCount = player.mediaItemCount,
-                )
-              ) {
-                player.prepare()
-              }
-            }
-            player.play()
+        if (action == LoggeRythmVoicePlaybackAction.PLAY && player.mediaItemCount == 0) {
+          // Restoring the resumable queue is a structural replacement: wait out a journal commit.
+          admitVoiceQueueMutation(callback) {
+            playOrRestoreResumableQueue()
+            callback(Result.success(buildNowPlayingSnapshot()))
           }
+          return@runAfterRestoreForVoice
+        }
+        when (action) {
+          LoggeRythmVoicePlaybackAction.PLAY -> playOrRestoreResumableQueue()
           LoggeRythmVoicePlaybackAction.PAUSE -> {
             if (player.mediaItemCount == 0) {
               throw LoggeRythmVoiceException(
@@ -1836,6 +1870,30 @@ class LoggeRythmMediaLibraryService :
     }
   }
 
+  /** Resumes the live queue, or installs the resumable one when it is empty (admission required). */
+  private fun playOrRestoreResumableQueue() {
+    if (player.mediaItemCount == 0) {
+      requireQueueReplacementAdmitted()
+      val queue = resumableQueue()
+      player.setMediaItems(queue.mediaItems, queue.startIndex, queue.startPositionMs)
+      player.prepare()
+    } else {
+      if (player.playbackState == Player.STATE_ENDED) {
+        player.seekToDefaultPosition()
+      }
+      if (
+        LoggeRythmSessionClosePolicy.requiresPrepareBeforePlay(
+          playbackState = player.playbackState,
+          hasPlayerError = player.playerError != null,
+          mediaItemCount = player.mediaItemCount,
+        )
+      ) {
+        player.prepare()
+      }
+    }
+    player.play()
+  }
+
   private fun handleVoicePlayMusic(
     request: LoggeRythmVoiceQuery,
     callback: (Result<LoggeRythmVoicePlayResult>) -> Unit,
@@ -1843,50 +1901,23 @@ class LoggeRythmMediaLibraryService :
     runAfterRestoreForVoice(onFailure = { callback(Result.failure(it)) }) {
       try {
         rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
-        requireQueueReplacementAdmitted()
+        requireQueueReplacementReady()
         if (request.isBlank()) {
-          if (player.mediaItemCount > 0) {
-            if (player.playbackState == Player.STATE_ENDED) {
-              player.seekToDefaultPosition()
-            }
-            if (
-              LoggeRythmSessionClosePolicy.requiresPrepareBeforePlay(
-                playbackState = player.playbackState,
-                hasPlayerError = player.playerError != null,
-                mediaItemCount = player.mediaItemCount,
-              )
-            ) {
-              player.prepare()
-            }
-            player.play()
+          admitVoiceQueueMutation(callback) {
+            val resumedExisting = player.mediaItemCount > 0
+            playOrRestoreResumableQueue()
             val snapshot = buildNowPlayingSnapshot()
             callback(
               Result.success(
                 LoggeRythmVoicePlayResult(
-                  source = "resume",
+                  source = if (resumedExisting) "resume" else "library",
                   matchedTitle = snapshot.track?.title.orEmpty(),
                   queuedCount = snapshot.queueSize,
                   nowPlaying = snapshot,
                 ),
               ),
             )
-            return@runAfterRestoreForVoice
           }
-          val queue = resumableQueue()
-          player.setMediaItems(queue.mediaItems, queue.startIndex, queue.startPositionMs)
-          player.prepare()
-          player.play()
-          val snapshot = buildNowPlayingSnapshot()
-          callback(
-            Result.success(
-              LoggeRythmVoicePlayResult(
-                source = "library",
-                matchedTitle = snapshot.track?.title.orEmpty(),
-                queuedCount = queue.mediaItems.size,
-                nowPlaying = snapshot,
-              ),
-            ),
-          )
           return@runAfterRestoreForVoice
         }
 
@@ -1895,21 +1926,23 @@ class LoggeRythmMediaLibraryService :
         if (local != null) {
           val prefix = "voice:play:${voiceItemSequence.incrementAndGet()}"
           val specs = specsFromLocalBrowseSelection(local, prefix)
-          val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
-          player.setMediaItems(mediaItems, local.startIndex, 0L)
-          player.prepare()
-          player.play()
-          val snapshot = buildNowPlayingSnapshot()
-          callback(
-            Result.success(
-              LoggeRythmVoicePlayResult(
-                source = "library",
-                matchedTitle = specs[local.startIndex].title.orEmpty(),
-                queuedCount = specs.size,
-                nowPlaying = snapshot,
+          admitVoiceQueueMutation(callback) {
+            val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
+            player.setMediaItems(mediaItems, local.startIndex, 0L)
+            player.prepare()
+            player.play()
+            val snapshot = buildNowPlayingSnapshot()
+            callback(
+              Result.success(
+                LoggeRythmVoicePlayResult(
+                  source = "library",
+                  matchedTitle = specs[local.startIndex].title.orEmpty(),
+                  queuedCount = specs.size,
+                  nowPlaying = snapshot,
+                ),
               ),
-            ),
-          )
+            )
+          }
           return@runAfterRestoreForVoice
         }
 
@@ -1920,8 +1953,7 @@ class LoggeRythmMediaLibraryService :
         ) { resolved ->
           resolved.fold(
             onSuccess = { selection ->
-              try {
-                requireQueueReplacementAdmitted()
+              admitVoiceQueueMutation(callback) {
                 val mediaItems = LoggeRythmPlayerRuntime.installQueue(selection.items)
                 player.setMediaItems(mediaItems, selection.startIndex, 0L)
                 player.prepare()
@@ -1937,8 +1969,6 @@ class LoggeRythmMediaLibraryService :
                     ),
                   ),
                 )
-              } catch (error: Throwable) {
-                callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
               }
             },
             onFailure = { error ->
@@ -1966,16 +1996,9 @@ class LoggeRythmMediaLibraryService :
           )
         }
         rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
-        requireQueueReplacementAdmitted()
+        requireQueueReplacementReady()
 
-        fun insertGaplessly(source: String, specs: List<PlayerItemSpec>) {
-          requireQueueReplacementAdmitted()
-          if (specs.isEmpty()) {
-            throw LoggeRythmVoiceException(
-              LoggeRythmVoiceErrorCode.SEARCH_NO_MATCH,
-              "voice-queue-no-match",
-            )
-          }
+        fun insertAdmitted(source: String, specs: List<PlayerItemSpec>) {
           val count = player.mediaItemCount
           val insertIndex = when (position) {
             LoggeRythmVoiceQueuePosition.NEXT ->
@@ -2008,6 +2031,17 @@ class LoggeRythmMediaLibraryService :
               ),
             ),
           )
+        }
+
+        fun insertGaplessly(source: String, specs: List<PlayerItemSpec>) {
+          if (specs.isEmpty()) {
+            throw LoggeRythmVoiceException(
+              LoggeRythmVoiceErrorCode.SEARCH_NO_MATCH,
+              "voice-queue-no-match",
+            )
+          }
+          // The insert index is read in the admitted main-thread turn, after any journal commit.
+          admitVoiceQueueMutation(callback) { insertAdmitted(source, specs) }
         }
 
         val tree = LoggeRythmPlayerRuntime.browseTree()
@@ -2135,7 +2169,7 @@ class LoggeRythmMediaLibraryService :
     runAfterRestoreForVoice(onFailure = { callback(Result.failure(it)) }) {
       try {
         rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
-        requireQueueReplacementAdmitted()
+        requireQueueReplacementReady()
         val originalBinding = LoggeRythmPlayerRuntime.currentSessionBinding()
           ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.AUTH_REQUIRED, "radio-signed-out")
         val auth = LoggeRythmPlayerRuntime.sessionCookieForCurrentOrigin()
@@ -2186,8 +2220,7 @@ class LoggeRythmMediaLibraryService :
             }
             resolved.fold(
               onSuccess = { selection ->
-                try {
-                  requireQueueReplacementAdmitted()
+                admitVoiceQueueMutation(callback) {
                   val mediaItems = LoggeRythmPlayerRuntime.installQueue(selection.items)
                   player.setMediaItems(mediaItems, selection.startIndex, 0L)
                   player.prepare()
@@ -2203,8 +2236,6 @@ class LoggeRythmMediaLibraryService :
                       ),
                     ),
                   )
-                } catch (error: Throwable) {
-                  callback(Result.failure(LoggeRythmVoiceBridge.asVoiceException(error)))
                 }
               },
               onFailure = { error ->
