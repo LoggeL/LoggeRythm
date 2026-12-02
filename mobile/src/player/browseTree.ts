@@ -1,7 +1,8 @@
 import Player, { type BrowseCategory, type BrowseItem, type BrowseCatalogSession } from './player';
 import { authenticatedHeadersFor } from '../api/client';
 import { resolveServerUrl } from '../api/url';
-import type { HomeShelf, Track } from '../api/types';
+import type { HomeShelf, PlaylistFolder, PlaylistSummary, Track } from '../api/types';
+import { groupPlaylistsByFolder } from '../components/library/playlistFolderGrouping';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
@@ -225,30 +226,68 @@ function offlineCategoryForScope(scope: string | null): BrowseCategory | null {
   );
 }
 
-const HISTORY_MIX_PREFIX = 'home:history:';
-/** Server keys of the history playlists ("Auf Wiederholung", "Vergessene Favoriten"), in car order. */
-const HISTORY_MIX_KEYS = ['on-repeat', 'forgotten-favorites'] as const;
+const PERSONAL_MIX_PREFIX = 'home:personal:';
 
 /**
- * Inline car folders for the history playlists the server returned. A mix the
- * server left out (too little history) gets no folder at all.
+ * Inline car folders for every personal mix the server returned (Auf
+ * Wiederholung/Dauerschleife, Vergessene Favoriten/Wiederentdeckt, Unheard
+ * Cuts, …), in server order. A mix the server left out (too little history)
+ * or returned without tracks gets no folder at all.
  */
-export function historyMixBrowseItems(
+export function personalMixBrowseItems(
   shelves: readonly HomeShelf[],
   toItem: (track: Track, mediaId: string) => BrowseItem,
   artworkUrl: (cover: string) => string | undefined,
 ): BrowseItem[] {
-  return HISTORY_MIX_KEYS.flatMap((key) => {
-    const shelf = shelves.find((candidate) => candidate.key === key);
-    if (shelf === undefined || shelf.tracks.length === 0) return [];
+  const seen = new Set<string>();
+  return shelves.flatMap((shelf) => {
+    if (shelf.key.trim() === '') throw new Error('Personal mix without a key cannot be published to Android Auto');
+    if (seen.has(shelf.key)) throw new Error(`Personal mix ${shelf.key} was returned twice`);
+    seen.add(shelf.key);
+    if (shelf.tracks.length === 0) return [];
     return [{
-      mediaId: `${HISTORY_MIX_PREFIX}${key}`,
+      mediaId: `${PERSONAL_MIX_PREFIX}${shelf.key}`,
       title: shelf.title,
       mediaType: 'playlist' as const,
       artworkUrl: artworkUrl(shelf.cover),
-      children: shelf.tracks.map((track, i) => toItem(track, `history:${key}:${i}:${track.id}`)),
+      children: shelf.tracks.map((track, i) => toItem(track, `personal:${shelf.key}:${i}:${track.id}`)),
     }];
   });
+}
+
+/**
+ * The Playlists node: the user's folders first (saved order, their playlists
+ * inside), then the playlists that sit in no folder. A filed playlist is never
+ * repeated at the top level. Each playlist stays a remote folder Media3 loads
+ * on open; a folder whose playlists are all missing from the list is left out.
+ */
+export function playlistBrowseItems(
+  playlists: readonly PlaylistSummary[],
+  folders: readonly PlaylistFolder[],
+  artworkUrl: (cover: string | null | undefined) => string | undefined,
+): BrowseItem[] {
+  const playlistItem = (playlist: PlaylistSummary): BrowseItem => ({
+    mediaId: `catalog:playlist:${playlist.id}`,
+    title: playlist.name,
+    mediaType: 'playlist',
+    artworkUrl: artworkUrl(playlist.cover_url),
+    children: [],
+  });
+  const grouped = groupPlaylistsByFolder(playlists, folders);
+  const folderItems = grouped.folders.flatMap(({ folder, playlists: filed }): BrowseItem[] => {
+    if (filed.length === 0) return [];
+    const children = filed.map(playlistItem);
+    return [{
+      mediaId: `playlist-folder:${folder.id}`,
+      title: folder.name,
+      artist: strings.player.autoFolderPlaylists(children.length),
+      mediaType: 'folder_playlists',
+      contentStyle: 'grid',
+      artworkUrl: children.find((child) => child.artworkUrl !== undefined)?.artworkUrl,
+      children,
+    }];
+  });
+  return [...folderItems, ...grouped.topLevel.map(playlistItem)];
 }
 
 /** Only the index is fetched on the phone. Media3 loads a remote folder when opened. */
@@ -278,10 +317,10 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     const categories = new Map(retained.map((category) => [category.mediaId, category]));
     const folder = (mediaId: string, title: string): BrowseItem => ({ mediaId, title, mediaType: 'playlist', children: [] });
     const previousHome = categories.get('library:home')?.items ?? [];
-    // Recent plays and the history playlists are inlined (their tracks come
-    // with the index); the remaining mixes are folders Media3 loads on open.
+    // Recent plays and the personal mixes are inlined (their tracks come with
+    // the index); the remaining mixes are folders Media3 loads on open.
     let recentItem = previousHome.find((item) => item.mediaId === 'home:recent');
-    let historyMixItems = previousHome.filter((item) => item.mediaId.startsWith(HISTORY_MIX_PREFIX));
+    let personalMixItems = previousHome.filter((item) => item.mediaId.startsWith(PERSONAL_MIX_PREFIX));
     const remoteMixFolders = [
       folder('catalog:mix:weekly', strings.player.autoWeekly),
       folder('catalog:mix:chill', strings.player.autoChill),
@@ -290,7 +329,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     ];
     const setHome = () => categories.set('library:home', {
       mediaId: 'library:home', title: strings.player.autoHome, contentStyle: 'grid', mediaType: 'folder_mixed',
-      items: [...(recentItem ? [recentItem] : []), ...historyMixItems, ...remoteMixFolders],
+      items: [...(recentItem ? [recentItem] : []), ...personalMixItems, ...remoteMixFolders],
     });
     setHome();
     categories.set('library:radio', { mediaId: 'library:radio', title: strings.player.autoRadio,
@@ -369,14 +408,21 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       });
     }));
     if (change === 'all' || change === 'playlists') pending.push(update('Playlists', async () => {
-      const summaries = await musicRepository.getPlaylists(signal);
-      if (!summaries.length) categories.delete('library:playlists');
+      const getPlaylistFolders = musicRepository.getPlaylistFolders?.bind(musicRepository);
+      if (!getPlaylistFolders) {
+        throw new Error('PlaylistsRepository.getPlaylistFolders is not configured');
+      }
+      // Both lists or neither: a failed folder read must never publish the
+      // playlists as if they were unfiled (the node keeps its last good state).
+      const [summaries, folders] = await Promise.all([
+        musicRepository.getPlaylists(signal),
+        getPlaylistFolders(signal),
+      ]);
+      const items = playlistBrowseItems(summaries, folders, (cover) => browseArtworkUrl(cover, base));
+      if (!items.length) categories.delete('library:playlists');
       else categories.set('library:playlists', {
         mediaId: 'library:playlists', title: strings.player.autoPlaylists, mediaType: 'folder_playlists', contentStyle: 'grid',
-        items: summaries.map((playlist) => ({
-          ...folder(`catalog:playlist:${playlist.id}`, playlist.name),
-          artworkUrl: browseArtworkUrl(playlist.cover_url, base),
-        })),
+        items,
       });
     }));
     if (change === 'all') pending.push(update('Recent plays', async () => {
@@ -389,12 +435,12 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       } : undefined;
       setHome();
     }));
-    if (change === 'all') pending.push(update('History playlists', async () => {
+    if (change === 'all') pending.push(update('Personal mixes', async () => {
       if (!musicRepository.getPersonalMixes) {
         throw new Error('HomeRepository.getPersonalMixes is not configured');
       }
       const shelves = await musicRepository.getPersonalMixes(signal);
-      historyMixItems = historyMixBrowseItems(shelves, toItem, (cover) => browseArtworkUrl(cover, base));
+      personalMixItems = personalMixBrowseItems(shelves, toItem, (cover) => browseArtworkUrl(cover, base));
       setHome();
     }));
     const outcomes = await Promise.allSettled(pending);
