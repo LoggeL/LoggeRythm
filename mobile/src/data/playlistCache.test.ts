@@ -8,6 +8,7 @@ import {
   createCachedPlaylistDetailsStore,
   createPlaylistWithTrack,
   createPlaylistWithTracks,
+  invalidatePlaylistCaches,
   optimisticallyAddPlaylistTrack,
   optimisticallyAddPlaylistTracks,
   optimisticallyRemovePlaylistTrack,
@@ -236,6 +237,24 @@ describe('playlist cache parity contract', () => {
       .toBeUndefined();
     expect(client.getQueryData(queryKeys.playlists.owned(scope))).toEqual([]);
     expect(client.getQueryData(queryKeys.playlists.public(scope))).toEqual([]);
+  });
+
+  it('detaches a deleted or left playlist from its cached folder and refetches the folders', async () => {
+    const client = clientWithPlaylist();
+    const foldersKey = queryKeys.playlists.folders(scope);
+    const filed = { id: 1, name: 'F1', position: 0, created_at: '2026-12-02T00:00:00' };
+    client.setQueryData(foldersKey, [
+      { ...filed, playlist_ids: [3, 4, 5] },
+      { ...filed, id: 2, position: 1, playlist_ids: [6] },
+    ]);
+
+    removeDeletedPlaylistFromCache(client, scope, 4);
+    expect(client.getQueryData<{ playlist_ids: number[] }[]>(foldersKey)?.map(
+      (folder) => folder.playlist_ids,
+    )).toEqual([[3, 5], [6]]);
+
+    await invalidatePlaylistCaches(client, scope);
+    expect(client.getQueryState(foldersKey)?.isInvalidated).toBe(true);
   });
 
   it('optimistically toggles collaborative mode, clears withdrawn invitations on disable, and restores cleanly', async () => {

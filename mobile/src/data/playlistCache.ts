@@ -3,6 +3,7 @@ import type {
   AddedTracksResult,
   Playlist,
   PlaylistCreateRequest,
+  PlaylistFolder,
   PlaylistOutgoingInvitation,
   PlaylistSummary,
   PlaylistUpdateRequest,
@@ -402,6 +403,16 @@ export function removeDeletedPlaylistFromCache(
       current?.filter((playlist) => playlist.id !== id),
     );
   }
+  // The server detaches a deleted or left playlist from its folder. A cached
+  // folder still listing it would make the next folder reorder send a stale
+  // set, which the server rejects with 400.
+  client.setQueryData<PlaylistFolder[]>(queryKeys.playlists.folders(scope), (current) =>
+    current?.map((folder) =>
+      folder.playlist_ids.includes(id)
+        ? { ...folder, playlist_ids: folder.playlist_ids.filter((entry) => entry !== id) }
+        : folder,
+    ),
+  );
 }
 
 export async function invalidatePlaylistCaches(
@@ -415,6 +426,9 @@ export async function invalidatePlaylistCaches(
     // Pins show a playlist's name, cover and size, and a deleted or left
     // playlist is unpinned on the server.
     client.invalidateQueries({ queryKey: queryKeys.library.pins(scope), exact: true }),
+    // Folders list their playlist ids, and the server drops a deleted or left
+    // playlist from its folder.
+    client.invalidateQueries({ queryKey: queryKeys.playlists.folders(scope), exact: true }),
   ];
   if (id !== undefined) {
     invalidations.push(

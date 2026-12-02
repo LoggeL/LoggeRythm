@@ -87,8 +87,9 @@ export function usePlaylistMutations(
       optimisticallyRemovePlaylistTracks(queryClient, scope, id, entryIds)),
   });
   // Selection mode "Entfernen" on Lieblingstitel. The liked list drives the
-  // liked-songs download job and "Lieblingstitel automatisch offline", so
-  // refetching it (exactly like a single unlike) releases those downloads.
+  // liked-songs download job and "Lieblingstitel automatisch offline"; the
+  // auto-offline runner waits until this request has settled (see
+  // likesMutationFilter), so only a confirmed unlike releases those downloads.
   const likesKey = queryKeys.library.likes(scope);
   const invalidateLikes = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: likesKey, exact: true }),

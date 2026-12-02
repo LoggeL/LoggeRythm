@@ -132,8 +132,12 @@ export function usePlaylistFolders(scope: QueryScope) {
     queryClient.setQueryData<PlaylistFolder[]>(key, next(previous));
     return { previous };
   };
+  // A rejected reorder usually means the cached folders are out of date (a
+  // playlist or folder was deleted, left or created elsewhere). Restoring the
+  // snapshot alone would make every retry fail the same way, so refetch too.
   const rollback = (context: { previous: PlaylistFolder[] } | undefined) => {
     if (context !== undefined) queryClient.setQueryData(key, context.previous);
+    return queryClient.invalidateQueries({ queryKey: key, exact: true });
   };
 
   const reorderFolders = useMutation({
