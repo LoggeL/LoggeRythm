@@ -65,7 +65,7 @@ const thirdTime = '2026-07-16T14:00:00.000Z';
 
 describe('offline download manifest', () => {
   it('uses a v2 account/origin key and path-safe Deezer filenames', () => {
-    expect(OFFLINE_MANIFEST_VERSION).toBe(2);
+    expect(OFFLINE_MANIFEST_VERSION).toBe(3);
     expect(offlineManifestStorageKey(scope)).toBe(
       'lr.offline-downloads.v2:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
     );
@@ -583,16 +583,71 @@ describe('offline manifest loudness compatibility', () => {
     });
   }
 
-  it('still decodes a manifest persisted without loudness keys, byte for byte', () => {
+  it('still decodes a manifest persisted without loudness keys, upgraded only in version', () => {
     const raw = legacyManifestJson();
     expect(raw).not.toContain('loudness');
 
     const decoded = decodeOfflineManifest(raw, scope);
 
-    expect(JSON.stringify(decoded)).toBe(raw);
+    expect(JSON.stringify(decoded)).toBe(raw.replace('"version":2', '"version":3'));
     expect(decoded.tracks['42'].track).toEqual(track('42'));
     expect(Object.keys(decoded.tracks['42'].track)).not.toContain('loudness_gain_db');
     expect(reconcileOfflineManifest(decoded, { '42.mp3': 1_000 }, secondTime)).toEqual(decoded);
+  });
+
+  it('drops untrusted pre-fix loudness from a v2 manifest and keeps every download', () => {
+    const preFix = { loudness_gain_db: -7.5, loudness_lufs: null, loudness_peak: 0.9 };
+    const mismatched = { loudness_gain_db: -8, loudness_lufs: -9, loudness_peak: null };
+    const trusted = { loudness_gain_db: -4.5, loudness_lufs: -9.5, loudness_peak: 0.98 };
+    const v2 = JSON.parse(legacyManifestJson()) as Record<string, any>;
+    v2.tracks['42'].track = { ...v2.tracks['42'].track, ...preFix };
+    v2.playlists['1'].sourceTracks[0].track = { ...v2.playlists['1'].sourceTracks[0].track, ...preFix };
+    v2.playlists['1'].sourceTracks[1].track = {
+      ...v2.playlists['1'].sourceTracks[1].track,
+      ...mismatched,
+    };
+    v2.tracks['44'] = {
+      ...v2.tracks['42'],
+      track: { ...track('44'), ...trusted },
+      fileName: '44.mp3',
+      ownerPlaylistIds: [],
+    };
+
+    const migrated = decodeOfflineManifest(JSON.stringify(v2), scope);
+
+    expect(migrated.version).toBe(3);
+    expect(Object.keys(migrated.tracks)).toEqual(['42', '44']);
+    expect(migrated.tracks['42']).toMatchObject({ fileName: '42.mp3', sizeBytes: 1_000 });
+    expect(migrated.tracks['42'].track).toEqual({ ...track('42'), ...nulls });
+    expect(migrated.playlists['1'].sourceTracks.map(({ track: value }) => value)).toEqual([
+      { ...track('42'), ...nulls },
+      { ...track('43', 'Track 43'), ...nulls },
+    ]);
+    expect(migrated.playlists['1'].failures).toEqual(v2.playlists['1'].failures);
+    expect(migrated.tracks['44'].track).toEqual({ ...track('44'), ...trusted });
+    // Written back as v3, the cleaned manifest round-trips unchanged.
+    expect(decodeOfflineManifest(JSON.stringify(migrated), scope)).toEqual(migrated);
+  });
+
+  it('never rewrites loudness in a v3 manifest, gain-only values included', () => {
+    const gainOnly = { loudness_gain_db: -3, loudness_lufs: null, loudness_peak: null };
+    const manifest = attachIndividualDownloadedTrack(
+      createEmptyOfflineManifest(scope),
+      wireTrack('42', gainOnly),
+      4_096,
+      firstTime,
+    );
+    const raw = JSON.stringify(manifest);
+
+    expect(JSON.stringify(decodeOfflineManifest(raw, scope))).toBe(raw);
+  });
+
+  it('still rejects malformed loudness in a v2 manifest instead of dropping it', () => {
+    const v2 = JSON.parse(legacyManifestJson()) as Record<string, any>;
+    v2.tracks['42'].track.loudness_gain_db = 'loud';
+    expect(() => decodeOfflineManifest(JSON.stringify(v2), scope)).toThrow(
+      'loudness_gain_db must be a finite number',
+    );
   });
 
   it('retries an old snapshot with wire-shaped tracks and adds new downloads beside it', () => {

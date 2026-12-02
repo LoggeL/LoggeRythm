@@ -123,6 +123,132 @@ class LoggeRythmPersistedStateTest {
   }
 
   @Test
+  fun migratesSchemaV4DropsPreFixLoudnessFromQueueAndBrowseExtras() {
+    // Raw Deezer loudness stored as a gain: the quiet track would be attenuated by 13.5 dB.
+    val preFix = loudnessExtras("one", 0, gainDb = -13.5, lufs = null, peak = 0.9)
+    val trusted = loudnessExtras("two", 1, gainDb = -4.5, lufs = -9.5, peak = 0.98)
+    val state = sampleState().copy(
+      queue = listOf(
+        sampleItem("one", 0).copy(extrasJson = preFix),
+        sampleItem("two", 1).copy(extrasJson = trusted),
+      ),
+      browseTree = sampleBrowseTree(
+        leafExtrasJson = JSONObject()
+          .put("track", loudnessTrack("auto-one", gainDb = -8.0, lufs = -9.0, peak = null))
+          .put("radio", false)
+          .toString(),
+      ),
+    )
+    val v4 = JSONObject(String(codec.encode(state), StandardCharsets.UTF_8))
+      .put("version", 4)
+      .toString()
+      .toByteArray(StandardCharsets.UTF_8)
+
+    val restored = codec.decode(v4, binding)
+
+    val cleaned = JSONObject(restored.queue[0].extrasJson)
+    val cleanedTrack = cleaned.getJSONObject("track")
+    assertTrue(cleanedTrack.isNull("loudness_gain_db"))
+    assertTrue(cleanedTrack.isNull("loudness_peak"))
+    assertFalse(cleanedTrack.has("loudness_lufs"))
+    assertEquals("Track one", cleanedTrack.getString("title"))
+    assertEquals("none", cleaned.getJSONObject("loudnessNormalization").getString("source"))
+    assertEquals(
+      1f,
+      LoggeRythmLoudnessNormalization.gainLinearFromExtras(restored.queue[0].extrasJson),
+      0f,
+    )
+    assertEquals("context", cleaned.getString("queueOrigin"))
+    assertEquals(trusted, restored.queue[1].extrasJson)
+    val leafTrack = JSONObject(
+      requireNotNull(restored.browseTree).root.children.single().children.single().extrasJson,
+    ).getJSONObject("track")
+    assertTrue(leafTrack.isNull("loudness_gain_db"))
+    assertTrue(leafTrack.isNull("loudness_lufs"))
+    assertEquals(restored, codec.decodeAuthenticatedSelfBound(v4))
+
+    // Re-encoded as the current schema, the cleaned state round-trips unchanged.
+    val upgraded = codec.encode(restored)
+    assertEquals(
+      LoggeRythmPersistedStateCodec.SCHEMA_VERSION,
+      JSONObject(String(upgraded, StandardCharsets.UTF_8)).getInt("version"),
+    )
+    assertEquals(restored, codec.decode(upgraded, binding))
+  }
+
+  @Test
+  fun currentSchemaNeverRewritesLoudnessIncludingGainOnlyValues() {
+    val gainOnly = loudnessExtras("one", 0, gainDb = -3.0, lufs = null, peak = null)
+    val state = sampleState().copy(
+      queue = listOf(sampleItem("one", 0).copy(extrasJson = gainOnly), sampleItem("two", 1)),
+    )
+
+    val restored = codec.decode(codec.encode(state), binding)
+
+    assertEquals(state, restored)
+    assertEquals(gainOnly, restored.queue[0].extrasJson)
+  }
+
+  @Test
+  fun migratesSchemaV4WithNullSentinelLoudnessAndKeepsTheRestOfTheState() {
+    // Restored native snapshots carry Android's JSON-null sentinel string for absent loudness.
+    val sentinel = JSONObject(loudnessExtras("one", 0, gainDb = -3.0, lufs = null, peak = null))
+    sentinel.getJSONObject("track")
+      .put("loudness_gain_db", "null")
+      .put("loudness_lufs", "null")
+      .put("loudness_peak", "null")
+    val nonNumeric = JSONObject(loudnessExtras("two", 1, gainDb = -4.5, lufs = -9.5, peak = null))
+    nonNumeric.getJSONObject("track").put("loudness_lufs", "loud")
+    val state = sampleState().copy(
+      queue = listOf(
+        sampleItem("one", 0).copy(extrasJson = sentinel.toString()),
+        sampleItem("two", 1).copy(extrasJson = nonNumeric.toString()),
+      ),
+      likedTrackIds = setOf("100", "42"),
+    )
+    val v4 = JSONObject(String(codec.encode(state), StandardCharsets.UTF_8))
+      .put("version", 4)
+      .toString()
+      .toByteArray(StandardCharsets.UTF_8)
+
+    val restored = codec.decode(v4, binding)
+
+    assertEquals(listOf("one", "two"), restored.queue.map { it.id })
+    assertEquals(state.activeIndex, restored.activeIndex)
+    assertEquals(state.positionMs, restored.positionMs)
+    assertEquals(setOf("100", "42"), restored.likedTrackIds)
+    restored.queue.forEach { item ->
+      val extras = JSONObject(item.extrasJson)
+      val track = extras.getJSONObject("track")
+      LoggeRythmLoudnessNormalization.TRACK_LOUDNESS_KEYS.forEach { key ->
+        assertTrue(track.isNull(key))
+      }
+      assertEquals("none", extras.getJSONObject("loudnessNormalization").getString("source"))
+      assertEquals(1f, LoggeRythmLoudnessNormalization.gainLinearFromExtras(item.extrasJson), 0f)
+    }
+  }
+
+  @Test
+  fun migratesSchemaV4WithNonObjectTrackExtraByNeutralizingNormalization() {
+    val extras = JSONObject(loudnessExtras("one", 0, gainDb = -13.5, lufs = null, peak = null))
+      .put("track", "one")
+    val state = sampleState().copy(
+      queue = listOf(sampleItem("one", 0).copy(extrasJson = extras.toString()), sampleItem("two", 1)),
+    )
+    val v4 = JSONObject(String(codec.encode(state), StandardCharsets.UTF_8))
+      .put("version", 4)
+      .toString()
+      .toByteArray(StandardCharsets.UTF_8)
+
+    val restored = codec.decode(v4, binding)
+
+    val cleaned = JSONObject(restored.queue[0].extrasJson)
+    assertEquals("one", cleaned.getString("track"))
+    assertEquals("none", cleaned.getJSONObject("loudnessNormalization").getString("source"))
+    assertEquals(state.queue[1], restored.queue[1])
+  }
+
+  @Test
   fun roundTripsLikedTrackIdsIncludingEmptyDistinctionAndRejectsInvalidOrDuplicateIds() {
     val populated = sampleState().copy(likedTrackIds = setOf("900", "42"))
     val restoredPopulated = codec.decode(codec.encode(populated), binding)
@@ -645,6 +771,37 @@ class LoggeRythmPersistedStateTest {
         .put("queueStableId", "stable:$id")
         .toString(),
     )
+
+  private fun loudnessTrack(id: String, gainDb: Double?, lufs: Double?, peak: Double?): JSONObject =
+    JSONObject()
+      .put("id", id)
+      .put("title", "Track $id")
+      .put("artist", "Artist")
+      .put("artists", JSONArray())
+      .apply {
+        gainDb?.let { put("loudness_gain_db", it) }
+        lufs?.let { put("loudness_lufs", it) }
+        peak?.let { put("loudness_peak", it) }
+      }
+
+  /** Extras as `trackToMediaItem` builds them: the Track plus a block derived from its gain. */
+  private fun loudnessExtras(
+    id: String,
+    order: Int,
+    gainDb: Double?,
+    lufs: Double?,
+    peak: Double?,
+  ): String = JSONObject(sampleItem(id, order).extrasJson)
+    .put("track", loudnessTrack(id, gainDb, lufs, peak))
+    .put(
+      "loudnessNormalization",
+      JSONObject()
+        .put("targetLufs", -14)
+        .put("gainDb", gainDb ?: 0.0)
+        .put("gainLinear", Math.pow(10.0, (gainDb ?: 0.0) / 20.0))
+        .put("source", if (gainDb == null) "none" else "metadata"),
+    )
+    .toString()
 
   private fun assertCode(code: String, action: () -> Unit) {
     val error = assertThrows(LoggeRythmPersistedStateException::class.java, action)
