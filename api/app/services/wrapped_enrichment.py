@@ -9,6 +9,12 @@
 Every failure is returned to the caller (it lands in the payload's
 diagnostics) and logged at ERROR level with user, year and item id. Nothing
 is retried silently or replaced by a stand-in.
+
+Each phase fetches first and writes afterwards: the cache rows are upserted
+and committed in one short transaction once no fetch is pending, so a slow
+cover host or Deezer never holds the SQLite write lock. Cover fetches run
+under a per-cover download deadline and a phase budget, so a slow-drip host
+cannot pin a request thread.
 """
 from __future__ import annotations
 
@@ -16,7 +22,7 @@ import hashlib
 import json
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
@@ -36,7 +42,9 @@ log = logging.getLogger(__name__)
 
 SWATCH_TOP_N = 200
 SWATCH_WORKERS = 8
-SWATCH_TIMEOUT_SEC = 4
+SWATCH_TIMEOUT_SEC = 4  # connect and per-read socket timeout
+SWATCH_DOWNLOAD_DEADLINE_SEC = 8  # wall clock for one cover's whole body
+SWATCH_PHASE_BUDGET_SEC = 20  # wall clock for all cover fetches of one build
 DEEZER_WORKERS = 4
 ARTIST_META_TTL = timedelta(days=30)
 ALBUM_META_TTL = timedelta(days=90)
@@ -79,7 +87,9 @@ def fetch_cover_bytes(url: str) -> bytes:
     if url.startswith("/"):
         data, _ = _load_local_artwork(url)
         return data
-    data, _ = fetch_remote_artwork(swatch_fetch_url(url), timeout=SWATCH_TIMEOUT_SEC)
+    data, _ = fetch_remote_artwork(
+        swatch_fetch_url(url), timeout=SWATCH_TIMEOUT_SEC, total_timeout=SWATCH_DOWNLOAD_DEADLINE_SEC
+    )
     return data
 
 
@@ -109,6 +119,15 @@ def _upsert(db: Session, model, values: dict, key: str, update_cols: tuple[str, 
     db.execute(stmt)
 
 
+def _persist(db: Session, model, rows: list[dict], key: str, update_cols: tuple[str, ...]) -> None:
+    """Upsert ``rows`` and commit right away: called only once every fetch of a phase is done."""
+    if not rows:
+        return
+    for values in rows:
+        _upsert(db, model, values, key, update_cols)
+    db.commit()
+
+
 # --- cover swatches -------------------------------------------------------------
 
 
@@ -117,7 +136,9 @@ def load_swatches(
 ) -> tuple[dict[str, Swatch], dict[str, str]]:
     """Swatches for ``urls`` (cache first, then a bounded parallel fetch).
 
-    Returns ``(swatches by url, errors by url)``; successes are persisted.
+    Returns ``(swatches by url, errors by url)``; successes are persisted and
+    committed after the last fetch finished. Covers still unmeasured when
+    :data:`SWATCH_PHASE_BUDGET_SEC` runs out are reported as failures.
     """
     shas = {url: url_sha256(url) for url in urls}
     by_sha = {sha: url for url, sha in shas.items()}
@@ -139,36 +160,48 @@ def load_swatches(
 
     missing = [url for url in urls if url not in swatches]
     errors: dict[str, str] = {}
+    rows: list[dict] = []
     if missing:
-        with ThreadPoolExecutor(max_workers=SWATCH_WORKERS, thread_name_prefix="hoerjahr-cover") as pool:
+        pool = ThreadPoolExecutor(max_workers=SWATCH_WORKERS, thread_name_prefix="hoerjahr-cover")
+        try:
             futures = {url: pool.submit(_measure_cover, url, shas[url]) for url in missing}
-            for url, future in futures.items():
+            finished, _ = wait(futures.values(), timeout=SWATCH_PHASE_BUDGET_SEC)
+        finally:
+            # Never block the request on a straggler: queued fetches are
+            # cancelled, running ones finish in the background (the body
+            # download has its own deadline) and are reported below.
+            pool.shutdown(wait=False, cancel_futures=True)
+        for url, future in futures.items():
+            if future not in finished:
+                errors[url] = (
+                    f"Zeitbudget der Cover-Messung ({SWATCH_PHASE_BUDGET_SEC} s) überschritten, "
+                    "Cover nicht gemessen."
+                )
+            else:
                 try:
                     swatch = future.result()
                 except Exception as exc:  # noqa: BLE001 - every failure is reported, not hidden
                     errors[url] = describe_error(exc)
-                    log.error(
-                        "Hörjahr cover swatch failed user=%s year=%s url=%s: %s",
-                        user_id,
-                        year,
-                        url,
-                        errors[url],
+                else:
+                    swatches[url] = swatch
+                    rows.append(
+                        {
+                            "url_sha256": shas[url],
+                            "url": url[:500],
+                            "pixels_json": json.dumps(swatch.pixels.tolist(), separators=(",", ":")),
+                            "dominant_json": json.dumps(swatch.dominant.tolist(), separators=(",", ":")),
+                            "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
+                        }
                     )
                     continue
-                swatches[url] = swatch
-                _upsert(
-                    db,
-                    CoverSwatch,
-                    {
-                        "url_sha256": shas[url],
-                        "url": url[:500],
-                        "pixels_json": json.dumps(swatch.pixels.tolist(), separators=(",", ":")),
-                        "dominant_json": json.dumps(swatch.dominant.tolist(), separators=(",", ":")),
-                        "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
-                    },
-                    "url_sha256",
-                    (),
-                )
+            log.error(
+                "Hörjahr cover swatch failed user=%s year=%s url=%s: %s",
+                user_id,
+                year,
+                url,
+                errors[url],
+            )
+    _persist(db, CoverSwatch, rows, "url_sha256", ())
     return swatches, errors
 
 
@@ -182,10 +215,17 @@ class PortraitRequest:
     name: str
 
 
+MISSING_ARTIST_ID = "Keine Deezer-Künstler-ID"
+MISSING_ALBUM_ID = "Keine Deezer-Album-ID"
+
+
 @dataclass(frozen=True)
 class PortraitResult:
     picture: str | None
     error: str | None
+    # False when no retry can help (the play carries no Deezer artist id):
+    # still reported, but it must not shorten the snapshot's lifetime.
+    retryable: bool = True
 
 
 def load_artist_pictures(
@@ -219,7 +259,7 @@ def load_artist_pictures(
     to_fetch: list[PortraitRequest] = []
     for req in requests_:
         if not req.artist_id:
-            results[req.key] = PortraitResult(None, "Keine Deezer-Künstler-ID")
+            results[req.key] = PortraitResult(None, MISSING_ARTIST_ID, retryable=False)
         elif req.artist_id in followed:
             results[req.key] = PortraitResult(followed[req.artist_id], None)
         elif req.artist_id in cached:
@@ -227,6 +267,7 @@ def load_artist_pictures(
         else:
             to_fetch.append(req)
 
+    rows: list[dict] = []
     if to_fetch:
         with ThreadPoolExecutor(max_workers=DEEZER_WORKERS, thread_name_prefix="hoerjahr-artist") as pool:
             futures = {req.key: pool.submit(deezer_client.artist_picture_xl, req.artist_id) for req in to_fetch}
@@ -237,13 +278,8 @@ def load_artist_pictures(
                     results[req.key] = PortraitResult(None, describe_error(exc))
                     continue
                 results[req.key] = PortraitResult(picture, None)
-                _upsert(
-                    db,
-                    ArtistMeta,
-                    {"artist_id": req.artist_id, "picture_url": picture[:500], "fetched_at": now_naive_utc},
-                    "artist_id",
-                    ("picture_url", "fetched_at"),
-                )
+                rows.append({"artist_id": req.artist_id, "picture_url": picture[:500], "fetched_at": now_naive_utc})
+    _persist(db, ArtistMeta, rows, "artist_id", ("picture_url", "fetched_at"))
     for req in requests_:
         if results[req.key].error is not None:
             log.error(
@@ -273,6 +309,8 @@ class AlbumFacts:
     track_count_source: str | None  # "saved" | "deezer"
     release_year: int | None
     error: str | None
+    # False when no retry can help (the play carries no Deezer album id).
+    retryable: bool = True
 
 
 def _release_year(release_date: str | None) -> int | None:
@@ -313,7 +351,7 @@ def load_album_facts(
     to_fetch: list[AlbumRequest] = []
     for req in requests_:
         if not req.album_id:
-            results[req.key] = AlbumFacts(None, None, None, "Keine Deezer-Album-ID")
+            results[req.key] = AlbumFacts(None, None, None, MISSING_ALBUM_ID, retryable=False)
             continue
         saved_row = saved.get(req.album_id)
         if saved_row is not None and saved_row[0] > 0:
@@ -325,6 +363,7 @@ def load_album_facts(
         else:
             to_fetch.append(req)
 
+    rows: list[dict] = []
     if to_fetch:
         with ThreadPoolExecutor(max_workers=DEEZER_WORKERS, thread_name_prefix="hoerjahr-album") as pool:
             futures = {req.key: pool.submit(deezer_client.album_meta_basic, req.album_id) for req in to_fetch}
@@ -336,22 +375,19 @@ def load_album_facts(
                     continue
                 nb = int(meta["nb_tracks"])
                 release = str(meta["release_date"])
-                _upsert(
-                    db,
-                    AlbumMeta,
+                rows.append(
                     {
                         "album_id": req.album_id,
                         "nb_tracks": nb,
                         "release_date": release[:16],
                         "genres_json": json.dumps(meta["genres"], ensure_ascii=False),
                         "fetched_at": now_naive_utc,
-                    },
-                    "album_id",
-                    ("nb_tracks", "release_date", "genres_json", "fetched_at"),
+                    }
                 )
                 saved_row = saved.get(req.album_id)
                 year_value = (_release_year(saved_row[1]) if saved_row else None) or _release_year(release)
                 results[req.key] = AlbumFacts(nb if nb > 0 else None, "deezer" if nb > 0 else None, year_value, None)
+    _persist(db, AlbumMeta, rows, "album_id", ("nb_tracks", "release_date", "genres_json", "fetched_at"))
     for req in requests_:
         if results[req.key].error is not None:
             log.error(

@@ -201,6 +201,9 @@ TEXT_MIN_CONTRAST = 4.5
 
 SWATCH_SIDE = 12
 SWATCH_PIXELS = SWATCH_SIDE * SWATCH_SIDE
+# Decoding cap for one cover (3000×3000): at most ~65 MB per decode, so the
+# eight parallel cover workers stay well under a gigabyte even for RGBA.
+SWATCH_MAX_SOURCE_PIXELS = 3000 * 3000
 
 
 # --- weighted k-means ---------------------------------------------------------
@@ -276,11 +279,20 @@ def compute_swatch(image_bytes: bytes, url_sha256: str) -> Swatch:
     """Decode a cover, box-downsample to 12×12 and measure it in OKLab.
 
     ``dominant`` is the largest cluster of a seeded 3-means over the 144
-    pixels. Raises on undecodable input (PIL errors propagate).
+    pixels. Raises on undecodable input (PIL errors propagate) and, before
+    decoding a single pixel, on covers above :data:`SWATCH_MAX_SOURCE_PIXELS`:
+    cover URLs come from the scrobble body, and a few hundred KB of PNG can
+    expand to gigabytes once decoded.
     """
     from PIL import Image  # local import: Pillow is only needed when a cover is fetched
 
     with Image.open(io.BytesIO(image_bytes)) as img:
+        width, height = img.size  # header only, nothing decoded yet
+        if width * height > SWATCH_MAX_SOURCE_PIXELS:
+            raise ValueError(
+                f"Cover zu groß für die Farbmessung: {width}×{height} Pixel "
+                f"(höchstens {SWATCH_MAX_SOURCE_PIXELS // 1_000_000} Megapixel)."
+            )
         img.load()
         small = img.convert("RGB").resize((SWATCH_SIDE, SWATCH_SIDE), Image.Resampling.BOX)
     rgb = np.asarray(small, dtype=float).reshape(SWATCH_PIXELS, 3) / 255.0

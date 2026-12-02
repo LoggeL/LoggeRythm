@@ -2,6 +2,8 @@ fastapi==0.115.6
 pydantic==2.13.4
 uvicorn[standard]==0.34.0
 requests==2.32.3
+# read1() bounds the Hörjahr cover download deadline (urllib3 >= 2.3).
+urllib3==2.8.0
 pycryptodome==3.21.0
 python-dotenv==1.0.1
 sqlalchemy==2.0.36

@@ -7,6 +7,7 @@ import mimetypes
 import os
 import re
 import threading
+import time
 from collections import Counter, OrderedDict, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -14,6 +15,7 @@ from urllib.parse import unquote, urlparse
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
+import urllib3
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -1126,10 +1128,34 @@ def load_wrapped_artwork(db: Session, user: User, raw_url: str) -> tuple[bytes, 
     return data, media_type
 
 
+def _read_body_until(resp: requests.Response, total_timeout: float):
+    """Yield body chunks; raise once ``total_timeout`` seconds have passed since the call.
+
+    ``read1`` returns after at most one socket read (each bounded by the
+    request's read timeout), so a host that drips one byte per read cannot
+    stretch one chunk past the deadline the way ``iter_content`` can.
+    """
+    deadline = time.monotonic() + total_timeout
+    while True:
+        if time.monotonic() > deadline:
+            raise HTTPException(
+                status_code=UPSTREAM_FAILURE_STATUS,
+                detail=f"Artwork-Download überschritt das Zeitlimit von {total_timeout:g} s.",
+            )
+        chunk = resp.raw.read1(_ARTWORK_CHUNK_BYTES, decode_content=True)
+        if not chunk:
+            return
+        yield chunk
+
+
 def fetch_remote_artwork(
-    raw_url: str, *, timeout: float = _ARTWORK_FETCH_TIMEOUT_SEC
+    raw_url: str, *, timeout: float = _ARTWORK_FETCH_TIMEOUT_SEC, total_timeout: float | None = None
 ) -> tuple[bytes, str]:
-    """Fetch an http(s) image (≤ 5 MB, image/* only); every failure raises HTTPException."""
+    """Fetch an http(s) image (≤ 5 MB, image/* only); every failure raises HTTPException.
+
+    ``timeout`` bounds the connect and every single socket read;
+    ``total_timeout`` (when given) bounds the whole body download.
+    """
     parsed = urlparse(raw_url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise HTTPException(
@@ -1176,7 +1202,12 @@ def fetch_remote_artwork(
         chunks: list[bytes] = []
         total = 0
         try:
-            for chunk in resp.iter_content(chunk_size=_ARTWORK_CHUNK_BYTES):
+            body = (
+                resp.iter_content(chunk_size=_ARTWORK_CHUNK_BYTES)
+                if total_timeout is None
+                else _read_body_until(resp, total_timeout)
+            )
+            for chunk in body:
                 if not chunk:
                     continue
                 total += len(chunk)
@@ -1186,7 +1217,7 @@ def fetch_remote_artwork(
                         detail="Artwork überschreitet die maximale Dateigröße von 5 MB.",
                     )
                 chunks.append(chunk)
-        except requests.RequestException as exc:
+        except (requests.RequestException, urllib3.exceptions.HTTPError) as exc:
             raise HTTPException(
                 status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Artwork-Stream wurde unterbrochen: {exc}",

@@ -841,6 +841,57 @@ class SnapshotTests(_Base):
         count = self.db.scalar(select(func.count()).select_from(WrappedSnapshot).where(WrappedSnapshot.user_id == self.user.id))
         self.assertEqual(count, 4)
 
+    def test_vorpremiere_row_is_rebuilt_as_jahresausgabe_after_the_year(self) -> None:
+        during = self.fetch(now=datetime(2026, 12, 2, 12, tzinfo=timezone.utc))
+        self.assertEqual(during["edition"], "vorpremiere")
+        # 1 Jan, no new plays: the Vorpremiere row must not be served as the year's edition.
+        after = self.fetch(now=datetime(2027, 1, 5, 12, tzinfo=timezone.utc))
+        self.assertFalse(after["diagnostics"]["snapshot"]["cache_hit"])
+        self.assertEqual(after["edition"], "jahresausgabe")
+        self.assertNotEqual(after["snapshot_id"], during["snapshot_id"])
+        # The Jahresausgabe itself stays valid across days.
+        later = self.fetch(now=datetime(2027, 2, 1, 12, tzinfo=timezone.utc))
+        self.assertTrue(later["diagnostics"]["snapshot"]["cache_hit"])
+        self.assertEqual(later["snapshot_id"], after["snapshot_id"])
+
+    def test_missing_deezer_ids_are_reported_but_do_not_expire_the_snapshot(self) -> None:
+        base = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
+        for i in range(400):  # enough to rank first among artists and albums
+            self.add_play(base + timedelta(minutes=4 * i), deezer_id="noid", title="Ohne ID",
+                          artist="Namenlos", artist_id="", album="Lose", album_id="")
+        self.db.commit()
+        with self.assertLogs("app.services.wrapped_enrichment", "ERROR"):
+            built = self.fetch()
+        diagnostics = built["diagnostics"]
+        self.assertIn({"artist_id": "", "name": "Namenlos", "error": "Keine Deezer-Künstler-ID"},
+                      diagnostics["artist_pictures_failed"])
+        self.assertIn({"album_id": "", "title": "Lose", "error": "Keine Deezer-Album-ID"},
+                      diagnostics["album_meta_failed"])
+        row = self.db.scalar(select(WrappedSnapshot).where(WrappedSnapshot.user_id == self.user.id))
+        self.assertIsNone(row.expires_at)
+        self.assertTrue(self.fetch(now=NOW + timedelta(minutes=30))["diagnostics"]["snapshot"]["cache_hit"])
+
+    def test_no_write_transaction_is_open_while_fetching(self) -> None:
+        raw = self.engine.raw_connection().driver_connection  # StaticPool: the session's connection
+        seen: list[tuple[str, bool]] = []
+
+        def watch(name, real):
+            def side_effect(arg):
+                seen.append((name, raw.in_transaction))
+                return real(arg)
+            return side_effect
+
+        self.cover_fetch.side_effect = watch("cover", cover_png)
+        self.picture_fetch.side_effect = watch("picture", portrait_url)
+        self.album_fetch.side_effect = watch("album", _album_meta)
+        self.fetch()
+        self.assertEqual({name for name, _ in seen}, {"cover", "picture", "album"})
+        self.assertEqual([entry for entry in seen if entry[1]], [])
+        # Every phase committed its cache rows.
+        self.assertGreater(self.db.scalar(select(func.count()).select_from(CoverSwatch)), 0)
+        self.assertGreater(self.db.scalar(select(func.count()).select_from(ArtistMeta)), 0)
+        self.assertGreater(self.db.scalar(select(func.count()).select_from(AlbumMeta)), 0)
+
 
 class EndpointTests(_Base):
     def setUp(self) -> None:
@@ -1001,6 +1052,68 @@ class SwatchTests(unittest.TestCase):
         self.assertTrue(np.array_equal(swatch.dominant, again.dominant))
         with self.assertRaises(Exception):
             compute_swatch(b"not an image", "cd" * 32)
+
+    def test_compute_swatch_refuses_oversized_covers_before_decoding(self) -> None:
+        from io import BytesIO
+
+        from PIL import Image
+
+        from app.services.wrapped_palette import compute_swatch
+
+        buf = BytesIO()
+        Image.new("1", (5000, 5000), 0).save(buf, format="PNG")  # a few KB, 25 MP decoded
+        self.assertLess(len(buf.getvalue()), 1_000_000)
+        with patch.object(Image.Image, "load", side_effect=AssertionError("decoded a bomb")):
+            with self.assertRaisesRegex(ValueError, "Cover zu groß für die Farbmessung: 5000×5000 Pixel"):
+                compute_swatch(buf.getvalue(), "ef" * 32)
+
+    def test_cover_download_has_a_wall_clock_deadline(self) -> None:
+        from unittest.mock import MagicMock
+
+        from app.services import wrapped as wrapped_svc
+
+        clock = iter(range(0, 1000, 3))  # every read1 takes 3 s of a slow-drip host
+        resp = MagicMock(status_code=200, headers={"Content-Type": "image/png"})
+        resp.raw.read1.return_value = b"x"
+        with patch("app.services.wrapped.requests.get", return_value=resp), \
+                patch("app.services.wrapped.time.monotonic", side_effect=lambda: next(clock)):
+            with self.assertRaises(HTTPException) as caught:
+                wrapped_svc.fetch_remote_artwork("https://slow.example/c.png", timeout=4, total_timeout=8)
+        self.assertEqual(caught.exception.detail, "Artwork-Download überschritt das Zeitlimit von 8 s.")
+        self.assertLessEqual(resp.raw.read1.call_count, 3)
+        resp.close.assert_called_once()
+
+    def test_swatch_phase_budget_reports_stragglers_without_waiting(self) -> None:
+        import threading
+
+        from app.services import wrapped_enrichment as enrichment
+
+        engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False},
+                               poolclass=StaticPool, future=True)
+        Base.metadata.create_all(engine)
+        db = sessionmaker(bind=engine)()
+        self.addCleanup(engine.dispose)
+        self.addCleanup(db.close)
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def fetch(url: str) -> bytes:
+            if "slow" in url:
+                release.wait(10)
+            return solid_png((200, 20, 20))
+
+        urls = ["https://cdn.example/fast.png", "https://cdn.example/slow.png"]
+        with patch.object(enrichment, "fetch_cover_bytes", side_effect=fetch), \
+                patch.object(enrichment, "SWATCH_PHASE_BUDGET_SEC", 0.3):
+            started = time.perf_counter()
+            with self.assertLogs("app.services.wrapped_enrichment", "ERROR"):
+                swatches, errors = enrichment.load_swatches(db, urls, user_id=1, year=2026)
+            elapsed = time.perf_counter() - started
+        self.assertLess(elapsed, 3)
+        self.assertEqual(list(swatches), ["https://cdn.example/fast.png"])
+        self.assertEqual(errors, {"https://cdn.example/slow.png":
+                                  "Zeitbudget der Cover-Messung (0.3 s) überschritten, Cover nicht gemessen."})
+        self.assertEqual(db.scalar(select(func.count()).select_from(CoverSwatch)), 1)
 
 
 class ArtworkCacheTests(unittest.TestCase):

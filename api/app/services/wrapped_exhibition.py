@@ -2032,8 +2032,15 @@ def _watermark(db: Session, user_id: int) -> tuple[int, int]:
     return int(max_id or 0), int(count or 0)
 
 
-def _has_failures(diagnostics: ExDiagnostics) -> bool:
-    return bool(diagnostics.covers_failed or diagnostics.artist_pictures_failed or diagnostics.album_meta_failed)
+def _has_retryable_failures(diagnostics: ExDiagnostics) -> bool:
+    """Failures a rebuild could fix. An artist or album without a Deezer id
+    stays in the diagnostics, but no retry can ever load it, so it must not
+    make the snapshot expire."""
+    return bool(
+        diagnostics.covers_failed
+        or any(f.artist_id for f in diagnostics.artist_pictures_failed)
+        or any(f.album_id for f in diagnostics.album_meta_failed)
+    )
 
 
 def _build_fresh(
@@ -2063,8 +2070,9 @@ def build_wrapped_exhibition(
 ) -> WrappedExhibition:
     """Build the exhibition for ``year`` in ``tz`` without consulting the snapshot cache.
 
-    Enrichment results (swatches, portraits, album facts) are flushed to the
-    session; the caller decides when to commit. Raises HTTPException 422
+    Enrichment results (swatches, portraits, album facts) are committed per
+    phase, right after that phase's fetches finished, so no network wait ever
+    holds the database write lock. Raises HTTPException 422
     (tz/year), 409 (no plays) or :class:`PaletteUnavailable`.
     """
     started = time.perf_counter()
@@ -2087,7 +2095,8 @@ def get_wrapped_exhibition_json(
     validate_year(year, zone, now_utc)
     now_naive = _naive_utc(now_utc)
     today_local = now_utc.astimezone(zone).date().isoformat()
-    finished_year = now_utc >= datetime(year + 1, 1, 1, tzinfo=zone).astimezone(timezone.utc)
+    year_end_naive = _naive_utc(datetime(year + 1, 1, 1, tzinfo=zone))
+    finished_year = now_naive >= year_end_naive
     max_id, count = _watermark(db, user.id)
 
     row = db.scalar(
@@ -2102,7 +2111,9 @@ def get_wrapped_exhibition_json(
         row is not None
         and row.watermark_max_id == max_id
         and row.watermark_count == count
-        and (finished_year or row.built_local_date == today_local)
+        # A Jahresausgabe must have been built after the year ended: a
+        # Vorpremiere row from 31 Dec is stale on 1 Jan even without new plays.
+        and (row.built_at >= year_end_naive if finished_year else row.built_local_date == today_local)
         and (row.expires_at is None or row.expires_at > now_naive)
     ):
         payload = json.loads(row.payload_json)
@@ -2118,19 +2129,14 @@ def get_wrapped_exhibition_json(
 
     try:
         exhibition = _build_fresh(db, user, year, zone, tz, now_utc, started, (max_id, count))
-    except PaletteUnavailable:
-        # Keep the swatches that did load: the retry only refetches failures.
-        db.commit()
-        raise
     except BaseException:
+        # Enrichment rows are already committed per phase (a PaletteUnavailable
+        # retry only refetches the failures); nothing else of the build is kept.
         db.rollback()
         raise
-    # Persist the enrichment caches on their own, so a lost snapshot race
-    # below never discards swatches, portraits or album facts.
-    db.commit()
     snapshot_id = exhibition.snapshot_id
     payload_json = exhibition.model_dump_json()
-    expires_at = now_naive + SNAPSHOT_FAILURE_TTL if _has_failures(exhibition.diagnostics) else None
+    expires_at = now_naive + SNAPSHOT_FAILURE_TTL if _has_retryable_failures(exhibition.diagnostics) else None
     db.execute(
         delete(WrappedSnapshot).where(
             WrappedSnapshot.user_id == user.id,
