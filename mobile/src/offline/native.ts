@@ -92,7 +92,6 @@ interface OfflineDownloadsNativeModule {
     generation: number,
     playlistId: string,
     tracks: NativeOfflineTrackRequest[],
-    requireUnmetered: boolean,
   ): Promise<unknown>;
   removeFiles(scope: string, generation: number, fileNames: string[]): Promise<unknown>;
   clearScope(scope: string): Promise<unknown>;
@@ -289,15 +288,12 @@ export async function startNativePlaylistDownload(input: {
   playlistId: string;
   tracks: NativeOfflineTrackRequest[];
   directoryUri: string;
-  /** Per-job Wi-Fi rule (WorkManager UNMETERED); the global Wi-Fi-only setting applies too. */
-  requireUnmetered: boolean;
 }): Promise<NativeOfflineDownloadResult> {
   const raw = await requireModule().startPlaylistDownload(
     input.scope,
     input.generation,
     input.playlistId,
     input.tracks,
-    input.requireUnmetered,
   );
   return decodeNativeDownloadResult(
     raw,

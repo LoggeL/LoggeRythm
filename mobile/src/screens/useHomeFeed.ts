@@ -42,8 +42,8 @@ export function homeFeedSection<T>(query: HomeFeedQuery<T>): HomeFeedSection<T> 
 
 /**
  * Every remote source of the personal Home feed. `moodTag === null` is the
- * "Top" view (stats, mixes, radar and — once scrolled near — "because you
- * listened"); any other tag loads only that mood rail. Catalog-wide shelves
+ * "Top" view (stats, personal mixes, mixes, radar and — once scrolled near —
+ * "because you listened"); any other tag loads only that mood rail. Catalog-wide shelves
  * (charts, releases, community playlists, genres) belong to Entdecken and are
  * not loaded here. The inactive side stays disabled, so switching moods never
  * fetches the whole feed and pull-to-refresh only refetches what is on screen.
@@ -56,17 +56,19 @@ export function useHomeFeed(scope: string, moodTag: string | null, nearDiscovery
   // the page on their own; each section reports its own refresh state.
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const stats = useQuery({ ...musicQueries.stats(scope), enabled: top });
+  const personalMixes = useQuery({ ...musicQueries.personalMixes(scope), enabled: top });
   const mixes = useHomeShelves(scope, 'mixes', top);
   const radar = useRadarSnapshot(scope, top);
   const because = useHomeShelves(scope, 'because', discover);
   const mood = useQuery({ ...musicQueries.mood(moodTag ?? 'inactive'), enabled: !top });
 
   const active = top
-    ? [stats, mixes, radar, ...(discover ? [because] : [])]
+    ? [stats, personalMixes, mixes, radar, ...(discover ? [because] : [])]
     : [mood];
 
   return {
     stats: homeFeedSection(stats),
+    personalMixes: homeFeedSection(personalMixes),
     mixes: homeFeedSection(mixes),
     radar: homeFeedSection({ ...radar, data: radar.data && releaseRadarTracks(radar.data) }),
     because: homeFeedSection(because),

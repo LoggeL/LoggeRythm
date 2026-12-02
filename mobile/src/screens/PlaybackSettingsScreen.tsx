@@ -5,9 +5,9 @@ import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
 
 /**
  * Thematic Playback settings screen: groups account-synced playback options
- * (Crossfade, DJ transitions, Audio quality; listening activity lives under
- * Account & App → Privacy) together with the local Autoplay toggle. The sleep
- * timer and Equalizer & Effects live in the Now Playing player only.
+ * (Crossfade, DJ transitions; listening activity lives under Account & App →
+ * Privacy) together with the local Autoplay toggle. The sleep timer lives in
+ * the Now Playing player; audio quality and Equalizer & Effects in its Klang sheet.
  */
 export default function PlaybackSettingsScreen() {
   const playbackPanel = <PlaybackSettingsPanel hideHeader />;

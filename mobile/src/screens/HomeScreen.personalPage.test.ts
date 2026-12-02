@@ -8,11 +8,14 @@ const modelSource = readFileSync(fileURLToPath(new URL('./homeModel.ts', import.
 
 describe('HomeScreen is the personal page', () => {
   it('keeps the personal sections', () => {
-    for (const id of ['recently-heard', 'mixes', 'release-radar', 'because-you-listened', 'mood']) {
+    for (const id of ['recently-heard', 'release-radar', 'because-you-listened', 'mood']) {
       expect(homeSource).toContain(`id="${id}"`);
     }
     expect(homeSource).toContain('<FriendsListeningSection');
-    expect(homeSource).toContain('<PersonalMixesHomeSection');
+    // One "Für dich" rail carries the personal mixes and the other mixes.
+    expect(homeSource).toContain('<ForYouHomeSection');
+    expect(homeSource).not.toContain('id="mixes"');
+    expect(homeSource).not.toContain('PersonalMixesHomeSection');
   });
 
   it('does not repeat the Entdecken shelves', () => {

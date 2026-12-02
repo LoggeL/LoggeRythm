@@ -172,7 +172,7 @@ describe('ProfileOverviewNavigation', () => {
     });
     expect(byTestId(unread, 'profile-open-inbox-unread-dot')).toBeDefined();
     expect(byTestId(unread, 'profile-open-inbox').props.accessibilityLabel).toBe(
-      'Gesendet an dich. 3 neue Empfehlungen',
+      'Gesendet an dich. 3 neu',
     );
     (byTestId(unread, 'profile-open-inbox').props.onPress as () => void)();
     expect(onOpen).toHaveBeenCalledOnce();

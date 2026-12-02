@@ -16,21 +16,10 @@ import type { AlbumRouteParams, ArtistRouteParams } from '../../screens/catalogM
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, metrics, opacity, radii, spacing, typography } from '../../theme';
 import AppIcon from '../AppIcon';
-import TrackLikeButton from '../TrackLikeButton';
 import TrackStateIndicator from '../TrackStateIndicator';
 import { buildTrackMetadata } from '../track/trackMetadata';
 import { trackStateIndicatorCopy } from '../track/trackPresentationCopy';
 import { AppText, Artwork, createFocusRingController, FocusRingOverlay, IconButton } from '../ui';
-
-/** A Smart Shuffle suggestion: badge plus like and "add to the playlist" right on the row. */
-export interface QueueRowRecommendation {
-  /** Name of the playlist the suggestion was mixed into. */
-  playlistLabel: string;
-  /** Added from this row during this queue session: the add control turns into a check. */
-  added: boolean;
-  adding: boolean;
-  onAdd: () => void;
-}
 
 export interface QueueRowProps {
   track: Track;
@@ -60,8 +49,8 @@ export interface QueueRowProps {
   onRemove: () => void;
   onOpenAlbum?: (params: AlbumRouteParams) => void;
   onOpenArtist?: (params: ArtistRouteParams) => void;
-  /** Present only for a Smart Shuffle suggestion. */
-  recommendation?: QueueRowRecommendation | null;
+  /** A Smart Shuffle suggestion: the row carries a badge. Like and add live in the track actions. */
+  recommended?: boolean;
 }
 
 /**
@@ -90,7 +79,7 @@ export function QueueRow({
   onMoveUp,
   onMoveDown,
   onRemove,
-  recommendation = null,
+  recommended = false,
 }: QueueRowProps) {
   const canReorder = !disabled && dragHandlers !== undefined;
   const artistLabel = trackArtistLabel(track);
@@ -244,7 +233,7 @@ export function QueueRow({
         )}
       </View>
 
-      {recommendation === null ? null : (
+      {recommended ? (
         <View testID={`${testID}-recommendation`} style={styles.recommendation}>
           <View style={styles.recommendationBadge}>
             <AppIcon name="creation" color={colors.accentSoft} size={14} />
@@ -252,33 +241,8 @@ export function QueueRow({
               {libraryStrings.playlist.recommendationBadge}
             </AppText>
           </View>
-          <View style={styles.recommendationActions}>
-            <TrackLikeButton track={track} testID={`${testID}-like`} focusable />
-            <IconButton
-              testID={`${testID}-add-to-playlist`}
-              icon={recommendation.added ? 'check' : 'playlist-plus'}
-              size="sm"
-              haptic="tap"
-              focusable
-              selected={recommendation.added}
-              busy={recommendation.adding}
-              disabled={disabled || recommendation.added}
-              accessibilityLabel={
-                recommendation.added
-                  ? libraryStrings.playlist.recommendationAdded(
-                      track.title,
-                      recommendation.playlistLabel,
-                    )
-                  : libraryStrings.playlist.recommendationAddTo(
-                      track.title,
-                      recommendation.playlistLabel,
-                    )
-              }
-              onPress={recommendation.onAdd}
-            />
-          </View>
         </View>
-      )}
+      ) : null}
 
       {!active && !isTv && moveControlsOpen ? (
         <View testID={`${testID}-move-controls`} style={styles.moveControls}>
@@ -361,7 +325,6 @@ const styles = StyleSheet.create({
   recommendation: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     // Lines the badge up under the title, past the cover.
     paddingLeft: spacing.xs + layout.artwork.sm + spacing.sm,
     paddingRight: spacing.xs,
@@ -375,7 +338,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colors.accentSubtle,
   },
-  recommendationActions: { flexDirection: 'row', alignItems: 'center' },
   moveControls: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

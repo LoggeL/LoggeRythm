@@ -61,6 +61,7 @@ import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 import {
+  activeSearchSort,
   assertSearchRouteCallbacks,
   formatSearchErrorDetail,
   isCurrentSearchQuery,
@@ -70,6 +71,7 @@ import {
   playSearchPlaylist,
   scheduleSearchDebounce,
   searchInputReducer,
+  searchTabSortsTracks,
   type SearchRouteCallbacks,
   type SearchSort,
   type SearchTab,
@@ -112,6 +114,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const latestContentQueryRef = useRef<string | null>(null);
   const [tab, setTab] = useState<SearchTab>('all');
   const [sort, setSort] = useState<SearchSort>('relevance');
+  const resultSort = activeSearchSort(tab, sort);
   const [actionError, setActionError] = useState<string | null>(null);
   const playlistRequest = useRef(0);
 
@@ -193,7 +196,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
     query: activeResultQuery,
     ready,
     tab,
-    sort,
+    sort: resultSort,
     locale,
     libraryTrackIds: library.shownIds,
     libraryTracks: library.shown,
@@ -500,7 +503,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           onChipFocus={recordSearchFocus}
         />
       ) : null}
-      {!importing && inputIsSearchable && wanted.track ? (
+      {!importing && inputIsSearchable && searchTabSortsTracks(tab) ? (
         <SearchSortControls
           sort={sort}
           onSelect={setSort}
@@ -641,7 +644,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             playlists: showRemoteRows && wanted.playlist ? results.shownPlaylists : [],
             profiles: showRemoteRows && wanted.profile ? results.shownProfiles : [],
             topResult:
-              showRemoteRows && tab === 'all' && sort === 'relevance'
+              showRemoteRows && tab === 'all' && resultSort === 'relevance'
                 ? pickSearchTopResult({
                     query: activeResultQuery,
                     artists: results.shownArtists,
@@ -665,7 +668,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       results.shownProfiles,
       results.shownTracks,
       showRemoteRows,
-      sort,
+      resultSort,
       tab,
       wanted.album,
       wanted.artist,

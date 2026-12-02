@@ -11,7 +11,7 @@ import {
 } from '../components/home/HomeQuickGrid';
 import { HomeRadarCardSkeleton, MemoHomeRadarCard } from '../components/home/HomeRadarCard';
 import { FriendsListeningSection } from '../components/home/FriendsListeningSection';
-import { PersonalMixesHomeSection } from '../components/home/PersonalMixesHomeSection';
+import { ForYouHomeSection } from '../components/home/ForYouHomeSection';
 import { HomeShelfRail, HomeTrackRail } from '../components/home/HomeRails';
 import { HomeSection, type HomeSectionSkeletonProps } from '../components/home/HomeSection';
 import { AppText, FilterChip, ScreenHeader } from '../components/ui';
@@ -128,7 +128,6 @@ export default function HomeScreen(props: HomeScreenProps) {
     homeDisplayName(user.display_name),
   );
   const moodTitle = strings.home.moodResults(strings.home.moods[moodKey]);
-  const mixShelves = useMemo(() => playableHomeShelves(feed.mixes.data), [feed.mixes.data]);
   const becauseShelves = useMemo(
     () => playableHomeShelves(feed.because.data),
     [feed.because.data],
@@ -242,40 +241,18 @@ export default function HomeScreen(props: HomeScreenProps) {
         onOpenParty={(code) => rootNavigation.navigate('Party', { code })}
       />
 
-      <PersonalMixesHomeSection
-        scope={scope}
+      <ForYouHomeSection
+        personalMixes={feed.personalMixes}
+        mixes={feed.mixes}
         cardSize={tvCardSize}
         paddingHorizontal={tvPaddingHorizontal}
         gap={tvRailGap}
         tvMode={tv.isTv}
+        titleStyle={tvTitleStyle}
+        subtitleStyle={tvSubtitleStyle}
         onCardFocus={recordHomeFocus}
         onOpenMix={openMixRoute}
       />
-
-      <HomeSection
-        id="mixes"
-        title={strings.home.mixes}
-        {...feed.mixes.state}
-        skeletonVariant="card"
-        skeletonCardSize={tvCardSize}
-        paddingHorizontal={tvPaddingHorizontal}
-        tvMode={tv.isTv}
-        empty={feed.mixes.data !== undefined && mixShelves.length === 0}
-      >
-        <HomeShelfRail
-          id="mixes"
-          testIdPrefix="home-shelf-card-mixes"
-          shelves={mixShelves}
-          action="open"
-          cardSize={tvCardSize}
-          paddingHorizontal={tvPaddingHorizontal}
-          gap={tvRailGap}
-          titleStyle={tvTitleStyle}
-          subtitleStyle={tvSubtitleStyle}
-          onCardFocus={recordHomeFocus}
-          onPress={openMixRoute}
-        />
-      </HomeSection>
 
       <HomeSection
         id="release-radar"

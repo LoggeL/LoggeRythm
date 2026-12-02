@@ -53,7 +53,6 @@ internal class OfflineDownloadsModule(
     generation: Double,
     playlistId: String,
     tracks: ReadableArray,
-    requireUnmetered: Boolean,
     promise: Promise,
   ) {
     val parsed = try {
@@ -62,7 +61,7 @@ internal class OfflineDownloadsModule(
       reject(promise, error)
       return
     }
-    coordinator.downloadPlaylist(scope, parsed.first, playlistId, parsed.second, requireUnmetered) { result ->
+    coordinator.downloadPlaylist(scope, parsed.first, playlistId, parsed.second) { result ->
       settle(promise, result, ::downloadResultMap)
     }
   }

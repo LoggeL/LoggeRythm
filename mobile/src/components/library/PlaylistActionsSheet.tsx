@@ -48,7 +48,12 @@ export interface PlaylistActionsCollaborator {
 export interface PlaylistActionsSheetProps {
   visible: boolean;
   onClose: () => void;
-  /** Offline download section; null for collections that cannot be downloaded. */
+  /**
+   * Offline download status; null for collections that cannot be downloaded.
+   * Shown only once there is status beyond "not downloaded" (progress, partial
+   * failures, retry, remove): the hero's download button starts a download
+   * itself and opens this sheet for every other state.
+   */
   offline: PlaylistActionsOffline | null;
   /** Owner section; null for non-owners. */
   owner: PlaylistActionsOwner | null;
@@ -69,7 +74,8 @@ export interface PlaylistActionsSheetProps {
 }
 
 /**
- * The playlist's overflow menu: offline download with live status,
+ * The playlist's overflow menu: offline download status (not the plain
+ * "Download" action, which lives only in the hero),
  * owner management (visibility, collaboration, edit, reorder, delete),
  * or collaborator actions (reorder when active, leave). The collaborators sheet
  * opens from the hero's avatar row, its single entry point.
@@ -87,6 +93,7 @@ export function PlaylistActionsSheet({
   onFindDuplicates,
   folder,
 }: PlaylistActionsSheetProps) {
+  const offlineStatus = offline !== null && offline.state.kind !== 'idle' ? offline : null;
   return (
     <BottomSheet
       visible={visible}
@@ -108,17 +115,17 @@ export function PlaylistActionsSheet({
         />
       </View>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        {offline === null ? null : (
+        {offlineStatus === null ? null : (
           <View style={styles.section}>
             <AppText variant="overline" color="muted">{libraryStrings.playlist.menuTitle}</AppText>
             <OfflinePlaylistControl
               testID="playlist-offline-menu-control"
-              state={offline.state}
-              copy={offline.copy}
-              disabled={offline.disabled}
-              onDownload={offline.onDownload}
-              onRetry={offline.onRetry}
-              onRemove={offline.onRemove}
+              state={offlineStatus.state}
+              copy={offlineStatus.copy}
+              disabled={offlineStatus.disabled}
+              onDownload={offlineStatus.onDownload}
+              onRetry={offlineStatus.onRetry}
+              onRemove={offlineStatus.onRemove}
             />
           </View>
         )}
@@ -174,7 +181,7 @@ export function PlaylistActionsSheet({
 
         {owner === null ? null : (
           <View testID="playlist-owner-controls">
-            {offline === null ? null : <ListSeparator style={styles.separator} />}
+            {offlineStatus === null ? null : <ListSeparator style={styles.separator} />}
             <SheetActionRow
               icon={owner.isPublic ? 'earth' : 'lock-outline'}
               label={owner.isPublic
@@ -251,7 +258,7 @@ export function PlaylistActionsSheet({
 
         {collaborator === null ? null : (
           <View testID="playlist-collaborator-controls">
-            {offline === null ? null : <ListSeparator style={styles.separator} />}
+            {offlineStatus === null ? null : <ListSeparator style={styles.separator} />}
             {collaborator.canEditTracks && collaborator.canReorder ? (
               <SheetActionRow
                 testID="playlist-reorder"

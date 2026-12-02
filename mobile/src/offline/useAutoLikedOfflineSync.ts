@@ -7,6 +7,7 @@ import {
   requestAutoLikedSync,
   useAutoLikedOffline,
 } from './autoLikedDownloads';
+import { useWifiOnlyDownloads } from './downloadSettings';
 import { useOfflineDownloads } from './hooks';
 
 function reportSyncFailure(error: unknown): void {
@@ -16,11 +17,15 @@ function reportSyncFailure(error: unknown): void {
 
 /**
  * App-level driver for "Lieblingstitel automatisch offline": hydrates the per-account setting
- * and re-plans whenever the likes, the offline manifest, the setting or the network changes.
+ * and re-plans whenever the likes, the offline manifest, the setting, the global Wi-Fi-only
+ * setting or the network changes.
  */
 export function useAutoLikedOfflineSync(accountScope: string): void {
   const auto = useAutoLikedOffline();
   const offline = useOfflineDownloads();
+  // Auto-offline follows the global "Nur über WLAN herunterladen" switch: toggling it re-plans
+  // (turning it off resumes a pass that was waiting for Wi-Fi).
+  const wifiOnly = useWifiOnlyDownloads();
   const enabled = auto.hydrated && auto.scope === accountScope && auto.settings.enabled;
   const likesQuery = useQuery({ ...musicQueries.likes(accountScope), enabled });
   const likes = likesQuery.data ?? null;
@@ -46,6 +51,7 @@ export function useAutoLikedOfflineSync(accountScope: string): void {
     offline.hydrated,
     offline.scope,
     offline.manifest,
+    wifiOnly,
   ]);
 
   // Wi-Fi coming back resumes a pass that was waiting for it.

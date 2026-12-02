@@ -100,9 +100,12 @@ describe('PlaylistActionsSheet', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('hands the offline state and actions to the shared control', () => {
+  it('hands the offline status and actions to the shared control', () => {
     const offline = {
-      state: { kind: 'idle' as const },
+      state: {
+        kind: 'partial' as const,
+        progress: { completedTracks: 3, totalTracks: 5, failedTracks: 2 },
+      },
       copy: {} as never,
       disabled: true,
       onDownload: vi.fn(),
@@ -113,6 +116,18 @@ describe('PlaylistActionsSheet', () => {
 
     expect(control.props).toMatchObject(offline);
     expect(queryByTestId(actions(), 'playlist-offline-menu-control')).toBeNull();
+  });
+
+  it('leaves the plain "Download" action to the hero', () => {
+    const offline = {
+      state: { kind: 'idle' as const },
+      copy: {} as never,
+      disabled: false,
+      onDownload: vi.fn(),
+      onRetry: vi.fn(),
+      onRemove: vi.fn(),
+    };
+    expect(queryByTestId(actions({ offline }), 'playlist-offline-menu-control')).toBeNull();
   });
 
   it('gives the owner visibility, edit, reorder and delete', () => {

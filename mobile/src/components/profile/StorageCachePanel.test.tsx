@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   autoLiked: {
     scope: 'https://music.example.test::user:7' as string | null,
     hydrated: true,
-    settings: { enabled: false, wifiOnly: true },
+    settings: { enabled: false },
     status: 'off',
     failures: [] as { trackId: string; code: string }[],
     settingsError: false,
@@ -94,7 +94,7 @@ describe('StorageCachePanel', () => {
   beforeEach(() => {
     mocks.wifiOnly = false;
     mocks.stateSetters = [];
-    mocks.autoLiked.settings = { enabled: false, wifiOnly: true };
+    mocks.autoLiked.settings = { enabled: false };
     mocks.autoLiked.failures = [];
     mocks.likes = undefined;
     vi.clearAllMocks();
@@ -138,15 +138,16 @@ describe('StorageCachePanel', () => {
     ));
   });
 
-  it('shows liked-song coverage, the Wi-Fi option and failures when enabled', () => {
-    mocks.autoLiked.settings = { enabled: true, wifiOnly: true };
+  it('shows liked-song coverage and failures when enabled, with no separate Wi-Fi switch', () => {
+    mocks.autoLiked.settings = { enabled: true };
     mocks.autoLiked.failures = [{ trackId: '9', code: 'http-404' }];
     mocks.likes = [{ id: '1' }, { id: '2' }, { id: '9' }];
     const tree = StorageCachePanel();
     expect(byTestId(tree, 'profile-storage-auto-liked-progress').props.children).toBe(
       strings.profile.autoLikedProgress(2, 3),
     );
-    expect(byTestId(tree, 'profile-storage-auto-liked-wifi-only').props.value).toBe(true);
+    // Auto-offline follows the global "Nur über WLAN herunterladen" switch.
+    expect(() => byTestId(tree, 'profile-storage-auto-liked-wifi-only')).toThrow();
     const notice = byTestId(tree, 'profile-storage-auto-liked-failed');
     expect(notice.props.message).toBe(strings.profile.autoLikedFailed(1));
   });

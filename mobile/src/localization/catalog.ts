@@ -428,7 +428,6 @@ export interface StringCatalog {
     autoLikedProgress: (offline: number, total: number) => string;
     autoLikedSyncing: string;
     autoLikedWaitingForWifi: string;
-    autoLikedWifiOnlyLabel: string;
     autoLikedSaveFailed: string;
     autoLikedLikesFailed: string;
     autoLikedLoadFailed: string;
@@ -711,6 +710,7 @@ export interface StringCatalog {
     sleepTimer: string;
     sleepTimerActive: (label: string) => string;
     sleepTimerSheetClose: string;
+    sleepTimerAlarmSet: (time: string) => string;
     shareTrack: string;
     shareFailed: string;
     moreTrackActions: string;
@@ -1198,6 +1198,12 @@ export interface StringCatalog {
     statusOff: string;
     statusNext: (day: string, time: string, source: string) => string;
     statusSnoozed: (time: string) => string;
+    summaryOff: string;
+    summaryOn: (time: string, when: string) => string;
+    summarySnoozed: (time: string) => string;
+    summaryHint: string;
+    everyDay: string;
+    sheetClose: string;
     today: string;
     tomorrow: string;
     weekdaysLong: readonly [string, string, string, string, string, string, string];
@@ -1866,7 +1872,6 @@ export const de: StringCatalog = {
     autoLikedProgress: (offline, total) => `${offline} von ${total} Lieblingstiteln offline`,
     autoLikedSyncing: 'Lieblingstitel werden heruntergeladen …',
     autoLikedWaitingForWifi: 'Wartet auf WLAN',
-    autoLikedWifiOnlyLabel: 'Lieblingstitel nur über WLAN laden',
     autoLikedSaveFailed: 'Einstellung für Lieblingstitel konnte nicht gespeichert werden.',
     autoLikedLikesFailed: 'Lieblingstitel konnten nicht geladen werden.',
     autoLikedLoadFailed: 'Einstellung für Lieblingstitel konnte nicht gelesen werden.',
@@ -2167,9 +2172,10 @@ export const de: StringCatalog = {
       translationAlreadyInLanguage: 'Der Songtext ist bereits auf Deutsch.',
       translationMismatch: 'Die Übersetzung passt nicht zum angezeigten Songtext.',
     },
-    sleepTimer: 'Sleep-Timer',
+    sleepTimer: 'Timer & Wecker',
     sleepTimerActive: (label) => `Sleep-Timer aktiv: ${label}`,
-    sleepTimerSheetClose: 'Sleep-Timer schließen',
+    sleepTimerSheetClose: 'Timer & Wecker schließen',
+    sleepTimerAlarmSet: (time) => `Timer & Wecker, Wecker um ${time}`,
     shareTrack: 'Titel teilen',
     shareFailed: 'Teilen fehlgeschlagen',
     moreTrackActions: 'Weitere Titelaktionen',
@@ -2233,7 +2239,7 @@ export const de: StringCatalog = {
     remoteStale: (section) => `${section}: Gespeicherte Daten werden angezeigt.`,
     retrySection: (section) => `${section} erneut laden`,
     metadataTitle: 'Zusätzliche Titeldetails',
-    tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler', playlist: 'Playlists', profile: 'Profile' },
+    tabs: { all: 'Alle', track: 'Titel', album: 'Alben', artist: 'Künstler:innen', playlist: 'Playlists', profile: 'Leute' },
     sortLabel: 'Sortierung',
     sortSheetClose: 'Sortierung schließen',
     sorts: {
@@ -2326,7 +2332,7 @@ export const de: StringCatalog = {
     importFailedNotice: (title) => `Spotify-Import fehlgeschlagen: ${title}`,
     sections: {
       library: 'In deiner Bibliothek',
-      tracks: 'Titel', albums: 'Alben', artists: 'Künstler', playlists: 'Playlists', profiles: 'Profile',
+      tracks: 'Titel', albums: 'Alben', artists: 'Künstler:innen', playlists: 'Playlists', profiles: 'Leute',
     },
     openAlbum: (title, artist) => `Album „${title}“ von ${artist} öffnen`,
     openArtist: (name) => `Künstlerprofil von ${name} öffnen`,
@@ -2428,7 +2434,7 @@ export const de: StringCatalog = {
       genre: 'Genre',
       home: 'Start',
       liked: 'Lieblingstitel',
-      party: 'Party',
+      party: 'Jam',
       playlist: 'Playlist',
       radio: 'Radio',
       recent: 'Zuletzt gehört',
@@ -2677,6 +2683,12 @@ export const de: StringCatalog = {
     statusOff: 'Kein Wecker gestellt',
     statusNext: (day, time, source) => `Klingelt ${day} um ${time} · ${source}`,
     statusSnoozed: (time) => `Schlummert bis ${time}`,
+    summaryOff: 'Wecker aus',
+    summaryOn: (time, when) => `Wecker · ${time} ${when}`,
+    summarySnoozed: (time) => `Wecker · schlummert bis ${time}`,
+    summaryHint: 'Weckzeit, Tage und Musik einstellen',
+    everyDay: 'täglich',
+    sheetClose: 'Wecker schließen',
     today: 'heute',
     tomorrow: 'morgen',
     weekdaysLong: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
@@ -3262,7 +3274,6 @@ export const en: StringCatalog = {
     autoLikedProgress: (offline, total) => `${offline} of ${total} liked songs offline`,
     autoLikedSyncing: 'Downloading liked songs…',
     autoLikedWaitingForWifi: 'Waiting for Wi-Fi',
-    autoLikedWifiOnlyLabel: 'Download liked songs on Wi-Fi only',
     autoLikedSaveFailed: 'Could not save the liked songs setting.',
     autoLikedLikesFailed: 'Could not load your liked songs.',
     autoLikedLoadFailed: 'Could not read the liked songs setting.',
@@ -3547,9 +3558,10 @@ export const en: StringCatalog = {
       translationAlreadyInLanguage: 'The lyrics are already in English.',
       translationMismatch: "The translation doesn't match the lyrics shown.",
     },
-    sleepTimer: 'Sleep timer',
+    sleepTimer: 'Timer & alarm',
     sleepTimerActive: (label) => `Sleep timer active: ${label}`,
-    sleepTimerSheetClose: 'Close sleep timer',
+    sleepTimerSheetClose: 'Close timer & alarm',
+    sleepTimerAlarmSet: (time) => `Timer & alarm, alarm at ${time}`,
     shareTrack: 'Share track',
     shareFailed: 'Sharing failed',
     moreTrackActions: 'More track actions',
@@ -3598,7 +3610,7 @@ export const en: StringCatalog = {
     remoteStale: (section) => `${section}: Showing saved data.`,
     retrySection: (section) => `Reload ${section}`,
     metadataTitle: 'Additional track details',
-    tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', profile: 'Profiles' },
+    tabs: { all: 'All', track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', profile: 'People' },
     sortLabel: 'Sort',
     sortSheetClose: 'Close sort',
     sorts: {
@@ -3682,7 +3694,7 @@ export const en: StringCatalog = {
     importFailedNotice: (title) => `Spotify import failed: ${title}`,
     sections: {
       library: 'In your library',
-      tracks: 'Tracks', albums: 'Albums', artists: 'Artists', playlists: 'Playlists', profiles: 'Profiles',
+      tracks: 'Tracks', albums: 'Albums', artists: 'Artists', playlists: 'Playlists', profiles: 'People',
     },
     openAlbum: (title, artist) => `Open album ${title} by ${artist}`,
     openArtist: (name) => `Open artist ${name}`,
@@ -3759,7 +3771,7 @@ export const en: StringCatalog = {
     unknownContext: 'Playback context',
     legacyContextLabel: (type) => ({
       album: 'Album', artist: 'Artist', chart: 'Charts', collection: 'Collection',
-      discover: 'Discover', genre: 'Genre', home: 'Home', liked: 'Liked Songs', party: 'Party',
+      discover: 'Discover', genre: 'Genre', home: 'Home', liked: 'Liked Songs', party: 'Jam',
       playlist: 'Playlist', radio: 'Radio', recent: 'Recently played', search: 'Search',
     })[type],
     recentContext: 'Recently played',
@@ -3997,6 +4009,12 @@ export const en: StringCatalog = {
     statusOff: 'No alarm set',
     statusNext: (day, time, source) => `Rings ${day} at ${time} · ${source}`,
     statusSnoozed: (time) => `Snoozing until ${time}`,
+    summaryOff: 'Alarm off',
+    summaryOn: (time, when) => `Alarm · ${time} ${when}`,
+    summarySnoozed: (time) => `Alarm · snoozing until ${time}`,
+    summaryHint: 'Set wake time, days and music',
+    everyDay: 'daily',
+    sheetClose: 'Close alarm',
     today: 'today',
     tomorrow: 'tomorrow',
     weekdaysLong: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],

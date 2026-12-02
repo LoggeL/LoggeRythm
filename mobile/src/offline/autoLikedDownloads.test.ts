@@ -24,12 +24,15 @@ import {
 import {
   autoLikedExclusionsStorageKey,
   autoLikedProgress,
+  autoLikedStorageKey,
   clearAutoLikedExclusions,
   decodeAutoLikedExclusions,
   decodeAutoLikedSettings,
+  decodeLegacyAutoLikedSettings,
   excludeAutoLikedTrack,
   getAutoLikedSnapshot,
   hydrateAutoLikedSettings,
+  legacyAutoLikedStorageKey,
   planAutoLikedSync,
   requestAutoLikedSync,
   resetAutoLikedForTests,
@@ -63,6 +66,7 @@ function memoryStorage(initial: Record<string, string> = {}) {
     data,
     getItem: vi.fn(async (key: string) => data[key] ?? null),
     setItem: vi.fn(async (key: string, value: string) => { data[key] = value; }),
+    removeItem: vi.fn(async (key: string) => { delete data[key]; }),
   };
 }
 
@@ -106,7 +110,7 @@ describe('liked-auto ownership in the offline manifest', () => {
 });
 
 describe('planAutoLikedSync', () => {
-  const settings = { enabled: true, wifiOnly: true };
+  const settings = { enabled: true };
 
   it('downloads new likes, releases unliked auto files, skips recorded failures', () => {
     let manifest = createEmptyOfflineManifest(SCOPE);
@@ -155,9 +159,45 @@ describe('planAutoLikedSync', () => {
 });
 
 describe('auto-liked settings', () => {
-  it('defaults to off with Wi-Fi only on and rejects corrupt values loudly', () => {
-    expect(decodeAutoLikedSettings(null, 'k')).toEqual({ enabled: false, wifiOnly: true });
-    expect(() => decodeAutoLikedSettings('{"enabled":1,"wifiOnly":true}', 'k')).toThrow(/Invalid/);
+  it('defaults to off and rejects corrupt values loudly', () => {
+    expect(decodeAutoLikedSettings(null, 'k')).toEqual({ enabled: false });
+    expect(decodeAutoLikedSettings('{"enabled":true}', 'k')).toEqual({ enabled: true });
+    expect(() => decodeAutoLikedSettings('{"enabled":1}', 'k')).toThrow(/Invalid/);
+    // The feature-specific Wi-Fi flag is gone from the v2 shape.
+    expect(() => decodeAutoLikedSettings('{"enabled":true,"wifiOnly":true}', 'k')).toThrow(/Invalid/);
+    expect(decodeLegacyAutoLikedSettings('{"enabled":true,"wifiOnly":false}', 'k'))
+      .toEqual({ enabled: true });
+    expect(() => decodeLegacyAutoLikedSettings('{"enabled":true}', 'k')).toThrow(/Invalid legacy/);
+  });
+
+  it('migrates the v1 setting (enabled + own Wi-Fi flag) to v2 and drops the v1 key', async () => {
+    resetAutoLikedForTests();
+    const legacyKey = legacyAutoLikedStorageKey(SCOPE);
+    const storage = memoryStorage({ [legacyKey]: '{"enabled":true,"wifiOnly":true}' });
+    expect(await hydrateAutoLikedSettings(SCOPE, storage)).toEqual({ enabled: true });
+    expect(storage.data[autoLikedStorageKey(SCOPE)]).toBe('{"enabled":true}');
+    expect(storage.data).not.toHaveProperty(legacyKey);
+    expect(getAutoLikedSnapshot().settings).toEqual({ enabled: true });
+  });
+
+  it('keeps v2 over a leftover v1 key and removes the leftover', async () => {
+    resetAutoLikedForTests();
+    const legacyKey = legacyAutoLikedStorageKey(SCOPE);
+    const storage = memoryStorage({
+      [autoLikedStorageKey(SCOPE)]: '{"enabled":false}',
+      [legacyKey]: '{"enabled":true,"wifiOnly":true}',
+    });
+    expect(await hydrateAutoLikedSettings(SCOPE, storage)).toEqual({ enabled: false });
+    expect(storage.data).not.toHaveProperty(legacyKey);
+  });
+
+  it('fails loudly on a corrupt v1 value instead of dropping it', async () => {
+    resetAutoLikedForTests();
+    const legacyKey = legacyAutoLikedStorageKey(SCOPE);
+    const storage = memoryStorage({ [legacyKey]: '{"enabled":"yes"}' });
+    await expect(hydrateAutoLikedSettings(SCOPE, storage)).rejects.toThrow(/Invalid legacy/);
+    expect(storage.data[legacyKey]).toBe('{"enabled":"yes"}');
+    expect(getAutoLikedSnapshot().settingsError).toBe(true);
   });
 
   it('decodes exclusions strictly', () => {
@@ -222,8 +262,8 @@ describe('requestAutoLikedSync', () => {
     browse.refreshLikedAutoBrowse.mockClear();
   });
 
-  it('waits for Wi-Fi instead of downloading on mobile data', async () => {
-    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'cellular' }) });
+  it('waits for Wi-Fi instead of downloading on mobile data when global Wi-Fi-only is on', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'cellular' }), isWifiOnly: () => true });
     const storage = memoryStorage();
     await hydrateAutoLikedSettings(SCOPE, storage);
     await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
@@ -248,7 +288,7 @@ describe('requestAutoLikedSync', () => {
 
     await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
     expect(runtime.downloadLikedTracksAutoOffline).toHaveBeenCalledWith(
-      SCOPE, '1', [track(1), track(2)], { requireUnmetered: true },
+      SCOPE, '1', [track(1), track(2)],
     );
     expect(getAutoLikedSnapshot().failures).toEqual([{ trackId: '2', code: 'http-404' }]);
     expect(getAutoLikedSnapshot().status).toBe('error');
@@ -270,7 +310,7 @@ describe('requestAutoLikedSync', () => {
   });
 
   it('waits for Wi-Fi when the native job stops for lack of an unmetered network', async () => {
-    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }), isWifiOnly: () => true });
     const storage = memoryStorage();
     await hydrateAutoLikedSettings(SCOPE, storage);
     await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
@@ -293,16 +333,19 @@ describe('requestAutoLikedSync', () => {
     expect(getAutoLikedSnapshot().failures).toEqual([]);
   });
 
-  it('passes the Wi-Fi rule off to native when the feature allows mobile data', async () => {
-    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'cellular' }) });
+  it('downloads on mobile data when global Wi-Fi-only is off', async () => {
+    const fetchNetState = vi.fn(async () => ({ type: 'cellular' }));
+    resetAutoLikedForTests({ fetchNetState, isWifiOnly: () => false });
     const storage = memoryStorage();
     await hydrateAutoLikedSettings(SCOPE, storage);
-    await setAutoLikedSettings(SCOPE, { enabled: true, wifiOnly: false }, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
     registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
     runtime.downloadLikedTracksAutoOffline.mockResolvedValueOnce({ failures: [], requested: 1 });
     await requestAutoLikedSync(SCOPE, [track(1)]);
+    expect(fetchNetState).not.toHaveBeenCalled();
     expect(runtime.downloadLikedTracksAutoOffline)
-      .toHaveBeenCalledWith(SCOPE, '1', [track(1)], { requireUnmetered: false });
+      .toHaveBeenCalledWith(SCOPE, '1', [track(1)]);
+    expect(getAutoLikedSnapshot().status).toBe('idle');
   });
 
   it('releases all liked-auto owners when the feature is turned off', async () => {

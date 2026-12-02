@@ -16,7 +16,6 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../TrackStateIndicator', () => ({ default: 'TrackStateIndicator' }));
-vi.mock('../TrackLikeButton', () => ({ default: 'TrackLikeButton' }));
 vi.mock('../track/TrackIdentityLinks', () => ({ default: 'TrackIdentityLinks' }));
 
 const track: Track = {
@@ -54,28 +53,13 @@ function row(overrides: Partial<QueueRowProps> = {}) {
 }
 
 describe('QueueRow', () => {
-  it('badges a Smart Shuffle suggestion and offers like plus add to its playlist', () => {
-    const onAdd = vi.fn();
-    const rendered = row({
-      recommendation: { playlistLabel: 'Night Drive', added: false, adding: false, onAdd },
-    });
+  it('badges a Smart Shuffle suggestion without its own like or add buttons', () => {
+    const rendered = row({ recommended: true });
     expect(byTestId(rendered, 'queue-row-a-recommendation-badge').props.children).toBe(
       libraryStrings.playlist.recommendationBadge,
     );
-    expect(byTestId(rendered, 'queue-row-a-like').props.track).toBe(track);
-    const add = byTestId(rendered, 'queue-row-a-add-to-playlist');
-    expect(add.props.accessibilityLabel).toBe(
-      libraryStrings.playlist.recommendationAddTo(track.title, 'Night Drive'),
-    );
-    (add.props.onPress as () => void)();
-    expect(onAdd).toHaveBeenCalledOnce();
-
-    const added = row({
-      recommendation: { playlistLabel: 'Night Drive', added: true, adding: false, onAdd },
-    });
-    expect((byTestId(added, 'queue-row-a-add-to-playlist').props.accessibilityState as { disabled: boolean }).disabled).toBe(
-      true,
-    );
+    expect(queryByTestId(rendered, 'queue-row-a-like')).toBeNull();
+    expect(queryByTestId(rendered, 'queue-row-a-add-to-playlist')).toBeNull();
     expect(queryByTestId(row(), 'queue-row-a-recommendation')).toBeNull();
   });
 

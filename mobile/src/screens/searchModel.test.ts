@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
 import { strings } from '../localization';
 import {
+  activeSearchSort,
   assertSearchRouteCallbacks,
   formatSearchErrorDetail,
   formatSearchDuration,
@@ -16,7 +17,9 @@ import {
   searchTrackCredit,
   scheduleSearchDebounce,
   searchInputReducer,
+  searchTabSortsTracks,
   SEARCH_DEBOUNCE_MS,
+  SEARCH_TABS,
   sortSearchTracks,
   wantedSearchEntities,
   type SearchInputState,
@@ -147,6 +150,13 @@ describe('search model', () => {
     expect(sortSearchTracks(input, 'title', 'de').map((item) => item.id)).toEqual(['2', '1']);
     expect(sortSearchTracks(input, 'dur-asc', 'de').map((item) => item.id)).toEqual(['2', '1']);
     expect(input.map((item) => item.id)).toEqual(['1', '2']);
+  });
+
+  it('offers and applies the track sort only on the track tab', () => {
+    for (const tab of SEARCH_TABS) {
+      expect(searchTabSortsTracks(tab)).toBe(tab === 'track');
+      expect(activeSearchSort(tab, 'dur-desc')).toBe(tab === 'track' ? 'dur-desc' : 'relevance');
+    }
   });
 
   it('keeps the album result limit independent from track sorting', () => {

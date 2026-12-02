@@ -298,7 +298,6 @@ internal class OfflineDownloadCoordinator(
     generation: Long,
     playlistId: String,
     requests: List<OfflineTrackRequest>,
-    requireUnmetered: Boolean,
     callback: (Result<OfflinePlaylistDownloadResult>) -> Unit,
   ) {
     val scope: OfflineScope
@@ -313,10 +312,10 @@ internal class OfflineDownloadCoordinator(
       return
     }
 
-    // Global "Nur über WLAN herunterladen" or a per-job rule (auto-offline liked songs): either
-    // one makes this job's WorkManager request require NetworkType.UNMETERED and stops the job
+    // The global "Nur über WLAN herunterladen" setting (also used by auto-offline liked songs)
+    // makes this job's WorkManager request require NetworkType.UNMETERED and stops the job
     // track by track once no unmetered network is active.
-    val wifiOnly = isWifiOnly() || requireUnmetered
+    val wifiOnly = isWifiOnly()
     if (wifiOnly && !OfflineDownloadWorker.isUnmeteredNetworkActive(appContext)) {
       callback(Result.failure(OfflineModuleException("wifi-required", true)))
       return

@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   setTimer: vi.fn(),
   visualizerOpen: false,
   setVisualizerOpen: vi.fn(),
+  alarmSheetOpen: false,
+  setAlarmSheetOpen: vi.fn(),
+  alarm: { kind: 'loading' } as unknown,
+  setAlarm: vi.fn(),
   showTrackActions: vi.fn(),
   reportPlayerError: vi.fn(),
   hapticTrigger: vi.fn(),
@@ -23,11 +27,14 @@ vi.mock('react', async (importOriginal) => {
     ...actual,
     default: actual,
     useEffect: vi.fn(),
+    useCallback: <T,>(fn: T): T => fn,
     useState: () => {
-      const slot = stateCall++ % 3;
+      const slot = stateCall++ % 5;
       if (slot === 0) return [mocks.sleepSheetOpen, mocks.setSleepSheetOpen];
       if (slot === 1) return [mocks.timer, mocks.setTimer];
-      return [mocks.visualizerOpen, mocks.setVisualizerOpen];
+      if (slot === 2) return [mocks.visualizerOpen, mocks.setVisualizerOpen];
+      if (slot === 3) return [mocks.alarmSheetOpen, mocks.setAlarmSheetOpen];
+      return [mocks.alarm, mocks.setAlarm];
     },
   };
 });
@@ -52,6 +59,11 @@ vi.mock('../../screens/profileSleepTimer', () => ({
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../profile/SleepTimerPanel', () => ({ SleepTimerPanel: 'SleepTimerPanel' }));
+vi.mock('../library/SheetActionRow', () => ({ SheetActionRow: 'SheetActionRow' }));
+vi.mock('../../player/musicAlarm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../player/musicAlarm')>()),
+  getMusicAlarm: vi.fn(),
+}));
 vi.mock('./NowPlayingAudioTools', () => ({
   NowPlayingAudioTools: 'NowPlayingAudioTools',
   NowPlayingVisualizerModal: 'NowPlayingVisualizerModal',
@@ -84,6 +96,8 @@ describe('NowPlayingToolsBar', () => {
     mocks.sleepSheetOpen = false;
     mocks.timer = null;
     mocks.visualizerOpen = false;
+    mocks.alarmSheetOpen = false;
+    mocks.alarm = { kind: 'loading' };
     vi.clearAllMocks();
   });
 
@@ -128,4 +142,59 @@ describe('NowPlayingToolsBar', () => {
     expect(sleepBtn.props.accessibilityState).toEqual({ selected: true });
     expect(sleepBtn.props.accessibilityLabel).toContain('15:00');
   });
+
+  it('shows the armed alarm time on the pill when no sleep timer runs', () => {
+    mocks.alarm = { kind: 'ready', status: armedAlarm, readAtMs: Date.now() };
+    const tree = NowPlayingToolsBar({ track });
+    const sleepBtn = byTestId(tree, 'now-playing-sleep-timer');
+    expect(sleepBtn.props.accessibilityState).toEqual({ selected: true });
+    expect(sleepBtn.props.accessibilityLabel).toBe(strings.player.sleepTimerAlarmSet('07:00'));
+    expect(byType(tree, 'AppText').some((node) => node.props.children === '07:00')).toBe(true);
+  });
+
+  it('lets a running sleep timer win the pill over an armed alarm', () => {
+    mocks.alarm = { kind: 'ready', status: armedAlarm, readAtMs: Date.now() };
+    mocks.timer = { type: 'time', remainingSeconds: 900, fadeOutSeconds: 0 };
+    const tree = NowPlayingToolsBar({ track });
+    expect(byTestId(tree, 'now-playing-sleep-timer').props.accessibilityLabel).toContain('15:00');
+  });
+
+  it('collapses the alarm into one summary row that opens the alarm panel in its own sheet', () => {
+    mocks.alarm = { kind: 'ready', status: armedAlarm, readAtMs: Date.now() };
+    const tree = NowPlayingToolsBar({ track });
+    const sleepSheet = byTestId(tree, 'now-playing-sleep-sheet');
+    expect(sleepSheet.props.title).toBe(strings.player.sleepTimer);
+    expect(byType(sleepSheet, 'MusicAlarmPanel')).toHaveLength(0);
+
+    const row = byTestId(tree, 'now-playing-alarm-row');
+    expect(row.props.label).toBe(strings.alarm.summaryOn('07:00', strings.alarm.weekdaysShort[0] + '–' + strings.alarm.weekdaysShort[4]));
+    (row.props.onPress as () => void)();
+    expect(mocks.setSleepSheetOpen).toHaveBeenCalledWith(false);
+    expect(mocks.setAlarmSheetOpen).toHaveBeenCalledWith(true);
+
+    const alarmSheet = byTestId(tree, 'now-playing-alarm-sheet');
+    expect(byType(alarmSheet, 'MusicAlarmPanel')).toHaveLength(1);
+  });
+
+  it('shows an alarm read failure in the summary row instead of hiding it', () => {
+    mocks.alarm = { kind: 'failed', message: 'Wecker kaputt' };
+    const tree = NowPlayingToolsBar({ track });
+    const row = byTestId(tree, 'now-playing-alarm-row');
+    expect(row.props).toMatchObject({ label: 'Wecker kaputt', tone: 'danger' });
+  });
 });
+
+const armedAlarm = {
+  config: {
+    hour: 7,
+    minute: 0,
+    weekdays: [1, 2, 3, 4, 5],
+    sourceId: 'library:liked',
+    sourceTitle: 'Lieblingstitel',
+    offlineFallback: false,
+  },
+  enabled: true,
+  nextTriggerAtMs: Date.now() + 3_600_000,
+  snoozeUntilMs: null,
+  notificationsEnabled: true,
+};

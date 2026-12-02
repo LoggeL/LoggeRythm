@@ -96,6 +96,8 @@ export interface Wave2Strings {
     autoDjLoading: string;
     autoDjHint: string;
     fillAutoDj: string;
+    /** Short trailing action on the Auto-DJ row; `fillAutoDj` is its accessibility label. */
+    fillAutoDjNow: string;
     fillingAutoDj: string;
     fillAutoDjFailed: (detail: string) => string;
     voteSkip: string;
@@ -323,7 +325,9 @@ export interface Wave2Strings {
     streamError: string;
   };
   homeMixes: {
-    personalTitle: string;
+    /** Source names inside the single "Für dich" rail, shown on a source's own failure notice. */
+    personalSource: string;
+    mixesSource: string;
   };
   playlistTools: {
     startRadio: string;
@@ -478,6 +482,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       autoDjLoading: 'Auto-DJ sucht passende Titel …',
       autoDjHint: 'Füllt die Jam-Warteschlange automatisch mit passenden Titeln auf.',
       fillAutoDj: 'Queue auffüllen',
+      fillAutoDjNow: 'Jetzt',
       fillingAutoDj: 'Wird aufgefüllt …',
       fillAutoDjFailed: (detail) => `Auto-DJ konnte keine Titel laden: ${detail}`,
       voteSkip: 'Skip abstimmen',
@@ -721,7 +726,8 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       streamError: 'Live-Sync der Playlist wurde unterbrochen.',
     },
     homeMixes: {
-      personalTitle: 'Für dich gemixt',
+      personalSource: 'Deine persönlichen Mixe',
+      mixesSource: 'Weitere Mixe',
     },
     playlistTools: {
       startRadio: 'Playlist-Radio starten',
@@ -877,6 +883,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       autoDjLoading: 'Auto-DJ is finding matching tracks…',
       autoDjHint: 'Automatically keeps the Jam queue topped up with matching tracks.',
       fillAutoDj: 'Fill queue',
+      fillAutoDjNow: 'Now',
       fillingAutoDj: 'Filling…',
       fillAutoDjFailed: (detail) => `Auto-DJ failed: ${detail}`,
       voteSkip: 'Vote to skip',
@@ -1119,7 +1126,8 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       streamError: 'Live playlist sync disconnected.',
     },
     homeMixes: {
-      personalTitle: 'Mixed for You',
+      personalSource: 'Your personal mixes',
+      mixesSource: 'More mixes',
     },
     playlistTools: {
       startRadio: 'Start Playlist Radio',

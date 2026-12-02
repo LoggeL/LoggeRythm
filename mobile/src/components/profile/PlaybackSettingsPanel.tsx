@@ -2,20 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { captureSessionGuard } from '../../api/client';
-import type { AudioQualityTier, PlaybackSettings } from '../../api/types';
+import type { PlaybackSettings } from '../../api/types';
 import type { PlaybackSettingsUpdate } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthContext';
 import { getCurrentApiBase } from '../../config';
 import { musicCacheScope, musicQueries, musicRepository, queryKeys } from '../../data';
 import { strings } from '../../localization';
-import { wave2Strings } from '../../localization/wave2Strings';
 import { syncNativePlaybackSettings } from '../../player/playbackSettingsSync';
 import { colors, layout, spacing } from '../../theme';
-import { AppText, ErrorState, FilterChip, ListSeparator, Skeleton, Surface } from '../ui';
+import { AppText, ErrorState, FilterChip, Skeleton, Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 
 export const CROSSFADE_PRESETS_SECONDS = [0, 2, 4, 6, 8, 12] as const;
-const QUALITY_TIERS: readonly AudioQualityTier[] = ['lossless', 'high', 'saver'] as const;
 
 export interface PlaybackSettingsPanelProps {
   /** Omit the inner "Playback" group header when the screen header already carries that title. */
@@ -47,7 +45,6 @@ export function PlaybackSettingsPanelView({
 }: PlaybackSettingsPanelViewProps) {
   const enabled = settings?.crossfade_enabled === true;
   const durationSec = settings?.crossfade_duration_sec ?? 4;
-  const quality: AudioQualityTier = settings?.preferred_quality ?? 'high';
   const djTransitions = settings?.dj_transitions_enabled === true;
 
   const content = isPending && settings === undefined ? (
@@ -122,27 +119,6 @@ export function PlaybackSettingsPanelView({
           trackColor={{ false: colors.border, true: colors.accentSolid }}
           thumbColor={djTransitions ? colors.onAccent : colors.textSecondary}
         />
-      </View>
-
-      <ListSeparator />
-
-      <View style={styles.subSection}>
-        <AppText variant="bodyStrong">{wave2Strings.audioEffects.qualityTitle}</AppText>
-        <AppText variant="caption" color="secondary">
-          {wave2Strings.audioEffects.qualitySubtitle}
-        </AppText>
-        <View style={styles.chips}>
-          {QUALITY_TIERS.map((tier) => (
-            <FilterChip
-              key={tier}
-              testID={`profile-quality-${tier}`}
-              label={wave2Strings.audioEffects.qualityOptions[tier].label}
-              selected={quality === tier}
-              disabled={saving}
-              onPress={() => onUpdate({ preferred_quality: tier })}
-            />
-          ))}
-        </View>
       </View>
 
       {savedNotice ? (
@@ -266,7 +242,6 @@ const styles = StyleSheet.create({
   card: { gap: layout.stackGap },
   flat: { padding: 0, borderWidth: 0, backgroundColor: 'transparent' },
   skeleton: { gap: spacing.sm },
-  subSection: { gap: spacing.xs },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -263,20 +263,6 @@ export default function StorageCachePanel() {
                 {strings.profile.autoLikedLikesFailed}
               </AppText>
             ) : null}
-            <View style={styles.toggleRow}>
-              <AppText variant="body" style={styles.toggleLabel}>
-                {strings.profile.autoLikedWifiOnlyLabel}
-              </AppText>
-              <Switch
-                testID="profile-storage-auto-liked-wifi-only"
-                accessibilityLabel={strings.profile.autoLikedWifiOnlyLabel}
-                disabled={savingAutoLiked}
-                value={autoLiked.settings.wifiOnly}
-                onValueChange={(next) => void handleAutoLikedChange({ wifiOnly: next })}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={autoLiked.settings.wifiOnly ? colors.onAccent : colors.textSecondary}
-              />
-            </View>
             {autoLiked.failures.length > 0 ? (
               <InlineNotice
                 testID="profile-storage-auto-liked-failed"

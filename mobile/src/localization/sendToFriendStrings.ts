@@ -37,8 +37,7 @@ const catalogs = {
     inbox: {
       title: 'Gesendet an dich',
       summary: 'Titel, Alben und Playlists von Freund:innen',
-      unreadSummary: (count: number) =>
-        count === 1 ? '1 neue Empfehlung' : `${count} neue Empfehlungen`,
+      unreadSummary: (count: number) => `${count} neu`,
       empty: 'Noch nichts erhalten',
       emptyBody: 'Wenn dir jemand Musik sendet, erscheint sie hier.',
       loading: 'Gesendetes wird geladen …',
@@ -114,8 +113,7 @@ const catalogs = {
     inbox: {
       title: 'Sent to you',
       summary: 'Tracks, albums and playlists from friends',
-      unreadSummary: (count: number) =>
-        count === 1 ? '1 new recommendation' : `${count} new recommendations`,
+      unreadSummary: (count: number) => `${count} new`,
       empty: 'Nothing received yet',
       emptyBody: 'When someone sends you music, it shows up here.',
       loading: 'Loading what was sent to you…',

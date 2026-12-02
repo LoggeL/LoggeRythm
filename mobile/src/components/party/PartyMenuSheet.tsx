@@ -1,11 +1,11 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch } from 'react-native';
+import { ScrollView, StyleSheet, Switch, View } from 'react-native';
 import type { PartyState } from '../../api/types';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { colors, spacing } from '../../theme';
 import { SheetActionRow } from '../library/SheetActionRow';
-import { BottomSheet } from '../ui';
+import { ActionButton, BottomSheet } from '../ui';
 
 export interface PartyMenuSheetProps {
   visible: boolean;
@@ -39,10 +39,11 @@ export function partyMenuHasItems(props: Omit<PartyMenuSheetProps, 'visible' | '
 }
 
 /**
- * The Jam's ⋯ menu: secondary actions (Jam-Screen, save as playlist, fill
- * queue, rename) and settings toggles that used to crowd the header. Rows that
- * open another surface close the menu first; settings toggles stay in place so
- * their new state is visible.
+ * The Jam's ⋯ menu: secondary actions (Jam-Screen, save as playlist, rename)
+ * and settings toggles that used to crowd the header. The Auto-DJ row carries
+ * both its toggle and a small "Jetzt" action that fills the queue once. Rows
+ * that open another surface close the menu first; settings toggles stay in
+ * place so their new state is visible.
  */
 export function PartyMenuSheet({
   visible,
@@ -95,33 +96,41 @@ export function PartyMenuSheet({
             onPress={closeThen(onSaveAsPlaylist)}
           />
         ) : null}
-        {party.is_host && onFillAutoDj !== undefined ? (
-          <SheetActionRow
-            testID="party-fill-auto-dj"
-            icon="auto-fix"
-            label={fillingAutoDj ? wave2Strings.party2.fillingAutoDj : wave2Strings.party2.fillAutoDj}
-            disabled={locked}
-            onPress={onFillAutoDj}
-          />
-        ) : null}
-        {party.is_host && onToggleAutoDj !== undefined ? (
+        {party.is_host && (onToggleAutoDj !== undefined || onFillAutoDj !== undefined) ? (
           <SheetActionRow
             icon="robot-outline"
             label={wave2Strings.party2.autoDjLabel}
             description={wave2Strings.party2.autoDjHint}
             disabled={locked}
             trailing={
-              <Switch
-                testID="party-auto-dj-toggle"
-                accessibilityLabel={wave2Strings.party2.autoDjLabel}
-                accessibilityHint={wave2Strings.party2.autoDjHint}
-                accessibilityState={{ checked: autoDj, disabled: locked }}
-                disabled={locked}
-                value={autoDj}
-                onValueChange={onToggleAutoDj}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={autoDj ? colors.accentSoft : colors.textSecondary}
-              />
+              <View style={styles.autoDjControls}>
+                {onFillAutoDj !== undefined ? (
+                  <ActionButton
+                    testID="party-fill-auto-dj"
+                    variant="secondary"
+                    label={wave2Strings.party2.fillAutoDjNow}
+                    accessibilityLabel={
+                      fillingAutoDj ? wave2Strings.party2.fillingAutoDj : wave2Strings.party2.fillAutoDj
+                    }
+                    busy={fillingAutoDj}
+                    disabled={locked}
+                    onPress={onFillAutoDj}
+                  />
+                ) : null}
+                {onToggleAutoDj !== undefined ? (
+                  <Switch
+                    testID="party-auto-dj-toggle"
+                    accessibilityLabel={wave2Strings.party2.autoDjLabel}
+                    accessibilityHint={wave2Strings.party2.autoDjHint}
+                    accessibilityState={{ checked: autoDj, disabled: locked }}
+                    disabled={locked}
+                    value={autoDj}
+                    onValueChange={onToggleAutoDj}
+                    trackColor={{ false: colors.border, true: colors.accentSolid }}
+                    thumbColor={autoDj ? colors.accentSoft : colors.textSecondary}
+                  />
+                ) : null}
+              </View>
             }
           />
         ) : null}
@@ -194,4 +203,5 @@ export function PartyMenuSheet({
 const styles = StyleSheet.create({
   sheet: { paddingHorizontal: spacing.sm },
   content: { gap: spacing.xs, paddingBottom: spacing.md },
+  autoDjControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

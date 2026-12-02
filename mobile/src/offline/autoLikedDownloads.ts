@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Track } from '../api/types';
-import { WifiOnlyDownloadError } from './downloadSettings';
+import { getWifiOnlyDownloadsSnapshot, WifiOnlyDownloadError } from './downloadSettings';
 import { offlineTrackId, type OfflineManifest } from './model';
 import { getOfflineSnapshot } from './registry';
 
@@ -13,18 +13,16 @@ const loadBrowseRefresh = () => import('./likedBrowseRefresh');
  * "Lieblingstitel automatisch offline": keeps every liked song downloaded under its own
  * `likedAutoDownload` owner. Unliking releases only that owner, so a download the listener made
  * explicitly (or through a playlist) is never deleted. Per-track failures stay in this store and
- * are shown in Downloads and in the storage settings until retried.
+ * are shown in Downloads and in the storage settings until retried. Network use follows the
+ * global "Nur über WLAN herunterladen" setting (there is no feature-specific Wi-Fi switch).
  */
 
 export interface AutoLikedSettings {
   enabled: boolean;
-  /** Feature-specific network guard (default on); the global Wi-Fi-only setting applies too. */
-  wifiOnly: boolean;
 }
 
 export const DEFAULT_AUTO_LIKED_SETTINGS: Readonly<AutoLikedSettings> = Object.freeze({
   enabled: false,
-  wifiOnly: true,
 });
 
 export type AutoLikedStatus = 'off' | 'idle' | 'syncing' | 'waiting-for-wifi' | 'error';
@@ -54,6 +52,7 @@ export interface AutoLikedState {
 export interface AutoLikedStorage {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
 }
 
 export interface AutoLikedNetState {
@@ -63,16 +62,25 @@ export interface AutoLikedNetState {
 export interface AutoLikedDeps {
   storage?: AutoLikedStorage;
   fetchNetState?: () => Promise<AutoLikedNetState>;
+  /** The global Wi-Fi-only setting (default: the downloadSettings store). */
+  isWifiOnly?: () => boolean;
   /** Republish the native liked-songs browse node (default: refreshBrowseTree('likes')). */
   refreshLikedBrowse?: () => Promise<void>;
 }
 
-const STORAGE_PREFIX = 'lr.offline-auto-liked.v1:';
+const STORAGE_PREFIX = 'lr.offline-auto-liked.v2:';
+/** v1 stored `{ enabled, wifiOnly }` (a feature-specific Wi-Fi switch); migrated to v2 and dropped. */
+const LEGACY_V1_STORAGE_PREFIX = 'lr.offline-auto-liked.v1:';
 const EXCLUSIONS_PREFIX = 'lr.offline-auto-liked-excluded.v1:';
 
 export function autoLikedStorageKey(scope: string): string {
   if (scope.trim().length === 0) throw new Error('Auto-liked offline scope must not be empty');
   return `${STORAGE_PREFIX}${scope}`;
+}
+
+export function legacyAutoLikedStorageKey(scope: string): string {
+  if (scope.trim().length === 0) throw new Error('Auto-liked offline scope must not be empty');
+  return `${LEGACY_V1_STORAGE_PREFIX}${scope}`;
 }
 
 export function autoLikedExclusionsStorageKey(scope: string): string {
@@ -114,14 +122,57 @@ export function decodeAutoLikedSettings(raw: string | null, key: string): AutoLi
   if (
     typeof value !== 'object'
     || value === null
-    || Object.keys(value).sort().join(',') !== 'enabled,wifiOnly'
+    || Object.keys(value).join(',') !== 'enabled'
     || typeof (value as AutoLikedSettings).enabled !== 'boolean'
-    || typeof (value as AutoLikedSettings).wifiOnly !== 'boolean'
   ) {
     throw new Error(`Invalid persisted auto-liked offline setting in ${key}: ${raw}`);
   }
-  const { enabled, wifiOnly } = value as AutoLikedSettings;
-  return { enabled, wifiOnly };
+  return { enabled: (value as AutoLikedSettings).enabled };
+}
+
+/** Strict decode of the v1 value `{ enabled, wifiOnly }`; only `enabled` survives the migration. */
+export function decodeLegacyAutoLikedSettings(raw: string, key: string): AutoLikedSettings {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid legacy auto-liked offline setting in ${key}: ${(error as Error).message}`);
+  }
+  if (
+    typeof value !== 'object'
+    || value === null
+    || Object.keys(value).sort().join(',') !== 'enabled,wifiOnly'
+    || typeof (value as { enabled?: unknown }).enabled !== 'boolean'
+    || typeof (value as { wifiOnly?: unknown }).wifiOnly !== 'boolean'
+  ) {
+    throw new Error(`Invalid legacy auto-liked offline setting in ${key}: ${raw}`);
+  }
+  return { enabled: (value as AutoLikedSettings).enabled };
+}
+
+/**
+ * Read the v2 setting, migrating a v1 value first: v1's `enabled` is written to v2, then the v1
+ * key (with its feature-specific Wi-Fi flag) is removed. A v1 key left over next to v2 (an
+ * interrupted migration) is removed as well.
+ */
+async function readAutoLikedSettings(
+  scope: string,
+  storage: AutoLikedStorage,
+): Promise<AutoLikedSettings> {
+  const key = autoLikedStorageKey(scope);
+  const legacyKey = legacyAutoLikedStorageKey(scope);
+  const raw = await storage.getItem(key);
+  const legacyRaw = await storage.getItem(legacyKey);
+  if (raw !== null) {
+    const settings = decodeAutoLikedSettings(raw, key);
+    if (legacyRaw !== null) await storage.removeItem(legacyKey);
+    return settings;
+  }
+  if (legacyRaw === null) return { ...DEFAULT_AUTO_LIKED_SETTINGS };
+  const migrated = decodeLegacyAutoLikedSettings(legacyRaw, legacyKey);
+  await storage.setItem(key, JSON.stringify(migrated));
+  await storage.removeItem(legacyKey);
+  return migrated;
 }
 
 async function defaultStorage(): Promise<AutoLikedStorage> {
@@ -172,13 +223,12 @@ export async function hydrateAutoLikedSettings(
   scope: string,
   storage?: AutoLikedStorage,
 ): Promise<AutoLikedSettings> {
-  const key = autoLikedStorageKey(scope);
   const exclusionsKey = autoLikedExclusionsStorageKey(scope);
   let settings: AutoLikedSettings;
   let excludedTrackIds: string[];
   try {
     const resolved = storage ?? await defaultStorage();
-    settings = decodeAutoLikedSettings(await resolved.getItem(key), key);
+    settings = await readAutoLikedSettings(scope, resolved);
     excludedTrackIds = decodeAutoLikedExclusions(
       await resolved.getItem(exclusionsKey),
       exclusionsKey,
@@ -214,7 +264,7 @@ export async function setAutoLikedSettings(
   publish({
     settings: next,
     status: next.enabled ? 'idle' : 'off',
-    // A fresh enable (or a network-rule change) retries everything that failed before.
+    // A fresh enable retries everything that failed before.
     failures: next.enabled ? [] : state.failures,
   });
   return next;
@@ -418,7 +468,9 @@ async function syncOnce(input: SyncInput): Promise<void> {
     return;
   }
 
-  if (settings.wifiOnly) {
+  // The global "Nur über WLAN herunterladen" setting; runtime re-checks it (hydrating it if
+  // needed) and the native job enforces it per track via WorkManager's UNMETERED constraint.
+  if ((runnerDeps.isWifiOnly ?? getWifiOnlyDownloadsSnapshot)()) {
     const net = await (runnerDeps.fetchNetState ?? defaultFetchNetState)();
     if (net.type !== 'wifi' && net.type !== 'ethernet') {
       publish({ failures: prunedFailures, status: 'waiting-for-wifi' });
@@ -431,13 +483,12 @@ async function syncOnce(input: SyncInput): Promise<void> {
   let added: AutoLikedFailure[];
   let waitingForWifi = 0;
   try {
-    // The native worker enforces the feature's Wi-Fi rule per job (WorkManager UNMETERED
+    // With global Wi-Fi-only on, the native worker enforces it per job (WorkManager UNMETERED
     // constraint plus a per-track check), so a switch to mobile data mid-batch stops it.
     const result = await downloadLikedTracksAutoOffline(
       input.scope,
       plan.download[0].id,
       plan.download,
-      { requireUnmetered: settings.wifiOnly },
     );
     // Tracks the native job stopped for lack of Wi-Fi are pending, not failed.
     waitingForWifi = result.failures.filter(({ code }) => code === WIFI_REQUIRED_CODE).length;

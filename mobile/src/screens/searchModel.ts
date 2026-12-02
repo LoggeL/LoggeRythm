@@ -135,6 +135,19 @@ export function wantedSearchEntities(tab: SearchTab): Readonly<Record<SearchEnti
   };
 }
 
+/** Sorting only orders tracks, so its controls live on the "Titel" tab alone. */
+export function searchTabSortsTracks(tab: SearchTab): boolean {
+  return tab === 'track';
+}
+
+/**
+ * The order the results actually use: a sort chosen on "Titel" does not follow
+ * the user to other tabs, where no control would show (or undo) it.
+ */
+export function activeSearchSort(tab: SearchTab, sort: SearchSort): SearchSort {
+  return searchTabSortsTracks(tab) ? sort : 'relevance';
+}
+
 export function sortSearchTracks(
   tracks: readonly Track[],
   sort: SearchSort,
@@ -157,7 +170,7 @@ export function sortSearchTracks(
 export function resultLimit(tab: SearchTab, entity: SearchEntity): number | undefined {
   if (tab !== 'all') return undefined;
   if (entity === 'track') return 6;
-  // Listeners on this server: a short list under "Alle", the rest under "Profile".
+  // Listeners on this server: a short list under "Alle", the rest under "Leute".
   if (entity === 'profile') return 3;
   return 5;
 }

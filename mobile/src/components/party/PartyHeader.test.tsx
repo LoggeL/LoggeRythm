@@ -203,6 +203,13 @@ describe('PartyHeader', () => {
     (byTestId(sheet, 'party-auto-dj-toggle').props.onValueChange as (value: boolean) => void)(true);
     expect(handlers.onToggleAutoDj).toHaveBeenCalledWith(true);
     expect(mocks.setState).not.toHaveBeenCalled();
+
+    const fillNow = byTestId(sheet, 'party-fill-auto-dj');
+    expect(textContent(fillNow)).toContain(wave2Strings.party2.fillAutoDjNow);
+    expect(fillNow.props.accessibilityLabel).toBe(wave2Strings.party2.fillAutoDj);
+    (fillNow.props.onPress as () => void)();
+    expect(handlers.onFillAutoDj).toHaveBeenCalledTimes(1);
+    expect(mocks.setState).not.toHaveBeenCalled();
   });
 
   it('hides "Als Playlist speichern" for an empty queue', () => {

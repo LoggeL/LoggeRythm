@@ -54,7 +54,7 @@ vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn() }));
 const autoLikedMock = vi.hoisted(() => ({
   state: {
     scope: 'scope-1' as string | null,
-    settings: { enabled: false, wifiOnly: true },
+    settings: { enabled: false },
     failures: [] as unknown[],
     status: 'off',
     excludedTrackIds: [] as string[],
@@ -243,7 +243,7 @@ describe('LibraryDownloadsList', () => {
       .toThrow();
     autoLikedMock.state = {
       ...autoLikedMock.state,
-      settings: { enabled: true, wifiOnly: true },
+      settings: { enabled: true },
       status: 'idle',
       excludedTrackIds: ['4', '9'],
     };
@@ -260,7 +260,7 @@ describe('LibraryDownloadsList', () => {
     } finally {
       autoLikedMock.state = {
         ...autoLikedMock.state,
-        settings: { enabled: false, wifiOnly: true },
+        settings: { enabled: false },
         status: 'off',
         excludedTrackIds: [],
       };

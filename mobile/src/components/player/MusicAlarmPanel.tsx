@@ -25,6 +25,7 @@ import { colors, radii, spacing } from '../../theme';
 import { SheetActionRow } from '../library/SheetActionRow';
 import { ProfileGroup } from '../profile/ProfileGroup';
 import { ActionButton, AppText, FilterChip, IconButton } from '../ui';
+import { alarmDayLabel, alarmFailureReason } from './musicAlarmSummary';
 
 const DEFAULT_DRAFT: MusicAlarmConfig = {
   hour: 7,
@@ -40,30 +41,6 @@ const MIX_TITLES: Record<AlarmMixId, () => string> = {
   chill: () => strings.player.autoChill,
   discover: () => strings.player.autoDiscover,
 };
-
-/** Native error code from LoggeRythmMusicAlarm when Android refuses exact alarms (Android 12+). */
-const EXACT_ALARM_PERMISSION_MISSING = 'alarm-exact-permission-missing';
-
-function reason(failure: unknown): string {
-  const message = failure instanceof Error ? failure.message : String(failure);
-  return message.includes(EXACT_ALARM_PERMISSION_MISSING)
-    ? `${strings.alarm.exactAlarmPermissionMissing} (${EXACT_ALARM_PERMISSION_MISSING})`
-    : message;
-}
-
-/** "heute" / "morgen" / weekday name for the next ring, in the device's time zone. */
-export function alarmDayLabel(triggerAtMs: number, nowMs: number): string {
-  const startOfDay = (ms: number) => {
-    const day = new Date(ms);
-    day.setHours(0, 0, 0, 0);
-    return day.getTime();
-  };
-  const days = Math.round((startOfDay(triggerAtMs) - startOfDay(nowMs)) / 86_400_000);
-  if (days === 0) return strings.alarm.today;
-  if (days === 1) return strings.alarm.tomorrow;
-  const jsDay = new Date(triggerAtMs).getDay(); // 0 = Sunday
-  return strings.alarm.weekdaysLong[(jsDay + 6) % 7];
-}
 
 function statusLabel(status: MusicAlarmStatus | null): string {
   if (status === null) return strings.alarm.statusOff;
@@ -87,10 +64,15 @@ async function ensureNotificationPermission(): Promise<void> {
 
 /**
  * Musik-Wecker: time, repeat weekdays, wake-up source (Lieblingstitel, a mix or a playlist) and
- * the explicit Offline-Ersatz. Lives in the Now Playing sleep-timer sheet; the native side rings
- * via AlarmManager.setAlarmClock even when the app is closed.
+ * the explicit Offline-Ersatz. Opens in its own sheet from the "Timer & Wecker" summary row on Now
+ * Playing; the native side rings via AlarmManager.setAlarmClock even when the app is closed.
  */
-export function MusicAlarmPanel() {
+export interface MusicAlarmPanelProps {
+  /** Every status the native side returns (load, save, disable), so the summary row/pill stay current. */
+  onStatusChange?: (status: MusicAlarmStatus) => void;
+}
+
+export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
   const { user } = useAuth();
   const scope = user === null ? 'signed-out' : musicCacheScope(getCurrentApiBase(), user.id);
   const playlists = useQuery({ ...musicQueries.playlists(scope), enabled: user !== null });
@@ -105,16 +87,17 @@ export function MusicAlarmPanel() {
       (loaded) => {
         if (cancelled) return;
         setStatus(loaded);
+        onStatusChange?.(loaded);
         if (loaded.config !== null) setDraft(loaded.config);
       },
       (failure: unknown) => {
-        if (!cancelled) setError(strings.alarm.loadFailed(reason(failure)));
+        if (!cancelled) setError(strings.alarm.loadFailed(alarmFailureReason(failure)));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [onStatusChange]);
 
   const sources: { id: string; title: string }[] = [
     { id: LIKED_ALARM_SOURCE_ID, title: strings.player.autoLikedSongs },
@@ -132,9 +115,11 @@ export function MusicAlarmPanel() {
     setBusy(key);
     setError(null);
     try {
-      setStatus(await operation());
+      const next = await operation();
+      setStatus(next);
+      onStatusChange?.(next);
     } catch (failure) {
-      setError(strings.alarm.saveFailed(reason(failure)));
+      setError(strings.alarm.saveFailed(alarmFailureReason(failure)));
     } finally {
       setBusy(null);
     }

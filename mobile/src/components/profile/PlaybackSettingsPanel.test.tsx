@@ -123,7 +123,7 @@ describe('PlaybackSettingsPanelView', () => {
     expect(byTestId(saveErrTree, 'profile-crossfade-save-error').props.accessibilityRole).toBe('alert');
   });
 
-  it('omits the duplicate Playback group heading when hideHeader is enabled while keeping all controls', () => {
+  it('omits the duplicate Playback group heading when hideHeader is enabled while keeping its controls', () => {
     const tree = PlaybackSettingsPanelView({
       settings: { crossfade_enabled: true, crossfade_duration_sec: 4, preferred_quality: 'high' },
       isPending: false,
@@ -140,7 +140,8 @@ describe('PlaybackSettingsPanelView', () => {
     expect(textContent(tree)).not.toContain(strings.profile.playbackTitle);
     expect(byTestId(tree, 'profile-crossfade-toggle')).toBeDefined();
     expect(byTestId(tree, 'profile-dj-transitions-toggle')).toBeDefined();
-    expect(byTestId(tree, 'profile-quality-high')).toBeDefined();
+    // Audio quality is chosen only in the player's Klang sheet (the quality pill opens it).
+    expect(queryByTestId(tree, 'profile-quality-high')).toBeNull();
     // listening activity moved to the Privacy section of Account & App
     expect(queryByTestId(tree, 'profile-share-activity-toggle')).toBeNull();
     // Equalizer & Effects lives in the Now Playing player (Klang pill), not in settings.

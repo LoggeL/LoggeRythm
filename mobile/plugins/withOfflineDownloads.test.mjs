@@ -219,9 +219,9 @@ describe('withOfflineDownloads native source contract', () => {
     expect(generated['OfflineDownloadWorker.kt']).toContain('fun take(token: Long)');
     expect(generated['OfflineDownloadWorker.kt']).toContain('fun cancelAndRemove(token: Long)');
     expect(generated['OfflineDownloadWorker.kt']).not.toContain('takeLatest(');
-    // Auto-offline liked songs carry their own Wi-Fi rule per job (UNMETERED constraint).
-    expect(generated['OfflineDownloadsModule.kt']).toContain('requireUnmetered: Boolean');
-    expect(generated['OfflineDownloadCoordinator.kt']).toContain('isWifiOnly() || requireUnmetered');
+    // Every job (auto-offline liked songs included) follows the global Wi-Fi-only setting.
+    expect(generated['OfflineDownloadsModule.kt']).not.toContain('requireUnmetered');
+    expect(generated['OfflineDownloadCoordinator.kt']).toContain('val wifiOnly = isWifiOnly()\n');
     expect(generated['OfflineDownloadCoordinator.kt']).toContain('OfflineDownloadWorkRegistry.cancelAndRemove(pendingToken)');
     expect(generated['OfflineDownloadCoordinator.kt']).toContain('executor.submit {');
     expect(generated['OfflineDownloadNotification.kt']).toContain('FOREGROUND_SERVICE_TYPE_DATA_SYNC');

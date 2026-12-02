@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { useHaptics } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
 import { reportPlayerError } from '../../player/errors';
+import { getMusicAlarm, type MusicAlarmStatus } from '../../player/musicAlarm';
 import { isPlayerReady } from '../../player/setup';
 import { formatTimerRemaining } from '../../screens/profileModel';
 import {
@@ -13,14 +14,22 @@ import {
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { SleepTimerPanel } from '../profile/SleepTimerPanel';
+import { SheetActionRow } from '../library/SheetActionRow';
 import { showTrackActions } from '../trackActions';
 import { AppText, BottomSheet, IconButton } from '../ui';
 import { MusicAlarmPanel } from './MusicAlarmPanel';
+import { alarmFailureReason, alarmPillTime, alarmSummaryLabel } from './musicAlarmSummary';
 import { NowPlayingAudioTools, NowPlayingVisualizerModal } from './NowPlayingAudioTools';
 
 export interface NowPlayingToolsBarProps {
   track: Track;
 }
+
+type AlarmSummaryState =
+  | { kind: 'loading' }
+  /** readAtMs anchors "heute/morgen" of a one-time alarm to when the status was read. */
+  | { kind: 'ready'; status: MusicAlarmStatus; readAtMs: number }
+  | { kind: 'failed'; message: string };
 
 function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
   if (timer === null) return null;
@@ -29,15 +38,18 @@ function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
 }
 
 /**
- * Secondary utility row on Now Playing: quick Sleep Timer (+ Musik-Wecker) sheet with live
- * remaining badge, Audio Craft tools, and the full TrackActions overflow
- * (which also holds Share and, only here, the full-screen Visualizer).
+ * Secondary utility row on Now Playing: "Timer & Wecker" sheet (Sleep Timer plus a one-line
+ * Musik-Wecker summary that opens the full alarm panel in its own sheet) with a live badge
+ * (remaining sleep time, else the armed alarm time), Audio Craft tools, and the full TrackActions
+ * overflow (which also holds Share and, only here, the full-screen Visualizer).
  */
 export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
   const haptics = useHaptics();
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [timer, setTimer] = useState<ProfileSleepTimerState>(null);
   const [visualizerOpen, setVisualizerOpen] = useState(false);
+  const [alarmSheetOpen, setAlarmSheetOpen] = useState(false);
+  const [alarm, setAlarm] = useState<AlarmSummaryState>({ kind: 'loading' });
 
   useEffect(() => {
     const refresh = () => {
@@ -60,7 +72,48 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
     };
   }, [sleepSheetOpen]);
 
+  // Re-read whenever the sleep sheet opens: the alarm may have rung, been snoozed or turned off
+  // from its notification since the last read.
+  useEffect(() => {
+    let cancelled = false;
+    getMusicAlarm().then(
+      (status) => {
+        if (!cancelled) setAlarm({ kind: 'ready', status, readAtMs: Date.now() });
+      },
+      (failure: unknown) => {
+        if (!cancelled) {
+          setAlarm({ kind: 'failed', message: strings.alarm.loadFailed(alarmFailureReason(failure)) });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [sleepSheetOpen]);
+
+  const handleAlarmStatus = useCallback((status: MusicAlarmStatus) => {
+    setAlarm({ kind: 'ready', status, readAtMs: Date.now() });
+  }, []);
+
   const timerBadge = compactTimerLabel(timer);
+  const alarmTime = alarm.kind === 'ready' ? alarmPillTime(alarm.status) : null;
+  // A running sleep timer wins the pill; otherwise an armed alarm shows its wake time.
+  const pillBadge = timerBadge ?? alarmTime;
+  const showsAlarm = timerBadge === null && alarmTime !== null;
+  const alarmRowLabel = alarm.kind === 'ready'
+    ? alarmSummaryLabel(alarm.status, alarm.readAtMs)
+    : alarm.kind === 'failed'
+      ? alarm.message
+      : strings.alarm.title;
+
+  const openAlarmSheet = () => {
+    setSleepSheetOpen(false);
+    setAlarmSheetOpen(true);
+  };
+  const backToSleepSheet = () => {
+    setAlarmSheetOpen(false);
+    setSleepSheetOpen(true);
+  };
 
   const handleMore = () => {
     haptics.trigger('tap');
@@ -82,9 +135,11 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
           accessibilityLabel={
             timerBadge !== null
               ? strings.player.sleepTimerActive(timerBadge)
-              : strings.player.sleepTimer
+              : alarmTime !== null
+                ? strings.player.sleepTimerAlarmSet(alarmTime)
+                : strings.player.sleepTimer
           }
-          accessibilityState={{ selected: timerBadge !== null }}
+          accessibilityState={{ selected: pillBadge !== null }}
           focusable
           onPress={() => {
             haptics.trigger('tap');
@@ -92,22 +147,22 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
           }}
           style={({ pressed }) => [
             styles.pill,
-            timerBadge !== null ? styles.pillActive : null,
+            pillBadge !== null ? styles.pillActive : null,
             pressed ? styles.pressed : null,
           ]}
         >
           <AppIcon
-            name="timer-outline"
+            name={showsAlarm ? 'alarm' : 'timer-outline'}
             size={18}
-            color={timerBadge !== null ? colors.accentSoft : colors.textSecondary}
+            color={pillBadge !== null ? colors.accentSoft : colors.textSecondary}
           />
           <AppText
             variant="caption"
-            color={timerBadge !== null ? 'accent' : 'secondary'}
+            color={pillBadge !== null ? 'accent' : 'secondary'}
             numberOfLines={1}
             style={styles.pillLabel}
           >
-            {timerBadge ?? strings.player.sleepTimer}
+            {pillBadge ?? strings.player.sleepTimer}
           </AppText>
         </Pressable>
 
@@ -128,12 +183,34 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
         visible={sleepSheetOpen}
         onClose={() => setSleepSheetOpen(false)}
         closeLabel={strings.player.sleepTimerSheetClose}
+        title={strings.player.sleepTimer}
         testID="now-playing-sleep-sheet"
       >
         <ScrollView contentContainerStyle={styles.sheetContent} testID="now-playing-sleep-sheet-scroll">
           <SleepTimerPanel />
-          {/* The music alarm shares the sleep sheet: one bedtime entry point, no extra button. */}
-          <MusicAlarmPanel />
+          {/* One bedtime entry point: the alarm is a summary row here, its controls get their own sheet. */}
+          <SheetActionRow
+            testID="now-playing-alarm-row"
+            icon="alarm"
+            tone={alarm.kind === 'failed' ? 'danger' : 'default'}
+            label={alarmRowLabel}
+            description={strings.alarm.summaryHint}
+            onPress={openAlarmSheet}
+            trailing={<AppIcon name="chevron-right" size={22} color={colors.textMuted} />}
+          />
+        </ScrollView>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={alarmSheetOpen}
+        onClose={() => setAlarmSheetOpen(false)}
+        onBack={backToSleepSheet}
+        closeLabel={strings.alarm.sheetClose}
+        testID="now-playing-alarm-sheet"
+      >
+        <ScrollView contentContainerStyle={styles.sheetContent} testID="now-playing-alarm-sheet-scroll">
+          {/* Modal children mount only while the sheet shows, so each open reloads the alarm. */}
+          <MusicAlarmPanel onStatusChange={handleAlarmStatus} />
         </ScrollView>
       </BottomSheet>
 
