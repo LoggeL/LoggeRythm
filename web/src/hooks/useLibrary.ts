@@ -6,8 +6,11 @@ import {
   useQuery,
   useMutation,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
+import { PLAYLIST_FOLDERS_KEY } from "@/hooks/usePlaylistFolders";
 import { api } from "@/lib/api";
+import { withoutPlaylist } from "@/lib/playlistFolders";
 import {
   findLikedTrack,
   getLikedTrackIndex,
@@ -18,6 +21,7 @@ import { toast } from "@/store/toast";
 import type {
   Track,
   PlaylistSummary,
+  PlaylistFolder,
   Playlist,
   PlaylistTrack,
   PlaylistIncomingInvitation,
@@ -161,6 +165,15 @@ export function useUpdatePlaylist() {
   });
 }
 
+/** The playlist left the library: drop it from the cached folders before they refetch. */
+function detachFromFolders(qc: QueryClient, id: string) {
+  const playlistId = Number(id);
+  qc.setQueryData<PlaylistFolder[]>(PLAYLIST_FOLDERS_KEY, (folders) =>
+    folders === undefined ? undefined : withoutPlaylist(folders, playlistId),
+  );
+  qc.invalidateQueries({ queryKey: PLAYLIST_FOLDERS_KEY });
+}
+
 export function useDeletePlaylist() {
   const qc = useQueryClient();
   return useMutation({
@@ -170,6 +183,7 @@ export function useDeletePlaylist() {
       qc.removeQueries({ queryKey: ["playlist-invitations", id] });
       qc.removeQueries({ queryKey: ["playlist-invite-candidates", id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
+      detachFromFolders(qc, id);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success("Playlist gelöscht.");
     },
@@ -391,6 +405,7 @@ export function useLeavePlaylist() {
     onSuccess: (_data, id) => {
       qc.removeQueries({ queryKey: ["playlist", id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
+      detachFromFolders(qc, id);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success("Playlist verlassen.");
     },

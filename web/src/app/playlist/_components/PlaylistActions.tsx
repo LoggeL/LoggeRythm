@@ -11,6 +11,7 @@ import {
   DownloadIcon,
   DownloadedIcon,
   EditIcon,
+  FolderIcon,
   GlobeIcon,
   ImageIcon,
   ImportIcon,
@@ -80,8 +81,8 @@ function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffl
 
 /**
  * The playlist hero's action row: play, shuffle, playlist radio, offline download
- * and an overflow menu with rare (edit, deduplicate, cover, visibility, export)
- * and destructive (delete) actions. Owner-only entries are left out for guests.
+ * and an overflow menu with rare (edit, deduplicate, cover, visibility, export,
+ * folder) and destructive (delete) actions. Owner-only entries are left out for guests.
  */
 export default function PlaylistActions({
   id,
@@ -93,6 +94,7 @@ export default function PlaylistActions({
   onManageCollaborators,
   onLeave,
   onDeduplicate,
+  onMoveToFolder,
 }: {
   id: string;
   playlist: Playlist;
@@ -103,6 +105,7 @@ export default function PlaylistActions({
   onManageCollaborators: () => void;
   onLeave: () => void;
   onDeduplicate?: () => void;
+  onMoveToFolder: () => void;
 }) {
   const [startingRadio, setStartingRadio] = useState(false);
   const tracks = playlist.tracks;
@@ -172,6 +175,13 @@ export default function PlaylistActions({
       icon: <UsersIcon />,
       separated: items.length > 0,
       onClick: onManageCollaborators,
+    });
+  }
+  if (isOwner || isCollaborator) {
+    items.push({
+      label: "In Ordner verschieben",
+      icon: <FolderIcon width={18} height={18} />,
+      onClick: onMoveToFolder,
     });
   }
   items.push(...exportItems);

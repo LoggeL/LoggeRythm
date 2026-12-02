@@ -7,6 +7,7 @@ import { usePlaylist, useRemoveFromPlaylist, useReorderPlaylist } from "@/hooks/
 import { usePlaylistEvents } from "@/hooks/usePlaylistEvents";
 import { usePlayerStore } from "@/store/player";
 import { playlistIdFromParam, playlistPath } from "@/lib/slugs";
+import { numericPlaylistId } from "@/lib/playlistFolders";
 import {
   canEditPlaylistTracks,
   playlistHeroEyebrow,
@@ -28,6 +29,7 @@ import DeduplicatePlaylistDialog from "../_components/DeduplicatePlaylistDialog"
 import DeletePlaylistDialog from "../_components/DeletePlaylistDialog";
 import EditPlaylistDialog from "../_components/EditPlaylistDialog";
 import LeavePlaylistDialog from "../_components/LeavePlaylistDialog";
+import MoveToFolderDialog from "../_components/MoveToFolderDialog";
 import PlaylistActions from "../_components/PlaylistActions";
 import PlaylistCover from "../_components/PlaylistCover";
 import PlaylistQuickAdd from "../_components/PlaylistQuickAdd";
@@ -84,7 +86,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
   const reorder = useReorderPlaylist();
   const cover = usePlaylistCoverUpload(id);
   const coverInput = useRef<HTMLInputElement>(null);
-  const [dialog, setDialog] = useState<"edit" | "delete" | "collaborators" | "leave" | "deduplicate" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "delete" | "collaborators" | "leave" | "deduplicate" | "folder" | null>(null);
   const [filterTerm, setFilterTerm] = useState("");
   const [sort, setSort] = useState<PlaylistSortKey>("custom");
 
@@ -216,6 +218,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
             onManageCollaborators={() => setDialog("collaborators")}
             onLeave={() => setDialog("leave")}
             onDeduplicate={() => setDialog("deduplicate")}
+            onMoveToFolder={() => setDialog("folder")}
           />
         }
       />
@@ -346,6 +349,13 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
         <DeduplicatePlaylistDialog
           id={id}
           name={playlist.name}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "folder" && (
+        <MoveToFolderDialog
+          playlistId={numericPlaylistId(playlist)}
+          playlistName={playlist.name}
           onClose={() => setDialog(null)}
         />
       )}
