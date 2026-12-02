@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { LyricsVariant } from '../../api/endpoints';
@@ -10,7 +10,15 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { useEffectiveProgress } from '../../connect/effectivePlaybackState';
-import { shareLyricQuote } from '../../share/outboundShare';
+import { useBackHandler } from '../../hooks/useBackHandler';
+import {
+  extendLyricsSelection,
+  isLineSelected,
+  MAX_LYRICS_CARD_LINES,
+  shareLyricsCard,
+  startLyricsSelection,
+  type LyricsSelection,
+} from '../../share/lyricsCard';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import {
@@ -20,6 +28,7 @@ import {
   EmptyState,
   ErrorState,
   FocusRingOverlay,
+  IconButton,
   RetryButton,
   Skeleton,
 } from '../ui';
@@ -45,6 +54,16 @@ export interface LiveLyricsPanelProps {
   onSeek: (seconds: number) => void;
 }
 
+export interface LyricsSelectionMode {
+  selection: LyricsSelection;
+  /** The last tap reached past the line limit and was capped. */
+  limited: boolean;
+  busy: boolean;
+  onSelectLine: (index: number) => void;
+  onCancel: () => void;
+  onShare: () => void;
+}
+
 export interface LyricsPanelViewProps {
   response: LyricsResponse | undefined;
   error: unknown;
@@ -63,7 +82,10 @@ export interface LyricsPanelViewProps {
   variant?: LyricsVariant;
   showingStandardForAi?: boolean;
   onToggleVariant?: () => void;
-  onShareLine?: (index: number) => void;
+  /** Long-press entry into lyrics-card selection mode. */
+  onStartSelection?: (index: number) => void;
+  /** Non-null puts the list into selection mode with its own action bar. */
+  selectionMode?: LyricsSelectionMode | null;
   shareError?: string | null;
   onScrollToIndexFailed?: (info: {
     index: number;
@@ -205,10 +227,13 @@ export function LyricsPanelView({
   variant = 'default',
   showingStandardForAi = false,
   onToggleVariant,
-  onShareLine,
+  onStartSelection,
+  selectionMode = null,
   shareError = null,
   onScrollToIndexFailed,
 }: LyricsPanelViewProps) {
+  const selection = selectionMode?.selection ?? null;
+  const selecting = selectionMode !== null;
   const visual = resolveLyricsVisualState({
     data: response,
     error,
@@ -224,7 +249,8 @@ export function LyricsPanelView({
   const hasWordTimings = isSynced && lines.some((line) => (line.words?.length ?? 0) > 0);
   const provider = response === undefined ? null : sourceLabel(response);
   const showSyncAction =
-    !isInstrumental
+    !selecting
+    && !isInstrumental
     && visual.body === 'content'
     && isSynced
     && autoScrollPaused
@@ -353,18 +379,54 @@ export function LyricsPanelView({
             style={styles.list}
             data={lines as LyricsLine[]}
             keyExtractor={lyricLineKey}
-            contentContainerStyle={isSynced ? styles.listContent : styles.unsyncedListContent}
+            contentContainerStyle={[
+              isSynced ? styles.listContent : styles.unsyncedListContent,
+              // Unsynced lists have little tail room; keep the last line clear of the bar.
+              selecting && !isSynced ? styles.selectingListContent : null,
+            ]}
             showsVerticalScrollIndicator={false}
             removeClippedSubviews={false}
             onScrollBeginDrag={onUserScrollStart}
             onScrollToIndexFailed={onScrollToIndexFailed}
+            extraData={selection}
             renderItem={({ item, index }) => {
               const active = isSynced && index === activeIndex;
               const rawText = item.text.trim();
               const text = rawText || strings.player.lyrics.instrumentalLine;
-              const canShareLine = onShareLine !== undefined && rawText.length > 0;
+              if (selectionMode !== null) {
+                const selected = isLineSelected(selection, index);
+                return (
+                  <Pressable
+                    testID={`lyrics-line-${index}`}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={text}
+                    accessibilityHint={strings.player.lyrics.extendSelectionHint}
+                    accessibilityState={{ checked: selected }}
+                    focusable
+                    onPress={() => selectionMode.onSelectLine(index)}
+                    style={({ pressed }) => [
+                      styles.line,
+                      selected ? styles.lineSelected : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <AppText variant="section" color={selected ? 'primary' : 'muted'}>
+                      {text}
+                    </AppText>
+                  </Pressable>
+                );
+              }
+              const canSelect = onStartSelection !== undefined && rawText.length > 0;
+              const selectAction = canSelect
+                ? [{ name: 'longpress', label: strings.player.lyrics.selectLines }]
+                : undefined;
+              const handleSelectAction = canSelect
+                ? (event: { nativeEvent: { actionName: string } }) => {
+                    if (event.nativeEvent.actionName === 'longpress') onStartSelection(index);
+                  }
+                : undefined;
               if (!isSynced) {
-                if (!canShareLine) {
+                if (!canSelect) {
                   return (
                     <View testID={`lyrics-line-${index}`} style={styles.line}>
                       <AppText variant="section" color="primary">
@@ -376,14 +438,10 @@ export function LyricsPanelView({
                 return (
                   <Pressable
                     testID={`lyrics-line-${index}`}
-                    accessibilityHint={strings.player.lyrics.shareQuoteHint}
-                    accessibilityActions={[
-                      { name: 'longpress', label: strings.player.lyrics.shareQuote },
-                    ]}
-                    onAccessibilityAction={(event) => {
-                      if (event.nativeEvent.actionName === 'longpress') onShareLine(index);
-                    }}
-                    onLongPress={() => onShareLine(index)}
+                    accessibilityHint={strings.player.lyrics.selectLinesHint}
+                    accessibilityActions={selectAction}
+                    onAccessibilityAction={handleSelectAction}
+                    onLongPress={() => onStartSelection(index)}
                     style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
                   >
                     <AppText variant="section" color="primary">
@@ -402,28 +460,18 @@ export function LyricsPanelView({
                     formatTimestamp(item.t),
                   )}
                   accessibilityHint={
-                    canShareLine
-                      ? `${strings.player.lyrics.lineSeekHint}. ${strings.player.lyrics.shareQuoteHint}`
+                    canSelect
+                      ? `${strings.player.lyrics.lineSeekHint}. ${strings.player.lyrics.selectLinesHint}`
                       : strings.player.lyrics.lineSeekHint
                   }
-                  accessibilityActions={
-                    canShareLine
-                      ? [{ name: 'longpress', label: strings.player.lyrics.shareQuote }]
-                      : undefined
-                  }
+                  accessibilityActions={selectAction}
                   accessibilityState={{ selected: active }}
                   focusable
-                  onAccessibilityAction={
-                    canShareLine
-                      ? (event) => {
-                          if (event.nativeEvent.actionName === 'longpress') onShareLine(index);
-                        }
-                      : undefined
-                  }
+                  onAccessibilityAction={handleSelectAction}
                   onFocus={() => focusController.setFocused(true)}
                   onBlur={() => focusController.setFocused(false)}
                   onPress={() => onSeek(item.t)}
-                  onLongPress={canShareLine ? () => onShareLine(index) : undefined}
+                  onLongPress={canSelect ? () => onStartSelection(index) : undefined}
                   style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
                 >
                   {active && item.words !== undefined && item.words.length > 0 ? (
@@ -454,6 +502,44 @@ export function LyricsPanelView({
                 focusable
                 onPress={onSyncToCurrent}
                 style={styles.syncButton}
+              />
+            </View>
+          ) : null}
+          {selectionMode !== null ? (
+            <View
+              testID="lyrics-selection-bar"
+              accessibilityLiveRegion="polite"
+              style={styles.selectionBar}
+            >
+              <IconButton
+                testID="lyrics-selection-cancel"
+                icon="close"
+                size="sm"
+                accessibilityLabel={strings.player.lyrics.cancelSelection}
+                onPress={selectionMode.onCancel}
+              />
+              <AppText
+                testID="lyrics-selection-count"
+                variant="caption"
+                color={selectionMode.limited ? 'warning' : 'secondary'}
+                numberOfLines={1}
+                style={styles.selectionCount}
+              >
+                {selectionMode.limited
+                  ? strings.player.lyrics.selectionLimit(MAX_LYRICS_CARD_LINES)
+                  : strings.player.lyrics.selectionCount(
+                      selectionMode.selection.end - selectionMode.selection.start + 1,
+                      MAX_LYRICS_CARD_LINES,
+                    )}
+              </AppText>
+              <ActionButton
+                testID="lyrics-selection-share"
+                variant="accent"
+                icon="share-variant"
+                label={strings.player.lyrics.share}
+                accessibilityLabel={strings.player.lyrics.shareCard}
+                busy={selectionMode.busy}
+                onPress={selectionMode.onShare}
               />
             </View>
           ) : null}
@@ -571,16 +657,91 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
     });
   }, [track.id]);
 
-  const handleShareLine = useCallback(
+  // Selection belongs to one track + lyrics variant; switching either ends it.
+  const [selectionState, setSelectionState] = useState<{
+    trackId: string;
+    variant: LyricsVariant;
+    selection: LyricsSelection;
+    limited: boolean;
+  } | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const activeSelection =
+    selectionState !== null
+    && selectionState.trackId === track.id
+    && selectionState.variant === variant
+      ? selectionState
+      : null;
+  const selecting = activeSelection !== null;
+
+  const handleStartSelection = useCallback(
     (index: number) => {
-      triggerHaptic('tap');
+      triggerHaptic('commit');
       setShareError(null);
-      void shareLyricQuote(track, lines, index).catch((cause: unknown) => {
-        console.error('[LoggeRythm] Failed to share a lyric line:', cause);
-        setShareError(strings.player.lyrics.shareQuoteFailed);
+      // Keep the list where the user picked; "Zur aktuellen Zeile" resumes following.
+      if (isSynced) setPausedTrackId(track.id);
+      setSelectionState({
+        trackId: track.id,
+        variant,
+        selection: startLyricsSelection(lines, index),
+        limited: false,
       });
     },
-    [lines, track],
+    [isSynced, lines, track.id, variant],
+  );
+
+  const handleSelectLine = useCallback(
+    (index: number) => {
+      triggerHaptic('tap');
+      setSelectionState((current) => {
+        if (current === null) {
+          throw new Error('Lyrics line selection tapped outside selection mode');
+        }
+        const update = extendLyricsSelection(lines, current.selection, index);
+        return { ...current, selection: update.selection, limited: update.limited };
+      });
+    },
+    [lines],
+  );
+
+  const handleCancelSelection = useCallback(() => {
+    setSelectionState(null);
+    setShareError(null);
+  }, []);
+
+  useBackHandler(selecting, handleCancelSelection);
+
+  const handleShareSelection = useCallback(() => {
+    if (activeSelection === null || shareBusy) return;
+    triggerHaptic('tap');
+    setShareError(null);
+    setShareBusy(true);
+    shareLyricsCard(track, lines, activeSelection.selection)
+      .then(() => {
+        setSelectionState(null);
+      })
+      .catch((cause: unknown) => {
+        console.error('[LoggeRythm] Failed to share a lyrics card:', cause);
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        setShareError(strings.player.lyrics.shareCardFailed(detail));
+      })
+      .finally(() => {
+        setShareBusy(false);
+      });
+  }, [activeSelection, lines, shareBusy, track]);
+
+  const selectionMode = useMemo(
+    () =>
+      activeSelection === null
+        ? null
+        : {
+            selection: activeSelection.selection,
+            limited: activeSelection.limited,
+            busy: shareBusy,
+            onSelectLine: handleSelectLine,
+            onCancel: handleCancelSelection,
+            onShare: handleShareSelection,
+          },
+    [activeSelection, handleCancelSelection, handleSelectLine, handleShareSelection, shareBusy],
   );
 
   useEffect(() => {
@@ -591,13 +752,13 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
     const current = { trackId: track.id, activeIndex };
     const target = lyricsFollowTarget(previousFollow.current, current);
     previousFollow.current = current;
-    if (target === null || autoScrollPaused) return;
+    if (target === null || autoScrollPaused || selecting) return;
     listRef.current?.scrollToIndex({
       index: target.index,
       viewPosition: 0.5,
       animated: target.animated && !reducedMotion,
     });
-  }, [activeIndex, autoScrollPaused, isSynced, reducedMotion, track.id]);
+  }, [activeIndex, autoScrollPaused, isSynced, reducedMotion, selecting, track.id]);
 
   const handleUserScrollStart = useCallback(() => {
     if (!isSynced || activeIndex < 0) return;
@@ -658,7 +819,8 @@ export default function LyricsPanel({ track, position, onSeek }: LyricsPanelProp
       onSyncToCurrent={handleSyncToCurrent}
       variant={variant}
       onToggleVariant={handleToggleVariant}
-      onShareLine={handleShareLine}
+      onStartSelection={handleStartSelection}
+      selectionMode={selectionMode}
       shareError={shareError}
       onScrollToIndexFailed={handleScrollFailure}
     />
@@ -728,6 +890,7 @@ const styles = StyleSheet.create({
   // Head and tail room lets the first and last line reach the vertical centre.
   listContent: { paddingTop: spacing.xxxl, paddingBottom: spacing.xxxl * 3 },
   unsyncedListContent: { paddingTop: spacing.md, paddingBottom: spacing.xxxl },
+  selectingListContent: { paddingBottom: spacing.xxxl * 2 },
   line: {
     minHeight: metrics.minimumTouchTarget,
     justifyContent: 'center',
@@ -743,6 +906,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     pointerEvents: 'box-none',
   },
+  lineSelected: { backgroundColor: colors.accentSubtle },
+  selectionBar: {
+    position: 'absolute',
+    right: 0,
+    bottom: spacing.sm,
+    left: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xxs,
+    paddingLeft: spacing.xxs,
+    paddingRight: spacing.xxs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceElevated,
+  },
+  selectionCount: { flex: 1 },
   syncButton: {
     backgroundColor: colors.surfaceElevated,
     borderColor: colors.border,

@@ -271,9 +271,9 @@ describe('LyricsPanelView', () => {
     expect(onSyncToCurrent).toHaveBeenCalledOnce();
   });
 
-  it('exposes AI lyrics variant toggle and long-press lyric quote sharing', () => {
+  it('exposes AI lyrics variant toggle and long-press lyrics card selection', () => {
     const onToggleVariant = vi.fn();
-    const onShareLine = vi.fn();
+    const onStartSelection = vi.fn();
     const rendered = view({
       response: response({ synced: true }),
       isPending: false,
@@ -281,7 +281,7 @@ describe('LyricsPanelView', () => {
       activeIndex: 0,
       variant: 'default',
       onToggleVariant,
-      onShareLine,
+      onStartSelection,
       shareError: null,
     });
 
@@ -299,16 +299,61 @@ describe('LyricsPanelView', () => {
     const active = renderItem({ item: lines[0], index: 0 });
     const instrumental = renderItem({ item: lines[1], index: 1 });
     (active.props.onLongPress as () => void)();
-    expect(onShareLine).toHaveBeenCalledExactlyOnceWith(0);
+    expect(onStartSelection).toHaveBeenCalledExactlyOnceWith(0);
     expect(instrumental.props.onLongPress).toBeUndefined();
 
     const withError = view({
       response: response({ synced: true }),
       isPending: false,
       isFetching: false,
-      shareError: strings.player.lyrics.shareQuoteFailed,
+      shareError: strings.player.lyrics.shareCardFailed('share-card-color-invalid'),
     });
     expect(byTestId(withError, 'lyrics-share-error')?.props.accessibilityRole).toBe('alert');
+  });
+
+  it('turns rows into a capped selection with its own share bar instead of seeking', () => {
+    const onSeek = vi.fn();
+    const onSelectLine = vi.fn();
+    const onCancel = vi.fn();
+    const onShare = vi.fn();
+    const rendered = view({
+      response: response({ synced: true }),
+      isPending: false,
+      isFetching: false,
+      activeIndex: 0,
+      autoScrollPaused: true,
+      onSyncToCurrent: vi.fn(),
+      onSeek,
+      selectionMode: {
+        selection: { anchor: 0, start: 0, end: 1 },
+        limited: false,
+        busy: false,
+        onSelectLine,
+        onCancel,
+        onShare,
+      },
+    });
+
+    expect(byTestId(rendered, 'lyrics-sync-button')).toBeNull();
+    const list = byTestId(rendered, 'lyrics-list');
+    const renderItem = list?.props.renderItem as (info: {
+      item: LyricsLine;
+      index: number;
+    }) => React.ReactElement<ElementProps>;
+    const row = renderItem({ item: lines[1], index: 1 });
+    expect(row.props.accessibilityState).toEqual({ checked: true });
+    expect(row.props.onLongPress).toBeUndefined();
+    (row.props.onPress as () => void)();
+    expect(onSelectLine).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onSeek).not.toHaveBeenCalled();
+
+    expect(textContent(byTestId(rendered, 'lyrics-selection-count'))).toBe(
+      strings.player.lyrics.selectionCount(2, 5),
+    );
+    (byTestId(rendered, 'lyrics-selection-share')?.props.onPress as () => void)();
+    expect(onShare).toHaveBeenCalledOnce();
+    (byTestId(rendered, 'lyrics-selection-cancel')?.props.onPress as () => void)();
+    expect(onCancel).toHaveBeenCalledOnce();
   });
 
   it('renders dedicated instrumental state and word-by-word karaoke spans', () => {

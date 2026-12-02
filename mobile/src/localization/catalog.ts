@@ -683,9 +683,15 @@ export interface StringCatalog {
       aiUnavailable: string;
       switchToAi: string;
       switchToStandard: string;
-      shareQuote: string;
-      shareQuoteHint: string;
-      shareQuoteFailed: string;
+      selectLines: string;
+      selectLinesHint: string;
+      extendSelectionHint: string;
+      selectionCount: (count: number, max: number) => string;
+      selectionLimit: (max: number) => string;
+      cancelSelection: string;
+      share: string;
+      shareCard: string;
+      shareCardFailed: (detail: string) => string;
     };
     sleepTimer: string;
     sleepTimerActive: (label: string) => string;
@@ -2109,9 +2115,15 @@ export const de: StringCatalog = {
       aiUnavailable: 'Für diesen Titel ist kein KI-Text verfügbar. Du siehst den Standardtext.',
       switchToAi: 'KI-transkribierten Songtext laden',
       switchToStandard: 'Standard-Songtext laden',
-      shareQuote: 'Textzeile als Zitat teilen',
-      shareQuoteHint: 'Lange drücken, um diese Zeile als Zitat zu teilen',
-      shareQuoteFailed: 'Zitat konnte nicht geteilt werden.',
+      selectLines: 'Zeilen für Songtext-Karte auswählen',
+      selectLinesHint: 'Lange drücken, um Zeilen für eine Songtext-Karte auszuwählen',
+      extendSelectionHint: 'Erweitert die Auswahl bis zu dieser Zeile',
+      selectionCount: (count, max) => `${count} von ${max} Zeilen`,
+      selectionLimit: (max) => `Höchstens ${max} Zeilen pro Karte`,
+      cancelSelection: 'Auswahl beenden',
+      share: 'Teilen',
+      shareCard: 'Songtext-Karte teilen',
+      shareCardFailed: (detail) => `Songtext-Karte konnte nicht geteilt werden (${detail}).`,
     },
     sleepTimer: 'Sleep-Timer',
     sleepTimerActive: (label) => `Sleep-Timer aktiv: ${label}`,
@@ -3462,9 +3474,15 @@ export const en: StringCatalog = {
       aiUnavailable: 'AI lyrics are unavailable for this track. Showing standard lyrics.',
       switchToAi: 'Load AI-transcribed lyrics',
       switchToStandard: 'Load standard lyrics',
-      shareQuote: 'Share lyric quote',
-      shareQuoteHint: 'Long press to share this line as a quote',
-      shareQuoteFailed: 'Could not share lyric quote.',
+      selectLines: 'Select lines for a lyrics card',
+      selectLinesHint: 'Long press to select lines for a lyrics card',
+      extendSelectionHint: 'Extends the selection to this line',
+      selectionCount: (count, max) => `${count} of ${max} lines`,
+      selectionLimit: (max) => `At most ${max} lines per card`,
+      cancelSelection: 'Exit selection',
+      share: 'Share',
+      shareCard: 'Share lyrics card',
+      shareCardFailed: (detail) => `Could not share the lyrics card (${detail}).`,
     },
     sleepTimer: 'Sleep timer',
     sleepTimerActive: (label) => `Sleep timer active: ${label}`,
