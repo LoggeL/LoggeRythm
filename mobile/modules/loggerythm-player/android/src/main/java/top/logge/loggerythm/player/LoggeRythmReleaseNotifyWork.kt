@@ -265,6 +265,22 @@ internal object LoggeRythmReleaseNotifier {
     return null
   }
 
+  /** Posts one notification after re-checking POST_NOTIFICATIONS right at the call (lint MissingPermission). */
+  private fun notifyChecked(
+    app: Context,
+    manager: NotificationManagerCompat,
+    id: Int,
+    notification: android.app.Notification,
+  ) {
+    if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      throw IllegalStateException("Release notifications are blocked (post-notifications-not-granted)")
+    }
+    manager.notify(id, notification)
+  }
+
   fun post(context: Context, batch: LoggeRythmReleaseNotificationBatch): Int {
     val app = context.applicationContext
     if (batch.items.isEmpty()) return 0
@@ -284,7 +300,7 @@ internal object LoggeRythmReleaseNotifier {
         .setContentIntent(openIntent(app, item.url, notificationId(item.albumId)))
         .apply { if (grouped) setGroup(GROUP_KEY) }
         .build()
-      manager.notify(notificationId(item.albumId), notification)
+      notifyChecked(app, manager, notificationId(item.albumId), notification)
     }
     if (grouped) {
       val inbox = NotificationCompat.InboxStyle().setBigContentTitle(batch.summaryTitle)
@@ -298,7 +314,7 @@ internal object LoggeRythmReleaseNotifier {
         .setAutoCancel(true)
         .setContentIntent(openIntent(app, batch.summaryUrl, SUMMARY_ID))
         .build()
-      manager.notify(SUMMARY_ID, summary)
+      notifyChecked(app, manager, SUMMARY_ID, summary)
     }
     return batch.items.size
   }
