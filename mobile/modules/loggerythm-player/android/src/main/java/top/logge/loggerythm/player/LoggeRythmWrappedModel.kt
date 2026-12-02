@@ -25,6 +25,23 @@ internal val WRAPPED_EXHIBIT_HALLS = mapOf(
   "die_fuenf" to "saal_3", "ohrwurm" to "saal_3", "selbstportraet" to "saal_3", "finissage" to null,
 )
 
+/**
+ * The walk through the Hörjahr (plan R6): 14 pictures, the artist of the year (Salon) before the
+ * river. Sternbild and Tempo-Relief stay on the wire but are never shown; there are no hall
+ * interstitials. Mirrors `SHOWN_ORDER` in `exhibitionModel.ts` and the web `timeline.ts`.
+ */
+internal val WRAPPED_SHOWN_ORDER = listOf(
+  "vernissage", "erster_ton", "pigment", "bohrkern", "jahresuhr", "webteppich", "fries",
+  "salon", "fluss", "plattenregal", "die_fuenf", "ohrwurm", "selbstportraet", "finissage",
+)
+
+/** Display number of a shown exhibit: 1-based place in [WRAPPED_SHOWN_ORDER]; a retired one throws. */
+internal fun wrappedDisplayNumber(id: String): Int {
+  val index = WRAPPED_SHOWN_ORDER.indexOf(id)
+  require(index >= 0) { "wrapped.exhibits: $id is not shown in the walk and has no picture number" }
+  return index + 1
+}
+
 /** Minimum payload revision this client draws (additive fields such as `finissage.summary`). */
 internal const val WRAPPED_MIN_REVISION = 2
 

@@ -505,7 +505,8 @@ function ExhibitionStoryPlayer({
   const baseOptions = useMemo<Omit<RenderOptions, 'step' | 'guessResult' | 'guessedTrack'>>(
     () => ({
       wall: wallId,
-      werkschild: true,
+      // Story frames carry the one-line plate instead of the Museumsschild (plan R3).
+      werkschild: false,
       zahlen: true,
       name: true,
       abstrakt: false,
@@ -671,7 +672,7 @@ function ExhibitionStoryPlayer({
     [],
   );
   const guessNode =
-    item.kind === 'exhibit' && item.guessBoard && ready ? (
+    item.guessBoard && ready ? (
       <GuessOverlay
         locale={locale}
         rects={guessCandidateRects(grid.art, grid.u) as Rect[]}
@@ -689,13 +690,13 @@ function ExhibitionStoryPlayer({
   // ----------------------------------------------------------------- finissage
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
-  const shareSignatur = useCallback(() => {
+  /** Shares the Finissage summary card (story format) — the year at a glance. */
+  const shareOverview = useCallback(() => {
     setSharing(true);
     setShareError(null);
-    const count = exhibition.exhibits.filter((s) => s.available).length;
     void sharePosters({
       snapshotId,
-      posters: [{ id: 'vernissage' }],
+      posters: [{ id: 'finissage' }],
       options: {
         wall: baseOptions.wall,
         werkschild: baseOptions.werkschild,
@@ -706,7 +707,7 @@ function ExhibitionStoryPlayer({
         mode: 'poster',
         format: 'story',
       },
-      shareText: tx('chrome.shareText', { year: exhibition.year, count }, locale),
+      shareText: tx('chrome.shareText', { year: exhibition.year }, locale),
       chooserTitle: tx('chrome.shareChooser', {}, locale),
     }).then(
       () => setSharing(false),
@@ -717,14 +718,12 @@ function ExhibitionStoryPlayer({
     );
   }, [baseOptions, exhibition, locale, snapshotId]);
 
-  const isFinissage = item.kind === 'exhibit' && item.id === 'finissage';
+  const isFinissage = item.id === 'finissage';
   const segmentIndex = segmentIndexFor(plan, state.index);
   const stepFill =
-    item.kind === 'exhibit' && item.id === 'die_fuenf' && item.step !== null
-      ? Animated.multiply(Animated.add(segmentProgress, item.step), 1 / Math.max(1, plan.items.filter((i) => i.kind === 'exhibit' && i.id === 'die_fuenf').length))
-      : item.kind === 'saal'
-        ? 0
-        : segmentProgress;
+    item.id === 'die_fuenf' && item.step !== null
+      ? Animated.multiply(Animated.add(segmentProgress, item.step), 1 / Math.max(1, plan.items.filter((i) => i.id === 'die_fuenf').length))
+      : segmentProgress;
 
   const content: ExhibitionStoryViewProps['content'] =
     current === undefined || current.status === 'pending'
@@ -770,7 +769,7 @@ function ExhibitionStoryPlayer({
       guess={guessNode}
       finissage={
         isFinissage
-          ? { onStudio: onOpenStudio, onShare: shareSignatur, onReplay: () => dispatch({ type: 'replay' }), sharing, shareError }
+          ? { onStudio: onOpenStudio, onShare: shareOverview, onReplay: () => dispatch({ type: 'replay' }), sharing, shareError }
           : null
       }
       panHandlers={panResponder.panHandlers}

@@ -223,4 +223,112 @@ class LoggeRythmWrappedGeometryTest {
     assertEquals((1000.0 - 1.5) / 2, strata[0].h, eps)
     assertEquals(1000.0, strata.last().y + strata.last().h, eps)
   }
+
+  // ------------------------------------------------------------------ Finissage summary card
+
+  private val fullInput = WFinInput(tileCount = 6, artistRows = 5, trackRows = 5, smallPrintLines = 3, showEmblem = true)
+
+  private fun overlaps(a: WRect, b: WRect): Boolean = a.x < b.right - eps && b.x < a.right - eps && a.y < b.bottom - eps && b.y < a.bottom - eps
+
+  private fun inside(outer: WRect, inner: WRect): Boolean =
+    inner.x >= outer.x - eps && inner.y >= outer.y - eps && inner.right <= outer.right + eps && inner.bottom <= outer.bottom + eps
+
+  /** Every block inside the box, above the content bottom, no two blocks overlapping, no type under 24u. */
+  private fun assertCardFits(format: String, w: Double, h: Double, input: WFinInput): WFinLayout {
+    val grid = G.frameGrid(format, w, h)
+    val u = grid.u
+    val fin = G.finissageLayout(format, grid.box, u, input)
+    val blocks = buildList {
+      add(fin.head)
+      fin.emblem?.let(::add)
+      add(fin.hero)
+      addAll(fin.tiles)
+      add(fin.artistsHeader)
+      addAll(fin.artistRows)
+      add(fin.songsHeader)
+      addAll(fin.songRows)
+      add(fin.accent)
+      if (fin.smallPrint.h > 0) add(fin.smallPrint)
+    }
+    for (block in blocks) assertTrue("$format: $block leaves the box", inside(grid.box, block))
+    val chipsTop = G.chipsTop(grid.box, u)
+    // Right of the middle (where the chips are) nothing reaches below chipsTop − 28u.
+    for (block in blocks) {
+      if (block.right > grid.box.x + 0.5 * grid.box.w + eps) assertTrue("$format: $block runs into the chips", block.bottom <= chipsTop - 28 * u + eps)
+    }
+    val distinct = blocks.filter { it != fin.head && it != fin.emblem }
+    for (i in distinct.indices) for (j in i + 1 until distinct.size) {
+      if (distinct[i] == fin.hero && inside(fin.hero, distinct[j])) continue
+      assertFalse("$format: ${distinct[i]} overlaps ${distinct[j]}", overlaps(distinct[i], distinct[j]))
+    }
+    fin.emblem?.let { assertFalse("$format: emblem overlaps the hero", overlaps(it, fin.hero)) }
+    assertTrue(inside(fin.hero, fin.portrait))
+    assertTrue(inside(fin.hero, fin.heroText) || fin.heroEyebrowOnTop)
+    val z = fin.sizes
+    for (size in listOf(z.eyebrow, z.heroEyebrow, z.heroSub, z.heroSub2, z.statLabel, z.listHeader, z.rank, z.name, z.sub, z.accentLabel, z.small)) {
+      assertTrue("$format: type of ${size / u}u is under 24u", size >= 24 * u - eps)
+    }
+    assertTrue(z.statNumMin <= z.statNum && z.titleMin <= z.title && z.heroNameMin <= z.heroName)
+    return fin
+  }
+
+  @Test
+  fun finissageStoryUsesBaseSizesAndSpreadsTheSurplus() {
+    val fin = assertCardFits("story", 1080.0, 1920.0, fullInput)
+    assertEquals(1.0, fin.scale, eps)
+    assertEquals(88.8 + 64, fin.head.y, eps)
+    assertEquals(150.0, fin.head.h, eps)
+    assertRect(doubleArrayOf(88.8 + 902.4 - 150, 152.8, 150.0, 150.0), fin.emblem!!)
+    assertEquals(260.0, fin.portrait.w, eps)
+    assertEquals(3, fin.statColumns)
+    assertEquals((902.4 - 48) / 3, fin.tiles[0].w, eps)
+    assertEquals(60.0, fin.artistRows[0].h, eps)
+    // The card ends exactly at chipsTop − 28u: the surplus went into the gaps.
+    assertEquals(G.chipsTop(G.frameGrid("story", 1080.0, 1920.0).box, 1.0) - 28, fin.smallPrint.bottom, 1e-6)
+  }
+
+  @Test
+  fun finissageFitsEveryPosterFormat() {
+    for ((format, w, h) in listOf(Triple("story", 1080.0, 1920.0), Triple("hochformat", 1080.0, 1350.0), Triple("quadrat", 1080.0, 1080.0))) {
+      assertCardFits(format, w, h, fullInput)
+      // Zahlen off: four tiles in two columns.
+      val plain = assertCardFits(format, w, h, fullInput.copy(tileCount = 4))
+      assertEquals(2, plain.statColumns)
+      // A sparse year: two artists, one song, a longer small print.
+      assertCardFits(format, w, h, fullInput.copy(artistRows = 2, trackRows = 1, smallPrintLines = 4))
+    }
+    // Story stage on a phone (720 px wide) scales with u.
+    assertCardFits("story", 720.0, 1600.0, fullInput)
+    val quadrat = assertCardFits("quadrat", 1080.0, 1080.0, fullInput)
+    assertNull(quadrat.emblem)
+    assertTrue(quadrat.heroEyebrowOnTop)
+    assertTrue("lists on the right", quadrat.artistRows[0].x > quadrat.tiles[0].right)
+  }
+
+  @Test
+  fun finissageShrinksBeforeItGivesUpAndThenThrowsLoudly() {
+    // Hochformat at base size needs ≈ 974u + 3 small-print lines; it fits by shrinking a little.
+    val fin = assertCardFits("hochformat", 1080.0, 1350.0, fullInput.copy(smallPrintLines = 6))
+    assertTrue(fin.scale < 1.0)
+    val squat = G.frameGrid("story", 1080.0, 900.0)
+    val error = assertThrows(IllegalStateException::class.java) { G.finissageLayout("story", squat.box, squat.u, fullInput) }
+    assertTrue(error.message!!, error.message!!.startsWith("Hörjahr: Finissage passt nicht ins Format story ("))
+    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("story", squat.box, squat.u, fullInput.copy(artistRows = 0)) }
+    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("leinwand", squat.box, squat.u, fullInput) }
+  }
+
+  @Test
+  fun footnotesAndPlateKeepTheTextClearOfTheChips() {
+    val grid = G.frameGrid("story", 1080.0, 1920.0)
+    val box = grid.box
+    // No Museumsschild: the plate sits on the wordmark baseline, footnotes above it.
+    assertEquals(box.bottom - 28 - 10 - 64, G.footnoteTop(box, 1.0, 2, false), eps)
+    assertEquals(G.chipsTop(box, 1.0) - 24, G.textBottom(box, 1.0, 0, false), eps)
+    assertEquals(G.footnoteTop(box, 1.0, 2, false) - 24, G.textBottom(box, 1.0, 2, false), eps)
+    // With the Museumsschild the footnotes sit above its rule.
+    assertEquals(box.bottom - 196 - 10 - 32, G.footnoteTop(box, 1.0, 1, true), eps)
+    assertThrows(IllegalArgumentException::class.java) { G.footnoteTop(box, 1.0, 3, false) }
+    assertEquals(0.0, G.legendHeight(0, 1.0), eps)
+    assertEquals(18.0 + 68.0, G.legendHeight(2, 1.0), eps)
+  }
 }

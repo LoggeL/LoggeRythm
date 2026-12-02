@@ -1,10 +1,4 @@
-import {
-  EXHIBIT_IDS,
-  type ExhibitId,
-  type HallId,
-  type WallId,
-  type WrappedExhibition,
-} from '../api/wrappedExhibitionTypes';
+import { type ExhibitId, type WallId, type WrappedExhibition } from '../api/wrappedExhibitionTypes';
 import type { AppLocale } from '../localization';
 import { WRAPPED_EXHIBITION_CATALOGS, fillTemplate } from '../localization/wrappedExhibitionStrings';
 
@@ -44,7 +38,7 @@ interface Timing {
 }
 
 /** §5 timing table, Android column (frames × cadence) and dwell before beat quantisation. */
-export const EXHIBIT_TIMING: Readonly<Record<ExhibitId | 'saal', Timing>> = {
+export const EXHIBIT_TIMING: Readonly<Record<ExhibitId, Timing>> = {
   vernissage: { frames: 16, cadenceMs: 140, dwellMs: 11_000 },
   erster_ton: { frames: 8, cadenceMs: 120, dwellMs: 8_000 },
   pigment: { frames: 14, cadenceMs: 140, dwellMs: 11_000 },
@@ -61,8 +55,52 @@ export const EXHIBIT_TIMING: Readonly<Record<ExhibitId | 'saal', Timing>> = {
   ohrwurm: { frames: 14, cadenceMs: 160, dwellMs: 13_000 },
   selbstportraet: { frames: 12, cadenceMs: 140, dwellMs: 11_000 },
   finissage: { frames: 12, cadenceMs: 140, dwellMs: 0 },
-  saal: { frames: 4, cadenceMs: 120, dwellMs: 1_600 },
 };
+
+/**
+ * The walk through the Hörjahr (plan R6): 14 pictures, the artist of the year (Salon) before the
+ * river of artists around them. Sternbild and Tempo-Relief are retired from every UI entry point
+ * (story, Druckstudio, file names) although the API still computes them; there are no hall
+ * interstitials. Mirrored by `SHOWN_ORDER` on web and `WRAPPED_SHOWN_ORDER` in Kotlin.
+ */
+export const SHOWN_ORDER: readonly ExhibitId[] = [
+  'vernissage',
+  'erster_ton',
+  'pigment',
+  'bohrkern',
+  'jahresuhr',
+  'webteppich',
+  'fries',
+  'salon',
+  'fluss',
+  'plattenregal',
+  'die_fuenf',
+  'ohrwurm',
+  'selbstportraet',
+  'finissage',
+];
+
+/** Pictures in the walk; the Finissage is always number 14. */
+export const SHOWN_TOTAL = SHOWN_ORDER.length;
+
+/**
+ * Display number of a shown exhibit: its 1-based place in {@link SHOWN_ORDER}, independent of
+ * availability. A retired exhibit has no number and throws.
+ */
+export function displayNumber(id: ExhibitId): number {
+  const index = SHOWN_ORDER.indexOf(id);
+  if (index < 0) throw new Error(`Hörjahr: ${id} is not shown in the walk and has no picture number`);
+  return index + 1;
+}
+
+/** Available exhibits in walk order. */
+export function shownExhibits(ex: WrappedExhibition): ExhibitId[] {
+  return SHOWN_ORDER.filter((id) => {
+    const state = ex.exhibits.find((candidate) => candidate.id === id);
+    if (state === undefined) throw new Error(`Hörjahr: the exhibition has no state for ${id}`);
+    return state.available;
+  });
+}
 
 export const REDUCED_MOTION_CROSSFADE_MS = 200;
 export const CHAPTER_CROSSFADE_MS = 450;
@@ -81,13 +119,19 @@ export function quantizeToBeat(ms: number, bpm: number): number {
   return Math.round(beats * beat);
 }
 
-export type StoryItem =
-  | { kind: 'saal'; key: string; hall: HallId; numbers: number[] }
-  | { kind: 'exhibit'; key: string; id: ExhibitId; number: number; step: number | null; guessBoard: boolean };
+export interface StoryItem {
+  kind: 'exhibit';
+  key: string;
+  id: ExhibitId;
+  /** Display number ({@link displayNumber}). */
+  number: number;
+  step: number | null;
+  guessBoard: boolean;
+}
 
 export interface StoryPlan {
   items: StoryItem[];
-  /** Available exhibits in order — one progress segment each (interstitials are not counted). */
+  /** Shown, available exhibits in walk order — one progress segment each. */
   segments: ExhibitId[];
 }
 
@@ -127,31 +171,17 @@ export function dieFuenfStepOfRank(ex: WrappedExhibition, rank: number): number 
 
 export function buildStoryPlan(ex: WrappedExhibition): StoryPlan {
   const items: StoryItem[] = [];
-  const segments: ExhibitId[] = [];
-  const seenHalls = new Set<HallId>();
-  for (const state of ex.exhibits) {
-    if (!state.available) continue;
-    if (state.hall !== null && !seenHalls.has(state.hall)) {
-      seenHalls.add(state.hall);
-      const numbers = ex.exhibits.filter((s) => s.available && s.hall === state.hall).map((s) => s.number);
-      items.push({ kind: 'saal', key: `saal:${state.hall}`, hall: state.hall, numbers });
-    }
-    segments.push(state.id);
-    if (state.id === 'die_fuenf') {
+  const segments = shownExhibits(ex);
+  for (const id of segments) {
+    const number = displayNumber(id);
+    if (id === 'die_fuenf') {
       const n = dieFuenfStepCount(ex);
       const withGuess = dieFuenfHasGuess(ex);
       for (let step = 0; step <= n - 1; step += 1) {
-        items.push({
-          kind: 'exhibit',
-          key: `die_fuenf:${step}`,
-          id: 'die_fuenf',
-          number: state.number,
-          step,
-          guessBoard: withGuess && step === 0,
-        });
+        items.push({ kind: 'exhibit', key: `die_fuenf:${step}`, id, number, step, guessBoard: withGuess && step === 0 });
       }
     } else {
-      items.push({ kind: 'exhibit', key: state.id, id: state.id, number: state.number, step: null, guessBoard: false });
+      items.push({ kind: 'exhibit', key: id, id, number, step: null, guessBoard: false });
     }
   }
   return { items, segments };
@@ -166,8 +196,8 @@ export interface ItemTiming {
 }
 
 export function itemTiming(item: StoryItem, bpm: number, reducedMotion: boolean): ItemTiming {
-  const timing = item.kind === 'saal' ? EXHIBIT_TIMING.saal : EXHIBIT_TIMING[item.id];
-  const waits = item.kind === 'exhibit' && (item.id === 'finissage' || item.guessBoard);
+  const timing = EXHIBIT_TIMING[item.id];
+  const waits = item.id === 'finissage' || item.guessBoard;
   if (reducedMotion) {
     return { frameCount: 1, cadenceMs: REDUCED_MOTION_CROSSFADE_MS, dwellMs: null, crossfadeMs: REDUCED_MOTION_CROSSFADE_MS };
   }
@@ -206,7 +236,7 @@ const CUES: Readonly<Partial<Record<ExhibitId, readonly { p: number; style: Hapt
 export function hapticCueFrames(item: StoryItem, frameCount: number, guess: GuessResult): Map<number, HapticCueStyle[]> {
   const out = new Map<number, HapticCueStyle[]>();
   const add = (index: number, style: HapticCueStyle) => out.set(index, [...(out.get(index) ?? []), style]);
-  if (item.kind === 'exhibit' && !item.guessBoard) {
+  if (!item.guessBoard) {
     for (const cue of CUES[item.id] ?? []) {
       const style = item.id === 'ohrwurm' && guess !== 'none' ? (guess === 'correct' ? 'success' : 'double') : cue.style;
       add(frameIndexForProgress(cue.p, frameCount), style);
@@ -221,7 +251,6 @@ export function renderOptionsFor(
   base: Omit<RenderOptions, 'step' | 'guessResult' | 'guessedTrack'>,
   guess: { result: GuessResult; guessedTrack: number | null },
 ): RenderOptions {
-  if (item.kind === 'saal') return { ...base };
   if (item.id === 'die_fuenf') return { ...base, step: item.step ?? 0 };
   if (item.id === 'ohrwurm') {
     return guess.guessedTrack === null
@@ -231,9 +260,9 @@ export function renderOptionsFor(
   return { ...base };
 }
 
-/** Native id of a story item (`saal_1` … or an exhibit id). */
+/** Native id of a story item (the exhibit id; Die Fünf steps share one id). */
 export function nativeItemId(item: StoryItem): string {
-  return item.kind === 'saal' ? item.hall : item.id;
+  return item.id;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -360,14 +389,10 @@ export function storyReducer(plan: StoryPlan, state: StoryState, action: StoryAc
   switch (action.type) {
     case 'next':
       // The guess board never advances by tapping: only a guess or „Überspringen“ leaves it.
-      if (current?.kind === 'exhibit' && current.guessBoard) return state;
+      if (current?.guessBoard === true) return state;
       return state.index >= last ? state : { ...state, index: state.index + 1, paused: false };
-    case 'prev': {
-      let index = Math.max(0, state.index - 1);
-      // Going back over an interstitial lands on the exhibit before it.
-      while (index > 0 && plan.items[index]?.kind === 'saal') index -= 1;
-      return { ...state, index, paused: false };
-    }
+    case 'prev':
+      return { ...state, index: Math.max(0, state.index - 1), paused: false };
     case 'jump':
       if (action.index < 0 || action.index > last) throw new RangeError(`No story item ${action.index}`);
       return { ...state, index: action.index, paused: false };
@@ -380,7 +405,7 @@ export function storyReducer(plan: StoryPlan, state: StoryState, action: StoryAc
     case 'guess': {
       // The guess opens Die Fünf: it is only stored here, the countdown #n … #2 follows and the
       // Ohrwurm reveals #1 with the result.
-      if (current?.kind !== 'exhibit' || !current.guessBoard) {
+      if (current?.guessBoard !== true) {
         throw new Error(`A guess can only be made on the guess board, not on story item ${state.index}`);
       }
       const guess = { result: action.result, guessedTrack: action.guessedTrack };
@@ -391,13 +416,13 @@ export function storyReducer(plan: StoryPlan, state: StoryState, action: StoryAc
   }
 }
 
-/** Progress segment (0-based) of the item at `index`; interstitials belong to the next exhibit. */
+/** Progress segment (0-based) of the item at `index` (Die Fünf steps share one segment). */
 export function segmentIndexFor(plan: StoryPlan, index: number): number {
-  for (let i = index; i < plan.items.length; i += 1) {
-    const item = plan.items[i];
-    if (item.kind === 'exhibit') return plan.segments.indexOf(item.id);
-  }
-  return plan.segments.length - 1;
+  const item = plan.items[index];
+  if (item === undefined) throw new RangeError(`No story item ${index}`);
+  const segment = plan.segments.indexOf(item.id);
+  if (segment < 0) throw new Error(`Story item ${item.key} has no progress segment`);
+  return segment;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -410,13 +435,42 @@ export function formatInt(value: number, locale: AppLocale): string {
   return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/gu, sep);
 }
 
+/**
+ * Short durations for mono labels and plaques (web `fmtDuration`): ≥ 10 h → „97 Std.“,
+ * ≥ 1 h → „4 Std. 14 Min.“ (whole hours „4 Std.“), else „58 Min.“.
+ */
 export function formatDuration(seconds: number, locale: AppLocale): string {
   const t = WRAPPED_EXHIBITION_CATALOGS[locale].templates;
-  const totalMinutes = Math.floor(seconds / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  if (hours >= 10) return fillTemplate(t['fmt.hours'], { h: formatInt(hours, locale) });
-  if (hours >= 1) return fillTemplate(t['fmt.hoursMinutes'], { h: hours, m: totalMinutes % 60 });
-  return fillTemplate(t['fmt.minutes'], { m: totalMinutes });
+  const parts = durationParts(seconds);
+  if (parts.kind === 'hours') return fillTemplate(t['fmt.hours'], { h: formatInt(parts.h, locale) });
+  if (parts.kind === 'hoursMinutes') return fillTemplate(t['fmt.hoursMinutes'], { h: parts.h, m: parts.m });
+  return fillTemplate(t['fmt.minutes'], { m: parts.m });
+}
+
+/**
+ * Durations in sentences (web `fmtDurationLong`): ≥ 10 h → „97 Stunden“, ≥ 1 h → „4 Std. 14 Min.“
+ * (whole hours „4 Stunden“), else „58 Minuten“; singular „1 Stunde“, „1 Minute“.
+ */
+export function formatDurationLong(seconds: number, locale: AppLocale): string {
+  const catalog = WRAPPED_EXHIBITION_CATALOGS[locale];
+  const pick = (key: string, count: number, values: Record<string, string | number>) =>
+    fillTemplate(count === 1 ? catalog.singular[key] : catalog.templates[key], values);
+  const parts = durationParts(seconds);
+  if (parts.kind === 'hours') return pick('fmt.long.hours', parts.h, { h: formatInt(parts.h, locale) });
+  if (parts.kind === 'hoursMinutes') return fillTemplate(catalog.templates['fmt.long.hoursMinutes'], { h: parts.h, m: parts.m });
+  return pick('fmt.long.minutes', parts.m, { m: parts.m });
+}
+
+function durationParts(seconds: number): { kind: 'hours'; h: number } | { kind: 'hoursMinutes'; h: number; m: number } | { kind: 'minutes'; m: number } {
+  if (!Number.isFinite(seconds) || seconds < 0) throw new RangeError(`Hörjahr: invalid duration ${seconds}`);
+  const totalMinutes = Math.round(seconds / 60);
+  if (seconds >= 36_000) return { kind: 'hours', h: Math.round(seconds / 3600) };
+  if (totalMinutes >= 60) {
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    return m === 0 ? { kind: 'hours', h } : { kind: 'hoursMinutes', h, m };
+  }
+  return { kind: 'minutes', m: totalMinutes };
 }
 
 /** `14. März` (DE) / `14 March` (EN); the year is added when it differs from the exhibition's. */
@@ -439,26 +493,28 @@ export function formatTime(value: string | number): string {
   return `${match[1]}:${match[2]}`;
 }
 
-export function editionLabel(ex: WrappedExhibition, locale: AppLocale): string {
+/** „STAND 2. DEZEMBER“ for a preview; nothing (null) for the finished year edition. */
+export function editionLabel(ex: WrappedExhibition, locale: AppLocale): string | null {
+  if (ex.edition === 'jahresausgabe') return null;
   const t = WRAPPED_EXHIBITION_CATALOGS[locale].templates;
-  if (ex.edition === 'jahresausgabe') return t['edition.jahresausgabe'];
-  return fillTemplate(t['edition.vorpremiere'], { date: formatDate(ex.cutoff_local.slice(0, 10), ex.year, locale).toUpperCase() });
+  return fillTemplate(t['edition.preview'], { date: formatDate(ex.cutoff_local.slice(0, 10), ex.year, locale).toUpperCase() });
 }
 
+/** Number of pictures in this year's walk (shown and available). */
 export function availableExhibitCount(ex: WrappedExhibition): number {
-  return ex.exhibits.filter((state) => state.available).length;
+  return shownExhibits(ex).length;
 }
 
 export function exhibitTitle(id: ExhibitId, locale: AppLocale): string {
   return WRAPPED_EXHIBITION_CATALOGS[locale].templates[`title.${id}`];
 }
 
-/** All exhibits that can be printed (available ones), in number order. */
+/** Exhibits the Druckstudio can print: shown and available, in walk order. */
 export function printableExhibits(ex: WrappedExhibition): ExhibitId[] {
-  return EXHIBIT_IDS.filter((id) => ex.exhibits.find((state) => state.id === id)?.available === true);
+  return shownExhibits(ex);
 }
 
-/** `loggerythm-{year}-{nn}-{id}-{format}.png` (§6.1 wrappedSharePosters). */
-export function posterFileName(year: number, number: number, id: ExhibitId, format: StoryFormat): string {
-  return `loggerythm-${year}-${String(number).padStart(2, '0')}-${id}-${format}.png`;
+/** `loggerythm-{year}-{nn}-{id}-{format}.png` with the display number (§6.1 wrappedSharePosters). */
+export function posterFileName(year: number, id: ExhibitId, format: StoryFormat): string {
+  return `loggerythm-${year}-${String(displayNumber(id)).padStart(2, '0')}-${id}-${format}.png`;
 }

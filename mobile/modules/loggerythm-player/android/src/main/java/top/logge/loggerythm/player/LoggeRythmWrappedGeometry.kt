@@ -508,7 +508,270 @@ internal object LoggeRythmWrappedGeometry {
 
   /** Ink for text drawn on a pigment fill: whichever of the two inks has the higher contrast. */
   fun inkOn(fill: String): String = if (contrast(fill, INK_DARK) >= contrast(fill, INK_LIGHT)) INK_DARK else INK_LIGHT
+
+  // ---------------------------------------------------------------- chrome rects (plan R3/R4)
+
+  /** Top of the pigment chips (bottom-right, above the „LOGGERYTHM“ wordmark on the box bottom). */
+  fun chipsTop(box: WRect, u: Double): Double = box.bottom - 28 * u - 14 * u - 22 * u
+
+  /** Footnotes drawn when present (max 2 lines, 32u pitch): above the plate, or above the Museumsschild rule. */
+  fun footnoteTop(box: WRect, u: Double, lines: Int, werkschild: Boolean): Double {
+    require(lines in 0..2) { "wrapped.footnotes: $lines lines (at most 2)" }
+    val anchor = if (werkschild) box.bottom - 196 * u else box.bottom - 28 * u
+    return anchor - 10 * u - lines * 32 * u
+  }
+
+  /**
+   * Bottom of the text block T: clear of the footnotes, the plate (or the Museumsschild) and the
+   * pigment chips on the right.
+   */
+  fun textBottom(box: WRect, u: Double, footLines: Int, werkschild: Boolean): Double {
+    if (werkschild) return footnoteTop(box, u, footLines, true) - 32 * u + (if (footLines == 0) 10 * u else 0.0)
+    val plateTop = box.bottom - 28 * u
+    val above = if (footLines > 0) footnoteTop(box, u, footLines, false) else plateTop
+    return min(above, chipsTop(box, u)) - 24 * u
+  }
+
+  /** Height of an art legend (plan R5): 18u gap + 34u per line; 0 without one. */
+  fun legendHeight(lines: Int, u: Double): Double {
+    require(lines in 0..2) { "wrapped.legend: $lines lines (at most 2)" }
+    return if (lines == 0) 0.0 else 18 * u + lines * 34 * u
+  }
+
+  // ---------------------------------------------------------------- 14 Finissage summary card (§3.2)
+
+  /** Base sizes of the stacked Finissage (in u); every block has a floor it never shrinks below. */
+  private data class FinSpec(
+    val head: Double, val title: Double, val emblem: Double, val gapHead: Double,
+    val hero: Double, val heroName: Double, val heroSub: Double, val heroSub2: Double, val gapHero: Double,
+    val tile: Double, val tileRowGap: Double, val statNum: Double, val statLabel: Double, val gapStats: Double,
+    val listHeader: Double, val row: Double, val rank: Double, val thumb: Double, val name: Double, val gapLists: Double,
+    val accent: Double, val gapAccent: Double, val smallLine: Double,
+  )
+
+  private val FIN_STACKED = mapOf(
+    "story" to FinSpec(150.0, 96.0, 150.0, 32.0, 260.0, 80.0, 32.0, 28.0, 40.0, 150.0, 24.0, 104.0, 26.0, 40.0, 44.0, 60.0, 28.0, 48.0, 30.0, 36.0, 64.0, 20.0, 32.0),
+    "hochformat" to FinSpec(110.0, 72.0, 110.0, 24.0, 170.0, 56.0, 26.0, 24.0, 28.0, 110.0, 16.0, 72.0, 24.0, 28.0, 38.0, 46.0, 24.0, 36.0, 26.0, 24.0, 48.0, 12.0, 28.0),
+    "a4" to FinSpec(120.0, 80.0, 120.0, 28.0, 200.0, 64.0, 28.0, 26.0, 32.0, 120.0, 20.0, 80.0, 24.0, 32.0, 40.0, 50.0, 24.0, 40.0, 26.0, 28.0, 56.0, 16.0, 30.0),
+  )
+
+  /** Columns of the stat tiles: 2 when four or fewer (Zahlen off), else 3. */
+  fun finStatColumns(tileCount: Int): Int = if (tileCount <= 4) 2 else 3
+
+  /**
+   * Rects and type sizes (px) of the Finissage summary card. Stacked on story/hochformat/A4, two
+   * columns on Quadrat. Content runs from `box.y + 64u` to `chipsTop − 28u` (Quadrat's left column,
+   * which has no chips under it, to `box.bottom − 8u`). Too tall: every size and gap shrinks in 5 %
+   * steps down to its floor; still too tall throws (never clipped, never overlapping). Surplus
+   * height goes equally into the gaps between blocks.
+   */
+  fun finissageLayout(format: String, box: WRect, u: Double, input: WFinInput): WFinLayout {
+    require(input.tileCount in 1..6) { "wrapped.finissage: ${input.tileCount} stat tiles (1..6)" }
+    require(input.artistRows in 1..5 && input.trackRows in 1..5) {
+      "wrapped.finissage: ${input.artistRows} artist / ${input.trackRows} song rows (1..5 each)"
+    }
+    require(input.smallPrintLines in 0..6) { "wrapped.finissage: ${input.smallPrintLines} small-print lines" }
+    return if (format == "quadrat") finQuadrat(box, u, input) else finStacked(format, box, u, input)
+  }
+
+  private fun stepScales(): Sequence<Double> = generateSequence(1.0) { it - 0.05 }.takeWhile { it >= 0.45 - 1e-9 }
+
+  private fun finStacked(format: String, box: WRect, u: Double, input: WFinInput): WFinLayout {
+    val spec = FIN_STACKED[format] ?: throw IllegalArgumentException("wrapped.options.format: unknown format $format")
+    val y0 = box.y + 64 * u
+    val y1 = chipsTop(box, u) - 28 * u
+    val avail = (y1 - y0) / u
+    val cols = finStatColumns(input.tileCount)
+    val tileRows = (input.tileCount + cols - 1) / cols
+    val listRows = max(input.artistRows, input.trackRows)
+    fun blocks(s: Double): DoubleArray {
+      val head = max(spec.head * s, 100.0)
+      val hero = max(spec.hero * s, 150.0)
+      val tile = max(spec.tile * s, 96.0)
+      val stats = tileRows * tile + (tileRows - 1) * max(spec.tileRowGap * s, 8.0)
+      val lists = max(spec.listHeader * s, 36.0) + listRows * max(spec.row * s, 44.0)
+      val accent = max(spec.accent * s, 48.0)
+      val small = input.smallPrintLines * max(spec.smallLine * s, 28.0)
+      return doubleArrayOf(head, hero, stats, lists, accent, small)
+    }
+    fun gaps(s: Double) = doubleArrayOf(spec.gapHead, spec.gapHero, spec.gapStats, spec.gapLists, spec.gapAccent).map { max(it * s, 8.0) }
+    var scale = Double.NaN
+    for (s in stepScales()) {
+      if (blocks(s).sum() + gaps(s).sum() <= avail + 1e-9) {
+        scale = s
+        break
+      }
+    }
+    if (scale.isNaN()) {
+      val need = blocks(0.45).sum() + gaps(0.45).sum()
+      throw IllegalStateException("Hörjahr: Finissage passt nicht ins Format $format (${need.roundToIntString()}u > ${avail.roundToIntString()}u).")
+    }
+    val s = scale
+    val b = blocks(s)
+    val surplus = (avail - b.sum() - gaps(s).sum()) / 5
+    val g = gaps(s).map { it + surplus }
+    var y = y0
+    fun take(hu: Double): WRect = WRect(box.x, y, box.w, hu * u).also { y += hu * u }
+    val head = take(b[0])
+    y += g[0] * u
+    val hero = take(b[1])
+    y += g[1] * u
+    val stats = take(b[2])
+    y += g[2] * u
+    val lists = take(b[3])
+    y += g[3] * u
+    val accent = take(b[4])
+    y += g[4] * u
+    val small = take(b[5])
+    val emblem = if (input.showEmblem) WRect(box.right - head.h, head.y, head.h, head.h) else null
+    val portraitSide = hero.h
+    val portrait = WRect(hero.x, hero.y, portraitSide, portraitSide)
+    val heroText = WRect(portrait.right + 32 * u, hero.y, hero.right - portrait.right - 32 * u, hero.h)
+    val tileH = max(spec.tile * s, 96.0) * u
+    val tileGap = max(spec.tileRowGap * s, 8.0) * u
+    val colGap = 24 * u
+    val tileW = (stats.w - (cols - 1) * colGap) / cols
+    val tiles = (0 until input.tileCount).map { i ->
+      WRect(stats.x + (i % cols) * (tileW + colGap), stats.y + (i / cols) * (tileH + tileGap), tileW, tileH)
+    }
+    val colW = (lists.w - 32 * u) / 2
+    val headerH = max(spec.listHeader * s, 36.0) * u
+    val rowH = max(spec.row * s, 44.0) * u
+    fun column(x: Double, rows: Int) = WRect(x, lists.y, colW, headerH) to (0 until rows).map { i -> WRect(x, lists.y + headerH + i * rowH, colW, rowH) }
+    val (artistsHeader, artistRows) = column(lists.x, input.artistRows)
+    val (songsHeader, songRows) = column(lists.x + colW + 32 * u, input.trackRows)
+    fun f(base: Double, floor: Double) = max(base * s, floor) * u
+    val sizes = WFinSizes(
+      eyebrow = f(26.0, 24.0), title = f(spec.title, 56.0), titleMin = 56 * u,
+      heroEyebrow = f(26.0, 24.0), heroName = f(spec.heroName, 44.0), heroNameMin = 44 * u, heroSub = f(spec.heroSub, 24.0), heroSub2 = f(spec.heroSub2, 24.0),
+      statNum = f(spec.statNum, 56.0), statNumMin = 56 * u, statLabel = f(spec.statLabel, 24.0),
+      listHeader = f(26.0, 24.0), rank = f(spec.rank, 24.0), thumb = f(spec.thumb, 32.0), name = f(spec.name, 24.0), sub = f(24.0, 24.0),
+      accentLabel = f(26.0, 24.0), accentValue = f(48.0, 36.0), small = 24 * u, smallLine = max(spec.smallLine * s, 28.0) * u,
+    )
+    return WFinLayout(
+      format = format, scale = s, top = y0, bottom = y1, head = head, emblem = emblem, hero = hero, portrait = portrait,
+      heroText = heroText, heroEyebrowOnTop = false, tiles = tiles, statColumns = cols, artistsHeader = artistsHeader, artistRows = artistRows,
+      songsHeader = songsHeader, songRows = songRows, subInline = format == "hochformat", accent = accent, smallPrint = small, sizes = sizes,
+    )
+  }
+
+  /** Quadrat: head, hero, stats and small print on the left; both lists and the accent on the right. */
+  private fun finQuadrat(box: WRect, u: Double, input: WFinInput): WFinLayout {
+    val y0 = box.y + 64 * u
+    val leftBottom = box.bottom - 8 * u
+    val rightBottom = chipsTop(box, u) - 28 * u
+    val colW = 0.5 * box.w - 16 * u
+    val rightX = box.x + 0.5 * box.w + 16 * u
+    val cols = finStatColumns(input.tileCount).coerceAtMost(2)
+    val tileRows = (input.tileCount + cols - 1) / cols
+    fun left(s: Double): DoubleArray {
+      val head = max(100 * s, 80.0)
+      val hero = 32 + max(150 * s, 110.0) + 8
+      val stats = tileRows * max(104 * s, 88.0) + (tileRows - 1) * max(16 * s, 8.0)
+      val small = input.smallPrintLines * 30.0
+      return doubleArrayOf(head, max(24 * s, 8.0), hero, max(28 * s, 8.0), stats, if (input.smallPrintLines > 0) max(24 * s, 12.0) else 0.0, small)
+    }
+    fun right(s: Double): DoubleArray {
+      val header = max(36 * s, 32.0)
+      val row = max(44 * s, 40.0)
+      return doubleArrayOf(header + input.artistRows * row, max(24 * s, 8.0), header + input.trackRows * row, max(24 * s, 8.0), 48.0)
+    }
+    val availLeft = (leftBottom - y0) / u
+    val availRight = (rightBottom - y0) / u
+    val scale = stepScales().firstOrNull { s -> left(s).sum() <= availLeft + 1e-9 && right(s).sum() <= availRight + 1e-9 }
+      ?: throw IllegalStateException(
+        "Hörjahr: Finissage passt nicht ins Format quadrat (${max(left(0.45).sum() - availLeft, right(0.45).sum() - availRight).let { "+" + it.roundToIntString() }}u).",
+      )
+    val l = left(scale)
+    val r = right(scale)
+    var y = y0
+    val head = WRect(box.x, y, colW, l[0] * u)
+    y += (l[0] + l[1]) * u
+    val hero = WRect(box.x, y, colW, l[2] * u)
+    val portraitSide = max(150 * scale, 110.0) * u
+    val portrait = WRect(box.x, hero.y + 32 * u, portraitSide, portraitSide)
+    val heroText = WRect(portrait.right + 24 * u, portrait.y, hero.right - portrait.right - 24 * u, portraitSide)
+    y += (l[2] + l[3]) * u
+    val stats = WRect(box.x, y, colW, l[4] * u)
+    val tileH = max(104 * scale, 88.0) * u
+    val tileGap = max(16 * scale, 8.0) * u
+    val tileW = (colW - (cols - 1) * 16 * u) / cols
+    val tiles = (0 until input.tileCount).map { i ->
+      WRect(stats.x + (i % cols) * (tileW + 16 * u), stats.y + (i / cols) * (tileH + tileGap), tileW, tileH)
+    }
+    y += (l[4] + l[5]) * u
+    val small = WRect(box.x, y, colW, l[6] * u)
+    val headerH = max(36 * scale, 32.0) * u
+    val rowH = max(44 * scale, 40.0) * u
+    var ry = y0
+    val artistsHeader = WRect(rightX, ry, colW, headerH)
+    val artistRows = (0 until input.artistRows).map { i -> WRect(rightX, ry + headerH + i * rowH, colW, rowH) }
+    ry += (r[0] + r[1]) * u
+    val songsHeader = WRect(rightX, ry, colW, headerH)
+    val songRows = (0 until input.trackRows).map { i -> WRect(rightX, ry + headerH + i * rowH, colW, rowH) }
+    ry += (r[2] + r[3]) * u
+    val accent = WRect(rightX, ry, colW, r[4] * u)
+    val sizes = WFinSizes(
+      eyebrow = 24 * u, title = 64 * u, titleMin = 48 * u,
+      heroEyebrow = 24 * u, heroName = 48 * u, heroNameMin = 32 * u, heroSub = 24 * u, heroSub2 = 24 * u,
+      statNum = max(64 * scale, 48.0) * u, statNumMin = 40 * u, statLabel = 24 * u,
+      listHeader = 24 * u, rank = 24 * u, thumb = max(36 * scale, 30.0) * u, name = 26 * u, sub = 24 * u,
+      accentLabel = 24 * u, accentValue = 36 * u, small = 24 * u, smallLine = 30 * u,
+    )
+    return WFinLayout(
+      format = "quadrat", scale = scale, top = y0, bottom = rightBottom, head = head, emblem = null, hero = hero, portrait = portrait,
+      heroText = heroText, heroEyebrowOnTop = true, tiles = tiles, statColumns = cols, artistsHeader = artistsHeader, artistRows = artistRows,
+      songsHeader = songsHeader, songRows = songRows, subInline = true, accent = accent, smallPrint = small, sizes = sizes,
+    )
+  }
+
+  private fun Double.roundToIntString(): String = Math.round(this).toString()
 }
+
+/** What the Finissage has to show (counts decide the layout). */
+internal data class WFinInput(
+  val tileCount: Int,
+  val artistRows: Int,
+  val trackRows: Int,
+  val smallPrintLines: Int,
+  val showEmblem: Boolean,
+)
+
+/** Type sizes of the Finissage in px (already × u); the `*Min` sizes are fit-down floors. */
+internal data class WFinSizes(
+  val eyebrow: Double, val title: Double, val titleMin: Double,
+  val heroEyebrow: Double, val heroName: Double, val heroNameMin: Double, val heroSub: Double, val heroSub2: Double,
+  val statNum: Double, val statNumMin: Double, val statLabel: Double,
+  val listHeader: Double, val rank: Double, val thumb: Double, val name: Double, val sub: Double,
+  val accentLabel: Double, val accentValue: Double, val small: Double, val smallLine: Double,
+)
+
+internal data class WFinLayout(
+  val format: String,
+  /** Shrink factor the fit loop settled on (1 = base sizes). */
+  val scale: Double,
+  val top: Double,
+  val bottom: Double,
+  val head: WRect,
+  /** Signatur emblem (right of the head); null on Quadrat or when not shown. */
+  val emblem: WRect?,
+  val hero: WRect,
+  val portrait: WRect,
+  val heroText: WRect,
+  /** Quadrat puts the hero eyebrow on its own line above the portrait. */
+  val heroEyebrowOnTop: Boolean,
+  val tiles: List<WRect>,
+  val statColumns: Int,
+  val artistsHeader: WRect,
+  val artistRows: List<WRect>,
+  val songsHeader: WRect,
+  val songRows: List<WRect>,
+  /** List sub-values right-aligned on the name line (Hochformat, Quadrat) instead of under it. */
+  val subInline: Boolean,
+  val accent: WRect,
+  val smallPrint: WRect,
+  val sizes: WFinSizes,
+)
 
 /** Number/date formatting (§4.3) against the JS-supplied catalog. */
 internal object LoggeRythmWrappedFormat {
@@ -525,14 +788,37 @@ internal object LoggeRythmWrappedFormat {
 
   fun int(value: Int, locale: String): String = int(value.toLong(), locale)
 
-  fun duration(seconds: Int, strings: WrappedStrings): String {
-    val totalMinutes = seconds / 60
-    val hours = totalMinutes / 60
-    return when {
-      hours >= 10 -> strings.t("fmt.hours", "h" to int(hours, strings.locale))
-      hours >= 1 -> strings.t("fmt.hoursMinutes", "h" to hours, "m" to totalMinutes % 60)
-      else -> strings.t("fmt.minutes", "m" to totalMinutes)
+  /** Parts of a duration, rounded like web `fmtDuration`: ≥ 10 h whole hours, ≥ 1 h hours + minutes, else minutes. */
+  sealed class DurationParts {
+    data class Hours(val h: Int) : DurationParts()
+    data class HoursMinutes(val h: Int, val m: Int) : DurationParts()
+    data class Minutes(val m: Int) : DurationParts()
+  }
+
+  fun durationParts(seconds: Int): DurationParts {
+    require(seconds >= 0) { "wrapped.duration: negative duration ($seconds s)" }
+    val totalMinutes = Math.round(seconds / 60.0).toInt()
+    if (seconds >= 36_000) return DurationParts.Hours(Math.round(seconds / 3600.0).toInt())
+    if (totalMinutes >= 60) {
+      val h = totalMinutes / 60
+      val m = totalMinutes % 60
+      return if (m == 0) DurationParts.Hours(h) else DurationParts.HoursMinutes(h, m)
     }
+    return DurationParts.Minutes(totalMinutes)
+  }
+
+  /** Short durations for labels and plaques: „97 Std.“, „4 Std. 14 Min.“, „58 Min.“ (mono callers uppercase). */
+  fun duration(seconds: Int, strings: WrappedStrings): String = when (val p = durationParts(seconds)) {
+    is DurationParts.Hours -> strings.t("fmt.hours", "h" to int(p.h, strings.locale))
+    is DurationParts.HoursMinutes -> strings.t("fmt.hoursMinutes", "h" to p.h, "m" to p.m)
+    is DurationParts.Minutes -> strings.t("fmt.minutes", "m" to p.m)
+  }
+
+  /** Durations in sentences: „97 Stunden“, „4 Std. 14 Min.“, „58 Minuten“; singular „1 Stunde“, „1 Minute“. */
+  fun durationLong(seconds: Int, strings: WrappedStrings): String = when (val p = durationParts(seconds)) {
+    is DurationParts.Hours -> strings.tn("fmt.long.hours", p.h, "h" to int(p.h, strings.locale))
+    is DurationParts.HoursMinutes -> strings.t("fmt.long.hoursMinutes", "h" to p.h, "m" to p.m)
+    is DurationParts.Minutes -> strings.tn("fmt.long.minutes", p.m, "m" to p.m)
   }
 
   fun hours(seconds: Int, locale: String): String = int(seconds / 3600, locale)

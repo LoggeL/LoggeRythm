@@ -213,12 +213,11 @@ internal class LoggeRythmWrappedExport(
       requests.forEach { req ->
         try {
           checkExhibitId(req.id)
-          val state = loaded.model.state(req.id)
           val painter = LoggeRythmWrappedPainter(loaded.model, strings, images, options.copy(step = req.step), w, h)
           bitmap.eraseColor(Color.TRANSPARENT)
           painter.paint(canvas, req.id, 1.0, WrappedLayer.ALL)
           attempted += painter.attemptedImages
-          val name = "loggerythm-${loaded.model.year}-${state.number.toString().padStart(2, '0')}-${req.id}-${options.format}.png"
+          val name = "loggerythm-${loaded.model.year}-${wrappedDisplayNumber(req.id).toString().padStart(2, '0')}-${req.id}-${options.format}.png"
           val file = File(dir, name)
           writeBitmap(bitmap, file, Bitmap.CompressFormat.PNG, 100)
           uris += FileProvider.getUriForFile(context, LoggeRythmLyricsShareCard.authority(context), file)
@@ -244,8 +243,10 @@ internal class LoggeRythmWrappedExport(
   }
 
   private fun checkExhibitId(id: String) {
-    if (id !in WRAPPED_EXHIBIT_IDS && id !in HALL_IDS) {
-      throw LoggeRythmWrappedException("wrapped-exhibit-unknown", "wrapped: unknown exhibit $id")
+    // Only the 14 shown pictures are drawn; Sternbild, Tempo-Relief and the old hall
+    // interstitials have no entry point any more (plan R6) and fail loudly if asked for.
+    if (id !in WRAPPED_SHOWN_ORDER) {
+      throw LoggeRythmWrappedException("wrapped-exhibit-unknown", "wrapped: $id is not a shown exhibit")
     }
   }
 
@@ -334,7 +335,6 @@ internal class LoggeRythmWrappedExport(
     private const val MAX_SIDE = 2160
     private const val MAX_FRAMES = 48
     private val TOKEN = Regex("[0-9a-f]{12}")
-    internal val HALL_IDS = setOf("saal_1", "saal_2", "saal_3")
     internal val POSTER_SIZE = mapOf("story" to (1080 to 1920), "quadrat" to (1080 to 1080), "hochformat" to (1080 to 1350))
 
     internal fun safeName(raw: String): String = sha256Hex(raw).substring(0, 16)

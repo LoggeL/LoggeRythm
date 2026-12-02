@@ -177,7 +177,7 @@ class LoggeRythmWrappedModelTest {
     val en = WrappedStrings.parse(stringsJson, "en")
     assertEquals("HÖRJAHR 2026", de.t("header.title", "year" to 2026))
     assertEquals("Januar", de.months[0])
-    assertNotEquals(de.t("saal.saal_1"), en.t("saal.saal_1"))
+    assertNotEquals(de.t("chrome.option.werkschild"), en.t("chrome.option.werkschild"))
     assertTrue(
       assertThrows(IllegalArgumentException::class.java) { de.t("header.title") }.message!!.contains("{year}"),
     )
@@ -191,16 +191,14 @@ class LoggeRythmWrappedModelTest {
   fun countStringsUseTheSingularForExactlyOne() {
     val de = WrappedStrings.parse(stringsJson, "de")
     val en = WrappedStrings.parse(stringsJson, "en")
-    assertEquals("Komplett gehört: 1 Album.", de.tn("regal.complete", 1, "n" to "1"))
-    assertEquals("Komplett gehört: 2 Alben.", de.tn("regal.complete", 2, "n" to "2"))
-    assertEquals("Komplett gehört: 0 Alben.", de.tn("regal.complete", 0, "n" to "0"))
+    assertEquals("1 Stunde", de.tn("fmt.long.hours", 1, "h" to "1"))
+    assertEquals("2 Stunden", de.tn("fmt.long.hours", 2, "h" to "2"))
+    assertEquals("0 Stunden", de.tn("fmt.long.hours", 0, "h" to "0"))
     assertEquals("1 Tag", de.tn("webteppich.display", 1, "days" to "1"))
     assertEquals("Gerade läuft eine neue Serie: 1 Tag.", de.tn("webteppich.current", 1, "days" to "1"))
-    assertEquals("Der dichteste Monat: Mai mit 1 aktiven Tag.", de.tn("webteppich.month", 1, "month" to "Mai", "n" to "1"))
     assertEquals("Deine längste Serie war ein einzelner Tag: 3. Mai.", de.tn("webteppich.lead", 1, "start" to "3. Mai", "end" to "3. Mai"))
     assertEquals("Die meisten neuen Künstler kamen im Mai dazu: 1.", de.t("fries.discovery", "month" to "Mai", "n" to "1"))
     assertEquals("Häufigster Gast: Ava (1 Play als Feature).", de.tn("sternbild.guest", 1, "name" to "Ava", "plays" to "1"))
-    assertEquals("1 TAG", de.tn("cat.webteppich", 1, "days" to "1"))
     assertEquals("1 WIEDERGABE · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 1, "n" to "1"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
     assertEquals("2 WIEDERGABEN · 1 TAG", de.t("vernissage.material", "plays" to de.tn("count.playsCaps", 2, "n" to "2"), "days" to de.tn("count.daysCaps", 1, "n" to "1")))
     assertEquals("12 WIEDERGABEN · 1 TAG", de.tn("ohrwurm.material", 1, "plays" to "12", "days" to "1"))
@@ -210,8 +208,8 @@ class LoggeRythmWrappedModelTest {
     )
     assertEquals("einmal gehört, 2 verschiedene Songs.", de.t("salon.count", "plays" to de.tn("count.times", 1, "n" to "1"), "distinct" to de.tn("salon.distinct", 2, "n" to "2")))
     assertEquals("Tag am Stück", de.tn("fin.statStreak", 1))
-    assertEquals("1 ARTIST IMAGE, 2 ALBUMS NOT LOADABLE.", en.t("finissage.noteFailures", "parts" to listOf(en.tn("count.portraitsCaps", 1, "n" to "1"), en.tn("count.albumsCaps", 2, "n" to "2")).joinToString(", ")))
-    assertEquals("Heard in full: 1 album.", en.tn("regal.complete", 1, "n" to "1"))
+    assertEquals("1 ARTIST IMAGE, 2 ALBUMS NOT LOADED", en.t("fin.noteFailures", "parts" to listOf(en.tn("count.portraitsCaps", 1, "n" to "1"), en.tn("count.albumsCaps", 2, "n" to "2")).joinToString(", ")))
+    assertEquals("1 minute", en.tn("fmt.long.minutes", 1, "m" to "1"))
     assertEquals("You played it once more.", en.tn("ersterTon.repeat", 1, "n" to "1"))
     assertEquals("You played it 4 more times.", en.tn("ersterTon.repeat", 4L, "n" to "4"))
     assertTrue(
@@ -237,15 +235,36 @@ class LoggeRythmWrappedModelTest {
     val en = WrappedStrings.parse(stringsJson, "en")
     assertEquals("1.949", LoggeRythmWrappedFormat.int(1949, "de"))
     assertEquals("1,949", LoggeRythmWrappedFormat.int(1949, "en"))
-    assertEquals("912 h", LoggeRythmWrappedFormat.duration(912 * 3600 + 59, de))
-    assertEquals("6 h 12 min", LoggeRythmWrappedFormat.duration(6 * 3600 + 12 * 60, de))
-    assertEquals("47 min", LoggeRythmWrappedFormat.duration(47 * 60 + 30, de))
+    // Short (labels) and long (sentences) durations round like web `fmtDuration`/`fmtDurationLong`.
+    assertEquals("912 Std.", LoggeRythmWrappedFormat.duration(912 * 3600 + 59, de))
+    assertEquals("6 Std. 12 Min.", LoggeRythmWrappedFormat.duration(6 * 3600 + 12 * 60, de))
+    assertEquals("48 Min.", LoggeRythmWrappedFormat.duration(47 * 60 + 30, de))
+    assertEquals("6 h 12 min", LoggeRythmWrappedFormat.duration(6 * 3600 + 12 * 60, en))
+    assertEquals("97 Stunden", LoggeRythmWrappedFormat.durationLong(97 * 3600 + 1200, de))
+    assertEquals("1 Stunde", LoggeRythmWrappedFormat.durationLong(3600, de))
+    assertEquals("4 Std. 14 Min.", LoggeRythmWrappedFormat.durationLong(4 * 3600 + 14 * 60, de))
+    assertEquals("1 Minute", LoggeRythmWrappedFormat.durationLong(70, de))
+    assertEquals("58 minutes", LoggeRythmWrappedFormat.durationLong(58 * 60, en))
+    assertThrows(IllegalArgumentException::class.java) { LoggeRythmWrappedFormat.duration(-1, de) }
     assertEquals("3. März", LoggeRythmWrappedFormat.date("2026-03-03", 2026, de))
     assertEquals("3 March 2025", LoggeRythmWrappedFormat.date("2025-03-03T10:00:00", 2026, en))
     assertEquals("07:05", LoggeRythmWrappedFormat.time(425))
     assertEquals("23:59:58", LoggeRythmWrappedFormat.time("2026-11-30T23:59:58", withSeconds = true))
     assertEquals("1,5", LoggeRythmWrappedFormat.oneDecimal(1.46, "de"))
     assertEquals("2", LoggeRythmWrappedFormat.oneDecimal(2.0, "en"))
+  }
+
+  @Test
+  fun walksFourteenPicturesWithFixedNumbers() {
+    assertEquals(14, WRAPPED_SHOWN_ORDER.size)
+    assertTrue(WRAPPED_EXHIBIT_IDS.containsAll(WRAPPED_SHOWN_ORDER))
+    assertFalse("sternbild" in WRAPPED_SHOWN_ORDER || "relief" in WRAPPED_SHOWN_ORDER)
+    // The artist of the year comes before the river of artists around them.
+    assertTrue(WRAPPED_SHOWN_ORDER.indexOf("salon") < WRAPPED_SHOWN_ORDER.indexOf("fluss"))
+    assertEquals(1, wrappedDisplayNumber("vernissage"))
+    assertEquals(8, wrappedDisplayNumber("salon"))
+    assertEquals(14, wrappedDisplayNumber("finissage"))
+    assertTrue(assertThrows(IllegalArgumentException::class.java) { wrappedDisplayNumber("sternbild") }.message!!.contains("sternbild"))
   }
 
   private val baseOptions =
