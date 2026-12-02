@@ -306,6 +306,12 @@ const READ_FACTORY_CASES: readonly ReadFactoryCase[] = [
     expectedArguments: (signal) => [9, signal],
   },
   {
+    factory: 'playlistRecommendations', repositoryMethod: 'getPlaylistRecommendations',
+    option: (queries) => queries.playlistRecommendations('  account-a  ', 9, 'seed-1'),
+    expectedKey: ['music', 'playlists', 'scope', 'account-a', 'detail', '9', 'recommendations', 'seed-1'],
+    expectedArguments: (signal) => [9, 'seed-1', signal],
+  },
+  {
     factory: 'playlistOutgoingInvitations', repositoryMethod: 'getPlaylistOutgoingInvitations',
     option: (queries) => queries.playlistOutgoingInvitations('  account-a  ', 9),
     expectedKey: ['music', 'playlists', 'scope', 'account-a', 'detail', '9', 'invitations'],

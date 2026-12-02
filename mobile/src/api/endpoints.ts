@@ -1017,6 +1017,22 @@ export function getPlaylistDuplicates(
   );
 }
 
+/** "Passende Titel": Deezer songs that fit the playlist and are not in it yet. */
+export function getPlaylistRecommendations(
+  id: number,
+  seed: string,
+  signal?: AbortSignal,
+): Promise<Track[]> {
+  return apiRequest<Track[]>(
+    `/api/playlists/${pathSegment(id)}/recommendations?seed=${encodeURIComponent(seed)}`,
+    {
+      signal,
+      timeoutMs: DISCOVERY_TIMEOUT_MS,
+      decode: decodeTrackList,
+    },
+  );
+}
+
 export function deduplicatePlaylist(id: number): Promise<PlaylistDeduplicateResult> {
   return apiRequest<PlaylistDeduplicateResult>(
     `/api/playlists/${pathSegment(id)}/deduplicate`,

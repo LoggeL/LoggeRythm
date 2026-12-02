@@ -231,6 +231,18 @@ class ClientDiagnosticsTests(unittest.TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("privacy.diagnostics_transitions", r.json()["detail"])
 
+    def test_background_kind_shares_the_performance_consent(self) -> None:
+        r = self.upload(self.member, [event(kind="background", code="release-notify-failed")])
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("privacy.diagnostics_audio_performance", r.json()["detail"])
+
+        self.privacy(self.member, diagnostics_audio_performance=True)
+        r = self.upload(self.member, [event(kind="background", code="release-notify-failed")])
+        self.assertEqual(r.status_code, 200, r.text)
+
+        self.privacy(self.member, diagnostics_audio_performance=False)
+        self.assertEqual(self.stored(self.member), [])
+
     def test_track_ids_need_their_own_consent(self) -> None:
         self.privacy(self.member, diagnostics_transitions=True)
         r = self.upload(self.member, [event(from_track_id="3135556")])
@@ -252,18 +264,19 @@ class ClientDiagnosticsTests(unittest.TestCase):
                 event(kind="smart", from_track_id="1", to_track_id="2"),
                 event(kind="dj", code="declined"),
                 event(kind="mixer", code="clipping", from_track_id="1"),
+                event(kind="alarm", code="alarm-source-failed"),
             ],
         )
-        self.assertEqual(r.json(), {"accepted": 3, "duplicates": 0})
+        self.assertEqual(r.json(), {"accepted": 4, "duplicates": 0})
         self.assertEqual(self.upload(self.admin, [event(kind="smart")]).status_code, 200)
 
         self.privacy(self.member, diagnostics_transitions=False)
-        kinds = [row.kind for row in self.stored(self.member)]
-        self.assertEqual(kinds, ["mixer"])
+        kinds = sorted(row.kind for row in self.stored(self.member))
+        self.assertEqual(kinds, ["alarm", "mixer"])
         self.assertEqual(len(self.stored(self.admin)), 1)
 
         self.privacy(self.member, diagnostics_include_tracks=False)
-        (mixer,) = self.stored(self.member)
+        (mixer,) = [row for row in self.stored(self.member) if row.kind == "mixer"]
         self.assertIsNone(mixer.from_track_id)
         self.assertIsNone(mixer.to_track_id)
 

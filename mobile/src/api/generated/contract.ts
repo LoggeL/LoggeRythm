@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "328f8742cb9feee05668b3ffa314cf96d8fd8e790dbddfef135c983f012bf7d6" as const;
+export const GENERATED_OPENAPI_SHA256 = "384dee0ac44ac48139faced2871d732e15621584a2e9a97f8cbe3f3b66399474" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -26,7 +26,7 @@ export interface AdminDiagnosticEventWire {
   event_id: string;
   from_track_id?: string | null;
   id: number;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   received_at: string;
   to_track_id?: string | null;
   user_display_name?: string | null;
@@ -402,7 +402,7 @@ export interface DiagnosticCodeSummaryWire {
   count: number;
   devices: number;
   first_seen: string;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   last_seen: string;
   top_app_versions: DiagnosticAppVersionCountWire[];
   users: number;
@@ -416,7 +416,7 @@ export interface DiagnosticEventInWire {
   device_model: string;
   event_id: string;
   from_track_id: string | null;
-  kind: "smart" | "dj" | "mixer";
+  kind: "smart" | "dj" | "mixer" | "background" | "alarm";
   to_track_id: string | null;
 }
 export interface DiagnosticEventsDeletedWire {
@@ -1635,7 +1635,7 @@ export interface GeneratedApiOperations {
       query?: {
         before?: number | null;
         code?: string | null;
-        kind?: "smart" | "dj" | "mixer" | null;
+        kind?: "smart" | "dj" | "mixer" | "background" | "alarm" | null;
         limit?: number;
       };
     };
@@ -2366,6 +2366,24 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistDuplicatesOutWire;
+  };
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    request: {
+      path: {
+        playlist_id: number;
+      };
+      query?: {
+        limit?: number;
+        seed?: string;
+      };
+    };
+    responses: {
+      "200": TrackWire[];
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: TrackWire[];
   };
   "get_settings_api_me_settings_get": {
     request: Record<never, never>;
@@ -4292,6 +4310,13 @@ export const GENERATED_API_OPERATIONS = {
   "get_playlist_duplicates_api_playlists__playlist_id__duplicates_get": {
     method: "GET",
     path: "/api/playlists/{playlist_id}/duplicates",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get": {
+    method: "GET",
+    path: "/api/playlists/{playlist_id}/recommendations",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],

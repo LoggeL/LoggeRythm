@@ -116,6 +116,24 @@ export interface DiagnosticsOutboxBatch {
 }
 
 export type DiagnosticsUploadRunOutcome = 'done' | 'retry';
+export type ReleaseNotifyRunOutcome = 'done' | 'retry';
+
+/** One new release; `url` must be a loggerythm:// deep link (opened on tap). */
+export interface ReleaseNotificationItem {
+  albumId: string;
+  title: string;
+  text: string;
+  url: string;
+}
+
+/** Strings are localized by JS; native posts one notification per item, grouped if several. */
+export interface ReleaseNotificationBatch {
+  channelName: string;
+  channelDescription: string;
+  summaryTitle: string;
+  summaryUrl: string;
+  items: ReleaseNotificationItem[];
+}
 
 export interface AudioOutputSwitcherResult {
   opened: boolean;
@@ -265,6 +283,17 @@ export interface LoggeRythmPlayerNativeSpec {
   /** Hands the outbox to WorkManager (KEEP, network constraint, backoff). */
   enqueueDiagnosticsUpload(): Promise<boolean>;
   finishDiagnosticsUploadRun(runId: string, outcome: DiagnosticsUploadRunOutcome): Promise<boolean>;
+  /** "Benachrichtigungen bei Neuerscheinungen" (device-local, default off). */
+  getReleaseNotificationsEnabled(): Promise<boolean>;
+  /** Persists the switch and schedules or cancels the ~12-hourly WorkManager release check. */
+  setReleaseNotificationsEnabled(enabled: boolean): Promise<boolean>;
+  /** Posts the batch; rejects when notifications are not permitted. Resolves to the count posted. */
+  postReleaseNotifications(batch: ReleaseNotificationBatch): Promise<number>;
+  finishReleaseNotifyRun(
+    runId: string,
+    outcome: ReleaseNotifyRunOutcome,
+    error: string | null,
+  ): Promise<boolean>;
   openAudioOutputSwitcher(): Promise<AudioOutputSwitcherResult>;
   getAudioOutputDevices(): Promise<AudioOutputDevice[]>;
   getDeviceVolume(): Promise<DeviceVolumeState>;
@@ -279,6 +308,10 @@ export interface LoggeRythmPlayerNativeSpec {
   getVisualizerState(): Promise<VisualizerState>;
   getRollingCacheMetrics(): Promise<RollingCacheMetrics>;
   clearRollingCache(): Promise<RollingCacheClearResult>;
+  /** Music alarm: each resolves the alarm status as JSON (decoded by src/player/musicAlarm.ts). */
+  getMusicAlarm(): Promise<string>;
+  setMusicAlarm(configJson: string): Promise<string>;
+  disableMusicAlarm(): Promise<string>;
 
   addListener(eventName: string): void;
   removeListeners(count: number): void;

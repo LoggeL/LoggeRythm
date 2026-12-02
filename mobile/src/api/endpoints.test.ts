@@ -37,6 +37,7 @@ import {
   getMood,
   getPartyCachedTrackIds,
   getPlaylist,
+  getPlaylistRecommendations,
   getPlaylists,
   getPublicPlaylists,
   getRadio,
@@ -100,6 +101,11 @@ describe('cold discovery request deadlines', () => {
     ['release radar', getReleaseRadar, '/api/home/release-radar'],
     ['mood discovery', (signal?: AbortSignal) => getMood('focus', signal), '/api/home/mood/focus'],
     ['track radio', (signal?: AbortSignal) => getRadio('42', signal), '/api/radio/42'],
+    [
+      'playlist recommendations',
+      (signal?: AbortSignal) => getPlaylistRecommendations(7, 'a b', signal),
+      '/api/playlists/7/recommendations?seed=a%20b',
+    ],
   ] as const)('allows cold provider resolution for %s while retaining caller cancellation', async (_name, request, path) => {
     const caller = new AbortController();
 

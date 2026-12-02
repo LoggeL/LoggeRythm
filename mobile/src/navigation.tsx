@@ -56,6 +56,7 @@ import {
 import { TabBarIcon, renderHiddenTabBar, tabBarScreenOptions } from './navigation/tabBar';
 import type { AppTabParams, RootStackParams } from './navigation/types';
 import { useApprovedAccountScope } from './navigation/useApprovedAccountScope';
+import { useAutoLikedOfflineSync } from './offline/useAutoLikedOfflineSync';
 import { useNavigationRestoration } from './navigation/useNavigationRestoration';
 import { usePlayerBootstrap } from './navigation/usePlayerBootstrap';
 import { appLinking } from './navigationLinking';
@@ -332,6 +333,12 @@ function RealtimeSessionsHost({ accountScope }: { accountScope: string }) {
   return null;
 }
 
+/** Keeps liked songs offline when "Lieblingstitel automatisch offline" is on. */
+function AutoLikedOfflineHost({ accountScope }: { accountScope: string }) {
+  useAutoLikedOfflineSync(accountScope);
+  return null;
+}
+
 /** Authenticated navigator, gated until the native MediaController is connected. */
 export default function RootNavigator() {
   const localeRevision = useLocaleRevision();
@@ -423,6 +430,7 @@ export default function RootNavigator() {
     <View style={styles.fill}>
       <TrackPresentationProvider>
         <RealtimeSessionsHost accountScope={accountScope} />
+        <AutoLikedOfflineHost accountScope={accountScope} />
         <NavigationContainer
           ref={rootNavigation}
           theme={navTheme}

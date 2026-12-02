@@ -1,0 +1,201 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Track } from '../api/types';
+
+const runtime = vi.hoisted(() => ({
+  downloadLikedTracksAutoOffline: vi.fn(),
+  removeLikedAutoDownloadsOffline: vi.fn(),
+}));
+const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
+
+vi.mock('./runtime', () => runtime);
+vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
+
+import {
+  attachIndividualDownloadedTrack,
+  attachLikedAutoDownloadedTrack,
+  createEmptyOfflineManifest,
+  decodeOfflineManifest,
+  removeIndividualDownload,
+  removeLikedAutoDownload,
+  type OfflineManifest,
+} from './model';
+import {
+  autoLikedProgress,
+  decodeAutoLikedSettings,
+  getAutoLikedSnapshot,
+  hydrateAutoLikedSettings,
+  planAutoLikedSync,
+  requestAutoLikedSync,
+  resetAutoLikedForTests,
+  retryAutoLikedFailures,
+  setAutoLikedSettings,
+} from './autoLikedDownloads';
+
+const SCOPE = 'https://music.example::user:7';
+const AT = '2026-12-01T10:00:00.000Z';
+
+function track(id: number): Track {
+  return {
+    id: String(id),
+    title: `Song ${id}`,
+    artist: 'Artist',
+    artist_id: '9',
+    artists: [{ id: '9', name: 'Artist' }],
+    album: 'Album',
+    album_id: '8',
+    cover: 'https://img.test/cover.jpg',
+    duration_sec: 180,
+    preview_url: null,
+    rank: 7,
+    release_date: '2026-01-01',
+  };
+}
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = { ...initial };
+  return {
+    data,
+    getItem: vi.fn(async (key: string) => data[key] ?? null),
+    setItem: vi.fn(async (key: string, value: string) => { data[key] = value; }),
+  };
+}
+
+function offlineSnapshot(manifest: OfflineManifest) {
+  return { hydrated: true, scope: SCOPE, manifest };
+}
+
+describe('liked-auto ownership in the offline manifest', () => {
+  it('releasing the liked-auto owner never deletes an explicit download', () => {
+    let manifest = createEmptyOfflineManifest(SCOPE);
+    manifest = attachIndividualDownloadedTrack(manifest, track(1), 100, AT);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(1), 100, AT);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(2), 200, AT);
+
+    const first = removeLikedAutoDownload(manifest, '1');
+    expect(first.orphanedFiles).toEqual([]);
+    expect(first.manifest.tracks['1']?.individualDownload).toBe(true);
+    expect(first.manifest.tracks['1']?.likedAutoDownload).toBeUndefined();
+
+    const second = removeLikedAutoDownload(first.manifest, '2');
+    expect(second.orphanedFiles).toEqual(['2.mp3']);
+    expect(second.manifest.tracks['2']).toBeUndefined();
+  });
+
+  it('keeps a liked-auto file when the explicit download is removed', () => {
+    let manifest = createEmptyOfflineManifest(SCOPE);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(3), 300, AT);
+    manifest = attachIndividualDownloadedTrack(manifest, track(3), 300, AT);
+    const removal = removeIndividualDownload(manifest, '3');
+    expect(removal.orphanedFiles).toEqual([]);
+    expect(removal.manifest.tracks['3']?.likedAutoDownload).toBe(true);
+  });
+
+  it('round-trips liked-auto ownership through the persisted manifest', () => {
+    const manifest = attachLikedAutoDownloadedTrack(
+      createEmptyOfflineManifest(SCOPE), track(4), 400, AT,
+    );
+    const decoded = decodeOfflineManifest(JSON.stringify(manifest), SCOPE);
+    expect(decoded.tracks['4']).toMatchObject({ likedAutoDownload: true, individualDownload: false });
+  });
+});
+
+describe('planAutoLikedSync', () => {
+  const settings = { enabled: true, wifiOnly: true };
+
+  it('downloads new likes, releases unliked auto files, skips recorded failures', () => {
+    let manifest = createEmptyOfflineManifest(SCOPE);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(1), 100, AT);
+    manifest = attachLikedAutoDownloadedTrack(manifest, track(9), 900, AT);
+    manifest = attachIndividualDownloadedTrack(manifest, track(2), 200, AT);
+    const plan = planAutoLikedSync(
+      manifest,
+      [track(1), track(2), track(3), track(5)],
+      settings,
+      new Set(['5']),
+    );
+    expect(plan.download.map((item) => item.id)).toEqual(['2', '3']);
+    expect(plan.release).toEqual(['9']);
+  });
+
+  it('releases every auto owner when disabled and nothing without loaded likes', () => {
+    const manifest = attachLikedAutoDownloadedTrack(
+      createEmptyOfflineManifest(SCOPE), track(1), 100, AT,
+    );
+    expect(planAutoLikedSync(manifest, null, { ...settings, enabled: false }).release).toEqual(['1']);
+    expect(planAutoLikedSync(manifest, null, settings)).toEqual({ download: [], release: [] });
+  });
+
+  it('counts liked songs with any verified file for the progress line', () => {
+    expect(autoLikedProgress(new Set(['1', '3']), [track(1), track(2), track(1), track(3)]))
+      .toEqual({ offline: 2, total: 3 });
+  });
+});
+
+describe('auto-liked settings', () => {
+  it('defaults to off with Wi-Fi only on and rejects corrupt values loudly', () => {
+    expect(decodeAutoLikedSettings(null, 'k')).toEqual({ enabled: false, wifiOnly: true });
+    expect(() => decodeAutoLikedSettings('{"enabled":1,"wifiOnly":true}', 'k')).toThrow(/Invalid/);
+  });
+});
+
+describe('requestAutoLikedSync', () => {
+  beforeEach(() => {
+    runtime.downloadLikedTracksAutoOffline.mockReset();
+    runtime.removeLikedAutoDownloadsOffline.mockReset();
+  });
+
+  it('waits for Wi-Fi instead of downloading on mobile data', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'cellular' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+
+    await requestAutoLikedSync(SCOPE, [track(1)]);
+    expect(runtime.downloadLikedTracksAutoOffline).not.toHaveBeenCalled();
+    expect(getAutoLikedSnapshot().status).toBe('waiting-for-wifi');
+  });
+
+  it('records per-track failures visibly and retries them on request', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    const storage = memoryStorage();
+    await hydrateAutoLikedSettings(SCOPE, storage);
+    await setAutoLikedSettings(SCOPE, { enabled: true }, storage);
+    registry.snapshot = offlineSnapshot(createEmptyOfflineManifest(SCOPE));
+    runtime.downloadLikedTracksAutoOffline.mockResolvedValueOnce({
+      failures: [{ trackId: '2', code: 'http-404', retryable: false }],
+      requested: 2,
+    });
+
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    expect(runtime.downloadLikedTracksAutoOffline).toHaveBeenCalledWith(
+      SCOPE, '1', [track(1), track(2)],
+    );
+    expect(getAutoLikedSnapshot().failures).toEqual([{ trackId: '2', code: 'http-404' }]);
+    expect(getAutoLikedSnapshot().status).toBe('error');
+
+    // The failed track is not retried automatically on the next pass ...
+    runtime.downloadLikedTracksAutoOffline.mockResolvedValue({ failures: [], requested: 1 });
+    await requestAutoLikedSync(SCOPE, [track(1), track(2)]);
+    const lastCall = runtime.downloadLikedTracksAutoOffline.mock.calls.at(-1);
+    expect(lastCall?.[2]).toEqual([track(1)]);
+
+    // ... only when the listener asks for it.
+    await retryAutoLikedFailures();
+    expect(runtime.downloadLikedTracksAutoOffline.mock.calls.at(-1)?.[2])
+      .toEqual([track(1), track(2)]);
+    expect(getAutoLikedSnapshot().failures).toEqual([]);
+    expect(getAutoLikedSnapshot().status).toBe('idle');
+  });
+
+  it('releases all liked-auto owners when the feature is turned off', async () => {
+    resetAutoLikedForTests({ fetchNetState: async () => ({ type: 'wifi' }) });
+    await hydrateAutoLikedSettings(SCOPE, memoryStorage());
+    registry.snapshot = offlineSnapshot(attachLikedAutoDownloadedTrack(
+      createEmptyOfflineManifest(SCOPE), track(1), 100, AT,
+    ));
+    await requestAutoLikedSync(SCOPE, null);
+    expect(runtime.removeLikedAutoDownloadsOffline).toHaveBeenCalledWith(SCOPE, ['1']);
+    expect(getAutoLikedSnapshot().status).toBe('off');
+  });
+});

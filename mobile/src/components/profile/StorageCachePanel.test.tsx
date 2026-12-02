@@ -10,6 +10,17 @@ const mocks = vi.hoisted(() => ({
   hydrateWifiOnly: vi.fn(async () => false),
   announce: vi.fn(),
   stateSetters: [] as ReturnType<typeof vi.fn>[],
+  autoLiked: {
+    scope: 'https://music.example.test::user:7' as string | null,
+    hydrated: true,
+    settings: { enabled: false, wifiOnly: true },
+    status: 'off',
+    failures: [] as { trackId: string; code: string }[],
+    settingsError: false,
+  },
+  likes: undefined as { id: string }[] | undefined,
+  setAutoLiked: vi.fn(async () => undefined),
+  retryAutoLiked: vi.fn(async () => undefined),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -19,6 +30,7 @@ vi.mock('react', async (importOriginal) => {
     ...actual,
     default: actual,
     useEffect: vi.fn(),
+    useMemo: <T,>(factory: () => T): T => factory(),
     useState: (initial: unknown) => {
       const setter = vi.fn();
       mocks.stateSetters[idx++] = setter;
@@ -36,6 +48,24 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../library/InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
+vi.mock('../../data', () => ({
+  musicQueries: { likes: (scope: string) => ({ queryKey: ['likes', scope] }) },
+}));
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: () => ({ data: mocks.likes, isError: false }),
+}));
+vi.mock('../../offline/autoLikedDownloads', () => {
+  return {
+    autoLikedProgress: (downloaded: ReadonlySet<string>, likes: { id: string }[]) => ({
+      offline: likes.filter((like) => downloaded.has(like.id)).length,
+      total: likes.length,
+    }),
+    retryAutoLikedFailures: mocks.retryAutoLiked,
+    setAutoLikedSettings: mocks.setAutoLiked,
+    useAutoLikedOffline: () => mocks.autoLiked,
+  };
+});
 vi.mock('../../offline/hooks', () => ({
   useOfflineDownloads: () => ({
     scope: 'https://music.example.test::user:7',
@@ -64,6 +94,9 @@ describe('StorageCachePanel', () => {
   beforeEach(() => {
     mocks.wifiOnly = false;
     mocks.stateSetters = [];
+    mocks.autoLiked.settings = { enabled: false, wifiOnly: true };
+    mocks.autoLiked.failures = [];
+    mocks.likes = undefined;
     vi.clearAllMocks();
   });
 
@@ -91,5 +124,30 @@ describe('StorageCachePanel', () => {
     (clearBtn.props.onPress as () => void)();
     await vi.waitFor(() => expect(mocks.clearCache).toHaveBeenCalledOnce());
     expect(mocks.announce).toHaveBeenCalledWith(strings.profile.streamCacheCleared);
+  });
+
+  it('enables auto-offline liked songs from the storage settings', async () => {
+    const tree = StorageCachePanel();
+    expect(() => byTestId(tree, 'profile-storage-auto-liked-progress')).toThrow();
+    const toggle = byTestId(tree, 'profile-storage-auto-liked-toggle');
+    expect(toggle.props.value).toBe(false);
+    (toggle.props.onValueChange as (next: boolean) => void)(true);
+    await vi.waitFor(() => expect(mocks.setAutoLiked).toHaveBeenCalledExactlyOnceWith(
+      'https://music.example.test::user:7',
+      { enabled: true },
+    ));
+  });
+
+  it('shows liked-song coverage, the Wi-Fi option and failures when enabled', () => {
+    mocks.autoLiked.settings = { enabled: true, wifiOnly: true };
+    mocks.autoLiked.failures = [{ trackId: '9', code: 'http-404' }];
+    mocks.likes = [{ id: '1' }, { id: '2' }, { id: '9' }];
+    const tree = StorageCachePanel();
+    expect(byTestId(tree, 'profile-storage-auto-liked-progress').props.children).toBe(
+      strings.profile.autoLikedProgress(2, 3),
+    );
+    expect(byTestId(tree, 'profile-storage-auto-liked-wifi-only').props.value).toBe(true);
+    const notice = byTestId(tree, 'profile-storage-auto-liked-failed');
+    expect(notice.props.message).toBe(strings.profile.autoLikedFailed(1));
   });
 });

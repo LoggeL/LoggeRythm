@@ -17,6 +17,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -357,6 +358,8 @@ class LoggeRythmPlayerModule(
           LoggeRythmAudioCraftServiceBridge.resetForAccountBoundaryIfAttached()
           try {
             resetDiagnosticsForAccountBoundary()
+            // The music alarm plays a source of the old account: it must not ring into this one.
+            LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
           } catch (error: Exception) {
             reject(promise, error)
             return@withController
@@ -500,6 +503,7 @@ class LoggeRythmPlayerModule(
       LoggeRythmMediaSessionServiceBridge.resetRemoteCommands()
       try {
         resetDiagnosticsForAccountBoundary()
+        LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
           result.fold(
@@ -1005,6 +1009,69 @@ class LoggeRythmPlayerModule(
     }
   }
 
+  /** "Benachrichtigungen bei Neuerscheinungen": device-local, default off. */
+  @ReactMethod
+  fun getReleaseNotificationsEnabled(promise: Promise) {
+    settleDiagnostics(promise) { LoggeRythmReleaseNotifySettings.isEnabled(reactApplicationContext) }
+  }
+
+  /** Persists the switch and schedules (KEEP) or cancels the periodic release check. */
+  @ReactMethod
+  fun setReleaseNotificationsEnabled(enabled: Boolean, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmReleaseNotifySettings.setEnabled(reactApplicationContext, enabled)
+      LoggeRythmReleaseNotifySettings.isEnabled(reactApplicationContext)
+    }
+  }
+
+  /** Posts one notification per new release (grouped if several); returns how many were posted. */
+  @ReactMethod
+  fun postReleaseNotifications(batch: ReadableMap, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmReleaseNotifier.post(reactApplicationContext, releaseNotificationBatch(batch))
+    }
+  }
+
+  /** The headless release check reports "done" or "retry" (with its error) to the waiting worker. */
+  @ReactMethod
+  fun finishReleaseNotifyRun(runId: String, outcome: String, error: String?, promise: Promise) {
+    settleDiagnostics(promise) {
+      LoggeRythmReleaseNotifyRuns.report(
+        runId,
+        LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.parse(outcome), error),
+      )
+      true
+    }
+  }
+
+  private fun releaseNotificationBatch(map: ReadableMap): LoggeRythmReleaseNotificationBatch {
+    fun ReadableMap.requiredString(key: String): String {
+      require(hasKey(key) && getType(key) == ReadableType.String) { "Release notification batch needs string '$key'" }
+      val value = getString(key)
+      require(!value.isNullOrBlank()) { "Release notification batch has an empty '$key'" }
+      return value
+    }
+    require(map.hasKey("items") && map.getType("items") == ReadableType.Array) {
+      "Release notification batch needs an 'items' array"
+    }
+    val items = map.getArray("items") ?: throw IllegalArgumentException("Release notification items are null")
+    return LoggeRythmReleaseNotificationBatch(
+      channelName = map.requiredString("channelName"),
+      channelDescription = map.requiredString("channelDescription"),
+      summaryTitle = map.requiredString("summaryTitle"),
+      summaryUrl = map.requiredString("summaryUrl"),
+      items = (0 until items.size()).map { index ->
+        val item = items.getMap(index) ?: throw IllegalArgumentException("Release notification item $index is null")
+        LoggeRythmReleaseNotification(
+          albumId = item.requiredString("albumId"),
+          title = item.requiredString("title"),
+          text = item.requiredString("text"),
+          url = item.requiredString("url"),
+        )
+      },
+    )
+  }
+
   /**
    * Failures reject to JS with their specific message (outbox and consent messages carry codes,
    * event ids and file paths, never track ids or account data); JS logs them loudly. This bridge
@@ -1032,6 +1099,38 @@ class LoggeRythmPlayerModule(
    */
   private fun resetDiagnosticsForAccountBoundary() {
     diagnostics.resetForAccountBoundary()
+  }
+
+  // ---- music alarm -----------------------------------------------------------------------------
+  // Works without the media service: the alarm lives in AlarmManager and a small preference file.
+
+  @ReactMethod
+  fun getMusicAlarm(promise: Promise) {
+    settleAlarm(promise) { LoggeRythmMusicAlarm.statusJson(reactApplicationContext) }
+  }
+
+  @ReactMethod
+  fun setMusicAlarm(configJson: String, promise: Promise) {
+    settleAlarm(promise) {
+      LoggeRythmMusicAlarm.set(reactApplicationContext, LoggeRythmAlarmConfig.parse(configJson))
+      LoggeRythmMusicAlarm.statusJson(reactApplicationContext)
+    }
+  }
+
+  @ReactMethod
+  fun disableMusicAlarm(promise: Promise) {
+    settleAlarm(promise) {
+      LoggeRythmMusicAlarm.disable(reactApplicationContext)
+      LoggeRythmMusicAlarm.statusJson(reactApplicationContext)
+    }
+  }
+
+  private fun settleAlarm(promise: Promise, block: () -> String) {
+    try {
+      promise.resolve(block())
+    } catch (error: Exception) {
+      promise.reject("E_MUSIC_ALARM", error.message ?: error.javaClass.name, error)
+    }
   }
 
   @ReactMethod

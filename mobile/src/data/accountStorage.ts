@@ -4,6 +4,10 @@ import {
   waitForReleaseRadarSeenWrites,
 } from './releaseRadar';
 import {
+  RELEASE_NOTIFY_STATE_PREFIX,
+  releaseNotifyStorageKey,
+} from '../notifications/releaseNotify';
+import {
   NAVIGATION_STATE_PREFIX,
   navigationStateStorageKey,
   waitForNavigationStateWrites,
@@ -44,6 +48,7 @@ export function accountScopedStorageKeys(accountScope: string): readonly string[
   return [
     recentSearchStorageKey(accountScope),
     releaseRadarSeenStorageKey(accountScope),
+    releaseNotifyStorageKey(accountScope),
     navigationStateStorageKey(accountScope),
     queryCacheStorageKey(accountScope),
     offlineLyricsStorageKey(accountScope),
@@ -71,6 +76,7 @@ export async function clearAccountScopedStorage(
         (key) =>
           key.startsWith(RECENT_SEARCH_PREFIX) ||
           key.startsWith(RELEASE_RADAR_SEEN_PREFIX) ||
+          key.startsWith(RELEASE_NOTIFY_STATE_PREFIX) ||
           key.startsWith(NAVIGATION_STATE_PREFIX) ||
           key.startsWith(QUERY_CACHE_PREFIX) ||
           LEGACY_QUERY_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)) ||

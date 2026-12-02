@@ -29,4 +29,18 @@
     <string name="loggerythm_qs_tile_subtitle_idle">Fortsetzen / Radio</string>
     <string name="loggerythm_qs_tile_subtitle_playing">Wiedergabe</string>
     <string name="loggerythm_qs_tile_subtitle_paused">Pausiert</string>
+    <string name="loggerythm_alarm_channel">Musik-Wecker</string>
+    <string name="loggerythm_alarm_channel_description">Klingelt mit dem LoggeRythm-Musik-Wecker, mit Schlummern und Aus.</string>
+    <string name="loggerythm_alarm_title">Wecker · %1$s</string>
+    <string name="loggerythm_alarm_title_fallback">Musik-Wecker</string>
+    <string name="loggerythm_alarm_text_loading">%1$s wird geladen …</string>
+    <string name="loggerythm_alarm_text_playing">%1$s wird sanft lauter. Guten Morgen!</string>
+    <string name="loggerythm_alarm_text_offline">%1$s konnte nicht abgespielt werden (%2$s). Stattdessen laufen deine heruntergeladenen Lieblingstitel.</string>
+    <string name="loggerythm_alarm_text_failed">%1$s konnte nicht abgespielt werden (%2$s). Stattdessen klingelt der System-Wecker.</string>
+    <string name="loggerythm_alarm_text_broken">Die Wecker-Einstellungen konnten nicht gelesen werden (%1$s). Stattdessen klingelt der System-Wecker.</string>
+    <string name="loggerythm_alarm_text_ringtone_failed">Der System-Weckton konnte nicht abgespielt werden (%1$s).</string>
+    <string name="loggerythm_alarm_text_snooze_failed">Schlummern konnte nicht gestellt werden (%1$s). Tippe auf Aus, um den Wecker zu beenden.</string>
+    <string name="loggerythm_alarm_error_unknown">unbekannter Fehler</string>
+    <string name="loggerythm_alarm_action_snooze">Schlummern 10 Min.</string>
+    <string name="loggerythm_alarm_action_dismiss">Aus</string>
 </resources>

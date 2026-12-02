@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { useHaptics } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
@@ -15,6 +15,7 @@ import AppIcon from '../AppIcon';
 import { SleepTimerPanel } from '../profile/SleepTimerPanel';
 import { showTrackActions } from '../trackActions';
 import { AppText, BottomSheet, IconButton } from '../ui';
+import { MusicAlarmPanel } from './MusicAlarmPanel';
 import { NowPlayingAudioTools, NowPlayingVisualizerModal } from './NowPlayingAudioTools';
 
 export interface NowPlayingToolsBarProps {
@@ -28,7 +29,7 @@ function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
 }
 
 /**
- * Secondary utility row on Now Playing: quick Sleep Timer sheet with live
+ * Secondary utility row on Now Playing: quick Sleep Timer (+ Musik-Wecker) sheet with live
  * remaining badge, Audio Craft tools, and the full TrackActions overflow
  * (which also holds Share and, only here, the full-screen Visualizer).
  */
@@ -129,7 +130,11 @@ export function NowPlayingToolsBar({ track }: NowPlayingToolsBarProps) {
         closeLabel={strings.player.sleepTimerSheetClose}
         testID="now-playing-sleep-sheet"
       >
-        <SleepTimerPanel />
+        <ScrollView contentContainerStyle={styles.sheetContent} testID="now-playing-sleep-sheet-scroll">
+          <SleepTimerPanel />
+          {/* The music alarm shares the sleep sheet: one bedtime entry point, no extra button. */}
+          <MusicAlarmPanel />
+        </ScrollView>
       </BottomSheet>
 
       <NowPlayingVisualizerModal
@@ -174,4 +179,5 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: opacity.pressed,
   },
+  sheetContent: { gap: spacing.md },
 });

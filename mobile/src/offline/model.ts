@@ -43,7 +43,19 @@ export interface OfflineTrackEntry {
   ownerPlaylistIds: string[];
   /** Keeps the file independently of every downloaded playlist reference. */
   individualDownload: boolean;
+  /**
+   * Owned by "Lieblingstitel automatisch offline". Present only when true so manifests written
+   * before the feature keep their exact shape. Never implies an explicit user download.
+   */
+  likedAutoDownload?: true;
   downloadedAt: string;
+}
+
+/** True when any owner (playlist, explicit, or liked-auto) still keeps the file. */
+export function offlineTrackHasOwner(entry: OfflineTrackEntry): boolean {
+  return entry.ownerPlaylistIds.length > 0
+    || entry.individualDownload
+    || entry.likedAutoDownload === true;
 }
 
 export interface OfflinePlaylistEntry {
@@ -313,9 +325,11 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
   const legacyKeys = ['track', 'fileName', 'sizeBytes', 'ownerPlaylistIds', 'downloadedAt'];
   exactKeys(
     record,
-    'individualDownload' in record
-      ? [...legacyKeys, 'individualDownload']
-      : legacyKeys,
+    [
+      ...legacyKeys,
+      ...('individualDownload' in record ? ['individualDownload'] : []),
+      ...('likedAutoDownload' in record ? ['likedAutoDownload'] : []),
+    ],
     `Offline track ${key}`,
   );
   const track = decodeStrictTrack(record.track, `Offline track ${key} metadata`);
@@ -335,8 +349,11 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
   const individualDownload = 'individualDownload' in record
     ? boolean(record.individualDownload, `Offline track ${key} individual ownership`)
     : false;
-  if (ownerPlaylistIds.length === 0 && !individualDownload) {
-    throw new Error(`Offline track ${key} must have an individual or playlist owner`);
+  const likedAutoDownload = 'likedAutoDownload' in record
+    ? boolean(record.likedAutoDownload, `Offline track ${key} liked-auto ownership`)
+    : false;
+  if (ownerPlaylistIds.length === 0 && !individualDownload && !likedAutoDownload) {
+    throw new Error(`Offline track ${key} must have an individual, liked-auto or playlist owner`);
   }
   return {
     track,
@@ -344,6 +361,7 @@ function decodeTrackEntry(key: string, value: unknown): OfflineTrackEntry {
     sizeBytes: positiveSize(record.sizeBytes, `Offline track ${key} size`),
     ownerPlaylistIds,
     individualDownload,
+    ...(likedAutoDownload ? { likedAutoDownload: true as const } : {}),
     downloadedAt: isoTimestamp(record.downloadedAt, `Offline track ${key} timestamp`),
   };
 }
@@ -889,10 +907,9 @@ export function removePlaylistDownload(
   const orphanedFiles: string[] = [];
   for (const [trackId, entry] of Object.entries(manifest.tracks)) {
     const ownerPlaylistIds = entry.ownerPlaylistIds.filter((owner) => owner !== playlistId);
-    if (ownerPlaylistIds.length === 0 && !entry.individualDownload) {
-      orphanedFiles.push(entry.fileName);
-    }
-    else tracks[trackId] = { ...entry, ownerPlaylistIds };
+    const next = { ...entry, ownerPlaylistIds };
+    if (!offlineTrackHasOwner(next)) orphanedFiles.push(entry.fileName);
+    else tracks[trackId] = next;
   }
   return {
     manifest: { ...manifest, tracks, playlists },
@@ -909,16 +926,73 @@ export function removeIndividualDownload(
   if (current === undefined || !current.individualDownload) {
     return { manifest, orphanedFiles: [] };
   }
+  return releaseTrackOwner(manifest, trackId, { ...current, individualDownload: false });
+}
+
+function releaseTrackOwner(
+  manifest: OfflineManifest,
+  trackId: string,
+  next: OfflineTrackEntry,
+): { manifest: OfflineManifest; orphanedFiles: string[] } {
   const tracks = { ...manifest.tracks };
-  if (current.ownerPlaylistIds.length === 0) {
+  if (!offlineTrackHasOwner(next)) {
     delete tracks[trackId];
     return {
       manifest: { ...manifest, tracks },
-      orphanedFiles: [current.fileName],
+      orphanedFiles: [next.fileName],
     };
   }
-  tracks[trackId] = { ...current, individualDownload: false };
+  tracks[trackId] = next;
   return { manifest: { ...manifest, tracks }, orphanedFiles: [] };
+}
+
+/** Add the liked-auto owner to a verified file; explicit and playlist owners stay untouched. */
+export function attachLikedAutoDownloadedTrack(
+  manifest: OfflineManifest,
+  trackValue: Track,
+  sizeBytes: number,
+  downloadedAt: string,
+): OfflineManifest {
+  const track = decodeStrictTrack(trackValue, 'Auto-downloaded liked track');
+  const trackId = offlineTrackId(track.id);
+  const size = positiveSize(sizeBytes, 'Auto-downloaded liked track size');
+  const timestamp = isoTimestamp(downloadedAt, 'Auto-downloaded liked track timestamp');
+  const current = manifest.tracks[trackId];
+  if (current !== undefined && current.sizeBytes !== size) {
+    throw new Error('Liked auto-download size conflicts with the deduplicated offline file');
+  }
+  return {
+    ...manifest,
+    tracks: {
+      ...manifest.tracks,
+      [trackId]: current === undefined
+        ? {
+          track,
+          fileName: offlineTrackFileName(trackId),
+          sizeBytes: size,
+          ownerPlaylistIds: [],
+          individualDownload: false,
+          likedAutoDownload: true,
+          downloadedAt: timestamp,
+        }
+        : { ...current, likedAutoDownload: true },
+    },
+  };
+}
+
+/** Drop only the liked-auto owner; a file the user downloaded explicitly is never orphaned here. */
+export function removeLikedAutoDownload(
+  manifest: OfflineManifest,
+  trackIdValue: unknown,
+): { manifest: OfflineManifest; orphanedFiles: string[] } {
+  const trackId = offlineTrackId(trackIdValue);
+  const current = manifest.tracks[trackId];
+  if (current === undefined || current.likedAutoDownload !== true) {
+    return { manifest, orphanedFiles: [] };
+  }
+  const next: OfflineTrackEntry = { ...current };
+  delete next.likedAutoDownload;
+  return releaseTrackOwner(manifest, trackId, next);
 }
 
 function failuresEqual(

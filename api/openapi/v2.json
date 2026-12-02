@@ -126,7 +126,9 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2250,7 +2252,9 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -2371,7 +2375,9 @@
             "enum": [
               "smart",
               "dj",
-              "mixer"
+              "mixer",
+              "background",
+              "alarm"
             ],
             "title": "Kind",
             "type": "string"
@@ -8545,7 +8551,9 @@
                   "enum": [
                     "smart",
                     "dj",
-                    "mixer"
+                    "mixer",
+                    "background",
+                    "alarm"
                   ],
                   "type": "string"
                 },
@@ -11004,7 +11012,7 @@
         ]
       },
       "post": {
-        "description": "Upload 1..200 diagnostic events from the Android outbox. Idempotent per (user, event_id): re-sent events count as `duplicates` and are not stored twice. Every event's category must be enabled in the account's privacy settings (smart/dj: `privacy.diagnostics_transitions`, mixer: `privacy.diagnostics_audio_performance`) and track ids require `privacy.diagnostics_include_tracks`; otherwise the whole request is refused with 403 and nothing is stored. More than 2000 new events per user in 24 hours: 429 with Retry-After. Events are kept 90 days.",
+        "description": "Upload 1..200 diagnostic events from the Android outbox. Idempotent per (user, event_id): re-sent events count as `duplicates` and are not stored twice. Every event's category must be enabled in the account's privacy settings (smart/dj: `privacy.diagnostics_transitions`, mixer/background: `privacy.diagnostics_audio_performance`) and track ids require `privacy.diagnostics_include_tracks`; otherwise the whole request is refused with 403 and nothing is stored. More than 2000 new events per user in 24 hours: 429 with Retry-After. Events are kept 90 days.",
         "operationId": "upload_events_api_diagnostics_events_post",
         "requestBody": {
           "content": {
@@ -17250,6 +17258,103 @@
           }
         ],
         "summary": "Leave Playlist",
+        "tags": [
+          "playlists"
+        ]
+      }
+    },
+    "/api/playlists/{playlist_id}/recommendations": {
+      "get": {
+        "description": "\"Passende Titel\": Deezer songs that fit the playlist and are not in it yet.\n\nSeeded from Track mixes of a few playlist songs (one recently added),\ntopped up with related artists. Empty when the playlist has no Deezer\nsongs to seed from or Deezer has nothing new; upstream failures are\nreturned as errors, never as an empty list.",
+        "operationId": "get_playlist_recommendations_api_playlists__playlist_id__recommendations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Draw key: the same seed gives the same suggestions, a new one a new batch.",
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Draw key: the same seed gives the same suggestions, a new one a new batch.",
+              "maxLength": 64,
+              "title": "Seed",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Track"
+                  },
+                  "title": "Response Get Playlist Recommendations Api Playlists  Playlist Id  Recommendations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Playlist Recommendations",
         "tags": [
           "playlists"
         ]

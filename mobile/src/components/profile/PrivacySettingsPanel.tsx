@@ -104,7 +104,7 @@ interface ToggleRowProps {
   onChange: (next: boolean) => void;
 }
 
-function ToggleRow({ testID, label, hint, value, disabled, onChange }: ToggleRowProps) {
+export function ToggleRow({ testID, label, hint, value, disabled, onChange }: ToggleRowProps) {
   return (
     <View style={styles.toggleRow}>
       <View style={styles.toggleCopy}>

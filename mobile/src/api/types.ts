@@ -397,7 +397,7 @@ export interface PlaybackSettings {
   privacy?: PrivacySettings;
 }
 
-export type DiagnosticKind = 'smart' | 'dj' | 'mixer';
+export type DiagnosticKind = 'smart' | 'dj' | 'mixer' | 'alarm';
 
 /** One diagnostics event in the upload wire shape (POST /api/diagnostics/events). */
 export interface DiagnosticEventUpload {

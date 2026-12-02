@@ -32,5 +32,5 @@ export function allowsAnyDiagnostics(consent: DiagnosticsConsent): boolean {
 }
 
 export function allowsDiagnosticKind(consent: DiagnosticsConsent, kind: DiagnosticKind): boolean {
-  return kind === 'mixer' ? consent.audioPerformance : consent.transitions;
+  return kind === 'mixer' || kind === 'alarm' ? consent.audioPerformance : consent.transitions;
 }

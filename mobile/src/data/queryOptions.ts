@@ -407,6 +407,20 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
         staleTime: 0,
       });
     },
+    /** A new `seed` is a new batch; one seed keeps its batch while the screen lives. */
+    playlistRecommendations(scope: QueryScope, id: number, seed: string) {
+      return queryOptions({
+        queryKey: queryKeys.playlists.recommendations(scope, id, seed),
+        queryFn: ({ signal }) => {
+          if (!repository.getPlaylistRecommendations) {
+            throw new Error('PlaylistsRepository.getPlaylistRecommendations is not configured');
+          }
+          return repository.getPlaylistRecommendations(id, seed, signal);
+        },
+        staleTime: Infinity,
+        retry: false,
+      });
+    },
     likes(scope: QueryScope) {
       return queryOptions({
         queryKey: queryKeys.library.likes(scope),

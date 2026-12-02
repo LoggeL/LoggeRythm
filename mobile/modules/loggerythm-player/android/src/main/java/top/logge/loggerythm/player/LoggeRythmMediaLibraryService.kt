@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -584,6 +585,14 @@ class LoggeRythmMediaLibraryService :
       minutes: Int,
       callback: (Result<LoggeRythmVoiceSleepTimerResult>) -> Unit,
     ) = handleVoiceSetSleepTimer(minutes, callback)
+
+    override fun executePlayAlarmSource(
+      sourceId: String,
+      offlineFallback: Boolean,
+      callback: (Result<LoggeRythmAlarmPlayResult>) -> Unit,
+    ) = handleAlarmPlay(sourceId, offlineFallback, callback)
+
+    override fun executeStopAlarmPlayback(callback: (Result<Unit>) -> Unit) = handleAlarmStop(callback)
   }
   private val preloadListener = object : Player.Listener {
     override fun onEvents(player: Player, events: Player.Events) {
@@ -2247,6 +2256,194 @@ class LoggeRythmMediaLibraryService :
     }
   }
 
+  // ---- music alarm ----------------------------------------------------------------------------
+
+  private var alarmStartWatch: AlarmStartWatch? = null
+  private val mainExecutor = java.util.concurrent.Executor { task -> mainHandler.post(task) }
+
+  /**
+   * Plays the alarm source from the account's persisted browse tree (cold service restores work
+   * like Android Auto). The callback succeeds once audio actually plays. A failure (resolution,
+   * stream error, nothing playing within [ALARM_START_TIMEOUT_MS]) switches to the downloaded
+   * Lieblingstitel only when [offlineFallback] is set, and reports the original failure either way.
+   */
+  private fun handleAlarmPlay(
+    sourceId: String,
+    offlineFallback: Boolean,
+    callback: (Result<LoggeRythmAlarmPlayResult>) -> Unit,
+  ) {
+    runAfterRestoreForVoice(onFailure = { callback(Result.failure(it)) }) {
+      fun fail(error: Throwable) {
+        alarmStartWatch?.cancel()
+        mixer.core.cancelOutputFade()
+        callback(Result.failure(error))
+      }
+      fun fallbackOrFail(primary: Throwable) {
+        val primaryCode = alarmFailureCode(primary)
+        if (!offlineFallback) {
+          fail(LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NETWORK_ERROR, primaryCode, primary))
+          return
+        }
+        try {
+          val offline = offlineLikedSelection()
+          startAlarmQueue(offline, "alarm:offline") { started ->
+            started.fold(
+              onSuccess = { count -> callback(Result.success(LoggeRythmAlarmPlayResult(count, primaryCode))) },
+              onFailure = { error ->
+                fail(
+                  LoggeRythmVoiceException(
+                    LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY,
+                    "$primaryCode; offline fallback: ${alarmFailureCode(error)}",
+                    error,
+                  ),
+                )
+              },
+            )
+          }
+        } catch (error: Throwable) {
+          fail(
+            LoggeRythmVoiceException(
+              LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY,
+              "$primaryCode; offline fallback: ${alarmFailureCode(error)}",
+              error,
+            ),
+          )
+        }
+      }
+      resolveAlarmSource(sourceId) { resolved ->
+        resolved.fold(
+          onSuccess = { selection ->
+            try {
+              startAlarmQueue(selection, "alarm:source") { started ->
+                started.fold(
+                  onSuccess = { count -> callback(Result.success(LoggeRythmAlarmPlayResult(count, null))) },
+                  onFailure = ::fallbackOrFail,
+                )
+              }
+            } catch (error: Throwable) {
+              fallbackOrFail(error)
+            }
+          },
+          onFailure = ::fallbackOrFail,
+        )
+      }
+    }
+  }
+
+  private fun handleAlarmStop(callback: (Result<Unit>) -> Unit) {
+    alarmStartWatch?.cancel()
+    mixer.core.cancelOutputFade()
+    if (player.isPlaying || player.playWhenReady) player.pause()
+    callback(Result.success(Unit))
+  }
+
+  private fun resolveAlarmSource(sourceId: String, done: (Result<RuntimeBrowseSelection>) -> Unit) {
+    try {
+      rootUnavailable()?.let { throw LoggeRythmCarRequestException(it) }
+      requireQueueReplacementAdmitted()
+      if (!sourceId.startsWith("catalog:")) {
+        done(Result.success(alarmChildren(sourceId)))
+        return
+      }
+      Futures.addCallback(
+        loadBrowseFolder(sourceId),
+        object : FutureCallback<Unit> {
+          override fun onSuccess(ignored: Unit?) {
+            done(runCatching { alarmChildren(sourceId) })
+          }
+
+          override fun onFailure(error: Throwable) {
+            done(Result.failure(error))
+          }
+        },
+        mainExecutor,
+      )
+    } catch (error: Throwable) {
+      done(Result.failure(error))
+    }
+  }
+
+  private fun alarmChildren(sourceId: String): RuntimeBrowseSelection =
+    LoggeRythmPlayerRuntime.playableBrowseChildren(sourceId)
+      ?: throw LoggeRythmCarRequestException(LoggeRythmCarError.NOTHING_TO_PLAY)
+
+  /** Liked songs whose browse leaf points at a downloaded file; never a network source. */
+  private fun offlineLikedSelection(): RuntimeBrowseSelection {
+    requireQueueReplacementAdmitted()
+    val tree = LoggeRythmPlayerRuntime.browseTree()
+    val liked = tree.nodes[LoggeRythmAlarmConfig.LIKED_SOURCE_ID]
+      ?: throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-liked-library")
+    val items = liked.childIds.mapNotNull { id ->
+      tree.nodes[id]?.takeIf { it.source?.url?.startsWith("file:") == true }?.mediaItem
+    }
+    if (items.isEmpty()) {
+      throw LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NOTHING_TO_PLAY, "alarm-offline-no-downloaded-liked-songs")
+    }
+    return RuntimeBrowseSelection(items, 0)
+  }
+
+  private fun startAlarmQueue(
+    selection: RuntimeBrowseSelection,
+    prefix: String,
+    onStarted: (Result<Int>) -> Unit,
+  ) {
+    requireQueueReplacementAdmitted()
+    val specs = specsFromLocalBrowseSelection(selection, "$prefix:${voiceItemSequence.incrementAndGet()}").shuffled()
+    val mediaItems = LoggeRythmPlayerRuntime.installQueue(specs)
+    alarmStartWatch?.cancel()
+    player.setMediaItems(mediaItems, 0, 0L)
+    mixer.core.startOutputFadeIn(LoggeRythmAlarmSchedule.FADE_IN_MS)
+    player.prepare()
+    player.play()
+    AlarmStartWatch { result -> onStarted(result.map { specs.size }) }.also { alarmStartWatch = it }.arm()
+  }
+
+  private fun alarmFailureCode(error: Throwable): String = when (error) {
+    is LoggeRythmCarRequestException -> error.error.code
+    else -> error.message ?: error.javaClass.simpleName
+  }.take(200)
+
+  /** Settles once: audio plays, the player errors, or nothing plays in time. Main thread only. */
+  private inner class AlarmStartWatch(private val onDone: (Result<Unit>) -> Unit) : Player.Listener {
+    private var settled = false
+    private val timeout = Runnable {
+      settle(Result.failure(LoggeRythmVoiceException(LoggeRythmVoiceErrorCode.NETWORK_ERROR, "alarm-start-timeout")))
+    }
+
+    fun arm() {
+      player.addListener(this)
+      mainHandler.postDelayed(timeout, ALARM_START_TIMEOUT_MS)
+      if (player.isPlaying) settle(Result.success(Unit))
+    }
+
+    fun cancel() = settle(null)
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      if (isPlaying) settle(Result.success(Unit))
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+      settle(
+        Result.failure(
+          LoggeRythmVoiceException(
+            LoggeRythmVoiceErrorCode.NETWORK_ERROR,
+            "alarm-playback-error: ${error.errorCodeName}",
+            error,
+          ),
+        ),
+      )
+    }
+
+    private fun settle(result: Result<Unit>?) {
+      if (settled) return
+      settled = true
+      player.removeListener(this)
+      mainHandler.removeCallbacks(timeout)
+      if (alarmStartWatch === this) alarmStartWatch = null
+      result?.let(onDone)
+    }
+  }
+
   private fun finishServiceOnlyRestoreWaiters() {
     val admitted = serviceOnlyRestoreWaiters.toList()
     serviceOnlyRestoreWaiters.clear()
@@ -2732,6 +2929,7 @@ class LoggeRythmMediaLibraryService :
 
   private companion object {
     const val TAG = "LoggeRythmMediaService"
+    const val ALARM_START_TIMEOUT_MS = 30_000L
     const val MAX_ERROR_ARGUMENT_LENGTH = 80
 
     /** Stable machine code only; never a message that could carry a URL or credential. */

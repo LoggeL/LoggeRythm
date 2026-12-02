@@ -364,6 +364,18 @@ export interface StringCatalog {
     crossfadeLoadFailed: string;
     djTransitionsEnabled: string;
     djTransitionsHint: string;
+    releaseNotifications: {
+      title: string;
+      label: string;
+      hint: string;
+      permissionDenied: string;
+      saveFailed: string;
+      loadFailed: string;
+      channelName: string;
+      channelDescription: string;
+      notificationTitle: (artist: string) => string;
+      summaryTitle: (count: number) => string;
+    };
     privacy: {
       title: string;
       description: string;
@@ -409,6 +421,18 @@ export interface StringCatalog {
     wifiOnlyLabel: string;
     wifiOnlySaveFailed: string;
     wifiRequiredError: string;
+    autoLikedLabel: string;
+    autoLikedHint: string;
+    autoLikedProgress: (offline: number, total: number) => string;
+    autoLikedSyncing: string;
+    autoLikedWaitingForWifi: string;
+    autoLikedWifiOnlyLabel: string;
+    autoLikedSaveFailed: string;
+    autoLikedLikesFailed: string;
+    autoLikedLoadFailed: string;
+    autoLikedFailedTitle: string;
+    autoLikedFailed: (count: number) => string;
+    autoLikedRetry: string;
     playTopTrack: (title: string) => string;
     openTopArtist: (name: string) => string;
     statActionFailed: string;
@@ -1139,6 +1163,33 @@ export interface StringCatalog {
     startedPlayback: (title: string) => string;
     searchContextLabel: (query: string) => string;
   };
+  alarm: {
+    title: string;
+    statusOff: string;
+    statusNext: (day: string, time: string, source: string) => string;
+    statusSnoozed: (time: string) => string;
+    today: string;
+    tomorrow: string;
+    weekdaysLong: readonly [string, string, string, string, string, string, string];
+    weekdaysShort: readonly [string, string, string, string, string, string, string];
+    time: string;
+    earlier: string;
+    later: string;
+    stepHint: string;
+    repeat: string;
+    repeatOnce: string;
+    source: string;
+    playlistsLoading: string;
+    playlistsFailed: string;
+    offlineFallback: string;
+    offlineFallbackHint: string;
+    save: string;
+    update: string;
+    disable: string;
+    notificationsBlocked: string;
+    loadFailed: (reason: string) => string;
+    saveFailed: (reason: string) => string;
+  };
   admin: {
     title: string;
     subtitle: string;
@@ -1712,6 +1763,18 @@ export const de: StringCatalog = {
     djTransitionsEnabled: 'DJ-Übergänge',
     djTransitionsHint:
       'Passende Titel werden im Takt ineinander gemischt, mit angeglichenem Tempo. Alle anderen Übergänge folgen der Crossfade-Einstellung.',
+    releaseNotifications: {
+      title: 'Benachrichtigungen',
+      label: 'Benachrichtigungen bei Neuerscheinungen',
+      hint: 'Zweimal täglich prüft die App, ob Künstler, denen du folgst, etwas Neues veröffentlicht haben, und meldet jede neue Veröffentlichung.',
+      permissionDenied: 'Android erlaubt LoggeRythm keine Benachrichtigungen. Erlaube sie in den Systemeinstellungen und versuche es erneut.',
+      saveFailed: 'Einstellung konnte auf diesem Gerät nicht gespeichert werden.',
+      loadFailed: 'Einstellung konnte nicht gelesen werden.',
+      channelName: 'Neuerscheinungen',
+      channelDescription: 'Neue Alben und Singles von Künstlern, denen du folgst.',
+      notificationTitle: (artist) => `Neu von ${artist}`,
+      summaryTitle: (count) => `${count} Neuerscheinungen von Künstlern, denen du folgst`,
+    },
     privacy: {
       title: 'Privatsphäre',
       description:
@@ -1728,7 +1791,7 @@ export const de: StringCatalog = {
       transitionsOff: 'Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht.',
       audioPerformanceLabel: 'Audio-Leistungsdaten senden',
       audioPerformanceHint:
-        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer. Ausschalten löscht bereits gesendete Leistungsdaten.',
+        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer sowie Fehler von Hintergrundaufgaben. Ausschalten löscht bereits gesendete Leistungsdaten.',
       audioPerformanceOn: 'Audio-Leistungsdaten werden gesendet.',
       audioPerformanceOff: 'Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht.',
       includeTracksLabel: 'Titel in Diagnosedaten nennen',
@@ -1764,6 +1827,21 @@ export const de: StringCatalog = {
     wifiOnlySaveFailed: 'WLAN-Einstellung konnte nicht gespeichert werden.',
     wifiRequiredError:
       'Downloads sind auf WLAN beschränkt. Verbinde dich mit einem WLAN oder ändere die Einstellung im Profil.',
+    autoLikedLabel: 'Lieblingstitel automatisch offline',
+    autoLikedHint:
+      'Neue Lieblingstitel werden automatisch geladen. Deine eigenen Downloads bleiben beim Entfernen erhalten.',
+    autoLikedProgress: (offline, total) => `${offline} von ${total} Lieblingstiteln offline`,
+    autoLikedSyncing: 'Lieblingstitel werden heruntergeladen …',
+    autoLikedWaitingForWifi: 'Wartet auf WLAN',
+    autoLikedWifiOnlyLabel: 'Lieblingstitel nur über WLAN laden',
+    autoLikedSaveFailed: 'Einstellung für Lieblingstitel konnte nicht gespeichert werden.',
+    autoLikedLikesFailed: 'Lieblingstitel konnten nicht geladen werden.',
+    autoLikedLoadFailed: 'Einstellung für Lieblingstitel konnte nicht gelesen werden.',
+    autoLikedFailedTitle: 'Nicht alle Lieblingstitel offline',
+    autoLikedFailed: (count) => (count === 1
+      ? '1 Lieblingstitel konnte nicht heruntergeladen werden.'
+      : `${count} Lieblingstitel konnten nicht heruntergeladen werden.`),
+    autoLikedRetry: 'Fehlgeschlagene Lieblingstitel erneut laden',
     playTopTrack: (title) => `Top-Titel „${title}“ abspielen`,
     openTopArtist: (name) => `Top-Künstler:in ${name} öffnen`,
     statActionFailed: 'Konnte aus der Statistik nicht geöffnet werden.',
@@ -2538,6 +2616,35 @@ export const de: StringCatalog = {
     startedPlayback: (title) => `Wiedergabe von „${title}“ gestartet.`,
     searchContextLabel: (query) => `Sprachsuche: „${query}“`,
   },
+  alarm: {
+    title: 'Wecker',
+    statusOff: 'Kein Wecker gestellt',
+    statusNext: (day, time, source) => `Klingelt ${day} um ${time} · ${source}`,
+    statusSnoozed: (time) => `Schlummert bis ${time}`,
+    today: 'heute',
+    tomorrow: 'morgen',
+    weekdaysLong: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
+    weekdaysShort: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+    time: 'Weckzeit',
+    earlier: '5 Minuten früher',
+    later: '5 Minuten später',
+    stepHint: 'Lange drücken für eine Stunde',
+    repeat: 'Wiederholen',
+    repeatOnce: 'Ohne Auswahl klingelt der Wecker einmal.',
+    source: 'Musik zum Aufwachen',
+    playlistsLoading: 'Playlists werden geladen …',
+    playlistsFailed: 'Playlists konnten nicht geladen werden.',
+    offlineFallback: 'Offline-Ersatz',
+    offlineFallbackHint:
+      'Lädt die Musik beim Wecken nicht, laufen deine heruntergeladenen Lieblingstitel. Ohne Ersatz klingelt der System-Wecker.',
+    save: 'Wecker stellen',
+    update: 'Wecker aktualisieren',
+    disable: 'Wecker ausschalten',
+    notificationsBlocked:
+      'Benachrichtigungen sind aus: Schlummern und Aus erscheinen beim Wecken nicht. Erlaube sie in den Android-Einstellungen.',
+    loadFailed: (reason) => `Wecker konnte nicht gelesen werden: ${reason}`,
+    saveFailed: (reason) => `Wecker konnte nicht gespeichert werden: ${reason}`,
+  },
   admin: {
     title: 'Verwaltung',
     subtitle: 'Nutzung, Benutzer, Speicher und Systemstatus.',
@@ -3025,6 +3132,18 @@ export const en: StringCatalog = {
     djTransitionsEnabled: 'DJ transitions',
     djTransitionsHint:
       'Matching tracks are mixed on the beat with their tempo aligned. All other transitions follow the crossfade setting.',
+    releaseNotifications: {
+      title: 'Notifications',
+      label: 'Notify me about new releases',
+      hint: 'Twice a day the app checks whether artists you follow released something new and notifies you about each new release.',
+      permissionDenied: 'Android does not allow LoggeRythm to post notifications. Allow them in the system settings and try again.',
+      saveFailed: 'The setting could not be saved on this device.',
+      loadFailed: 'The setting could not be read.',
+      channelName: 'New releases',
+      channelDescription: 'New albums and singles from artists you follow.',
+      notificationTitle: (artist) => `New from ${artist}`,
+      summaryTitle: (count) => `${count} new releases from artists you follow`,
+    },
     privacy: {
       title: 'Privacy',
       description:
@@ -3077,6 +3196,21 @@ export const en: StringCatalog = {
     wifiOnlySaveFailed: 'Could not save Wi-Fi preference.',
     wifiRequiredError:
       'Downloads are restricted to Wi-Fi. Connect to Wi-Fi or change this setting in Profile.',
+    autoLikedLabel: 'Keep liked songs offline',
+    autoLikedHint:
+      'New liked songs download automatically. Songs you downloaded yourself stay when you unlike them.',
+    autoLikedProgress: (offline, total) => `${offline} of ${total} liked songs offline`,
+    autoLikedSyncing: 'Downloading liked songs…',
+    autoLikedWaitingForWifi: 'Waiting for Wi-Fi',
+    autoLikedWifiOnlyLabel: 'Download liked songs on Wi-Fi only',
+    autoLikedSaveFailed: 'Could not save the liked songs setting.',
+    autoLikedLikesFailed: 'Could not load your liked songs.',
+    autoLikedLoadFailed: 'Could not read the liked songs setting.',
+    autoLikedFailedTitle: 'Not all liked songs are offline',
+    autoLikedFailed: (count) => (count === 1
+      ? '1 liked song could not be downloaded.'
+      : `${count} liked songs could not be downloaded.`),
+    autoLikedRetry: 'Retry failed liked song downloads',
     playTopTrack: (title) => `Play top track ${title}`,
     openTopArtist: (name) => `Open top artist ${name}`,
     statActionFailed: 'Could not open item from listening stats.',
@@ -3774,6 +3908,35 @@ export const en: StringCatalog = {
     resumedPlayback: 'Resuming playback.',
     startedPlayback: (title) => `Playing “${title}”.`,
     searchContextLabel: (query) => `Voice search: “${query}”`,
+  },
+  alarm: {
+    title: 'Alarm',
+    statusOff: 'No alarm set',
+    statusNext: (day, time, source) => `Rings ${day} at ${time} · ${source}`,
+    statusSnoozed: (time) => `Snoozing until ${time}`,
+    today: 'today',
+    tomorrow: 'tomorrow',
+    weekdaysLong: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    weekdaysShort: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    time: 'Wake-up time',
+    earlier: '5 minutes earlier',
+    later: '5 minutes later',
+    stepHint: 'Long press for one hour',
+    repeat: 'Repeat',
+    repeatOnce: 'With no day selected the alarm rings once.',
+    source: 'Music to wake up to',
+    playlistsLoading: 'Loading playlists …',
+    playlistsFailed: 'Playlists could not be loaded.',
+    offlineFallback: 'Offline backup',
+    offlineFallbackHint:
+      'If the music does not load at wake time, your downloaded liked songs play. Without a backup the system alarm rings.',
+    save: 'Set alarm',
+    update: 'Update alarm',
+    disable: 'Turn alarm off',
+    notificationsBlocked:
+      'Notifications are off: Snooze and Off will not appear when the alarm rings. Allow them in Android settings.',
+    loadFailed: (reason) => `Alarm could not be read: ${reason}`,
+    saveFailed: (reason) => `Alarm could not be saved: ${reason}`,
   },
   admin: {
     title: 'Administration',

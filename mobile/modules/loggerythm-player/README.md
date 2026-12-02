@@ -260,3 +260,21 @@ Device regression coverage includes `LoggeRythmLegacyBrowserInstrumentedTest` (l
 pause, seek, next/previous, stop/resume, play-from-ID sibling queue, voice, URI injection rejection,
 and localized car errors) and the hostile-controller harness, which proves
 that an untrusted legacy browser obtains a live binder yet is rejected in `onConnect`.
+
+## Music alarm (Musik-Wecker)
+
+`getMusicAlarm`, `setMusicAlarm(configJson)` and `disableMusicAlarm` resolve the alarm status as a
+JSON string (`config`, `enabled`, `nextTriggerAtMs`, `snoozeUntilMs`, `notificationsEnabled`). The
+config is exactly `{ hour, minute, weekdays (ISO 1..7, empty = once), sourceId, sourceTitle,
+offlineFallback }`; `sourceId` is `library:liked`, `catalog:mix:(weekly|chill|discover)` or
+`catalog:playlist:<id>`. The alarm is armed with `AlarmManager.setAlarmClock` (no exact-alarm
+permission) and re-armed after boot, app update and clock/zone changes by `LoggeRythmAlarmReceiver`
+(manifest entries from `plugins/withAndroidMusicAlarm.js`).
+
+On fire, `LoggeRythmAlarmService` posts a full-screen-capable alarm notification (Schlummern 10 Min.
+/ Aus) and asks the media service, through the in-process voice service bridge, to play the source
+from the persisted browse tree with a 60 s mixer output fade-in. Success means audio actually plays
+within 30 s. On any failure the downloaded Lieblingstitel play only when `offlineFallback` is set;
+otherwise the notification names the error and the system alarm sound rings. Every failure (and a
+used fallback) is recorded as diagnostics kind `alarm` (consent: audio performance). Sign-out or an
+account switch removes the alarm.
