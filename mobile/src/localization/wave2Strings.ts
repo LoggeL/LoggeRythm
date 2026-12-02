@@ -113,6 +113,14 @@ export interface Wave2Strings {
     kioskAddedBy: (name: string) => string;
     kioskUpNext: string;
     kioskEmptyUpNext: string;
+    kioskHint: string;
+    menuOpen: string;
+    menuTitle: string;
+    menuClose: string;
+    renameAction: string;
+    noticesMore: (count: number) => string;
+    noticesMoreLabel: (count: number) => string;
+    noticesLess: string;
   };
   insights: {
     title: string;
@@ -479,14 +487,23 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       voteSkipFailed: (detail) => `Skip-Abstimmung fehlgeschlagen: ${detail}`,
       reactionsLabel: 'Reaktion senden',
       reactFailed: (detail) => `Reaktion fehlgeschlagen: ${detail}`,
-      kioskButton: 'Party-Screen',
-      kioskClose: 'Party-Screen schließen',
-      kioskTitle: 'Party-Screen',
+      kioskButton: 'Jam-Screen',
+      kioskClose: 'Jam-Screen schließen',
+      kioskTitle: 'Jam-Screen',
       kioskCodeLabel: 'Beitrittscode',
       kioskJoinHint: 'Code auf loggerythm eingeben oder QR-Muster scannen',
       kioskAddedBy: (name) => `Hinzugefügt von ${name}`,
       kioskUpNext: 'Als Nächstes',
-      kioskEmptyUpNext: 'Füge Titel hinzu, um die Party am Laufen zu halten.',
+      kioskEmptyUpNext: 'Füge Titel hinzu, damit die Jam weiterläuft.',
+      kioskHint: 'Vollbild-Ansicht für TV oder Tablet',
+      menuOpen: 'Weitere Jam-Optionen',
+      menuTitle: 'Jam-Optionen',
+      menuClose: 'Jam-Optionen schließen',
+      renameAction: 'Jam umbenennen',
+      noticesMore: (count) => `+${count}`,
+      noticesMoreLabel: (count) =>
+        count === 1 ? '1 weiteren Hinweis anzeigen' : `${count} weitere Hinweise anzeigen`,
+      noticesLess: 'Weniger',
     },
     insights: {
       title: 'Deine Hör-Insights',
@@ -869,14 +886,22 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       voteSkipFailed: (detail) => `Vote skip failed: ${detail}`,
       reactionsLabel: 'Send reaction',
       reactFailed: (detail) => `Reaction failed: ${detail}`,
-      kioskButton: 'Party-Screen',
-      kioskClose: 'Close Party-Screen',
-      kioskTitle: 'Party-Screen',
+      kioskButton: 'Jam Screen',
+      kioskClose: 'Close Jam Screen',
+      kioskTitle: 'Jam Screen',
       kioskCodeLabel: 'Join Code',
       kioskJoinHint: 'Enter code in LoggeRythm or scan the code pattern',
       kioskAddedBy: (name) => `Added by ${name}`,
       kioskUpNext: 'Up Next',
-      kioskEmptyUpNext: 'Add tracks to keep the party moving.',
+      kioskEmptyUpNext: 'Add tracks to keep the Jam going.',
+      kioskHint: 'Full-screen view for a TV or tablet',
+      menuOpen: 'More Jam options',
+      menuTitle: 'Jam options',
+      menuClose: 'Close Jam options',
+      renameAction: 'Rename Jam',
+      noticesMore: (count) => `+${count}`,
+      noticesMoreLabel: (count) => (count === 1 ? 'Show 1 more notice' : `Show ${count} more notices`),
+      noticesLess: 'Show less',
     },
     insights: {
       title: 'Listening Insights',
