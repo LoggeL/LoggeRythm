@@ -220,7 +220,7 @@ const commonStubs = {
     `export const useAddToPlaylistStore = (selector) => selector({ track: globalThis.__collabFixture.addModal.track, session: globalThis.__collabFixture.addModal.session, close() {} });`,
   ),
   "@/lib/api": moduleUrl(
-    `export const ApiError = globalThis.__FakeApiError; export const playlistExportUrl = (id) => "/api/playlists/" + id + "/export";`,
+    `export const ApiError = globalThis.__FakeApiError; export const playlistExportUrl = (id) => "/api/playlists/" + id + "/export"; export const api = {};`,
   ),
   "@/components/useDownloadMenuItems": moduleUrl(
     `export const useDownloadMenuItems = (base, hrefFor, icon, enabled) => enabled ? [{ label: base, icon, href: hrefFor(null), download: true, onClick() {} }] : [];`,

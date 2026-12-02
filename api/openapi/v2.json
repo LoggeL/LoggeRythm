@@ -4852,6 +4852,83 @@
         "title": "PlaybackUpdate",
         "type": "object"
       },
+      "PlaylistAddDuplicate": {
+        "description": "A candidate track that is already in the playlist (same ID or same recording).",
+        "properties": {
+          "artist": {
+            "default": "",
+            "description": "Artist of the existing playlist entry.",
+            "title": "Artist",
+            "type": "string"
+          },
+          "entry_id": {
+            "description": "Existing playlist entry it duplicates.",
+            "exclusiveMinimum": 0.0,
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "match": {
+            "description": "`id`: the same Deezer track; `recording`: same recording (ISRC or artist+title+duration) on another release.",
+            "enum": [
+              "id",
+              "recording"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "Title of the existing playlist entry.",
+            "title": "Title",
+            "type": "string"
+          },
+          "track_id": {
+            "description": "Deezer ID of the candidate track that was checked.",
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "entry_id",
+          "match"
+        ],
+        "title": "PlaylistAddDuplicate",
+        "type": "object"
+      },
+      "PlaylistAddDuplicateCheck": {
+        "description": "Dry run of an add: which candidates are already in the playlist. Nothing is added.",
+        "properties": {
+          "checked": {
+            "description": "Number of candidate tracks checked.",
+            "title": "Checked",
+            "type": "integer"
+          },
+          "duplicate_count": {
+            "description": "Candidates that are already in the playlist.",
+            "title": "Duplicate Count",
+            "type": "integer"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistAddDuplicate"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "playlist_id": {
+            "title": "Playlist Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "playlist_id",
+          "checked",
+          "duplicate_count"
+        ],
+        "title": "PlaylistAddDuplicateCheck",
+        "type": "object"
+      },
       "PlaylistBlendOut": {
         "properties": {
           "match_percent": {
@@ -18355,6 +18432,18 @@
               "title": "Playlist Id",
               "type": "integer"
             }
+          },
+          {
+            "description": "Add the track even when the same Deezer ID is already in the playlist (after the user confirmed a duplicate warning). By default an add of an ID that is already present is a no-op.",
+            "in": "query",
+            "name": "allow_duplicates",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Add the track even when the same Deezer ID is already in the playlist (after the user confirmed a duplicate warning). By default an add of an ID that is already present is a no-op.",
+              "title": "Allow Duplicates",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -18425,6 +18514,18 @@
               "title": "Playlist Id",
               "type": "integer"
             }
+          },
+          {
+            "description": "Add every given track even when its Deezer ID is already in the playlist (\"Alle hinzufügen\" after a duplicate warning). By default IDs that are already present, or repeated in the request, are skipped.",
+            "in": "query",
+            "name": "allow_duplicates",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Add every given track even when its Deezer ID is already in the playlist (\"Alle hinzufügen\" after a duplicate warning). By default IDs that are already present, or repeated in the request, are skipped.",
+              "title": "Allow Duplicates",
+              "type": "boolean"
+            }
           }
         ],
         "requestBody": {
@@ -18491,6 +18592,88 @@
           }
         ],
         "summary": "Add Tracks Bulk",
+        "tags": [
+          "playlists"
+        ]
+      }
+    },
+    "/api/playlists/{playlist_id}/tracks/duplicate-check": {
+      "post": {
+        "description": "Dry run of an add: report which tracks are already in the playlist, add nothing.\n\nUses the same recording identity as \"Duplikate suchen\" (Deezer ID, ISRC, or\nartist+title+duration), so clients can warn before adding a duplicate.",
+        "operationId": "check_add_duplicates_api_playlists__playlist_id__tracks_duplicate_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/Track"
+                },
+                "title": "Tracks",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistAddDuplicateCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Check Add Duplicates",
         "tags": [
           "playlists"
         ]

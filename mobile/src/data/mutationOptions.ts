@@ -35,6 +35,8 @@ export interface UpdatePlaylistVariables {
 export interface PlaylistTrackVariables {
   id: number;
   track: TrackInput;
+  /** Add again although the playlist already has it (confirmed duplicate warning). */
+  allowDuplicates?: boolean;
 }
 
 export interface RemovePlaylistTrackVariables {
@@ -120,7 +122,10 @@ export function createMusicMutationOptions(repository: MusicRepository = musicRe
     addToPlaylist(scope: QueryScope) {
       return mutationOptions({
         mutationKey: mutationKeys.playlist(scope, 'add-track'),
-        mutationFn: ({ id, track }: PlaylistTrackVariables) => repository.addToPlaylist(id, track),
+        mutationFn: ({ id, track, allowDuplicates }: PlaylistTrackVariables) =>
+          allowDuplicates === true
+            ? repository.addToPlaylist(id, track, { allowDuplicates: true })
+            : repository.addToPlaylist(id, track),
       });
     },
     removeFromPlaylist(scope: QueryScope) {

@@ -37,6 +37,8 @@ import type {
   PlaylistBlendResult,
   PlaylistFolder,
   PlaylistDeduplicateResult,
+  PlaylistAddDuplicateCheck,
+  PlaylistAddOptions,
   PlaylistDuplicatesResponse,
   PlaylistEntryId,
   PlaylistCreateRequest,
@@ -162,12 +164,21 @@ export interface PlaylistsRepository {
   createPlaylist(request: PlaylistCreateRequest): Promise<PlaylistSummary>;
   updatePlaylist(id: number, patch: PlaylistUpdateRequest): Promise<PlaylistSummary>;
   deletePlaylist(id: number): Promise<void>;
-  addToPlaylist(id: number, track: TrackInput): Promise<void>;
+  addToPlaylist(id: number, track: TrackInput, options?: PlaylistAddOptions): Promise<void>;
+  checkPlaylistAddDuplicates?(
+    id: number,
+    tracks: TrackInput[],
+    signal?: AbortSignal,
+  ): Promise<PlaylistAddDuplicateCheck>;
   removeFromPlaylist(id: number, deezerId: DeezerId): Promise<void>;
   reorderPlaylistTracks(id: number, deezerIds: DeezerId[]): Promise<void>;
   removePlaylistEntry(id: number, entryId: PlaylistEntryId): Promise<void>;
   reorderPlaylistEntries(id: number, entryIds: PlaylistEntryId[]): Promise<void>;
-  addTracksBulk(id: number, tracks: TrackInput[]): Promise<AddedTracksResult>;
+  addTracksBulk(
+    id: number,
+    tracks: TrackInput[],
+    options?: PlaylistAddOptions,
+  ): Promise<AddedTracksResult>;
   setPlaylistVisibility(id: number, isPublic: boolean): Promise<PlaylistSummary>;
   setPlaylistCollaborative(id: number, isCollaborative: boolean): Promise<PlaylistSummary>;
   searchPlaylistInviteCandidates(
@@ -381,6 +392,7 @@ export const musicRepository: MusicRepository = {
   updatePlaylist: api.updatePlaylist,
   deletePlaylist: api.deletePlaylist,
   addToPlaylist: api.addToPlaylist,
+  checkPlaylistAddDuplicates: api.checkPlaylistAddDuplicates,
   removeFromPlaylist: api.removeFromPlaylist,
   reorderPlaylistTracks: api.reorderPlaylistTracks,
   removePlaylistEntry: api.removePlaylistEntry,

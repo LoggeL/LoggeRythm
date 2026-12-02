@@ -19,6 +19,7 @@ import {
 } from '../data';
 import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
+import { duplicateAddStrings } from '../localization/duplicateAddStrings';
 import { wave2Strings } from '../localization/wave2Strings';
 import {
   openTrackAlbum,
@@ -46,6 +47,12 @@ import {
 } from './TrackActionSheetParts';
 import { AppText, BlendCover, BottomSheet, ListSeparator } from './ui';
 import { resolveBlendMembers } from './PlaylistArtwork';
+import { DuplicateAddConfirm } from './library/DuplicateAddConfirm';
+import {
+  checkAddDuplicates,
+  singleTrackPrompt,
+  type DuplicateAddPrompt,
+} from './library/duplicateAddModel';
 import { TrackActionsPlaylistPicker } from './TrackActionsPlaylistPicker';
 import { trackActionFailureMessage } from './trackActionFeedback';
 import {
@@ -59,7 +66,7 @@ import {
   type TrackQueueAction,
 } from './trackActions';
 
-type Mode = 'actions' | 'playlists' | 'create';
+type Mode = 'actions' | 'playlists' | 'create' | 'duplicate';
 type PendingSheetAction =
   | TrackQueueAction
   | 'download'
@@ -100,6 +107,13 @@ export default function TrackActionsHost() {
   const [playlistFilter, setPlaylistFilter] = useState('');
   const [selectedPlaylistIds, setSelectedPlaylistIds] = useState<number[]>([]);
   const [batchPending, setBatchPending] = useState(false);
+  // Target playlists whose duplicate dry run is in flight.
+  const [checkingIds, setCheckingIds] = useState<number[] | null>(null);
+  const [duplicateConfirm, setDuplicateConfirm] = useState<{
+    prompt: DuplicateAddPrompt;
+    targetIds: number[];
+    batch: boolean;
+  } | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{
     requestId: number;
@@ -113,6 +127,8 @@ export default function TrackActionsHost() {
     setPlaylistFilter('');
     setSelectedPlaylistIds([]);
     setBatchPending(false);
+    setCheckingIds(null);
+    setDuplicateConfirm(null);
     setRuntimeError(null);
     setPendingAction(null);
   }
@@ -218,7 +234,8 @@ export default function TrackActionsHost() {
     activePendingAction !== null
     || addMutation.isPending
     || createMutation.isPending
-    || batchPending;
+    || batchPending
+    || checkingIds !== null;
   const close = () => {
     if (!pending) dismissTrackActions(requestId ?? undefined);
   };
@@ -226,8 +243,9 @@ export default function TrackActionsHost() {
   // Android system Back (and header Back) steps create -> playlists -> actions -> close.
   const handleBack = () => {
     if (pending) return;
-    if (mode === 'create') {
+    if (mode === 'create' || mode === 'duplicate') {
       setRuntimeError(null);
+      setDuplicateConfirm(null);
       setMode('playlists');
       return;
     }
@@ -370,14 +388,17 @@ export default function TrackActionsHost() {
     );
   };
 
-  const runBatchPlaylistAdd = () => {
-    if (request === null || pending || selectedPlaylistIds.length === 0) return;
+  const runBatchPlaylistAdd = (targetIds: number[], allowDuplicates: boolean) => {
+    if (request === null || targetIds.length === 0) return;
     const actionRequest = request;
-    const targetIds = [...selectedPlaylistIds];
     setRuntimeError(null);
     setBatchPending(true);
     void Promise.allSettled(
-      targetIds.map((id) => musicRepository.addToPlaylist(id, actionRequest.track)),
+      targetIds.map((id) =>
+        allowDuplicates
+          ? musicRepository.addToPlaylist(id, actionRequest.track, { allowDuplicates: true })
+          : musicRepository.addToPlaylist(id, actionRequest.track),
+      ),
     )
       .then(async (results) => {
         const succeededIds: number[] = [];
@@ -415,6 +436,71 @@ export default function TrackActionsHost() {
       .finally(() => {
         setBatchPending(false);
       });
+  };
+
+  const addToTargets = (targetIds: number[], batch: boolean, allowDuplicates: boolean) => {
+    if (request === null) return;
+    if (batch) {
+      runBatchPlaylistAdd(targetIds, allowDuplicates);
+      return;
+    }
+    if (targetIds.length !== 1) {
+      throw new Error(`Single playlist add expects one target, got ${targetIds.length}`);
+    }
+    addMutation.mutate({
+      id: targetIds[0],
+      track: request.track,
+      ...(allowDuplicates ? { allowDuplicates: true } : {}),
+    });
+  };
+
+  // Warn before adding a song the playlist already has (same ID or recording).
+  const checkThenAdd = (targetIds: number[], batch: boolean) => {
+    if (request === null || pending || targetIds.length === 0) return;
+    const actionRequest = request;
+    const names = new Map((playlists.data ?? []).map((playlist) => [playlist.id, playlist.name]));
+    setRuntimeError(null);
+    setCheckingIds(targetIds);
+    void Promise.all(
+      targetIds.map(async (id) => {
+        const playlistName = names.get(id);
+        if (playlistName === undefined) {
+          throw new Error(`Playlist ${id} is not in the loaded playlist list`);
+        }
+        const check = await checkAddDuplicates(musicRepository, id, [actionRequest.track]);
+        return { playlistName, check };
+      }),
+    )
+      .then((checks) => {
+        if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
+        const prompt = singleTrackPrompt(actionRequest.track, checks);
+        setCheckingIds(null);
+        if (prompt === null) {
+          addToTargets(targetIds, batch, false);
+          return;
+        }
+        setDuplicateConfirm({ prompt, targetIds, batch });
+        setMode('duplicate');
+      })
+      .catch((error: unknown) => {
+        setCheckingIds(null);
+        if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
+        const detail = error instanceof Error ? error.message : String(error);
+        setRuntimeError(`${duplicateAddStrings.checkFailed} (${detail})`);
+      });
+  };
+
+  const confirmDuplicateAdd = () => {
+    if (duplicateConfirm === null) return;
+    const { targetIds, batch } = duplicateConfirm;
+    setDuplicateConfirm(null);
+    setMode('playlists');
+    addToTargets(targetIds, batch, true);
+  };
+
+  const cancelDuplicateAdd = () => {
+    setDuplicateConfirm(null);
+    setMode('playlists');
   };
 
   const submitCreate = () => {
@@ -528,7 +614,13 @@ export default function TrackActionsHost() {
   };
 
   const back =
-    mode === 'create'
+    mode === 'duplicate'
+      ? {
+          testID: 'track-action-duplicate-back',
+          label: strings.trackActions.backToPlaylists,
+          onPress: handleBack,
+        }
+      : mode === 'create'
       ? {
           testID: 'track-action-create-back',
           label: strings.trackActions.backToPlaylists,
@@ -605,6 +697,16 @@ export default function TrackActionsHost() {
             />
           ))}
         </ScrollView>
+      ) : mode === 'duplicate' && duplicateConfirm !== null ? (
+        <DuplicateAddConfirm
+          testID="track-action-duplicate"
+          prompt={duplicateConfirm.prompt}
+          onAddAll={confirmDuplicateAdd}
+          onAddNew={() => {
+            throw new Error('A single-track duplicate warning has no "only new" choice');
+          }}
+          onCancel={cancelDuplicateAdd}
+        />
       ) : mode === 'create' ? (
         <TrackActionsCreateForm
           name={newName}
@@ -701,11 +803,11 @@ export default function TrackActionsHost() {
                         playlist.name,
                       )}
                       disabled={pending}
-                      busy={addMutation.isPending && addMutation.variables?.id === playlist.id}
-                      onPress={() => {
-                        if (request === null) return;
-                        addMutation.mutate({ id: playlist.id, track: request.track });
-                      }}
+                      busy={
+                        (addMutation.isPending && addMutation.variables?.id === playlist.id)
+                        || (checkingIds?.length === 1 && checkingIds[0] === playlist.id)
+                      }
+                      onPress={() => checkThenAdd([playlist.id], false)}
                     />
                   );
                 })}
@@ -714,9 +816,9 @@ export default function TrackActionsHost() {
           {selectedPlaylistIds.length > 0 ? (
             <TrackActionsPlaylistCommitBar
               count={selectedPlaylistIds.length}
-              busy={batchPending}
+              busy={batchPending || (checkingIds !== null && checkingIds.length > 1)}
               disabled={pending}
-              onPress={runBatchPlaylistAdd}
+              onPress={() => checkThenAdd([...selectedPlaylistIds], true)}
             />
           ) : null}
         </View>

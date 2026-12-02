@@ -5,7 +5,7 @@ import json
 import os
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
@@ -34,6 +34,8 @@ from ..db.models import (
 from ..db.session import SessionLocal, get_db
 from ..schemas.playlist import (
     OfflineLyricsEntry,
+    PlaylistAddDuplicate,
+    PlaylistAddDuplicateCheck,
     PlaylistBlendOut,
     PlaylistCollaborativeUpdate,
     PlaylistCollaboratorOut,
@@ -71,6 +73,7 @@ from ..services.playlist_export import (
 )
 from ..services.track_identity import (
     TrackDescriptor,
+    fallback_signature,
     group_duplicates,
     normalize_isrc,
     pick_preferred_entry,
@@ -1842,23 +1845,122 @@ def get_cover(
     raise HTTPException(status_code=404, detail="Kein Cover")
 
 
+def _find_add_duplicates(
+    ordered: list[PlaylistTrack],
+    candidates: list[Track],
+) -> list[PlaylistAddDuplicate]:
+    """Match candidates against the playlist with the "Duplikate suchen" identity rules.
+
+    Same Deezer ID first, then the same recording (ISRC, or artist+title within the
+    duration tolerance when an ISRC is missing) via ``same_recording``.
+    """
+    by_id: dict[str, PlaylistTrack] = {}
+    by_isrc: dict[str, PlaylistTrack] = {}
+    by_signature: dict[tuple[str, str], list[tuple[PlaylistTrack, TrackDescriptor]]] = {}
+    for pt in ordered:
+        desc = _playlist_entry_descriptor(pt)
+        if desc.deezer_id:
+            by_id.setdefault(desc.deezer_id, pt)
+        if desc.isrc:
+            by_isrc.setdefault(desc.isrc, pt)
+        sig = fallback_signature(desc.title, desc.artist)
+        if sig is not None:
+            by_signature.setdefault(sig, []).append((pt, desc))
+
+    found: list[PlaylistAddDuplicate] = []
+    for candidate in candidates:
+        enriched = dc.enrich_track_from_cache(candidate)
+        desc = TrackDescriptor(
+            deezer_id=str(enriched.id or "").strip(),
+            isrc=normalize_isrc(enriched.isrc),
+            title=enriched.title or "",
+            artist=enriched.artist or "",
+            duration_sec=max(int(enriched.duration_sec or 0), 0),
+            album_id=str(enriched.album_id or "").strip(),
+        )
+        match: str | None = None
+        hit: PlaylistTrack | None = by_id.get(desc.deezer_id) if desc.deezer_id else None
+        if hit is not None:
+            match = "id"
+        elif desc.isrc and desc.isrc in by_isrc:
+            hit = by_isrc[desc.isrc]
+            match = "recording"
+        else:
+            sig = fallback_signature(desc.title, desc.artist)
+            for pt, existing in by_signature.get(sig, []) if sig is not None else []:
+                if same_recording(existing, desc):
+                    hit = pt
+                    match = "recording"
+                    break
+        if hit is not None and match is not None:
+            found.append(
+                PlaylistAddDuplicate(
+                    track_id=desc.deezer_id,
+                    entry_id=hit.id,
+                    title=hit.title or "",
+                    artist=hit.artist or "",
+                    match=match,
+                )
+            )
+    return found
+
+
+@router.post(
+    "/{playlist_id}/tracks/duplicate-check",
+    response_model=PlaylistAddDuplicateCheck,
+)
+def check_add_duplicates(
+    playlist_id: int,
+    tracks: list[Track],
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PlaylistAddDuplicateCheck:
+    """Dry run of an add: report which tracks are already in the playlist, add nothing.
+
+    Uses the same recording identity as "Duplikate suchen" (Deezer ID, ISRC, or
+    artist+title+duration), so clients can warn before adding a duplicate.
+    """
+    if not tracks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="duplicate-check needs at least one track",
+        )
+    pl = _require_track_editor(db, playlist_id, user)
+    duplicates = _find_add_duplicates(_ordered_tracks(pl), tracks)
+    return PlaylistAddDuplicateCheck(
+        playlist_id=pl.id,
+        checked=len(tracks),
+        duplicate_count=len(duplicates),
+        duplicates=duplicates,
+    )
+
+
 @router.post("/{playlist_id}/tracks", status_code=status.HTTP_204_NO_CONTENT)
 def add_track(
     playlist_id: int,
     track: Track,
+    allow_duplicates: Annotated[
+        bool,
+        Query(
+            description="Add the track even when the same Deezer ID is already in the "
+            "playlist (after the user confirmed a duplicate warning). By default an add of "
+            "an ID that is already present is a no-op.",
+        ),
+    ] = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     pl = _require_track_editor(db, playlist_id, user)
-    # Idempotent: skip if the track is already in the playlist.
-    exists = db.scalar(
-        select(PlaylistTrack.id).where(
-            PlaylistTrack.playlist_id == pl.id,
-            PlaylistTrack.deezer_id == track.id,
+    if not allow_duplicates:
+        # Idempotent: skip if the track is already in the playlist.
+        exists = db.scalar(
+            select(PlaylistTrack.id).where(
+                PlaylistTrack.playlist_id == pl.id,
+                PlaylistTrack.deezer_id == track.id,
+            )
         )
-    )
-    if exists is not None:
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
+        if exists is not None:
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
     try:
         track = dc.hydrate_track_for_persistence(track)
     except dc.DeezerClientError as exc:
@@ -1898,14 +2000,26 @@ def add_track(
 def add_tracks_bulk(
     playlist_id: int,
     tracks: list[Track],
+    allow_duplicates: Annotated[
+        bool,
+        Query(
+            description="Add every given track even when its Deezer ID is already in the "
+            "playlist (\"Alle hinzufügen\" after a duplicate warning). By default IDs "
+            "that are already present, or repeated in the request, are skipped.",
+        ),
+    ] = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     pl = _require_track_editor(db, playlist_id, user)
-    existing = set(
-        db.scalars(
-            select(PlaylistTrack.deezer_id).where(PlaylistTrack.playlist_id == pl.id)
-        ).all()
+    existing: set[str] = (
+        set()
+        if allow_duplicates
+        else set(
+            db.scalars(
+                select(PlaylistTrack.deezer_id).where(PlaylistTrack.playlist_id == pl.id)
+            ).all()
+        )
     )
     pos = db.scalar(
         select(func.coalesce(func.max(PlaylistTrack.position), -1)).where(
@@ -1915,9 +2029,10 @@ def add_tracks_bulk(
     pos = pos if pos is not None else -1
     added = 0
     for track in tracks:
-        if track.id in existing:
-            continue
-        existing.add(track.id)
+        if not allow_duplicates:
+            if track.id in existing:
+                continue
+            existing.add(track.id)
         track = with_server_loudness(db, dc.enrich_track_from_cache(track))
         pos += 1
         db.add(

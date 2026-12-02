@@ -41,6 +41,7 @@ import type {
   PlaybackSettings,
   PlaybackSettingsUpdate,
   PlaylistDeduplicateResponse,
+  PlaylistAddDuplicateCheck,
   PlaylistDuplicatesResponse,
   PlaylistSyncManifest,
   DownloadTemplate,
@@ -453,11 +454,25 @@ export const api = {
     }),
   deletePlaylist: (id: string) =>
     req<void>(`/playlists/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  addToPlaylist: (id: string, track: Track) =>
-    req<void>(`/playlists/${encodeURIComponent(id)}/tracks`, {
-      method: "POST",
-      body: JSON.stringify(track),
-    }),
+  /** `allowDuplicates` adds an ID again that the playlist already has (after the warning). */
+  addToPlaylist: (id: string, track: Track, options?: { allowDuplicates?: boolean }) =>
+    req<void>(
+      `/playlists/${encodeURIComponent(id)}/tracks${
+        options?.allowDuplicates ? "?allow_duplicates=true" : ""
+      }`,
+      {
+        method: "POST",
+        body: JSON.stringify(track),
+      },
+    ),
+  /** Which of `tracks` the playlist already has (same ID or recording); adds nothing. */
+  checkPlaylistAddDuplicates: (id: string, tracks: Track[]) => {
+    if (tracks.length === 0) throw new Error("checkPlaylistAddDuplicates needs at least one track");
+    return req<PlaylistAddDuplicateCheck>(
+      `/playlists/${encodeURIComponent(id)}/tracks/duplicate-check`,
+      { method: "POST", body: JSON.stringify(tracks) },
+    );
+  },
   removeFromPlaylist: (id: string, deezerId: string) =>
     req<void>(
       `/playlists/${encodeURIComponent(id)}/tracks/${encodeURIComponent(

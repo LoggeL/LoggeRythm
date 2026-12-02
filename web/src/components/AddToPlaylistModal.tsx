@@ -9,6 +9,7 @@ import {
   useCreatePlaylist,
 } from "@/hooks/useLibrary";
 import { useMe } from "@/hooks/useAuth";
+import { api } from "@/lib/api";
 import { canEditPlaylistTracks, isOwnedLibraryPlaylist } from "@/lib/playlistPermissions";
 import { isSameRecording } from "@/lib/trackIdentity";
 import { toast } from "@/store/toast";
@@ -36,8 +37,14 @@ export default function AddToPlaylistModal() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [savingBatch, setSavingBatch] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  // "Schon in <Playlist>": targets waiting for "Trotzdem hinzufügen" / "Abbrechen".
+  const [duplicateConfirm, setDuplicateConfirm] = useState<{
+    targets: { id: string; name: string }[];
+    duplicateNames: string[];
+  } | null>(null);
   const submitting = useRef(false);
-  const busy = createPlaylist.isPending || addToPlaylist.isPending || savingBatch;
+  const busy = createPlaylist.isPending || addToPlaylist.isPending || savingBatch || checking;
 
   const [lastSession, setLastSession] = useState(session);
   if (session !== lastSession) {
@@ -49,6 +56,8 @@ export default function AddToPlaylistModal() {
     setSelectedIds([]);
     setSavingBatch(false);
     setActionError(null);
+    setChecking(false);
+    setDuplicateConfirm(null);
   }
 
   if (!track) return null;
@@ -65,12 +74,48 @@ export default function AddToPlaylistModal() {
     );
   }
 
-  function addTo(id: string, name: string) {
-    if (submitting.current || busy) return;
+  // Ask the server (same rules as "Duplikate suchen") before adding; warn on a hit.
+  async function checkThenAdd(targets: { id: string; name: string }[]) {
+    if (submitting.current || busy || targets.length === 0) return;
+    const submittedTrack = track!;
+    setActionError(null);
+    setChecking(true);
+    try {
+      const checks = await Promise.all(
+        targets.map((target) => api.checkPlaylistAddDuplicates(target.id, [submittedTrack])),
+      );
+      if (useAddToPlaylistStore.getState().session !== session) return;
+      const duplicateNames = targets
+        .filter((_target, index) => checks[index].duplicate_count > 0)
+        .map((target) => target.name);
+      if (duplicateNames.length > 0) {
+        setDuplicateConfirm({ targets, duplicateNames });
+        return;
+      }
+    } catch (error) {
+      if (useAddToPlaylistStore.getState().session === session) {
+        setActionError(
+          `Prüfung auf Duplikate fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
+    } finally {
+      setChecking(false);
+    }
+    addToTargets(targets, false);
+  }
+
+  function addToTargets(targets: { id: string; name: string }[], allowDuplicates: boolean) {
+    if (targets.length === 1) addTo(targets[0].id, targets[0].name, allowDuplicates);
+    else void addToSelected(targets.map((target) => target.id), allowDuplicates);
+  }
+
+  function addTo(id: string, name: string, allowDuplicates: boolean) {
+    if (submitting.current) return;
     const submittedTrack = track!;
     setActionError(null);
     submitting.current = true;
-    addToPlaylist.mutate({ id, track: submittedTrack }, {
+    addToPlaylist.mutate({ id, track: submittedTrack, allowDuplicates }, {
       onSuccess: () => {
         toast.success(`Zu „${name}“ hinzugefügt.`);
         if (useAddToPlaylistStore.getState().session === session) close();
@@ -82,16 +127,17 @@ export default function AddToPlaylistModal() {
     });
   }
 
-  async function addToSelected() {
-    if (submitting.current || busy || selectedIds.length === 0) return;
+  async function addToSelected(targets: string[], allowDuplicates: boolean) {
+    if (submitting.current || targets.length === 0) return;
     const submittedTrack = track!;
-    const targets = [...selectedIds];
     setActionError(null);
     submitting.current = true;
     setSavingBatch(true);
     try {
       const results = await Promise.allSettled(
-        targets.map((id) => addToPlaylist.mutateAsync({ id, track: submittedTrack })),
+        targets.map((id) =>
+          addToPlaylist.mutateAsync({ id, track: submittedTrack, allowDuplicates }),
+        ),
       );
       const failures = results.filter((res): res is PromiseRejectedResult => res.status === "rejected");
       const succeeded = results.length - failures.length;
@@ -168,7 +214,20 @@ export default function AddToPlaylistModal() {
             <button type="button" onClick={() => setSelectedIds([])} disabled={busy} className="action-secondary">
               Auswahl aufheben
             </button>
-            <button type="button" onClick={() => void addToSelected()} disabled={busy} className="action-primary">
+            <button
+              type="button"
+              onClick={() =>
+                void checkThenAdd(
+                  selectedIds.map((id) => {
+                    const selected = editable?.find((p) => String(p.id) === id);
+                    if (!selected) throw new Error(`Selected playlist ${id} is not in the loaded list`);
+                    return { id, name: selected.name };
+                  }),
+                )
+              }
+              disabled={busy || duplicateConfirm !== null}
+              className="action-primary"
+            >
               {savingBatch
                 ? "Speichert…"
                 : selectedIds.length === 1
@@ -224,6 +283,39 @@ export default function AddToPlaylistModal() {
           </div>
         )}
 
+        {duplicateConfirm && (
+          <div role="alertdialog" aria-labelledby="duplicate-add-title" className="mt-3 flex flex-col gap-3 rounded-[var(--radius-control)] border border-hairline p-3">
+            <p id="duplicate-add-title" className="font-display text-[15px] font-bold tracking-tight">
+              Schon in {duplicateConfirm.duplicateNames.map((name) => `„${name}“`).join(", ")}
+            </p>
+            <p className="text-sm text-muted">
+              „{track.title}“ ist dort bereits enthalten (gleicher Titel oder gleiche Aufnahme).
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setDuplicateConfirm(null)}
+                disabled={busy}
+                className="action-primary"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { targets } = duplicateConfirm;
+                  setDuplicateConfirm(null);
+                  addToTargets(targets, true);
+                }}
+                disabled={busy}
+                className="action-secondary"
+              >
+                Trotzdem hinzufügen
+              </button>
+            </div>
+          </div>
+        )}
         {actionError && (
           <p role="alert" className="error-panel mt-3">
             Titel konnte nicht hinzugefügt werden: {actionError}
@@ -295,7 +387,11 @@ export default function AddToPlaylistModal() {
                     />
                     <button
                       type="button"
-                      onClick={() => (selectedIds.length > 0 ? toggleSelected(pid) : addTo(pid, p.name))}
+                      onClick={() =>
+                        selectedIds.length > 0
+                          ? toggleSelected(pid)
+                          : void checkThenAdd([{ id: pid, name: p.name }])
+                      }
                       disabled={busy}
                       className={ROW}
                     >

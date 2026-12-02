@@ -16,7 +16,10 @@ import { playlistFailureMessage } from '../../screens/playlistFeedback';
 import { spacing } from '../../theme';
 import StandardTrackRow from '../track/StandardTrackRow';
 import { AppText, IconButton, SectionHeader, TrackRowSkeleton } from '../ui';
+import { duplicateAddStrings } from '../../localization/duplicateAddStrings';
 import { refreshAutoBrowse } from './autoBrowse';
+import { DuplicateAddConfirmSheet } from './DuplicateAddConfirm';
+import { checkAddDuplicates, singleTrackPrompt, type DuplicateAddPrompt } from './duplicateAddModel';
 import { InlineNotice } from './InlineNotice';
 import { formatQuickAddSearchError } from './PlaylistQuickAddSheet';
 import {
@@ -27,6 +30,8 @@ import {
 
 export interface PlaylistRecommendationsProps {
   playlistId: number;
+  /** Shown in the "Schon in <Playlist>" warning. */
+  playlistName: string;
   scope: string;
   /** Deezer ids currently in the playlist (including optimistic adds). */
   playlistTrackIds: ReadonlySet<string>;
@@ -42,6 +47,7 @@ export interface PlaylistRecommendationsProps {
  */
 export function PlaylistRecommendations({
   playlistId,
+  playlistName,
   scope,
   playlistTrackIds,
   onOpenActions,
@@ -52,6 +58,9 @@ export function PlaylistRecommendations({
   const [seed, setSeed] = useState(() => newRecommendationSeed());
   const [addingId, setAddingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [duplicate, setDuplicate] = useState<{ track: Track; prompt: DuplicateAddPrompt } | null>(
+    null,
+  );
   const query = useQuery(musicQueries.playlistRecommendations(scope, playlistId, seed));
   const copy = libraryStrings.playlist;
   const tracks = visibleRecommendations(query.data ?? [], playlistTrackIds);
@@ -61,14 +70,39 @@ export function PlaylistRecommendations({
     setSeed(newRecommendationSeed());
   };
 
-  const add = async (track: Track) => {
+  // "+" first asks the server whether the playlist already has this recording
+  // (e.g. the Single of an Album track it contains) and warns before adding.
+  const checkThenAdd = async (track: Track) => {
     if (addingId !== null) return;
+    setAddingId(track.id);
+    setActionError(null);
+    let prompt: DuplicateAddPrompt | null;
+    try {
+      const check = await checkAddDuplicates(musicRepository, playlistId, [track]);
+      prompt = singleTrackPrompt(track, [{ playlistName, check }]);
+    } catch (cause) {
+      console.error('[LoggeRythm] Duplicate check before adding a recommended song failed:', cause);
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      setActionError(`${duplicateAddStrings.checkFailed} (${detail})`);
+      setAddingId(null);
+      return;
+    }
+    if (prompt !== null) {
+      setDuplicate({ track, prompt });
+      return;
+    }
+    await add(track, false);
+  };
+
+  const add = async (track: Track, allowDuplicates: boolean) => {
     setAddingId(track.id);
     setActionError(null);
     // The optimistic entry puts the id into `playlistTrackIds`: the row leaves at once.
     const snapshot = await optimisticallyAddPlaylistTrack(queryClient, scope, playlistId, track);
     try {
-      await musicRepository.addToPlaylist(playlistId, track);
+      await (allowDuplicates
+        ? musicRepository.addToPlaylist(playlistId, track, { allowDuplicates: true })
+        : musicRepository.addToPlaylist(playlistId, track));
       AccessibilityInfo.announceForAccessibility(copy.quickAddAdded(track.title));
       await Promise.all([
         invalidatePlaylistCaches(queryClient, scope, playlistId),
@@ -161,12 +195,28 @@ export function PlaylistRecommendations({
                 accessibilityLabel={copy.recommendationsAdd(track.title)}
                 busy={addingId === track.id}
                 disabled={addingId !== null}
-                onPress={() => void add(track)}
+                onPress={() => void checkThenAdd(track)}
               />
             }
           />
         ))
       )}
+      <DuplicateAddConfirmSheet
+        prompt={duplicate?.prompt ?? null}
+        onAddAll={() => {
+          if (duplicate === null) return;
+          const { track } = duplicate;
+          setDuplicate(null);
+          void add(track, true);
+        }}
+        onAddNew={() => {
+          throw new Error('A single-track duplicate warning has no "only new" choice');
+        }}
+        onCancel={() => {
+          setDuplicate(null);
+          setAddingId(null);
+        }}
+      />
     </View>
   );
 }

@@ -62,6 +62,7 @@ const endpoints = vi.hoisted(() => ({
   leavePlaylist: vi.fn(),
   getPlaylistSyncManifest: vi.fn(),
   getPlaylistDuplicates: vi.fn(),
+  checkPlaylistAddDuplicates: vi.fn(),
   deduplicatePlaylist: vi.fn(),
   createPlaylistBlend: vi.fn(),
   getPlaylistFolders: vi.fn(),

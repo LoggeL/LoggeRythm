@@ -4,6 +4,7 @@ import type { AuthenticatedRequestAuthority } from './client';
 import {
   addToPlaylist,
   addTracksBulk,
+  checkPlaylistAddDuplicates,
   approveAdminUser,
   cleanupAdminStorage,
   createAdminInvite,
@@ -426,6 +427,36 @@ describe('web-parity endpoint contracts', () => {
       body: { is_public: true },
       decode: expect.any(Function),
     });
+  });
+
+  it('checks for duplicates as a dry run and opts into duplicate adds explicitly', () => {
+    const track = { id: '12', title: 'Song' };
+    void checkPlaylistAddDuplicates(7, [track]);
+    addToPlaylist(7, track, { allowDuplicates: true });
+    addTracksBulk(7, [track], { allowDuplicates: true });
+    addTracksBulk(7, [track], { allowDuplicates: false });
+
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      1,
+      '/api/playlists/7/tracks/duplicate-check',
+      { method: 'POST', body: [track], signal: undefined, decode: expect.any(Function) },
+    );
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      2,
+      '/api/playlists/7/tracks?allow_duplicates=true',
+      { method: 'POST', body: track },
+    );
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      3,
+      '/api/playlists/7/tracks/bulk?allow_duplicates=true',
+      { method: 'POST', body: [track], decode: expect.any(Function) },
+    );
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      4,
+      '/api/playlists/7/tracks/bulk',
+      { method: 'POST', body: [track], decode: expect.any(Function) },
+    );
+    expect(() => checkPlaylistAddDuplicates(7, [])).toThrow(/at least one track/);
   });
 
   it('uses stable playlist-entry paths without removing the legacy contract', () => {

@@ -214,6 +214,28 @@ class PlaylistDuplicatesOut(BaseModel):
     groups: list[PlaylistDuplicateGroup] = Field(default_factory=list)
 
 
+class PlaylistAddDuplicate(BaseModel):
+    """A candidate track that is already in the playlist (same ID or same recording)."""
+
+    track_id: str = Field(description="Deezer ID of the candidate track that was checked.")
+    entry_id: PlaylistEntryId = Field(description="Existing playlist entry it duplicates.")
+    title: str = Field(default="", description="Title of the existing playlist entry.")
+    artist: str = Field(default="", description="Artist of the existing playlist entry.")
+    match: Literal["id", "recording"] = Field(
+        description="`id`: the same Deezer track; `recording`: same recording (ISRC or "
+        "artist+title+duration) on another release.",
+    )
+
+
+class PlaylistAddDuplicateCheck(BaseModel):
+    """Dry run of an add: which candidates are already in the playlist. Nothing is added."""
+
+    playlist_id: int
+    checked: int = Field(description="Number of candidate tracks checked.")
+    duplicate_count: int = Field(description="Candidates that are already in the playlist.")
+    duplicates: list[PlaylistAddDuplicate] = Field(default_factory=list)
+
+
 class PlaylistDeduplicateResult(BaseModel):
     playlist_id: int
     groups_merged: int
