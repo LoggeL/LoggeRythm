@@ -5,7 +5,7 @@ import type { LyricsLine } from "@/types";
 
 /**
  * Renders a lyric line with smooth word-by-word karaoke fill whenever the line
- * carries `words: [{ t, end, text }]` (from Whisper `groq-word-v3`), or clean
+ * carries `words: [{ t, end, text }]` (from Whisper `groq-word-*`), or clean
  * static text otherwise.
  */
 export default function KaraokeLine({

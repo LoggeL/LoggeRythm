@@ -60,7 +60,7 @@ Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI c
 | `PUBLIC_APP_URL` | — | Public origin; required for mail and Google OAuth |
 | `SPOTIFY_CLIENT_ID` / `_SECRET` | — | Enables Spotify import |
 | `SPOTIFY_RESOLVE_LIMIT` / `SPOTIFY_IMPORT_JOB_LIMIT` | `200` / `10000` | Track caps for sync resolve and import jobs |
-| `GROQ_API_KEY` / `GROQ_TRANSCRIPTION_MODEL` | — / `whisper-large-v3-turbo` | Lyrics fallback via transcription |
+| `GROQ_API_KEY` / `GROQ_TRANSCRIPTION_MODEL` | — / `whisper-large-v3` | Lyrics fallback via transcription |
 | `GROQ_TRANSLATION_MODEL` | `openai/gpt-oss-120b` | Groq chat model for line-by-line lyrics translation (needs `GROQ_API_KEY`) |
 | `GROQ_MIX_MODEL` | `openai/gpt-oss-120b` | Groq chat model for „Mix beschreiben“ (playlist from a free-text description; needs `GROQ_API_KEY`) |
 | `RESEND_API_KEY` / `MAIL_FROM` | — | Outgoing mail |

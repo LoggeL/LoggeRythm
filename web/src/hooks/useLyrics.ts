@@ -35,7 +35,7 @@ export interface LyricsData {
   hasWordTimings: boolean;
   /** True when lrclib explicitly identified this track as instrumental. */
   instrumental: boolean;
-  /** Provider source label (e.g. "lrclib", "lrclib-plain", "groq-word-v3"). */
+  /** Provider source label (e.g. "lrclib", "lrclib-plain", "groq-word-v4"). */
   source: string | null;
   isLoading: boolean;
   isFetching: boolean;

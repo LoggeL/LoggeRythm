@@ -277,6 +277,7 @@ class TranscriptionRequestTests(unittest.TestCase):
             ],
         )
         request = post.call_args.kwargs
+        self.assertEqual(request["data"]["model"], "whisper-large-v3")
         self.assertEqual(request["data"]["response_format"], "verbose_json")
         self.assertEqual(request["data"]["timestamp_granularities[]"], "word")
         self.assertEqual(request["data"]["temperature"], "0")
@@ -285,13 +286,17 @@ class TranscriptionRequestTests(unittest.TestCase):
 class CacheVersionTests(unittest.TestCase):
     def test_refreshes_only_legacy_groq_cache_when_configured(self) -> None:
         legacy = SimpleNamespace(ai_generated=True, source="groq")
-        previous_word_builder = SimpleNamespace(ai_generated=True, source="groq-word-v1")
+        older = [
+            SimpleNamespace(ai_generated=True, source=source)
+            for source in ("groq-word-v1", "groq-word-v2", "groq-word-v3")
+        ]
         current = SimpleNamespace(ai_generated=True, source=groq.LYRICS_SOURCE)
         lrclib = SimpleNamespace(ai_generated=False, source="lrclib")
 
         with patch("app.routers.lyrics.groq.configured", return_value=True):
             self.assertTrue(_cached_lyrics_need_word_refresh(legacy))
-            self.assertTrue(_cached_lyrics_need_word_refresh(previous_word_builder))
+            for row in older:
+                self.assertTrue(_cached_lyrics_need_word_refresh(row), row.source)
             self.assertFalse(_cached_lyrics_need_word_refresh(current))
             self.assertFalse(_cached_lyrics_need_word_refresh(lrclib))
         with patch("app.routers.lyrics.groq.configured", return_value=False):
