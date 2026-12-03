@@ -1,6 +1,7 @@
 {
  "schema_version": 1,
- "snapshot_id": "396ef20983b525cb3935e742970efd5355d51e332ff39556340b2e154d59e5a5",
+ "revision": 2,
+ "snapshot_id": "5a2a61c7c4835c3a021f8853a3b55e08b6273ca7cc4af826935fe17232cbf1aa",
  "year": 2026,
  "tz": "Europe/Berlin",
  "edition": "vorpremiere",
@@ -49,6 +50,8 @@
     "pigment_id": "paynes_grau",
     "name_de": "Payne's Grau",
     "name_en": "Payne's Grey",
+    "plain_de": "Grau",
+    "plain_en": "Grey",
     "hex": "#536878",
     "oklch": [
      0.5063,
@@ -77,6 +80,8 @@
     "pigment_id": "davygrau",
     "name_de": "Davygrau",
     "name_en": "Davy's Grey",
+    "plain_de": "Dunkelgrau",
+    "plain_en": "Dark grey",
     "hex": "#555555",
     "oklch": [
      0.4495,
@@ -105,6 +110,8 @@
     "pigment_id": "silbergrau",
     "name_de": "Silbergrau",
     "name_en": "Silver Grey",
+    "plain_de": "Hellgrau",
+    "plain_en": "Light grey",
     "hex": "#B4B2AD",
     "oklch": [
      0.7637,
@@ -133,6 +140,8 @@
     "pigment_id": "elfenbeinschwarz",
     "name_de": "Elfenbeinschwarz",
     "name_en": "Ivory Black",
+    "plain_de": "Schwarz",
+    "plain_en": "Black",
     "hex": "#231F20",
     "oklch": [
      0.2442,
@@ -161,6 +170,8 @@
     "pigment_id": "bleiweiss",
     "name_de": "Bleiweiß",
     "name_en": "Lead White",
+    "plain_de": "Weiß",
+    "plain_en": "White",
     "hex": "#F4F1E8",
     "oklch": [
      0.958,
@@ -2822,7 +2833,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "no_covers",
-   "detail_de": "Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.",
+   "detail_de": "Keine deiner Wiedergaben hat ein Cover – ohne Cover gibt es keine Farben.",
    "detail_en": "None of your plays has a cover – without covers there are no pigments."
   },
   {
@@ -2840,7 +2851,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 30.",
+   "detail_de": "Erst 6 Wiedergaben – dieses Bild braucht mindestens 30.",
    "detail_en": "Only 6 plays so far – this exhibit needs at least 30."
   },
   {
@@ -2849,7 +2860,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "too_few_active_days",
-   "detail_de": "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.",
+   "detail_de": "Erst 4 aktive Tage – dieses Bild braucht mindestens 7.",
    "detail_en": "Only 4 active days so far – this exhibit needs at least 7."
   },
   {
@@ -2867,7 +2878,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler in mindestens zwei Monaten – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Künstler in mindestens zwei Monaten – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 artists across at least two months so far – this exhibit needs at least 3."
   },
   {
@@ -2876,7 +2887,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler mit mindestens zwei Plays – dieses Exponat braucht mindestens 8.",
+   "detail_de": "Erst 2 Künstler mit mindestens zwei Wiedergaben – dieses Bild braucht mindestens 8.",
    "detail_en": "Only 2 artists with at least two plays so far – this exhibit needs at least 8."
   },
   {
@@ -2885,7 +2896,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_albums",
-   "detail_de": "Erst 2 Alben mit mindestens drei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Alben mit mindestens drei Wiedergaben – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 albums with at least three plays so far – this exhibit needs at least 3."
   },
   {
@@ -2894,7 +2905,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Künstler – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 artists so far – this exhibit needs at least 3."
   },
   {
@@ -2903,7 +2914,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "tempo_coverage_low",
-   "detail_de": "Nur 0 % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).",
+   "detail_de": "Nur 0 % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %).",
    "detail_en": "Only 0% of your plays have a measured tempo (needed: 25%)."
   },
   {
@@ -2912,7 +2923,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_tracks",
-   "detail_de": "Erst 2 Songs mit mindestens zwei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Songs mit mindestens zwei Wiedergaben – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 songs with at least two plays so far – this exhibit needs at least 3."
   },
   {
@@ -2921,7 +2932,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Dein meistgehörter Song hat erst 3 Plays – dieses Exponat braucht mindestens 5.",
+   "detail_de": "Dein meistgehörter Song hat erst 3 Wiedergaben – dieses Bild braucht mindestens 5.",
    "detail_en": "Your most-played song has only 3 plays so far – this exhibit needs at least 5."
   },
   {
@@ -2930,7 +2941,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 50.",
+   "detail_de": "Erst 6 Wiedergaben – dieses Bild braucht mindestens 50.",
    "detail_en": "Only 6 plays so far – this exhibit needs at least 50."
   },
   {
@@ -3099,6 +3110,48 @@
    "day_index": 334,
    "minute_of_day": 50,
    "track": 1
+  },
+  "summary": {
+   "listening_min": 20,
+   "peak_hour": 8,
+   "top_artists": [
+    {
+     "artist": 0,
+     "rank": 1,
+     "sec": 600,
+     "plays": 3,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/86b555988e1f429ce36a51a681a524c4/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 1,
+     "rank": 2,
+     "sec": 600,
+     "plays": 3,
+     "picture": "https://e-cdns-images.dzcdn.net/images/artist/4841ce85f0f92c56697d79adc09e4f62/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    }
+   ],
+   "top_tracks": [
+    {
+     "track": 0,
+     "rank": 1,
+     "plays": 3,
+     "sec": 600
+    },
+    {
+     "track": 1,
+     "rank": 2,
+     "plays": 2,
+     "sec": 400
+    },
+    {
+     "track": 2,
+     "rank": 3,
+     "plays": 1,
+     "sec": 200
+    }
+   ]
   }
  },
  "diagnostics": {
@@ -3115,7 +3168,7 @@
   "bpm_coverage_pct": 0,
   "snapshot": {
    "cache_hit": false,
-   "built_ms": 13,
+   "built_ms": 25,
    "watermark_max_id": 6,
    "watermark_count": 6,
    "built_at": "2026-12-02T12:00:00Z"

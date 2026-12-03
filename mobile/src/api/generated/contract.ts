@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "feeb1492d47053758b5efce2f0de65813bb5915c2fb80fe6e7553e992c607f98" as const;
+export const GENERATED_OPENAPI_SHA256 = "0a5f3c351122ee07eec8a1f4892f0579950b9491c5e4a0c9789d35d742263520" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -661,6 +661,7 @@ export interface ExErsterTonWire {
 }
 export interface ExFinissageWire {
   last: ExMomentWire;
+  summary: ExSummaryWire;
 }
 export interface ExFiveEntryWire {
   binge: ExBingeWire;
@@ -798,6 +799,8 @@ export interface ExPigmentWire {
   oklch: number[];
   on_wall: ExPerWallWire;
   pigment_id: string;
+  plain_de: string;
+  plain_en: string;
   role: "leit" | "gegen" | "akzent" | "tiefe" | "licht";
   share: number;
   share_pct: number;
@@ -928,6 +931,26 @@ export interface ExStrohfeuerWire {
   share_pct: number;
   start: string;
   window_plays: number;
+}
+export interface ExSummaryWire {
+  listening_min: number;
+  peak_hour: number;
+  top_artists: ExSummaryArtistWire[];
+  top_tracks: ExSummaryTrackWire[];
+}
+export interface ExSummaryArtistWire {
+  artist: number;
+  picture: string | null;
+  picture_error: string | null;
+  plays: number;
+  rank: number;
+  sec: number;
+}
+export interface ExSummaryTrackWire {
+  plays: number;
+  rank: number;
+  sec: number;
+  track: number;
 }
 export interface ExTempoClockWire {
   bpm: number;
@@ -1984,6 +2007,7 @@ export interface WrappedExhibitionWire {
   pigment: ExPigmentExhibitWire | null;
   plattenregal: ExPlattenregalWire | null;
   relief: ExReliefWire | null;
+  revision: number;
   salon: ExSalonWire | null;
   schema_version: number;
   seed: number;
@@ -2224,6 +2248,9 @@ export interface GeneratedApiSchemas {
   "ExSternbild": ExSternbildWire;
   "ExStreaks": ExStreaksWire;
   "ExStrohfeuer": ExStrohfeuerWire;
+  "ExSummary": ExSummaryWire;
+  "ExSummaryArtist": ExSummaryArtistWire;
+  "ExSummaryTrack": ExSummaryTrackWire;
   "ExTempoClock": ExTempoClockWire;
   "ExTile": ExTileWire;
   "ExTotals": ExTotalsWire;

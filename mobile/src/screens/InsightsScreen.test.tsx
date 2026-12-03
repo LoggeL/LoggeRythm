@@ -113,8 +113,10 @@ describe('InsightsScreenView', () => {
     expect(byTestId(tree, 'insights-weekday-chart')).toBeDefined();
     const heroText = textContent(byTestId(tree, 'hoerjahr-hero')).join(' ');
     expect(heroText).toContain('Dein Hörjahr 2026');
-    expect(heroText).toContain('VORPREMIERE · STAND');
-    expect(heroText).toContain('16 EXPONATE');
+    expect(heroText).toContain('STAND 2. DEZEMBER');
+    expect(heroText).not.toContain('VORPREMIERE');
+    expect(heroText).toMatch(/\d+ BILDER/u);
+    expect(heroText).toContain('Hörjahr ansehen');
     expect(heroText).not.toMatch(/wrapped/i);
 
     (byTestId(tree, 'hoerjahr-hero-open').props.onPress as () => void)();
@@ -169,7 +171,7 @@ describe('InsightsScreenView', () => {
       ...base,
       hoerjahr: hoerjahr({ exhibition: undefined, selectedYear: 2027, problem: { kind: 'no_plays' } }),
     });
-    expect(textContent(byTestId(empty, 'hoerjahr-hero-no-plays'))).toEqual(['Für 2027 gibt es noch keine Plays.']);
+    expect(textContent(byTestId(empty, 'hoerjahr-hero-no-plays'))).toEqual(['Für 2027 gibt es noch keine Wiedergaben.']);
 
     const loading = InsightsScreenView({ ...base, hoerjahr: hoerjahr({ exhibition: undefined, years: null, pending: true }) });
     expect(textContent(byTestId(loading, 'hoerjahr-hero-loading'))).toEqual(['Dein Hörjahr wird geladen …']);

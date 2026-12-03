@@ -24,9 +24,14 @@ export interface MonoOptions {
   alpha?: number;
 }
 
+/** Font size in frame pixels: `sizeU`·u, never below the story minimum (`minTextPx`). */
+export function textPx(env: PaintEnv, sizeU: number): number {
+  return Math.max(sizeU * env.u, env.opts.minTextPx);
+}
+
 /** Uppercase mono label (Geist Mono). */
 export function mono(ctx: Ctx, env: PaintEnv, text: string, x: number, y: number, o: MonoOptions = {}): number {
-  const size = (o.size ?? 24) * env.u;
+  const size = textPx(env, o.size ?? 24);
   const font: FontSpec = { family: "mono", weight: o.weight ?? 500, size, condensed: false, tracking: o.tracking ?? 0.08, tabular: true, lineHeight: size * 1.3 };
   ctx.save();
   setFont(ctx, env, font);
@@ -42,7 +47,8 @@ export function mono(ctx: Ctx, env: PaintEnv, text: string, x: number, y: number
 
 export function measureMono(ctx: Ctx, env: PaintEnv, text: string, size = 24, tracking = 0.08): number {
   ctx.save();
-  setFont(ctx, env, { family: "mono", weight: 500, size: size * env.u, condensed: false, tracking, tabular: true, lineHeight: size * env.u });
+  const px = textPx(env, size);
+  setFont(ctx, env, { family: "mono", weight: 500, size: px, condensed: false, tracking, tabular: true, lineHeight: px });
   const w = ctx.measureText(text).width;
   ctx.restore();
   return w;
@@ -58,9 +64,10 @@ export function displayText(
   o: { size: number; weight?: number; condensed?: boolean; color?: string; align?: CanvasTextAlign; baseline?: CanvasTextBaseline; tracking?: number },
 ): number {
   ctx.save();
+  const px = textPx(env, o.size);
   setFont(ctx, env, {
-    family: "display", weight: o.weight ?? 700, size: o.size * env.u, condensed: o.condensed ?? false,
-    tracking: o.tracking ?? -0.02, tabular: true, lineHeight: o.size * env.u,
+    family: "display", weight: o.weight ?? 700, size: px, condensed: o.condensed ?? false,
+    tracking: o.tracking ?? -0.02, tabular: true, lineHeight: px,
   });
   ctx.fillStyle = o.color ?? env.colors.ink;
   ctx.textAlign = o.align ?? "left";
@@ -73,7 +80,7 @@ export function displayText(
 
 export function sansText(ctx: Ctx, env: PaintEnv, text: string, x: number, y: number, o: { size: number; color?: string; align?: CanvasTextAlign; weight?: number }): void {
   ctx.save();
-  setFont(ctx, env, { ...fontSpec("note", env.u, o.size * env.u), weight: o.weight ?? 400 });
+  setFont(ctx, env, { ...fontSpec("note", env.u, textPx(env, o.size)), weight: o.weight ?? 400 });
   ctx.fillStyle = o.color ?? env.colors.ink;
   ctx.textAlign = o.align ?? "left";
   ctx.fillText(text, x, y);
@@ -236,4 +243,37 @@ export function blurredImage(img: CanvasImageSource, cacheKey: string): CanvasIm
 /** Ease helper for visible-character counts in typed labels. */
 export function typed(text: string, e: number): string {
   return text.slice(0, Math.round(text.length * Math.max(0, Math.min(1, e))));
+}
+
+/**
+ * Mono label wrapped into `maxW`: breaks at „ · “ first, then between words. A single word
+ * wider than `maxW` stays whole (visible overflow beats a silent cut).
+ */
+export function wrapMono(ctx: Ctx, env: PaintEnv, text: string, maxW: number, size: number, tracking = 0.08): string[] {
+  const lines: string[] = [];
+  for (const part of text.split(" · ")) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && measureMono(ctx, env, `${last} · ${part}`, size, tracking) <= maxW) {
+      lines[lines.length - 1] = `${last} · ${part}`;
+      continue;
+    }
+    let line = "";
+    for (const word of part.split(" ")) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && measureMono(ctx, env, candidate, size, tracking) > maxW) {
+        lines.push(line);
+        line = word;
+      } else line = candidate;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+
+/** Mono label cut visibly with „…“ to fit `maxW` (for captions under a fixed cell). */
+export function fitMono(ctx: Ctx, env: PaintEnv, text: string, maxW: number, size: number, tracking = 0.08): string {
+  if (measureMono(ctx, env, text, size, tracking) <= maxW) return text;
+  let chars = Array.from(text);
+  while (chars.length > 1 && measureMono(ctx, env, `${chars.join("").trimEnd()}…`, size, tracking) > maxW) chars = chars.slice(0, -1);
+  return `${chars.join("").trimEnd()}…`;
 }

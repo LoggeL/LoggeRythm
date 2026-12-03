@@ -16,6 +16,20 @@ export class ExhibitionContractError extends Error {
   }
 }
 
+/** Minimum payload revision this client draws (additive fields such as `finissage.summary`). */
+export const MIN_EXHIBITION_REVISION = 2;
+
+/** The server answered with an exhibition built before the fields this client needs existed. */
+export class ExhibitionRevisionError extends ExhibitionContractError {
+  constructor(found: number | null) {
+    super("revision", `below ${MIN_EXHIBITION_REVISION}`);
+    this.name = "ExhibitionRevisionError";
+    this.message =
+      `Hörjahr: Der Server liefert eine ältere Ausstellung (Revision ${found === null ? "fehlt" : found}); ` +
+      "bitte später erneut laden.";
+  }
+}
+
 type Decoder<T> = (value: unknown, path: string) => T;
 type Infer<D> = D extends Decoder<infer T> ? T : never;
 
@@ -202,7 +216,7 @@ const exWallColors = obj({ bg: hex, ink: hex, muted: hex, grisaille: hex });
 const exWalls = obj({ nacht: exWallColors, tag: exWallColors, pigment: exWallColors });
 const exPigment = obj({
   idx: intIn(0, 4), role: pigmentRole, pigment_id: str, name_de: str, name_en: str,
-  hex, oklch: tuple3(num), on_wall: exPerWall, text: exPerWall, clamped: bool,
+  plain_de: str, plain_en: str, hex, oklch: tuple3(num), on_wall: exPerWall, text: exPerWall, clamped: bool,
   share: numIn(0, 1), share_pct: pct, dominant_month: nullable(intIn(1, 12)), top_cover_track: nullable(trackRef),
 });
 const exPalette = obj({
@@ -334,7 +348,15 @@ const exSelbstportraet = obj({
   neighbour: obj({ id: str, name_de: str, name_en: str, distance: num }),
   traits: fixedArr(obj({ axis: axisId, text_de: str, text_en: str }), 3),
 });
-const exFinissage = obj({ last: exMoment });
+const exSummaryArtist = obj({
+  artist: artistRef, rank: intIn(1, 5), sec, plays: nonNeg, picture: nullable(str), picture_error: nullable(str),
+});
+const exSummaryTrack = obj({ track: trackRef, rank: intIn(1, 5), plays: nonNeg, sec });
+const exSummary = obj({
+  listening_min: nonNeg, peak_hour: intIn(0, 23),
+  top_artists: arr(exSummaryArtist, 1, 5), top_tracks: arr(exSummaryTrack, 1, 5),
+});
+const exFinissage = obj({ last: exMoment, summary: exSummary });
 
 const exDiagnostics = obj({
   tz: str, cutoff_local: localDateTime, signatur_sampled: bool, plays_per_point: num, grisaille_pct: pct,
@@ -351,6 +373,7 @@ const exDiagnostics = obj({
 
 const wrappedExhibitionShape = obj({
   schema_version: (v: unknown, p: string) => (v === 1 ? (1 as const) : fail(p, `expected 1, got ${describe(v)}`)),
+  revision: intIn(MIN_EXHIBITION_REVISION, 9999),
   snapshot_id: str,
   year: intIn(2000, 9999),
   tz: str,
@@ -422,6 +445,9 @@ export type ExFiveEntry = Infer<typeof exFiveEntry>;
 export type ExOhrwurm = Infer<typeof exOhrwurm>;
 export type ExSelbstportraet = Infer<typeof exSelbstportraet>;
 export type ExFinissage = Infer<typeof exFinissage>;
+export type ExSummary = Infer<typeof exSummary>;
+export type ExSummaryArtist = Infer<typeof exSummaryArtist>;
+export type ExSummaryTrack = Infer<typeof exSummaryTrack>;
 export type ExDiagnostics = Infer<typeof exDiagnostics>;
 
 /** Exhibits whose payload is optional (`null` iff `available === false`). */
@@ -523,6 +549,24 @@ function checkShapeInvariants(d: WrappedExhibition): void {
     });
   }
   if (d.ohrwurm && d.ohrwurm.daily.length % 2 !== 0) fail("ohrwurm.daily", "flat [day_index, plays] list must have even length");
+  const summary = d.finissage.summary;
+  summary.top_artists.forEach((a, i) => {
+    const path = `finissage.summary.top_artists[${i}]`;
+    if (a.rank !== i + 1) fail(`${path}.rank`, `expected ${i + 1}, got ${a.rank}`);
+    if ((a.picture === null) === (a.picture_error === null)) {
+      fail(path, "exactly one of picture and picture_error must be set");
+    }
+  });
+  summary.top_tracks.forEach((t, i) => {
+    if (t.rank !== i + 1) fail(`finissage.summary.top_tracks[${i}].rank`, `expected ${i + 1}, got ${t.rank}`);
+  });
+  if (summary.listening_min !== Math.floor(d.totals.listening_sec / 60)) {
+    fail("finissage.summary.listening_min", `expected ${Math.floor(d.totals.listening_sec / 60)}, got ${summary.listening_min}`);
+  }
+  if (new Set(d.palette.pigments.map((p) => p.plain_de)).size !== d.palette.pigments.length) {
+    fail("palette.pigments", "plain_de must be unique");
+  }
+  if (d.streaks.longest === null) fail("streaks.longest", "missing although the year has plays");
   if (d.fluss) {
     const k = d.fluss.layers.length;
     if (d.fluss.y_max < d.fluss.y_min) fail("fluss.y_max", `must be ≥ y_min (${d.fluss.y_min})`);
@@ -532,6 +576,11 @@ function checkShapeInvariants(d: WrappedExhibition): void {
 
 /** Strict decoder for the exhibition payload; throws {@link ExhibitionContractError}. */
 export function decodeWrappedExhibition(raw: unknown): WrappedExhibition {
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+    const revision = (raw as Record<string, unknown>).revision;
+    if (revision === undefined) throw new ExhibitionRevisionError(null);
+    if (typeof revision === "number" && revision < MIN_EXHIBITION_REVISION) throw new ExhibitionRevisionError(revision);
+  }
   refSink = [];
   try {
     const decoded = wrappedExhibitionShape(raw, "");

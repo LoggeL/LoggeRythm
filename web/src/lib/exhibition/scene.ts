@@ -1,5 +1,5 @@
 /** Shared painter context: payload, images, fonts, options and wall colours. */
-import type { ExhibitId, HallId, WallId, WrappedExhibition, ExWallColors } from "./contract";
+import type { ExhibitId, WallId, WrappedExhibition, ExWallColors } from "./contract";
 import type { Frame } from "./grid";
 import type { Rect } from "./geometry";
 import { rgba } from "./color";
@@ -28,6 +28,7 @@ export interface Focus {
 
 export interface PaintOptions {
   wall: WallId;
+  /** Museumsschild (exhibit number, material, dimensions, unikat); off by default, never in the story. */
   werkschild: boolean;
   zahlen: boolean;
   name: boolean;
@@ -43,12 +44,17 @@ export interface PaintOptions {
   ambientMs: number;
   /** The WebGL particle field draws the Signatur dots (story stage only). */
   particleDots: boolean;
+  /**
+   * Smallest text size in frame pixels (story: 10 CSS px at the current stage scale, so labels
+   * stay legible on a phone); 0 on posters, which print at their designed sizes.
+   */
+  minTextPx: number;
 }
 
 export function defaultOptions(data: WrappedExhibition, overrides: Partial<PaintOptions> = {}): PaintOptions {
   return {
     wall: data.palette.default_wall,
-    werkschild: true,
+    werkschild: false,
     zahlen: true,
     name: true,
     abstrakt: false,
@@ -59,6 +65,7 @@ export function defaultOptions(data: WrappedExhibition, overrides: Partial<Paint
     focus: null,
     ambientMs: 0,
     particleDots: false,
+    minTextPx: 0,
     ...overrides,
   };
 }
@@ -113,7 +120,8 @@ export interface PaintEnv {
   A: Rect;
 }
 
-export function makeEnv(scene: Scene, frame: Frame, opts: PaintOptions): PaintEnv {
+/** `art` narrows the art box (the frame's A minus the art legend below it). */
+export function makeEnv(scene: Scene, frame: Frame, opts: PaintOptions, art: Rect = frame.A): PaintEnv {
   return {
     scene,
     data: scene.data,
@@ -121,11 +129,16 @@ export function makeEnv(scene: Scene, frame: Frame, opts: PaintOptions): PaintEn
     opts,
     colors: wallPalette(scene.data, opts.wall),
     u: frame.u,
-    A: frame.A,
+    A: art,
   };
 }
 
-export type StageKey = ExhibitId | HallId;
+/** Clamp a font size (px) to the story minimum. */
+export function minText(opts: PaintOptions, sizePx: number): number {
+  return Math.max(sizePx, opts.minTextPx);
+}
+
+export type StageKey = ExhibitId;
 
 /** Read the canvas font families from the next/font CSS variables (§4.2). */
 export function readFontFamilies(root: Element = document.documentElement): FontFamilies {

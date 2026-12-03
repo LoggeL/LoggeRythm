@@ -1,8 +1,8 @@
 import { win } from "../timeline";
 import { t, tn } from "../strings";
-import { dateOfDayIndex, fmtDate, fmtDuration, fmtInt, monthName, monthShort, quote } from "../format";
+import { dateOfDayIndex, fmtDate, fmtDuration, fmtInt, monthShort, quote } from "../format";
 import { rugCell, rugStitchCount } from "../geometry";
-import { goldGradient, line, mono } from "../draw";
+import { line, measureMono, mono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, need, type Painter } from "./common";
@@ -11,10 +11,12 @@ function grid(env: PaintEnv) {
   const { A } = env;
   const weeks = need(env.data.webteppich, "webteppich").weeks;
   const h = 0.62 * A.h;
-  const y = A.y + (A.h - h) / 2;
-  const fringe = 30 * env.u;
-  const x = A.x + fringe;
-  const w = A.w - 2 * fringe;
+  const y = A.y + (A.h - h) / 2 - 20 * env.u;
+  const fringe = 24 * env.u;
+  // Weekday labels (MO … SO) take a column left of the left fringe.
+  const labels = 48 * env.u;
+  const x = A.x + labels + fringe;
+  const w = A.w - labels - 2 * fringe;
   return { x, y, w, h, cw: w / weeks, ch: h / 7, weeks };
 }
 
@@ -32,21 +34,26 @@ export const webteppich: Painter = {
     if (!longest) throw new Error("Hörjahr: Webteppich verfügbar, aber ohne längste Serie.");
     const lead = tn("webteppich.lead", longest.days, { days: longest.days, start: fmtDate(longest.start, data.year), end: fmtDate(longest.end, data.year) });
     const notes: string[] = [];
-    const gap = data.streaks.longest_gap;
-    if (gap && !opts.abstrakt) {
-      notes.push(tn("webteppich.gap", gap.days, { days: gap.days, title: data.tracks[gap.comeback.track].title, date: fmtDate(gap.comeback.date, data.year) }));
-    }
     if (data.streaks.current) notes.push(tn("webteppich.current", data.streaks.current.days, { days: data.streaks.current.days }));
-    notes.push(tn("webteppich.month", w.busiest_month.active_days, { month: monthName(w.busiest_month.month), n: w.busiest_month.active_days }));
+    const gap = data.streaks.longest_gap;
+    if (gap) {
+      notes.push(
+        opts.abstrakt
+          ? tn("webteppich.gapAbstract", gap.days, { days: gap.days, date: fmtDate(gap.comeback.date, data.year) })
+          : tn("webteppich.gap", gap.days, { days: gap.days, title: data.tracks[gap.comeback.track].title, date: fmtDate(gap.comeback.date, data.year) }),
+      );
+    }
     const display = tn("webteppich.display", longest.days, { days: longest.days });
     return {
       ...baseCopy("webteppich"),
+      eyebrow: t("webteppich.eyebrow"),
       display,
       lead,
       notes,
+      legend: t("webteppich.legend"),
       material: t("webteppich.material", { active_days: fmtInt(data.totals.active_days) }),
       masse: t("webteppich.masse", { weeks: w.weeks }),
-      windows: { display: [0.75, 0.92], lead: [0.85, 1], notes: [0.9, 1], werk: [0.9, 1] },
+      windows: { eyebrow: [0.7, 0.9], display: [0.75, 0.92], lead: [0.85, 1], notes: [0.9, 1], werk: [0.9, 1] },
       alt: altText("webteppich", [display + ".", lead, ...notes]),
     };
   },
@@ -112,60 +119,71 @@ export const webteppich: Painter = {
       line(ctx, x, g.y + row * g.ch - 4 * u, x, g.y + (row + 1) * g.ch + 4 * u, 2 * u, colors.ink);
     }
 
-    // Gold thread along the longest streak
+    // The longest streak: an outline around its cells, labelled under the rug
     const longest = data.streaks.longest;
     const ge = win(p, 0.75, 0.92);
+    const below: { x: number; text: string; color: string }[] = [];
     if (longest && ge > 0) {
-      const pts = [];
-      for (let d = longest.start_index; d <= longest.end_index; d++) pts.push(cellCenter(env, d));
-      const segs = pts.length - 1;
-      const upto = ge * Math.max(1, segs);
-      const minX = Math.min(...pts.map((pt) => pt.x));
-      const maxX = Math.max(...pts.map((pt) => pt.x));
-      const minY = Math.min(...pts.map((pt) => pt.y));
-      const maxY = Math.max(...pts.map((pt) => pt.y));
+      const inStreak = (day: number) => day >= longest.start_index && day <= longest.end_index;
       ctx.save();
-      ctx.strokeStyle = goldGradient(ctx, { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) }, colors.gold);
-      ctx.lineWidth = 4 * u;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.shadowColor = rgba(colors.gold[1], 0.5);
-      ctx.shadowBlur = 8 * u;
+      ctx.globalAlpha = ge;
+      ctx.strokeStyle = colors.pigText(0);
+      ctx.lineWidth = 3 * u;
+      ctx.lineCap = "square";
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) {
-        if (i > upto + 1) break;
-        const f = Math.min(1, upto - (i - 1));
-        ctx.lineTo(pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f);
+      let minX = Infinity;
+      for (let d = longest.start_index; d <= longest.end_index; d++) {
+        const { col, row } = rugCell(d, data.totals.jan1_weekday);
+        const x0 = g.x + col * g.cw;
+        const y0 = g.y + row * g.ch;
+        minX = Math.min(minX, x0);
+        // Draw each cell edge whose neighbour lies outside the streak.
+        if (row === 0 || !inStreak(d - 1)) { ctx.moveTo(x0, y0); ctx.lineTo(x0 + g.cw, y0); }
+        if (row === 6 || !inStreak(d + 1)) { ctx.moveTo(x0, y0 + g.ch); ctx.lineTo(x0 + g.cw, y0 + g.ch); }
+        if (!inStreak(d - 7)) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 + g.ch); }
+        if (!inStreak(d + 7)) { ctx.moveTo(x0 + g.cw, y0); ctx.lineTo(x0 + g.cw, y0 + g.ch); }
       }
       ctx.stroke();
       ctx.restore();
+      below.push({ x: minX, text: tn("webteppich.streakLabel", longest.days, { days: longest.days }), color: colors.pigText(0) });
     }
 
-    // Knot and month labels
+    // Comeback after the longest break
     const ke = win(p, 0.9, 1);
-    if (ke > 0) {
-      const gap = data.streaks.longest_gap;
-      if (gap) {
-        const c = cellCenter(env, gap.comeback.day_index);
-        ctx.save();
-        ctx.globalAlpha = ke;
-        ctx.strokeStyle = colors.ink;
-        ctx.lineWidth = 2 * u;
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, 9 * u, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
+    const gap = data.streaks.longest_gap;
+    if (gap && ke > 0) {
+      const c = cellCenter(env, gap.comeback.day_index);
+      ctx.save();
+      ctx.globalAlpha = ke;
+      ctx.strokeStyle = colors.ink;
+      ctx.lineWidth = 2 * u;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.min(g.cw, g.ch) * 0.7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      below.push({ x: c.x - Math.min(g.cw, g.ch) * 0.7, text: t("webteppich.comeback"), color: colors.ink });
     }
+    // Labels under the rug, stacked when they would collide
+    const rowEnd: number[] = [];
+    below.forEach((label) => {
+      const w = measureMono(ctx, env, label.text, 26);
+      const x = Math.max(env.A.x, Math.min(env.A.x + env.A.w - w, label.x));
+      let row = rowEnd.findIndex((end) => x > end + 16 * u);
+      if (row < 0) row = rowEnd.length;
+      rowEnd[row] = x + w;
+      const alpha = label.color === colors.ink ? ke : ge;
+      mono(ctx, env, label.text, x, g.y + g.h + 46 * u + row * 36 * u, { size: 26, color: label.color, alpha });
+    });
+
     const labelA = win(p, 0, 0.15);
     for (let m = 1; m <= 12; m++) {
       const day = Math.round((Date.UTC(data.year, m - 1, 1) - Date.UTC(data.year, 0, 1)) / 86400000);
       const { col } = rugCell(day, data.totals.jan1_weekday);
-      mono(ctx, env, monthShort(m), g.x + col * g.cw, g.y - 18 * u, { size: 16, color: colors.muted, alpha: labelA });
+      if (m % 2 === 0 && g.cw * 4.3 < measureMono(ctx, env, "MMM", 24) * 1.2) continue;
+      mono(ctx, env, monthShort(m), g.x + col * g.cw, g.y - 18 * u, { size: 24, color: colors.muted, alpha: labelA });
     }
-    ["MO", "SO"].forEach((d, i) => {
-      mono(ctx, env, d, g.x - 30 * u, g.y + (i === 0 ? 0.5 : 6.5) * g.ch + 5 * u, { size: 13, color: colors.muted, alpha: labelA * 0.7, align: "right" });
+    t("webteppich.weekdays").split(" ").forEach((d, i) => {
+      mono(ctx, env, d, env.A.x + 40 * u, g.y + (i + 0.5) * g.ch, { size: 24, color: colors.muted, alpha: labelA, align: "right", baseline: "middle" });
     });
 
     const focus = env.opts.focus;
@@ -185,7 +203,7 @@ export const webteppich: Painter = {
     if (day < 0 || day >= env.data.calendar.length) return null;
     const cell = env.data.calendar[day];
     const lines = [fmtDate(dateOfDayIndex(env.data.year, day), env.data.year)];
-    if (cell.plays === 0) lines.push("Stille");
+    if (cell.plays === 0) lines.push("Keine Musik");
     else {
       if (env.opts.zahlen) lines.push(fmtDuration(cell.sec));
       if (cell.top_track !== null && !env.opts.abstrakt) lines.push(quote(env.data.tracks[cell.top_track].title));

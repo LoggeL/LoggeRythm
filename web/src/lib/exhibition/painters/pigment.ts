@@ -2,7 +2,7 @@ import { EASE, win } from "../timeline";
 import { t } from "../strings";
 import { monthName } from "../format";
 import { hashFract, squarify, type Rect } from "../geometry";
-import { drawImageSlot, mono, typed } from "../draw";
+import { drawImageSlot, fitMono, mono, typed } from "../draw";
 import { inkOn } from "../color";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, imageFailureFootnote, inRect, need, type Painter } from "./common";
@@ -46,27 +46,34 @@ export const pigment: Painter = {
     const diag = data.diagnostics;
     const footnotes: string[] = [];
     if (diag.covers_failed.length > 0) {
-      const titles = diag.covers_failed
-        .slice(0, 2)
-        .map((f) => (f.track !== null ? data.tracks[f.track].title : f.url.split("/").slice(-2, -1)[0] ?? f.url))
-        .join(", ")
-        .toUpperCase();
-      footnotes.push(t("pigment.failures", { failed: diag.covers_failed.length, attempted: diag.covers_considered, titles }));
+      // Name the songs whose cover failed; never print URL fragments.
+      const titles = [...new Set(diag.covers_failed.filter((f) => f.track !== null).map((f) => data.tracks[f.track as number].title.toUpperCase()))];
+      const vars = { failed: diag.covers_failed.length, attempted: diag.covers_considered };
+      footnotes.push(
+        titles.length > 0
+          ? t("pigment.failures", { ...vars, titles: titles.slice(0, 2).join(", ") + (titles.length > 2 ? " …" : "") })
+          : t("pigment.failuresUntitled", vars),
+      );
     }
     const tiles = need(data.pigment, "pigment").tiles;
     const clientFoot = imageFailureFootnote(env, tiles.map((tile) => ({ url: data.tracks[tile.track].cover, label: data.tracks[tile.track].title })));
     if (clientFoot) footnotes.push(clientFoot);
-    const lead = t("pigment.lead", { share_pct: p1.share_pct, name: p1.name_de });
+    const title = t("pigment.title", { plain: p1.plain_de });
+    const lead = t("pigment.lead", { share_pct: p1.share_pct, plain: p1.plain_de });
+    const howto = t("pigment.howto");
     return {
       ...baseCopy("pigment"),
-      display: t("pigment.display", { share_pct: p1.share_pct }),
+      eyebrow: t("pigment.eyebrow"),
+      title,
+      titleAnim: "letters",
       displayColor: env.colors.pigText(0),
       lead,
+      notes: [howto],
       material: t("pigment.material", { covers: data.palette.covers_sampled, pixels: new Intl.NumberFormat("de-DE").format(data.palette.covers_sampled * 144) }),
       masse: t("pigment.masse"),
       footnotes,
-      windows: { display: [0.6, 0.85], lead: [0.8, 1], werk: [0.85, 1] },
-      alt: altText("pigment", [lead, ...data.palette.pigments.map((p) => `${p.name_de} ${p.share_pct} %`)]),
+      windows: { eyebrow: [0.55, 0.75], title: [0.6, 0.85], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
+      alt: altText("pigment", [`${title}.`, lead, howto, ...data.palette.pigments.map((p) => `${p.plain_de} ${p.share_pct} %.`)]),
     };
   },
   paint(ctx, env, p) {
@@ -143,15 +150,15 @@ export const pigment: Painter = {
       fields.forEach((f, i) => {
         const pig = data.palette.pigments[i];
         const ink = inkOn(colors.pigSolid(i));
-        const line1 = t("pigment.field", { name: pig.name_de.toUpperCase(), share_pct: pig.share_pct });
-        const size = f.w < 70 * u ? Math.max(14, f.w / u / 3.4) : 22;
+        const line1 = t("pigment.field", { plain: pig.plain_de.toUpperCase(), share_pct: pig.share_pct });
+        const size = f.w < 80 * u ? 24 : 26;
         ctx.save();
-        ctx.translate(f.x + Math.min(f.w * 0.5, 26 * u), A.y + A.h - 26 * u);
+        ctx.translate(f.x + Math.min(f.w * 0.5, 30 * u), A.y + A.h - 26 * u);
         ctx.rotate(-Math.PI / 2);
         mono(ctx, env, typed(line1, le), 0, 0, { size, color: ink, baseline: "middle" });
-        if (pig.dominant_month !== null && f.w >= 70 * u) {
+        if (pig.dominant_month !== null && f.w >= 96 * u) {
           const line2 = t("pigment.fieldMonth", { month: monthName(pig.dominant_month).toUpperCase() });
-          mono(ctx, env, typed(line2, le), 0, 28 * u, { size: 18, color: ink, baseline: "middle", alpha: 0.8 });
+          mono(ctx, env, typed(line2, le), 0, 34 * u, { size: 24, color: ink, baseline: "middle", alpha: 0.85 });
         }
         ctx.restore();
       });
@@ -176,7 +183,7 @@ export const pigment: Painter = {
         const track = data.tracks[ti];
         const r = { x: x0 + k * (side + 14 * u), y: y0, w: side, h: side };
         drawImageSlot(ctx, env, track.cover, r, "cover", i);
-        mono(ctx, env, env.opts.abstrakt ? "" : track.title.toUpperCase().slice(0, 16), r.x, r.y + side + 30 * u, { size: 16, color: colors.ink });
+        if (!env.opts.abstrakt) mono(ctx, env, fitMono(ctx, env, track.title.toUpperCase(), side, 24), r.x, r.y + side + 34 * u, { size: 24, color: colors.ink });
       });
       ctx.restore();
     }
@@ -191,7 +198,7 @@ export const pigment: Painter = {
     return {
       key: `field-${i}`,
       lines: [
-        `${pig.name_de} · ${pig.share_pct} %`,
+        `${pig.plain_de} · ${pig.share_pct} %`,
         ...(env.opts.abstrakt ? [] : tracks.map((ti) => `„${env.data.tracks[ti].title}“ – ${env.data.tracks[ti].artist}`)),
       ],
       x: fields[i].x + fields[i].w / 2,

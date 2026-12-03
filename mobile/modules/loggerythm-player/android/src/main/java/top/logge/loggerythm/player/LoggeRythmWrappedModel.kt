@@ -25,6 +25,26 @@ internal val WRAPPED_EXHIBIT_HALLS = mapOf(
   "die_fuenf" to "saal_3", "ohrwurm" to "saal_3", "selbstportraet" to "saal_3", "finissage" to null,
 )
 
+/**
+ * The walk through the Hörjahr (plan R6): 14 pictures, the artist of the year (Salon) before the
+ * river. Sternbild and Tempo-Relief stay on the wire but are never shown; there are no hall
+ * interstitials. Mirrors `SHOWN_ORDER` in `exhibitionModel.ts` and the web `timeline.ts`.
+ */
+internal val WRAPPED_SHOWN_ORDER = listOf(
+  "vernissage", "erster_ton", "pigment", "bohrkern", "jahresuhr", "webteppich", "fries",
+  "salon", "fluss", "plattenregal", "die_fuenf", "ohrwurm", "selbstportraet", "finissage",
+)
+
+/** Display number of a shown exhibit: 1-based place in [WRAPPED_SHOWN_ORDER]; a retired one throws. */
+internal fun wrappedDisplayNumber(id: String): Int {
+  val index = WRAPPED_SHOWN_ORDER.indexOf(id)
+  require(index >= 0) { "wrapped.exhibits: $id is not shown in the walk and has no picture number" }
+  return index + 1
+}
+
+/** Minimum payload revision this client draws (additive fields such as `finissage.summary`). */
+internal const val WRAPPED_MIN_REVISION = 2
+
 private val UNAVAILABLE_REASONS = setOf(
   "too_few_plays", "too_few_active_days", "too_few_months", "too_few_artists", "too_few_albums",
   "too_few_tracks", "too_few_edges", "tempo_coverage_low", "no_covers",
@@ -65,7 +85,9 @@ internal data class WxWalls(val nacht: WxWallColors, val tag: WxWallColors, val 
   }
 }
 internal data class WxPigment(
-  val idx: Int, val role: String, val pigmentId: String, val nameDe: String, val nameEn: String, val hex: String,
+  val idx: Int, val role: String, val pigmentId: String, val nameDe: String, val nameEn: String,
+  /** Everyday colour word („Blau“, „Hellblau“), unique across the five pigments (revision 2). */
+  val plainDe: String, val plainEn: String, val hex: String,
   val oklch: List<Double>, val onWall: WxPerWall, val text: WxPerWall, val clamped: Boolean, val share: Double,
   val sharePct: Int, val dominantMonth: Int?, val topCoverTrack: Int?,
 )
@@ -168,6 +190,14 @@ internal data class WxTrait(val axis: String, val textDe: String, val textEn: St
 internal data class WxSelbstportraet(
   val axes: List<WxAxis>, val archetype: WxArchetype, val neighbourDe: String, val neighbourEn: String, val traits: List<WxTrait>,
 )
+internal data class WxSummaryArtist(
+  val artist: Int, val rank: Int, val sec: Int, val plays: Int, val picture: String?, val pictureError: String?,
+)
+internal data class WxSummaryTrack(val track: Int, val rank: Int, val plays: Int, val sec: Int)
+/** The Finissage's at-a-glance year card (revision 2), present for every user. */
+internal data class WxSummary(
+  val listeningMin: Int, val peakHour: Int, val topArtists: List<WxSummaryArtist>, val topTracks: List<WxSummaryTrack>,
+)
 internal data class WxCoverFailure(val url: String, val track: Int?, val error: String)
 internal data class WxNamedFailure(val id: String, val name: String, val error: String)
 internal data class WxDiagnostics(
@@ -177,6 +207,7 @@ internal data class WxDiagnostics(
 )
 
 internal data class WrappedExhibitionModel(
+  val revision: Int,
   val snapshotId: String,
   val year: Int,
   val tz: String,
@@ -210,6 +241,7 @@ internal data class WrappedExhibitionModel(
   val ohrwurm: WxOhrwurm?,
   val selbstportraet: WxSelbstportraet?,
   val finissageLast: WxMoment,
+  val finissageSummary: WxSummary,
   val diagnostics: WxDiagnostics,
 ) {
   val vorpremiere: Boolean get() = edition == "vorpremiere"
@@ -364,6 +396,12 @@ internal object LoggeRythmWrappedModel {
     val r = WReader(rootObject, "root")
     val schemaVersion = r.int("schema_version")
     if (schemaVersion != 1) fail("root.schema_version", "must be 1 (got $schemaVersion)")
+    val revision = if (rootObject.has("revision")) r.int("revision", 0) else null
+    if (revision == null || revision < WRAPPED_MIN_REVISION) {
+      throw IllegalArgumentException(
+        "Hörjahr: Der Server liefert eine ältere Ausstellung (Revision ${revision ?: "fehlt"}); bitte später erneut laden.",
+      )
+    }
     val unikat = r.str("unikat")
     if (!Regex("^[0-9A-F]{4}$").matches(unikat)) fail("root.unikat", "must be 4 uppercase hex digits (got $unikat)")
 
@@ -371,7 +409,8 @@ internal object LoggeRythmWrappedModel {
     val pigments = paletteR.arr("pigments", 5, 5).objects { p ->
       WxPigment(
         idx = p.int("idx", 0, 4), role = p.one("role", WRAPPED_PIGMENT_ROLES), pigmentId = p.str("pigment_id"),
-        nameDe = p.str("name_de"), nameEn = p.str("name_en"), hex = p.hex("hex"),
+        nameDe = p.str("name_de"), nameEn = p.str("name_en"), plainDe = p.str("plain_de"), plainEn = p.str("plain_en"),
+        hex = p.hex("hex"),
         oklch = p.arr("oklch", 3, 3).nums().toList(), onWall = perWall(p.obj("on_wall")), text = perWall(p.obj("text")),
         clamped = p.bool("clamped"), share = p.num("share", 0.0, 1.0), sharePct = p.int("share_pct", 0, 100),
         dominantMonth = p.nint("dominant_month", 1, 12), topCoverTrack = p.nint("top_cover_track", 0),
@@ -669,7 +708,22 @@ internal object LoggeRythmWrappedModel {
     val user = r.obj("user")
     user.str("avatar_url")
 
+    val fin = r.obj("finissage")
+    val sum = fin.obj("summary")
+    val summary = WxSummary(
+      listeningMin = sum.int("listening_min", 0), peakHour = sum.int("peak_hour", 0, 23),
+      topArtists = sum.arr("top_artists", 1, 5).objects { a ->
+        WxSummaryArtist(
+          a.int("artist", 0), a.int("rank", 1, 5), a.int("sec", 0), a.int("plays", 1), a.nstr("picture"), a.nstr("picture_error"),
+        )
+      },
+      topTracks = sum.arr("top_tracks", 1, 5).objects { x ->
+        WxSummaryTrack(x.int("track", 0), x.int("rank", 1, 5), x.int("plays", 1), x.int("sec", 0))
+      },
+    )
+
     val model = WrappedExhibitionModel(
+      revision = revision,
       snapshotId = r.str("snapshot_id"), year = r.int("year", 2000, 9999), tz = r.str("tz"),
       edition = r.one("edition", listOf("vorpremiere", "jahresausgabe")), cutoffLocal = r.ldt("cutoff_local"),
       unikat = unikat, seed = r.long("seed", 0, 4294967295L), displayName = user.str("display_name"),
@@ -678,7 +732,7 @@ internal object LoggeRythmWrappedModel {
       pigment = pigmentEx, bohrkern = bohrkern, jahresuhr = jahresuhr, webteppich = webteppich, fries = fries,
       fluss = fluss, sternbild = sternbild, plattenregal = plattenregal, salon = salon, relief = relief,
       dieFuenf = dieFuenf, ohrwurm = ohrwurm, selbstportraet = selbst,
-      finissageLast = moment(r.obj("finissage").obj("last")), diagnostics = diagnostics,
+      finissageLast = moment(fin.obj("last")), finissageSummary = summary, diagnostics = diagnostics,
     )
     validate(model)
     return model
@@ -727,6 +781,25 @@ internal object LoggeRythmWrappedModel {
     track(m.ersterTon.first.track, "erster_ton.first.track")
     track(m.ersterTon.last.track, "erster_ton.last.track")
     track(m.finissageLast.track, "finissage.last.track")
+    val summary = m.finissageSummary
+    summary.topArtists.forEachIndexed { i, a ->
+      artist(a.artist, "finissage.summary.top_artists[$i].artist")
+      if (a.rank != i + 1) fail("finissage.summary.top_artists[$i].rank", "must be ${i + 1}")
+      if ((a.picture == null) == (a.pictureError == null)) {
+        fail("finissage.summary.top_artists[$i]", "exactly one of picture and picture_error must be set")
+      }
+    }
+    summary.topTracks.forEachIndexed { i, x ->
+      track(x.track, "finissage.summary.top_tracks[$i].track")
+      if (x.rank != i + 1) fail("finissage.summary.top_tracks[$i].rank", "must be ${i + 1}")
+    }
+    if (summary.listeningMin != m.totals.listeningSec / 60) {
+      fail("finissage.summary.listening_min", "must be ${m.totals.listeningSec / 60} (totals.listening_sec / 60)")
+    }
+    if (m.palette.pigments.map { it.plainDe }.toSet().size != m.palette.pigments.size) {
+      fail("palette.pigments", "plain_de must be unique")
+    }
+    if (m.streaks.longest == null) fail("streaks.longest", "missing although the year has plays")
     m.pigment?.forEachIndexed { i, tile -> track(tile.track, "pigment.tiles[$i].track") }
     m.bohrkern?.let { b ->
       track(b.heaviestDay.topTrack, "bohrkern.heaviest_day.top_track")

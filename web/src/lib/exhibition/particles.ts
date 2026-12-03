@@ -7,7 +7,7 @@ import type { Rect } from "./geometry";
 import { dotRadius } from "./geometry";
 import { parseHex } from "./color";
 import type { PaintEnv, StageKey } from "./scene";
-import { signaturPoints } from "./painters/signatur";
+import { signaturPoints, signaturUnit, vernissageRect } from "./painters/signatur";
 import { pigmentFieldRects } from "./painters/pigment";
 
 export type ParticleState = "spiral" | "pigment" | "dust";
@@ -63,8 +63,8 @@ export function computeTargets(state: ParticleState, env: PaintEnv, spiralRect: 
     drift: new Float32Array(n),
   };
   if (state === "spiral") {
-    const rect = spiralRect ?? env.A;
-    const pts = signaturPoints(data, rect, u * Math.sqrt(rect.w / env.A.w));
+    const rect = spiralRect ?? vernissageRect(env);
+    const pts = signaturPoints(data, rect, signaturUnit(env, rect));
     for (let j = 0; j < n; j++) {
       out.x[j] = pts.x[j];
       out.y[j] = pts.y[j];

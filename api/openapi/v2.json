@@ -3892,10 +3892,14 @@
         "properties": {
           "last": {
             "$ref": "#/components/schemas/ExMoment"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ExSummary"
           }
         },
         "required": [
-          "last"
+          "last",
+          "summary"
         ],
         "title": "ExFinissage",
         "type": "object"
@@ -4755,6 +4759,16 @@
             "title": "Pigment Id",
             "type": "string"
           },
+          "plain_de": {
+            "minLength": 1,
+            "title": "Plain De",
+            "type": "string"
+          },
+          "plain_en": {
+            "minLength": 1,
+            "title": "Plain En",
+            "type": "string"
+          },
           "role": {
             "enum": [
               "leit",
@@ -4800,6 +4814,8 @@
           "pigment_id",
           "name_de",
           "name_en",
+          "plain_de",
+          "plain_en",
           "hex",
           "oklch",
           "on_wall",
@@ -5637,6 +5653,138 @@
           "end"
         ],
         "title": "ExStrohfeuer",
+        "type": "object"
+      },
+      "ExSummary": {
+        "description": "The at-a-glance year card (Finissage), available for every user.",
+        "properties": {
+          "listening_min": {
+            "minimum": 0.0,
+            "title": "Listening Min",
+            "type": "integer"
+          },
+          "peak_hour": {
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Peak Hour",
+            "type": "integer"
+          },
+          "top_artists": {
+            "items": {
+              "$ref": "#/components/schemas/ExSummaryArtist"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Top Artists",
+            "type": "array"
+          },
+          "top_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ExSummaryTrack"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Top Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "listening_min",
+          "peak_hour",
+          "top_artists",
+          "top_tracks"
+        ],
+        "title": "ExSummary",
+        "type": "object"
+      },
+      "ExSummaryArtist": {
+        "properties": {
+          "artist": {
+            "minimum": 0.0,
+            "title": "Artist",
+            "type": "integer"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture"
+          },
+          "picture_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picture Error"
+          },
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "rank": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artist",
+          "rank",
+          "sec",
+          "plays",
+          "picture",
+          "picture_error"
+        ],
+        "title": "ExSummaryArtist",
+        "type": "object"
+      },
+      "ExSummaryTrack": {
+        "properties": {
+          "plays": {
+            "minimum": 1.0,
+            "title": "Plays",
+            "type": "integer"
+          },
+          "rank": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "sec": {
+            "minimum": 0.0,
+            "title": "Sec",
+            "type": "integer"
+          },
+          "track": {
+            "minimum": 0.0,
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track",
+          "rank",
+          "plays",
+          "sec"
+        ],
+        "title": "ExSummaryTrack",
         "type": "object"
       },
       "ExTempoClock": {
@@ -12337,6 +12485,11 @@
               }
             ]
           },
+          "revision": {
+            "const": 2,
+            "title": "Revision",
+            "type": "integer"
+          },
           "salon": {
             "anyOf": [
               {
@@ -12435,6 +12588,7 @@
         },
         "required": [
           "schema_version",
+          "revision",
           "snapshot_id",
           "year",
           "tz",

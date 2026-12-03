@@ -7,10 +7,12 @@ import {
   dieFuenfRankAtStep,
   dieFuenfStepOfRank,
   classifyStoryGesture,
+  displayNumber,
   editionLabel,
   evaluateGuess,
   formatDate,
   formatDuration,
+  formatDurationLong,
   formatInt,
   formatTime,
   frameGrid,
@@ -26,6 +28,8 @@ import {
   printableExhibits,
   quantizeToBeat,
   renderOptionsFor,
+  SHOWN_ORDER,
+  SHOWN_TOTAL,
   segmentIndexFor,
   storyReducer,
   type StoryItem,
@@ -43,23 +47,18 @@ function item(key: string): StoryItem {
 }
 
 describe('story plan', () => {
-  it('opens each hall once with an interstitial and expands Die Fünf into countdown + guess board', () => {
+  it('walks the 14 shown pictures in a fixed order and expands Die Fünf into guess board + countdown', () => {
     expect(plan.items.map((entry) => entry.key)).toEqual([
       'vernissage',
-      'saal:saal_1',
       'erster_ton',
       'pigment',
       'bohrkern',
       'jahresuhr',
       'webteppich',
       'fries',
-      'saal:saal_2',
-      'fluss',
-      'sternbild',
-      'plattenregal',
       'salon',
-      'saal:saal_3',
-      'relief',
+      'fluss',
+      'plattenregal',
       'die_fuenf:0',
       'die_fuenf:1',
       'die_fuenf:2',
@@ -69,8 +68,15 @@ describe('story plan', () => {
       'selbstportraet',
       'finissage',
     ]);
-    expect(plan.segments).toHaveLength(16);
-    expect(item('saal:saal_2')).toMatchObject({ numbers: [8, 9, 10, 11] });
+    expect(plan.segments).toEqual([...SHOWN_ORDER]);
+    expect(SHOWN_TOTAL).toBe(14);
+    // The plate number is the place in the walk, the same in every year.
+    expect(item('salon')).toMatchObject({ number: 8 });
+    expect(item('die_fuenf:3')).toMatchObject({ number: 11 });
+    expect(item('finissage')).toMatchObject({ number: 14 });
+    expect(displayNumber('fluss')).toBe(9);
+    expect(() => displayNumber('sternbild')).toThrow(/sternbild/);
+    expect(() => displayNumber('relief')).toThrow(/relief/);
     // The guess opens Die Fünf, before any rank is revealed; the countdown #5 … #2 follows.
     expect(item('die_fuenf:0')).toMatchObject({ guessBoard: true });
     for (const key of ['die_fuenf:1', 'die_fuenf:2', 'die_fuenf:3', 'die_fuenf:4']) expect(item(key)).toMatchObject({ guessBoard: false });
@@ -79,7 +85,6 @@ describe('story plan', () => {
     expect(() => dieFuenfRankAtStep(exhibition, 5)).toThrow(/step 5/);
     expect(dieFuenfStepOfRank(exhibition, 2)).toBe(4);
     expect(() => dieFuenfStepOfRank(exhibition, 1)).toThrow(/#1/);
-    expect(nativeItemId(item('saal:saal_3'))).toBe('saal_3');
     expect(nativeItemId(item('die_fuenf:2'))).toBe('die_fuenf');
   });
 
@@ -98,15 +103,19 @@ describe('story plan', () => {
     expect(dieFuenfStepOfRank(noOhrwurm, 2)).toBe(3);
   });
 
-  it('maps interstitials onto the next exhibit segment', () => {
-    expect(segmentIndexFor(plan, 1)).toBe(1);
+  it('maps the Die Fünf steps onto one progress segment', () => {
     expect(segmentIndexFor(plan, 0)).toBe(0);
-    expect(segmentIndexFor(plan, plan.items.length - 1)).toBe(15);
+    const board = plan.items.findIndex((entry) => entry.key === 'die_fuenf:0');
+    expect(segmentIndexFor(plan, board)).toBe(10);
+    expect(segmentIndexFor(plan, board + 4)).toBe(10);
+    expect(segmentIndexFor(plan, plan.items.length - 1)).toBe(13);
+    expect(() => segmentIndexFor(plan, plan.items.length)).toThrow();
   });
 
-  it('prints every available exhibit and names poster files', () => {
-    expect(printableExhibits(exhibition)).toHaveLength(16);
-    expect(posterFileName(2026, 7, 'fries', 'quadrat')).toBe('loggerythm-2026-07-fries-quadrat.png');
+  it('prints every shown picture and names poster files by their walk number', () => {
+    expect(printableExhibits(exhibition)).toEqual([...SHOWN_ORDER]);
+    expect(posterFileName(2026, 'fries', 'quadrat')).toBe('loggerythm-2026-07-fries-quadrat.png');
+    expect(posterFileName(2026, 'finissage', 'story')).toBe('loggerythm-2026-14-finissage-story.png');
   });
 });
 
@@ -215,12 +224,12 @@ describe('story reducer and gestures', () => {
     expect(() => storyReducer(plan, guessed, { type: 'guess', result: 'correct', guessedTrack: null })).toThrow(/guess board/);
   });
 
-  it('steps back over interstitials and replays with a new run', () => {
-    const afterHall = initialStoryState(2);
-    expect(storyReducer(plan, afterHall, { type: 'prev' }).index).toBe(0);
-    const replay = storyReducer(plan, { ...afterHall, run: 3, closed: false }, { type: 'replay' });
+  it('steps back one picture and replays with a new run', () => {
+    const second = initialStoryState(2);
+    expect(storyReducer(plan, second, { type: 'prev' }).index).toBe(1);
+    const replay = storyReducer(plan, { ...second, run: 3, closed: false }, { type: 'replay' });
     expect(replay).toMatchObject({ index: 0, run: 4 });
-    expect(() => storyReducer(plan, afterHall, { type: 'jump', index: 99 })).toThrow(/99/);
+    expect(() => storyReducer(plan, second, { type: 'jump', index: 99 })).toThrow(/99/);
   });
 
   it('classifies taps by third, long presses, and the downward close swipe', () => {
@@ -240,7 +249,16 @@ describe('formatting', () => {
     expect(formatDate('2025-03-14', 2026, 'en')).toContain('2025');
     expect(formatTime('2026-03-14T02:41:00')).toBe('02:41');
     expect(formatTime(161)).toBe('02:41');
-    expect(formatDuration(59 * 60, 'de')).toContain('59');
-    expect(editionLabel(exhibition, 'de')).toMatch(/^VORPREMIERE · STAND /);
+    // Short form for labels (mono), long form for sentences; minutes round like the web.
+    expect(formatDuration(912 * 3600 + 59, 'de')).toBe('912 Std.');
+    expect(formatDuration(6 * 3600 + 12 * 60, 'de')).toBe('6 Std. 12 Min.');
+    expect(formatDuration(47 * 60 + 30, 'de')).toBe('48 Min.');
+    expect(formatDuration(6 * 3600 + 12 * 60, 'en')).toBe('6 h 12 min');
+    expect(formatDurationLong(97 * 3600 + 1200, 'de')).toBe('97 Stunden');
+    expect(formatDurationLong(3600, 'de')).toBe('1 Stunde');
+    expect(formatDurationLong(4 * 3600 + 14 * 60, 'de')).toBe('4 Std. 14 Min.');
+    expect(formatDurationLong(70, 'de')).toBe('1 Minute');
+    expect(formatDurationLong(58 * 60, 'en')).toBe('58 minutes');
+    expect(editionLabel(exhibition, 'de')).toMatch(/^STAND \d/u);
   });
 });

@@ -39,6 +39,7 @@ from ..schemas.wrapped import WrappedUser
 from ..schemas.wrapped_exhibition import (
     AXIS_ORDER,
     EXHIBIT_ORDER,
+    EXHIBITION_REVISION,
     EXHIBITION_SCHEMA_VERSION,
     ExAlbum,
     ExAlbumFailure,
@@ -66,6 +67,9 @@ from ..schemas.wrapped_exhibition import (
     ExEra,
     ExErsterTon,
     ExFinissage,
+    ExSummary,
+    ExSummaryArtist,
+    ExSummaryTrack,
     ExFiveEntry,
     ExFluss,
     ExFries,
@@ -194,7 +198,7 @@ TRAIT_TEMPLATES: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
          "Only {raw}% after 10 pm – you listen by daylight."),
     ),
     "treue": (
-        ("{raw} % deiner Plays waren Wiederholungen.", "{raw}% of your plays were repeats."),
+        ("{raw} % deiner Wiedergaben waren Wiederholungen.", "{raw}% of your plays were repeats."),
         ("Nur {raw} % Wiederholungen – du ziehst weiter.", "Only {raw}% repeats – you keep moving."),
     ),
     "entdeckung": (
@@ -211,7 +215,7 @@ TRAIT_TEMPLATES: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
         ("Median {raw} BPM – du lässt dir Zeit.", "Median {raw} BPM – you take your time."),
     ),
     "wochenende": (
-        ("{raw} % deiner Plays fielen aufs Wochenende.", "{raw}% of your plays fell on weekends."),
+        ("{raw} % deiner Wiedergaben fielen aufs Wochenende.", "{raw}% of your plays fell on weekends."),
         ("Nur {raw} % am Wochenende – Musik ist dein Alltag.", "Only {raw}% on weekends – music is your everyday."),
     ),
 }
@@ -322,7 +326,7 @@ def _n(n: int, one_de: str, many_de: str, one_en: str, many_en: str) -> tuple[st
 
 def _needs(have: tuple[str, str], minimum: int) -> tuple[str, str]:
     return (
-        f"Erst {have[0]} – dieses Exponat braucht mindestens {minimum}.",
+        f"Erst {have[0]} – dieses Bild braucht mindestens {minimum}.",
         f"Only {have[1]} so far – this exhibit needs at least {minimum}.",
     )
 
@@ -431,6 +435,7 @@ class _Builder:
         self.artist_order: list[str] = []
         self.cover_failures: list[ExCoverFailure] = []
         self.artist_failures: list[ExArtistFailure] = []
+        self.artist_failure_keys: set[str] = set()
         self.album_failures: list[ExAlbumFailure] = []
 
     # --- refs ---
@@ -493,7 +498,7 @@ class _Builder:
             .order_by(Play.played_at.asc(), Play.id.asc())
         ).all()
         if not rows:
-            raise HTTPException(status_code=409, detail=f"Für {self.year} gibt es noch keine Plays.")
+            raise HTTPException(status_code=409, detail=f"Für {self.year} gibt es noch keine Wiedergaben.")
 
         rkey_cache: dict[tuple[str, str, str], str] = {}
         akey_cache: dict[tuple[str, str], str] = {}
@@ -897,6 +902,8 @@ class _Builder:
                     pigment_id=pig.pigment_id,
                     name_de=pig.name_de,
                     name_en=pig.name_en,
+                    plain_de=pig.plain_de,
+                    plain_en=pig.plain_en,
                     hex=pig.hex,
                     oklch=pig.oklch,
                     on_wall=ExPerWall(**pig.on_wall),
@@ -1494,8 +1501,8 @@ class _Builder:
             era=era,
         )
 
-    def ex_salon(self) -> ExSalon:
-        top = self.art_rank[:SALON_SIZE]
+    def load_pictures(self, top: list[_Art]) -> dict:
+        """Portraits for ``top``; each failure is recorded once per artist."""
         pictures = enrichment.load_artist_pictures(
             self.db,
             [
@@ -1506,14 +1513,54 @@ class _Builder:
             year=self.year,
             now_naive_utc=_naive_utc(self.now_utc),
         )
+        for a in top:
+            pic = pictures[a.key]
+            if pic.error is not None and a.key not in self.artist_failure_keys:
+                self.artist_failure_keys.add(a.key)
+                self.artist_failures.append(
+                    ExArtistFailure(
+                        artist_id=a.key if not a.key.startswith("name:") else "",
+                        name=self.latest_name[a.key][1],
+                        error=pic.error,
+                    )
+                )
+        return pictures
+
+    def ex_summary(self, salon: ExSalon | None) -> ExSummary:
+        top_arts = self.art_rank[:5]
+        if salon is not None:
+            pics = [(p.picture, p.picture_error) for p in salon.artists[: len(top_arts)]]
+        else:
+            loaded = self.load_pictures(top_arts)
+            pics = [(loaded[a.key].picture, loaded[a.key].error) for a in top_arts]
+        artists = [
+            ExSummaryArtist(
+                artist=self.aref(a.key),
+                rank=rank,
+                sec=a.sec,
+                plays=a.plays,
+                picture=pic,
+                picture_error=err,
+            )
+            for rank, (a, (pic, err)) in enumerate(zip(top_arts, pics), start=1)
+        ]
+        tracks = [
+            ExSummaryTrack(track=self.tref(r.key), rank=rank, plays=r.plays, sec=r.sec)
+            for rank, r in enumerate(self.rec_rank[:5], start=1)
+        ]
+        return ExSummary(
+            listening_min=self.listening_sec // 60,
+            peak_hour=self.peak_hour,
+            top_artists=artists,
+            top_tracks=tracks,
+        )
+
+    def ex_salon(self) -> ExSalon:
+        top = self.art_rank[:SALON_SIZE]
+        pictures = self.load_pictures(top)
         portraits = []
         for rank, a in enumerate(top, start=1):
             pic = pictures[a.key]
-            artist_id = a.key if not a.key.startswith("name:") else ""
-            if pic.error is not None:
-                self.artist_failures.append(
-                    ExArtistFailure(artist_id=artist_id, name=self.latest_name[a.key][1], error=pic.error)
-                )
             if rank == 1:
                 frame = "gold"
             else:
@@ -1773,7 +1820,7 @@ class _Builder:
             self.palette.source == "covers",
             "no_covers",
             (
-                "Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.",
+                "Keine deiner Wiedergaben hat ein Cover – ohne Cover gibt es keine Farben.",
                 "None of your plays has a cover – without covers there are no pigments.",
             ),
         ):
@@ -1781,7 +1828,7 @@ class _Builder:
         day_words = _n(active, "aktiver Tag", "aktive Tage", "active day", "active days")
         if gate("bohrkern", active >= 3, "too_few_active_days", _needs(day_words, 3)):
             payloads["bohrkern"] = self.ex_bohrkern()
-        play_words = _n(plays, "Play", "Plays", "play", "plays")
+        play_words = _n(plays, "Wiedergabe", "Wiedergaben", "play", "plays")
         if gate("jahresuhr", plays >= 30, "too_few_plays", _needs(play_words, 30)):
             payloads["jahresuhr"] = self.ex_jahresuhr()
         if gate("webteppich", active >= 7, "too_few_active_days", _needs(day_words, 7)):
@@ -1819,7 +1866,7 @@ class _Builder:
                 False,
                 "too_few_artists",
                 _needs(
-                    _n(star_artists, "Künstler mit mindestens zwei Plays", "Künstler mit mindestens zwei Plays",
+                    _n(star_artists, "Künstler mit mindestens zwei Wiedergaben", "Künstler mit mindestens zwei Wiedergaben",
                        "artist with at least two plays", "artists with at least two plays"),
                     8,
                 ),
@@ -1840,7 +1887,7 @@ class _Builder:
             "plattenregal",
             shelf_n >= 3,
             "too_few_albums",
-            _needs(_n(shelf_n, "Album mit mindestens drei Plays", "Alben mit mindestens drei Plays",
+            _needs(_n(shelf_n, "Album mit mindestens drei Wiedergaben", "Alben mit mindestens drei Wiedergaben",
                       "album with at least three plays", "albums with at least three plays"), 3),
         ):
             payloads["plattenregal"] = self.ex_plattenregal()
@@ -1859,7 +1906,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 (
-                    f"Nur {self.bpm_coverage_pct} % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).",
+                    f"Nur {self.bpm_coverage_pct} % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %).",
                     f"Only {self.bpm_coverage_pct}% of your plays have a measured tempo (needed: 25%).",
                 ),
             )
@@ -1869,7 +1916,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 _needs(
-                    _n(len(self.measured), "Play mit gemessenem Tempo", "Plays mit gemessenem Tempo",
+                    _n(len(self.measured), "Wiedergabe mit gemessenem Tempo", "Wiedergaben mit gemessenem Tempo",
                        "play with a measured tempo", "plays with a measured tempo"),
                     50,
                 ),
@@ -1880,7 +1927,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 (
-                    "Kein Feld aus Monat und Stunde hat mindestens 3 Plays mit gemessenem Tempo.",
+                    "Kein Feld aus Monat und Stunde hat mindestens 3 Wiedergaben mit gemessenem Tempo.",
                     "No month-and-hour cell has at least 3 plays with a measured tempo.",
                 ),
             )
@@ -1898,7 +1945,7 @@ class _Builder:
             "die_fuenf",
             five_n >= 3,
             "too_few_tracks",
-            _needs(_n(five_n, "Song mit mindestens zwei Plays", "Songs mit mindestens zwei Plays",
+            _needs(_n(five_n, "Song mit mindestens zwei Wiedergaben", "Songs mit mindestens zwei Wiedergaben",
                       "song with at least two plays", "songs with at least two plays"), 3),
         ):
             payloads["die_fuenf"] = self.ex_die_fuenf(first_ever)
@@ -1907,8 +1954,8 @@ class _Builder:
             top_plays >= 5,
             "too_few_plays",
             (
-                f"Dein meistgehörter Song hat erst {_n(top_plays, 'Play', 'Plays', 'play', 'plays')[0]}"
-                " – dieses Exponat braucht mindestens 5.",
+                f"Dein meistgehörter Song hat erst {_n(top_plays, 'Wiedergabe', 'Wiedergaben', 'play', 'plays')[0]}"
+                " – dieses Bild braucht mindestens 5.",
                 f"Your most-played song has only {_n(top_plays, 'Play', 'Plays', 'play', 'plays')[1]} so far"
                 " – this exhibit needs at least 5.",
             ),
@@ -1917,7 +1964,10 @@ class _Builder:
         vielfalt = self.klangvielfalt()
         if gate("selbstportraet", plays >= 50, "too_few_plays", _needs(play_words, 50)):
             payloads["selbstportraet"] = self.ex_selbstportraet("relief" in payloads, vielfalt)
-        payloads["finissage"] = ExFinissage(last=self.moment(self.plays[-1]))
+        payloads["finissage"] = ExFinissage(
+            last=self.moment(self.plays[-1]),
+            summary=self.ex_summary(payloads.get("salon")),
+        )
 
         exhibits = []
         for eid, number, hall in EXHIBIT_ORDER:
@@ -1987,6 +2037,7 @@ class _Builder:
         )
         return WrappedExhibition(
             schema_version=EXHIBITION_SCHEMA_VERSION,
+            revision=EXHIBITION_REVISION,
             snapshot_id="0" * 64,
             year=self.year,
             tz=self.tz,
@@ -2104,7 +2155,7 @@ def get_wrapped_exhibition_json(
             WrappedSnapshot.user_id == user.id,
             WrappedSnapshot.year == year,
             WrappedSnapshot.tz == tz,
-            WrappedSnapshot.schema_version == EXHIBITION_SCHEMA_VERSION,
+            WrappedSnapshot.schema_version == EXHIBITION_REVISION,
         )
     )
     if (
@@ -2142,7 +2193,7 @@ def get_wrapped_exhibition_json(
             WrappedSnapshot.user_id == user.id,
             WrappedSnapshot.year == year,
             WrappedSnapshot.tz == tz,
-            WrappedSnapshot.schema_version == EXHIBITION_SCHEMA_VERSION,
+            WrappedSnapshot.schema_version == EXHIBITION_REVISION,
         )
     )
     db.add(
@@ -2150,7 +2201,9 @@ def get_wrapped_exhibition_json(
             user_id=user.id,
             year=year,
             tz=tz,
-            schema_version=EXHIBITION_SCHEMA_VERSION,
+            # The column stores the payload revision: rows of an older
+            # revision lack newer fields and are never served again.
+            schema_version=EXHIBITION_REVISION,
             watermark_max_id=max_id,
             watermark_count=count,
             built_local_date=today_local,

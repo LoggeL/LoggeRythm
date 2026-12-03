@@ -28,6 +28,7 @@ const scene = await import("../src/lib/exhibition/scene.ts");
 const images = await import("../src/lib/exhibition/images.ts");
 const painters = await import("../src/lib/exhibition/painters/index.ts");
 const layout = await import("../src/lib/exhibition/layout.ts");
+const poster = await import("../src/lib/exhibition/poster.ts");
 const finissage = await import("../src/lib/exhibition/painters/finissage.ts");
 const { api, ApiError } = await import("../src/lib/api.ts");
 resolver.deregister();
@@ -112,15 +113,48 @@ test("decoder accepts the API sparse fixture; unavailable exhibits carry server 
   assert.equal(data.pigment, null);
   const webteppich = contract.getExhibitState(data, "webteppich");
   assert.equal(webteppich.reason, "too_few_active_days");
-  assert.equal(webteppich.detail_de, "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.");
+  assert.equal(webteppich.detail_de, "Erst 4 aktive Tage – dieses Bild braucht mindestens 7.");
 });
 
-test("sparse walk skips unavailable exhibits and empty halls", async () => {
+test("revision 2: summary and plain colour names decode; the summary follows the Salon and Die Fünf", async () => {
+  const data = contract.decodeWrappedExhibition(await load("full"));
+  assert.equal(data.revision, 2);
+  const s = data.finissage.summary;
+  assert.equal(s.listening_min, Math.floor(data.totals.listening_sec / 60));
+  assert.equal(s.peak_hour, data.jahresuhr.peak_hour);
+  assert.deepEqual(s.top_artists.map((a) => a.artist), data.salon.artists.slice(0, 5).map((p) => p.artist));
+  assert.deepEqual(s.top_tracks.map((t) => t.track), data.die_fuenf.entries.map((e) => e.track));
+  assert.equal(new Set(data.palette.pigments.map((p) => p.plain_de)).size, 5);
+  const sparse = contract.decodeWrappedExhibition(await load("sparse"));
+  assert.equal(sparse.salon, null);
+  assert.equal(sparse.finissage.summary.top_artists.length, 2);
+  assert.deepEqual(sparse.palette.pigments.map((p) => p.plain_de), ["Grau", "Dunkelgrau", "Hellgrau", "Schwarz", "Weiß"]);
+});
+
+test("an exhibition without revision (or an older one) fails loud with the revision message", async () => {
+  const raw = await load("full");
+  delete raw.revision;
+  assert.throws(
+    () => contract.decodeWrappedExhibition(raw),
+    (err) => err instanceof contract.ExhibitionContractError &&
+      err.message === "Hörjahr: Der Server liefert eine ältere Ausstellung (Revision fehlt); bitte später erneut laden.",
+  );
+  raw.revision = 1;
+  assert.throws(() => contract.decodeWrappedExhibition(raw), /Revision 1\)/);
+  const noSummary = await load("full");
+  delete noSummary.finissage.summary;
+  assert.throws(() => contract.decodeWrappedExhibition(noSummary), /finissage\.summary: missing field/);
+  const badPicture = await load("full");
+  badPicture.finissage.summary.top_artists[0].picture_error = "kaputt";
+  assert.throws(() => contract.decodeWrappedExhibition(badPicture), /exactly one of picture and picture_error/);
+});
+
+test("sparse walk skips unavailable pictures and keeps their fixed numbers", async () => {
   const data = contract.decodeWrappedExhibition(await load("sparse"));
   const seq = timeline.buildSequence(data);
   assert.deepEqual(
-    seq.map((i) => (i.kind === "hall" ? `${i.hall}:${i.numbers.join(",")}` : i.id)),
-    ["vernissage", "saal_1:2,4,7", "erster_ton", "bohrkern", "fries", "finissage"],
+    seq.map((i) => `${i.id}:${i.number}`),
+    ["vernissage:1", "erster_ton:2", "bohrkern:4", "fries:7", "finissage:14"],
   );
   assert.throws(() => timeline.sequenceIndexOf(seq, "salon"), /nicht verfügbar/);
 });
@@ -146,23 +180,36 @@ for (const name of Object.keys(FIXTURES)) {
       const frame = grid.computeFrame("story", 1080, { werkschild: true, footnoteLines: 2 });
       for (const wall of ["nacht", "tag", "pigment"]) {
         for (const item of timeline.buildSequence(data)) {
-          const key = item.kind === "hall" ? item.hall : item.id;
-          const step = item.kind === "hall" ? 0 : item.step;
-          const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step }));
-          const painter = painters.PAINTERS[key];
+          const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { wall, mode: "story", step: item.step }));
+          const painter = painters.PAINTERS[item.id];
           const copy = painter.copy(env);
           layout.werkLines(copy, data, env.opts);
           for (const p of [0, 0.35, 1]) painter.paint(fakeContext(), env, p);
         }
       }
+      // Every poster format, composed as the Druckstudio does (legend and footnotes narrow the art box).
+      const m = { width: (text, f) => Array.from(text).length * 0.55 * f.size, metrics: (f) => ({ ascent: 0.8 * f.size, descent: 0.2 * f.size }) };
+      for (const format of ["story", "quadrat", "hochformat", "a4"]) {
+        for (const item of timeline.buildSequence(data)) {
+          const opts = scene.defaultOptions(data, { mode: format === "story" ? "story" : "poster", step: item.step });
+          const comp = poster.compose(s, item.id, format, grid.FORMAT_SIZE[format][0], opts, m);
+          comp.painter.paint(fakeContext(), comp.env, 1);
+        }
+      }
       if (name === "sparse") {
         const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster" }));
-        assert.match(finissage.honestyNote(env), /TAKT: STANDARD – ZU WENIG TEMPODATEN/);
-        const catalog = finissage.catalogLines(env);
-        assert.equal(catalog.length, 15, "the Finissage catalog lists exhibits 01–15, available or not");
-        const salon = catalog[10];
-        assert.equal(salon.available, false);
-        assert.equal(salon.value, "IN RESTAURIERUNG – ERST 2 KÜNSTLER – DIESES EXPONAT BRAUCHT MINDESTENS 3.");
+        const small = finissage.smallPrint(env);
+        // The summary card's small print names only what the card itself shows: the cutoff and its
+        // two artist pictures that did not load. No method notes, no list of missing pictures.
+        assert.equal(small, "STAND 2. DEZEMBER 13:00 · 2 KÜNSTLERBILDER NICHT GELADEN");
+        // 20 minutes of music is never „0 Stunden“.
+        const [hoursTile] = finissage.finissageTiles(env);
+        assert.deepEqual([hoursTile.number, hoursTile.label, hoursTile.sub], ["20", "Minuten Musik", null]);
+        assert.equal(painters.PAINTERS.bohrkern.copy(env).display, "20 Minuten");
+        // Without counts the summary keeps four tiles; never a placeholder tile.
+        assert.equal(finissage.finissageTiles(env).length, 6);
+        const plain = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", zahlen: false }));
+        assert.equal(finissage.finissageTiles(plain).length, 4);
       }
     } finally {
       globalThis.OffscreenCanvas = previous.OffscreenCanvas;
@@ -174,13 +221,13 @@ for (const name of Object.keys(FIXTURES)) {
 
 test("409 (no plays in the year) reaches the page as ApiError 409 with the server's German detail", async (t) => {
   // Body exactly as api/app/routers/stats.py answers (§3.1).
-  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Für 2026 gibt es noch keine Plays." }, { status: 409 }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Für 2026 gibt es noch keine Wiedergaben." }, { status: 409 }));
   await assert.rejects(api.statsWrappedExhibition(2026, "Europe/Berlin"), (error) => {
     assert.ok(error instanceof ApiError);
     assert.equal(error.status, 409);
     // The page's empty state shows body.detail (app/wrapped/page.tsx detailOf).
-    assert.deepEqual(error.body, { detail: "Für 2026 gibt es noch keine Plays." });
-    assert.match(error.message, /Für 2026 gibt es noch keine Plays\./);
+    assert.deepEqual(error.body, { detail: "Für 2026 gibt es noch keine Wiedergaben." });
+    assert.match(error.message, /Für 2026 gibt es noch keine Wiedergaben\./);
     return true;
   });
 });

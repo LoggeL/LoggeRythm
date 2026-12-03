@@ -2,7 +2,7 @@ import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
 import { fmtInt } from "../format";
 import { spineHeightFactor, type Rect } from "../geometry";
-import { displayText, drawImageSlot, mono, setFont } from "../draw";
+import { displayText, drawImageSlot, measureMono, mono, setFont } from "../draw";
 import { inkOn, rgba } from "../color";
 import { fontSpec } from "../layout";
 import type { PaintEnv } from "../scene";
@@ -34,7 +34,8 @@ function spines(env: PaintEnv): Rect[] {
 }
 
 function coverRect(env: PaintEnv): Rect {
-  const side = 0.42 * env.A.w;
+  // Low art boxes (Quadrat): the cover stays well inside the box height.
+  const side = Math.min(0.42 * env.A.w, 0.62 * env.A.h);
   return { x: env.A.x + 0.04 * env.A.w, y: env.A.y + 0.02 * env.A.h, w: side, h: side };
 }
 
@@ -43,20 +44,29 @@ export const plattenregal: Painter = {
     const { data, opts } = env;
     const r = need(data.plattenregal, "plattenregal");
     const top = r.albums[0];
+    let display: string | null = null;
+    let title: string | null = null;
     let lead: string | null = null;
     if (!opts.abstrakt) {
+      title = t("regal.title", { album: top.title });
       lead = opts.zahlen
-        ? tn("regal.lead", top.plays, { album: top.title, artist: top.artist, plays: fmtInt(top.plays) })
-        : t("regal.leadPlain", { album: top.title, artist: top.artist });
+        ? tn("regal.lead", top.plays, { artist: top.artist, plays: fmtInt(top.plays) })
+        : t("regal.leadPlain", { artist: top.artist });
+    } else if (opts.zahlen) {
+      display = fmtInt(r.albums_count);
+      lead = t("regal.leadAbstract");
+    } else {
+      title = t("regal.titleAbstract");
     }
     const notes: string[] = [];
-    if (r.complete_count > 0) notes.push(tn("regal.complete", r.complete_count, { n: r.complete_count }));
-    if (r.durchgehoert && !opts.abstrakt) notes.push(t("regal.run", { album: r.albums[r.durchgehoert.album].title, runs: r.durchgehoert.runs }));
-    if (r.era && !opts.abstrakt) {
-      const oldest = r.albums.find((a) => a.release_year === r.era?.oldest);
-      if (!oldest) throw new Error(`Hörjahr: Plattenregal nennt ${r.era.oldest} als ältestes Jahr, aber kein Album hat es.`);
-      notes.push(t("regal.era", { album: oldest.title, year: oldest.release_year as number }));
+    if (opts.zahlen) {
+      notes.push(
+        r.complete_count > 0
+          ? t("regal.count", { albums_count: fmtInt(r.albums_count), complete: fmtInt(r.complete_count) })
+          : t("regal.countPlain", { albums_count: fmtInt(r.albums_count) }),
+      );
     }
+    if (r.durchgehoert && !opts.abstrakt) notes.push(t("regal.run", { album: r.albums[r.durchgehoert.album].title, runs: r.durchgehoert.runs }));
     const foot = imageFailureFootnote(env, [{ url: top.cover, label: top.title }]);
     const metaFails = data.diagnostics.album_meta_failed;
     const footnotes = foot ? [foot] : [];
@@ -70,16 +80,17 @@ export const plattenregal: Painter = {
     return {
       ...baseCopy("plattenregal"),
       eyebrow: t("regal.eyebrow"),
-      display: opts.zahlen ? fmtInt(r.albums_count) : null,
+      display,
       displayAnim: "odometer",
-      title: opts.zahlen ? null : "Plattenregal",
+      title,
       lead,
       notes,
+      legend: t("regal.legend"),
       material: t("regal.material", { albums_count: fmtInt(r.albums_count) }),
       masse: t("regal.masse", { n: r.albums.length }),
       footnotes,
       windows: { eyebrow: [0.6, 0.8], display: [0.6, 0.85], title: [0.6, 0.85], lead: [0.8, 1], notes: [0.85, 1], werk: [0.85, 1] },
-      alt: altText("plattenregal", [`${fmtInt(r.albums_count)} Alben.`, lead, ...notes]),
+      alt: altText("plattenregal", [t("regal.eyebrow") + ":", display ? `${display}.` : title, lead, ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -138,24 +149,33 @@ export const plattenregal: Painter = {
         ctx.restore();
       }
       if (labelA > 0) {
-        // vertical title
+        // Depth „6/11“ runs up from the foot of the spine, the title above it.
+        const depth = `${album.distinct_played}/${album.track_count ?? "?"}`;
+        const depthSize = Math.max(20, Math.min(24, (0.8 * rect.w) / u));
+        const depthW = measureMono(ctx, env, depth, depthSize);
+        ctx.save();
+        ctx.translate(x + rect.w / 2 + depthSize * 0.36 * u, rect.y + rect.h - 10 * u);
+        ctx.rotate(-Math.PI / 2);
+        mono(ctx, env, depth, 0, 0, { size: depthSize, color: ink, alpha: labelA * 0.9 });
+        ctx.restore();
         if (!opts.abstrakt) {
           const size = Math.min(44 * u, 0.7 * rect.w * 0.82);
-          const maxLen = rect.h - 64 * u;
-          ctx.save();
-          ctx.globalAlpha = labelA;
-          ctx.translate(x + rect.w / 2 + size * 0.32, rect.y + rect.h - 40 * u);
-          ctx.rotate(-Math.PI / 2);
-          setFont(ctx, env, fontSpec("title", u, size));
-          let title = album.title;
-          while (title.length > 2 && ctx.measureText(title).width > maxLen) title = title.slice(0, -1);
-          if (title !== album.title) title = `${title.trimEnd()}…`;
-          ctx.fillStyle = ink;
-          ctx.fillText(title, 0, 0);
-          ctx.restore();
+          const start = rect.y + rect.h - 10 * u - depthW - 18 * u;
+          const maxLen = start - rect.y - (album.complete ? 40 * u : 14 * u);
+          if (size >= 18 * u && maxLen > 40 * u) {
+            ctx.save();
+            ctx.globalAlpha = labelA;
+            ctx.translate(x + rect.w / 2 + size * 0.32, start);
+            ctx.rotate(-Math.PI / 2);
+            setFont(ctx, env, fontSpec("title", u, size));
+            let title = album.title;
+            while (title.length > 2 && ctx.measureText(`${title}…`).width > maxLen) title = title.slice(0, -1);
+            if (title !== album.title) title = `${title.trimEnd()}…`;
+            ctx.fillStyle = ink;
+            ctx.fillText(title, 0, 0);
+            ctx.restore();
+          }
         }
-        const depth = `${album.distinct_played}/${album.track_count ?? "?"}`;
-        mono(ctx, env, depth, x + rect.w / 2, rect.y + rect.h - 4 * u, { size: Math.min(14, rect.w / u / 3.2), color: ink, align: "center", alpha: labelA * 0.85 });
         if (album.complete) {
           const sx = x + rect.w / 2;
           const sy = rect.y + 20 * u;

@@ -154,6 +154,9 @@ export interface ExPigment {
   pigment_id: string;
   name_de: string;
   name_en: string;
+  /** Everyday colour word („Blau“, „Hellblau“), unique across the five pigments (revision 2). */
+  plain_de: string;
+  plain_en: string;
   hex: string;
   oklch: [number, number, number];
   on_wall: ExPerWall;
@@ -557,8 +560,37 @@ export interface ExSelbstportraet {
   traits: [ExTrait, ExTrait, ExTrait];
 }
 
+export interface ExSummaryArtist {
+  artist: number;
+  rank: number;
+  sec: number;
+  plays: number;
+  /** Exactly one of picture and picture_error is set. */
+  picture: string | null;
+  picture_error: string | null;
+}
+
+export interface ExSummaryTrack {
+  track: number;
+  rank: number;
+  plays: number;
+  sec: number;
+}
+
+/** The at-a-glance year card of the Finissage (revision 2), present for every user. */
+export interface ExSummary {
+  /** totals.listening_sec // 60 */
+  listening_min: number;
+  peak_hour: number;
+  /** Salon order (sec desc, plays desc), at most five. */
+  top_artists: ExSummaryArtist[];
+  /** Die Fünf / Ohrwurm order (plays desc, sec desc), at most five, no ≥2-plays filter. */
+  top_tracks: ExSummaryTrack[];
+}
+
 export interface ExFinissage {
   last: ExMoment;
+  summary: ExSummary;
 }
 
 export interface ExCoverFailure {
@@ -609,6 +641,8 @@ export interface ExUser {
 
 export interface WrappedExhibition {
   schema_version: 1;
+  /** Payload revision (additive fields within schema_version 1); this client needs ≥ 2. */
+  revision: number;
   snapshot_id: string;
   year: number;
   tz: string;

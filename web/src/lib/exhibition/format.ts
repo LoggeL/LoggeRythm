@@ -1,4 +1,5 @@
 /** Number, date and text formatting of the Hörjahr exhibition (spec §4.3, German). */
+import { t } from "./strings";
 
 export const MONTHS_DE = [
   "Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -29,18 +30,59 @@ export function fmtDecimal(value: number, digits = 1): string {
   return new Intl.NumberFormat("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 }
 
-/** Durations: ≥ 10 h → „912 h“, ≥ 1 h → „6 h 12 min“, else „47 min“. */
+/**
+ * Short durations for labels: ≥ 10 h → „912 Std.“, ≥ 1 h → „6 Std. 12 Min.“, else „47 Min.“.
+ * Mono labels uppercase them („912 STD.“).
+ */
 export function fmtDuration(sec: number): string {
   assertFinite(sec, "Dauer");
   if (sec < 0) throw new Error(`Hörjahr-Format: negative Dauer (${sec}).`);
   const totalMin = Math.round(sec / 60);
-  if (sec >= 36000) return `${fmtInt(Math.round(sec / 3600))} h`;
+  if (sec >= 36000) return `${fmtInt(Math.round(sec / 3600))} Std.`;
   if (totalMin >= 60) {
     const h = Math.floor(totalMin / 60);
     const min = totalMin % 60;
-    return min === 0 ? `${h} h` : `${h} h ${min} min`;
+    return min === 0 ? `${h} Std.` : `${h} Std. ${min} Min.`;
   }
-  return `${totalMin} min`;
+  return `${totalMin} Min.`;
+}
+
+/**
+ * Durations in sentences: ≥ 10 h → „97 Stunden“, ≥ 1 h → „4 Std. 14 Min.“ (whole hours:
+ * „4 Stunden“), else „58 Minuten“; singular „1 Stunde“, „1 Minute“.
+ */
+export function fmtDurationLong(sec: number): string {
+  assertFinite(sec, "Dauer");
+  if (sec < 0) throw new Error(`Hörjahr-Format: negative Dauer (${sec}).`);
+  const totalMin = Math.round(sec / 60);
+  const hours = (h: number) => `${fmtInt(h)} ${h === 1 ? "Stunde" : "Stunden"}`;
+  if (sec >= 36000) return hours(Math.round(sec / 3600));
+  if (totalMin >= 60) {
+    const h = Math.floor(totalMin / 60);
+    const min = totalMin % 60;
+    return min === 0 ? hours(h) : `${h} Std. ${min} Min.`;
+  }
+  return `${totalMin} ${totalMin === 1 ? "Minute" : "Minuten"}`;
+}
+
+/**
+ * Listening time as one headline figure: whole minutes below an hour („20 Minuten“), else
+ * rounded hours („283 Stunden“ for 282.6 h; Android `LoggeRythmWrappedFormat.listening` rounds
+ * the same way). Never „0 Stunden“.
+ */
+export function listeningAmount(sec: number): { n: number; unit: "hours" | "minutes" } {
+  assertFinite(sec, "Hörzeit");
+  if (sec < 0) throw new Error(`Hörjahr-Format: negative Hörzeit (${sec}).`);
+  const minutes = Math.round(sec / 60);
+  if (minutes < 60) return { n: minutes, unit: "minutes" };
+  return { n: Math.round(sec / 3600), unit: "hours" };
+}
+
+/** Listening time in a sentence: „283 Stunden“, „1 Stunde“, „20 Minuten“, „1 Minute“. */
+export function fmtListening(sec: number): string {
+  const { n, unit } = listeningAmount(sec);
+  if (unit === "minutes") return `${fmtInt(n)} ${n === 1 ? "Minute" : "Minuten"}`;
+  return `${fmtInt(n)} ${n === 1 ? "Stunde" : "Stunden"}`;
 }
 
 /** Whole hours, for display numerals: `3283200` → „912“. */
@@ -125,9 +167,10 @@ export function monthShort(month: number): string {
   return name;
 }
 
-export function editionLabel(edition: "vorpremiere" | "jahresausgabe", cutoffLocal: string, year: number): string {
-  if (edition === "jahresausgabe") return "JAHRESAUSGABE";
-  return `VORPREMIERE · STAND ${fmtDate(dateOfLocal(cutoffLocal), year).toUpperCase()}`;
+/** „STAND 2. DEZEMBER“ for a Vorpremiere; a Jahresausgabe carries no edition label (`null`). */
+export function editionLabel(edition: "vorpremiere" | "jahresausgabe", cutoffLocal: string, year: number): string | null {
+  if (edition === "jahresausgabe") return null;
+  return t("edition.preview", { date: fmtDate(dateOfLocal(cutoffLocal), year).toUpperCase() });
 }
 
 export function yearPhrase(edition: "vorpremiere" | "jahresausgabe", year: number): string {
@@ -137,9 +180,4 @@ export function yearPhrase(edition: "vorpremiere" | "jahresausgabe", year: numbe
 /** Two-digit exhibit number: 5 → „05“. */
 export function exhibitNo(n: number): string {
   return String(n).padStart(2, "0");
-}
-
-/** Roman hall numeral. */
-export function hallRoman(hall: "saal_1" | "saal_2" | "saal_3"): string {
-  return hall === "saal_1" ? "I" : hall === "saal_2" ? "II" : "III";
 }

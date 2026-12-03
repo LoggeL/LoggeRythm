@@ -74,7 +74,17 @@ export interface ExhibitionStoryProps {
 }
 
 function keyOf(item: StageItem): StageKey {
-  return item.kind === "hall" ? item.hall : item.id;
+  return item.id;
+}
+
+/**
+ * Smallest story text in frame pixels: 10 CSS px at the stage scale of this viewport,
+ * so art labels and legends stay legible on a phone.
+ */
+function storyMinTextPx(): number {
+  const stage = fitStage(window.innerWidth, window.innerHeight);
+  if (!(stage.w > 0)) throw new Error(`Hörjahr: Bühne ohne Breite (${window.innerWidth}×${window.innerHeight}).`);
+  return 10 / (stage.w / FW);
 }
 
 let uidCounter = 0;
@@ -85,7 +95,8 @@ function makeLayer(scene: Scene, sequence: StageItem[], index: number, startDela
   const key = keyOf(item);
   const opts = defaultOptions(scene.data, {
     mode: "story",
-    step: item.kind === "exhibit" ? item.step : 0,
+    minTextPx: storyMinTextPx(),
+    step: item.step,
     guessResult: key === "ohrwurm" ? guess.result : "none",
     guessedTrack: key === "ohrwurm" ? guess.track : null,
   });
@@ -146,7 +157,7 @@ function Scaled({ scale, children, interactive = false }: { scale: number; child
 export default function ExhibitionStory({ scene, startExhibit, reducedMotion, onClose, onOpenStudio, onOpenRundgang }: ExhibitionStoryProps) {
   const { data } = scene;
   const sequence = useMemo(() => buildSequence(data), [data]);
-  const exhibitsInWalk = useMemo(() => [...new Set(sequence.flatMap((i) => (i.kind === "exhibit" ? [i.id] : [])))], [sequence]);
+  const exhibitsInWalk = useMemo(() => [...new Set(sequence.map((i) => i.id))], [sequence]);
   const beat = beatMs(data.tempo_clock.bpm);
   const reduced = reducedMotion;
   const colors = scene.data.palette.walls[data.palette.default_wall];
@@ -230,25 +241,22 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
 
   const next = useCallback(() => {
     const current = activeLayer();
-    if (current.item.kind === "exhibit" && current.item.guessBoard) {
+    if (current.item.guessBoard) {
       guessRef.current = { result: "none", track: null };
     }
     const target = current.index + 1;
     if (target >= sequence.length) return;
-    const sameExhibit = current.item.kind === "exhibit" && sequence[target].kind === "exhibit" && keyOf(sequence[target]) === current.key;
+    const sameExhibit = keyOf(sequence[target]) === current.key;
     goTo(target, sameExhibit ? STEP_TRANSITION_MS : MOTION.chapterTransitionMs);
   }, [activeLayer, goTo, sequence]);
 
   const prev = useCallback(() => {
     const current = activeLayer();
-    let target = current.index - 1;
-    while (target > 0 && sequence[target].kind === "hall") target -= 1;
+    const target = current.index - 1;
     if (target < 0) return;
-    if (sequence[target].kind === "hall") target += 1;
-    if (target === current.index) return;
     const item = sequence[target];
-    if (item.kind === "exhibit" && item.guessBoard) guessRef.current = { result: "none", track: null };
-    const sameExhibit = current.item.kind === "exhibit" && item.kind === "exhibit" && item.id === current.key;
+    if (item.guessBoard) guessRef.current = { result: "none", track: null };
+    const sameExhibit = item.id === current.key;
     goTo(target, sameExhibit ? STEP_TRANSITION_MS : MOTION.chapterTransitionMs);
   }, [activeLayer, goTo, sequence]);
 
@@ -262,7 +270,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
   const onGuess = useCallback(
     (result: GuessResult, track: number | null) => {
       const current = activeLayer();
-      if (current.item.kind !== "exhibit" || !current.item.guessBoard) {
+      if (!current.item.guessBoard) {
         throw new Error(`Hörjahr: Tipp außerhalb des Rateboards (Schritt ${current.index}).`);
       }
       guessRef.current = { result, track };
@@ -369,19 +377,15 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
       if (current) {
         const { clock, item, key } = current;
         const dwell = dwellMs(key, data.tempo_clock.bpm, {
-          guessBoard: item.kind === "exhibit" && item.guessBoard,
+          guessBoard: item.guessBoard,
           reducedMotion: reduced,
         });
-        const exhibitIdx = item.kind === "exhibit" ? exhibitsInWalk.indexOf(item.id) : -1;
-        const nextExhibitIdx = item.kind === "hall" ? exhibitsInWalk.indexOf(keyOf(sequence[current.index + 1]) as ExhibitId) : -1;
-        let fraction = 0;
-        if (item.kind === "exhibit") {
-          const within = dwell !== null ? Math.min(1, clock.itemElapsed() / dwell) : clock.progress();
-          fraction = (item.step + within) / item.steps;
-        }
+        const exhibitIdx = exhibitsInWalk.indexOf(item.id);
+        const within = dwell !== null ? Math.min(1, clock.itemElapsed() / dwell) : clock.progress();
+        const fraction = (item.step + within) / item.steps;
         barRefs.current.forEach((bar, i) => {
           if (!bar) return;
-          const fill = item.kind === "exhibit" ? (i < exhibitIdx ? 1 : i === exhibitIdx ? fraction : 0) : i < nextExhibitIdx ? 1 : 0;
+          const fill = i < exhibitIdx ? 1 : i === exhibitIdx ? fraction : 0;
           bar.style.transform = `scaleX(${fill.toFixed(4)})`;
         });
         if (key === "finissage" && clock.progress() >= 0.85) setActionsShown(true);
@@ -391,7 +395,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [data, reduced, exhibitsInWalk, sequence]);
+  }, [data, reduced, exhibitsInWalk]);
 
   // ----------------------------------------------------------------- stage --
   const stage = fitStage(view.w, view.h);
@@ -525,21 +529,21 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
   const onParticlesUnavailable = useCallback((message: string) => setParticleNote(message), []);
 
   // ----------------------------------------------------------------- share --
-  const shareSignatur = async () => {
-    setStatus({ kind: "info", text: "Signatur wird vorbereitet …" });
+  const shareOverview = async () => {
+    setStatus({ kind: "info", text: "Übersicht wird vorbereitet …" });
     try {
       const opts = defaultOptions(data, { mode: "poster" });
       const blob = await canvasToPng(renderPosterCanvas(scene, "finissage", "story", opts));
       const name = posterFileName(data, "finissage", "story");
       if (canShareFiles()) {
-        const shared = await shareFiles([new File([blob], name, { type: "image/png" })], t("finissage.title", { year: data.year }));
+        const shared = await shareFiles([new File([blob], name, { type: "image/png" })], t("share.text", { year: data.year }));
         setStatus(shared ? { kind: "info", text: "Geteilt." } : null);
       } else {
         downloadBlob(blob, name);
         setStatus({ kind: "info", text: `Gespeichert als ${name}` });
       }
     } catch (error) {
-      console.error("Hörjahr: Signatur teilen fehlgeschlagen:", error);
+      console.error("Hörjahr: Übersicht teilen fehlgeschlagen:", error);
       setStatus({ kind: "error", text: `Teilen fehlgeschlagen: ${errorMessage(error)}` });
     }
   };
@@ -549,7 +553,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
   const hitBox = hit ? tooltipBox(hit, active.comp) : null;
   const isFinissage = active.key === "finissage";
   const actionsRect = isFinissage ? finissageActionsRect(active.comp.env) : null;
-  const showGuess = active.item.kind === "exhibit" && active.item.guessBoard;
+  const showGuess = active.item.guessBoard;
 
   const content = (
     <div
@@ -681,7 +685,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
                 <FinissageButton primary colors={colors} onClick={() => onOpenStudio("finissage")}>
                   {t("finissage.actionStudio")}
                 </FinissageButton>
-                <FinissageButton colors={colors} onClick={() => void shareSignatur()}>
+                <FinissageButton colors={colors} onClick={() => void shareOverview()}>
                   {t("finissage.actionShare")}
                 </FinissageButton>
                 <FinissageButton colors={colors} onClick={restart}>
@@ -694,7 +698,7 @@ export default function ExhibitionStory({ scene, startExhibit, reducedMotion, on
             )}
           </Scaled>
 
-          {/* Progress: one segment per exhibit in the walk; halls are not counted. */}
+          {/* Progress: one segment per picture in the walk. */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute flex gap-[3px]"

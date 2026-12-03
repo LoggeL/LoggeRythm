@@ -1,6 +1,6 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { fmtDate, fmtDuration, fmtInt } from "../format";
+import { fmtDate, fmtInt } from "../format";
 import { rillenNotchLength, rillenPoint, type Rect } from "../geometry";
 import { blurredImage, displayText, drawCropped, drawImageSlot, mono } from "../draw";
 import { rgba } from "../color";
@@ -96,18 +96,21 @@ export const dieFuenf: Painter = {
     const track = data.tracks[e.track];
     const since = fmtDate(e.first_local.slice(0, 10), data.year);
     const notes = [
-      opts.zahlen ? tn("fuenf.stats", e.plays, { plays: fmtInt(e.plays), dur: fmtDuration(e.sec), date: since }) : t("fuenf.statsNoNumbers", { date: since }),
+      opts.zahlen ? tn("fuenf.stats", e.plays, { plays: fmtInt(e.plays), date: since }) : t("fuenf.statsNoNumbers", { date: since }),
     ];
     if (opts.zahlen) notes.push(t("fuenf.binge", { n: e.binge.plays, date: fmtDate(e.binge.date, data.year) }));
+    const eyebrow = t("fuenf.eyebrow", { rank: e.rank });
     const title = opts.abstrakt ? `#${e.rank}` : track.title;
     const lead = opts.abstrakt ? null : track.artist;
     return {
       ...base,
+      eyebrow,
       title,
       lead,
       notes,
-      windows: { title: [0.75, 0.9], lead: [0.8, 1], notes: [0.85, 1], werk: [0.75, 1] },
-      alt: altText("die_fuenf", [`#${e.rank}:`, opts.abstrakt ? null : `„${track.title}“ von ${track.artist}.`, ...notes]),
+      legend: t("fuenf.legend"),
+      windows: { eyebrow: [0.7, 0.85], title: [0.75, 0.9], lead: [0.8, 1], notes: [0.85, 1], werk: [0.75, 1] },
+      alt: altText("die_fuenf", [eyebrow + ":", opts.abstrakt ? null : `„${track.title}“ von ${track.artist}.`, ...notes]),
     };
   },
   paint(ctx, env, p) {
@@ -141,7 +144,7 @@ export const dieFuenf: Painter = {
         ctx.fillStyle = rgba("#000000", 0.18);
         ctx.fillRect(r.x, r.y, r.w, r.h);
         displayText(ctx, env, "?", r.x + r.w / 2, r.y + r.h / 2 + 34 * u, { size: 110, weight: 300, condensed: true, color: "#F1ECE3", align: "center" });
-        mono(ctx, env, GUESS_LABELS[i], r.x + 14 * u, r.y + 30 * u, { size: 20, color: "#F1ECE3" });
+        mono(ctx, env, GUESS_LABELS[i], r.x + 16 * u, r.y + 36 * u, { size: 26, color: "#F1ECE3" });
         ctx.restore();
       });
       return;

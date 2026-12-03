@@ -10,6 +10,7 @@ import { opacity as themeOpacity, spacing } from '../../theme';
 import {
   FORMAT_SIZE,
   dieFuenfStepOfRank,
+  displayNumber,
   exhibitTitle,
   printableExhibits,
   type RenderOptions,
@@ -23,6 +24,11 @@ export const STUDIO_FORMATS: readonly StoryFormat[] = ['story', 'quadrat', 'hoch
 export const STUDIO_WALLS: readonly WallId[] = ['nacht', 'tag', 'pigment'];
 export const STUDIO_TOGGLES = ['werkschild', 'zahlen', 'name', 'abstrakt'] as const;
 export type StudioToggle = (typeof STUDIO_TOGGLES)[number];
+/** Spoken explanation of the less obvious toggles (catalog keys). */
+const TOGGLE_HINTS: Partial<Record<StudioToggle, string>> = {
+  werkschild: 'chrome.option.werkschildHint',
+  zahlen: 'chrome.option.zahlenHint',
+};
 
 export interface StudioSettings {
   exhibit: ExhibitId;
@@ -92,6 +98,7 @@ function Choice({
   label,
   selected,
   role,
+  hint,
   ink,
   muted,
   bg,
@@ -101,6 +108,7 @@ function Choice({
   label: string;
   selected: boolean;
   role: 'radio' | 'switch';
+  hint?: string;
   ink: string;
   muted: string;
   bg: string;
@@ -112,6 +120,7 @@ function Choice({
       accessibilityRole={role}
       accessibilityState={role === 'radio' ? { selected } : { checked: selected }}
       accessibilityLabel={label}
+      accessibilityHint={hint}
       onPress={onPress}
       style={({ pressed }) => [
         styles.choice,
@@ -268,6 +277,7 @@ export function PosterStudioView({
               label={t(`chrome.option.${toggle}`)}
               selected={settings[toggle]}
               role="switch"
+              hint={TOGGLE_HINTS[toggle] === undefined ? undefined : t(TOGGLE_HINTS[toggle])}
               {...choice}
               onPress={() => onToggle(toggle)}
             />
@@ -338,19 +348,17 @@ function PosterStudioSession({ exhibition, snapshotId, locale, onClose }: Omit<P
   const insets = useSafeAreaInsets();
   const exhibits = useMemo(
     () =>
-      printableExhibits(exhibition).map((id) => {
-        const state = exhibition.exhibits.find((s) => s.id === id);
-        if (state === undefined) throw new Error(`Druckstudio: no exhibit state for ${id}`);
-        return { id, number: state.number };
-      }),
+      // Fixed walk numbers (01–14), the same on the story plate and the poster file name.
+      printableExhibits(exhibition).map((id) => ({ id, number: displayNumber(id) })),
     [exhibition],
   );
-  // Defaults match the web Druckstudio (§7.4): the Finissage on the exhibition's own wall.
+  // Defaults match the web Druckstudio (§7.4): the Finissage on the exhibition's own wall,
+  // the Museumsschild off (only the small plate) until someone wants the full museum label.
   const [settings, setSettings] = useState<StudioSettings>(() => ({
     exhibit: 'finissage',
     format: 'story',
     wall: exhibition.palette.default_wall,
-    werkschild: true,
+    werkschild: false,
     zahlen: true,
     name: true,
     abstrakt: false,

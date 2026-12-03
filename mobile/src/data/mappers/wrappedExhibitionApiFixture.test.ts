@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { buildStoryPlan, guessCandidates, printableExhibits } from '../../wrapped/exhibitionModel';
+import { SHOWN_ORDER, buildStoryPlan, guessCandidates, printableExhibits } from '../../wrapped/exhibitionModel';
 import { absolutizeExhibitionImageUrls, decodeWrappedExhibition } from './wrappedExhibition';
 
 /**
@@ -48,17 +48,14 @@ describe('API Hörjahr fixtures', () => {
     expect(ex.exhibits.every((state) => state.available)).toBe(true);
     expect(ex.palette.source).toBe('covers');
     const plan = buildStoryPlan(ex);
-    expect(plan.segments).toHaveLength(16);
-    expect(plan.items.filter((item) => item.kind === 'saal').map((item) => item.hall)).toEqual([
-      'saal_1',
-      'saal_2',
-      'saal_3',
-    ]);
+    // The walk shows 14 pictures (Sternbild and Relief retired) and no hall interstitials.
+    expect(plan.segments).toEqual([...SHOWN_ORDER]);
+    expect(plan.items.every((item) => item.kind === 'exhibit')).toBe(true);
     expect(guessCandidates(ex).map((c) => c.rank)).toEqual([5, 1, 2]);
-    expect(printableExhibits(ex)).toHaveLength(16);
+    expect(printableExhibits(ex)).toEqual([...SHOWN_ORDER]);
   });
 
-  it('decodes the sparse API fixture: unavailable exhibits are skipped, empty halls dropped', () => {
+  it('decodes the sparse API fixture: unavailable exhibits are skipped, numbers stay fixed', () => {
     const ex = decodeWrappedExhibition(load('sparse'));
     expect(ex.palette.source).toBe('monochrome');
     expect(ex.tempo_clock).toEqual({ bpm: 60, source: 'default', coverage_pct: 0 });
@@ -66,16 +63,9 @@ describe('API Hörjahr fixtures', () => {
     expect(ex.die_fuenf).toBeNull();
     const plan = buildStoryPlan(ex);
     expect(plan.segments).toEqual(['vernissage', 'erster_ton', 'bohrkern', 'fries', 'finissage']);
-    expect(plan.items.map((item) => item.key)).toEqual([
-      'vernissage',
-      'saal:saal_1',
-      'erster_ton',
-      'bohrkern',
-      'fries',
-      'finissage',
-    ]);
-    const saal = plan.items[1];
-    expect(saal.kind === 'saal' ? saal.numbers : null).toEqual([2, 4, 7]);
+    expect(plan.items.map((item) => item.key)).toEqual(['vernissage', 'erster_ton', 'bohrkern', 'fries', 'finissage']);
+    // A missing picture leaves a gap in the numbering instead of renumbering the walk.
+    expect(plan.items.map((item) => item.number)).toEqual([1, 2, 4, 7, 14]);
     expect(printableExhibits(ex)).toEqual(plan.segments);
     const unavailable = ex.exhibits.filter((state) => !state.available);
     expect(unavailable).toHaveLength(11);

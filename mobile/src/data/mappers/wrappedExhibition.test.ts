@@ -42,6 +42,34 @@ describe('decodeWrappedExhibition', () => {
     expect(() => decodeWrappedExhibition(mutated((root) => delete root.year))).toThrow(/year/);
   });
 
+  it('decodes the revision-2 summary and plain colour names', () => {
+    const ex = decodeWrappedExhibition(fixture());
+    expect(ex.revision).toBe(2);
+    const s = ex.finissage.summary;
+    expect(s.top_artists.map((a) => a.artist)).toEqual(ex.salon?.artists.slice(0, 5).map((p) => p.artist));
+    expect(s.top_tracks.map((t) => t.track)).toEqual(ex.die_fuenf?.entries.map((e) => e.track));
+    expect(s.listening_min).toBe(Math.floor(ex.totals.listening_sec / 60));
+    expect(ex.palette.pigments.map((p) => p.plain_de)).toEqual(['Hellblau', 'Orange', 'Gelb', 'Dunkelblau', 'Beige']);
+  });
+
+  it('fails loud on an exhibition of an older revision', () => {
+    const message = 'Hörjahr: Der Server liefert eine ältere Ausstellung (Revision fehlt); bitte später erneut laden.';
+    expect(() => decodeWrappedExhibition(mutated((root) => delete root.revision))).toThrow(message);
+    expect(() => decodeWrappedExhibition(mutated((root) => delete root.revision))).toThrow(ExhibitionContractError);
+    expect(() => decodeWrappedExhibition(mutated((root) => (root.revision = 1)))).toThrow(/Revision 1\)/);
+    expect(() => decodeWrappedExhibition(mutated((root) => delete obj(root.finissage).summary))).toThrow(
+      /finissage\.summary/,
+    );
+  });
+
+  it('rejects a summary artist with both picture and error', () => {
+    const broken = mutated((root) => {
+      const artists = obj(obj(root.finissage).summary).top_artists as Json[];
+      artists[0].picture_error = 'kaputt';
+    });
+    expect(() => decodeWrappedExhibition(broken)).toThrow(/exactly one of picture and picture_error/);
+  });
+
   it('rejects a wrong schema version', () => {
     expect(() => decodeWrappedExhibition(mutated((root) => (root.schema_version = 2)))).toThrow(/schema_version/);
   });

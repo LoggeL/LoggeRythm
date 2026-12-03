@@ -1,39 +1,54 @@
 import { EASE, win } from "../timeline";
 import { t, type StringKey } from "../strings";
 import { catmullRomClosed, selbstAxisAngle, selbstAxisRadius, selbstContourRadius } from "../geometry";
-import { line, mono } from "../draw";
+import { fitMono, line, measureMono, mono, wrapMono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, dist, need, type Painter } from "./common";
 
+/** Centre and radius: the axis labels (name + value, up to 38u below the label radius 1.12·R) stay inside A. */
 function center(env: PaintEnv) {
-  const { A } = env;
-  return { cx: A.x + A.w / 2, cy: A.y + A.h / 2 + 10 * env.u, R: 0.4 * Math.min(A.w, A.h) };
+  const { A, u } = env;
+  const R = Math.min(0.4 * Math.min(A.w, A.h), (A.h / 2 - 38 * u) / 1.12);
+  if (R <= 0) throw new Error(`Hörjahr: Das Selbstporträt hat zu wenig Höhe (${Math.round(A.h / u)}u).`);
+  return { cx: A.x + A.w / 2, cy: A.y + A.h / 2, R };
 }
 
 export const selbstportraet: Painter = {
   copy(env) {
     const { data } = env;
     const s = need(data.selbstportraet, "selbstportraet");
-    const between = t("selbst.between", { archetype: s.archetype.name_de.toUpperCase(), neighbour: s.neighbour.name_de.toUpperCase() });
-    const traits = s.traits.map((tr) => tr.text_de);
+    const traits = s.traits.slice(0, 2).map((tr) => tr.text_de);
     return {
       ...baseCopy("selbstportraet"),
-      eyebrow: t("selbst.eyebrow", { year: data.year }),
+      eyebrow: t("selbst.eyebrow"),
       title: s.archetype.name_de,
       titleAnim: "letters",
       lead: s.archetype.meaning_de,
-      notes: [between, ...traits],
+      notes: traits,
+      legend: t("selbst.legend"),
       material: t("selbst.material"),
       masse: t("selbst.masse"),
       windows: { eyebrow: [0.1, 0.4], title: [0.75, 0.9], lead: [0.85, 1], notes: [0.88, 1], werk: [0.85, 1] },
-      alt: altText("selbstportraet", [`${s.archetype.name_de}.`, s.archetype.meaning_de, between + ".", ...traits]),
+      alt: altText("selbstportraet", [t("selbst.eyebrow") + ":", `${s.archetype.name_de}.`, s.archetype.meaning_de, ...traits]),
     };
   },
   paint(ctx, env, p) {
-    const { data, u, colors } = env;
+    const { data, u, colors, A } = env;
     const s = need(data.selbstportraet, "selbstportraet");
     const { cx, cy, R } = center(env);
+    // Half width of the top and bottom axis labels (centred): the corner labels stay clear of them.
+    const halfOf = (upper: boolean) => {
+      const k = s.axes.findIndex((_, i) => Math.abs(Math.cos(selbstAxisAngle(i))) < 0.2 && Math.sin(selbstAxisAngle(i)) < 0 === upper);
+      if (k < 0) return 0;
+      const axis = s.axes[k];
+      return Math.max(
+        measureMono(ctx, env, t(`selbst.axis.${axis.axis}` as StringKey), 26),
+        measureMono(ctx, env, axis.value === null ? t("selbst.notMeasured") : axis.raw_label_de.toUpperCase(), 24),
+      ) / 2;
+    };
+    const topHalf = halfOf(true);
+    const bottomHalf = halfOf(false);
     const focusAxis = env.opts.focus?.key.startsWith("axis-") && p >= 1 ? Number(env.opts.focus.key.slice(5)) : null;
 
     // Axes
@@ -52,11 +67,33 @@ export const selbstportraet: Painter = {
       ctx.arc(cx + Math.cos(a) * rk * Math.min(1, e * 1.2), cy + Math.sin(a) * rk * Math.min(1, e * 1.2), 3.5 * u, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      const lx = cx + Math.cos(a) * 1.12 * R;
+      const name = t(`selbst.axis.${axis.axis}` as StringKey);
+      const value = axis.value === null ? t("selbst.notMeasured") : axis.raw_label_de.toUpperCase();
+      const cos = Math.cos(a);
+      if (Math.abs(cos) > 0.5) {
+        // The side axes reach almost to the art box's edge: their labels move into the corners
+        // (on the row of the top or bottom axis label) with a leader line to the axis tip.
+        const right = cos > 0;
+        const upper = Math.sin(a) < 0;
+        const lx = right ? A.x + A.w : A.x;
+        const ly = upper ? cy - 1.12 * R : cy + 1.12 * R;
+        const align: CanvasTextAlign = right ? "right" : "left";
+        const width = A.w / 2 - (upper ? topHalf : bottomHalf) - 24 * u;
+        const lines = [name, ...wrapMono(ctx, env, value, width, 24).slice(0, 2)];
+        lines.forEach((text, li) => {
+          mono(ctx, env, li === 0 ? text : fitMono(ctx, env, text, width, 24), lx, ly + li * 32 * u, { size: li === 0 ? 26 : 24, color: li === 0 ? colors.ink : colors.muted, align, alpha: e });
+        });
+        const blockW = Math.max(...lines.map((text, li) => measureMono(ctx, env, text, li === 0 ? 26 : 24)));
+        const fromX = right ? lx - blockW / 2 : lx + blockW / 2;
+        const fromY = upper ? ly + (lines.length - 1) * 32 * u + 14 * u : ly - 30 * u;
+        line(ctx, fromX, fromY, cx + cos * 1.04 * R, cy + Math.sin(a) * 1.04 * R, 1 * u, rgba(colors.muted, 0.5 * e));
+        return;
+      }
+      const lx = cx + cos * 1.12 * R;
       const ly = cy + Math.sin(a) * 1.12 * R;
-      const align: CanvasTextAlign = Math.abs(Math.cos(a)) < 0.2 ? "center" : Math.cos(a) > 0 ? "left" : "right";
-      mono(ctx, env, t(`selbst.axis.${axis.axis}` as StringKey), lx, ly, { size: 20, color: colors.ink, align, alpha: e });
-      mono(ctx, env, axis.value === null ? t("selbst.notMeasured") : axis.raw_label_de.toUpperCase(), lx, ly + 26 * u, { size: 15, color: colors.muted, align, alpha: e });
+      const align: CanvasTextAlign = Math.abs(cos) < 0.2 ? "center" : cos > 0 ? "left" : "right";
+      mono(ctx, env, name, lx, ly, { size: 26, color: colors.ink, align, alpha: e });
+      mono(ctx, env, value, lx, ly + 32 * u, { size: 24, color: colors.muted, align, alpha: e });
     });
 
     // 40 contours, five pigments from the outside in
@@ -85,7 +122,7 @@ export const selbstportraet: Painter = {
     if (focusAxis !== null) {
       const axis = s.axes[focusAxis];
       const lines = [t(`selbst.formula.${axis.axis}` as StringKey)];
-      mono(ctx, env, lines[0].toUpperCase(), cx, env.A.y + env.A.h - 4 * u, { size: 16, color: colors.ink, align: "center" });
+      mono(ctx, env, fitMono(ctx, env, lines[0].toUpperCase(), env.A.w, 24), cx, env.A.y + env.A.h - 4 * u, { size: 24, color: colors.ink, align: "center" });
     }
   },
   hit(env, x, y) {

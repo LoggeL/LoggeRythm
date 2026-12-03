@@ -1,5 +1,6 @@
 {
  "schema_version": 1,
+ "revision": 2,
  "snapshot_id": "c0ffee0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
  "year": 2026,
  "tz": "Europe/Berlin",
@@ -49,11 +50,13 @@
     "pigment_id": "azurit",
     "name_de": "Azurit",
     "name_en": "Azurite",
+    "plain_de": "Hellblau",
+    "plain_en": "Light blue",
     "hex": "#3C5A8C",
     "oklch": [
-     0.45,
-     0.09,
-     250
+     0.468,
+     0.0892,
+     260.16
     ],
     "on_wall": {
      "nacht": "#6F8FC4",
@@ -77,11 +80,13 @@
     "pigment_id": "siena_gebrannt",
     "name_de": "Siena gebrannt",
     "name_en": "Burnt Sienna",
+    "plain_de": "Orange",
+    "plain_en": "Orange",
     "hex": "#C2643B",
     "oklch": [
-     0.53,
-     0.09,
-     210
+     0.6063,
+     0.1324,
+     43.16
     ],
     "on_wall": {
      "nacht": "#D2774D",
@@ -105,11 +110,13 @@
     "pigment_id": "auripigment",
     "name_de": "Auripigment",
     "name_en": "Orpiment",
+    "plain_de": "Gelb",
+    "plain_en": "Yellow",
     "hex": "#E0B43A",
     "oklch": [
-     0.61,
-     0.09,
-     170
+     0.7888,
+     0.1424,
+     88.09
     ],
     "on_wall": {
      "nacht": "#E0B43A",
@@ -133,11 +140,13 @@
     "pigment_id": "indigo",
     "name_de": "Indigo",
     "name_en": "Indigo",
+    "plain_de": "Dunkelblau",
+    "plain_en": "Dark blue",
     "hex": "#22303F",
     "oklch": [
-     0.69,
-     0.09,
-     130
+     0.3035,
+     0.0332,
+     250.67
     ],
     "on_wall": {
      "nacht": "#6B7F96",
@@ -161,11 +170,13 @@
     "pigment_id": "silbergrau",
     "name_de": "Silbergrau",
     "name_en": "Silver Grey",
+    "plain_de": "Beige",
+    "plain_en": "Beige",
     "hex": "#D9D2C2",
     "oklch": [
-     0.77,
-     0.09,
-     90
+     0.865,
+     0.023,
+     87.16
     ],
     "on_wall": {
      "nacht": "#D9D2C2",
@@ -14894,8 +14905,8 @@
     "axis": "tempo",
     "value": 53,
     "raw": 112,
-    "raw_label_de": "112 BPM",
-    "raw_label_en": "112 BPM"
+    "raw_label_de": "Median 112 BPM",
+    "raw_label_en": "Median 112 BPM"
    },
    {
     "axis": "wochenende",
@@ -14922,7 +14933,7 @@
   "traits": [
    {
     "axis": "treue",
-    "text_de": "81 % deiner Plays waren Wiederholungen.",
+    "text_de": "81 % deiner Wiedergaben waren Wiederholungen.",
     "text_en": "81% of your plays were repeats."
    },
    {
@@ -14944,6 +14955,84 @@
    "day_index": 334,
    "minute_of_day": 724,
    "track": 10
+  },
+  "summary": {
+   "listening_min": 9493,
+   "peak_hour": 14,
+   "top_artists": [
+    {
+     "artist": 0,
+     "rank": 1,
+     "sec": 28800,
+     "plays": 120,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000000f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 1,
+     "rank": 2,
+     "sec": 27120,
+     "plays": 113,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000083f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 2,
+     "rank": 3,
+     "sec": 25440,
+     "plays": 106,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000106f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 3,
+     "rank": 4,
+     "sec": 23760,
+     "plays": 99,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/000189f00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    },
+    {
+     "artist": 4,
+     "rank": 5,
+     "sec": 22080,
+     "plays": 92,
+     "picture": "https://cdn-images.dzcdn.net/images/artist/00020cf00d/1000x1000-000000-80-0-0.jpg",
+     "picture_error": null
+    }
+   ],
+   "top_tracks": [
+    {
+     "track": 0,
+     "rank": 1,
+     "plays": 322,
+     "sec": 75992
+    },
+    {
+     "track": 1,
+     "rank": 2,
+     "plays": 144,
+     "sec": 52848
+    },
+    {
+     "track": 2,
+     "rank": 3,
+     "plays": 124,
+     "sec": 21948
+    },
+    {
+     "track": 4,
+     "rank": 4,
+     "plays": 100,
+     "sec": 29200
+    },
+    {
+     "track": 6,
+     "rank": 5,
+     "plays": 95,
+     "sec": 16150
+    }
+   ]
   }
  },
  "diagnostics": {

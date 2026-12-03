@@ -317,6 +317,8 @@ class PigmentColor:
     pigment_id: str
     name_de: str
     name_en: str
+    plain_de: str
+    plain_en: str
     lab: np.ndarray
     hex: str
     oklch: tuple[float, float, float]
@@ -384,6 +386,110 @@ def name_pigments(labs: list[np.ndarray]) -> list[int]:
     return names
 
 
+# Plain colour words for the copy („Blau“ rather than „Preußischblau“).
+_PLAIN_BASES: dict[str, str] = {
+    "Weiß": "White",
+    "Schwarz": "Black",
+    "Grau": "Grey",
+    "Rosa": "Rose",
+    "Rot": "Red",
+    "Braun": "Brown",
+    "Beige": "Beige",
+    "Orange": "Orange",
+    "Oliv": "Olive",
+    "Gelb": "Yellow",
+    "Grün": "Green",
+    "Türkis": "Turquoise",
+    "Blau": "Blue",
+    "Violett": "Violet",
+    "Lila": "Purple",
+    "Pink": "Pink",
+}
+# Modifiers per group size, applied in L-descending order (None = bare base name).
+_PLAIN_MODIFIERS: dict[int, tuple[str | None, ...]] = {
+    1: (None,),
+    2: ("Hell", "Dunkel"),
+    3: ("Hell", None, "Dunkel"),
+    4: ("Hell", None, "Dunkel", "Tief"),
+    5: ("Blass", "Hell", None, "Dunkel", "Tief"),
+}
+_PLAIN_MODIFIERS_EN = {"Hell": "Light", "Dunkel": "Dark", "Tief": "Deep", "Blass": "Pale"}
+
+
+def plain_base_name(L: float, c: float, h: float) -> str:
+    """German base colour word for an OKLCH colour (L 0–1, C, h in degrees)."""
+    if not (0.0 <= L <= 1.0) or c < 0 or not math.isfinite(h):
+        raise ValueError(f"Ungültige OKLCH-Farbe für Farbnamen: L={L}, C={c}, h={h}.")
+    # Dark colours read as coloured at lower chroma than light ones (navy is blue, not grey).
+    if c < (0.04 if L >= 0.45 else 0.025):
+        if c >= 0.015 and L >= 0.6 and 40 <= h % 360.0 < 110:
+            return "Beige"
+        if L >= 0.85:
+            return "Weiß"
+        if L <= 0.25:
+            return "Schwarz"
+        return "Grau"
+    h = h % 360.0
+    if h >= 345 or h < 10:  # pink and crimson
+        if L >= 0.6:
+            return "Rosa" if c < 0.12 or L >= 0.8 else "Pink"
+        if h >= 345 and L >= 0.5 and c >= 0.15:
+            return "Pink"
+        return "Rot" if c >= 0.08 else "Braun"
+    if h < 45:  # reds, browns, salmon
+        if L < 0.6 and c < 0.11:
+            return "Braun"
+        if c < 0.09:
+            return "Rosa" if h < 30 else "Beige"
+        if h < 38:
+            return "Rot"
+        return "Braun" if L < 0.55 else "Orange"
+    if h < 70:
+        if L >= 0.6 and c < 0.09:
+            return "Beige"
+        return "Braun" if L < 0.55 else "Orange"
+    if h < 110:
+        return "Oliv" if L < 0.55 else "Gelb"
+    if h < 165:
+        return "Grün"
+    if h < 215:
+        return "Türkis"
+    if h < 285:
+        return "Blau"
+    if h < 318:
+        return "Violett"
+    if L < 0.6:  # purple
+        return "Lila"
+    return "Rosa" if c < 0.12 or L >= 0.8 else "Pink"
+
+
+def plain_color_names(oklchs: list[tuple[float, float, float]]) -> list[tuple[str, str]]:
+    """(plain_de, plain_en) per colour, unique across the list.
+
+    Colours sharing a base word are ordered by lightness (descending) and get
+    the modifiers Hell/Dunkel/Tief/Blass („Hellblau“, „Dunkelblau“).
+    """
+    bases = [plain_base_name(*c) for c in oklchs]
+    names: list[tuple[str, str] | None] = [None] * len(oklchs)
+    for base in dict.fromkeys(bases):
+        members = sorted(
+            (i for i, b in enumerate(bases) if b == base), key=lambda i: (-oklchs[i][0], i)
+        )
+        modifiers = _PLAIN_MODIFIERS.get(len(members))
+        if modifiers is None:
+            raise ValueError(f"Zu viele Farben mit dem Grundnamen {base}: {len(members)}.")
+        base_en = _PLAIN_BASES[base]
+        for i, mod in zip(members, modifiers):
+            if mod is None:
+                names[i] = (base, base_en)
+            else:
+                names[i] = (f"{mod}{base.lower()}", f"{_PLAIN_MODIFIERS_EN[mod]} {base_en.lower()}")
+    result = [n for n in names if n is not None]
+    if len(result) != len(oklchs) or len({de for de, _ in result}) != len(result):
+        raise ValueError(f"Farbnamen nicht eindeutig: {result}.")
+    return result
+
+
 def clamp_for_wall(lab: np.ndarray, wall: str, wall_bg: str, target: float) -> str:
     """Step L by 0.005 (toward 1 on dark walls, toward 0 on the tag wall) until
     ``target`` contrast against ``wall_bg`` is met; chroma is bisected down
@@ -438,9 +544,9 @@ def _finish_palette(
     total = sum(shares)
     share_pcts = largest_remainder_pct(shares)
     pigments: list[PigmentColor] = []
-    for idx, lab in enumerate(labs):
-        L, c, h = oklab_to_oklch(lab)
-        fitted = fit_gamut(L, c, h)
+    fitted_labs = [fit_gamut(*oklab_to_oklch(lab)) for lab in labs]
+    plain = plain_color_names([oklab_to_oklch(f) for f in fitted_labs])
+    for idx, fitted in enumerate(fitted_labs):
         hex_color = oklab_to_hex(fitted)
         on_wall = {w: clamp_for_wall(fitted, w, walls[w]["bg"], ON_WALL_MIN_CONTRAST) for w in WALL_IDS}
         text = {w: clamp_for_wall(fitted, w, walls[w]["bg"], TEXT_MIN_CONTRAST) for w in WALL_IDS}
@@ -452,6 +558,8 @@ def _finish_palette(
                 pigment_id=entry[0],
                 name_de=entry[1],
                 name_en=entry[2],
+                plain_de=plain[idx][0],
+                plain_en=plain[idx][1],
                 lab=fitted,
                 hex=hex_color,
                 oklch=_round_oklch(fitted),

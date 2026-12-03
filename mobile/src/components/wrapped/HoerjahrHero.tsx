@@ -59,6 +59,8 @@ export function HoerjahrHero({
   const cardStyle = [styles.card, wall ? { backgroundColor: wall.bg, borderColor: wall.muted } : null];
   const ink = wall?.ink ?? colors.textPrimary;
   const muted = wall?.muted ?? colors.textSecondary;
+  // „STAND …“ only while the year is still running; the finished year edition shows no label.
+  const edition = ready ? editionLabel(exhibition, locale) : null;
 
   return (
     <View testID="hoerjahr-hero" style={cardStyle}>
@@ -66,9 +68,9 @@ export function HoerjahrHero({
         <AppText variant="micro" style={[styles.mono, { color: muted }]}>
           {t('chrome.heroEyebrow')}
         </AppText>
-        {ready ? (
+        {edition !== null ? (
           <AppText testID="hoerjahr-hero-edition" variant="micro" style={[styles.mono, { color: muted }]} numberOfLines={1}>
-            {editionLabel(exhibition, locale)}
+            {edition}
           </AppText>
         ) : null}
       </View>
