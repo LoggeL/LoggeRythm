@@ -113,7 +113,7 @@ test("decoder accepts the API sparse fixture; unavailable exhibits carry server 
   assert.equal(data.pigment, null);
   const webteppich = contract.getExhibitState(data, "webteppich");
   assert.equal(webteppich.reason, "too_few_active_days");
-  assert.equal(webteppich.detail_de, "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.");
+  assert.equal(webteppich.detail_de, "Erst 4 aktive Tage – dieses Bild braucht mindestens 7.");
 });
 
 test("revision 2: summary and plain colour names decode; the summary follows the Salon and Die Fünf", async () => {
@@ -199,9 +199,13 @@ for (const name of Object.keys(FIXTURES)) {
       if (name === "sparse") {
         const env = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster" }));
         const small = finissage.smallPrint(env);
-        assert.match(small, /TAKT: STANDARD/);
-        assert.ok(!/STERNBILD|TEMPO-RELIEF/.test(small), `retired pictures are never listed as missing: ${small}`);
-        assert.match(small, /OHNE: [^·]*SALONHÄNGUNG/);
+        // The summary card's small print names only what the card itself shows: the cutoff and its
+        // two artist pictures that did not load. No method notes, no list of missing pictures.
+        assert.equal(small, "STAND 2. DEZEMBER 13:00 · 2 KÜNSTLERBILDER NICHT GELADEN");
+        // 20 minutes of music is never „0 Stunden“.
+        const [hoursTile] = finissage.finissageTiles(env);
+        assert.deepEqual([hoursTile.number, hoursTile.label, hoursTile.sub], ["20", "Minuten Musik", null]);
+        assert.equal(painters.PAINTERS.bohrkern.copy(env).display, "20 Minuten");
         // Without counts the summary keeps four tiles; never a placeholder tile.
         assert.equal(finissage.finissageTiles(env).length, 6);
         const plain = scene.makeEnv(s, frame, scene.defaultOptions(data, { mode: "poster", zahlen: false }));
@@ -217,13 +221,13 @@ for (const name of Object.keys(FIXTURES)) {
 
 test("409 (no plays in the year) reaches the page as ApiError 409 with the server's German detail", async (t) => {
   // Body exactly as api/app/routers/stats.py answers (§3.1).
-  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Für 2026 gibt es noch keine Plays." }, { status: 409 }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Für 2026 gibt es noch keine Wiedergaben." }, { status: 409 }));
   await assert.rejects(api.statsWrappedExhibition(2026, "Europe/Berlin"), (error) => {
     assert.ok(error instanceof ApiError);
     assert.equal(error.status, 409);
     // The page's empty state shows body.detail (app/wrapped/page.tsx detailOf).
-    assert.deepEqual(error.body, { detail: "Für 2026 gibt es noch keine Plays." });
-    assert.match(error.message, /Für 2026 gibt es noch keine Plays\./);
+    assert.deepEqual(error.body, { detail: "Für 2026 gibt es noch keine Wiedergaben." });
+    assert.match(error.message, /Für 2026 gibt es noch keine Wiedergaben\./);
     return true;
   });
 });

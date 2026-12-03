@@ -192,9 +192,28 @@ export function footnoteLines(footnotes: string[], width: number, u: number, min
   return clampLines(lines, 2, width, font, m);
 }
 
-/** Greedy word wrap. */
+/** A bare number, ordinal or time („34“, „1.633“, „7.“, „23:00“). */
+const NUMBER_WORD = /^[\d.,:]*\d[.,:]?$/;
+
+/**
+ * Words for wrapping: split on regular spaces only (a no-break space U+00A0 holds), and a
+ * number never ends a line — it stays with the word it counts („34 Stunden“, „7. Januar“,
+ * „8 %“).
+ */
+export function wrapUnits(text: string): string[] {
+  const words = text.split(/[ \t\n\r]+/).filter(Boolean);
+  const units: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    let unit = words[i];
+    while (NUMBER_WORD.test(words[i]) && i + 1 < words.length) unit = `${unit} ${words[++i]}`;
+    units.push(unit);
+  }
+  return units;
+}
+
+/** Greedy word wrap (see `wrapUnits`). */
 export function wrapWords(text: string, maxWidth: number, font: FontSpec, m: Measurer): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
+  const words = wrapUnits(text);
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
@@ -317,7 +336,8 @@ export function layoutExhibit(
         color: i === 1 ? colors.ink : colors.muted, reveal: smallWindow, anim: "fade",
       });
     });
-  } else if (frame.plate) {
+  } else if (frame.plate && copy.id !== "finissage") {
+    // The summary card has its own head; no „14 · FINISSAGE“ plate under it.
     const fitted = fitLine(plateText(copy), frame.plate.w, fs("plate"), Math.max(20 * u, minPx), m);
     push({ key: "plate", role: "plate", text: fitted.text, x: frame.plate.x, y: frame.brandBaseline, align: "left", font: fitted.font, color: colors.muted, reveal: chromeWindow, anim: "fade" });
   }

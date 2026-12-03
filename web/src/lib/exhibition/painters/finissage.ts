@@ -1,16 +1,18 @@
 /**
  * 14 Finissage — the year at a glance: a summary card that needs no thinking. Head with
  * a small Signatur emblem, the artist of the year as hero, six labelled numbers, the most
- * played artists and songs, the colours of the year (and the typical tempo) as accent, and
- * one block of small print that says how it was counted and what is missing.
+ * played artists and songs, the colours of the year (and the typical tempo) as accent.
+ * The small print only says what the card itself cannot show: the cutoff of a running year
+ * and pictures on this card that did not load. How things are counted stays on the picture
+ * it belongs to (Bohrkern, Tempo …).
  */
-import { EASE, missingExhibits, win } from "../timeline";
-import { EXHIBIT_TITLES, t, tn } from "../strings";
-import { dateOfLocal, fmtDateMono, fmtDecimal, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, fmtTimeOf } from "../format";
+import { EASE, win } from "../timeline";
+import { t, tn } from "../strings";
+import { dateOfLocal, fmtDateMono, fmtDuration, fmtDurationLong, fmtInt, fmtListening, fmtTimeOf, listeningAmount } from "../format";
 import { drawCropped, drawImageSlot, goldGradient, matrixImage, setFont, type Ctx } from "../draw";
 import { rgba } from "../color";
 import { developMatrix, type Rect } from "../geometry";
-import type { FontSpec } from "../layout";
+import { wrapUnits, type FontSpec } from "../layout";
 import { finissageLayout, type FinissageLayout } from "../finissageLayout";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, type Painter } from "./common";
@@ -19,7 +21,7 @@ import { drawSignaturPoints, signaturPoints } from "./signatur";
 /** Height (u) of the action band the story stage reserves above the chips. */
 const STORY_ACTIONS_U = 150;
 
-type CapsCount = "count.coversCaps" | "count.portraitsCaps" | "count.albumsCaps";
+type CapsCount = "count.coversCaps" | "count.portraitsCaps";
 
 function countCaps(key: CapsCount, n: number): string {
   return tn(key, n, { n: fmtInt(n) });
@@ -64,14 +66,16 @@ export function finissageTiles(env: PaintEnv): Tile[] {
   const tot = data.totals;
   const tiles: Tile[] = [];
   if (opts.zahlen) {
-    const hours = Math.round(tot.listening_sec / 3600);
-    tiles.push({
-      number: fmtHoursNumber(tot.listening_sec),
-      label: tn("fin.statHours", hours),
-      short: null,
-      sub: tn("fin.statMinutes", s.listening_min, { minutes: fmtInt(s.listening_min) }),
-      accent: true,
-    });
+    const amount = listeningAmount(tot.listening_sec);
+    tiles.push(amount.unit === "hours"
+      ? {
+        number: fmtInt(amount.n),
+        label: tn("fin.statHours", amount.n),
+        short: null,
+        sub: tn("fin.statMinutes", s.listening_min, { minutes: fmtInt(s.listening_min) }),
+        accent: true,
+      }
+      : { number: fmtInt(amount.n), label: tn("fin.statMinutesMusic", amount.n), short: null, sub: null, accent: true });
     tiles.push({ number: fmtInt(tot.play_count), label: tn("fin.statPlays", tot.play_count), short: null, sub: null, accent: false });
   }
   const streak = longestStreak(env);
@@ -82,7 +86,26 @@ export function finissageTiles(env: PaintEnv): Tile[] {
   return tiles;
 }
 
-/** Small print parts, in order: Stand, hours, tempo, sampling, failures, missing pictures. */
+/**
+ * Pictures on this card that could not be drawn: artist pictures the server could not fetch
+ * (`picture_error`) or the browser could not load, and song covers the server could not fetch
+ * (`covers_failed`) or the browser could not load. Abstract mode draws no pictures.
+ */
+export function finissageImageFailures(env: PaintEnv): { covers: number; portraits: number } {
+  const { data, opts } = env;
+  if (opts.abstrakt) return { covers: 0, portraits: 0 };
+  const s = data.finissage.summary;
+  const clientFailed = new Set(env.scene.images.failures.map((f) => f.url));
+  const serverCoverFailed = new Set(data.diagnostics.covers_failed.map((f) => f.track).filter((tr): tr is number => tr !== null));
+  const portraits = s.top_artists.filter((a) => a.picture_error !== null || (a.picture !== null && clientFailed.has(a.picture))).length;
+  const covers = s.top_tracks.filter((tr) => {
+    const cover = data.tracks[tr.track].cover;
+    return serverCoverFailed.has(tr.track) || (cover !== null && clientFailed.has(cover));
+  }).length;
+  return { covers, portraits };
+}
+
+/** Small print parts, in order: Stand (running year only), pictures on this card that failed. */
 export function smallPrint(env: PaintEnv): string {
   const { data } = env;
   const d = data.diagnostics;
@@ -90,26 +113,12 @@ export function smallPrint(env: PaintEnv): string {
   if (data.edition === "vorpremiere") {
     parts.push(t("fin.noteStand", { date: fmtDateMono(dateOfLocal(d.cutoff_local), data.year), time: fmtTimeOf(d.cutoff_local) }));
   }
-  parts.push(t("fin.noteHours"));
-  if (data.relief) parts.push(t("fin.noteTempo", { pct: d.bpm_coverage_pct }));
-  if (data.tempo_clock.source === "default") parts.push(t("fin.noteTaktDefault"));
-  if (d.signatur_sampled) parts.push(t("fin.noteSampling", { ppp: fmtDecimal(d.plays_per_point, 1) }));
-  const clientFails = env.scene.images.failures;
-  const portraitUrls = new Set(
-    [...(data.salon?.artists ?? []), ...data.finissage.summary.top_artists].map((a) => a.picture).filter((u): u is string => Boolean(u)),
-  );
-  const serverPortraitFails = new Set(d.artist_pictures_failed.map((f) => f.artist_id)).size;
-  const coverFails = d.covers_failed.length + clientFails.filter((f) => !portraitUrls.has(f.url)).length;
-  const portraitFails = serverPortraitFails + clientFails.filter((f) => portraitUrls.has(f.url)).length;
-  const albumFails = d.album_meta_failed.length;
+  const fails = finissageImageFailures(env);
   const failed = [
-    coverFails > 0 ? countCaps("count.coversCaps", coverFails) : null,
-    portraitFails > 0 ? countCaps("count.portraitsCaps", portraitFails) : null,
-    albumFails > 0 ? countCaps("count.albumsCaps", albumFails) : null,
+    fails.covers > 0 ? countCaps("count.coversCaps", fails.covers) : null,
+    fails.portraits > 0 ? countCaps("count.portraitsCaps", fails.portraits) : null,
   ].filter((part): part is string => part !== null);
   if (failed.length > 0) parts.push(t("fin.noteFailures", { parts: failed.join(", ") }));
-  const missing = missingExhibits(data);
-  if (missing.length > 0) parts.push(t("fin.noteMissing", { titles: missing.map((id) => EXHIBIT_TITLES[id].toUpperCase()).join(", ") }));
   return parts.join(" · ");
 }
 
@@ -151,7 +160,7 @@ function fitSize(ctx: Ctx, env: PaintEnv, text: string, maxW: number, f: FontSpe
 function wrap(ctx: Ctx, env: PaintEnv, text: string, maxW: number, f: FontSpec): string[] {
   const lines: string[] = [];
   let line = "";
-  for (const word of text.split(/\s+/).filter(Boolean)) {
+  for (const word of wrapUnits(text)) {
     const candidate = line ? `${line} ${word}` : word;
     if (line && measure(ctx, env, candidate, f) > maxW) {
       lines.push(line);
@@ -180,7 +189,9 @@ function draw(ctx: Ctx, env: PaintEnv, text: string, x: number, y: number, f: Fo
 function smallPrintLines(ctx: Ctx, env: PaintEnv, width: number): string[] {
   const f = MONO(env, 24 * env.u);
   const lines: string[] = [];
-  for (const part of smallPrint(env).split(" · ")) {
+  const text = smallPrint(env);
+  if (text === "") return lines;
+  for (const part of text.split(" · ")) {
     const last = lines[lines.length - 1];
     if (last !== undefined && measure(ctx, env, `${last} · ${part}`, f) <= width) lines[lines.length - 1] = `${last} · ${part}`;
     else lines.push(...wrap(ctx, env, part, width, f));
@@ -199,7 +210,6 @@ function layoutOf(ctx: Ctx, env: PaintEnv): { L: FinissageLayout; small: string[
     B: frame.B,
     u,
     chipsY: frame.chips.y,
-    plateTop: frame.plate ? frame.plate.y : frame.B.y + frame.B.h,
     reserveActionsU: story ? STORY_ACTIONS_U - 12 : 0,
     tileCount: finissageTiles(env).length,
     artistRows: s.top_artists.length,
@@ -275,14 +285,14 @@ export const finissage: Painter = {
       songs,
     };
     const alt = opts.zahlen
-      ? t("fin.alt", { ...common, hours: fmtHoursNumber(data.totals.listening_sec), plays: fmtInt(data.totals.play_count) })
+      ? t("fin.alt", { ...common, amount: fmtListening(data.totals.listening_sec), plays: fmtInt(data.totals.play_count) })
       : t("fin.altNoNumbers", common);
     return {
       ...baseCopy("finissage"),
       material: t("finissage.material", { exhibits: data.exhibits.filter((st) => st.available).length, play_count: fmtInt(data.totals.play_count) }),
       masse: t("finissage.masse"),
       canvasText: true,
-      alt: altText("finissage", [alt, smallPrint(env)]),
+      alt: altText("finissage", [alt, smallPrint(env)].filter((part) => part !== "")),
     };
   },
   paint(ctx, env, p) {

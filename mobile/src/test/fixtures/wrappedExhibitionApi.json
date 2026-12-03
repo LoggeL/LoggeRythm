@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "revision": 2,
- "snapshot_id": "ef0c0de7d217fc0efc5bcf958e3d61e19b6e2c5c7d757cf06d48bfbb22698fad",
+ "snapshot_id": "50c3a8b64365d147b3e9f8d069e8f0426ff883553f666f9e2835c8c1b8ba4181",
  "year": 2026,
  "tz": "Europe/Berlin",
  "edition": "vorpremiere",
@@ -80,8 +80,8 @@
     "pigment_id": "manganviolett",
     "name_de": "Manganviolett",
     "name_en": "Manganese Violet",
-    "plain_de": "Pink",
-    "plain_en": "Magenta",
+    "plain_de": "Violett",
+    "plain_en": "Violet",
     "hex": "#6A367C",
     "oklch": [
      0.4292,
@@ -110,8 +110,8 @@
     "pigment_id": "siena_gebrannt",
     "name_de": "Siena gebrannt",
     "name_en": "Burnt Sienna",
-    "plain_de": "Rot",
-    "plain_en": "Red",
+    "plain_de": "Pink",
+    "plain_en": "Pink",
     "hex": "#E5609A",
     "oklch": [
      0.6716,
@@ -140,8 +140,8 @@
     "pigment_id": "preussischblau",
     "name_de": "Preußischblau",
     "name_en": "Prussian Blue",
-    "plain_de": "Grau",
-    "plain_en": "Grey",
+    "plain_de": "Blau",
+    "plain_en": "Blue",
     "hex": "#272A3E",
     "oklch": [
      0.2912,
@@ -20489,7 +20489,7 @@
   "traits": [
    {
     "axis": "treue",
-    "text_de": "90 % deiner Plays waren Wiederholungen.",
+    "text_de": "90 % deiner Wiedergaben waren Wiederholungen.",
     "text_en": "90% of your plays were repeats."
    },
    {
@@ -20605,7 +20605,7 @@
   "bpm_coverage_pct": 72,
   "snapshot": {
    "cache_hit": false,
-   "built_ms": 285,
+   "built_ms": 288,
    "watermark_max_id": 3093,
    "watermark_count": 3093,
    "built_at": "2026-12-02T12:00:00Z"

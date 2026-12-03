@@ -1,9 +1,9 @@
 import { win } from "../timeline";
 import { t, type StringKey } from "../strings";
 import { fmtDuration, fmtDurationLong, fmtInt, monthName, monthShort } from "../format";
-import { duotoneMatrix, friezeCell, type Rect } from "../geometry";
-import { drawCropped, drawImageSlot, fitMono, matrixImage, mono } from "../draw";
-import { inkOn, mixHex, parseHex, rgba } from "../color";
+import { friezeCell, type Rect } from "../geometry";
+import { drawCropped, drawImageSlot, fitMono, mono } from "../draw";
+import { inkOn, rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import { altText, baseCopy, imageFailureFootnote, need, type Painter } from "./common";
 
@@ -75,33 +75,24 @@ export const fries: Painter = {
       const a0 = (i / 12) * 0.7;
       const dev = win(p, a0, a0 + 0.1);
       if (dev <= 0) return;
-      const pig = m.pigment ?? 5;
+      const top = m.top[0];
+      // A panel takes the colour of its song's own cover (as on the Ohrwurm and the Finissage),
+      // so the colour reads as „that song“ rather than as a code to decipher.
+      const pig = top ? data.tracks[top.track].pigment : (m.pigment ?? 5);
       const wash = Math.min(1, dev * 2.2);
       ctx.save();
       ctx.globalAlpha = wash;
       ctx.fillStyle = colors.pigSolid(pig);
       ctx.fillRect(panel.x, panel.y + panel.h * (1 - wash), panel.w, panel.h * wash);
       ctx.restore();
-      const top = m.top[0];
       if (top && dev > 0.45) {
         const track = data.tracks[top.track];
-        const duoA = Math.min(1, (dev - 0.45) / 0.55);
         ctx.save();
-        ctx.globalAlpha = duoA;
+        ctx.globalAlpha = Math.min(1, (dev - 0.45) / 0.55);
         const img = !opts.abstrakt && track.cover ? env.scene.images.get(track.cover) : null;
-        if (img && pig < 5) {
-          const pigment = data.palette.pigments[pig];
-          const dark = mixHex(pigment.hex, colors.bg, 0.7);
-          const light = pigment.on_wall[opts.wall];
-          const duo = matrixImage(img, track.cover as string, 320, duotoneMatrix(parseHex(dark), parseHex(light)));
-          drawCropped(ctx, duo, panel);
-        } else if (img) {
-          drawCropped(ctx, img, panel);
-          ctx.fillStyle = rgba(colors.grisaille, 0.6);
-          ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
-        } else {
-          drawImageSlot(ctx, env, track.cover, panel, "cover", pig);
-        }
+        // The cover itself, in its own colours: the panel shows the song it is titled with.
+        if (img) drawCropped(ctx, img, panel);
+        else drawImageSlot(ctx, env, opts.abstrakt ? null : track.cover, panel, "cover", pig);
         ctx.restore();
       }
       if (capA > 0) {

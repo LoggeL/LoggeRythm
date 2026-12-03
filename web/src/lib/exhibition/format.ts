@@ -65,6 +65,26 @@ export function fmtDurationLong(sec: number): string {
   return `${totalMin} ${totalMin === 1 ? "Minute" : "Minuten"}`;
 }
 
+/**
+ * Listening time as one headline figure: whole minutes below an hour („20 Minuten“), else
+ * rounded hours („283 Stunden“ for 282.6 h; Android `LoggeRythmWrappedFormat.listening` rounds
+ * the same way). Never „0 Stunden“.
+ */
+export function listeningAmount(sec: number): { n: number; unit: "hours" | "minutes" } {
+  assertFinite(sec, "Hörzeit");
+  if (sec < 0) throw new Error(`Hörjahr-Format: negative Hörzeit (${sec}).`);
+  const minutes = Math.round(sec / 60);
+  if (minutes < 60) return { n: minutes, unit: "minutes" };
+  return { n: Math.round(sec / 3600), unit: "hours" };
+}
+
+/** Listening time in a sentence: „283 Stunden“, „1 Stunde“, „20 Minuten“, „1 Minute“. */
+export function fmtListening(sec: number): string {
+  const { n, unit } = listeningAmount(sec);
+  if (unit === "minutes") return `${fmtInt(n)} ${n === 1 ? "Minute" : "Minuten"}`;
+  return `${fmtInt(n)} ${n === 1 ? "Stunde" : "Stunden"}`;
+}
+
 /** Whole hours, for display numerals: `3283200` → „912“. */
 export function fmtHoursNumber(sec: number): string {
   assertFinite(sec, "Dauer");

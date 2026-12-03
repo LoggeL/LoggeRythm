@@ -47,6 +47,7 @@ from app.services.wrapped_palette import (
     plain_color_names,
     contrast_ratio,
     hex_to_oklab,
+    oklab_to_oklch,
     largest_remainder_pct,
     srgb_to_oklab,
 )
@@ -359,7 +360,7 @@ class ValidationTests(_Base):
         with self.assertRaises(HTTPException) as ctx:
             self.build(year=2026)
         self.assertEqual(ctx.exception.status_code, 409)
-        self.assertEqual(ctx.exception.detail, "Für 2026 gibt es noch keine Plays.")
+        self.assertEqual(ctx.exception.detail, "Für 2026 gibt es noch keine Wiedergaben.")
 
     def test_new_year_in_kiribati_is_already_valid(self) -> None:
         self.add_play(datetime(2026, 12, 31, 11, 30, tzinfo=timezone.utc))
@@ -454,16 +455,16 @@ class AvailabilityTests(_Base):
         bohrkern = self.state(ex, "bohrkern")
         self.assertFalse(bohrkern.available)
         self.assertEqual(bohrkern.reason, "too_few_active_days")
-        self.assertEqual(bohrkern.detail_de, "Erst 2 aktive Tage – dieses Exponat braucht mindestens 3.")
+        self.assertEqual(bohrkern.detail_de, "Erst 2 aktive Tage – dieses Bild braucht mindestens 3.")
         self.assertEqual(bohrkern.detail_en, "Only 2 active days so far – this exhibit needs at least 3.")
         self.assertIsNone(ex.bohrkern)
-        self.assertEqual(self.state(ex, "jahresuhr").detail_de, "Erst 2 Plays – dieses Exponat braucht mindestens 30.")
+        self.assertEqual(self.state(ex, "jahresuhr").detail_de, "Erst 2 Wiedergaben – dieses Bild braucht mindestens 30.")
         self.assertEqual(self.state(ex, "fries").reason, "too_few_months")
-        self.assertEqual(self.state(ex, "salon").detail_de, "Erst 1 Künstler – dieses Exponat braucht mindestens 3.")
+        self.assertEqual(self.state(ex, "salon").detail_de, "Erst 1 Künstler – dieses Bild braucht mindestens 3.")
         self.assertEqual(self.state(ex, "ohrwurm").reason, "too_few_plays")
         self.assertEqual(self.state(ex, "relief").reason, "tempo_coverage_low")
         self.assertEqual(
-            self.state(ex, "relief").detail_de, "Nur 0 % deiner Plays haben ein gemessenes Tempo (nötig: 25 %)."
+            self.state(ex, "relief").detail_de, "Nur 0 % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %)."
         )
         self.assertEqual(ex.tempo_clock.source, "default")
         self.assertEqual(ex.tempo_clock.bpm, 60)
@@ -477,7 +478,7 @@ class AvailabilityTests(_Base):
         self.assertTrue(self.state(ex, "salon").available)
         webteppich = self.state(ex, "webteppich")
         self.assertFalse(webteppich.available)
-        self.assertEqual(webteppich.detail_de, "Erst 6 aktive Tage – dieses Exponat braucht mindestens 7.")
+        self.assertEqual(webteppich.detail_de, "Erst 6 aktive Tage – dieses Bild braucht mindestens 7.")
         self.add_play(datetime(2026, 2, 20, 12, tzinfo=timezone.utc), deezer_id="day7")
         self.db.commit()
         ex = self.build()
@@ -519,7 +520,7 @@ class AvailabilityTests(_Base):
         ex = self.build()
         relief = self.state(ex, "relief")
         self.assertFalse(relief.available)
-        self.assertEqual(relief.detail_de, "Nur 24 % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).")
+        self.assertEqual(relief.detail_de, "Nur 24 % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %).")
         self.assertEqual(relief.detail_en, "Only 24% of your plays have a measured tempo (needed: 25%).")
         self.assertEqual(ex.tempo_clock.source, "default")
         self.assertEqual(ex.tempo_clock.bpm, 60.0)
@@ -926,7 +927,7 @@ class EndpointTests(_Base):
         self.assertEqual(self.client.get("/api/me/stats/wrapped/exhibition", params={"year": 2026, "tz": TZ}).status_code, 401)
         r = self.get("/api/me/stats/wrapped/exhibition", year=2026, tz=TZ)
         self.assertEqual(r.status_code, 409)
-        self.assertEqual(r.json(), {"detail": "Für 2026 gibt es noch keine Plays."})
+        self.assertEqual(r.json(), {"detail": "Für 2026 gibt es noch keine Wiedergaben."})
         r = self.get("/api/me/stats/wrapped/exhibition", year=2026, tz="Nowhere/City")
         self.assertEqual(r.status_code, 422)
         self.assertEqual(r.json(), {"detail": "Unbekannte Zeitzone: Nowhere/City"})
@@ -1287,14 +1288,27 @@ class PlainColourNameTests(unittest.TestCase):
             ((0.7, 0.15, 55.0), "Orange"), ((0.45, 0.1, 90.0), "Oliv"), ((0.85, 0.15, 95.0), "Gelb"),
             ((0.6, 0.15, 140.0), "Grün"), ((0.6, 0.1, 190.0), "Türkis"), ((0.5, 0.15, 250.0), "Blau"),
             ((0.5, 0.15, 290.0), "Violett"), ((0.6, 0.2, 330.0), "Pink"), ((0.75, 0.1, 330.0), "Rosa"),
+            ((0.45, 0.15, 330.0), "Lila"), ((0.865, 0.023, 87.0), "Beige"), ((0.3, 0.033, 250.0), "Blau"),
         ]
         for oklch, want in cases:
             with self.subTest(oklch=oklch):
                 self.assertEqual(plain_base_name(*oklch), want)
 
+    def test_named_colours_read_as_they_look(self) -> None:
+        """Real swatches get the word a viewer would use (purple is not „Pink“, dark red not „Braun“)."""
+        cases = {
+            "#800080": "Lila", "#6A367C": "Violett", "#FF00FF": "Pink", "#E5609A": "Pink", "#FF69B4": "Pink",
+            "#FFC0CB": "Rosa", "#8B0000": "Rot", "#B22222": "Rot", "#E34234": "Rot", "#592720": "Braun",
+            "#8B4513": "Braun", "#C2643B": "Orange", "#E0B43A": "Gelb", "#003153": "Blau", "#22303F": "Blau",
+            "#D9D2C2": "Beige", "#FADA5E": "Gelb", "#E8A0A8": "Rosa",
+        }
+        for hex_color, want in cases.items():
+            with self.subTest(hex=hex_color):
+                self.assertEqual(plain_base_name(*oklab_to_oklch(hex_to_oklab(hex_color))), want)
+
     def test_two_blues_become_light_and_dark(self) -> None:
         names = plain_color_names([
-            (0.40, 0.12, 250.0), (0.6, 0.15, 30.0), (0.75, 0.12, 240.0), (0.2, 0.01, 0.0), (0.9, 0.02, 80.0),
+            (0.40, 0.12, 250.0), (0.6, 0.15, 30.0), (0.75, 0.12, 240.0), (0.2, 0.01, 0.0), (0.9, 0.01, 80.0),
         ])
         self.assertEqual(names, [
             ("Dunkelblau", "Dark blue"), ("Rot", "Red"), ("Hellblau", "Light blue"),

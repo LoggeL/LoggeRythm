@@ -50,13 +50,13 @@
     "pigment_id": "azurit",
     "name_de": "Azurit",
     "name_en": "Azurite",
-    "plain_de": "Blau",
-    "plain_en": "Blue",
+    "plain_de": "Hellblau",
+    "plain_en": "Light blue",
     "hex": "#3C5A8C",
     "oklch": [
-     0.45,
-     0.09,
-     250
+     0.468,
+     0.0892,
+     260.16
     ],
     "on_wall": {
      "nacht": "#6F8FC4",
@@ -80,13 +80,13 @@
     "pigment_id": "siena_gebrannt",
     "name_de": "Siena gebrannt",
     "name_en": "Burnt Sienna",
-    "plain_de": "Dunkeltürkis",
-    "plain_en": "Dark turquoise",
+    "plain_de": "Orange",
+    "plain_en": "Orange",
     "hex": "#C2643B",
     "oklch": [
-     0.53,
-     0.09,
-     210
+     0.6063,
+     0.1324,
+     43.16
     ],
     "on_wall": {
      "nacht": "#D2774D",
@@ -110,13 +110,13 @@
     "pigment_id": "auripigment",
     "name_de": "Auripigment",
     "name_en": "Orpiment",
-    "plain_de": "Helltürkis",
-    "plain_en": "Light turquoise",
+    "plain_de": "Gelb",
+    "plain_en": "Yellow",
     "hex": "#E0B43A",
     "oklch": [
-     0.61,
-     0.09,
-     170
+     0.7888,
+     0.1424,
+     88.09
     ],
     "on_wall": {
      "nacht": "#E0B43A",
@@ -140,13 +140,13 @@
     "pigment_id": "indigo",
     "name_de": "Indigo",
     "name_en": "Indigo",
-    "plain_de": "Grün",
-    "plain_en": "Green",
+    "plain_de": "Dunkelblau",
+    "plain_en": "Dark blue",
     "hex": "#22303F",
     "oklch": [
-     0.69,
-     0.09,
-     130
+     0.3035,
+     0.0332,
+     250.67
     ],
     "on_wall": {
      "nacht": "#6B7F96",
@@ -170,13 +170,13 @@
     "pigment_id": "silbergrau",
     "name_de": "Silbergrau",
     "name_en": "Silver Grey",
-    "plain_de": "Gelb",
-    "plain_en": "Yellow",
+    "plain_de": "Beige",
+    "plain_en": "Beige",
     "hex": "#D9D2C2",
     "oklch": [
-     0.77,
-     0.09,
-     90
+     0.865,
+     0.023,
+     87.16
     ],
     "on_wall": {
      "nacht": "#D9D2C2",
@@ -14905,8 +14905,8 @@
     "axis": "tempo",
     "value": 53,
     "raw": 112,
-    "raw_label_de": "112 BPM",
-    "raw_label_en": "112 BPM"
+    "raw_label_de": "Median 112 BPM",
+    "raw_label_en": "Median 112 BPM"
    },
    {
     "axis": "wochenende",
@@ -14933,7 +14933,7 @@
   "traits": [
    {
     "axis": "treue",
-    "text_de": "81 % deiner Plays waren Wiederholungen.",
+    "text_de": "81 % deiner Wiedergaben waren Wiederholungen.",
     "text_en": "81% of your plays were repeats."
    },
    {

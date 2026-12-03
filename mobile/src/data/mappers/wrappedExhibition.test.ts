@@ -49,7 +49,7 @@ describe('decodeWrappedExhibition', () => {
     expect(s.top_artists.map((a) => a.artist)).toEqual(ex.salon?.artists.slice(0, 5).map((p) => p.artist));
     expect(s.top_tracks.map((t) => t.track)).toEqual(ex.die_fuenf?.entries.map((e) => e.track));
     expect(s.listening_min).toBe(Math.floor(ex.totals.listening_sec / 60));
-    expect(ex.palette.pigments.map((p) => p.plain_de)).toEqual(['Blau', 'Dunkeltürkis', 'Helltürkis', 'Grün', 'Gelb']);
+    expect(ex.palette.pigments.map((p) => p.plain_de)).toEqual(['Hellblau', 'Orange', 'Gelb', 'Dunkelblau', 'Beige']);
   });
 
   it('fails loud on an exhibition of an older revision', () => {

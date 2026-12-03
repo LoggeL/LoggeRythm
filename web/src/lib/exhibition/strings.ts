@@ -56,6 +56,7 @@ export const STRINGS = {
   // 04 Bohrkern
   "bohrkern.eyebrow": "DEINE HÖRZEIT",
   "bohrkern.display": "{hours} Stunden",
+  "bohrkern.displayMinutes": "{minutes} Minuten",
   "bohrkern.lead": "So viel Musik lief bei dir {year_phrase}.",
   "bohrkern.titleNoNumbers": "Tag für Tag Musik",
   "bohrkern.leadNoNumbers": "An {pct} % aller Tage lief Musik.",
@@ -112,21 +113,21 @@ export const STRINGS = {
   "fries.hours": "{h} STD.",
   "fries.caption": "{mon} · „{title}“",
   "fries.notYet": "KOMMT NOCH",
-  "fries.legend": "JEDE TAFEL EIN MONAT · GRÖSSE = HÖRZEIT · TITEL = MEISTGEHÖRTER SONG",
+  "fries.legend": "JEDE TAFEL EIN MONAT · GRÖSSE = HÖRZEIT · BILD UND TITEL = MEISTGEHÖRTER SONG",
   "fries.material": "12 MONATSHYMNEN",
   "fries.masse": "{elapsed} TAFELN",
 
   // 08 Der Fluss (shown after the Salon)
   "fluss.eyebrow": "DEINE KÜNSTLER IM JAHRESVERLAUF",
-  "fluss.leadAll": "{artist} war jeden Monat dabei.",
+  "fluss.leadAll": "{artist} war alle {months} Monate dabei.",
+  "fluss.time": "{dur} hast du {artist} gehört.",
   "fluss.lead": "{artist} war in {months} von {months_elapsed} Monaten dabei.",
   "fluss.titleAbstract": "Deine Künstler im Jahresverlauf",
-  "fluss.riser": "MEHR GEHÖRT · {artist} · {h1} % → {h2} %",
-  "fluss.fader": "WENIGER GEHÖRT · {artist} · {h1} % → {h2} %",
+  "fluss.riser": "MEHR GEHÖRT: {artist} · JAN–JUN {h1} %, JUL–DEZ {h2} % DEINER MUSIK",
+  "fluss.fader": "WENIGER GEHÖRT: {artist} · JAN–JUN {h1} %, JUL–DEZ {h2} % DEINER MUSIK",
   "fluss.strohfeuer": "KURZ UND HEFTIG · {artist}: {share} % ALLER WIEDERGABEN ZWISCHEN {start} UND {end}",
   "fluss.halvesNote": "Für einen Vergleich der Jahreshälften ist es noch zu früh.",
   "fluss.legend": "JEDES BAND EIN KÜNSTLER · BREITE = HÖRZEIT IM MONAT",
-  "fluss.legendHalves": " · % = ANTEIL 1. → 2. JAHRESHÄLFTE",
   "fluss.material": "{k} KÜNSTLER · {minutes} MIN.",
   "fluss.masse": "12 MONATE",
 
@@ -141,7 +142,7 @@ export const STRINGS = {
   "sternbild.band.wenige": "wenige, sehr helle Sterne",
   "sternbild.band.fixstern": "ein Fixstern und sein Gefolge",
   "sternbild.top10": "Deine Top 10 machen {pct} % deiner Hörzeit aus.",
-  "sternbild.guest": "Häufigster Gast: {name} ({plays} Plays als Feature).",
+  "sternbild.guest": "Häufigster Gast: {name} ({plays}-mal als Gast).",
   "sternbild.tapNeighbour": "oft zusammen gehört mit {name}",
   "sternbild.tapFirst": "zum ersten Mal am {date}",
   "sternbild.constellation": "STERNBILD {name}",
@@ -248,6 +249,7 @@ export const STRINGS = {
   "fin.heroSubPlain": "Platz 1 nach Hörzeit",
   "fin.heroSong": "Song des Jahres: „{title}“",
   "fin.statHours": "Stunden Musik",
+  "fin.statMinutesMusic": "Minuten Musik",
   "fin.statMinutes": "{minutes} Minuten",
   "fin.statPlays": "Wiedergaben",
   "fin.statStreak": "Tage am Stück",
@@ -265,14 +267,9 @@ export const STRINGS = {
   "fin.tempoShort": "TEMPO",
   "fin.tempoValue": "{bpm} BPM",
   "fin.noteStand": "STAND {date} {time}",
-  "fin.noteHours": "STUNDEN = VOLLE LÄNGE GESTARTETER SONGS",
-  "fin.noteTempo": "TEMPO FÜR {pct} % GEMESSEN",
-  "fin.noteTaktDefault": "TAKT: STANDARD",
-  "fin.noteSampling": "1 PUNKT ≈ {ppp} WIEDERGABEN",
   "fin.noteFailures": "{parts} NICHT GELADEN",
-  "fin.noteMissing": "OHNE: {titles}",
   "fin.alt":
-    "Hörjahr {year} auf einen Blick: {hours} Stunden Musik, {plays} Wiedergaben, längste Serie {streak}, Lieblingsstunde {hour} Uhr, {new} neue Künstler. Künstler des Jahres: {artist}. Meistgehörte Songs: {songs}.",
+    "Hörjahr {year} auf einen Blick: {amount} Musik, {plays} Wiedergaben, längste Serie {streak}, Lieblingsstunde {hour} Uhr, {new} neue Künstler. Künstler des Jahres: {artist}. Meistgehörte Songs: {songs}.",
   "fin.altNoNumbers":
     "Hörjahr {year} auf einen Blick: längste Serie {streak}, Lieblingsstunde {hour} Uhr, {new} neue Künstler. Künstler des Jahres: {artist}. Meistgehörte Songs: {songs}.",
   "finissage.actionStudio": "Druckstudio öffnen",
@@ -290,7 +287,7 @@ export const STRINGS = {
   // Übersicht, Druckstudio and share copy
   "overview.eyebrow": "{n} BILDER · STAND {date}",
   "overview.eyebrowFinal": "{n} BILDER",
-  "overview.headline": "{hours} Stunden Musik, {plays}-mal auf Play gedrückt.",
+  "overview.headline": "{amount} Musik, {times} auf Play gedrückt.",
   "overview.body": "Dein Jahr in {n} Bildern – gefärbt von den Covern, die du gehört hast.",
   "overview.open": "Hörjahr ansehen",
   "studio.museumsschild": "Museumsschild",
@@ -341,6 +338,7 @@ export const SINGULAR = {
   "count.times": "einmal",
   "ersterTon.repeat": "Danach hast du ihn noch einmal gehört.",
   "bohrkern.display": "{hours} Stunde",
+  "bohrkern.displayMinutes": "{minutes} Minute",
   "bohrkern.calloutGap": "LÄNGSTE PAUSE · {start} · 1 TAG",
   "bohrkern.calloutSession": "LÄNGSTE SITZUNG · {date} · {dur} · {n} SONG",
   "webteppich.display": "{days} Tag",
@@ -351,7 +349,7 @@ export const SINGULAR = {
   "webteppich.streakLabel": "{days} TAG AM STÜCK",
   "sternbild.breakout":
     "Am {date} zum ersten Mal „{first_track}“ von {artist}. {days} Tag später spielte {artist} in der Liga deiner Top 10.",
-  "sternbild.guest": "Häufigster Gast: {name} ({plays} Play als Feature).",
+  "sternbild.guest": "Häufigster Gast: {name} (einmal als Gast).",
   "sternbild.masse": "{constellations} STERNBILD",
   "regal.lead": "von {artist} – einmal gehört.",
   "regal.footMetaCount": "SONGANZAHL UNBEKANNT: {n} ALBUM",
@@ -363,6 +361,7 @@ export const SINGULAR = {
   "ohrwurm.material": "{plays} WIEDERGABEN · {days} TAG",
   "fin.heroSub": "{dur} · {plays} Wiedergabe",
   "fin.statHours": "Stunde Musik",
+  "fin.statMinutesMusic": "Minute Musik",
   "fin.statMinutes": "{minutes} Minute",
   "fin.statPlays": "Wiedergabe",
   "fin.statStreak": "Tag am Stück",
@@ -402,6 +401,29 @@ function fill(key: string, template: string, vars: Vars): string {
 export function placeholdersOf(key: StringKey): string[] {
   return [...STRINGS[key].matchAll(/\{([a-z0-9_]+)\}/gi)].map((m) => m[1]).sort();
 }
+
+/**
+ * What each picture shows, in plain words — the label a listener reads first in the
+ * overview and the Rundgang; the museum title (`EXHIBIT_TITLES`) is only small print beside it.
+ */
+export const EXHIBIT_PLAIN = {
+  vernissage: "Dein Hörjahr",
+  erster_ton: "Dein erster Song",
+  pigment: "Die Farben deines Jahres",
+  bohrkern: "Deine Hörzeit",
+  jahresuhr: "Deine Lieblingsstunde",
+  webteppich: "Deine längste Serie",
+  fries: "Dein Song jedes Monats",
+  fluss: "Deine Künstler im Jahresverlauf",
+  sternbild: "Wer mit wem",
+  plattenregal: "Dein Album des Jahres",
+  salon: "Deine meistgehörten Künstler",
+  relief: "Dein Tempo",
+  die_fuenf: "Deine meistgehörten Songs",
+  ohrwurm: "Dein Song des Jahres",
+  selbstportraet: "Dein Hörtyp",
+  finissage: "Dein Jahr auf einen Blick",
+} as const satisfies Record<keyof typeof EXHIBIT_TITLES, string>;
 
 export const EXHIBIT_TITLES = {
   vernissage: "Vernissage",

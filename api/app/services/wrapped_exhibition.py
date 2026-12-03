@@ -198,7 +198,7 @@ TRAIT_TEMPLATES: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
          "Only {raw}% after 10 pm – you listen by daylight."),
     ),
     "treue": (
-        ("{raw} % deiner Plays waren Wiederholungen.", "{raw}% of your plays were repeats."),
+        ("{raw} % deiner Wiedergaben waren Wiederholungen.", "{raw}% of your plays were repeats."),
         ("Nur {raw} % Wiederholungen – du ziehst weiter.", "Only {raw}% repeats – you keep moving."),
     ),
     "entdeckung": (
@@ -215,7 +215,7 @@ TRAIT_TEMPLATES: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
         ("Median {raw} BPM – du lässt dir Zeit.", "Median {raw} BPM – you take your time."),
     ),
     "wochenende": (
-        ("{raw} % deiner Plays fielen aufs Wochenende.", "{raw}% of your plays fell on weekends."),
+        ("{raw} % deiner Wiedergaben fielen aufs Wochenende.", "{raw}% of your plays fell on weekends."),
         ("Nur {raw} % am Wochenende – Musik ist dein Alltag.", "Only {raw}% on weekends – music is your everyday."),
     ),
 }
@@ -326,7 +326,7 @@ def _n(n: int, one_de: str, many_de: str, one_en: str, many_en: str) -> tuple[st
 
 def _needs(have: tuple[str, str], minimum: int) -> tuple[str, str]:
     return (
-        f"Erst {have[0]} – dieses Exponat braucht mindestens {minimum}.",
+        f"Erst {have[0]} – dieses Bild braucht mindestens {minimum}.",
         f"Only {have[1]} so far – this exhibit needs at least {minimum}.",
     )
 
@@ -498,7 +498,7 @@ class _Builder:
             .order_by(Play.played_at.asc(), Play.id.asc())
         ).all()
         if not rows:
-            raise HTTPException(status_code=409, detail=f"Für {self.year} gibt es noch keine Plays.")
+            raise HTTPException(status_code=409, detail=f"Für {self.year} gibt es noch keine Wiedergaben.")
 
         rkey_cache: dict[tuple[str, str, str], str] = {}
         akey_cache: dict[tuple[str, str], str] = {}
@@ -1820,7 +1820,7 @@ class _Builder:
             self.palette.source == "covers",
             "no_covers",
             (
-                "Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.",
+                "Keine deiner Wiedergaben hat ein Cover – ohne Cover gibt es keine Farben.",
                 "None of your plays has a cover – without covers there are no pigments.",
             ),
         ):
@@ -1828,7 +1828,7 @@ class _Builder:
         day_words = _n(active, "aktiver Tag", "aktive Tage", "active day", "active days")
         if gate("bohrkern", active >= 3, "too_few_active_days", _needs(day_words, 3)):
             payloads["bohrkern"] = self.ex_bohrkern()
-        play_words = _n(plays, "Play", "Plays", "play", "plays")
+        play_words = _n(plays, "Wiedergabe", "Wiedergaben", "play", "plays")
         if gate("jahresuhr", plays >= 30, "too_few_plays", _needs(play_words, 30)):
             payloads["jahresuhr"] = self.ex_jahresuhr()
         if gate("webteppich", active >= 7, "too_few_active_days", _needs(day_words, 7)):
@@ -1866,7 +1866,7 @@ class _Builder:
                 False,
                 "too_few_artists",
                 _needs(
-                    _n(star_artists, "Künstler mit mindestens zwei Plays", "Künstler mit mindestens zwei Plays",
+                    _n(star_artists, "Künstler mit mindestens zwei Wiedergaben", "Künstler mit mindestens zwei Wiedergaben",
                        "artist with at least two plays", "artists with at least two plays"),
                     8,
                 ),
@@ -1887,7 +1887,7 @@ class _Builder:
             "plattenregal",
             shelf_n >= 3,
             "too_few_albums",
-            _needs(_n(shelf_n, "Album mit mindestens drei Plays", "Alben mit mindestens drei Plays",
+            _needs(_n(shelf_n, "Album mit mindestens drei Wiedergaben", "Alben mit mindestens drei Wiedergaben",
                       "album with at least three plays", "albums with at least three plays"), 3),
         ):
             payloads["plattenregal"] = self.ex_plattenregal()
@@ -1906,7 +1906,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 (
-                    f"Nur {self.bpm_coverage_pct} % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).",
+                    f"Nur {self.bpm_coverage_pct} % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %).",
                     f"Only {self.bpm_coverage_pct}% of your plays have a measured tempo (needed: 25%).",
                 ),
             )
@@ -1916,7 +1916,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 _needs(
-                    _n(len(self.measured), "Play mit gemessenem Tempo", "Plays mit gemessenem Tempo",
+                    _n(len(self.measured), "Wiedergabe mit gemessenem Tempo", "Wiedergaben mit gemessenem Tempo",
                        "play with a measured tempo", "plays with a measured tempo"),
                     50,
                 ),
@@ -1927,7 +1927,7 @@ class _Builder:
                 False,
                 "tempo_coverage_low",
                 (
-                    "Kein Feld aus Monat und Stunde hat mindestens 3 Plays mit gemessenem Tempo.",
+                    "Kein Feld aus Monat und Stunde hat mindestens 3 Wiedergaben mit gemessenem Tempo.",
                     "No month-and-hour cell has at least 3 plays with a measured tempo.",
                 ),
             )
@@ -1945,7 +1945,7 @@ class _Builder:
             "die_fuenf",
             five_n >= 3,
             "too_few_tracks",
-            _needs(_n(five_n, "Song mit mindestens zwei Plays", "Songs mit mindestens zwei Plays",
+            _needs(_n(five_n, "Song mit mindestens zwei Wiedergaben", "Songs mit mindestens zwei Wiedergaben",
                       "song with at least two plays", "songs with at least two plays"), 3),
         ):
             payloads["die_fuenf"] = self.ex_die_fuenf(first_ever)
@@ -1954,8 +1954,8 @@ class _Builder:
             top_plays >= 5,
             "too_few_plays",
             (
-                f"Dein meistgehörter Song hat erst {_n(top_plays, 'Play', 'Plays', 'play', 'plays')[0]}"
-                " – dieses Exponat braucht mindestens 5.",
+                f"Dein meistgehörter Song hat erst {_n(top_plays, 'Wiedergabe', 'Wiedergaben', 'play', 'plays')[0]}"
+                " – dieses Bild braucht mindestens 5.",
                 f"Your most-played song has only {_n(top_plays, 'Play', 'Plays', 'play', 'plays')[1]} so far"
                 " – this exhibit needs at least 5.",
             ),

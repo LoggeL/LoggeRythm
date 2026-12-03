@@ -64,7 +64,7 @@ describe('Hörjahr copy catalog', () => {
       'Deine längste Serie war ein einzelner Tag: 3. Mai.',
     );
     expect(tx('fries.discovery', { month: 'Mai', n: 1 }, 'de')).toBe('Die meisten neuen Künstler kamen im Mai dazu: 1.');
-    expect(txn('sternbild.guest', 1, { name: 'Ava', plays: '1' }, 'de')).toBe('Häufigster Gast: Ava (1 Play als Feature).');
+    expect(txn('sternbild.guest', 1, { name: 'Ava', plays: '1' }, 'de')).toBe('Häufigster Gast: Ava (einmal als Gast).');
     expect(txn('werkschild.imagesFailed', 1, { n: 1, names: 'X' }, 'de')).toBe('1 BILD NICHT GELADEN: X');
     expect(txn('ersterTon.repeat', 1, { n: '1' }, 'en')).toBe('You played it once more.');
     expect(txn('ersterTon.repeat', 3, { n: '3' }, 'en')).toBe('You played it 3 more times.');

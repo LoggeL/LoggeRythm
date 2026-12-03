@@ -1,6 +1,6 @@
 import { EASE, win } from "../timeline";
 import { t } from "../strings";
-import { fmtDate, fmtInt, monthName, monthShort, quote } from "../format";
+import { fmtDate, fmtDurationLong, fmtInt, monthName, monthShort, quote } from "../format";
 import { catmullRom, riverX, riverY, type Point, type Rect } from "../geometry";
 import { displayText, line, mono, wrapMono, type Ctx } from "../draw";
 import { inkOn, rgba } from "../color";
@@ -58,16 +58,20 @@ function streamBox(env: PaintEnv, top: number, bottom: number): Rect {
   return { x: A.x + INSET_U * u, y: top - h / 8, w: A.w - 2 * INSET_U * u, h: h * 1.25 };
 }
 
+/** Month axis directly under the stream, ending at `bottom`. */
+function axisAbove(bottom: number, u: number): { axisTop: number; axisY: number } {
+  return { axisTop: bottom - AXIS_U * u, axisY: bottom - 6 * u };
+}
+
 /**
- * Tall and square art boxes: the riser/fader notes in the top corners, the strohfeuer note
- * above the month axis. Wide boxes (Quadrat): all notes side by side in one band above the axis.
+ * The month axis sits directly under the bands. Tall and square art boxes: the riser/fader
+ * notes in the top corners, the strohfeuer note under the axis. Wide boxes (Quadrat): all
+ * notes side by side in one band under the axis.
  */
 function riverLayout(ctx: Ctx, env: PaintEnv): RiverLayout {
   const { A, u } = env;
   const texts = noteTexts(env);
   const LINE = NOTE_LINE_U * u;
-  const axisY = A.y + A.h - 6 * u;
-  const axisTop = A.y + A.h - AXIS_U * u;
   const wrap = (text: string, w: number) => wrapMono(ctx, env, text, w, NOTE_U);
   const notes: Note[] = [];
 
@@ -76,13 +80,14 @@ function riverLayout(ctx: Ctx, env: PaintEnv): RiverLayout {
     const colW = (A.w - (texts.length - 1) * gap) / texts.length;
     const placed = texts.map((n) => ({ n, lines: wrap(n.text, colW) }));
     const bandLines = Math.max(...placed.map((p) => p.lines.length));
-    const bandTop = axisTop - bandLines * LINE;
+    const bandTop = A.y + A.h - bandLines * LINE;
+    const { axisTop, axisY } = axisAbove(bandTop - 12 * u, u);
     placed.forEach(({ n, lines }, i) => {
       const x = A.x + i * (colW + gap);
       const firstY = bandTop + NOTE_U * 0.9 * u;
       notes.push({ lines, artist: n.artist, month: n.month, x, align: "left", firstY, fromX: x + 40 * u, fromY: firstY - NOTE_U * u - 4 * u });
     });
-    return { box: streamBox(env, A.y, bandTop - 16 * u), notes, axisY };
+    return { box: streamBox(env, A.y, axisTop), notes, axisY };
   }
 
   const tops = texts.filter((n) => n.corner !== "bl").map((n) => ({ n, lines: wrap(n.text, 0.46 * A.w) }));
@@ -90,7 +95,8 @@ function riverLayout(ctx: Ctx, env: PaintEnv): RiverLayout {
   const topLines = Math.max(0, ...tops.map((p) => p.lines.length));
   const bottomLines = Math.max(0, ...bottoms.map((p) => p.lines.length));
   const top = A.y + (topLines ? topLines * LINE + 20 * u : 0);
-  const bottomNoteY = axisTop - bottomLines * LINE;
+  const bottomNoteY = A.y + A.h - bottomLines * LINE;
+  const { axisTop, axisY } = axisAbove(bottomLines ? bottomNoteY - 12 * u : A.y + A.h, u);
   for (const { n, lines } of tops) {
     const right = n.corner === "tr";
     const x = right ? A.x + A.w : A.x;
@@ -101,7 +107,7 @@ function riverLayout(ctx: Ctx, env: PaintEnv): RiverLayout {
     const firstY = bottomNoteY + NOTE_U * 0.9 * u;
     notes.push({ lines, artist: n.artist, month: n.month, x: A.x, align: "left", firstY, fromX: A.x + 40 * u, fromY: firstY - NOTE_U * u - 4 * u });
   }
-  return { box: streamBox(env, top, bottomLines ? bottomNoteY - 16 * u : axisTop), notes, axisY };
+  return { box: streamBox(env, top, axisTop), notes, axisY };
 }
 
 function measureCtx(): Ctx {
@@ -159,22 +165,27 @@ export const fluss: Painter = {
     const title = opts.abstrakt
       ? t("fluss.titleAbstract")
       : fl.loyal.months === fl.months_elapsed
-        ? t("fluss.leadAll", { artist: loyal.name })
+        ? t("fluss.leadAll", { artist: loyal.name, months: fl.loyal.months })
         : t("fluss.lead", { artist: loyal.name, months: fl.loyal.months, months_elapsed: fl.months_elapsed });
     const notes = fl.halves_comparable ? [] : [t("fluss.halvesNote")];
     const minutes = fl.layers.reduce((s, l) => s + l.values.reduce((a, b) => a + b, 0), 0);
-    const halves = !opts.abstrakt && (fl.riser !== null || fl.fader !== null);
+    // The number under the statement: how long the loyal artist ran (only when it is one of the bands).
+    const loyalLayer = fl.layers.find((l) => l.artist === fl.loyal.artist);
+    const lead = !opts.abstrakt && opts.zahlen && loyalLayer
+      ? t("fluss.time", { dur: fmtDurationLong(60 * loyalLayer.values.reduce((a, b) => a + b, 0)), artist: loyal.name })
+      : null;
     return {
       ...baseCopy("fluss"),
       eyebrow: t("fluss.eyebrow"),
       title,
       titleAnim: "rise",
+      lead,
       notes,
-      legend: t("fluss.legend") + (halves ? t("fluss.legendHalves") : ""),
+      legend: t("fluss.legend"),
       material: t("fluss.material", { k: fl.layers.length, minutes: fmtInt(minutes) }),
       masse: t("fluss.masse"),
-      windows: { eyebrow: [0.55, 0.75], title: [0.6, 0.9], notes: [0.85, 1], werk: [0.85, 1] },
-      alt: altText("fluss", [title, ...notes, ...(opts.abstrakt ? [] : fl.layers.map((l) => data.artists[l.artist].name))]),
+      windows: { eyebrow: [0.55, 0.75], title: [0.6, 0.9], lead: [0.75, 1], notes: [0.85, 1], werk: [0.85, 1] },
+      alt: altText("fluss", [title, lead, ...notes, ...(opts.abstrakt ? [] : fl.layers.map((l) => data.artists[l.artist].name))]),
     };
   },
   paint(ctx, env, p) {

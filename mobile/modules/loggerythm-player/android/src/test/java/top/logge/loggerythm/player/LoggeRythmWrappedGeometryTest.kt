@@ -226,18 +226,23 @@ class LoggeRythmWrappedGeometryTest {
 
   // ------------------------------------------------------------------ Finissage summary card
 
-  private val fullInput = WFinInput(tileCount = 6, artistRows = 5, trackRows = 5, smallPrintLines = 3, showEmblem = true)
+  private val fullInput = WFinInput(tileCount = 6, artistRows = 5, trackRows = 5, smallPrintLines = 3, showEmblem = true, showTempo = true)
 
   private fun overlaps(a: WRect, b: WRect): Boolean = a.x < b.right - eps && b.x < a.right - eps && a.y < b.bottom - eps && b.y < a.bottom - eps
 
   private fun inside(outer: WRect, inner: WRect): Boolean =
     inner.x >= outer.x - eps && inner.y >= outer.y - eps && inner.right <= outer.right + eps && inner.bottom <= outer.bottom + eps
 
+  private fun layoutFor(format: String, w: Double, h: Double, input: WFinInput): WFinLayout {
+    val grid = G.frameGrid(format, w, h)
+    return G.finissageLayout(format, grid.box, grid.u, G.chipsTop(grid.box, grid.u), input.copy(showEmblem = input.showEmblem && format != "quadrat"))
+  }
+
   /** Every block inside the box, above the content bottom, no two blocks overlapping, no type under 24u. */
   private fun assertCardFits(format: String, w: Double, h: Double, input: WFinInput): WFinLayout {
     val grid = G.frameGrid(format, w, h)
     val u = grid.u
-    val fin = G.finissageLayout(format, grid.box, u, input)
+    val fin = layoutFor(format, w, h, input)
     val blocks = buildList {
       add(fin.head)
       fin.emblem?.let(::add)
@@ -264,12 +269,91 @@ class LoggeRythmWrappedGeometryTest {
     fin.emblem?.let { assertFalse("$format: emblem overlaps the hero", overlaps(it, fin.hero)) }
     assertTrue(inside(fin.hero, fin.portrait))
     assertTrue(inside(fin.hero, fin.heroText) || fin.heroEyebrowOnTop)
+    assertTrue(inside(fin.accent, fin.bar))
+    fin.tempo?.let { assertTrue(inside(fin.accent, it)) }
     val z = fin.sizes
     for (size in listOf(z.eyebrow, z.heroEyebrow, z.heroSub, z.heroSub2, z.statLabel, z.listHeader, z.rank, z.name, z.sub, z.accentLabel, z.small)) {
       assertTrue("$format: type of ${size / u}u is under 24u", size >= 24 * u - eps)
     }
     assertTrue(z.statNumMin <= z.statNum && z.titleMin <= z.title && z.heroNameMin <= z.heroName)
     return fin
+  }
+
+  /**
+   * The web golden rects (web/tests/wrappedExhibition.test.mjs, FINISSAGE_GOLDEN): same box, u and
+   * chips top in, same rects out — the Kotlin layout is a port, not a lookalike.
+   */
+  @Test
+  fun finissageMatchesTheWebGoldenRects() {
+    class Case(val format: String, val box: WRect, val u: Double, val chipsY: Double, val reserve: Double, val scale: Double, val rects: Map<String, DoubleArray?>, val bottom: Double, val rowH: Double)
+    val cases = listOf(
+      Case(
+        "story", WRect(88.8, 88.8, 902.4, 1742.4), 1.0, 1765.2, 138.0, 1.0,
+        mapOf(
+          "head" to doubleArrayOf(88.8, 152.8, 902.4, 150.0), "emblem" to doubleArrayOf(841.2, 152.8, 150.0, 150.0),
+          "hero" to doubleArrayOf(88.8, 345.28, 902.4, 260.0), "portrait" to doubleArrayOf(88.8, 345.28, 260.0, 260.0),
+          "stats" to doubleArrayOf(88.8, 655.76, 902.4, 324.0), "artists" to doubleArrayOf(88.8, 1030.24, 435.2, 364.0),
+          "songs" to doubleArrayOf(556.0, 1030.24, 435.2, 364.0), "accent" to doubleArrayOf(88.8, 1440.72, 902.4, 64.0),
+          "small" to doubleArrayOf(88.8, 1535.2, 902.4, 64.0),
+        ),
+        1599.2, 64.0,
+      ),
+      Case(
+        "quadrat", WRect(99.6, 99.6, 880.8, 880.8), 1.0, 914.4, 0.0, 1.0,
+        mapOf(
+          "head" to doubleArrayOf(99.6, 163.6, 424.4, 100.0), "emblem" to null,
+          "hero" to doubleArrayOf(99.6, 330.0, 424.4, 220.0), "portrait" to doubleArrayOf(99.6, 370.0, 180.0, 180.0),
+          "stats" to doubleArrayOf(99.6, 620.4, 424.4, 344.0), "artists" to doubleArrayOf(556.0, 163.6, 424.4, 256.0),
+          "songs" to doubleArrayOf(556.0, 456.53, 424.4, 256.0), "accent" to doubleArrayOf(556.0, 749.47, 424.4, 48.0),
+          "small" to doubleArrayOf(556.0, 826.4, 424.4, 60.0),
+        ),
+        886.4, 44.0,
+      ),
+      Case(
+        "hochformat", WRect(99.6, 99.6, 880.8, 1150.8), 1.0, 1184.4, 0.0, 0.95,
+        mapOf(
+          "head" to doubleArrayOf(99.6, 163.6, 880.8, 104.5), "emblem" to doubleArrayOf(875.9, 163.6, 104.5, 104.5),
+          "hero" to doubleArrayOf(99.6, 297.84, 880.8, 161.5), "portrait" to doubleArrayOf(99.6, 297.84, 161.5, 161.5),
+          "stats" to doubleArrayOf(99.6, 492.88, 880.8, 224.2), "artists" to doubleArrayOf(99.6, 750.62, 424.4, 256.1),
+          "songs" to doubleArrayOf(556.0, 750.62, 424.4, 256.1), "accent" to doubleArrayOf(99.6, 1036.46, 880.8, 45.6),
+          "small" to doubleArrayOf(99.6, 1100.4, 880.8, 56.0),
+        ),
+        1156.4, 44.0,
+      ),
+      Case(
+        "a4", WRect(253.51111111111112, 253.51111111111112, 1972.9777777777776, 3000.9777777777776), 2.2962962962962963, 3102.933333333333, 0.0, 0.95,
+        mapOf(
+          "head" to doubleArrayOf(110.4, 174.4, 859.2, 114.0), "emblem" to doubleArrayOf(855.6, 174.4, 114.0, 114.0),
+          "hero" to doubleArrayOf(110.4, 318.3, 859.2, 190.0), "portrait" to doubleArrayOf(110.4, 318.3, 190.0, 190.0),
+          "stats" to doubleArrayOf(110.4, 541.99, 859.2, 247.0), "artists" to doubleArrayOf(110.4, 822.69, 413.6, 342.0),
+          "songs" to doubleArrayOf(556.0, 822.69, 413.6, 342.0), "accent" to doubleArrayOf(110.4, 1194.58, 859.2, 53.2),
+          "small" to doubleArrayOf(110.4, 1266.28, 859.2, 57.0),
+        ),
+        1323.28, 60.8,
+      ),
+    )
+    for (c in cases) {
+      val input = WFinInput(6, 5, 5, 2, showEmblem = c.format != "quadrat", showTempo = false, reserveActionsU = c.reserve)
+      val fin = G.finissageLayout(c.format, c.box, c.u, c.chipsY, input)
+      val near = 0.006
+      assertEquals("${c.format}: scale", c.scale, fin.scale, near)
+      assertEquals("${c.format}: bottom", c.bottom, fin.bottom / c.u, near)
+      assertEquals("${c.format}: rowH", c.rowH, fin.rowH / c.u, near)
+      val actual = mapOf(
+        "head" to fin.head, "emblem" to fin.emblem, "hero" to fin.hero, "portrait" to fin.portrait, "stats" to fin.stats,
+        "artists" to fin.artists, "songs" to fin.songs, "accent" to fin.accent, "small" to fin.smallPrint,
+      )
+      for ((key, want) in c.rects) {
+        val got = actual.getValue(key)
+        if (want == null) {
+          assertNull("${c.format}: $key", got)
+          continue
+        }
+        val r = got ?: throw AssertionError("${c.format}: $key is null")
+        val values = doubleArrayOf(r.x / c.u, r.y / c.u, r.w / c.u, r.h / c.u)
+        for (k in 0..3) assertEquals("${c.format}: $key[$k]", want[k], values[k], near)
+      }
+    }
   }
 
   @Test
@@ -282,7 +366,8 @@ class LoggeRythmWrappedGeometryTest {
     assertEquals(260.0, fin.portrait.w, eps)
     assertEquals(3, fin.statColumns)
     assertEquals((902.4 - 48) / 3, fin.tiles[0].w, eps)
-    assertEquals(60.0, fin.artistRows[0].h, eps)
+    assertEquals(64.0, fin.artistRows[0].h, eps)
+    assertEquals(5, fin.artistRows.size)
     // The card ends exactly at chipsTop − 28u: the surplus went into the gaps.
     assertEquals(G.chipsTop(G.frameGrid("story", 1080.0, 1920.0).box, 1.0) - 28, fin.smallPrint.bottom, 1e-6)
   }
@@ -296,25 +381,55 @@ class LoggeRythmWrappedGeometryTest {
       assertEquals(2, plain.statColumns)
       // A sparse year: two artists, one song, a longer small print.
       assertCardFits(format, w, h, fullInput.copy(artistRows = 2, trackRows = 1, smallPrintLines = 4))
+      // A finished year with every picture loaded: no small print, no gap for it.
+      val bare = assertCardFits(format, w, h, fullInput.copy(smallPrintLines = 0))
+      assertEquals(0.0, bare.smallPrint.h, eps)
+      assertEquals(bare.accent.bottom, bare.smallPrint.y, eps)
     }
     // Story stage on a phone (720 px wide) scales with u.
     assertCardFits("story", 720.0, 1600.0, fullInput)
     val quadrat = assertCardFits("quadrat", 1080.0, 1080.0, fullInput)
     assertNull(quadrat.emblem)
     assertTrue(quadrat.heroEyebrowOnTop)
+    assertFalse("no song line under the Quadrat hero (web parity)", quadrat.heroSong)
     assertTrue("lists on the right", quadrat.artistRows[0].x > quadrat.tiles[0].right)
+    assertTrue("small print on the right, under the lists", quadrat.smallPrint.x > quadrat.tiles[0].right)
+  }
+
+  @Test
+  fun finissageQuadratTakesTheSparseSmallPrintOfALowDataUser() {
+    // Before the small print was trimmed, a low-data user's Quadrat (9 lines in a 24-character
+    // column) threw `wrapped-finissage-overflow`. The right column takes up to the content it fits.
+    assertCardFits("quadrat", 1080.0, 1080.0, fullInput.copy(artistRows = 2, trackRows = 2, smallPrintLines = 2))
+    assertCardFits("quadrat", 1080.0, 1080.0, fullInput.copy(artistRows = 2, trackRows = 2, smallPrintLines = 9))
   }
 
   @Test
   fun finissageShrinksBeforeItGivesUpAndThenThrowsLoudly() {
-    // Hochformat at base size needs ≈ 974u + 3 small-print lines; it fits by shrinking a little.
     val fin = assertCardFits("hochformat", 1080.0, 1350.0, fullInput.copy(smallPrintLines = 6))
     assertTrue(fin.scale < 1.0)
     val squat = G.frameGrid("story", 1080.0, 900.0)
-    val error = assertThrows(IllegalStateException::class.java) { G.finissageLayout("story", squat.box, squat.u, fullInput) }
+    val error = assertThrows(IllegalStateException::class.java) { G.finissageLayout("story", squat.box, squat.u, G.chipsTop(squat.box, squat.u), fullInput) }
     assertTrue(error.message!!, error.message!!.startsWith("Hörjahr: Finissage passt nicht ins Format story ("))
-    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("story", squat.box, squat.u, fullInput.copy(artistRows = 0)) }
-    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("leinwand", squat.box, squat.u, fullInput) }
+    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("story", squat.box, squat.u, 1000.0, fullInput.copy(artistRows = 0)) }
+    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("story", squat.box, squat.u, 1000.0, fullInput.copy(smallPrintLines = -1)) }
+    assertThrows(IllegalArgumentException::class.java) { G.finissageLayout("leinwand", squat.box, squat.u, 1000.0, fullInput) }
+  }
+
+  @Test
+  fun wrapUnitsKeepNumbersWithTheirWords() {
+    assertEquals(listOf("gehört:", "7. Januar", "bis", "10. Februar."), G.wrapUnits("gehört: 7. Januar bis 10. Februar."))
+    assertEquals(listOf("34 Stunden", "·", "8 %"), G.wrapUnits("34 Stunden · 8 %"))
+    assertEquals("Am längsten: 34\u00A0Stunden.", G.keepNumbersWithWords("Am längsten: 34 Stunden."))
+  }
+
+  @Test
+  fun listeningHeadlineRoundsHoursAndFallsBackToMinutes() {
+    assertEquals(283 to true, LoggeRythmWrappedFormat.listening((282.6 * 3600).toInt()))
+    assertEquals(2 to true, LoggeRythmWrappedFormat.listening((1.6 * 3600).toInt()))
+    assertEquals(20 to false, LoggeRythmWrappedFormat.listening(20 * 60))
+    assertEquals(1 to true, LoggeRythmWrappedFormat.listening(3570))
+    assertEquals("283", LoggeRythmWrappedFormat.hours((282.6 * 3600).toInt(), "de"))
   }
 
   @Test

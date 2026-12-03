@@ -300,7 +300,7 @@ internal class LoggeRythmWrappedPainter(
   private fun wrapWords(text: String, paint: TextPaint, width: Float): List<String> {
     val out = mutableListOf<String>()
     var line = ""
-    for (word in text.split(' ').filter { it.isNotEmpty() }) {
+    for (word in G.wrapUnits(text)) {
       val next = if (line.isEmpty()) word else "$line $word"
       if (line.isNotEmpty() && paint.measureText(next) > width) {
         out += line
@@ -403,8 +403,9 @@ internal class LoggeRythmWrappedPainter(
   private fun ellipsize(text: String, paint: TextPaint, width: Double): String =
     TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString()
 
+  /** A wrapped text block; a number never ends a line („34 Stunden“ stays together, see `G.wrapUnits`). */
   private fun layout(text: String, paint: TextPaint, width: Double, spacingMult: Float = 1.25f, maxLines: Int = Int.MAX_VALUE): StaticLayout =
-    StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width.toInt()))
+    G.keepNumbersWithWords(text).let { glued -> StaticLayout.Builder.obtain(glued, 0, glued.length, paint, max(1, width.toInt())) }
       .setAlignment(Layout.Alignment.ALIGN_NORMAL)
       .setLineSpacing(0f, spacingMult)
       .setIncludePad(false)
@@ -957,14 +958,16 @@ internal class LoggeRythmWrappedPainter(
   private fun bohrkernText(): ExhibitText {
     val b = m.bohrkern ?: throw IllegalStateException("wrapped.bohrkern: payload missing")
     val t = m.totals
-    val hours = t.listeningSec / 3600
+    val (amount, isHours) = F.listening(t.listeningSec)
+    val displayKey = if (isHours) "bohrkern.display" else "bohrkern.displayMinutes"
+    val displayVar = if (isHours) "hours" else "minutes"
     val pct = if (t.totalDays > 0) (t.activeDays * 100.0 / t.totalDays).roundToInt() else 0
     val head: TItem
     val lead: String
     if (o.zahlen) {
       head = TItem(
-        TKind.DISPLAY, s.tn("bohrkern.display", hours, "hours" to n(hours)), 0.0, 0.55,
-        odometer = hours.toLong() to { v: Long -> s.tn("bohrkern.display", hours, "hours" to n(v)) },
+        TKind.DISPLAY, s.tn(displayKey, amount, displayVar to n(amount)), 0.0, 0.55,
+        odometer = amount.toLong() to { v: Long -> s.tn(displayKey, amount, displayVar to n(v)) },
       )
       lead = s.t("bohrkern.lead", "year_phrase" to yearPhrase())
     } else {
@@ -1164,7 +1167,8 @@ internal class LoggeRythmWrappedPainter(
         canvas.restore()
       }
       earliestNote?.let { note ->
-        val l = StaticLayout.Builder.obtain(note, 0, note.length, cornerPaint, cornerW.toInt())
+        val glued = G.keepNumbersWithWords(note)
+        val l = StaticLayout.Builder.obtain(glued, 0, glued.length, cornerPaint, cornerW.toInt())
           .setAlignment(Layout.Alignment.ALIGN_OPPOSITE).setLineSpacing(0f, 1.2f).setIncludePad(false).setMaxLines(3)
           .setEllipsize(TextUtils.TruncateAt.END).build()
         canvas.save()
@@ -1415,20 +1419,21 @@ internal class LoggeRythmWrappedPainter(
       val panel = G.friesPanel(cell, u, mo.sec, maxSec)
       val r = RectF(panel.x.toFloat(), panel.y.toFloat(), panel.right.toFloat(), panel.bottom.toFloat())
       if (local > 0) {
-        val pig = mo.pigment
+        val top = mo.top.firstOrNull()
+        // A panel takes the colour of its song's own cover and shows that cover in its own
+        // colours (web `fries.ts`): the colour reads as „that song“, not as a code.
+        val pig = top?.let { m.track(it.track).pigment } ?: mo.pigment
         val light = pigmentHex(pig)
         val baseHex = if (pig == null || pig == 5) wall.grisaille else m.palette.pigments[pig].hex
         val dark = G.mix(baseHex, wall.bg, 0.7)
         val wash = G.clamp01(local * 2)
         canvas.drawRect(r, fill(col(light, wash)))
-        val top = mo.top.firstOrNull()
         val developed = G.clamp01(local * 2 - 1)
         if (developed > 0) {
           if (top == null) {
             canvas.drawRect(r, fill(col(dark, developed)))
           } else {
-            val filter = ColorMatrixColorFilter(ColorMatrix(G.duotoneMatrix(G.rgb(dark), G.rgb(light))))
-            drawImage(canvas, trackCover(top.track), r, ImgKind.COVER, title(top.track), pig ?: 5, developed, filter)
+            drawImage(canvas, trackCover(top.track), r, ImgKind.COVER, title(top.track), pig ?: 5, developed)
           }
         }
       }
@@ -1442,7 +1447,7 @@ internal class LoggeRythmWrappedPainter(
         captionPaint.alpha = (220 * captionE).roundToInt()
         canvas.drawText(ellipsize(caption, captionPaint, cell.w), cell.x.toFloat(), (cell.bottom - 12 * u).toFloat(), captionPaint)
         if (o.zahlen && mo.sec > 0) {
-          val hoursPaint = mono(24.0, withAlpha(inkOn(pigmentHex(mo.pigment)), captionE))
+          val hoursPaint = mono(24.0, withAlpha(inkOn(pigmentHex(mo.top.firstOrNull()?.let { m.track(it.track).pigment } ?: mo.pigment)), captionE))
           val hours = s.t("fries.hours", "h" to n(Math.round(mo.sec / 3600.0).toInt()))
           if (panel.h >= 40 * u) canvas.drawText(hours, (panel.x + 10 * u).toFloat(), (panel.y + 32 * u).toFloat(), hoursPaint)
         }
@@ -1456,7 +1461,7 @@ internal class LoggeRythmWrappedPainter(
     val f = m.fluss ?: throw IllegalStateException("wrapped.fluss: payload missing")
     val statement = when {
       o.abstrakt -> s.t("fluss.titleAbstract")
-      f.loyalMonths == f.monthsElapsed -> s.t("fluss.leadAll", "artist" to m.artist(f.loyalArtist).name)
+      f.loyalMonths == f.monthsElapsed -> s.t("fluss.leadAll", "artist" to m.artist(f.loyalArtist).name, "months" to f.loyalMonths)
       else -> s.t("fluss.lead", "artist" to m.artist(f.loyalArtist).name, "months" to f.loyalMonths, "months_elapsed" to f.monthsElapsed)
     }
     val callouts = buildList {
@@ -1470,18 +1475,25 @@ internal class LoggeRythmWrappedPainter(
     }.take(2)
     val note = if (!f.halvesComparable) s.t("fluss.halvesNote") else null
     val minutes = f.layers.sumOf { l -> l.values.sum() }
-    val halves = !o.abstrakt && (f.riser != null || f.fader != null)
+    // The number under the statement: how long the loyal artist ran (only when it is one of the bands; web `fluss.ts`).
+    val loyalLayer = f.layers.firstOrNull { it.artist == f.loyalArtist }
+    val lead = if (!o.abstrakt && o.zahlen && loyalLayer != null) {
+      s.t("fluss.time", "dur" to durLong(60 * loyalLayer.values.sum()), "artist" to m.artist(f.loyalArtist).name)
+    } else {
+      null
+    }
     return ExhibitText(
       items = listOf(
         TItem(TKind.EYEBROW, s.t("fluss.eyebrow"), 0.65, 0.85),
         TItem(TKind.TITLE, statement, 0.7, 0.9),
-      ) + listOfNotNull(note?.let { TItem(TKind.LINE, it, 0.85, 1.0) }) + callouts.map { TItem(TKind.MONO, it, 0.85, 1.0) },
+      ) + listOfNotNull(lead?.let { TItem(TKind.LEAD, it, 0.8, 1.0) }, note?.let { TItem(TKind.LINE, it, 0.85, 1.0) }) +
+        callouts.map { TItem(TKind.MONO, it, 0.85, 1.0) },
       material = s.t("fluss.material", "k" to f.layers.size, "minutes" to n(minutes)),
       masse = s.t("fluss.masse"),
       footnotes = emptyList(),
       werkschildFrom = 0.88,
-      alt = altFor("fluss", statement, note, *callouts.toTypedArray()),
-      legend = s.t("fluss.legend") + if (halves) s.t("fluss.legendHalves") else "",
+      alt = altFor("fluss", statement, lead, note, *callouts.toTypedArray()),
+      legend = s.t("fluss.legend"),
     )
   }
 
@@ -1884,7 +1896,11 @@ internal class LoggeRythmWrappedPainter(
           else -> s.t("salon.plaqueRank", "name" to name.uppercase(), "rank" to portrait.rank)
         }
         val paint = mono(26.0, withAlpha(ink, 0.85 * plaqueE)).apply { textAlign = Paint.Align.CENTER }
-        canvas.drawText(ellipsize(label, paint, max(side * 1.3, 160 * u)), outer.centerX(), outer.bottom + (10 * u).toFloat() + paint.textSize, paint)
+        val width = max(side * 1.3, 160 * u)
+        // The name wins over the hours (web `plaqueLines`): drop „· 7 STD.“ before cutting the name.
+        val nameOnly = if (o.zahlen && !o.abstrakt) s.t("salon.plaqueRank", "name" to name.uppercase(), "rank" to portrait.rank) else label
+        val text = if (paint.measureText(label) <= width) label else nameOnly
+        canvas.drawText(ellipsize(text, paint, width), outer.centerX(), outer.bottom + (10 * u).toFloat() + paint.textSize, paint)
       }
     }
     canvas.restore()
@@ -2334,7 +2350,7 @@ internal class LoggeRythmWrappedPainter(
 
   // ================================================================== 14 Finissage — the year at a glance
 
-  private class FinTile(val number: String, val label: String, val sub: String?, val accent: Boolean)
+  private class FinTile(val number: String, val label: String, val short: String?, val sub: String?, val accent: Boolean)
 
   private class FinRow(val rank: Int, val image: String?, val kind: ImgKind, val pigment: Int, val name: String?, val sub: String?, val label: String)
 
@@ -2357,14 +2373,19 @@ internal class LoggeRythmWrappedPainter(
     val sum = m.finissageSummary
     return buildList {
       if (o.zahlen) {
-        val hours = t.listeningSec / 3600
-        add(FinTile(F.hours(t.listeningSec, o.locale), s.tn("fin.statHours", hours), s.tn("fin.statMinutes", sum.listeningMin, "minutes" to n(sum.listeningMin)), true))
-        add(FinTile(n(t.playCount), s.tn("fin.statPlays", t.playCount), null, false))
+        val (amount, isHours) = F.listening(t.listeningSec)
+        if (isHours) {
+          add(FinTile(n(amount), s.tn("fin.statHours", amount), null, s.tn("fin.statMinutes", sum.listeningMin, "minutes" to n(sum.listeningMin)), true))
+        } else {
+          add(FinTile(n(amount), s.tn("fin.statMinutesMusic", amount), null, null, true))
+        }
+        add(FinTile(n(t.playCount), s.tn("fin.statPlays", t.playCount), null, null, false))
       }
-      add(FinTile(n(streakDays), s.tn("fin.statStreak", streakDays), null, false))
-      add(FinTile(s.t("jahresuhr.display", "peak_hour" to sum.peakHour), s.t("fin.statHour"), null, false))
-      add(FinTile(n(t.newArtists), s.tn("fin.statNew", t.newArtists), null, false))
-      add(FinTile(n(t.activeDays), s.tn("fin.statDays", t.activeDays), s.t("fin.statDaysOf", "total_days" to n(t.totalDays)), false))
+      // Without numbers the streak leads (web `finissageTiles`).
+      add(FinTile(n(streakDays), s.tn("fin.statStreak", streakDays), null, null, !o.zahlen))
+      add(FinTile(s.t("jahresuhr.display", "peak_hour" to sum.peakHour), s.t("fin.statHour"), null, null, false))
+      add(FinTile(n(t.newArtists), s.tn("fin.statNew", t.newArtists), s.tn("fin.statNewShort", t.newArtists), null, false))
+      add(FinTile(n(t.activeDays), s.tn("fin.statDays", t.activeDays), null, s.t("fin.statDaysOf", "total_days" to n(t.totalDays)), false))
     }
   }
 
@@ -2401,29 +2422,34 @@ internal class LoggeRythmWrappedPainter(
 
   private fun finShowTempo(): Boolean = m.relief != null && m.state("relief").available
 
-  /** Small print (plan §3.1.6): stand, how hours are counted, tempo coverage, sampling, failures, missing pictures. */
-  private fun finSmallPrint(showTempo: Boolean): String {
-    val d = m.diagnostics
+  /**
+   * Pictures on this card that could not be drawn (web `finissageImageFailures`): artist pictures
+   * the server could not fetch or this paint could not load, and song covers the server could not
+   * fetch or this paint could not load. Abstract mode draws no pictures.
+   */
+  private fun finImageFailures(): Pair<Int, Int> {
+    if (o.abstrakt) return 0 to 0
+    val sum = m.finissageSummary
+    val serverCoverFailed = m.diagnostics.coversFailed.mapNotNull { it.track }.toSet()
+    val portraits = sum.topArtists.count { a -> a.pictureError != null || (a.picture != null && a.picture in failedPortraitUrls) }
+    val covers = sum.topTracks.count { t ->
+      val cover = m.track(t.track).cover
+      t.track in serverCoverFailed || (cover != null && cover in failedCoverUrls)
+    }
+    return covers to portraits
+  }
+
+  /**
+   * Small print (web `smallPrint`): the cutoff of a running year and pictures on this card that
+   * failed — nothing else. How things are counted stays on the picture it belongs to.
+   */
+  private fun finSmallPrint(): String {
     val parts = buildList {
       if (m.vorpremiere) add(s.t("fin.noteStand", "date" to cutoffDate(), "time" to F.time(m.cutoffLocal)))
-      add(s.t("fin.noteHours"))
-      if (showTempo) {
-        add(s.t("fin.noteTempo", "pct" to (m.relief ?: throw IllegalStateException("wrapped.relief: payload missing")).coveragePct))
-        if (m.tempo.source == "default") add(s.t("fin.noteTaktDefault"))
-      }
-      val stride = vernissageStride()
-      if (m.vernissage.sampled || stride > 1) {
-        val drawn = (m.vernissage.pointCount + stride - 1) / stride
-        add(s.t("fin.noteSampling", "ppp" to F.oneDecimal(m.totals.playCount.toDouble() / max(1, drawn), o.locale)))
-      }
-      val failed = listOf(
-        "count.coversCaps" to d.coversFailed.size + failedCoverUrls.size,
-        "count.portraitsCaps" to d.artistPicturesFailed.size + failedPortraitUrls.size,
-        "count.albumsCaps" to d.albumMetaFailed.size,
-      ).filter { it.second > 0 }.map { (key, count) -> s.tn(key, count, "n" to n(count)) }
+      val (covers, portraits) = finImageFailures()
+      val failed = listOf("count.coversCaps" to covers, "count.portraitsCaps" to portraits)
+        .filter { it.second > 0 }.map { (key, count) -> s.tn(key, count, "n" to n(count)) }
       if (failed.isNotEmpty()) add(s.t("fin.noteFailures", "parts" to failed.joinToString(", ")))
-      val missing = WRAPPED_SHOWN_ORDER.filter { !m.state(it).available }
-      if (missing.isNotEmpty()) add(s.t("fin.noteMissing", "titles" to missing.joinToString(", ") { s.t("title.$it").uppercase() }))
     }
     return parts.joinToString(" · ")
   }
@@ -2434,14 +2460,14 @@ internal class LoggeRythmWrappedPainter(
     val songs = sum.topTracks.joinToString(", ") { t -> if (o.abstrakt) s.t("fuenf.rank", "rank" to t.rank) else "„${m.track(t.track).title}“" }
     val common = arrayOf(
       "year" to m.year,
-      "streak" to s.tn("webteppich.display", streakDays, "days" to n(streakDays)),
+      "streak" to "${n(streakDays)} ${s.tn("fin.statStreak", streakDays)}",
       "hour" to sum.peakHour,
       "new" to n(m.totals.newArtists),
       "artist" to artist,
       "songs" to songs,
     )
     return if (tiles && o.zahlen) {
-      s.t("fin.alt", *common, "hours" to F.hours(m.totals.listeningSec, o.locale), "plays" to n(m.totals.playCount))
+      s.t("fin.alt", *common, "amount" to F.listeningLong(m.totals.listeningSec, s), "plays" to n(m.totals.playCount))
     } else {
       s.t("fin.altNoNumbers", *common)
     }
@@ -2463,17 +2489,15 @@ internal class LoggeRythmWrappedPainter(
     val songs = finSongRows()
     val showTempo = finShowTempo()
     val quadrat = o.format == "quadrat"
-    val small = finSmallPrint(showTempo)
+    val small = finSmallPrint()
+    // Quadrat: the small print sits in the right column under the lists (web `finissageLayout`).
     val smallWidth = if (quadrat) 0.5 * box.w - 16 * u else box.w
-    val smallPaint = mono(24.0, muted)
-    val smallLayout = layout(small, smallPaint, smallWidth, 1.2f)
+    val smallLayout = if (small.isEmpty()) null else layout(small, mono(24.0, muted), smallWidth, 1.2f)
     // A raised story minimum makes each line taller than the 30u the layout plans per line.
-    val lines = ceil(smallLayout.height / (30 * u) - 1e-6).toInt().coerceAtLeast(smallLayout.lineCount)
+    val lines = smallLayout?.let { l -> ceil(l.height / (30 * u) - 1e-6).toInt().coerceAtLeast(l.lineCount) } ?: 0
     val fin = try {
-      G.finissageLayout(o.format, box, u, WFinInput(tiles.size, artists.size, songs.size, lines, showEmblem = !quadrat))
+      G.finissageLayout(o.format, box, u, G.chipsTop(box, u), WFinInput(tiles.size, artists.size, songs.size, lines, showEmblem = !quadrat, showTempo = showTempo))
     } catch (error: IllegalStateException) {
-      throw LoggeRythmWrappedException("wrapped-finissage-overflow", error.message ?: "Hörjahr: Finissage passt nicht ins Format ${o.format}")
-    } catch (error: IllegalArgumentException) {
       throw LoggeRythmWrappedException("wrapped-finissage-overflow", error.message ?: "Hörjahr: Finissage passt nicht ins Format ${o.format}")
     }
     alt = finAlt(true, streak.days)
@@ -2524,13 +2548,11 @@ internal class LoggeRythmWrappedPainter(
     thumbs(songs, fin.songRows, 0)
     val accentE = G.layer(p, 0.85, 1.0)
     if (accentE > 0) {
-      val barTop = fin.accent.y + fin.sizes.accentLabel * 1.35
-      val barH = min(20 * u, fin.accent.bottom - barTop)
-      var x = fin.accent.x
-      val barW = 0.62 * fin.accent.w
+      val bar = fin.bar
+      var x = bar.x
       m.palette.pigments.forEachIndexed { idx, pig ->
-        val w = barW * pig.share
-        canvas.drawRect(x.toFloat(), barTop.toFloat(), (x + w).toFloat(), (barTop + barH).toFloat(), fill(pigment(idx, accentE)))
+        val w = bar.w * pig.share
+        canvas.drawRect(x.toFloat(), bar.y.toFloat(), (x + w).toFloat(), bar.bottom.toFloat(), fill(pigment(idx, accentE)))
         x += w
       }
     }
@@ -2544,7 +2566,7 @@ internal class LoggeRythmWrappedPainter(
     artists: List<FinRow>,
     songs: List<FinRow>,
     showTempo: Boolean,
-    smallLayout: StaticLayout,
+    smallLayout: StaticLayout?,
     p: Double,
   ) {
     val z = fin.sizes
@@ -2579,7 +2601,7 @@ internal class LoggeRythmWrappedPainter(
       } else {
         s.t("fin.heroSubPlain")
       }
-      val song = if (o.abstrakt) null else s.t("fin.heroSong", "title" to m.track(sum.topTracks[0].track).title)
+      val song = if (o.abstrakt || !fin.heroSong) null else s.t("fin.heroSong", "title" to m.track(sum.topTracks[0].track).title)
       val subPaint = tp(WrappedTypefaces.lead, px(z.heroSub), withAlpha(ink, 0.85 * heroE))
       val songPaint = tp(WrappedTypefaces.lead, px(z.heroSub2), withAlpha(muted, heroE))
       val subLayout = layout(sub, subPaint, tx.w, 1.15f, 2)
@@ -2625,8 +2647,9 @@ internal class LoggeRythmWrappedPainter(
       canvas.drawText(ellipsize(tile.number, numPaint, rect.w), rect.x.toFloat(), numBase.toFloat() + rise, numPaint)
       val labelPaint = tp(WrappedTypefaces.lead, px(z.statLabel), withAlpha(muted, e))
       val labelBase = numBase + labelPaint.textSize * 1.2
-      canvas.drawText(ellipsize(tile.label, labelPaint, rect.w), rect.x.toFloat(), labelBase.toFloat() + rise, labelPaint)
-      if (tile.sub != null && fin.format != "quadrat") {
+      val label = if (tile.short != null && labelPaint.measureText(tile.label) > rect.w) tile.short else tile.label
+      canvas.drawText(ellipsize(label, labelPaint, rect.w), rect.x.toFloat(), labelBase.toFloat() + rise, labelPaint)
+      if (tile.sub != null && fin.statSubLabel) {
         canvas.drawText(ellipsize(tile.sub, labelPaint, rect.w), rect.x.toFloat(), (labelBase + labelPaint.textSize * 1.2).toFloat() + rise, labelPaint)
       }
     }
@@ -2675,23 +2698,27 @@ internal class LoggeRythmWrappedPainter(
     // ACCENT + SMALL PRINT
     val tail = G.layer(p, 0.85, 1.0)
     if (tail <= 0) return
+    // Colour bar label 12u above the bar; tempo value on the accent's bottom line with its label above (web `finissage.ts`).
     val accentLabel = tp(WrappedTypefaces.mono, px(z.accentLabel), withAlpha(muted, tail), 0.12f, tnum = true)
-    canvas.drawText(s.t("fin.colors"), fin.accent.x.toFloat(), (fin.accent.y + z.accentLabel).toFloat(), accentLabel)
-    if (showTempo) {
+    val colorsLabel = if (accentLabel.measureText(s.t("fin.colors")) > fin.bar.w) s.t("fin.colorsShort") else s.t("fin.colors")
+    canvas.drawText(colorsLabel, fin.bar.x.toFloat(), (fin.bar.y - 12 * u).toFloat(), accentLabel)
+    val tempoRect = fin.tempo
+    if (showTempo && tempoRect != null) {
       val relief = m.relief ?: throw IllegalStateException("wrapped.relief: payload missing")
-      val valueSize = min(z.accentValue, fin.accent.h - z.accentLabel * 0.4)
-      val value = tp(WrappedTypefaces.display, px(valueSize), withAlpha(ink, tail), -0.02f, tnum = true).apply { textAlign = Paint.Align.RIGHT }
-      val valueText = s.t("fin.tempoValue", "bpm" to relief.medianBpm)
-      canvas.drawText(valueText, fin.accent.right.toFloat(), fin.accent.bottom.toFloat(), value)
+      val value = tp(WrappedTypefaces.display, px(z.accentValue), withAlpha(ink, tail), -0.02f, tnum = true).apply { textAlign = Paint.Align.RIGHT }
+      val valueY = tempoRect.bottom
+      canvas.drawText(s.t("fin.tempoValue", "bpm" to relief.medianBpm), tempoRect.right.toFloat(), valueY.toFloat(), value)
       accentLabel.textAlign = Paint.Align.RIGHT
-      val labelRight = fin.accent.right - value.measureText(valueText) - 16 * u
-      canvas.drawText(s.t("fin.tempo"), labelRight.toFloat(), fin.accent.bottom.toFloat(), accentLabel)
+      val tempoLabel = if (accentLabel.measureText(s.t("fin.tempo")) > tempoRect.w) s.t("fin.tempoShort") else s.t("fin.tempo")
+      canvas.drawText(tempoLabel, tempoRect.right.toFloat(), (valueY - value.textSize * 0.86 - 8 * u).toFloat(), accentLabel)
     }
-    smallLayout.paint.alpha = (255 * tail).roundToInt()
-    canvas.save()
-    canvas.translate(fin.smallPrint.x.toFloat(), fin.smallPrint.y.toFloat())
-    smallLayout.draw(canvas)
-    canvas.restore()
+    smallLayout?.let { l ->
+      l.paint.alpha = (255 * tail).roundToInt()
+      canvas.save()
+      canvas.translate(fin.smallPrint.x.toFloat(), fin.smallPrint.y.toFloat())
+      l.draw(canvas)
+      canvas.restore()
+    }
   }
 
   // ================================================================== dispatch

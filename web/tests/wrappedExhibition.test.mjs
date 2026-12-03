@@ -144,6 +144,36 @@ test("German formatting", () => {
   assert.equal(format.editionLabel("vorpremiere", "2026-05-14T23:59:00+02:00", 2026), "STAND 14. MAI");
 });
 
+test("listening time headline: rounded hours, minutes below an hour, never „0 Stunden“", () => {
+  assert.deepEqual(format.listeningAmount(282.6 * 3600), { n: 283, unit: "hours" });
+  assert.deepEqual(format.listeningAmount(1.6 * 3600), { n: 2, unit: "hours" });
+  assert.deepEqual(format.listeningAmount(20 * 60), { n: 20, unit: "minutes" });
+  assert.deepEqual(format.listeningAmount(3570), { n: 1, unit: "hours" }, "59.5 minutes round up to an hour, not „60 Minuten“");
+  assert.equal(format.fmtListening(282.6 * 3600), "283 Stunden");
+  assert.equal(format.fmtListening(3600), "1 Stunde");
+  assert.equal(format.fmtListening(20 * 60), "20 Minuten");
+  assert.equal(format.fmtListening(60), "1 Minute");
+  assert.throws(() => format.listeningAmount(-1), /negative Hörzeit/);
+});
+
+test("wrapping keeps a number with the word it counts", () => {
+  assert.deepEqual(layout.wrapUnits("gehört: 7. Januar bis 10. Februar."), ["gehört:", "7. Januar", "bis", "10. Februar."]);
+  assert.deepEqual(layout.wrapUnits("34 Stunden · 8 % → 0 %"), ["34 Stunden", "·", "8 %", "→", "0 %"]);
+  assert.deepEqual(layout.wrapUnits("um 23:00 Uhr"), ["um", "23:00 Uhr"]);
+  assert.deepEqual(layout.wrapUnits("bis morgen"), ["bis morgen"], "a no-break space holds");
+  const m = { width: (text) => Array.from(text).length, metrics: () => ({ ascent: 1, descent: 0 }) };
+  const font = { family: "sans", weight: 400, size: 1, condensed: false, tracking: 0, tabular: false, lineHeight: 1 };
+  assert.deepEqual(layout.wrapWords("Am längsten gehört: 34 Stunden.", 22, font, m), ["Am längsten gehört:", "34 Stunden."]);
+});
+
+test("every picture has a plain label beside its museum title", () => {
+  for (const id of Object.keys(strings.EXHIBIT_TITLES)) {
+    assert.ok(strings.EXHIBIT_PLAIN[id]?.length > 0, `${id}: plain label`);
+  }
+  assert.equal(strings.EXHIBIT_PLAIN.bohrkern, "Deine Hörzeit");
+  assert.equal(strings.EXHIBIT_PLAIN.pigment, "Die Farben deines Jahres");
+});
+
 // ------------------------------------------------------- geometry parity ----
 // These vectors are the cross-platform contract; the Kotlin geometry test copies them verbatim.
 
@@ -545,11 +575,12 @@ test("poster file name", () => {
 
 // ------------------------------------------------------------ Finissage card --
 // Golden rects (in u) for the summary card with 6 tiles, 5 + 5 list rows and 2 small-print lines.
-// Android's LoggeRythmWrappedGeometry.finissageLayout must return the same rects.
+// LoggeRythmWrappedGeometryTest.finissageMatchesTheWebGoldenRects feeds Android's port the same
+// box, u and chips top and expects these same rects.
 
 const FINISSAGE_GOLDEN = {
     story: {"scale": 1, "columns": 1, "head": {"x": 88.8, "y": 152.8, "w": 902.4, "h": 150}, "emblem": {"x": 841.2, "y": 152.8, "w": 150, "h": 150}, "hero": {"x": 88.8, "y": 345.28, "w": 902.4, "h": 260}, "portrait": {"x": 88.8, "y": 345.28, "w": 260, "h": 260}, "stats": {"x": 88.8, "y": 655.76, "w": 902.4, "h": 324}, "artists": {"x": 88.8, "y": 1030.24, "w": 435.2, "h": 364}, "songs": {"x": 556, "y": 1030.24, "w": 435.2, "h": 364}, "accent": {"x": 88.8, "y": 1440.72, "w": 902.4, "h": 64}, "small": {"x": 88.8, "y": 1535.2, "w": 902.4, "h": 64}, "bottom": 1599.2, "rowH": 64},
-    quadrat: {"scale": 1, "columns": 2, "head": {"x": 99.6, "y": 163.6, "w": 424.4, "h": 100}, "emblem": null, "hero": {"x": 99.6, "y": 315, "w": 424.4, "h": 220}, "portrait": {"x": 99.6, "y": 355, "w": 180, "h": 180}, "stats": {"x": 99.6, "y": 590.4, "w": 424.4, "h": 344}, "artists": {"x": 556, "y": 163.6, "w": 424.4, "h": 256}, "songs": {"x": 556, "y": 456.53, "w": 424.4, "h": 256}, "accent": {"x": 556, "y": 749.47, "w": 424.4, "h": 48}, "small": {"x": 556, "y": 826.4, "w": 424.4, "h": 60}, "bottom": 886.4, "rowH": 44},
+    quadrat: {"scale": 1, "columns": 2, "head": {"x": 99.6, "y": 163.6, "w": 424.4, "h": 100}, "emblem": null, "hero": {"x": 99.6, "y": 330, "w": 424.4, "h": 220}, "portrait": {"x": 99.6, "y": 370, "w": 180, "h": 180}, "stats": {"x": 99.6, "y": 620.4, "w": 424.4, "h": 344}, "artists": {"x": 556, "y": 163.6, "w": 424.4, "h": 256}, "songs": {"x": 556, "y": 456.53, "w": 424.4, "h": 256}, "accent": {"x": 556, "y": 749.47, "w": 424.4, "h": 48}, "small": {"x": 556, "y": 826.4, "w": 424.4, "h": 60}, "bottom": 886.4, "rowH": 44},
     hochformat: {"scale": 0.95, "columns": 1, "head": {"x": 99.6, "y": 163.6, "w": 880.8, "h": 104.5}, "emblem": {"x": 875.9, "y": 163.6, "w": 104.5, "h": 104.5}, "hero": {"x": 99.6, "y": 297.84, "w": 880.8, "h": 161.5}, "portrait": {"x": 99.6, "y": 297.84, "w": 161.5, "h": 161.5}, "stats": {"x": 99.6, "y": 492.88, "w": 880.8, "h": 224.2}, "artists": {"x": 99.6, "y": 750.62, "w": 424.4, "h": 256.1}, "songs": {"x": 556, "y": 750.62, "w": 424.4, "h": 256.1}, "accent": {"x": 99.6, "y": 1036.46, "w": 880.8, "h": 45.6}, "small": {"x": 99.6, "y": 1100.4, "w": 880.8, "h": 56}, "bottom": 1156.4, "rowH": 44},
     a4: {"scale": 0.95, "columns": 1, "head": {"x": 110.4, "y": 174.4, "w": 859.2, "h": 114}, "emblem": {"x": 855.6, "y": 174.4, "w": 114, "h": 114}, "hero": {"x": 110.4, "y": 318.3, "w": 859.2, "h": 190}, "portrait": {"x": 110.4, "y": 318.3, "w": 190, "h": 190}, "stats": {"x": 110.4, "y": 541.99, "w": 859.2, "h": 247}, "artists": {"x": 110.4, "y": 822.69, "w": 413.6, "h": 342}, "songs": {"x": 556, "y": 822.69, "w": 413.6, "h": 342}, "accent": {"x": 110.4, "y": 1194.58, "w": 859.2, "h": 53.2}, "small": {"x": 110.4, "y": 1266.28, "w": 859.2, "h": 57}, "bottom": 1323.28, "rowH": 60.8},
 };
@@ -559,7 +590,7 @@ function finissageInput(format, over = {}) {
   return {
     frame,
     input: {
-      format, B: frame.B, u: frame.u, chipsY: frame.chips.y, plateTop: frame.plate.y,
+      format, B: frame.B, u: frame.u, chipsY: frame.chips.y,
       reserveActionsU: format === "story" ? 138 : 0,
       tileCount: 6, artistRows: 5, trackRows: 5, smallPrintLines: 2,
       showEmblem: format !== "quadrat", showTempo: false, ...over,
@@ -597,7 +628,11 @@ test("Finissage layout: content that cannot fit throws, never clips", () => {
     /Hörjahr: Finissage passt nicht ins Format story \(\d+u > \d+u\)\./,
   );
   assert.throws(() => finLayout.finissageLayout({ ...input, tileCount: 0 }), /0 Kacheln/);
-  assert.throws(() => finLayout.finissageLayout({ ...input, smallPrintLines: 0 }), /ohne Kleingedrucktes/);
+  assert.throws(() => finLayout.finissageLayout({ ...input, smallPrintLines: -1 }), /-1 Zeilen Kleingedrucktem/);
+  // A finished year with every picture loaded has no small print: no block, no gap for it.
+  const bare = finLayout.finissageLayout({ ...input, smallPrintLines: 0 });
+  assert.equal(bare.small.h, 0);
+  assert.ok(Math.abs(bare.small.y - bare.bottom) < 1e-6, "accent ends the card");
 });
 
 test("layout: every shown picture fits every format with fixture text (no overflow throw)", () => {

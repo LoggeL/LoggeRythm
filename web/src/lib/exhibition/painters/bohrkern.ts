@@ -1,6 +1,6 @@
 import { EASE, win } from "../timeline";
 import { t, tn } from "../strings";
-import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, quote, yearPhrase } from "../format";
+import { dateOfDayIndex, fmtDate, fmtDateMono, fmtDuration, fmtDurationLong, fmtHoursNumber, fmtInt, listeningAmount, quote, yearPhrase } from "../format";
 import { line, mono, wrapMono } from "../draw";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
@@ -87,8 +87,10 @@ export const bohrkern: Painter = {
     let title: string | null = null;
     let lead: string;
     if (opts.zahlen) {
-      const hours = Math.round(tot.listening_sec / 3600);
-      display = tn("bohrkern.display", hours, { hours: fmtHoursNumber(tot.listening_sec) });
+      const amount = listeningAmount(tot.listening_sec);
+      display = amount.unit === "hours"
+        ? tn("bohrkern.display", amount.n, { hours: fmtInt(amount.n) })
+        : tn("bohrkern.displayMinutes", amount.n, { minutes: fmtInt(amount.n) });
       lead = t("bohrkern.lead", { year_phrase: yearPhrase(data.edition, data.year) });
       notes.push(t("bohrkern.days", {
         active_days: fmtInt(tot.active_days),

@@ -171,7 +171,7 @@ describe('InsightsScreenView', () => {
       ...base,
       hoerjahr: hoerjahr({ exhibition: undefined, selectedYear: 2027, problem: { kind: 'no_plays' } }),
     });
-    expect(textContent(byTestId(empty, 'hoerjahr-hero-no-plays'))).toEqual(['Für 2027 gibt es noch keine Plays.']);
+    expect(textContent(byTestId(empty, 'hoerjahr-hero-no-plays'))).toEqual(['Für 2027 gibt es noch keine Wiedergaben.']);
 
     const loading = InsightsScreenView({ ...base, hoerjahr: hoerjahr({ exhibition: undefined, years: null, pending: true }) });
     expect(textContent(byTestId(loading, 'hoerjahr-hero-loading'))).toEqual(['Dein Hörjahr wird geladen …']);

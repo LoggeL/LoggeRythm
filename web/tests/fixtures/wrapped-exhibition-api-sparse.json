@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "revision": 2,
- "snapshot_id": "9eff2e7893b75306ef5847a7efeeb9cd3858daeee99e48a289861fec96737b48",
+ "snapshot_id": "5a2a61c7c4835c3a021f8853a3b55e08b6273ca7cc4af826935fe17232cbf1aa",
  "year": 2026,
  "tz": "Europe/Berlin",
  "edition": "vorpremiere",
@@ -2833,7 +2833,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "no_covers",
-   "detail_de": "Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.",
+   "detail_de": "Keine deiner Wiedergaben hat ein Cover – ohne Cover gibt es keine Farben.",
    "detail_en": "None of your plays has a cover – without covers there are no pigments."
   },
   {
@@ -2851,7 +2851,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 30.",
+   "detail_de": "Erst 6 Wiedergaben – dieses Bild braucht mindestens 30.",
    "detail_en": "Only 6 plays so far – this exhibit needs at least 30."
   },
   {
@@ -2860,7 +2860,7 @@
    "hall": "saal_1",
    "available": false,
    "reason": "too_few_active_days",
-   "detail_de": "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.",
+   "detail_de": "Erst 4 aktive Tage – dieses Bild braucht mindestens 7.",
    "detail_en": "Only 4 active days so far – this exhibit needs at least 7."
   },
   {
@@ -2878,7 +2878,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler in mindestens zwei Monaten – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Künstler in mindestens zwei Monaten – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 artists across at least two months so far – this exhibit needs at least 3."
   },
   {
@@ -2887,7 +2887,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler mit mindestens zwei Plays – dieses Exponat braucht mindestens 8.",
+   "detail_de": "Erst 2 Künstler mit mindestens zwei Wiedergaben – dieses Bild braucht mindestens 8.",
    "detail_en": "Only 2 artists with at least two plays so far – this exhibit needs at least 8."
   },
   {
@@ -2896,7 +2896,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_albums",
-   "detail_de": "Erst 2 Alben mit mindestens drei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Alben mit mindestens drei Wiedergaben – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 albums with at least three plays so far – this exhibit needs at least 3."
   },
   {
@@ -2905,7 +2905,7 @@
    "hall": "saal_2",
    "available": false,
    "reason": "too_few_artists",
-   "detail_de": "Erst 2 Künstler – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Künstler – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 artists so far – this exhibit needs at least 3."
   },
   {
@@ -2914,7 +2914,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "tempo_coverage_low",
-   "detail_de": "Nur 0 % deiner Plays haben ein gemessenes Tempo (nötig: 25 %).",
+   "detail_de": "Nur 0 % deiner Wiedergaben haben ein gemessenes Tempo (nötig: 25 %).",
    "detail_en": "Only 0% of your plays have a measured tempo (needed: 25%)."
   },
   {
@@ -2923,7 +2923,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_tracks",
-   "detail_de": "Erst 2 Songs mit mindestens zwei Plays – dieses Exponat braucht mindestens 3.",
+   "detail_de": "Erst 2 Songs mit mindestens zwei Wiedergaben – dieses Bild braucht mindestens 3.",
    "detail_en": "Only 2 songs with at least two plays so far – this exhibit needs at least 3."
   },
   {
@@ -2932,7 +2932,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Dein meistgehörter Song hat erst 3 Plays – dieses Exponat braucht mindestens 5.",
+   "detail_de": "Dein meistgehörter Song hat erst 3 Wiedergaben – dieses Bild braucht mindestens 5.",
    "detail_en": "Your most-played song has only 3 plays so far – this exhibit needs at least 5."
   },
   {
@@ -2941,7 +2941,7 @@
    "hall": "saal_3",
    "available": false,
    "reason": "too_few_plays",
-   "detail_de": "Erst 6 Plays – dieses Exponat braucht mindestens 50.",
+   "detail_de": "Erst 6 Wiedergaben – dieses Bild braucht mindestens 50.",
    "detail_en": "Only 6 plays so far – this exhibit needs at least 50."
   },
   {
@@ -3168,7 +3168,7 @@
   "bpm_coverage_pct": 0,
   "snapshot": {
    "cache_hit": false,
-   "built_ms": 16,
+   "built_ms": 25,
    "watermark_max_id": 6,
    "watermark_count": 6,
    "built_at": "2026-12-02T12:00:00Z"

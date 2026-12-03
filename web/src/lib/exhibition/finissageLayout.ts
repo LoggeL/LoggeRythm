@@ -1,13 +1,16 @@
 /**
  * Geometry of the Finissage summary card (plan §3.2): one pure function from the format,
  * the inner box and the content counts to a rect per block. Android
- * (`LoggeRythmWrappedGeometry.finissageLayout`) uses the same numbers; the golden rects in
- * `tests/wrappedExhibition.test.mjs` pin both.
+ * (`LoggeRythmWrappedGeometry.finissageLayout`) is a line-by-line port with the same base
+ * sizes, floors, gaps and shrink steps; the golden rects in `tests/wrappedExhibition.test.mjs`
+ * and `LoggeRythmWrappedGeometryTest` pin the same numbers. The only input that differs is
+ * `reserveActionsU` (the web story stage keeps a band for its DOM buttons).
  *
  * Story, Hochformat and A4 stack the blocks (head, hero, stats, lists, accent, small print);
  * the Quadrat splits them into two columns. When the content does not fit, every size and
- * gap shrinks in 5 % steps down to its minimum; if it still does not fit the layout throws.
- * Spare height goes evenly into the gaps between blocks.
+ * gap shrinks in 5 % steps (× 0.95) down to its minimum; if it still does not fit the layout
+ * throws. Spare height goes evenly into the gaps between blocks. Without small print (a
+ * finished year with every picture loaded) the card has no small-print block and no gap for it.
  */
 import type { Format, Rect } from "./geometry";
 
@@ -16,10 +19,8 @@ export interface FinissageLayoutInput {
   /** Inner box of the frame. */
   B: Rect;
   u: number;
-  /** Top of the pigment chips (the card ends 28u above them). */
+  /** Top of the pigment chips (the card ends 28u above them; the Quadrat's left column, which has no chips under it, ends 16u above the box bottom). */
   chipsY: number;
-  /** Top of the bottom-left plate (the Quadrat's left column ends above it). */
-  plateTop: number;
   /** Height kept free above the chips for the DOM action buttons (web story stage), in u. */
   reserveActionsU: number;
   tileCount: number;
@@ -131,7 +132,7 @@ function checkInput(i: FinissageLayoutInput): void {
   if (i.artistRows < 1 || i.artistRows > 5 || i.trackRows < 1 || i.trackRows > 5) {
     throw new Error(`Hörjahr: Finissage-Listen mit ${i.artistRows}/${i.trackRows} Zeilen (1–5 erwartet).`);
   }
-  if (i.smallPrintLines < 1) throw new Error("Hörjahr: Finissage ohne Kleingedrucktes.");
+  if (!Number.isInteger(i.smallPrintLines) || i.smallPrintLines < 0) throw new Error(`Hörjahr: Finissage mit ${i.smallPrintLines} Zeilen Kleingedrucktem.`);
 }
 
 export function finissageLayout(input: FinissageLayoutInput): FinissageLayout {
@@ -162,7 +163,7 @@ function stacked(i: FinissageLayoutInput, format: Stacked): FinissageLayout {
     const accent = s(P.accent, 40);
     const smallLine = s(P.small, 28);
     const small = i.smallPrintLines * smallLine;
-    const gaps = P.gaps.map((g) => s(g, 8));
+    const gaps = (i.smallPrintLines > 0 ? P.gaps : P.gaps.slice(0, 4)).map((g) => s(g, 8));
     const need = head + hero + stats + lists + accent + small + gaps.reduce((a, b) => a + b, 0);
     return { f, head, hero, tile, rowGap, stats, header, row, lists, accent, smallLine, small, gaps, need };
   };
@@ -201,7 +202,7 @@ function stacked(i: FinissageLayoutInput, format: Stacked): FinissageLayout {
   const barH = px(20, 12);
   const bar: Rect = { x: B.x, y: y + m.accent - barH, w: 0.62 * B.w, h: barH };
   const tempo = i.showTempo ? { x: B.x + 0.62 * B.w + 32 * u, y, w: 0.38 * B.w - 32 * u, h: m.accent } : null;
-  y += m.accent + gaps[4];
+  y += m.accent + (gaps[4] ?? 0);
   const small: Rect = { x: B.x, y, w: B.w, h: m.small };
 
   return {
@@ -236,7 +237,7 @@ function stacked(i: FinissageLayoutInput, format: Stacked): FinissageLayout {
 function twoColumns(i: FinissageLayoutInput): FinissageLayout {
   const { B, u } = i;
   const Y0 = B.y + 64 * u;
-  const leftBottom = i.plateTop - 16 * u;
+  const leftBottom = B.y + B.h - 16 * u;
   const rightBottom = i.chipsY - 28 * u - i.reserveActionsU * u;
   const colW = 0.5 * B.w - 16 * u;
   const xR = B.x + 0.5 * B.w + 16 * u;
@@ -262,7 +263,7 @@ function twoColumns(i: FinissageLayoutInput): FinissageLayout {
     const accent = s(48, 40);
     const smallLine = s(30, 28);
     const small = i.smallPrintLines * smallLine;
-    const rightGaps = [s(24, 8), s(24, 8), s(16, 8)];
+    const rightGaps = i.smallPrintLines > 0 ? [s(24, 8), s(24, 8), s(16, 8)] : [s(24, 8), s(24, 8)];
     const right = listA + listS + accent + small + rightGaps.reduce((a, b) => a + b, 0);
     return { f, head, heroEyebrow, portrait, hero, tile, rowGap, stats, leftGaps, left, header, row, listA, listS, accent, smallLine, small, rightGaps, right };
   };
@@ -306,7 +307,7 @@ function twoColumns(i: FinissageLayoutInput): FinissageLayout {
   // The bar takes the left part of the row; the tempo sits inline to its right.
   const bar: Rect = { x: xR, y: yr + m.accent - barH, w: i.showTempo ? 0.55 * colW : colW, h: barH };
   const tempo = i.showTempo ? { x: xR + 0.55 * colW + 20 * u, y: yr, w: 0.45 * colW - 20 * u, h: m.accent } : null;
-  yr += m.accent + rg[2];
+  yr += m.accent + (rg[2] ?? 0);
   const small: Rect = { x: xR, y: yr, w: colW, h: m.small };
 
   return {

@@ -13,7 +13,7 @@ import type { ExhibitId, HallId } from "@/lib/exhibition/contract";
 import { rgba } from "@/lib/exhibition/color";
 import { exhibitNo } from "@/lib/exhibition/format";
 import type { Scene } from "@/lib/exhibition/scene";
-import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
+import { EXHIBIT_PLAIN, EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
 import { displayNumber, EASE_CSS, MOTION, SHOWN_HALLS, SHOWN_ORDER, type ShownId } from "@/lib/exhibition/timeline";
 import { storyPosterUrl, useStoryThumbnails, type ThumbState } from "./thumbnails";
 import { errorMessage } from "./share";
@@ -177,11 +177,14 @@ function Tile({
   const state = data.exhibits.find((s) => s.id === id);
   if (!state) throw new Error(`Hörjahr: Exponat ${id} fehlt in der Antwort.`);
   const number = exhibitNo(displayNumber(id));
-  const title = EXHIBIT_TITLES[id];
+  const title = `${EXHIBIT_PLAIN[id]} (${EXHIBIT_TITLES[id]})`;
   const label = (
-    <span className="mt-4 flex items-baseline gap-2 font-mono text-[11px] uppercase tracking-[0.14em]">
-      <span style={{ color: colors.muted }}>{number}</span>
-      <span style={{ color: colors.ink }}>{title}</span>
+    <span className="mt-4 flex flex-col gap-1">
+      <span className="flex items-baseline gap-2 text-sm font-semibold" style={{ color: colors.ink }}>
+        <span className="font-mono text-[11px] font-normal tabular-nums" style={{ color: colors.muted }}>{number}</span>
+        {EXHIBIT_PLAIN[id]}
+      </span>
+      <span className="font-mono text-[10px] uppercase tracking-[0.14em]" style={{ color: colors.muted }}>{EXHIBIT_TITLES[id]}</span>
     </span>
   );
 

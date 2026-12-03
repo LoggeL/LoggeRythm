@@ -391,9 +391,10 @@ _PLAIN_BASES: dict[str, str] = {
     "Weiß": "White",
     "Schwarz": "Black",
     "Grau": "Grey",
-    "Rosa": "Pink",
+    "Rosa": "Rose",
     "Rot": "Red",
     "Braun": "Brown",
+    "Beige": "Beige",
     "Orange": "Orange",
     "Oliv": "Olive",
     "Gelb": "Yellow",
@@ -401,7 +402,8 @@ _PLAIN_BASES: dict[str, str] = {
     "Türkis": "Turquoise",
     "Blau": "Blue",
     "Violett": "Violet",
-    "Pink": "Magenta",
+    "Lila": "Purple",
+    "Pink": "Pink",
 }
 # Modifiers per group size, applied in L-descending order (None = bare base name).
 _PLAIN_MODIFIERS: dict[int, tuple[str | None, ...]] = {
@@ -418,18 +420,33 @@ def plain_base_name(L: float, c: float, h: float) -> str:
     """German base colour word for an OKLCH colour (L 0–1, C, h in degrees)."""
     if not (0.0 <= L <= 1.0) or c < 0 or not math.isfinite(h):
         raise ValueError(f"Ungültige OKLCH-Farbe für Farbnamen: L={L}, C={c}, h={h}.")
-    if c < 0.04:
+    # Dark colours read as coloured at lower chroma than light ones (navy is blue, not grey).
+    if c < (0.04 if L >= 0.45 else 0.025):
+        if c >= 0.015 and L >= 0.6 and 40 <= h % 360.0 < 110:
+            return "Beige"
         if L >= 0.85:
             return "Weiß"
         if L <= 0.25:
             return "Schwarz"
         return "Grau"
     h = h % 360.0
-    if h >= 345 or h < 20:
-        return "Rosa" if L >= 0.72 else "Rot"
-    if h < 45:
-        return "Braun" if L < 0.55 else "Rot"
+    if h >= 345 or h < 10:  # pink and crimson
+        if L >= 0.6:
+            return "Rosa" if c < 0.12 or L >= 0.8 else "Pink"
+        if h >= 345 and L >= 0.5 and c >= 0.15:
+            return "Pink"
+        return "Rot" if c >= 0.08 else "Braun"
+    if h < 45:  # reds, browns, salmon
+        if L < 0.6 and c < 0.11:
+            return "Braun"
+        if c < 0.09:
+            return "Rosa" if h < 30 else "Beige"
+        if h < 38:
+            return "Rot"
+        return "Braun" if L < 0.55 else "Orange"
     if h < 70:
+        if L >= 0.6 and c < 0.09:
+            return "Beige"
         return "Braun" if L < 0.55 else "Orange"
     if h < 110:
         return "Oliv" if L < 0.55 else "Gelb"
@@ -437,11 +454,13 @@ def plain_base_name(L: float, c: float, h: float) -> str:
         return "Grün"
     if h < 215:
         return "Türkis"
-    if h < 275:
+    if h < 285:
         return "Blau"
-    if h < 310:
+    if h < 318:
         return "Violett"
-    return "Rosa" if L >= 0.7 else "Pink"
+    if L < 0.6:  # purple
+        return "Lila"
+    return "Rosa" if c < 0.12 or L >= 0.8 else "Pink"
 
 
 def plain_color_names(oklchs: list[tuple[float, float, float]]) -> list[tuple[str, str]]:

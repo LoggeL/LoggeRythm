@@ -3,7 +3,7 @@ import { t, tn } from "../strings";
 import { fmtDate, fmtDurationLong, fmtInt, quote } from "../format";
 import { developMatrix, salonFrame, type Rect } from "../geometry";
 import { drawCropped, drawImageSlot, goldGradient, matrixImage, measureMono, mono, setFont, textPx } from "../draw";
-import { fontSpec } from "../layout";
+import { fontSpec, wrapUnits } from "../layout";
 import { rgba } from "../color";
 import type { PaintEnv } from "../scene";
 import type { ExPortrait } from "../contract";
@@ -162,16 +162,22 @@ function wordLines(fits: (line: string) => boolean, words: string[]): string[] {
 
 /**
  * Plaque lines under a frame, kept within `maxW` and `maxLines`: one line when it fits; else the
- * name (wrapped between words) above the figure („6 STD.“); an ellipsis only as a last resort.
+ * name (wrapped between words) above the figure („6 STD.“). The name wins over the figure: when
+ * both do not fit, the figure goes (it stays in the tap zoom and the alt text); an ellipsis only
+ * when the name alone needs more lines than there are.
  */
 function plaqueLines(ctx: Ctx, env: PaintEnv, text: string, size: number, maxW: number, maxLines: number): string[] {
   const fits = (line: string) => measureMono(ctx, env, line, size) <= maxW;
   if (fits(text)) return [text];
   const parts = text.split(" · ");
-  const figure = parts.length > 1 ? parts[parts.length - 1] : null;
+  let figure = parts.length > 1 ? parts[parts.length - 1] : null;
   const name = figure ? parts.slice(0, -1).join(" · ") : text;
-  const nameRoom = Math.max(1, maxLines - (figure ? 1 : 0));
-  let nameLines = wordLines(fits, name.split(" "));
+  const wrapped = wordLines(fits, wrapUnits(name));
+  // A plaque always gets two lines (name above figure), more where `maxLines` allows.
+  const room = Math.max(2, maxLines);
+  if (figure && wrapped.length + 1 > room && wrapped.length <= room) figure = null;
+  const nameRoom = Math.max(1, room - (figure ? 1 : 0));
+  let nameLines = wrapped;
   if (nameLines.length > nameRoom) nameLines = [...nameLines.slice(0, nameRoom - 1), nameLines.slice(nameRoom - 1).join(" ")];
   const cut = (line: string) => {
     if (fits(line)) return line;

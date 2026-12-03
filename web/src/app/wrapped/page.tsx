@@ -19,10 +19,10 @@ import {
 import { useMe } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import { EXHIBIT_IDS, type ExhibitId, type WrappedExhibition } from "@/lib/exhibition/contract";
-import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtHoursNumber, fmtInt } from "@/lib/exhibition/format";
+import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtInt, fmtListening } from "@/lib/exhibition/format";
 import { availableExhibits, displayNumber, isShown, SHOWN_HALLS } from "@/lib/exhibition/timeline";
 import type { Scene } from "@/lib/exhibition/scene";
-import { EXHIBIT_TITLES, t } from "@/lib/exhibition/strings";
+import { EXHIBIT_PLAIN, EXHIBIT_TITLES, t, tn } from "@/lib/exhibition/strings";
 
 type Mode = "story" | "rundgang" | "studio";
 const MODES: readonly Mode[] = ["story", "rundgang", "studio"];
@@ -174,7 +174,8 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
                       className="group flex w-full items-baseline gap-2 border-b border-hairline py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <span className="font-mono text-[11px] tabular-nums text-muted">{exhibitNo(displayNumber(id))}</span>
-                      <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_TITLES[id]}</span>
+                      <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_PLAIN[id]}</span>
+                      <span className="truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted">{EXHIBIT_TITLES[id]}</span>
                       {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Fehlt</span>}
                     </button>
                   </li>
@@ -362,7 +363,7 @@ function HoerjahrContent() {
                   {overviewEyebrow}
                 </p>
                 <p className="font-display text-3xl font-bold leading-[1.05] tracking-[-0.025em] text-foreground sm:text-4xl">
-                  {t("overview.headline", { hours: fmtHoursNumber(data.totals.listening_sec), plays: fmtInt(data.totals.play_count) })}
+                  {t("overview.headline", { amount: fmtListening(data.totals.listening_sec), times: tn("count.times", data.totals.play_count, { n: fmtInt(data.totals.play_count) }) })}
                 </p>
                 <p className="max-w-xl text-[15px] leading-relaxed text-muted">{t("overview.body", { n: availableCount })}</p>
               </div>

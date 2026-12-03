@@ -75,9 +75,9 @@ class LoggeRythmWrappedModelTest {
     assertNull(model.salon)
     val pigment = model.state("pigment")
     assertEquals("no_covers", pigment.reason)
-    assertEquals("Keines deiner Plays hat ein Cover – ohne Cover gibt es keine Pigmente.", pigment.detailDe)
+    assertEquals("Keine deiner Wiedergaben hat ein Cover – ohne Cover gibt es keine Farben.", pigment.detailDe)
     assertEquals(
-      "Erst 4 aktive Tage – dieses Exponat braucht mindestens 7.",
+      "Erst 4 aktive Tage – dieses Bild braucht mindestens 7.",
       model.state("webteppich").detailDe,
     )
     for (state in model.exhibits.filter { !it.available }) {
