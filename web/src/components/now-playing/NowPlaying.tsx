@@ -190,7 +190,13 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       <div className={styles.stage}>
         <PosterScene print={print} anchorRef={sleeveRef} isPlaying={isPlaying} trackId={track.id} onStatusChange={setSignalStatus} />
 
-        <div className={`${styles.poster} ${styles.pasteIn}`} key={String(track.id)}>
+        {/* The karaoke view takes the poster's place: the words are never printed twice. */}
+        <div
+          className={`${styles.poster} ${styles.pasteIn}`}
+          key={String(track.id)}
+          data-covered={view === "lyrics" ? "true" : undefined}
+          inert={view === "lyrics"}
+        >
           <div className={styles.sleeveColumn} data-np-swipe-track>
             <div ref={sleeveRef} className={styles.sleeve}>
               <RasterSleeve src={track.cover ? hiResCover(track.cover) : ""} alt={track.album} reacting={preferences.enabled && !scene && isPlaying} />
@@ -208,6 +214,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           role="tabpanel"
           aria-labelledby={`now-playing-tab-${view}`}
           hidden={view === "poster"}
+          data-view={view}
           className={styles.sheet}
         >
           {view === "lyrics" && <LyricsPanel track={track} />}

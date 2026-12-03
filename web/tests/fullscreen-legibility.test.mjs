@@ -17,15 +17,8 @@ test("fullscreen.module.css keeps dark surfaces on the poster readable and the t
   assert.match(css, /prefers-reduced-motion/);
 });
 
-test("LyricsPanel and KaraokeLine keep text legible in the text sheet", () => {
-  const lyricsPanel = readSrc("components/now-playing/LyricsPanel.tsx");
+test("KaraokeLine keeps its fill clean and its word gaps in the lyrics dock", () => {
   const karaokeLine = readSrc("components/KaraokeLine.tsx");
-
-  // LyricsPanel active/inactive lines have crisp text-shadow, raised contrast, and no horizontal pill clipping.
-  assert.match(lyricsPanel, /overflow-y-auto overflow-x-hidden/);
-  assert.doesNotMatch(lyricsPanel, /ring-1 ring-white\/\[0\.09\][^"]*scale-\[/, "active bordered pill must not scale past scroll container");
-  assert.match(lyricsPanel, /text-shadow/);
-  assert.doesNotMatch(lyricsPanel, /text-foreground\/30\b/, "inactive lyrics must not drop to 30% opacity");
 
   // KaraokeLine clears inherited text-shadow on bg-clip-text gradient words so fill never muddies,
   // and keeps the word separator outside the inline-block wrapper so spaces never collapse.
@@ -33,18 +26,27 @@ test("LyricsPanel and KaraokeLine keep text legible in the text sheet", () => {
   assert.match(karaokeLine, /<\/span>\s*\{sep\}/);
 });
 
-test("the sung word keeps its faint rest, and the text sheet pads by its own height", () => {
+test("the karaoke view takes the poster's place, so the words are never shown twice", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  assert.match(css, /\.sheet\[data-view="lyrics"\]\s*\{[\s\S]*?left:\s*0;[\s\S]*?width:\s*auto;[\s\S]*?background:\s*transparent/);
+  assert.match(css, /\.poster\[data-covered="true"\]\s*\{\s*visibility:\s*hidden/);
+  const shell = readSrc("components/now-playing/NowPlaying.tsx");
+  assert.match(shell, /data-covered=\{view === "lyrics" \? "true" : undefined\}\s*inert=\{view === "lyrics"\}/);
+});
+
+test("the sung word keeps its faint rest, and the karaoke stage pads by its own height", () => {
   const css = readSrc("components/now-playing/fullscreen.module.css");
   // Two layers: the ink as far as sung, the faint one under the whole word.
   assert.match(css, /\.inking\s*\{[\s\S]*?background-size:\s*var\(--sung\) 100%, 100% 100%;/);
-  const stage = readSrc("components/now-playing/PosterStage.tsx");
-  assert.doesNotMatch(stage, /backgroundSize/);
-  assert.match(stage, /"--sung":/);
+  const word = readSrc("components/now-playing/InkedWord.tsx");
+  assert.doesNotMatch(word, /backgroundSize/);
+  assert.match(word, /"--sung":/);
+  assert.match(css, /\.verses \.inking\s*\{[\s\S]*?text-shadow:\s*none/);
 
-  // The sheet is shorter than the screen: viewport padding pushes the lines out of it.
-  const panel = readSrc("components/now-playing/LyricsPanel.tsx");
-  assert.doesNotMatch(panel, /p[ytb]-\[[^\]]*vh\]/);
-  assert.match(panel, /\[container-type:size\]/);
+  // The stage is shorter than the screen: viewport padding would push the lines out of it.
+  assert.match(css, /\.reading\s*\{[\s\S]*?container-type:\s*size/);
+  assert.match(css, /\.verses\[data-timed="true"\]\s*\{\s*padding-block:[^;]*cqh/);
+  assert.doesNotMatch(css.slice(css.indexOf(".reading {"), css.indexOf(".translation {")), /\dvh\b/);
 });
 
 test("a phone held sideways keeps a stage: one rail row, one control row", () => {

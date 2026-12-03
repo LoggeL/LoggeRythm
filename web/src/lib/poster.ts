@@ -136,6 +136,16 @@ export function posterWords(line: LyricsLine): PosterWord[] {
   return (words.length ? words : ["♪"]).map((text) => ({ text, timing: null }));
 }
 
+/**
+ * When the singing of `line` ends: 0 before the first line, null when a sung
+ * line carries no word timings, so nobody knows.
+ */
+export function sungUntil(line: LyricsLine | null): number | null {
+  if (!line) return 0;
+  if (line.words?.length) return line.words[line.words.length - 1].end;
+  return line.text.trim() ? null : line.t;
+}
+
 export const COUNT_IN_SEC = 3;
 /** Shorter breaks need no count-in. */
 const COUNT_IN_MIN_GAP_SEC = 6;
