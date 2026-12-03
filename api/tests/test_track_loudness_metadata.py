@@ -250,7 +250,10 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
             self.assertIsNone(likes["4"])
             self.assertAlmostEqual(playlist_gain, -0.5)
             self.assertEqual(party_gain, -2.0)
-            self.assertEqual(ledger, [main._DEEZER_GAIN_MIGRATION])
+            self.assertEqual(
+                sorted(ledger),
+                [main._DEEZER_GAIN_MIGRATION, main._GROQ_LYRICS_SYNCED_MIGRATION],
+            )
             engine.dispose()
 
     def test_likes_and_playlists_persist_and_enrich_loudness_from_stored_tracks(self):

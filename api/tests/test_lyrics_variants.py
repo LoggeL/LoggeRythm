@@ -11,6 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from app import main
 from app.auth import get_current_user
 from app.db.models import StoredLyrics, User
 from app.db.session import Base, get_db
@@ -130,6 +131,7 @@ class LyricsVariantTests(unittest.TestCase):
         self.assertTrue(body["ai_generated"])
         self.assertEqual(body["source"], groq.LYRICS_SOURCE)
         self.assertEqual(body["lines"], [{"t": 3.0, "text": "whisper"}])
+        self.assertTrue(body["synced"])
 
     def test_ai_variant_fails_loud_when_groq_unconfigured(self) -> None:
         self._seed()  # provider lyrics exist, but no whisper cache
@@ -150,7 +152,7 @@ class LyricsVariantTests(unittest.TestCase):
             status, body = self._get("artist=a&title=b&deezer_id=42&variant=ai")
         self.assertEqual(status, 200)
         self.assertTrue(body["ai_generated"])
-        self.assertFalse(body["synced"])
+        self.assertTrue(body["synced"])
         self.assertEqual(body["lines"], transcribed)
 
         with Session(self.engine) as session:
@@ -161,6 +163,36 @@ class LyricsVariantTests(unittest.TestCase):
             self.assertFalse(row.ai_generated)
             self.assertEqual(json.loads(row.whisper_lines_json), transcribed)
             self.assertEqual(row.whisper_source, groq.LYRICS_SOURCE)
+
+    def test_transcription_without_vocals_is_not_synced(self) -> None:
+        with (
+            mock.patch.object(groq, "configured", return_value=True),
+            mock.patch.object(lyrics_router, "_groq_transcription", return_value=[]),
+        ):
+            status, body = self._get("artist=a&title=b&deezer_id=42&variant=ai")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["synced"])
+        with Session(self.engine) as session:
+            row = session.get(StoredLyrics, "42")
+            assert row is not None
+            self.assertFalse(row.synced)
+
+    def test_data_migration_marks_stored_transcriptions_as_synced(self) -> None:
+        timed = json.dumps([{"t": 2.0, "text": "ai line"}])
+        self._seed(deezer_id="1", lines_json=timed, synced=False,
+                   source=groq.LYRICS_SOURCE, ai_generated=True)
+        self._seed(deezer_id="2", lines_json=timed, synced=False,
+                   source="groq-word-v2", ai_generated=True)
+        self._seed(deezer_id="3", lines_json="[]", synced=False,
+                   source=groq.LYRICS_SOURCE, ai_generated=True)
+        self._seed(deezer_id="4", synced=False, source="lrclib-plain")
+
+        with mock.patch.object(main, "print", create=True):
+            main._run_data_migrations(target_engine=self.engine)
+
+        with Session(self.engine) as session:
+            synced = {key: session.get(StoredLyrics, key).synced for key in "1234"}
+        self.assertEqual(synced, {"1": True, "2": True, "3": False, "4": False})
 
     def test_default_variant_still_serves_primary_cache(self) -> None:
         self._seed(whisper_lines_json=json.dumps([{"t": 3.0, "text": "whisper"}]))
