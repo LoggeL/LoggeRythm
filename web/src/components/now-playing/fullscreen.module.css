@@ -1,75 +1,627 @@
-/* Inside the fullscreen player the accent follows the cover (see
-   fullscreenTheme): the play button, progress and pressed toggles take its colour.
-   Secondary paper tokens are lifted slightly so metadata stays crisp over
-   translucent dark-ink scrims and glowing audio-reactive visualizers. */
-.scope {
-  --muted: rgb(244 240 230 / 0.8);
-  --subtle: rgb(244 240 230 / 0.64);
+/*
+ * "Plakat": the fullscreen player as a two-ink gig poster. --paper and --ink
+ * come from the cover (swapped for night printing); --light and --dark are the
+ * same two colours with fixed roles. Layout, top to bottom: rail, poster stage,
+ * name line, deck with the waveform skyline.
+ */
+.root {
+  --foreground: var(--ink);
+  --muted: color-mix(in srgb, var(--ink) 82%, var(--paper));
+  --subtle: color-mix(in srgb, var(--ink) 68%, var(--paper));
+  --accent: var(--ink);
+  --accent-soft: var(--ink);
+  --accent-solid: var(--ink);
+  --accent-hover: color-mix(in srgb, var(--ink) 86%, var(--paper));
+  --on-accent: var(--paper);
+  --edge: clamp(14px, 2.6vw, 80px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  /* Everything sized in em grows with the screen, up to a 4K television. */
+  font-size: clamp(15px, 0.9vw, 36px);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  transition: background-color 0.6s ease, color 0.6s ease;
 }
 
-.scope :global(.text-accent) {
-  color: var(--accent-soft);
+.root button:focus-visible,
+.root a:focus-visible,
+.root select:focus-visible,
+.root [tabindex]:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
-.scope :global(.label-mono) {
-  text-shadow: 0 1px 8px rgb(9 9 11 / 0.85);
+.root :global(.action-icon) { color: var(--ink); }
+.root :global(.action-icon:hover) { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.root :global(.action-icon[aria-pressed="true"]) { color: var(--paper); background: var(--ink); }
+.root :global(.label-mono) { color: var(--muted); }
+
+/* Dark surfaces on the poster keep the app's usual light-on-dark tokens. */
+.dark,
+.sheet,
+.sticker {
+  --foreground: #f4f0e6;
+  --muted: rgb(244 240 230 / 0.78);
+  --subtle: rgb(244 240 230 / 0.6);
+  --accent: var(--light);
+  --accent-soft: var(--light);
+  --accent-solid: var(--light);
+  --accent-hover: var(--light);
+  --on-accent: var(--dark);
+  color: var(--foreground);
 }
 
-.scope :global(.action-icon[aria-pressed="true"]) {
-  color: var(--accent-soft);
-  background: color-mix(in srgb, var(--accent-soft) 18%, rgb(15 14 17 / 0.72));
+/* ---- Rail ------------------------------------------------------------- */
+.rail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "close source tabs tools";
+  align-items: center;
+  column-gap: 1em;
+  padding: 0.7em var(--edge) 0.4em;
+  transition: opacity 0.5s ease;
+}
+.rail > button { grid-area: close; margin-left: -10px; }
+
+.source {
+  grid-area: source;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.source span {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.72em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.source strong {
+  overflow: hidden;
+  font-size: 1em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Backdrop: the cover, heavily blurred, lit from the stage side and falling
-   off into ink towards the reading side and the console. */
-.backdrop {
-  background:
-    radial-gradient(70% 80% at 18% 30%, rgb(var(--cover-primary-rgb, var(--ambient)) / 0.38), transparent 70%),
-    linear-gradient(to right, rgb(9 9 11 / 0.35), rgb(9 9 11 / 0.82) 62%),
-    linear-gradient(to bottom, transparent 55%, rgb(9 9 11 / 0.85));
+.tabs {
+  grid-area: tabs;
+  display: flex;
+  gap: 0.35em;
+  overflow-x: auto;
+}
+.tabs button {
+  min-height: 44px;
+  padding: 0 0.95em;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-size: 1.05em;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.tabs button:hover { border-color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+
+.tools { grid-area: tools; display: flex; align-items: center; gap: 0.15em; }
+
+/* ---- Stage ------------------------------------------------------------ */
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container: stage / size;
 }
 
-/* Top chrome frosted bar above the visualizer canvas, finished with a subtle
-   paper hairline matching `.console` so the blur boundary stays crisp. */
-.header {
-  border-bottom: 1px solid rgb(244 240 230 / 0.08);
-  background: linear-gradient(
-    to bottom,
-    rgb(15 14 17 / 0.84) 0%,
-    rgb(15 14 17 / 0.64) 100%
+.poster {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "copy sleeve";
+  gap: clamp(20px, 4vw, 130px);
+  height: 100%;
+  padding: 0.6em var(--edge) 0.8em;
+}
+
+.sleeveColumn { grid-area: sleeve; display: grid; place-items: center; min-height: 0; padding-right: 0.6em; }
+.sleeve {
+  position: relative;
+  width: min(87cqh, 43cqw);
+  aspect-ratio: 1;
+  rotate: 2.2deg;
+}
+.sleevePrint {
+  overflow: hidden;
+  background: #0b0a0d;
+  /* An outline, because the bass pulse owns this element's box-shadow. */
+  outline: clamp(5px, 0.6vw, 22px) solid var(--ink);
+}
+.raster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+.raster[data-live="true"] { opacity: 1; }
+.sleeveNote {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 0.3em 0.7em;
+  background: #0b0a0d;
+  color: #f4f0e6;
+  font-size: 0.8em;
+}
+
+.copy {
+  grid-area: copy;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6em;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ---- Poster type ------------------------------------------------------ */
+.typeBox {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.type,
+.typeMeasure {
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-stretch: 75%;
+  font-variation-settings: "opsz" 96, "wdth" 75;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.type { overflow-wrap: normal; }
+.typeRow { display: block; white-space: nowrap; }
+/* On the sized elements: an inherited em value would be the parent's pixels. */
+.typeRow,
+.typeMeasure > span { letter-spacing: -0.015em; }
+/* Words are measured at 100px (MEASURE_SIZE in lib/poster.ts). */
+.typeMeasure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  visibility: hidden;
+  pointer-events: none;
+  font-size: 100px;
+  line-height: 1;
+  white-space: pre;
+  /* Never let the ruler widen the page. */
+  contain: layout paint size;
+}
+
+.word { display: inline-block; animation: stamp 0.32s var(--ease-out) both; }
+.word[data-state="waiting"] { color: color-mix(in srgb, var(--ink) 30%, var(--paper)); animation: none; }
+.word[data-state="singing"] { animation: stamp 0.32s var(--ease-out) both; }
+.inking {
+  background-image: linear-gradient(var(--ink), var(--ink)), linear-gradient(color-mix(in srgb, var(--ink) 30%, var(--paper)), color-mix(in srgb, var(--ink) 30%, var(--paper)));
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.byline {
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-size: clamp(1.4em, 2.4vw, 3.4em);
+  font-weight: 650;
+  line-height: 1.1;
+}
+
+.cue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 1em;
+  min-height: 3.2em;
+}
+.nextLine {
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-size: clamp(1.25em, 1.9vw, 2.8em);
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--subtle);
+}
+.nextLine:enabled:hover { color: var(--ink); }
+.note {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.85em;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.6em 0.9em;
+  background: var(--ink);
+  color: var(--paper);
+}
+.problem button { min-height: 40px; padding: 0 1em; border: 2px solid currentColor; border-radius: 999px; font-weight: 700; }
+
+.countIn { display: flex; gap: 0.45em; }
+.countIn span {
+  width: clamp(16px, 1.6vw, 52px);
+  aspect-ratio: 1;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+}
+.countIn span[data-lit="true"] { background: var(--ink); animation: stamp 0.3s var(--ease-out); }
+
+/* A new song is pasted on from below. */
+/* Fill only backwards: a clip left behind would cut the sleeve's shadow off. */
+.pasteIn { animation: pasteIn 0.5s var(--ease-move) backwards; }
+.root[data-track-transition] .pasteIn { animation: none; }
+
+/* Crossfade: the next poster is rolled on with the progress of the fade. */
+.paste {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--paper);
+  color: var(--ink);
+  clip-path: polygon(
+    0 0,
+    calc(var(--transition-p, 0) * 118%) 0,
+    calc(var(--transition-p, 0) * 118% - 18%) 100%,
+    0 100%
   );
-  backdrop-filter: blur(16px) saturate(1.25);
-  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  pointer-events: none;
+}
+.paste[data-stage-transition="exiting"] { animation: pasteAway 0.32s ease forwards; }
+.squeegee {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--ink);
+  clip-path: polygon(
+    calc(var(--transition-p, 0) * 118%) 0,
+    calc(var(--transition-p, 0) * 118% + 0.9%) 0,
+    calc(var(--transition-p, 0) * 118% - 17.1%) 100%,
+    calc(var(--transition-p, 0) * 118% - 18%) 100%
+  );
+  pointer-events: none;
+}
+.pasteLabel {
+  align-self: flex-start;
+  padding: 0.25em 0.8em;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.9em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-/* Frosted dark-ink reading pane for lyrics, queue and similar tracks: lets the
-   visualizer glow through atmospherically while keeping every text line sharp. */
-.panelSurface {
-  background: rgb(15 14 17 / 0.68);
-  border: 1px solid rgb(244 240 230 / 0.11);
-  backdrop-filter: blur(22px) saturate(1.35);
-  -webkit-backdrop-filter: blur(22px) saturate(1.35);
-  box-shadow: 0 20px 50px rgb(0 0 0 / 0.42);
+/* ---- Sheet (text, queue, similar) ------------------------------------- */
+.sheet {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: calc(var(--edge) - 0.8em);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  /* At least as wide as the sleeve it is laid over. */
+  width: min(max(34em, 43cqw + 3em), calc(100% - 2 * var(--edge)));
+  min-height: 0;
+  padding: 1.1em 1.3em 0.6em;
+  background: var(--dark);
+  box-shadow: 0 0 0 1px rgb(244 240 230 / 0.14), 0 24px 70px rgb(0 0 0 / 0.5);
+  animation: pasteIn 0.34s var(--ease-move) backwards;
+}
+.sheet[hidden] { display: none; }
+
+/* ---- Party ------------------------------------------------------------ */
+.sticker {
+  position: absolute;
+  left: 4%;
+  bottom: -3%;
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.6em 1em 0.6em 0.6em;
+  background: var(--dark);
+  rotate: -4.4deg;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.45);
+}
+.qr { width: clamp(72px, 8vw, 260px); height: auto; padding: 6px; background: #fff; }
+.sticker p { display: flex; flex-direction: column; font-size: 0.85em; line-height: 1.3; }
+.sticker strong {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 2em;
+  letter-spacing: 0.12em;
+  color: var(--light);
 }
 
-/* The console sits on a frosted dark-ink deck above the visualizer across both
-   desktop and mobile so timestamps, waveforms and controls never wash out. */
-.console {
-  border-top: 1px solid rgb(244 240 230 / 0.11);
-  background: linear-gradient(to bottom, rgb(15 14 17 / 0.76), rgb(9 9 11 / 0.88));
-  backdrop-filter: blur(22px) saturate(1.35);
-  -webkit-backdrop-filter: blur(22px) saturate(1.35);
-  box-shadow: 0 -14px 40px rgb(0 0 0 / 0.42);
+.reactions { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+.reactions p {
+  position: absolute;
+  bottom: 8%;
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.3em 0.7em;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+  animation: reaction 3.4s var(--ease-out) both;
+}
+.reactions p span { font-size: 4em; line-height: 1.2; }
+
+.clock {
+  flex-shrink: 0;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-size: 2.4em;
+  font-stretch: 75%;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Name line -------------------------------------------------------- */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.3em var(--edge) 0.5em;
+}
+.name { flex: 1; min-width: 0; }
+.name p { overflow: hidden; font-size: 1.1em; text-overflow: ellipsis; white-space: nowrap; }
+.title {
+  display: block;
+  overflow: hidden;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-size: 1.9em;
+  font-weight: 800;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.title:hover { text-decoration: underline; }
+
+.upNext {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  max-width: 30%;
+  min-width: 0;
+  text-align: left;
+}
+.upNextCover { width: 3.6em; height: 3.6em; box-shadow: 0 0 0 3px var(--ink); }
+.upNext > span { display: flex; min-width: 0; flex-direction: column; line-height: 1.2; }
+.upNext small {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.72em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.upNext b,
+.upNext i { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Deck ------------------------------------------------------------- */
+.deck { position: relative; padding: 0 var(--edge) 0.6em; }
+.alert { width: fit-content; max-width: 100%; margin-bottom: 0.5em; padding: 0.25em 0.7em; background: var(--ink); color: var(--paper); font-size: 0.85em; }
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1em;
+  margin-top: 0.2em;
+}
+.controls .side { display: flex; align-items: center; gap: 0.25em; min-width: 0; }
+.controls .side:last-child { justify-content: flex-end; }
+.controls :global(.action-icon) { filter: none; }
+.controls input[type="range"] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent); }
+
+.sceneSelect {
+  min-width: 0;
+  max-width: 13em;
+  height: 34px;
+  padding: 0 0.7em;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.85em;
+  font-weight: 650;
+}
+
+/* ---- Party mode: a screen for a room ---------------------------------- */
+.root[data-party="true"] .controls {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(100% + 0.5em);
+  width: min(70em, calc(100% - 2 * var(--edge)));
+  padding: 0.4em 1em;
+  translate: -50% 0;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--ink), 0 18px 50px rgb(0 0 0 / 0.35);
+  transition: opacity 0.4s ease;
+}
+.root[data-idle="true"] { cursor: none; }
+.root[data-idle="true"] .rail,
+.root[data-idle="true"] .controls,
+.root[data-idle="true"] .deck > .dark { opacity: 0; pointer-events: none; }
+.root[data-party="true"] .deck { padding-bottom: 1em; }
+.root[data-party="true"] .title { font-size: 2.6em; }
+.root[data-party="true"] .name p { font-size: 1.5em; }
+
+/* ---- The Jam's party screen ------------------------------------------- */
+.crowd {
+  grid-area: tabs;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.8em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+/* Guests scan this one from across the room. */
+.kiosk .qr { width: clamp(96px, 9vw, 340px); }
+.invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4em;
+  width: min(87cqh, 43cqw);
+  padding: 5%;
+  rotate: 2.2deg;
+  background: var(--dark);
+  color: #f4f0e6;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.4);
+}
+.invite svg { width: 100%; height: auto; padding: 4%; background: #fff; }
+.invite strong {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 2.6em;
+  letter-spacing: 0.16em;
+  color: var(--light);
+}
+
+.bill { align-items: flex-end; gap: 2em; }
+.bill .title:hover { text-decoration: none; }
+.wished { display: flex; align-items: center; gap: 0.5em; }
+.root[data-party="true"] .name .wished { font-size: 1.15em; margin-top: 0.2em; }
+.lineUp {
+  min-width: 0;
+  width: 38%;
+  padding-left: 1.2em;
+  border-left: 4px solid var(--ink);
+}
+.lineUp > p {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.8em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.lineUp li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  font-size: 1.15em;
+  white-space: nowrap;
+}
+.lineUp li:first-child { font-size: 1.7em; }
+.lineUp li b,
+.lineUp li span { overflow: hidden; text-overflow: ellipsis; }
+.lineUp li b {
+  flex-shrink: 0;
+  max-width: 70%;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-weight: 800;
+}
+.lineUp li span { min-width: 0; font-size: 0.75em; }
+
+.root[data-party="true"] .kioskControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--edge));
+}
+.emojis { display: flex; flex-wrap: wrap; justify-content: center; }
+.emojis button { width: 44px; height: 44px; border-radius: 999px; font-size: 1.35em; }
+.emojis button:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.alert button { margin-left: 0.7em; font-weight: 700; text-decoration: underline; }
+
+/* ---- Upright screens and phones --------------------------------------- */
+@container stage (orientation: portrait) {
+  .poster {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "sleeve" "copy";
+    gap: 3cqh;
+  }
+  .sleeve { width: min(80cqw, 46cqh); }
+  .copy { justify-content: flex-start; }
+  .typeBox { justify-content: flex-start; }
+  .sticker { left: -2%; bottom: -8%; }
+  .invite { width: min(70cqw, 40cqh); }
+}
+
+/* Phones: the playlist name says enough without its label. */
+@media (max-width: 519px) {
+  .source[data-context="true"] span { display: none; }
+  /* The party screen on a phone: a narrow sticker beside the sleeve, off the type. */
+  .kiosk .sticker { left: calc(100% - 2.6em); bottom: 0; flex-direction: column; gap: 0.3em; padding: 0.4em; }
+  .kiosk .qr { width: 76px; }
+  .kiosk .sticker p { align-items: center; max-width: 76px; text-align: center; font-size: 0.6em; }
 }
 
 @media (max-width: 1023px) {
-  .backdrop {
-    background:
-      radial-gradient(120% 60% at 50% 0%, rgb(var(--cover-primary-rgb, var(--ambient)) / 0.42), transparent 70%),
-      linear-gradient(to bottom, rgb(9 9 11 / 0.4), rgb(9 9 11 / 0.9) 70%, var(--backdrop));
+  .sleeveColumn { padding-right: 0; }
+  .rail {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "close source tools" "tabs tabs tabs";
+    row-gap: 0.2em;
   }
+  .tabs { justify-content: space-between; }
+  .controls { grid-template-columns: minmax(0, 1fr); gap: 0.2em; }
+  .controls .side:last-child { display: none; }
+  .controls .side:first-child { order: 2; justify-content: center; }
+  .upNext { display: none; }
+  .bill { flex-wrap: wrap; gap: 0.4em 1em; }
+  .bill .name { flex-basis: 100%; }
+  .lineUp { flex: 1; width: auto; }
+  .lineUp li + li { display: none; }
+  .sheet { right: 0; width: 100%; padding-inline: var(--edge); }
+  .root[data-party="true"] .controls { border-radius: 24px; }
+}
 
-  .console {
-    background: linear-gradient(to bottom, rgb(15 14 17 / 0.78), rgb(9 9 11 / 0.92));
-  }
+/* A phone held sideways: the name line and controls move closer together. */
+@media (max-height: 520px) {
+  .rail { padding-block: 0.2em; }
+  .meta { padding-block: 0; }
+  .title { font-size: 1.3em; }
+}
+
+@keyframes stamp {
+  from { transform: translateY(0.08em) scale(1.08); }
+  to { transform: none; }
+}
+@keyframes pasteIn {
+  from { clip-path: inset(100% -40px -40px -40px); }
+  to { clip-path: inset(-40px -40px -40px -40px); }
+}
+@keyframes pasteAway {
+  from { clip-path: inset(0); opacity: 1; }
+  to { clip-path: inset(0); opacity: 0; }
+}
+@keyframes reaction {
+  0% { opacity: 0; transform: translateY(40px) scale(1.6) rotate(-8deg); }
+  10% { opacity: 1; transform: translateY(0) scale(1) rotate(-3deg); }
+  80% { opacity: 1; transform: translateY(-12vh) scale(1) rotate(2deg); }
+  100% { opacity: 0; transform: translateY(-18vh) scale(1) rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root,
+  .word,
+  .pasteIn,
+  .sheet,
+  .countIn span,
+  .reactions p { animation: none; transition: none; }
+  .raster { display: none; }
 }
