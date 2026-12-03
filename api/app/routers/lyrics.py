@@ -192,11 +192,16 @@ def _groq_transcription(
 
 
 def _cached_lyrics_need_word_refresh(row: StoredLyrics) -> bool:
-    return (
-        groq.configured()
-        and row.ai_generated
-        and row.source in groq.LEGACY_LYRICS_SOURCES
-    )
+    return groq.configured() and row.ai_generated and groq.is_outdated(row.source)
+
+
+def _cached_whisper_needs_word_refresh(row: StoredLyrics) -> bool:
+    """Same rule for the transcription stored next to provider lyrics."""
+    if row.whisper_source is None:
+        raise RuntimeError(
+            f"Stored AI lyrics of track {row.deezer_id} have no source version."
+        )
+    return groq.configured() and groq.is_outdated(row.whisper_source)
 
 
 def _should_persist_lyrics(result: dict) -> bool:
@@ -246,7 +251,11 @@ def _ai_variant(
                 "ai_generated": True,
                 "cached": True,
             }
-        if not row.ai_generated and row.whisper_lines_json is not None:
+        if (
+            not row.ai_generated
+            and row.whisper_lines_json is not None
+            and not _cached_whisper_needs_word_refresh(row)
+        ):
             whisper_lines = json.loads(row.whisper_lines_json)
             return {
                 "lines": whisper_lines,

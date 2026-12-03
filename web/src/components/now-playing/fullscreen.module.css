@@ -334,6 +334,97 @@
 }
 .sheet[hidden] { display: none; }
 
+/* ---- Karaoke ----------------------------------------------------------- */
+/* The words take the whole stage, set in the poster's inks; the poster itself
+   steps aside (kept in the layout so the scene keeps its anchor). */
+.sheet[data-view="lyrics"] {
+  --foreground: var(--ink);
+  --muted: color-mix(in srgb, var(--ink) 82%, var(--paper));
+  --subtle: color-mix(in srgb, var(--ink) 68%, var(--paper));
+  right: 0;
+  left: 0;
+  width: auto;
+  padding: 0.4em var(--edge);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+.poster[data-covered="true"] { visibility: hidden; }
+
+.reading {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+}
+.readingTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 2em;
+  transition: opacity 0.5s ease;
+}
+.verses {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* At least as deep as the fades, or the first and last line lie in them. */
+  padding-block: 13cqh 15cqh;
+  mask-image: linear-gradient(to bottom, transparent, black 12%, black 86%, transparent);
+}
+/* Room to centre the first and last line, measured on this stage. */
+.verses[data-timed="true"] { padding-block: min(38cqh, calc(50cqh - 2.5rem)); }
+.verse {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+  width: 100%;
+  padding: 0.14em 0.4em;
+  font-family: var(--font-display-face), var(--font-sans), sans-serif;
+  font-stretch: 75%;
+  font-variation-settings: "opsz" 96, "wdth" 75;
+  font-size: clamp(1.5rem, min(9cqw, 15cqh), 11rem);
+  font-weight: 800;
+  line-height: 1.02;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  /* Keeps the type off a visualizer scene running behind it. */
+  text-shadow: 0 0 0.3em var(--paper);
+  /* The sung line is set at full size; the others step back. */
+  scale: 0.66;
+  transition: scale 0.3s var(--ease-move), color 0.3s ease;
+}
+.verse[data-state="next"] { color: color-mix(in srgb, var(--ink) 52%, var(--paper)); }
+.verse[data-state="past"] { color: color-mix(in srgb, var(--ink) 30%, var(--paper)); }
+.verse[data-state="now"] { scale: 1; color: var(--ink); }
+.verse:enabled:hover { color: var(--ink); }
+.verseText { max-width: 100%; overflow-wrap: break-word; }
+.verses .word[data-state="waiting"] { color: color-mix(in srgb, var(--ink) 40%, var(--paper)); text-shadow: none; }
+/* A shadow would paint over the ink clipped into the letters. */
+.verses .inking {
+  background-image: linear-gradient(var(--ink), var(--ink)), linear-gradient(color-mix(in srgb, var(--ink) 40%, var(--paper)), color-mix(in srgb, var(--ink) 40%, var(--paper)));
+  text-shadow: none;
+}
+/* Words without times: the whole text, to read. */
+.verse[data-state="plain"] { scale: 1; color: var(--ink); font-size: clamp(1.2rem, min(4.6cqw, 6cqh), 3.6rem); }
+.translation {
+  font-family: var(--font-sans), sans-serif;
+  font-stretch: normal;
+  font-variation-settings: normal;
+  font-size: max(0.9rem, 0.4em);
+  font-weight: 600;
+  line-height: 1.25;
+  text-transform: none;
+}
+
 /* ---- Party ------------------------------------------------------------ */
 .sticker {
   position: absolute;
@@ -467,7 +558,8 @@
 .root[data-idle="true"] { cursor: none; }
 .root[data-idle="true"] .rail,
 .root[data-idle="true"] .controls,
-.root[data-idle="true"] .deck > .dark { opacity: 0; pointer-events: none; }
+.root[data-idle="true"] .deck > .dark,
+.root[data-idle="true"] .readingTools { opacity: 0; pointer-events: none; }
 .root[data-party="true"] .deck { padding-bottom: 1em; }
 .root[data-party="true"] .title { font-size: 2.6em; }
 .root[data-party="true"] .name p { font-size: 1.5em; }
@@ -633,6 +725,7 @@
   .pasteIn,
   .sheet,
   .countIn span,
+  .verse,
   .reactions p { animation: none; transition: none; }
   .raster { display: none; }
 }

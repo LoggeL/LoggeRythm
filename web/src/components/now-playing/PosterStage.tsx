@@ -1,39 +1,14 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import { usePlayerStore } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
-import { wordKaraokeProgress } from "@/lib/audioIntelligence";
-import { countInDots, posterWords, type PosterWord } from "@/lib/poster";
+import { countInDots, posterWords, sungUntil } from "@/lib/poster";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import type { Track } from "@/types";
+import InkedWord from "./InkedWord";
 import PosterType from "./PosterType";
 import styles from "./fullscreen.module.css";
-
-/** One word of the sung line: faint before, inking while sung, solid after. */
-function InkedWord({ word, time, index }: { word: PosterWord; time: number; index: number }) {
-  if (!word.timing) {
-    return (
-      <span className={styles.word} data-state="sung" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
-        {word.text}
-      </span>
-    );
-  }
-  const progress = wordKaraokeProgress({ ...word.timing, text: word.text }, time);
-  const state = progress <= 0 ? "waiting" : progress >= 1 ? "sung" : "singing";
-  return (
-    <span className={styles.word} data-state={state}>
-      {state === "singing" ? (
-        <span className={styles.inking} style={{ "--sung": `${Math.round(progress * 100)}%` } as CSSProperties}>
-          {word.text}
-        </span>
-      ) : (
-        word.text
-      )}
-    </span>
-  );
-}
 
 function titleWords(title: string): string[] {
   return title.split(/\s+/).filter(Boolean);
@@ -65,8 +40,7 @@ export default function PosterStage({
   const current = timed && active >= 0 ? lines[active] : null;
   const next = timed ? lines[active + 1] ?? null : null;
   const words = current ? posterWords(current) : null;
-  const sungUntil = !current ? 0 : current.words?.length ? current.words[current.words.length - 1].end : current.text.trim() ? null : current.t;
-  const dots = countInDots(time, next?.t ?? null, sungUntil);
+  const dots = countInDots(time, next?.t ?? null, sungUntil(current));
 
   const note = unsynced
     ? unsynced

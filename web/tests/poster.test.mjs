@@ -78,3 +78,10 @@ test("reactionLeftPct places a reaction ID on the same spot of every screen", ()
   }
   assert.equal(poster.reactionLeftPct("a1b2c3d4e5f6"), poster.reactionLeftPct("a1b2c3d4e5f6"));
 });
+
+test("sungUntil knows the end of a sung line only from its word timings", () => {
+  assert.equal(poster.sungUntil(null), 0);
+  assert.equal(poster.sungUntil({ t: 4, text: "da da", words: [{ t: 4, end: 4.5, text: "da" }, { t: 5, end: 6, text: "da" }] }), 6);
+  assert.equal(poster.sungUntil({ t: 4, text: "line only" }), null);
+  assert.equal(poster.sungUntil({ t: 9, text: "" }), 9);
+});
