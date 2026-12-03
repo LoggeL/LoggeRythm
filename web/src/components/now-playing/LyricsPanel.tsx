@@ -1,20 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { usePlayerStore } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLyricsTranslation } from "@/hooks/useLyricsTranslation";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
-import KaraokeLine from "@/components/KaraokeLine";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
+import { countInDots, posterWords, sungUntil } from "@/lib/poster";
 import type { Track } from "@/types";
+import InkedWord from "./InkedWord";
 import LyricsStatus from "./LyricsStatus";
 import { useActiveLineScroll } from "./useActiveLineScroll";
+import styles from "./fullscreen.module.css";
+
+const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px]";
 
 /**
- * Karaoke-style lyrics: large lines, word-by-word highlight when word timings
- * are available, explicit Instrumental state, and clean unsynced view. Tapping
- * a timed line seeks to it. Respects manual scrolling with a "Synchronisieren" pill.
+ * Karaoke across the whole stage, in place of the poster: the sung line large in
+ * the middle, inking word by word where the transcription carries word timings,
+ * the lines around it faint. Tapping a line seeks to it; scrolling by hand
+ * pauses the follow until "Synchronisieren".
  */
 export default function LyricsPanel({ track }: { track: Track }) {
   const currentTime = useLivePlaybackTime(true);
@@ -41,77 +46,66 @@ export default function LyricsPanel({ track }: { track: Track }) {
               ? "Übersetzung fehlgeschlagen"
               : null;
   const translationFailed = translation.status === "failed" || translation.status === "mismatch";
+  const dots = hasTimedLines
+    ? countInDots(currentTime, lines[active + 1]?.t ?? null, sungUntil(active >= 0 ? lines[active] : null))
+    : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-7 flex-shrink-0 items-center justify-between gap-2 pb-1">
-        <div className="flex items-center gap-2">
-          <h2 className="sr-only">Songtext</h2>
-          <LyricsVariantToggle lyrics={lyrics} />
-          {showLines && !hasTimedLines && (
-            <span className="label-mono rounded-full border border-white/14 bg-[#0f0e11]/75 px-2.5 py-0.5 text-[10px] text-foreground/85">
-              Nicht synchronisiert
-            </span>
-          )}
-          {showLines && hasWordTimings && (
-            <span className="label-mono rounded-full border border-accent/45 bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px] text-accent-soft">
-              Karaoke
-            </span>
-          )}
-          {showLines && translation.available && (
+    <div className={styles.reading}>
+      <div className={`${styles.dark} ${styles.readingTools}`}>
+        <h2 className="sr-only">Songtext</h2>
+        <LyricsVariantToggle lyrics={lyrics} />
+        {showLines && !hasTimedLines && <span className={`${PILL} border-white/14 text-foreground/85`}>Nicht synchronisiert</span>}
+        {showLines && hasTimedLines && (
+          <span className={`${PILL} ${hasWordTimings ? "border-accent/45 text-accent-soft" : "border-white/14 text-foreground/85"}`}>
+            {hasWordTimings ? "Wort für Wort" : "Zeile für Zeile"}
+          </span>
+        )}
+        {showLines && translation.available && (
+          <button
+            type="button"
+            onClick={() => setTranslateOn((on) => !on)}
+            aria-pressed={translateOn}
+            title={translateOn ? "Übersetzung ausblenden" : "Übersetzung unter jeder Zeile anzeigen"}
+            className={`rounded-full border bg-[#0f0e11]/80 px-2 py-0.5 text-[10px] font-bold transition-colors ${
+              translateOn ? "border-accent/40 text-accent-soft" : "border-white/14 text-foreground/80 hover:text-foreground"
+            } ${translation.status === "loading" ? "animate-pulse motion-reduce:animate-none" : ""}`}
+          >
+            Übersetzen
+          </button>
+        )}
+        {showLines && translationNotice && (
+          translationFailed ? (
             <button
               type="button"
-              onClick={() => setTranslateOn((on) => !on)}
-              aria-pressed={translateOn}
-              title={translateOn ? "Übersetzung ausblenden" : "Übersetzung unter jeder Zeile anzeigen"}
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                translateOn
-                  ? "border-accent/40 bg-[#0f0e11]/75 text-accent-soft"
-                  : "border-white/14 bg-[#0f0e11]/70 text-foreground/80 hover:text-foreground"
-              } ${translation.status === "loading" ? "animate-pulse motion-reduce:animate-none" : ""}`}
+              role="alert"
+              onClick={translation.retry}
+              title={`${translation.error?.message ?? ""} – erneut versuchen`}
+              className="rounded-full bg-[#1a1114]/88 px-2.5 py-0.5 text-[11px] text-danger underline-offset-2 hover:underline"
             >
-              Übersetzen
+              {translationNotice} · Erneut versuchen
             </button>
-          )}
-          {showLines && translationNotice && (
-            translationFailed ? (
-              <button
-                type="button"
-                role="alert"
-                onClick={translation.retry}
-                title={`${translation.error?.message ?? ""} – erneut versuchen`}
-                className="text-[11px] text-danger underline-offset-2 hover:underline"
-              >
-                {translationNotice} · Erneut versuchen
-              </button>
-            ) : (
-              <span role="status" className="text-[11px] text-foreground/70">
-                {translationNotice}
-              </span>
-            )
-          )}
-        </div>
+          ) : (
+            <span role="status" className="rounded-full bg-[#0f0e11]/80 px-2.5 py-0.5 text-[11px] text-foreground/80">
+              {translationNotice}
+            </span>
+          )
+        )}
         {showLines && hasTimedLines && userScrolled && (
           <button
             type="button"
             onClick={resumeSync}
-            className="action-secondary min-h-8 border-accent/50 bg-[#0f0e11]/85 px-3 text-xs text-accent-soft shadow-[0_6px_18px_rgb(0_0_0/0.45)] backdrop-blur-md hover:bg-[#0f0e11]/95"
+            className="action-secondary min-h-8 border-accent/50 bg-[#0f0e11]/85 px-3 text-xs text-accent-soft hover:bg-[#0f0e11]/95"
           >
             Synchronisieren
           </button>
         )}
       </div>
       {showLines ? (
-        <div
-          ref={scrollRef}
-          data-np-scroll
-          className={`no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 [mask-image:linear-gradient(to_bottom,transparent,black_14%,black_84%,transparent)] ${
-            hasTimedLines ? "py-[38vh]" : "py-10"
-          }`}
-        >
+        <div ref={scrollRef} data-np-scroll data-timed={hasTimedLines ? "true" : undefined} className={`no-scrollbar ${styles.verses}`}>
           {lines.map((line, i) => {
-            const isActive = i === active;
-            const isPast = hasTimedLines && active >= 0 && i < active;
+            const isActive = hasTimedLines && i === active;
+            const words = isActive ? posterWords(line) : null;
             return (
               <button
                 key={i}
@@ -123,39 +117,33 @@ export default function LyricsPanel({ track }: { track: Track }) {
                 }}
                 disabled={!hasTimedLines}
                 aria-current={isActive ? "true" : undefined}
-                className={`block w-full rounded-xl py-2 text-left font-display text-[1.7rem] font-extrabold leading-[1.12] tracking-[-0.03em] transition-[color,background-color] duration-300 motion-reduce:transition-none lg:py-3 lg:text-[clamp(2rem,3.1vw,3.25rem)] ${
-                  !hasTimedLines
-                    ? "px-2.5 text-foreground/95 [text-shadow:0_2px_12px_rgb(0_0_0/0.8)]"
-                    : isActive
-                      ? "bg-white/[0.07] px-3 text-foreground ring-1 ring-white/[0.09] [text-shadow:0_2px_16px_rgb(0_0_0/0.88)]"
-                      : isPast
-                        ? "px-2.5 text-foreground/50 [text-shadow:0_1px_10px_rgb(0_0_0/0.75)] hover:bg-white/[0.04] hover:text-foreground/85"
-                        : "px-2.5 text-foreground/68 [text-shadow:0_1px_10px_rgb(0_0_0/0.78)] hover:bg-white/[0.04] hover:text-foreground/92"
-                }`}
+                data-state={!hasTimedLines ? "plain" : isActive ? "now" : i < active ? "past" : "next"}
+                className={styles.verse}
               >
-                <span
-                  className={`block origin-left transition-transform duration-300 motion-reduce:transition-none ${
-                    hasTimedLines && isActive ? "lg:max-w-[97%] lg:scale-[1.02]" : ""
-                  }`}
-                >
-                  <KaraokeLine
-                    line={line}
-                    isActive={hasTimedLines && isActive}
-                    isPast={isPast}
-                    currentTime={currentTime}
-                  />
-                  {translation.translations?.[i] ? (
-                    <span className="mt-1 block font-sans text-base font-medium leading-snug tracking-normal text-foreground/55 lg:text-lg">
-                      {translation.translations[i]}
-                    </span>
-                  ) : null}
+                {dots !== null && i === active + 1 && (
+                  <span className={styles.countIn} role="img" aria-label={`Einsatz in ${4 - dots}`}>
+                    {[1, 2, 3].map((dot) => (
+                      <span key={dot} data-lit={dot <= dots} />
+                    ))}
+                  </span>
+                )}
+                <span className={styles.verseText}>
+                  {words
+                    ? words.map((word, w) => (
+                        <Fragment key={w}>
+                          {w > 0 && " "}
+                          <InkedWord word={word} time={currentTime} index={w} />
+                        </Fragment>
+                      ))
+                    : line.text || "♪"}
                 </span>
+                {translation.translations?.[i] ? <span className={styles.translation}>{translation.translations[i]}</span> : null}
               </button>
             );
           })}
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center">
+        <div className={`${styles.dark} flex min-h-0 flex-1 items-center justify-center`}>
           <LyricsStatus lyrics={lyrics} />
         </div>
       )}

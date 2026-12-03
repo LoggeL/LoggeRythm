@@ -4,7 +4,7 @@ import { compileInto, compileSource, moduleUrl } from "./support/compile.mjs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const fixture = { results: {} };
+const fixture = { results: {}, recent: [], player: null };
 globalThis.__discoverRouteFixture = fixture;
 const reactUrl = import.meta.resolve("react");
 const empty = moduleUrl("export default function Component() { return null; }");
@@ -28,7 +28,11 @@ const imports = {
   "@/components/cards.module.css": moduleUrl("export default { singleLineCaptions: 'single-line-captions' };"),
   // Shelves need a browser to measure; the stub keeps their content and loading marker.
   "@/components/browse/Shelf": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Shelf({label, children}) { return createElement('div', {'data-shelf': label}, children); } export const ShelfSkeleton = () => createElement('span', {'data-testid': 'loading'});`),
-  "@/components/icons": moduleUrl("export const CompassIcon = () => null;"),
+  "@/components/icons": moduleUrl("export const CompassIcon = () => null; export const ChevronRightIcon = CompassIcon; export const CloseIcon = CompassIcon; export const PauseIcon = CompassIcon; export const PlayIcon = CompassIcon; export const RadioIcon = CompassIcon; export const SpinnerIcon = CompassIcon;"),
+  "@/lib/radio": moduleUrl("export const startTrackRadio = async () => {}; export const startTrackListRadio = () => {};"),
+  "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (track) => track.artist;"),
+  "@/hooks/useLocalJson": moduleUrl("export const useLocalJson = () => [globalThis.__discoverRouteFixture.recent];"),
+  "@/store/player": moduleUrl("export const usePlayerStore = (selector) => selector(globalThis.__discoverRouteFixture.player); usePlayerStore.getState = () => globalThis.__discoverRouteFixture.player;"),
 };
 await compileInto(imports, [
   ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
@@ -38,13 +42,19 @@ await compileInto(imports, [
   ["@/components/browse/BrowseTile", "src/components/browse/BrowseTile.tsx"],
   ["@/components/browse/QueryState", "src/components/browse/QueryState.tsx"],
   ["./discoverPlaylists", "src/app/genre/discoverPlaylists.ts"],
+  ["@/hooks/useRecentTracks", "src/hooks/useRecentTracks.ts"],
+  ["./useRadioStations", "src/components/radio/useRadioStations.ts"],
 ], "Discover route");
+imports["@/components/radio/useRadioStations"] = imports["./useRadioStations"];
+await compileInto(imports, [["@/components/radio/RadioStations", "src/components/radio/RadioStations.tsx"]], "Discover route");
 const { default: DiscoverPage } = await import(await compileSource("src/app/genre/page.tsx", imports, "Discover route"));
 const success = (data) => ({ data, error: null, isError: false, isLoading: false, isFetching: false, refetch: async () => {} });
 const failure = (message) => ({ ...success(undefined), error: new Error(message), isError: true });
 const screen = () => renderToStaticMarkup(createElement(DiscoverPage));
 
 beforeEach(() => {
+  fixture.recent = [];
+  fixture.player = { radioActive: false, queueContext: null, isPlaying: false, radioSession: 0 };
   fixture.results = {
     "home-collections": success([]),
     "genres": success([]),
@@ -57,7 +67,7 @@ beforeEach(() => {
 for (const [query, emptyCopy] of [
   ["home-collections", "Zurzeit sind keine Charts verfügbar"],
   ["genres", "Zurzeit sind keine Genres verfügbar"],
-  ["new-releases", "Zurzeit sind keine neuen Veröffentlichungen verfügbar"],
+  ["new-releases", "Zurzeit sind keine Neuerscheinungen verfügbar"],
   ["public-playlists", "Hier gibt es noch keine Playlists"],
   ["playlists", "Hier gibt es noch keine Playlists"],
 ]) {
@@ -126,12 +136,16 @@ test("a failed playlists refresh reports its cause and keeps the last loaded row
   for (const name of ["Roadtrip", "Community-Mix"]) assert.ok(html.includes(name));
 });
 
-test("genres render as tiles linking to their pages and charts, releases and playlists as shelves", () => {
+test("genres render as radio cards that also link to their pages, and charts, releases and playlists as shelves", () => {
   fixture.results.genres = success([{ id: 152, name: "Rock", picture: "rock.jpg" }]);
   fixture.results["home-collections"] = success([{ key: "chart", title: "Aktuelle Charts" }]);
   fixture.results["public-playlists"] = success([{ id: "playlist", name: "Community-Mix", track_count: 3, owner_name: "Sam" }]);
   const html = screen();
-  assert.match(html, /<a[^>]*href="\/genre\/152"[^>]*>.*?Rock/);
+  const genres = html.match(/<section id="genre-radios"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(genres);
+  assert.match(genres, /<button[^>]*aria-label="Rock-Radio starten"/);
+  assert.match(genres, /<a(?=[^>]*href="\/genre\/152")(?=[^>]*aria-label="Genre Rock öffnen")/);
+  assert.match(genres, /src="rock.jpg"/);
   assert.match(html, /data-shelf="Charts"/);
   assert.match(html, /data-shelf="Playlists"/);
   assert.match(html, /href="\/playlist\/playlist"/);
@@ -177,6 +191,35 @@ test("the page links to the playlists section under its new name", () => {
   const html = screen();
   assert.match(html, /<a href="#playlists"[^>]*>Playlists<\/a>/);
   assert.doesNotMatch(html, /Playlists der Community|href="#community"/);
+});
+
+test("Entdecken lists the stations and the catalog in the Android order", () => {
+  fixture.recent = [{ id: "t1", title: "Song", artist: "Artist", cover: "" }];
+  fixture.results.genres = success([{ id: 1, name: "Pop", picture: "" }]);
+  const html = screen();
+  const order = ["fuer-dich", "stimmungen", "charts", "new-releases", "playlists", "genre-radios"];
+  const positions = order.map((id) => html.indexOf(`<section id="${id}"`));
+  assert.ok(positions.every((position) => position >= 0), `missing section: ${order[positions.indexOf(-1)]}`);
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  assert.deepEqual([...html.matchAll(/<h2 id="[^"]+">([^<]+)<\/h2>/g)].map((match) => match[1]), [
+    "Für dich gemacht", "Stimmungs-Radios", "Charts", "Neuerscheinungen", "Playlists", "Genre-Radios",
+  ]);
+  for (const id of order) assert.match(html, new RegExp(`<a href="#${id}"`), `jump chip for #${id}`);
+  assert.doesNotMatch(html, /Nach Genre stöbern|href="\/radio"/);
+});
+
+test("the On Air pill names the loaded station and whether it plays", () => {
+  assert.doesNotMatch(screen(), /On Air|Pausiert/);
+  fixture.player = { ...fixture.player, radioActive: true, queueContext: "Chill-Radio", isPlaying: true };
+  let html = screen();
+  assert.match(html, /On Air<\/span><span aria-hidden="true"> · <\/span><span[^>]*>Chill-Radio<\/span>/);
+  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>)[\s\S])*Chill-Radio/);
+  fixture.player.isPlaying = false;
+  html = screen();
+  assert.match(html, /Pausiert<\/span><span aria-hidden="true"> · <\/span><span[^>]*>Chill-Radio<\/span>/);
+  // A queue that is not a radio is not on air, whatever its name.
+  fixture.player = { ...fixture.player, radioActive: false, isPlaying: true };
+  assert.doesNotMatch(screen(), /On Air|Pausiert|aria-pressed="true"/);
 });
 
 test("Discover distinguishes owned collaborative and shared-with-me playlists", () => {

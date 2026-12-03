@@ -212,7 +212,8 @@ test("empty search makes no catalog requests and directs browsing to Discover", 
   assert.equal(fixture.requests.length, 5);
   assert.doesNotMatch(html, /<input|role="search"/);
   assert.match(html, /href="\/genre"/);
-  assert.match(html, /href="\/radio"/);
+  assert.match(html, /href="\/genre#stimmungen"/);
+  assert.doesNotMatch(html, /href="\/radio"/);
 });
 
 test("search fetches just the selected entity while All includes each entity", () => {
@@ -427,7 +428,7 @@ test("the empty search shows its heading, browsing tiles and the Spotify import 
   const html = screen();
   assert.match(html, /<h1 class="page-title[^"]*">Suche<\/h1>/);
   assert.doesNotMatch(html, /aria-label="Suchbereiche"/);
-  for (const href of ["/genre", "/radio", "/radar"]) assert.ok(html.includes(`href="${href}"`));
+  for (const href of ["/genre", "/genre#stimmungen", "/radar"]) assert.ok(html.includes(`href="${href}"`));
   assert.equal(fixture.buttons.filter((button) => button["aria-controls"] === "search-import").length, 1);
   assert.match(html, /Playlist per Link übernehmen/);
 });

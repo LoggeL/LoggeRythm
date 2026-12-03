@@ -832,7 +832,7 @@ Android is aligned with the web app only when:
 - Search/import: [`web/src/app/search/page.tsx`](../web/src/app/search/page.tsx), [`web/src/components/ImportPanel.tsx`](../web/src/components/ImportPanel.tsx)
 - Discover/genre: [`web/src/app/genre/page.tsx`](../web/src/app/genre/page.tsx), [`web/src/app/genre/[id]/page.tsx`](../web/src/app/genre/[id]/page.tsx)
 - Album/artist: [`web/src/app/album/[id]/page.tsx`](../web/src/app/album/[id]/page.tsx), [`web/src/app/artist/[id]/page.tsx`](../web/src/app/artist/[id]/page.tsx)
-- Radio/radar/mix: [`web/src/app/radio/page.tsx`](../web/src/app/radio/page.tsx), [`web/src/app/radar/page.tsx`](../web/src/app/radar/page.tsx), [`web/src/app/mix/[key]/page.tsx`](../web/src/app/mix/[key]/page.tsx)
+- Radio (stations on Entdecken)/radar/mix: [`web/src/components/radio/RadioStations.tsx`](../web/src/components/radio/RadioStations.tsx), [`web/src/app/radar/page.tsx`](../web/src/app/radar/page.tsx), [`web/src/app/mix/[key]/page.tsx`](../web/src/app/mix/[key]/page.tsx)
 - Library/playlist: [`web/src/app/library/page.tsx`](../web/src/app/library/page.tsx), [`web/src/app/playlist/[id]/page.tsx`](../web/src/app/playlist/[id]/page.tsx)
 - Party/account/profile/status: [`web/src/app/party/[code]/page.tsx`](../web/src/app/party/[code]/page.tsx), [`web/src/app/account/page.tsx`](../web/src/app/account/page.tsx), [`web/src/app/users/[id]/page.tsx`](../web/src/app/users/[id]/page.tsx), [`web/src/app/status/page.tsx`](../web/src/app/status/page.tsx)
 

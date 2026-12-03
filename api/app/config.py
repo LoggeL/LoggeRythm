@@ -56,7 +56,7 @@ SPOTIFY_IMPORT_JOB_LIMIT: int = int(os.getenv("SPOTIFY_IMPORT_JOB_LIMIT", "10000
 # --- Groq (optional lyrics transcription fallback) ---
 GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
 GROQ_TRANSCRIPTION_MODEL: str = os.getenv(
-    "GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo"
+    "GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3"
 )
 # Chat model for line-by-line lyrics translation (/api/lyrics/translation).
 GROQ_TRANSLATION_MODEL: str = os.getenv(

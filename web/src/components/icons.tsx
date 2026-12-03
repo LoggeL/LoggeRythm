@@ -865,6 +865,16 @@ export function MoonIcon(props: IconProps) {
   );
 }
 
+/** Half-filled disc: swaps the two inks of the fullscreen poster. */
+export function InvertIcon(props: IconProps) {
+  return (
+    <svg {...strokeIcon} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3a9 9 0 010 18z" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function SlidersIcon(props: IconProps) {
   return (
     <svg {...strokeIcon} {...props}>

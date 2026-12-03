@@ -32,7 +32,7 @@ const GROUPS: { title: string; items: ShortcutItem[] }[] = [
       { keys: ["T"], label: "Songtext-Dock öffnen / schließen" },
       { keys: ["F"], label: "Vollbildplayer öffnen / schließen" },
       { keys: ["V"], label: "Visualizer-Szene wechseln" },
-      { keys: ["C"], label: "Kino-Modus (Vollbild-Visualizer)" },
+      { keys: ["C"], label: "Party-Modus (für TV und Monitor)" },
       { keys: ["D"], label: "Geräte & Connect öffnen" },
     ],
   },

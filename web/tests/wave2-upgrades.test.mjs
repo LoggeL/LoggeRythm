@@ -63,34 +63,6 @@ const playlistEventsUrl = await compileSource(
 );
 const { classifyPlaylistSseEvent, parsePlaylistSseEvent } = await import(playlistEventsUrl);
 
-const kioskUrl = await compileSource(
-  "src/components/party/PartyScreenKiosk.tsx",
-  {
-    react: import.meta.resolve("react"),
-    "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
-    "qrcode.react": moduleUrl("export function QRCodeSVG() { return null; }"),
-    "@/store/player": moduleUrl("export const usePlayerStore = () => false;"),
-    "@/hooks/useCoverColors": moduleUrl("export const useCoverColors = () => null;"),
-    "@/hooks/useDialogFocus": moduleUrl("export const useDialogFocus = () => {};"),
-    "@/hooks/useLivePlaybackTime": moduleUrl("export const useLivePlaybackTime = () => 0;"),
-    "@/hooks/useLocalJson": moduleUrl("export const useLocalJson = () => [{ enabled: false, scene: 'auto' }];"),
-    "@/hooks/useLyrics": moduleUrl("export const useLyrics = () => ({ lines: [], active: -1, hasTimedLines: false, instrumental: false, isLoading: false });"),
-    "@/hooks/useVisualizerScene": moduleUrl("export const useVisualizerScene = () => ({ scene: 'steps' });"),
-    "@/lib/cover": moduleUrl("export const hiResCover = (u) => u;"),
-    "@/lib/fullscreenTheme": moduleUrl("export const fullscreenTheme = () => ({});"),
-    "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (t) => t.artist;"),
-    "@/lib/visualizerScenes": moduleUrl("export const INITIAL_VISUALIZER_PREFERENCES = { enabled: true, scene: 'auto' }; export const VISUALIZER_PREFERENCES_KEY = 'player:visualizer'; export const validateVisualizerPreferences = (v) => v;"),
-    "@/components/Avatar": moduleUrl("export default function Avatar() { return null; }"),
-    "@/components/CoverPlaceholder": moduleUrl("export default function CoverPlaceholder() { return null; }"),
-    "@/components/FullscreenVisualizer": moduleUrl("export default function FullscreenVisualizer() { return null; }"),
-    "@/components/KaraokeLine": moduleUrl("export default function KaraokeLine() { return null; }"),
-    "@/components/SceneVisualizer": moduleUrl("export default function SceneVisualizer() { return null; }"),
-    "@/components/icons": moduleUrl("export const CloseIcon = () => null; export const NextIcon = CloseIcon; export const PauseIcon = CloseIcon; export const PlayIcon = CloseIcon;"),
-  },
-  "PartyScreenKiosk",
-);
-const { reactionLeftPct } = await import(kioskUrl);
-
 test("decodeTrackAudioMeta validates 96-peak payloads strictly and rejects malformed data", () => {
   const peaks = Array.from({ length: 96 }, (_, i) => Number(((i % 10) / 10).toFixed(2)));
   const decoded = decodeTrackAudioMeta({
@@ -376,13 +348,4 @@ test("queryPersistence evicts all Wave 2 private & user-scoped queries on accoun
   assert.equal(isPersistedQueryKey(["home-personal-mixes"]), false);
   assert.equal(shouldRemoveQueryForUserChange(["home-personal-mixes", "user-1"], "user-1"), false);
   assert.equal(shouldRemoveQueryForUserChange(["home-personal-mixes", "user-1"], "user-2"), true);
-});
-
-test("reactionLeftPct hashes hex string PartyReaction IDs cleanly without NaN", () => {
-  for (const id of ["a1b2c3d4e5f6", "000000000000", "ff99aa11bb22"]) {
-    const pct = reactionLeftPct(id);
-    assert.equal(Number.isFinite(pct), true);
-    assert.ok(pct >= 14 && pct < 86, `expected ${pct} in [14, 86)`);
-  }
-  assert.equal(reactionLeftPct("a1b2c3d4e5f6"), reactionLeftPct("a1b2c3d4e5f6"));
 });

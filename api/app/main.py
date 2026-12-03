@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from sqlalchemy import insert, inspect, select, text
+from sqlalchemy import insert, inspect, select, text, update
 from sqlalchemy.schema import CreateColumn
 
 from .api_version import API_VERSION
@@ -384,6 +384,30 @@ def _migrate_deezer_gain_to_lufs(conn) -> dict[str, int]:
     return converted
 
 
+# Groq transcriptions carry a timestamp on every line and word, but until
+# 2026-12-03 they were stored as unsynced, so no client followed them.
+_GROQ_LYRICS_SYNCED_MIGRATION = "2026-12-03-groq-lyrics-are-synced"
+
+
+def _migrate_groq_lyrics_to_synced(conn) -> dict[str, int]:
+    marked = conn.execute(
+        update(StoredLyrics)
+        .where(
+            StoredLyrics.ai_generated.is_(True),
+            StoredLyrics.source.like("groq%"),
+            StoredLyrics.lines_json != "[]",
+        )
+        .values(synced=True)
+    ).rowcount
+    return {"stored_lyrics": marked}
+
+
+_DATA_MIGRATIONS = (
+    (_DEEZER_GAIN_MIGRATION, _migrate_deezer_gain_to_lufs),
+    (_GROQ_LYRICS_SYNCED_MIGRATION, _migrate_groq_lyrics_to_synced),
+)
+
+
 def _run_data_migrations(target_engine=None) -> None:
     """Apply one-shot data rewrites recorded in ``data_migrations``.
 
@@ -391,15 +415,16 @@ def _run_data_migrations(target_engine=None) -> None:
     either leaves the data untouched or marks it done — never half-applied.
     """
     active_engine = target_engine if target_engine is not None else engine
-    with active_engine.begin() as conn:
-        done = conn.execute(
-            select(DataMigration.name).where(DataMigration.name == _DEEZER_GAIN_MIGRATION)
-        ).first()
-        if done is not None:
-            return
-        converted = _migrate_deezer_gain_to_lufs(conn)
-        conn.execute(insert(DataMigration).values(name=_DEEZER_GAIN_MIGRATION))
-    print(f"Data migration {_DEEZER_GAIN_MIGRATION}: converted rows {converted}", flush=True)
+    for name, migrate in _DATA_MIGRATIONS:
+        with active_engine.begin() as conn:
+            done = conn.execute(
+                select(DataMigration.name).where(DataMigration.name == name)
+            ).first()
+            if done is not None:
+                continue
+            converted = migrate(conn)
+            conn.execute(insert(DataMigration).values(name=name))
+        print(f"Data migration {name}: converted rows {converted}", flush=True)
 
 
 def _bootstrap_admin() -> None:

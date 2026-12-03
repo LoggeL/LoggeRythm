@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import { HomeIcon, SearchIcon, CompassIcon, RadioIcon, LibraryIcon } from "@/components/icons";
+import { HomeIcon, SearchIcon, CompassIcon, LibraryIcon } from "@/components/icons";
 
 export interface NavItem {
   href: string;
@@ -16,7 +16,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Start", icon: HomeIcon, also: ["/mix", "/radar"] },
   { href: "/search", label: "Suchen", icon: SearchIcon },
   { href: "/genre", label: "Entdecken", icon: CompassIcon },
-  { href: "/radio", label: "Radio", icon: RadioIcon },
   { href: "/library", label: "Bibliothek", icon: LibraryIcon, also: ["/playlist"], mobileOnly: true },
 ];
 

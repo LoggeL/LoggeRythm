@@ -4,49 +4,21 @@ import test from "node:test";
 
 const readSrc = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), "utf8");
 
-test("fullscreen.module.css provides frosted dark-ink scrims for header, panels, and mobile/desktop console", () => {
+test("fullscreen.module.css keeps dark surfaces on the poster readable and the type fitting its measure", () => {
   const css = readSrc("components/now-playing/fullscreen.module.css");
 
-  assert.match(css, /\.header\s*\{[\s\S]*?border-bottom:[\s\S]*?backdrop-filter:\s*blur\(/, ".header needs crisp frosted bar with hairline border");
-  assert.match(css, /\.panelSurface\s*\{[\s\S]*?backdrop-filter:\s*blur\(/, ".panelSurface needs frosted blur scrim");
-  assert.match(css, /\.console\s*\{[\s\S]*?backdrop-filter:\s*blur\(/, ".console needs frosted blur scrim");
-  assert.doesNotMatch(
-    css,
-    /@media\s*\(max-width:\s*1023px\)[\s\S]*?\.console\s*\{[^}]*background:\s*none/i,
-    "mobile console must keep a frosted dark-ink backdrop over active visualizers",
-  );
-  assert.match(css, /\.scope\s*\{[\s\S]*?--muted:/, ".scope lifts --muted contrast for fullscreen readability");
+  // Queue, lyrics and similar tracks keep the app's light-on-dark tokens on top of any cover colour.
+  assert.match(css, /\.dark,\s*\.sheet,\s*\.sticker\s*\{[\s\S]*?--foreground:\s*#f4f0e6/);
+  assert.match(css, /\.sheet\s*\{[\s\S]*?background:\s*var\(--dark\)/);
+  // Letter spacing sits on the sized rows; inherited em values would overflow the column.
+  assert.match(css, /\.typeRow,\s*\.typeMeasure > span\s*\{\s*letter-spacing/);
+  // Party mode hides chrome and cursor when idle.
+  assert.match(css, /\.root\[data-idle="true"\]\s*\{\s*cursor:\s*none/);
+  assert.match(css, /prefers-reduced-motion/);
 });
 
-test("NowPlaying, TrackMeta, Controls, WaveformScrubber, LyricsPanel, and KaraokeLine keep text legible over visualizers", () => {
-  const nowPlaying = readSrc("components/now-playing/NowPlaying.tsx");
-  const trackMeta = readSrc("components/now-playing/TrackMeta.tsx");
-  const controls = readSrc("components/now-playing/Controls.tsx");
-  const waveform = readSrc("components/player/WaveformScrubber.tsx");
-  const lyricsPanel = readSrc("components/now-playing/LyricsPanel.tsx");
+test("KaraokeLine keeps its fill clean and its word gaps in the lyrics dock", () => {
   const karaokeLine = readSrc("components/KaraokeLine.tsx");
-
-  // NowPlaying mounts frosted top chrome, frosted panel surface, and preserves Cinema idle auto-hide.
-  assert.match(nowPlaying, /styles\.header[\s\S]*chromeFadeClass/);
-  assert.match(nowPlaying, /styles\.panelSurface/);
-  assert.match(nowPlaying, /CINEMA_IDLE_MS/);
-
-  // TrackMeta display heading uses frosted dark-ink plinth + text-shadow.
-  assert.match(trackMeta, /bg-\[#0f0e11\]\/\d+[\s\S]*backdrop-blur/);
-  assert.match(trackMeta, /text-shadow/);
-
-  // Controls keep hover highlight on shuffle/repeat buttons.
-  assert.match(controls, /toggleShuffle[\s\S]*?hover:text-foreground/);
-  assert.match(controls, /cycleRepeat[\s\S]*?hover:text-foreground/);
-
-  // WaveformScrubber timestamps and BPM badge sit on legible ink surfaces.
-  assert.match(waveform, /bg-\[#0f0e11\]\/\d+[\s\S]*BPM/);
-
-  // LyricsPanel active/inactive lines have crisp text-shadow, raised contrast, and no horizontal pill clipping.
-  assert.match(lyricsPanel, /overflow-y-auto overflow-x-hidden/);
-  assert.doesNotMatch(lyricsPanel, /ring-1 ring-white\/\[0\.09\][^"]*scale-\[/, "active bordered pill must not scale past scroll container");
-  assert.match(lyricsPanel, /text-shadow/);
-  assert.doesNotMatch(lyricsPanel, /text-foreground\/30\b/, "inactive lyrics must not drop to 30% opacity over visualizers");
 
   // KaraokeLine clears inherited text-shadow on bg-clip-text gradient words so fill never muddies,
   // and keeps the word separator outside the inline-block wrapper so spaces never collapse.
@@ -54,12 +26,32 @@ test("NowPlaying, TrackMeta, Controls, WaveformScrubber, LyricsPanel, and Karaok
   assert.match(karaokeLine, /<\/span>\s*\{sep\}/);
 });
 
-test("PartyScreenKiosk wraps top bar, track meta, karaoke lyrics, reactions, and footer in frosted dark-ink scrims", () => {
-  const kiosk = readSrc("components/party/PartyScreenKiosk.tsx");
+test("the karaoke view takes the poster's place, so the words are never shown twice", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  assert.match(css, /\.sheet\[data-view="lyrics"\]\s*\{[\s\S]*?left:\s*0;[\s\S]*?width:\s*auto;[\s\S]*?background:\s*transparent/);
+  assert.match(css, /\.poster\[data-covered="true"\]\s*\{\s*visibility:\s*hidden/);
+  const shell = readSrc("components/now-playing/NowPlaying.tsx");
+  assert.match(shell, /data-covered=\{view === "lyrics" \? "true" : undefined\}\s*inert=\{view === "lyrics"\}/);
+});
 
-  assert.match(kiosk, /<header[^>]*backdrop-blur-xl/);
-  assert.match(kiosk, /bg-\[#0f0e11\]\/\d+[\s\S]*Hinzugefügt von/);
-  assert.match(kiosk, /bg-\[#0f0e11\]\/\d+[\s\S]*backdrop-blur-xl[\s\S]*KaraokeLine/);
-  assert.match(kiosk, /<footer[^>]*bg-\[#0f0e11\]\/\d+[\s\S]*backdrop-blur-xl/);
-  assert.doesNotMatch(kiosk, /text-foreground\/30\b/, "kiosk lyrics must not drop to 30% opacity over visualizers");
+test("the sung word keeps its faint rest, and the karaoke stage pads by its own height", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  // Two layers: the ink as far as sung, the faint one under the whole word.
+  assert.match(css, /\.inking\s*\{[\s\S]*?background-size:\s*var\(--sung\) 100%, 100% 100%;/);
+  const word = readSrc("components/now-playing/InkedWord.tsx");
+  assert.doesNotMatch(word, /backgroundSize/);
+  assert.match(word, /"--sung":/);
+  assert.match(css, /\.verses \.inking\s*\{[\s\S]*?text-shadow:\s*none/);
+
+  // The stage is shorter than the screen: viewport padding would push the lines out of it.
+  assert.match(css, /\.reading\s*\{[\s\S]*?container-type:\s*size/);
+  assert.match(css, /\.verses\[data-timed="true"\]\s*\{\s*padding-block:[^;]*cqh/);
+  assert.doesNotMatch(css.slice(css.indexOf(".reading {"), css.indexOf(".translation {")), /\dvh\b/);
+});
+
+test("a phone held sideways keeps a stage: one rail row, one control row", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  const sideways = css.slice(css.indexOf("@media (max-height: 520px) and (min-width: 520px)"));
+  assert.match(sideways, /grid-template-areas:\s*"close tabs tools"/);
+  assert.match(sideways, /\.controls\s*\{\s*grid-template-columns:\s*auto minmax\(0, 1fr\)/);
 });

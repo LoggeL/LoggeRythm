@@ -14,10 +14,10 @@ from ..config import GROQ_API_KEY, GROQ_TRANSCRIPTION_MODEL
 _TRANSCRIPTIONS_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 _MAX_AUDIO_BYTES = 24 * 1024 * 1024
 
-# Bump this value whenever the persisted line-building format changes. The
-# lyrics router uses it to replace legacy, segment-timed Groq cache entries.
-LYRICS_SOURCE = "groq-word-v3"
-LEGACY_LYRICS_SOURCES = frozenset({"groq", "groq-word-v1"})
+# Bump this value whenever the persisted line-building format or the default
+# transcription model changes. Every stored transcription of another version is
+# redone the next time it is asked for.
+LYRICS_SOURCE = "groq-word-v4"
 
 _BREAK_PAUSE_SECONDS = 0.75
 # Whisper frequently omits punctuation in music while retaining sentence-case.
@@ -63,6 +63,15 @@ class _TimedWord:
 
 def configured() -> bool:
     return bool(GROQ_API_KEY)
+
+
+def is_outdated(source: str) -> bool:
+    """Whether stored lyrics are a Groq transcription of an earlier version.
+
+    Named versions are not listed on purpose: a list once missed "groq-word-v2",
+    whose rows then kept being served without word timestamps.
+    """
+    return source.startswith("groq") and source != LYRICS_SOURCE
 
 
 def _timestamp(value: Any, field: str, index: int) -> float:

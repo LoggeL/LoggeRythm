@@ -47,13 +47,13 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
   { id: "sleep-off", label: "Sleep-Timer ausschalten", keywords: ["sleep", "timer", "aus", "stop", "abbrechen"] },
   { id: "open-devices", label: "Geräte & Connect öffnen", detail: "Wiedergabe auf anderes Gerät übertragen oder Jam starten", keywords: ["connect", "gerät", "device", "jam", "party"], shortcut: "D" },
   { id: "open-audio", label: "Equalizer & Klang", detail: "5-Band-EQ, Kompressor, Qualität & Sleep-Timer", keywords: ["eq", "equalizer", "bass", "klang", "kompressor", "qualität"] },
-  { id: "toggle-cinema", label: "Kino-Modus umschalten", detail: "Vollbild-Visualizer ohne störende Bedienelemente", keywords: ["kino", "cinema", "visualizer", "vollbild", "ambient"], shortcut: "C" },
+  { id: "toggle-cinema", label: "Party-Modus umschalten", detail: "Plakat für TV und Monitor, Bedienelemente blenden sich aus", keywords: ["party", "tv", "monitor", "kino", "cinema", "vollbild"], shortcut: "C" },
   { id: "cycle-visualizer", label: "Visualizer-Szene wechseln", detail: "Nächste audio-reaktive Szene im Vollbildplayer", keywords: ["visualizer", "szene", "aura", "laser"], shortcut: "V" },
   { id: "toggle-lyrics", label: "Songtext umschalten", keywords: ["lyrics", "songtext", "text", "karaoke"], shortcut: "T" },
   { id: "toggle-queue", label: "Warteschlange umschalten", keywords: ["queue", "warteschlange", "jam"], shortcut: "Q" },
   { id: "nav-liked", label: "Gelikte Titel öffnen", keywords: ["likes", "favoriten", "gelikte", "lieblingssongs"] },
   { id: "nav-radar", label: "Release Radar öffnen", detail: "Neue Releases deiner Künstler", keywords: ["radar", "release", "neu"] },
-  { id: "nav-radio", label: "Radio öffnen", detail: "Stimmungs-, Song- und Genre-Radios", keywords: ["radio", "mood", "stimmung", "chill", "fokus"] },
+  { id: "nav-discover", label: "Entdecken öffnen", detail: "Radios, Charts, Neuerscheinungen und Playlists", keywords: ["entdecken", "radio", "mood", "stimmung", "chill", "fokus", "genre", "charts"] },
   { id: "nav-stats", label: "Hörprofil & Statistiken", detail: "Deine Top-Titel, Top-Künstler und Verlauf", keywords: ["stats", "statistik", "hörprofil", "konto", "account"] },
   { id: "open-shortcuts", label: "Tastenkürzel anzeigen", keywords: ["shortcuts", "tastenkürzel", "hilfe", "keys", "tastatur"], shortcut: "?" },
 ];
@@ -214,7 +214,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
           player.setNowPlayingOpen(true);
           useUiModalsStore.getState().toggleCinemaMode();
         } else {
-          toast.info("Starte zuerst einen Titel für den Kino-Modus.");
+          toast.info("Starte zuerst einen Titel für den Party-Modus.");
         }
         break;
       case "cycle-visualizer":
@@ -237,8 +237,8 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
       case "nav-radar":
         router.push("/radar");
         break;
-      case "nav-radio":
-        router.push("/radio");
+      case "nav-discover":
+        router.push("/genre");
         break;
       case "nav-stats":
         router.push("/account?tab=stats");
@@ -365,7 +365,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
         <div className="scroll-area min-h-0 flex-1 overflow-y-auto pb-2">
           {term.length === 0 && history.recent.length === 0 && <div className="px-5 pb-8 pt-7 sm:px-6">
             <p className="font-display text-xl font-extrabold tracking-[-0.03em]">Suche in Bibliothek, Katalog oder tippe &gt;</p>
-            <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">Befehle wie Sleep-Timer, Equalizer, Gerätewechsel und Kino-Modus.</p>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">Befehle wie Sleep-Timer, Equalizer, Gerätewechsel und Party-Modus.</p>
           </div>}
           {term.length === 0 && history.recent.length > 0 && <section aria-label="Zuletzt gesucht" className="px-2">
             <div className="flex items-center justify-between gap-3 pl-3 pr-1 pt-2"><span className="label-mono">Zuletzt gesucht</span><button type="button" onClick={history.clear} className="label-mono min-h-11 rounded-[var(--radius-control)] px-2 transition-colors hover:text-foreground">Verlauf löschen</button></div>
