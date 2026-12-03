@@ -182,6 +182,7 @@ class LyricsImprovementsTests(unittest.TestCase):
         body = r1.json()
         self.assertEqual(body["source"], groq.LYRICS_SOURCE)
         self.assertEqual(body["lines"][0]["words"][1]["end"], 2.0)
+        self.assertTrue(body["synced"])
 
         # Cached read preserves word-level timestamps
         r2 = self.client.get(
@@ -191,6 +192,7 @@ class LyricsImprovementsTests(unittest.TestCase):
         )
         self.assertEqual(r2.status_code, 200)
         self.assertTrue(r2.json()["cached"])
+        self.assertTrue(r2.json()["synced"])
         self.assertEqual(r2.json()["lines"], word_lines)
 
 

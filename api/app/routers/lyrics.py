@@ -247,9 +247,11 @@ def _ai_variant(
                 "cached": True,
             }
         if not row.ai_generated and row.whisper_lines_json is not None:
+            whisper_lines = json.loads(row.whisper_lines_json)
             return {
-                "lines": json.loads(row.whisper_lines_json),
-                "synced": False,
+                "lines": whisper_lines,
+                # Every transcribed line is timed; only an empty one is not.
+                "synced": bool(whisper_lines),
                 "source": row.whisper_source,
                 "ai_generated": True,
                 "cached": True,
@@ -271,7 +273,7 @@ def _ai_variant(
             StoredLyrics(
                 deezer_id=deezer_id,
                 lines_json=lines_json,
-                synced=False,
+                synced=bool(lines),
                 source=groq.LYRICS_SOURCE,
                 ai_generated=True,
             )
@@ -282,7 +284,7 @@ def _ai_variant(
     db.commit()
     return {
         "lines": lines,
-        "synced": False,
+        "synced": bool(lines),
         "source": groq.LYRICS_SOURCE,
         "ai_generated": True,
     }
@@ -345,7 +347,7 @@ def lyrics(
         lines = _transcribe_or_fail(deezer_id, user_id=user.id)
         result = {
             "lines": lines,
-            "synced": False,
+            "synced": bool(lines),
             "instrumental": False,
             "source": groq.LYRICS_SOURCE,
             "ai_generated": True,
