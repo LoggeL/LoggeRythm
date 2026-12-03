@@ -10,9 +10,9 @@ import { heldPosition, progressRatio, scrubTrackKey, type ScrubDrag } from "./sc
 import { formatTransitionRemaining, transitionKindLabel } from "./transitionDisplay";
 
 /**
- * "Ink, Paper, Signal" Waveform Scrubbar for NowPlaying:
- * - Renders the server-analyzed 96-bar peak profile (played lime signal bars
- *   vs unplayed subtle ink bars).
+ * The waveform as the skyline of the fullscreen poster, drawn in the poster's
+ * ink (`currentColor`):
+ * - Renders the server-analyzed peak profile, played bars solid, the rest faint.
  * - Smooth drag/click seek, hover timestamp pill + preview highlight, and
  *   accessible keyboard slider navigation.
  * - Falls back cleanly to the linear `<Scrubber />` ONLY while loading or when
@@ -49,9 +49,10 @@ export default function WaveformScrubber({
   // errored, or unanalyzed (zero fake peaks).
   if (!peaks || peaks.length === 0 || duration <= 0) {
     return (
-      <div className={className}>
+      // The linear scrubber is drawn light on dark, so it keeps a dark strip.
+      <div className={`rounded-lg bg-[var(--dark)] px-3 py-2 text-[#f4f0e6] [--foreground:#f4f0e6] [--accent-soft:var(--light)] ${className}`}>
         {metaQuery.isError && (
-          <p role="status" className="label-mono mb-1.5 rounded-md border border-danger/30 bg-[#1a1114]/85 px-2.5 py-1 text-[10px] text-danger backdrop-blur-sm">
+          <p role="status" className="mb-1.5 font-mono text-[10px] text-[#ffb4a8]">
             Wellenform nicht verfügbar: {metaQuery.error instanceof Error ? metaQuery.error.message : String(metaQuery.error)}
           </p>
         )}
@@ -146,9 +147,7 @@ export default function WaveformScrubber({
           if (!drag) setHover(null);
         }}
         onKeyDown={handleKeyDown}
-        className={`group relative flex h-12 w-full items-center gap-[2px] rounded-lg bg-[#0f0e11]/45 px-1.5 ring-1 outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-          transition !== null ? "ring-accent/45" : "ring-white/[0.08]"
-        } ${
+        className={`relative flex h-[clamp(2.75rem,11vh,12rem)] w-full touch-none items-end gap-px outline-none sm:gap-[3px] ${
           disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
         }`}
       >
@@ -156,7 +155,7 @@ export default function WaveformScrubber({
           <span
             aria-hidden="true"
             style={{ left: `${Math.max(4, Math.min(96, hover.pct))}%` }}
-            className="pointer-events-none absolute -top-7 z-20 -translate-x-1/2 rounded-full border border-white/15 bg-[#0f0e11]/92 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-foreground shadow-[0_6px_18px_rgb(0_0_0/0.6)] backdrop-blur-md"
+            className="pointer-events-none absolute -top-7 z-20 -translate-x-1/2 rounded-full bg-[var(--ink)] px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--paper)]"
           >
             {formatTime(hover.time)}
           </span>
@@ -167,7 +166,7 @@ export default function WaveformScrubber({
             aria-hidden="true"
             title={`Intro-Ende ${formatTime(meta!.intro_end_sec!)}`}
             style={{ left: `${introPct}%` }}
-            className="pointer-events-none absolute inset-y-1 z-10 w-px bg-foreground/35"
+            className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-dotted border-current"
           />
         )}
         {outroPct !== null && (
@@ -175,7 +174,7 @@ export default function WaveformScrubber({
             aria-hidden="true"
             title={`Outro-Start ${formatTime(meta!.outro_start_sec!)}`}
             style={{ left: `${outroPct}%` }}
-            className="pointer-events-none absolute inset-y-1 z-10 w-px bg-accent/60"
+            className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-dotted border-current"
           />
         )}
 
@@ -184,40 +183,32 @@ export default function WaveformScrubber({
           const played = barPos <= ratio;
           const hovered = hover !== null && barPos <= hover.pct / 100 && !played;
           const norm = Math.max(0.1, Math.min(1, peak / maxPeak));
-          const heightPct = Math.round(14 + norm * 86);
+          const heightPct = Math.round(12 + norm * 88);
           return (
             <span
               key={index}
               aria-hidden="true"
               style={{ height: `${heightPct}%` }}
-              className={`min-w-0 flex-1 rounded-full transition-colors duration-100 motion-reduce:transition-none ${
-                played
-                  ? "bg-[var(--accent-soft)] shadow-[0_0_8px_rgb(214_255_75/0.28)]"
-                  : hovered
-                    ? "bg-foreground/60"
-                    : "bg-foreground/30 group-hover:bg-foreground/44"
+              className={`min-w-0 flex-1 bg-current transition-opacity duration-100 motion-reduce:transition-none ${
+                played ? "opacity-100" : hovered ? "opacity-55" : "opacity-20"
               }`}
             />
           );
         })}
       </div>
 
-      <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-foreground/82 [text-shadow:0_1px_6px_rgb(0_0_0/0.8)]">
+      <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[0.8em] font-semibold tabular-nums">
         <span>{formatTime(displayTime)}</span>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           {transition !== null && (
-            <span className="truncate rounded-full border border-accent/35 bg-[#0f0e11]/82 px-2 py-0.5 text-[10px] font-semibold tracking-[0.06em] text-accent">
+            <span className="truncate">
               {transitionKindLabel(transition.kind)} ·{" "}
               {formatTransitionRemaining(
                 Math.max(0, (1 - transition.progress) * transition.durationMs) / 1000,
               )}
             </span>
           )}
-          {meta?.bpm != null && meta.bpm > 0 && (
-            <span className="shrink-0 rounded-full border border-white/12 bg-[#0f0e11]/76 px-2 py-0.5 text-[10px] font-medium tracking-[0.08em] text-foreground/88">
-              {Math.round(meta.bpm)} BPM
-            </span>
-          )}
+          {meta?.bpm != null && meta.bpm > 0 && <span className="shrink-0">{Math.round(meta.bpm)} BPM</span>}
         </div>
         <span>{formatTime(duration)}</span>
       </div>

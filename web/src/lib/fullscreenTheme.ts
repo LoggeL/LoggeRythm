@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { CoverPalette } from "../hooks/useCoverColors";
 
-type Rgb = readonly [number, number, number];
+export type Rgb = readonly [number, number, number];
 export type FullscreenTheme = CSSProperties & Record<`--${string}`, string>;
 
 const DARK_FOREGROUND: Rgb = [11, 12, 16];
@@ -32,7 +32,7 @@ export function contrastRatio(first: Rgb, second: Rgb): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-function rgbToHsl(rgb: Rgb): [number, number, number] {
+export function rgbToHsl(rgb: Rgb): [number, number, number] {
   const [r, g, b] = rgb.map((channel) => channel / 255);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
@@ -44,7 +44,7 @@ function rgbToHsl(rgb: Rgb): [number, number, number] {
   return [hue, delta / (1 - Math.abs(2 * lightness - 1)), lightness];
 }
 
-function hslToRgb(hue: number, saturation: number, lightness: number): Rgb {
+export function hslToRgb(hue: number, saturation: number, lightness: number): Rgb {
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
   const secondary = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
   const offset = lightness - chroma / 2;

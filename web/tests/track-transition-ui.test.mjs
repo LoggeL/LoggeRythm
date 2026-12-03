@@ -173,11 +173,20 @@ const { DesktopTransitionDeck, MobileTransitionSummary } = await import(
 const { default: PlayerBar } = await import(
   await compileSource("src/components/player/PlayerBar.tsx", stubs, "PlayerBar")
 );
-const { default: Stage } = await import(
-  await compileSource("src/components/now-playing/Stage.tsx", stubs, "Stage")
-);
-const { TrackHeading } = await import(
-  await compileSource("src/components/now-playing/TrackMeta.tsx", stubs, "TrackMeta")
+const { default: PastedPoster } = await import(
+  await compileSource(
+    "src/components/now-playing/PastedPoster.tsx",
+    {
+      ...stubs,
+      "@/hooks/useCoverColors": moduleUrl("export const useCoverColors = () => null;"),
+      "@/lib/poster": moduleUrl("export const cssRgb = (c) => `rgb(${c})`; export const posterInks = () => ({ paper: [214, 255, 75], ink: [16, 20, 10] });"),
+      "./PosterType": moduleUrl(
+        `import { createElement } from ${JSON.stringify(reactUrl)}; export default function PosterType({ words }) { return createElement("p", null, words.join(" ")); }`,
+      ),
+      "./fullscreen.module.css": moduleUrl("export default { paste: 'paste', squeegee: 'squeegee' };"),
+    },
+    "PastedPoster",
+  )
 );
 
 function sampleTransition(overrides = {}) {
@@ -420,7 +429,7 @@ test("DesktopTransitionDeck and MobileTransitionSummary render exiting state cle
   assert.match(mobileHtml, /Solar Drift/);
 });
 
-test("Fullscreen Stage and TrackHeading display both covers and titles during transition and revert to single track when idle", () => {
+test("Fullscreen PastedPoster rolls the incoming song over the current one and is gone when idle", () => {
   const activeDisplay = {
     phase: "active",
     id: 9,
@@ -431,72 +440,30 @@ test("Fullscreen Stage and TrackHeading display both covers and titles during tr
     durationMs: 6000,
     remainingSec: 2.4,
   };
+  const render = (display) => renderToStaticMarkup(createElement(PastedPoster, { display, night: false }));
 
-  const stageActive = renderToStaticMarkup(
-    createElement(Stage, {
-      track: outgoingTrack,
-      albumRef: { current: null },
-      preferences: { enabled: false, scene: "auto" },
-      transitionDisplay: activeDisplay,
-    }),
-  );
-  assert.match(stageActive, /data-stage-transition="active"/);
-  assert.match(stageActive, /cover-out\.jpg/);
-  assert.match(stageActive, /cover-in\.jpg/);
-  assert.match(stageActive, /data-transition-cover="outgoing"/);
-  assert.match(stageActive, /data-transition-cover="incoming"/);
+  const active = render(activeDisplay);
+  assert.match(active, /data-stage-transition="active"/);
+  assert.match(active, /cover-in\.jpg/);
+  assert.doesNotMatch(active, /cover-out\.jpg/, "the outgoing poster stays underneath, it is not drawn twice");
+  assert.match(active, /Solar Drift/);
+  assert.match(active, /Kaito Waves/);
+  assert.match(active, /Übergang/);
+  assert.match(active, /class="squeegee"/);
 
-  const stageIdle = renderToStaticMarkup(
-    createElement(Stage, {
-      track: incomingTrack,
-      albumRef: { current: null },
-      preferences: { enabled: false, scene: "auto" },
-      transitionDisplay: { phase: "idle" },
-    }),
-  );
-  assert.doesNotMatch(stageIdle, /data-stage-transition=/);
-  assert.match(stageIdle, /cover-in\.jpg/);
-  assert.doesNotMatch(stageIdle, /cover-out\.jpg/);
+  const exiting = render({ ...activeDisplay, phase: "exiting", exitProgress: 1, remainingExitMs: 200 });
+  assert.match(exiting, /data-stage-transition="exiting"/);
+  assert.doesNotMatch(exiting, /class="squeegee"/);
 
-  const headingDisplay = renderToStaticMarkup(
-    createElement(TrackHeading, {
-      track: outgoingTrack,
-      onNavigate: () => {},
-      variant: "display",
-      transitionDisplay: activeDisplay,
-    }),
-  );
-  assert.match(headingDisplay, /data-heading-transition="active"/);
-  assert.match(headingDisplay, /Midnight Signal/);
-  assert.match(headingDisplay, /Solar Drift/);
-  assert.match(headingDisplay, /Nora Vance/);
-  assert.match(headingDisplay, /Kaito Waves/);
-  assert.match(headingDisplay, /Übergang/);
-
-  const headingRow = renderToStaticMarkup(
-    createElement(TrackHeading, {
-      track: outgoingTrack,
-      onNavigate: () => {},
-      variant: "row",
-      thumbnail: true,
-      transitionDisplay: activeDisplay,
-    }),
-  );
-  assert.match(headingRow, /data-heading-transition="active"/);
-  assert.match(headingRow, /cover-out\.jpg/);
-  assert.match(headingRow, /cover-in\.jpg/);
-  assert.match(headingRow, /Midnight Signal/);
-  assert.match(headingRow, /Solar Drift/);
+  assert.equal(render({ phase: "idle" }), "");
 });
 
 test("globals.css defines live transition progress & exit rules with prefers-reduced-motion support", () => {
   const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
   assert.match(css, /\.track-transition-meter-fill\s*\{[^}]*scaleX\(var\(--transition-p,\s*0\)\)/);
   assert.match(css, /\[data-track-transition="exiting"\]\s+\.track-transition-outgoing-cover-slot/);
-  assert.match(css, /\[data-track-transition="exiting"\]\s+\.stage-transition-outgoing-slot/);
   const reducedIdx = css.indexOf("@media (prefers-reduced-motion: reduce)");
   assert.ok(reducedIdx >= 0, "globals.css must declare prefers-reduced-motion block");
   const reducedBlock = css.slice(reducedIdx);
   assert.match(reducedBlock, /\.track-transition-outgoing-cover/);
-  assert.match(reducedBlock, /\.stage-transition-outgoing/);
 });

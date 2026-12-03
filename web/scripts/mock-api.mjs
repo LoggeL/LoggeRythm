@@ -767,6 +767,18 @@ async function handle(req, res) {
     return send(res, 206, data.subarray(start, end + 1), { ...base, "Content-Range": `bytes ${start}-${end}/${data.length}`, "Content-Length": end - start + 1 });
   }
   if (is("POST", "/tracks/[^/]+/preload")) return send(res, 204);
+  // Fictional waveform with a quiet intro and outro, so the skyline can be checked.
+  if (is("GET", "/tracks/[^/]+/audio-meta")) {
+    const track = trackById.get(seg[1]);
+    if (!track) return fail(res, 404, "Titel nicht gefunden");
+    const seed = hash(track.id) % 97;
+    const peaks = Array.from({ length: 96 }, (_, i) => {
+      const swell = i < 8 ? i / 10 : i > 87 ? (95 - i) / 10 : 0.8;
+      return Math.round(swell * (0.55 + 0.45 * Math.abs(Math.sin((i + seed) * 0.37) * Math.cos(i * 0.11))) * 1000) / 1000;
+    });
+    return send(res, 200, { deezer_id: track.id, peaks, loudness_lufs: -11, loudness_gain_db: -3, loudness_peak: 0.98,
+      bpm: 96 + (seed % 40), duration_sec: track.duration_sec, intro_end_sec: 12, outro_start_sec: track.duration_sec - 15, analyzed_at: null });
+  }
   if (is("GET", "/tracks/[^/]+")) {
     const track = trackById.get(seg[1]);
     return track ? send(res, 200, track) : fail(res, 404, "Titel nicht gefunden");
