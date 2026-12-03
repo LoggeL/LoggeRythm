@@ -212,6 +212,8 @@
 .inking {
   background-image: linear-gradient(var(--ink), var(--ink)), linear-gradient(color-mix(in srgb, var(--ink) 30%, var(--paper)), color-mix(in srgb, var(--ink) 30%, var(--paper)));
   background-repeat: no-repeat;
+  /* The ink grows with the voice; the faint layer under it keeps the whole word. */
+  background-size: var(--sung) 100%, 100% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -595,6 +597,15 @@
   .rail { padding-block: 0.2em; }
   .meta { padding-block: 0; }
   .title { font-size: 1.3em; }
+}
+
+/* Sideways and narrow: one rail row and one control row, or the stage between
+   them is too low for a line of lyrics. */
+@media (max-height: 520px) and (min-width: 520px) and (max-width: 1023px) {
+  .root:not(.kiosk) .rail { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "close tabs tools"; }
+  .root:not(.kiosk) .source { display: none; }
+  .root:not(.kiosk) .controls { grid-template-columns: auto minmax(0, 1fr); }
+  .root:not(.kiosk) .controls .side:first-child { order: 0; justify-content: flex-start; }
 }
 
 @keyframes stamp {

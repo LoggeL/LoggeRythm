@@ -43,7 +43,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
   const translationFailed = translation.status === "failed" || translation.status === "mismatch";
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col [container-type:size]">
       <div className="flex min-h-7 flex-shrink-0 items-center justify-between gap-2 pb-1">
         <div className="flex items-center gap-2">
           <h2 className="sr-only">Songtext</h2>
@@ -106,7 +106,9 @@ export default function LyricsPanel({ track }: { track: Track }) {
           ref={scrollRef}
           data-np-scroll
           className={`no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2 [mask-image:linear-gradient(to_bottom,transparent,black_14%,black_84%,transparent)] ${
-            hasTimedLines ? "py-[38vh]" : "py-10"
+            // Room to centre the first and last line, measured on this panel: padding
+            // taller than the sheet would push the lines out of it.
+            hasTimedLines ? "py-[min(36cqh,calc(50cqh-2rem))]" : "py-10"
           }`}
         >
           {lines.map((line, i) => {

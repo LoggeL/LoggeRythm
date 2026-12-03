@@ -32,3 +32,24 @@ test("LyricsPanel and KaraokeLine keep text legible in the text sheet", () => {
   assert.match(karaokeLine, /bg-clip-text text-transparent \[text-shadow:none\]/);
   assert.match(karaokeLine, /<\/span>\s*\{sep\}/);
 });
+
+test("the sung word keeps its faint rest, and the text sheet pads by its own height", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  // Two layers: the ink as far as sung, the faint one under the whole word.
+  assert.match(css, /\.inking\s*\{[\s\S]*?background-size:\s*var\(--sung\) 100%, 100% 100%;/);
+  const stage = readSrc("components/now-playing/PosterStage.tsx");
+  assert.doesNotMatch(stage, /backgroundSize/);
+  assert.match(stage, /"--sung":/);
+
+  // The sheet is shorter than the screen: viewport padding pushes the lines out of it.
+  const panel = readSrc("components/now-playing/LyricsPanel.tsx");
+  assert.doesNotMatch(panel, /p[ytb]-\[[^\]]*vh\]/);
+  assert.match(panel, /\[container-type:size\]/);
+});
+
+test("a phone held sideways keeps a stage: one rail row, one control row", () => {
+  const css = readSrc("components/now-playing/fullscreen.module.css");
+  const sideways = css.slice(css.indexOf("@media (max-height: 520px) and (min-width: 520px)"));
+  assert.match(sideways, /grid-template-areas:\s*"close tabs tools"/);
+  assert.match(sideways, /\.controls\s*\{\s*grid-template-columns:\s*auto minmax\(0, 1fr\)/);
+});

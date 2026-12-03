@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { usePlayerStore } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
@@ -24,7 +25,7 @@ function InkedWord({ word, time, index }: { word: PosterWord; time: number; inde
   return (
     <span className={styles.word} data-state={state}>
       {state === "singing" ? (
-        <span className={styles.inking} style={{ backgroundSize: `${Math.round(progress * 100)}% 100%` }}>
+        <span className={styles.inking} style={{ "--sung": `${Math.round(progress * 100)}%` } as CSSProperties}>
           {word.text}
         </span>
       ) : (
