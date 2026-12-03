@@ -374,7 +374,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-block: 1em;
+  /* At least as deep as the fades, or the first and last line lie in them. */
+  padding-block: 13cqh 15cqh;
   mask-image: linear-gradient(to bottom, transparent, black 12%, black 86%, transparent);
 }
 /* Room to centre the first and last line, measured on this stage. */
