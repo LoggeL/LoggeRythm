@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { pruneDownloadCovers } from "@/lib/offlineDownloads";
 import { toast } from "@/store/toast";
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -37,6 +38,10 @@ export default function ServiceWorkerRegister() {
     navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
       console.error("Service worker registration failed", error);
       toast.error(`Offline-Modus konnte nicht aktiviert werden: ${describe(error)}`);
+    });
+    pruneDownloadCovers().catch((error: unknown) => {
+      console.error("Pruning the stored covers failed", error);
+      toast.error(`Alte Cover konnten nicht aufgeräumt werden: ${describe(error)}`);
     });
   }, []);
   return null;

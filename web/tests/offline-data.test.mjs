@@ -11,7 +11,7 @@ const resolver = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, removePlaylistAudio, resolveLegacyDownloadEntries } = await import("../src/lib/offlineDownloads.ts");
+const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, pruneDownloadCovers, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
 const { useDownloadedTracks, reportTrackCacheFailure } = await import("../src/store/downloads.ts");
 const { api } = await import("../src/lib/api.ts");
 const { useToastStore } = await import("../src/store/toast.ts");
@@ -26,6 +26,7 @@ globalThis.window = {
   },
   dispatchEvent: (event) => events.push(event.type),
   setTimeout: () => 0,
+  location: { href: "https://app.example/" },
 };
 
 beforeEach(() => {
@@ -76,6 +77,8 @@ function cacheFixture() {
     "sf-img": {
       match: async (url) => images.get(url),
       put: async (url, response) => images.set(url, response),
+      keys: async () => [...images.keys()].map((url) => ({ url })),
+      delete: async (request) => images.delete(request.url),
     },
   };
   globalThis.caches = { open: async (name) => handles[name] };
@@ -98,6 +101,62 @@ test("offline retries reuse completed audio and covers instead of fetching them 
   await cachePlaylistTracks([track("1", "/cover-1.jpg")], () => {});
   assert.equal(urls.length, 2);
   assert.equal(cached.audio.size, 1);
+  assert.equal(cached.images.size, 1);
+});
+
+test("a download keeps the collection's own cover for offline use", async (t) => {
+  const cached = cacheFixture();
+  t.mock.method(globalThis, "fetch", async () => new Response("audio or artwork"));
+  await cachePlaylistTracks([track("1", "/cover-1.jpg")], () => {}, "https://cdn.example/playlist.jpg");
+  assert.deepEqual([...cached.images.keys()].sort(), ["/cover-1.jpg", "https://cdn.example/playlist.jpg"]);
+  // An uploaded playlist cover is on the app's own origin: the service worker never serves it from the cache.
+  await cachePlaylistTracks([track("1", "/cover-1.jpg")], () => {}, "/api/playlists/7/cover?v=1");
+  assert.equal(cached.images.size, 2);
+});
+
+test("pruning keeps the covers of downloads and drops everything merely browsed", async () => {
+  const cached = cacheFixture();
+  const cdn = (name) => `https://cdn.example/${name}.jpg`;
+  // The cache names its entries by the normalised URL, the index by the one the server sent.
+  for (const name of ["track", "collection", "with%20space", "browsed-1", "browsed-2"]) cached.images.set(cdn(name), name);
+  const title = (id, cover) => ({ id, title: "T", artist: "A", album: "B", cover, duration_sec: 10 });
+  saved.set("sf_downloads", JSON.stringify({
+    a: { name: "First", total: 2, cover: cdn("collection"), trackIds: ["1", "2"], tracks: [
+      title("1", cdn("track")),
+      title("2", "https://CDN.example/with space.jpg"),
+    ] },
+  }));
+  assert.equal(await pruneDownloadCovers(), 2);
+  assert.deepEqual([...cached.images.keys()].sort(), [cdn("collection"), cdn("track"), cdn("with%20space")]);
+});
+
+test("pruning deletes nothing while a download does not say which titles it holds", async () => {
+  const cached = cacheFixture();
+  cached.images.set("https://cdn.example/maybe-needed.jpg", "x");
+  saved.set("sf_downloads", JSON.stringify({ legacy: { name: "Alt", total: 1, cover: "" } }));
+  await assert.rejects(pruneDownloadCovers(), /"Alt" hat keine gespeicherte Titelliste/);
+  assert.equal(cached.images.size, 1);
+});
+
+test("pruning waits for a running download, and refuses a corrupt download index", async () => {
+  const cached = cacheFixture();
+  cached.images.set("https://cdn.example/new.jpg", "in progress");
+  const steps = [];
+  let finish;
+  const download = withDownloadLock(() => new Promise((resolve) => { finish = resolve; })).then(() => steps.push("download"));
+  const pruning = pruneDownloadCovers().then(() => steps.push("prune"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(steps, []);
+  saved.set("sf_downloads", JSON.stringify({ a: { name: "A", total: 1, tracks: [
+    { id: "1", title: "T", artist: "A", album: "B", cover: "https://cdn.example/new.jpg", duration_sec: 10 },
+  ] } }));
+  finish();
+  await Promise.all([download, pruning]);
+  assert.deepEqual(steps, ["download", "prune"]);
+  assert.equal(cached.images.size, 1);
+
+  saved.set("sf_downloads", "[]");
+  await assert.rejects(pruneDownloadCovers(), /sf_downloads/);
   assert.equal(cached.images.size, 1);
 });
 

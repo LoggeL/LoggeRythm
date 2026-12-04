@@ -72,6 +72,42 @@ export function hasOfflineDownloadsSnapshot(): boolean {
   return Object.keys(parsed).length > 0;
 }
 
+/**
+ * One writer of the download index and its covers at a time, across tabs:
+ * covers are stored before the index names them.
+ */
+export async function withDownloadLock<T>(task: () => Promise<T>): Promise<T> {
+  return await navigator.locks.request("sf-downloads", task);
+}
+
+/**
+ * Delete every stored cover that no download refers to. Earlier service workers
+ * put each cover ever shown into the download cache, without limit.
+ */
+export function pruneDownloadCovers(): Promise<number> {
+  return withDownloadLock(async () => {
+    const raw = window.localStorage.getItem(DOWNLOADS_STORAGE_KEY);
+    const downloads: unknown = raw === null ? {} : JSON.parse(raw);
+    assertDownloadEntries(downloads);
+    const keep = new Set<string>();
+    for (const entry of Object.values(downloads)) {
+      // Downloads from before the title snapshot do not say which covers they need.
+      if (!entry.tracks?.length) {
+        throw new Error(`"${entry.name}" hat keine gespeicherte Titelliste. Lade die Sammlung einmal neu herunter.`);
+      }
+      for (const cover of [entry.cover, ...entry.tracks.map((track) => track.cover)]) {
+        if (cover) keep.add(new URL(cover, window.location.href).href);
+      }
+    }
+    const images = await requireCacheStorage().open(IMG_CACHE);
+    const unused = (await images.keys()).filter((request) => !keep.has(request.url));
+    for (let start = 0; start < unused.length; start += 100) {
+      await Promise.all(unused.slice(start, start + 100).map((request) => images.delete(request)));
+    }
+    return unused.length;
+  });
+}
+
 function detail(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
@@ -146,6 +182,7 @@ export async function clearOfflineCaches(onAudioRemoved: () => void): Promise<vo
 export async function cachePlaylistTracks(
   tracks: Track[],
   onProgress: (done: number) => void,
+  collectionCover?: string,
 ): Promise<string[]> {
   if (!Array.isArray(tracks)) throw new Error("Offline-Download: Eine Liste von Titeln wurde erwartet.");
   if (tracks.length === 0) throw new Error("Die Playlist enthält keine Titel zum Herunterladen.");
@@ -153,6 +190,14 @@ export async function cachePlaylistTracks(
   const storage = requireCacheStorage();
   const [audio, images] = await Promise.all([storage.open(AUDIO_CACHE), storage.open(IMG_CACHE)]);
   const failures: Error[] = [];
+  const cacheCover = async (cover: string) => {
+    if (await images.match(cover)) return;
+    const response = await fetch(cover, { mode: "no-cors" });
+    if (response.type !== "opaque" && !response.ok) {
+      throw new Error(`Cover: HTTP ${response.status}`);
+    }
+    await images.put(cover, response);
+  };
   for (const [index, track] of tracks.entries()) {
     try {
       const url = streamUrl(ids[index]);
@@ -161,17 +206,19 @@ export async function cachePlaylistTracks(
         if (!response.ok) throw new Error(`Audio: HTTP ${response.status}`);
         await audio.put(url, response);
       }
-      if (track.cover && !(await images.match(track.cover))) {
-        const response = await fetch(track.cover, { mode: "no-cors" });
-        if (response.type !== "opaque" && !response.ok) {
-          throw new Error(`Cover: HTTP ${response.status}`);
-        }
-        await images.put(track.cover, response);
-      }
+      if (track.cover) await cacheCover(track.cover);
     } catch (cause) {
       failures.push(new Error(`"${track.title}" (${ids[index]}): ${detail(cause)}`, { cause }));
     }
     onProgress(index + 1);
+  }
+  // An uploaded playlist cover is on this origin, where the service worker serves nothing from the cache.
+  if (collectionCover && !collectionCover.startsWith("/")) {
+    try {
+      await cacheCover(collectionCover);
+    } catch (cause) {
+      failures.push(new Error(`Cover der Sammlung: ${detail(cause)}`, { cause }));
+    }
   }
   if (failures.length > 0) {
     throw new AggregateError(

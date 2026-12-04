@@ -9,6 +9,7 @@ import {
   clearOfflineCaches,
   removePlaylistAudio,
   resolveLegacyDownloadEntries,
+  withDownloadLock,
   type DownloadEntry,
   type DownloadKind,
 } from "@/lib/offlineDownloads";
@@ -109,20 +110,22 @@ export function useDownloads() {
         }
       }
 
-      const trackIds = await cachePlaylistTracks(tracks, (done) => setProgress({ id, done, total: tracks.length }));
       const cover = options.cover ?? tracks.find((t) => t.cover)?.cover ?? "";
-      setDownloads((current) => ({
-        ...current,
-        [id]: {
-          name,
-          total: tracks.length,
-          kind,
-          cover,
-          ...(revision !== undefined ? { revision } : {}),
-          trackIds,
-          tracks: tracks.map(compactTrackSnapshot),
-        },
-      }));
+      await withDownloadLock(async () => {
+        const trackIds = await cachePlaylistTracks(tracks, (done) => setProgress({ id, done, total: tracks.length }), cover);
+        setDownloads((current) => ({
+          ...current,
+          [id]: {
+            name,
+            total: tracks.length,
+            kind,
+            cover,
+            ...(revision !== undefined ? { revision } : {}),
+            trackIds,
+            tracks: tracks.map(compactTrackSnapshot),
+          },
+        }));
+      });
       await refreshDownloadedTracks();
       toast.success(
         lyricsCount > 0

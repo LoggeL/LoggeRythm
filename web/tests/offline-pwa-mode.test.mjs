@@ -43,7 +43,11 @@ function bootServiceWorker({ fetchImpl }) {
         return hit ? hit.clone() : undefined;
       },
       async put(req, res) {
+        store.delete(keyOf(req)); // a replaced entry moves to the end, as in the browser
         store.set(keyOf(req), res.clone());
+      },
+      async keys() {
+        return [...store.keys()].map((url) => ({ url }));
       },
       async delete(req) {
         return store.delete(keyOf(req));
@@ -88,14 +92,20 @@ function bootServiceWorker({ fetchImpl }) {
 
   async function dispatchFetch(request) {
     let responsePromise = null;
+    const background = [];
     const event = {
       request,
       respondWith(promise) {
         responsePromise = promise;
       },
+      waitUntil(promise) {
+        background.push(promise);
+      },
     };
     listeners.get("fetch")(event);
-    return responsePromise ? await responsePromise : null;
+    const response = responsePromise ? await responsePromise : null;
+    await Promise.all(background);
+    return response;
   }
 
   return { caches, cacheMap, dispatchFetch };
@@ -281,4 +291,51 @@ test("sw.js offline keeps showing a downloaded cover but reports that it cannot 
 
   assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
   assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "cors" }))).type, "error");
+});
+
+const stored = async (sw, name) => (await (await sw.caches.open(name)).keys()).map((key) => key.url);
+
+test("sw.js keeps browsed covers apart from downloaded ones and drops the oldest beyond 600", async () => {
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
+  const url = (n) => `https://cdn.example/images/cover/${n}/250x250.jpg`;
+  for (let n = 0; n < 603; n += 1) await sw.dispatchFetch(new Request(url(n), { mode: "cors" }));
+
+  const browsed = await stored(sw, "sf-covers");
+  assert.equal(browsed.length, 600);
+  assert.equal(browsed[0], url(3));
+  assert.equal(browsed.at(-1), url(602));
+  assert.deepEqual(await stored(sw, "sf-img"), []);
+});
+
+test("sw.js stores no opaque covers: the browser bills each at several megabytes", async () => {
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
+  await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }));
+  assert.deepEqual(await stored(sw, "sf-covers"), []);
+  assert.deepEqual(await stored(sw, "sf-img"), []);
+});
+
+test("sw.js asks the Deezer image CDN for a readable copy even for a plain <img>", async () => {
+  const asked = [];
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({
+    fetchImpl: (request) => {
+      asked.push([request.url, request.mode, request.credentials]);
+      return cdn.fetchImpl(request);
+    },
+  });
+  const url = "https://cdn-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg";
+  assert.equal((await sw.dispatchFetch(new Request(url, { mode: "no-cors" }))).type, "cors");
+  assert.deepEqual(asked, [[url, "cors", "omit"]]);
+  assert.deepEqual(await stored(sw, "sf-covers"), [url]);
+});
+
+test("sw.js serves a downloaded cover without asking the network", async () => {
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
+  await (await sw.caches.open("sf-img")).put(COVER, opaqueCover());
+  cdn.online = false;
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
+  assert.deepEqual(cdn.asked, []);
 });
