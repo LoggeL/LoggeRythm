@@ -715,6 +715,12 @@ export interface LyricsLine {
   words?: LyricsWord[];
 }
 
+/** How many lines of the provider text the server could time word by word. */
+export interface LyricsWordAlignment {
+  aligned_lines: number;
+  text_lines: number;
+}
+
 /** `cached` is present only when the server serves a persisted lyrics row. */
 export interface LyricsResponse {
   lines: LyricsLine[] | null;
@@ -722,6 +728,8 @@ export interface LyricsResponse {
   instrumental?: boolean;
   source: string | null;
   ai_generated: boolean;
+  /** Present once provider lyrics were checked against a transcription. */
+  word_alignment?: LyricsWordAlignment;
   cached?: true;
 }
 

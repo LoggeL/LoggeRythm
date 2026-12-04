@@ -59,6 +59,10 @@ export interface Wave2Strings {
     instrumentalBody: string;
     unsyncedHint: string;
     karaokeBadge: string;
+    wordLines: (aligned: number, total: number) => string;
+    lineByLine: string;
+    wordsPending: string;
+    wordsFailed: (reason: string) => string;
   };
   visualizer: {
     openButton: string;
@@ -315,6 +319,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       instrumentalBody: 'Dieser Titel enthält keinen Gesangstext.',
       unsyncedHint: 'Text ohne Zeitstempel',
       karaokeBadge: 'Karaoke',
+      wordLines: (aligned, total) => `Wort für Wort · ${aligned} von ${total} Zeilen`,
+      lineByLine: 'Zeile für Zeile',
+      wordsPending: 'Wortzeiten werden berechnet…',
+      wordsFailed: (reason) => `Wortzeiten fehlgeschlagen: ${reason}`,
     },
     visualizer: {
       openButton: 'Visualizer',
@@ -585,6 +593,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       instrumentalBody: 'This track has no vocal lyrics.',
       unsyncedHint: 'Unsynced lyrics',
       karaokeBadge: 'Karaoke',
+      wordLines: (aligned, total) => `Word by word · ${aligned} of ${total} lines`,
+      lineByLine: 'Line by line',
+      wordsPending: 'Timing the words…',
+      wordsFailed: (reason) => `Word timing failed: ${reason}`,
     },
     visualizer: {
       openButton: 'Visualizer',

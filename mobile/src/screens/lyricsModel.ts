@@ -39,9 +39,33 @@ export interface LyricsFollowTarget {
 
 export type LyricsSourceKind = 'lrclib' | 'loggerythm-ai' | 'external' | null;
 
+/** Heard words may start a line this much before its provider timestamp. */
+const MAX_EARLY_START_SECONDS = 1;
+
+/** When `line` takes over: its timestamp, or just before it if the first word is already sung. */
+export function lineStartsAt(line: LyricsLine): number {
+  if (!line.words?.length) return line.t;
+  return Math.max(line.t - MAX_EARLY_START_SECONDS, Math.min(line.t, line.words[0].t));
+}
+
 /**
- * Return the last lyric line whose timestamp has passed. The server contract
- * orders lines by timestamp; stopping at the first future line mirrors web.
+ * Timed provider lyrics whose words the server has not timed yet. Providers time
+ * line by line only; the server puts a transcription's word times under them.
+ */
+export function needsWordTimings(response: LyricsResponse | undefined): boolean {
+  return (
+    response !== undefined
+    && response.synced
+    && !response.instrumental
+    && !response.ai_generated
+    && (response.lines?.length ?? 0) > 0
+    && response.word_alignment === undefined
+  );
+}
+
+/**
+ * Return the last lyric line that has started. The server contract orders lines
+ * by timestamp; stopping at the first future line mirrors web.
  */
 export function activeLyricIndex(
   lines: readonly LyricsLine[],
@@ -51,7 +75,7 @@ export function activeLyricIndex(
   const threshold = positionSeconds + LYRIC_ACTIVE_LEAD_SECONDS;
   let active = -1;
   for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].t <= threshold) active = index;
+    if (lineStartsAt(lines[index]) <= threshold) active = index;
     else break;
   }
   return active;

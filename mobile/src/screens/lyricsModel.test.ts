@@ -6,6 +6,7 @@ import {
   lyricLineKey,
   lyricsFollowTarget,
   lyricsSourceKind,
+  needsWordTimings,
   resolveLyricsTranslation,
   resolveLyricsVisualState,
 } from './lyricsModel';
@@ -32,6 +33,31 @@ describe('lyrics timing model', () => {
     expect(activeLyricIndex(lines, 19.84)).toBe(0);
     expect(activeLyricIndex(lines, 19.85)).toBe(1);
     expect(activeLyricIndex(lines, 35)).toBe(2);
+  });
+
+  it('lets a line take over with its first heard word, at most one second early', () => {
+    const word = (t: number) => [{ t, end: t + 0.4, text: 'Second' }];
+    const early: LyricsLine[] = [lines[0], { ...lines[1], words: word(19.5) }];
+    expect(activeLyricIndex(early, 19.3)).toBe(0);
+    expect(activeLyricIndex(early, 19.35)).toBe(1);
+    const farEarly: LyricsLine[] = [lines[0], { ...lines[1], words: word(15) }];
+    expect(activeLyricIndex(farEarly, 18.8)).toBe(0);
+    expect(activeLyricIndex(farEarly, 18.85)).toBe(1);
+    const late: LyricsLine[] = [lines[0], { ...lines[1], words: word(21) }];
+    expect(activeLyricIndex(late, 19.85)).toBe(1);
+  });
+
+  it('asks for word times only for timed provider text that was not checked yet', () => {
+    expect(needsWordTimings(response())).toBe(true);
+    expect(needsWordTimings(undefined)).toBe(false);
+    expect(needsWordTimings(response({ synced: false }))).toBe(false);
+    expect(needsWordTimings(response({ instrumental: true }))).toBe(false);
+    expect(needsWordTimings(response({ ai_generated: true }))).toBe(false);
+    expect(needsWordTimings(response({ lines: [] }))).toBe(false);
+    expect(needsWordTimings(response({ lines: null }))).toBe(false);
+    expect(
+      needsWordTimings(response({ word_alignment: { aligned_lines: 0, text_lines: 3 } })),
+    ).toBe(false);
   });
 
   it('fails closed for invalid player positions and handles empty lines', () => {

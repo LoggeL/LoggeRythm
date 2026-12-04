@@ -632,6 +632,22 @@ describe('web-parity endpoint contracts', () => {
     );
   });
 
+  it('asks for word times with its own variant and none for the default text', () => {
+    getLyrics('Artist', 'Title', '12', undefined, 'words');
+    getLyrics('Artist', 'Title', '12', undefined, 'default');
+
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      1,
+      '/api/lyrics?artist=Artist&title=Title&deezer_id=12&variant=words',
+      expect.objectContaining({ timeoutMs: 180_000 }),
+    );
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(
+      2,
+      '/api/lyrics?artist=Artist&title=Title&deezer_id=12',
+      expect.objectContaining({ timeoutMs: 180_000 }),
+    );
+  });
+
   it('encodes resolve, lyrics, import, cache, preload, and play-count requests', () => {
     getImportJob('ab/../cd');
     getDeezerPlaylist('12/../34');

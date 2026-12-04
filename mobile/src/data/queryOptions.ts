@@ -11,7 +11,12 @@ import type {
   StatsInsightsRange,
   TrackPlayQuery,
 } from '../api/types';
-import type { LyricsLookupOptions, LyricsVariant, ShelfGroup } from '../api/endpoints';
+import type {
+  LyricsLookupOptions,
+  LyricsRequestVariant,
+  LyricsVariant,
+  ShelfGroup,
+} from '../api/endpoints';
 import { readOfflineLyrics, saveOfflineLyrics } from '../offline/lyricsCache';
 import { getOfflineSnapshot, trackIsExplicitlyDownloaded } from '../offline/registry';
 
@@ -292,7 +297,7 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       artist: string,
       title: string,
       deezerId?: DeezerId,
-      variant?: 'default' | 'ai',
+      variant?: LyricsRequestVariant,
       options?: LyricsLookupOptions,
     ) {
       const normalizedArtist = artist.trim();
@@ -353,7 +358,9 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
                 || error.status === 403
                 || error.status === 404
               );
-            if (cacheableOffline && !isAborted && !isAuthOrClientError) {
+            // A saved copy may lack word times, so it never answers a `words` request:
+            // that would pass off a failed timing as done.
+            if (cacheableOffline && variant !== 'words' && !isAborted && !isAuthOrClientError) {
               try {
                 const saved = await readOfflineLyrics(offlineScope, deezerId);
                 if (saved !== null) return saved;

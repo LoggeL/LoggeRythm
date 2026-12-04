@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { LyricsLine, LyricsResponse } from '../../api/types';
 import { strings } from '../../localization';
+import { wave2Strings } from '../../localization/wave2Strings';
 import {
   queryByTestId as byTestId,
   textContent as renderedText,
@@ -25,6 +26,10 @@ vi.mock('react-native', () => ({
 
 vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+vi.mock('../../connectivity/store', () => ({
+  getConnectivitySnapshot: vi.fn(),
+  subscribeConnectivity: vi.fn(),
+}));
 vi.mock('../ui', async (original) => ({
   ...(await original<typeof import('../ui')>()),
   Skeleton: 'Skeleton',
@@ -166,6 +171,50 @@ describe('LyricsPanelView', () => {
     expect(
       textContent(view({ ...props, translation: { status: 'unavailable', translations: null } })),
     ).toContain(strings.player.lyrics.translationUnavailable);
+  });
+
+  it('says how much text follows word by word, and reports the work and its failure', () => {
+    const content = {
+      isPending: false,
+      isFetching: false,
+      activeIndex: -1,
+    };
+    const timed: LyricsLine[] = [
+      { t: 12.5, text: 'Signal', words: [{ t: 12.5, end: 13, text: 'Signal' }] },
+      { t: 20, text: 'Noise' },
+    ];
+    const partly = view({
+      ...content,
+      response: response({ lines: timed, word_alignment: { aligned_lines: 1, text_lines: 2 } }),
+    });
+    expect(textContent(byTestId(partly, 'lyrics-karaoke')))
+      .toContain(wave2Strings.lyrics.wordLines(1, 2));
+
+    const none = view({
+      ...content,
+      response: response({ word_alignment: { aligned_lines: 0, text_lines: 1 } }),
+    });
+    expect(byTestId(none, 'lyrics-karaoke')).toBeNull();
+    expect(textContent(byTestId(none, 'lyrics-line-by-line')))
+      .toContain(wave2Strings.lyrics.lineByLine);
+
+    const pending = view({ ...content, response: response(), wordsPending: true });
+    expect(byTestId(pending, 'lyrics-words-pending')?.props.accessibilityRole).toBe('progressbar');
+    expect(byTestId(pending, 'lyrics-words-error')).toBeNull();
+
+    const retry = vi.fn();
+    const failed = view({
+      ...content,
+      response: response(),
+      wordsError: 'Groq is not configured',
+      onRetryWords: retry,
+    });
+    expect(byTestId(failed, 'lyrics-words-error')?.props.accessibilityRole).toBe('alert');
+    expect(textContent(byTestId(failed, 'lyrics-words-error')))
+      .toContain(wave2Strings.lyrics.wordsFailed('Groq is not configured'));
+    (byTestId(failed, 'lyrics-retry')?.props.onPress as () => void)();
+    expect(retry).toHaveBeenCalledOnce();
+    expect(byTestId(failed, 'lyrics-list')).not.toBeNull();
   });
 
   it('exposes synchronized/source/AI/cache provenance without raw provider text', () => {

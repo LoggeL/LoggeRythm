@@ -22,6 +22,10 @@ vi.mock('react-native', () => ({
 
 vi.mock('@react-native-community/slider', () => ({ default: 'Slider' }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
+vi.mock('../../connectivity/store', () => ({
+  getConnectivitySnapshot: vi.fn(),
+  subscribeConnectivity: vi.fn(),
+}));
 vi.mock('../../data', () => ({ musicQueries: { lyrics: vi.fn() } }));
 
 type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
