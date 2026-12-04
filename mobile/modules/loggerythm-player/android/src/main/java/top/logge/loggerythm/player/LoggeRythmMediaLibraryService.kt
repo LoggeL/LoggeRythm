@@ -820,7 +820,7 @@ class LoggeRythmMediaLibraryService :
     crossfadeController = LoggeRythmDualPlayerCrossfadeController(
       context = this,
       primaryPlayer = player,
-      playerCache = playerCache,
+      deckDataSourceFactory = playerCache::playbackDataSourceFactory,
       audioAttributes = audioAttributes,
       primaryAudio = primaryAudio,
       mixerCore = mixer.core,

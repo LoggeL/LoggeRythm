@@ -167,4 +167,104 @@ class LoggeRythmSmartControllerPolicyTest {
     val autoTransition = batch(mediaItemTransition = true, discontinuity = true, expected = true)
     assertNull(LoggeRythmSmartEventPolicy.abortReason(fading = true, batch = autoTransition))
   }
+
+  // ---- A ending before the fade ---------------------------------------------------------------
+
+  private fun request(positionMs: Long = 5_800L, target: String = "b") = LoggeRythmPendingFade.Request(
+    sourceMediaId = "a",
+    targetMediaId = target,
+    positionMs = positionMs,
+    outgoingDurationMs = 8_000L,
+    startAtMs = 7_300L,
+    fadeMs = 500L,
+    realtimeMs = 100_000L,
+  )
+
+  private fun LoggeRythmPendingFade.aEnds(from: String = "a", to: String = "b") =
+    onAutoTransition(from, to, deckState = Player.STATE_BUFFERING, realtimeMs = 102_500L)
+
+  @Test
+  fun aEndingWhileTheDeckIsStillPendingIsAFailureWithItsNumbers() {
+    val pending = LoggeRythmPendingFade()
+    pending.requested(request())
+    val missed = pending.aEnds()!!
+    assertEquals("a", missed.request.sourceMediaId)
+    assertEquals("b", missed.request.targetMediaId)
+    assertEquals("smart-ended-before-fade", missed.failure.code)
+    assertEquals(
+      mapOf<String, Any?>(
+        "requested_at_ms" to 5_800L,
+        "remaining_at_request_ms" to 2_200L,
+        "since_request_wall_ms" to 2_500L,
+        "planned_start_ms" to 7_300L,
+        "fade_ms" to 500L,
+        "outgoing_duration_ms" to 8_000L,
+        "undisturbed_from_ms" to 0L,
+        "deck_state" to Player.STATE_BUFFERING,
+      ),
+      missed.failure.detail,
+    )
+    assertNull("once per transition", pending.aEnds())
+  }
+
+  @Test
+  fun nothingIsLostWithoutARequestOrAfterTheFadeWasArmedOrDeclined() {
+    val pending = LoggeRythmPendingFade()
+    assertNull(pending.aEnds())
+    pending.requested(request())
+    pending.settled()
+    assertNull(pending.aEnds())
+  }
+
+  @Test
+  fun onlyTheRequestedTransitionCounts() {
+    val pending = LoggeRythmPendingFade()
+    pending.requested(request())
+    assertNull("another next item", pending.aEnds(to = "c"))
+    pending.requested(request())
+    assertNull("another current item", pending.aEnds(from = "x"))
+    // repeat-all with a single item: A fades into itself
+    pending.requested(request(target = "a"))
+    assertEquals("smart-ended-before-fade", pending.aEnds(to = "a")?.failure?.code)
+  }
+
+  @Test
+  fun aUserActionDropsThePendingRequest() {
+    val pending = LoggeRythmPendingFade()
+    pending.requested(request())
+    pending.interrupted(1_000L)
+    assertNull(pending.aEnds())
+  }
+
+  @Test
+  fun aRequestAfterAUserActionCountsOnlyWhenTheDeckHadItsTime() {
+    assertEquals(2_500L, LoggeRythmPendingFade.MIN_UNDISTURBED_MS)
+    val pending = LoggeRythmPendingFade()
+    // sought, resumed or edited with 2499 ms of A left: no time to prepare B
+    pending.interrupted(5_501L)
+    pending.requested(request())
+    assertNull(pending.aEnds())
+    // 2500 ms left: the deck had as long as a late request ever gets
+    pending.interrupted(5_500L)
+    pending.requested(request())
+    val missed = pending.aEnds()!!
+    assertEquals(5_500L, missed.failure.detail["undisturbed_from_ms"])
+  }
+
+  @Test
+  fun aLateRequestWithoutAUserActionStillCounts() {
+    // e.g. a stalled main thread: only 400 ms were left at the request, but nobody interrupted A
+    val pending = LoggeRythmPendingFade()
+    pending.requested(request(positionMs = 7_600L))
+    assertEquals(400L, pending.aEnds()!!.failure.detail["remaining_at_request_ms"])
+  }
+
+  @Test
+  fun theNextItemStartsUndisturbed() {
+    val pending = LoggeRythmPendingFade()
+    pending.interrupted(7_900L)
+    assertNull(pending.aEnds())
+    pending.requested(request())
+    assertEquals(0L, pending.aEnds()!!.failure.detail["undisturbed_from_ms"])
+  }
 }
