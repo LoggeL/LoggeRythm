@@ -803,8 +803,14 @@ async function handle(req, res) {
       listeners: 120000 + hash(name) % 800000, playcount: 2400000 + hash(name) % 9000000, tags: ["indie", "synthpop", "deutsch"] });
   }
   if (is("GET", "/lyrics")) {
-    return send(res, 200, { lines: Array.from({ length: 36 }, (_, i) => ({ t: 6 + i * 4.5, text: LYRIC_LINES[i % LYRIC_LINES.length] })),
-      synced: true, source: "mock", ai_generated: url.searchParams.get("variant") === "ai", cached: true });
+    const variant = url.searchParams.get("variant");
+    // Ends inside even the shortest mock track, or the player distrusts the timing.
+    const lines = Array.from({ length: 36 }, (_, i) => ({ t: 6 + i * 3, text: LYRIC_LINES[i % LYRIC_LINES.length] }));
+    const payload = { lines, synced: true, source: "mock", ai_generated: variant === "ai", cached: true };
+    if (variant !== "words") return send(res, 200, payload);
+    // Every seventh line stays line-timed, as when the transcription misses it.
+    const timed = lines.map((line, i) => i % 7 === 6 ? line : { ...line, words: line.text.split(/\s+/).map((text, w) => ({ t: line.t + w * 0.5, end: line.t + w * 0.5 + 0.45, text })) });
+    return send(res, 200, { ...payload, lines: timed, word_alignment: { aligned_lines: timed.filter((line) => line.words).length, text_lines: timed.length } });
   }
   if (is("GET", "/deezer-playlist/[^/]+")) {
     const shelf = CHART_COLLECTIONS[(Number(seg[1]) - 7000 + CHART_COLLECTIONS.length * 100) % CHART_COLLECTIONS.length];

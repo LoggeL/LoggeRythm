@@ -136,6 +136,15 @@ export function posterWords(line: LyricsLine): PosterWord[] {
   return (words.length ? words : ["♪"]).map((text) => ({ text, timing: null }));
 }
 
+/** Heard words may start a line this much before its provider timestamp. */
+const MAX_EARLY_START_SEC = 1;
+
+/** When `line` takes over: its timestamp, or just before it if the first word is already sung. */
+export function lineStartsAt(line: LyricsLine): number {
+  if (!line.words?.length) return line.t;
+  return Math.max(line.t - MAX_EARLY_START_SEC, Math.min(line.t, line.words[0].t));
+}
+
 /**
  * When the singing of `line` ends: 0 before the first line, null when a sung
  * line carries no word timings, so nobody knows.

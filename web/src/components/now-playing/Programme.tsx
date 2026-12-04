@@ -1,0 +1,174 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import type { Track } from "@/types";
+import { formatTime } from "@/lib/format";
+import { hiResCover } from "@/lib/cover";
+import ArtistLinks from "@/components/ArtistLinks";
+import CacheMarker from "@/components/CacheMarker";
+import TrackContext from "@/components/TrackContext";
+import TrackTitle from "@/components/TrackTitle";
+import Cover from "@/components/ui/Cover";
+import { ChevronDownIcon, CloseIcon, MoreIcon, PlayIcon, SparklesIcon } from "@/components/icons";
+import type { DropEdge, QueueRowDragProps } from "@/components/queue/useQueueReorder";
+import PosterType from "./PosterType";
+import styles from "./fullscreen.module.css";
+
+/** Reordering and removal of a queued act; similar tracks have neither. */
+export interface QueuedAct {
+  /** Position in the full queue. */
+  index: number;
+  dragProps: QueueRowDragProps;
+  dragging: boolean;
+  dropEdge: DropEdge | null;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+}
+
+interface ActProps {
+  track: Track;
+  onPlay: () => void;
+  /** Called when a title/artist link navigates away (closes the player). */
+  onNavigate: () => void;
+  queued?: QueuedAct;
+  /** Further buttons at the end of the act. */
+  children?: ReactNode;
+}
+
+/** The programme sheet of the fullscreen player: a headline row and the bill below. */
+export function Programme({ heading, actions, children }: { heading: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={styles.programme}>
+      <div className={styles.programmeHead}>
+        <h2>{heading}</h2>
+        <div>{actions}</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Nothing on the bill, said as large as a poster says anything. */
+export function Silence({ headline, children }: { headline: string; children?: ReactNode }) {
+  return (
+    <div className={styles.silence}>
+      <div className={styles.headlinerType}>
+        <PosterType words={headline.split(" ")} maxRows={3} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function queueItemProps(track: Track, queued: QueuedAct | undefined) {
+  if (!queued) return {};
+  return {
+    ...queued.dragProps,
+    tabIndex: 0,
+    "data-queue-index": queued.index,
+    "data-dragging": queued.dragging ? "true" : undefined,
+    "data-drop": queued.dropEdge ?? undefined,
+    "aria-label": `${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : ""}. Mit Alt und Pfeiltasten verschieben.`,
+  };
+}
+
+/** Remove, and move buttons for devices without drag and drop. */
+function QueueButtons({ track, queued }: { track: Track; queued: QueuedAct }) {
+  const [moving, setMoving] = useState(false);
+  return (
+    <>
+      {moving && (
+        <>
+          <button type="button" onClick={() => queued.onMove(-1)} disabled={!queued.canMoveUp} aria-label={`${track.title} nach oben verschieben`} className="action-icon h-10 w-9">
+            <ChevronDownIcon className="rotate-180" width={18} height={18} />
+          </button>
+          <button type="button" onClick={() => queued.onMove(1)} disabled={!queued.canMoveDown} aria-label={`${track.title} nach unten verschieben`} className="action-icon h-10 w-9">
+            <ChevronDownIcon width={18} height={18} />
+          </button>
+        </>
+      )}
+      <button type="button" onClick={queued.onRemove} aria-label={`${track.title} aus Warteschlange entfernen`} title="Entfernen" className="action-icon h-10 w-9">
+        <CloseIcon width={16} height={16} />
+      </button>
+      <button type="button" onClick={() => setMoving((open) => !open)} aria-label={`Verschieben: ${track.title}`} aria-expanded={moving} className="action-icon h-10 w-8">
+        <MoreIcon width={18} height={18} />
+      </button>
+    </>
+  );
+}
+
+function Byline({ track, onNavigate }: { track: Track; onNavigate: () => void }) {
+  return (
+    <>
+      {track.recommended_for && (
+        <span title={`Smart-Shuffle-Empfehlung für „${track.recommended_for}“`} className={styles.pick}>
+          <SparklesIcon aria-hidden="true" width={11} height={11} />
+          Empfehlung
+        </span>
+      )}
+      <CacheMarker trackId={track.id} />
+      <ArtistLinks track={track} onNavigate={onNavigate} className={styles.actArtist} linkClassName="hover:underline" />
+    </>
+  );
+}
+
+/** The track billed next: its sleeve, and its title set as poster type. */
+export function Headliner({ track, onPlay, onNavigate, queued, children }: ActProps) {
+  return (
+    <ul className={styles.headlinerSlot}>
+      <li {...queueItemProps(track, queued)} className={styles.headliner}>
+        <TrackContext track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
+          <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.headlinerSleeve}>
+            <Cover src={track.cover ? hiResCover(track.cover) : ""} className="h-full w-full" eager />
+            <span aria-hidden="true">
+              <PlayIcon width={34} height={34} />
+            </span>
+          </button>
+          <div className={styles.headlinerType}>
+            <PosterType key={String(track.id)} words={track.title.split(/\s+/).filter(Boolean)} maxRows={3} />
+          </div>
+          <div className={styles.headlinerLine}>
+            <p>
+              <Byline track={track} onNavigate={onNavigate} />
+              <span className={styles.actDuration}>{formatTime(track.duration_sec)}</span>
+            </p>
+            <div className={styles.actButtons}>
+              {queued && <QueueButtons track={track} queued={queued} />}
+              {children}
+            </div>
+          </div>
+        </TrackContext>
+      </li>
+    </ul>
+  );
+}
+
+/** One line of the bill. */
+export function Act({ number, track, onPlay, onNavigate, queued, children }: ActProps & { number?: number }) {
+  return (
+    <li {...queueItemProps(track, queued)} className={styles.act}>
+      <TrackContext track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
+        <span aria-hidden="true" className={styles.actNumber}>{number === undefined ? "" : String(number).padStart(2, "0")}</span>
+        <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.actCover}>
+          <Cover src={track.cover} className="h-full w-full" />
+          <span aria-hidden="true">
+            <PlayIcon width={18} height={18} />
+          </span>
+        </button>
+        <div className={styles.actName}>
+          <TrackTitle track={track} onNavigate={onNavigate} className={styles.actTitle} />
+          <p>
+            <Byline track={track} onNavigate={onNavigate} />
+          </p>
+        </div>
+        <span className={styles.actDuration}>{formatTime(track.duration_sec)}</span>
+        <div className={styles.actButtons}>
+          {queued && <QueueButtons track={track} queued={queued} />}
+          {children}
+        </div>
+      </TrackContext>
+    </li>
+  );
+}

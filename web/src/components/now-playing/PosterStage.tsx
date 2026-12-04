@@ -97,6 +97,9 @@ export default function PosterStage({
           </p>
         )}
         {lyrics.isAiGenerated && words && <span className={styles.note}>Text von der KI mitgehört</span>}
+        {timed && lyrics.wordsError && (
+          <span role="alert" className={styles.note}>Wortzeiten fehlgeschlagen, Grund unter „Text“</span>
+        )}
       </div>
     </div>
   );

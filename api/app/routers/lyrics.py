@@ -1,7 +1,8 @@
 """Synchronized (time-stamped) song lyrics via public providers.
 
 Returns parsed LRC lines [{t, text}] so the client can show a karaoke-style
-3-line view that follows playback. Source: lrclib.net (has synced lyrics).
+view that follows playback. Source: lrclib.net (line timestamps only); word
+timestamps come from a Groq transcription, see ``services.lyrics_alignment``.
 """
 import json
 import re
@@ -19,7 +20,7 @@ from ..schemas.lyrics_translation import (
     TranslatedLyricsLine,
     TranslationLanguage,
 )
-from ..services import groq, lyrics_translation, storage
+from ..services import groq, lyrics_alignment, lyrics_translation, storage
 from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
@@ -204,6 +205,66 @@ def _cached_whisper_needs_word_refresh(row: StoredLyrics) -> bool:
     return groq.configured() and groq.is_outdated(row.whisper_source)
 
 
+def _takes_word_timings(row: StoredLyrics) -> bool:
+    """Timed provider lyrics: right words, but timed only line by line."""
+    return bool(row.synced) and not row.ai_generated and not row.instrumental
+
+
+def _has_current_transcription(row: StoredLyrics) -> bool:
+    if row.whisper_lines_json is None:
+        return False
+    if row.whisper_source is None:
+        raise RuntimeError(
+            f"Stored AI lyrics of track {row.deezer_id} have no source version."
+        )
+    return row.whisper_source == groq.LYRICS_SOURCE
+
+
+def _with_word_timings(row: StoredLyrics, transcription: list[dict]) -> dict:
+    """The provider lyrics with the transcription's word timings under them."""
+    lines, alignment = lyrics_alignment.align_words(
+        json.loads(row.lines_json), transcription
+    )
+    return {
+        "lines": lines,
+        "synced": row.synced,
+        "instrumental": False,
+        "source": row.source,
+        "ai_generated": False,
+        "word_alignment": alignment,
+    }
+
+
+def _words_variant(
+    deezer_id: str,
+    db: Session,
+    *,
+    user_id: int | None = None,
+) -> dict:
+    """Word timings for stored provider lyrics, transcribing the track if needed."""
+    row = db.get(StoredLyrics, deezer_id)
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No lyrics stored for track {deezer_id}; load /api/lyrics first.",
+        )
+    if not _takes_word_timings(row):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Track {deezer_id} has no timed provider lyrics to put word "
+            "timings under.",
+        )
+    transcription = _ai_variant(deezer_id, db, user_id=user_id)["lines"]
+    if not _has_current_transcription(row):
+        # Only without Groq: an outdated transcription may lack word timings.
+        raise HTTPException(
+            status_code=503,
+            detail="Word timings unavailable: Groq transcription is not configured "
+            "(GROQ_API_KEY missing).",
+        )
+    return _with_word_timings(row, transcription)
+
+
 def _should_persist_lyrics(result: dict) -> bool:
     return (
         bool(result.get("lines"))
@@ -306,7 +367,7 @@ def lyrics(
     deezer_id: str | None = Query(default=None),
     album: str | None = Query(default=None),
     duration_sec: int | None = Query(default=None, ge=0),
-    variant: str = Query(default="default", pattern="^(default|ai)$"),
+    variant: str = Query(default="default", pattern="^(default|ai|words)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -317,21 +378,27 @@ def lyrics(
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
 
     # variant=ai: the client explicitly wants the Whisper transcription (e.g.
-    # because the provider lyrics look wrong). Requires the audio, so deezer_id
-    # is mandatory there.
-    if variant == "ai":
+    # because the provider lyrics look wrong). variant=words: the provider
+    # lyrics, timed word by word. Both need the audio, so deezer_id is mandatory.
+    if variant != "default":
         if not deezer_id:
             raise HTTPException(
                 status_code=400,
-                detail="variant=ai requires deezer_id.",
+                detail=f"variant={variant} requires deezer_id.",
             )
+        if variant == "words":
+            return _words_variant(deezer_id, db, user_id=user.id)
         return _ai_variant(deezer_id, db, user_id=user.id)
-
 
     # Served from permanent storage if we've fetched this track before.
     if deezer_id:
         row = db.get(StoredLyrics, deezer_id)
         if row is not None and not _cached_lyrics_need_word_refresh(row):
+            if _takes_word_timings(row) and _has_current_transcription(row):
+                return {
+                    **_with_word_timings(row, json.loads(row.whisper_lines_json)),
+                    "cached": True,
+                }
             return {
                 "lines": json.loads(row.lines_json),
                 "synced": row.synced,

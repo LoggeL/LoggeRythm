@@ -241,7 +241,7 @@ class LyricsVariantTests(unittest.TestCase):
         self.assertEqual(synced, {"1": True, "2": True, "3": False, "4": False})
 
     def test_default_variant_still_serves_primary_cache(self) -> None:
-        self._seed(whisper_lines_json=json.dumps([{"t": 3.0, "text": "whisper"}]))
+        self._seed()
         status, body = self._get("artist=a&title=b&deezer_id=42")
         self.assertEqual(status, 200)
         self.assertTrue(body["cached"])
@@ -292,8 +292,76 @@ class LyricsVariantTests(unittest.TestCase):
         ):
             asyncio.run(requests())
 
+    def test_default_variant_adds_the_stored_word_timings(self) -> None:
+        self._seed(whisper_lines_json=self._heard("hello", 1.2),
+                   whisper_source=groq.LYRICS_SOURCE)
+        status, body = self._get("artist=a&title=b&deezer_id=42")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["source"], "lrclib")
+        self.assertFalse(body["ai_generated"])
+        self.assertEqual(body["lines"], [{
+            "t": 1.0, "text": "hello",
+            "words": [{"t": 1.2, "end": 1.6, "text": "hello"}],
+        }])
+        self.assertEqual(body["word_alignment"],
+                         {"aligned_lines": 1, "text_lines": 1})
+
+    def test_default_variant_ignores_an_outdated_transcription(self) -> None:
+        self._seed(whisper_lines_json=json.dumps([{"t": 3.0, "text": "old"}]),
+                   whisper_source="groq-word-v2")
+        status, body = self._get("artist=a&title=b&deezer_id=42")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["lines"], [{"t": 1.0, "text": "hello"}])
+        self.assertNotIn("word_alignment", body)
+
+    def test_words_variant_transcribes_once_and_keeps_the_provider_text(self) -> None:
+        self._seed()
+        transcribed = json.loads(self._heard("Hello!", 1.2))
+        with (
+            mock.patch.object(groq, "configured", return_value=True),
+            mock.patch.object(lyrics_router, "_groq_transcription",
+                              return_value=transcribed) as transcribe,
+        ):
+            first = self._get("artist=a&title=b&deezer_id=42&variant=words")
+            second = self._get("artist=a&title=b&deezer_id=42&variant=words")
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], 200)
+        self.assertEqual(first[1]["lines"][0]["text"], "hello")
+        self.assertEqual(first[1]["lines"][0]["words"],
+                         [{"t": 1.2, "end": 1.6, "text": "hello"}])
+        self.assertEqual(transcribe.call_count, 1)
+
+    def test_words_variant_needs_stored_timed_provider_lyrics(self) -> None:
+        status, _ = self._get("artist=a&title=b&deezer_id=42&variant=words")
+        self.assertEqual(status, 404)
+        for overrides in ({"synced": False},
+                          {"ai_generated": True, "source": groq.LYRICS_SOURCE}):
+            with self.subTest(overrides=overrides):
+                self._seed(**{"synced": True, "ai_generated": False,
+                              "source": "lrclib", **overrides})
+                status, _ = self._get("artist=a&title=b&deezer_id=42&variant=words")
+                self.assertEqual(status, 409)
+
+    def test_words_variant_fails_loud_when_groq_unconfigured(self) -> None:
+        for overrides in ({}, {"whisper_lines_json": "[]",
+                               "whisper_source": "groq-word-v2"}):
+            with self.subTest(overrides=overrides):
+                self._seed(**overrides)
+                with mock.patch.object(groq, "configured", return_value=False):
+                    status, body = self._get(
+                        "artist=a&title=b&deezer_id=42&variant=words")
+                self.assertEqual(status, 503)
+                self.assertIn("GROQ_API_KEY", body["detail"])
+
+    @staticmethod
+    def _heard(word: str, start: float) -> str:
+        return json.dumps([{"t": start, "text": word, "words": [
+            {"t": start, "end": round(start + 0.4, 2), "text": word},
+        ]}])
+
     def test_slow_cached_read_does_not_block_other_api_requests(self) -> None:
-        self._seed(whisper_lines_json=json.dumps([{"t": 3.0, "text": "whisper"}]),
+        self._seed(whisper_lines_json=json.dumps(
+                       [{"t": 3.0, "text": "whisper", "words": []}]),
                    whisper_source=groq.LYRICS_SOURCE)
         for variant in ("default", "ai"):
             with self.subTest(variant=variant):

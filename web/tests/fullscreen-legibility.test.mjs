@@ -7,9 +7,8 @@ const readSrc = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url),
 test("fullscreen.module.css keeps dark surfaces on the poster readable and the type fitting its measure", () => {
   const css = readSrc("components/now-playing/fullscreen.module.css");
 
-  // Queue, lyrics and similar tracks keep the app's light-on-dark tokens on top of any cover colour.
-  assert.match(css, /\.dark,\s*\.sheet,\s*\.sticker\s*\{[\s\S]*?--foreground:\s*#f4f0e6/);
-  assert.match(css, /\.sheet\s*\{[\s\S]*?background:\s*var\(--dark\)/);
+  // Status boxes and the Jam sticker keep the app's light-on-dark tokens on top of any cover colour.
+  assert.match(css, /\.dark,\s*\.sticker\s*\{[\s\S]*?--foreground:\s*#f4f0e6/);
   // Letter spacing sits on the sized rows; inherited em values would overflow the column.
   assert.match(css, /\.typeRow,\s*\.typeMeasure > span\s*\{\s*letter-spacing/);
   // Party mode hides chrome and cursor when idle.
@@ -26,12 +25,22 @@ test("KaraokeLine keeps its fill clean and its word gaps in the lyrics dock", ()
   assert.match(karaokeLine, /<\/span>\s*\{sep\}/);
 });
 
-test("the karaoke view takes the poster's place, so the words are never shown twice", () => {
+test("every sheet takes the whole stage in the poster's inks, and the poster steps aside", () => {
   const css = readSrc("components/now-playing/fullscreen.module.css");
-  assert.match(css, /\.sheet\[data-view="lyrics"\]\s*\{[\s\S]*?left:\s*0;[\s\S]*?width:\s*auto;[\s\S]*?background:\s*transparent/);
+  const sheet = css.match(/\.sheet\s*\{[^}]*\}/)[0];
+  assert.match(sheet, /inset:\s*0;/);
+  // No box of its own: it cut the poster's title in half.
+  assert.doesNotMatch(sheet, /background|box-shadow|width/);
   assert.match(css, /\.poster\[data-covered="true"\]\s*\{\s*visibility:\s*hidden/);
   const shell = readSrc("components/now-playing/NowPlaying.tsx");
-  assert.match(shell, /data-covered=\{view === "lyrics" \? "true" : undefined\}\s*inert=\{view === "lyrics"\}/);
+  assert.match(shell, /data-covered=\{view !== "poster" \? "true" : undefined\}\s*inert=\{view !== "poster"\}/);
+
+  // Queue and similar tracks are the same programme, without the app's dark list chrome.
+  for (const panel of ["QueuePanel", "SimilarPanel"]) {
+    const source = readSrc(`components/now-playing/${panel}.tsx`);
+    assert.match(source, /<Headliner\b/);
+    assert.doesNotMatch(source, /bg-\[#|border-white|action-secondary/);
+  }
 });
 
 test("the sung word keeps its faint rest, and the karaoke stage pads by its own height", () => {

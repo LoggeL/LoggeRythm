@@ -190,12 +190,12 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       <div className={styles.stage}>
         <PosterScene print={print} anchorRef={sleeveRef} isPlaying={isPlaying} trackId={track.id} onStatusChange={setSignalStatus} />
 
-        {/* The karaoke view takes the poster's place: the words are never printed twice. */}
+        {/* A sheet takes the poster's place: nothing is printed twice or cut in half. */}
         <div
           className={`${styles.poster} ${styles.pasteIn}`}
           key={String(track.id)}
-          data-covered={view === "lyrics" ? "true" : undefined}
-          inert={view === "lyrics"}
+          data-covered={view !== "poster" ? "true" : undefined}
+          inert={view !== "poster"}
         >
           <div className={styles.sleeveColumn} data-np-swipe-track>
             <div ref={sleeveRef} className={styles.sleeve}>

@@ -6,6 +6,7 @@ import { useLyrics } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import KaraokeLine from "@/components/KaraokeLine";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
+import WordTimingStatus from "@/components/WordTimingStatus";
 import { LyricsIcon, ChevronDownIcon } from "@/components/icons";
 
 const LINE_H = 32; // px per lyric line
@@ -52,6 +53,7 @@ export default function Lyrics() {
             <LyricsIcon width={16} height={16} />
             <span className="text-xs font-semibold max-sm:sr-only">Songtext</span>
             <LyricsVariantToggle lyrics={lyrics} />
+            <WordTimingStatus lyrics={lyrics} quiet />
           </div>
 
           {hasLyrics ? (
