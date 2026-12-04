@@ -7,6 +7,8 @@ server's key, which broke song radio. Deezer's own song-seeded recommender
 import unittest
 from unittest import mock
 
+import requests
+
 from app.routers import radio
 from app.services import deezer
 from app.services import deezer_client as dc
@@ -189,6 +191,75 @@ class RadioUsesTrackMixTests(unittest.TestCase):
                 radio._radio("9")
         lastfm.assert_not_called()
         deezer_mix.assert_not_called()
+
+
+class GwTransientFailureTests(unittest.TestCase):
+    """gw-light sometimes leaves a request unanswered; the next one works."""
+
+    USER = GwTrackMixCallTests.USER
+    MIX = {"error": [], "results": {"data": [_gw_song("9", "1", "Seed")]}}
+
+    def setUp(self):
+        self.session = mock.Mock()
+        session = mock.patch.object(deezer, "session", self.session)
+        sleep = mock.patch.object(deezer.time, "sleep")
+        session.start()
+        sleep.start()
+        self.addCleanup(session.stop)
+        self.addCleanup(sleep.stop)
+
+    def _answers(self, *answers):
+        self.session.post.side_effect = [
+            a if isinstance(a, Exception) else _Response(a) for a in answers
+        ]
+
+    def _methods(self):
+        return [c.kwargs["params"]["method"] for c in self.session.post.call_args_list]
+
+    def test_gives_up_on_an_unanswered_request_long_before_the_download_timeout(self):
+        self._answers(self.USER, self.MIX)
+        deezer.get_search_track_mix("9")
+        for call in self.session.post.call_args_list:
+            self.assertLessEqual(call.kwargs["timeout"][1], 10)
+
+    def test_an_unanswered_token_request_is_asked_again_and_logged(self):
+        self._answers(requests.ReadTimeout("slow"), self.USER, self.MIX)
+        with self.assertLogs("app.services.deezer", "WARNING") as logs:
+            self.assertEqual(len(deezer.get_search_track_mix("9")), 1)
+        self.assertEqual(
+            self._methods(),
+            ["deezer.getUserData", "deezer.getUserData", "song.getSearchTrackMix"],
+        )
+        self.assertIn("ReadTimeout", logs.output[0])
+
+    def test_an_unanswered_method_call_is_asked_again(self):
+        self._answers(self.USER, requests.ConnectionError("reset"), self.MIX)
+        with self.assertLogs("app.services.deezer", "WARNING"):
+            self.assertEqual(len(deezer.get_search_track_mix("9")), 1)
+        self.assertEqual(
+            self._methods(),
+            ["deezer.getUserData", "song.getSearchTrackMix", "song.getSearchTrackMix"],
+        )
+
+    def test_two_misses_fail_loud_with_the_attempt_count(self):
+        self._answers(requests.ReadTimeout("slow"), requests.ReadTimeout("slow"))
+        with self.assertLogs("app.services.deezer", "WARNING"):
+            with self.assertRaisesRegex(
+                deezer.DeezerApiException,
+                r"song.getSearchTrackMix: deezer.getUserData for the API token failed "
+                r"\(ReadTimeout\) after 2 attempt",
+            ):
+                deezer.get_search_track_mix("9")
+        self.assertEqual(self.session.post.call_count, 2)
+
+    def test_a_refused_request_is_not_repeated(self):
+        refused = requests.HTTPError(response=mock.Mock(status_code=403))
+        self.session.post.side_effect = [
+            mock.Mock(raise_for_status=mock.Mock(side_effect=refused))
+        ]
+        with self.assertLogs("app.services.deezer", "WARNING"):
+            with self.assertRaisesRegex(deezer.DeezerApiException, r"HTTPError\) after 1 attempt"):
+                deezer.get_search_track_mix("9")
 
 
 if __name__ == "__main__":

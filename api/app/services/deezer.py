@@ -1,6 +1,7 @@
 import sys
 import re
 import json
+import logging
 import time
 from typing import Optional, Sequence
 
@@ -30,6 +31,8 @@ license_token = {}
 sound_format = ""
 USER_AGENT = "Mozilla/5.0 (X11; Linux i686; rv:135.0) Gecko/20100101 Firefox/135.0"
 REQUEST_TIMEOUT = (5, 30)
+
+logger = logging.getLogger(__name__)
 
 
 def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[str, dict]:
@@ -974,6 +977,34 @@ def parse_deezer_playlist(playlist_id):
 
 
 _GW_URL = "https://www.deezer.com/ajax/gw-light.php"
+# gw-light usually answers within a second, but now and then leaves a request
+# unanswered while the next one succeeds at once. These calls only read, so stop
+# waiting early and ask once more; a second miss fails loud.
+_GW_TIMEOUT = (5, 8)
+_GW_ATTEMPTS = 2
+
+
+def _gw_post(failure: str, **request) -> requests.Response:
+    """POST to gw-light; one transient transport failure is asked again."""
+    attempts = 0
+
+    def send():
+        nonlocal attempts
+        attempts += 1
+        try:
+            response = session.post(_GW_URL, timeout=_GW_TIMEOUT, **request)
+            response.raise_for_status()
+        except requests.exceptions.RequestException as exc:
+            logger.warning("%s (%s), attempt %d", failure, type(exc).__name__, attempts)
+            raise
+        return response
+
+    try:
+        return _retry_transient(send, attempts=_GW_ATTEMPTS)
+    except requests.exceptions.RequestException as exc:
+        raise DeezerApiException(
+            f"{failure} ({type(exc).__name__}) after {attempts} attempt(s)"
+        ) from exc
 
 
 def _gw_call(method: str, body: dict) -> dict:
@@ -984,15 +1015,13 @@ def _gw_call(method: str, body: dict) -> dict:
     """
     if session is None:
         raise DeezerApiException("Deezer session is not initialized")
+    user = _gw_post(
+        f"{method}: deezer.getUserData for the API token failed",
+        params={"method": "deezer.getUserData", "input": 3, "api_version": "1.0", "api_token": ""},
+    )
     try:
-        user = session.post(
-            _GW_URL,
-            params={"method": "deezer.getUserData", "input": 3, "api_version": "1.0", "api_token": ""},
-            timeout=REQUEST_TIMEOUT,
-        )
-        user.raise_for_status()
         user_results = user.json().get("results")
-    except (requests.exceptions.RequestException, ValueError, AttributeError) as exc:
+    except (ValueError, AttributeError) as exc:
         raise DeezerApiException(
             f"{method}: deezer.getUserData for the API token failed ({type(exc).__name__})"
         ) from exc
@@ -1006,17 +1035,13 @@ def _gw_call(method: str, body: dict) -> dict:
     token = user_results.get("checkForm")
     if not isinstance(token, str) or not token:
         raise DeezerApiException(f"{method}: deezer.getUserData returned no API token (checkForm)")
+    response = _gw_post(
+        f"{method} request failed",
+        params={"method": method, "input": 3, "api_version": "1.0", "api_token": token},
+        json=body,
+    )
     try:
-        response = session.post(
-            _GW_URL,
-            params={"method": method, "input": 3, "api_version": "1.0", "api_token": token},
-            json=body,
-            timeout=REQUEST_TIMEOUT,
-        )
-        response.raise_for_status()
         payload = response.json()
-    except requests.exceptions.RequestException as exc:
-        raise DeezerApiException(f"{method} request failed ({type(exc).__name__})") from exc
     except ValueError as exc:
         raise DeezerApiException(f"{method} returned invalid JSON") from exc
     if not isinstance(payload, dict):
