@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -19,6 +21,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Random
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -392,10 +395,15 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
   @Test
   fun crossfadeHandsTheIncomingItemOverWhereTheDeckAlreadyIs() {
     val outgoing = createWavFixture("fade_out.wav", durationSec = 25, hz = 220.0)
-    val incoming = createWavFixture("fade_in.wav", durationSec = 25, hz = 440.0)
+    // The handoff aligns the primary to the deck on B's samples and needs exactly one lag at which
+    // they are bit-identical. A tone repeats (440 Hz every 400 frames at 16 kHz), so it only ever
+    // reaches the fallback cut.
+    val incoming = createNoiseFixture("fade_in.wav", durationSec = 25)
     val connected = connectController()
     try {
       bindPersistenceOnMain(binding)
+      val logMarker = "crossfade run ${System.nanoTime()}"
+      Log.i(LOG_TAG, logMarker)
       val observer = ContinuityObserver("exo")
       val controllerObserver = ContinuityObserver("controller")
       onLooper(connected.handler) {
@@ -436,10 +444,14 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
           "deck was ready too late; see 'fade over mixer frames' in logcat)",
         enteredAt >= 1_500L,
       )
+      // A failed alignment seeks into B just the same and then cuts over: only the splice proves
+      // that the sound moved from the deck to the primary sample for sample.
+      awaitSplicedHandoff(logMarker, from = "fade:a", to = "fade:b")
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = 0L)
       val position = currentPosition(connected)
       assertTrue("Crossfade restarted the incoming item at ${position}ms", position >= 1_500L)
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = position + 250L)
+      assertNoSmartFailure(playerLogSince(logMarker))
     } finally {
       try {
         clearBoundPlayerTestState(instrumentation)
@@ -469,8 +481,20 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     )
   }
 
-  private fun createWavFixture(name: String, durationSec: Int, hz: Double): File {
-    val sampleRate = 16_000
+  private fun createWavFixture(name: String, durationSec: Int, hz: Double): File =
+    createWavFixture(name, durationSec) { i ->
+      (sin(2.0 * Math.PI * hz * i / SAMPLE_RATE) * AMPLITUDE).toInt()
+    }
+
+  /** Seeded white noise: the same file on every run, and no stretch of it repeats. */
+  private fun createNoiseFixture(name: String, durationSec: Int): File {
+    val noise = Random(NOISE_SEED)
+    return createWavFixture(name, durationSec) { noise.nextInt(2 * AMPLITUDE + 1) - AMPLITUDE }
+  }
+
+  /** A 16-bit mono WAV whose sample [i] is `sampleAt(i)`, asked in order. */
+  private fun createWavFixture(name: String, durationSec: Int, sampleAt: (Int) -> Int): File {
+    val sampleRate = SAMPLE_RATE
     val numSamples = sampleRate * durationSec
     val dataSize = numSamples * 2
     val out = ByteArrayOutputStream(44 + dataSize)
@@ -490,10 +514,8 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     header.putInt(dataSize)
     out.write(header.array())
     val pcm = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
-    val twoPi = 2.0 * Math.PI
     for (i in 0 until numSamples) {
-      val sample = (sin(twoPi * hz * i / sampleRate) * 6_000.0).toInt().toShort()
-      pcm.putShort(sample)
+      pcm.putShort(sampleAt(i).toShort())
     }
     out.write(pcm.array())
     return File(audioDir, name).apply { writeBytes(out.toByteArray()) }
@@ -606,6 +628,47 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       "$description; timed out after ${TIMEOUT_SECONDS}s with exo=${observer.describe()} " +
         "controller=${controllerObserver.describe()}",
     )
+  }
+
+  /** Waits for the player's own report that the deck -> primary splice ran, failing on any Smart failure. */
+  private fun awaitSplicedHandoff(logMarker: String, from: String, to: String) {
+    val spliced = "Smart handoff $from -> $to spliced sample-continuous"
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
+    var lines = emptyList<String>()
+    while (System.nanoTime() < deadline) {
+      lines = playerLogSince(logMarker)
+      assertNoSmartFailure(lines)
+      val report = lines.firstOrNull { spliced in it }
+      if (report != null) {
+        // the report carries the last measured deck <-> primary lag, in frames
+        assertTrue("Spliced although the last measured lag was not 0: $report", "last_lag_frames=0," in report)
+        return
+      }
+      Thread.sleep(POLL_MS)
+    }
+    throw AssertionError(
+      "No '$spliced' within ${TIMEOUT_SECONDS}s of the self-seek; player log:\n${lines.joinToString("\n")}",
+    )
+  }
+
+  /** Every Smart failure is logged as "[smart/<code>]", with or without the diagnostics opt-in. */
+  private fun assertNoSmartFailure(lines: List<String>) {
+    assertTrue(
+      "The crossfade recorded a Smart failure; player log:\n${lines.joinToString("\n")}",
+      lines.none { "[smart/" in it },
+    )
+  }
+
+  /** This process's crossfade and diagnostics log lines since [logMarker] was logged. */
+  private fun playerLogSince(logMarker: String): List<String> {
+    val output = instrumentation.uiAutomation.executeShellCommand(
+      "logcat -d --pid=${Process.myPid()} -s $LOG_TAG:I LoggeRythmCrossfade:I " +
+        "${LoggeRythmTransitionDiagnostics.TAG}:I",
+    )
+    val lines = ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readLines() }
+    val start = lines.indexOfLast { logMarker in it }
+    check(start >= 0) { "logcat no longer holds '$logMarker' (${lines.size} lines read)" }
+    return lines.drop(start + 1)
   }
 
   private fun awaitServiceStopped() {
@@ -753,5 +816,8 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     const val TIMEOUT_SECONDS = 15L
     const val POLL_MS = 50L
     const val LOG_TAG = "SeamlessQueueEditTest"
+    const val SAMPLE_RATE = 16_000
+    const val AMPLITUDE = 6_000
+    const val NOISE_SEED = 440L
   }
 }
