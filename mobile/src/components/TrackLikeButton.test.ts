@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type React from 'react';
 import type { Track } from '../api/types';
 import { strings } from '../localization';
-import TrackLikeButton, { EpicLikeGlyph, getLikedTrackIdSet } from './TrackLikeButton';
+import TrackLikeButton, {
+  EpicLikeGlyph,
+  getLikedTrackIdSet,
+  LIKE_CELEBRATION_MS,
+  LIKE_PATTERN,
+} from './TrackLikeButton';
 
 const hooks = vi.hoisted(() => ({
   liked: false as boolean | undefined,
@@ -27,6 +32,9 @@ const hooks = vi.hoisted(() => ({
   refSlots: [] as { current: unknown }[],
   stateCursor: 0,
   refCursor: 0,
+  effects: [] as (() => unknown)[],
+  timing: vi.fn(),
+  timingFinished: undefined as ((result: { finished: boolean }) => void) | undefined,
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -57,7 +65,9 @@ vi.mock('react', async (importOriginal) => {
     },
     useCallback: <T,>(callback: T): T => callback,
     useMemo: <T,>(factory: () => T): T => factory(),
-    useEffect: () => undefined,
+    useEffect: (effect: () => unknown) => {
+      hooks.effects.push(effect);
+    },
   };
 });
 
@@ -71,19 +81,21 @@ vi.mock('react-native', () => ({
   Animated: {
     Value: class {
       setValue = vi.fn();
-      interpolate = vi.fn(() => 'interpolated');
+      // The config stands in for the node so tests can inspect every curve.
+      interpolate = (config: unknown) => config;
     },
     View: 'Animated.View',
-    parallel: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
-    sequence: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
-    timing: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
-    spring: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
+    timing: (_value: unknown, config: unknown) => {
+      hooks.timing(config);
+      return {
+        start: (done: (result: { finished: boolean }) => void) => {
+          hooks.timingFinished = done;
+        },
+        stop: vi.fn(),
+      };
+    },
   },
-  Easing: {
-    out: (fn: unknown) => fn,
-    quad: () => 0,
-    cubic: () => 0,
-  },
+  Easing: { linear: 'linear' },
   Platform: { OS: 'android' },
   Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
@@ -189,6 +201,9 @@ describe('TrackLikeButton', () => {
     hooks.stateCursor = 0;
     hooks.refCursor = 0;
     hooks.lastSelect = undefined;
+    hooks.effects = [];
+    hooks.timingFinished = undefined;
+    hooks.timing.mockClear();
     hooks.mutate.mockClear();
     hooks.refetch.mockClear();
     hooks.announce.mockClear();
@@ -243,7 +258,7 @@ describe('TrackLikeButton', () => {
     expect(props.disabled).toBe(true);
   });
 
-  it('mounts zero celebration particles at rest, on passive sync, or on FlatList recycle, and celebrates ONLY on user-triggered like', () => {
+  it('mounts zero celebration views at rest, on passive sync, or on FlatList recycle, and celebrates ONLY on user-triggered like', () => {
     // At rest (unliked): zero celebration, plain AppIcon.
     const unliked = renderLike({ track });
     const unlikedGlyph = elements(unliked).find(
@@ -284,7 +299,72 @@ describe('TrackLikeButton', () => {
     expect(recycledGlyph?.props.celebrating).toBe(false);
   });
 
-  it('suppresses celebration particles under reduced motion', () => {
+  function renderCelebration(onComplete = vi.fn()) {
+    const element = EpicLikeGlyph({
+      liked: true,
+      color: '#d6ff4b',
+      celebrating: true,
+      onCelebrationComplete: onComplete,
+    }) as React.ReactElement<ElementProps>;
+    const component = (element.type as unknown as {
+      type: (props: ElementProps) => React.ReactElement<ElementProps>;
+    }).type;
+    hooks.stateSlots = [];
+    hooks.refSlots = [];
+    hooks.stateCursor = 0;
+    hooks.refCursor = 0;
+    hooks.effects = [];
+    return { tree: component(element.props), onComplete };
+  }
+
+  it('draws the logo step grid as a heart with one off-beat hit, without taking touches', () => {
+    expect(LIKE_PATTERN).toEqual([
+      '......o', '.##.##.', '#######', '#######', '.#####.', '..###..', '...#...',
+    ]);
+    const { tree } = renderCelebration();
+    expect(tree.props.pointerEvents).toBe('none');
+    expect(tree.props.accessible).toBe(false);
+    const all = elements(tree);
+    expect(all.filter((element) => element.props.testID === 'like-hit')).toHaveLength(27);
+    expect(all.filter((element) => element.props.testID === 'like-offbeat')).toHaveLength(1);
+    expect(all.filter((element) => element.type === 'AppIcon')).toHaveLength(1);
+  });
+
+  it('runs one short native-driven clock with valid curves and completes only when finished', () => {
+    const { tree, onComplete } = renderCelebration();
+
+    // React Native throws at runtime on mismatched or decreasing ranges.
+    const curves = elements(tree)
+      .flatMap((element) => [element.props.style].flat(2))
+      .flatMap((style) => {
+        const entry = (style ?? {}) as { opacity?: unknown; transform?: object[] };
+        return [entry.opacity, ...(entry.transform ?? []).flatMap((part) => Object.values(part))];
+      })
+      .filter((value): value is { inputRange: number[]; outputRange: unknown[] } => (
+        typeof value === 'object' && value !== null && 'inputRange' in value
+      ));
+    expect(curves.length).toBeGreaterThan(28);
+    for (const { inputRange, outputRange } of curves) {
+      expect(outputRange).toHaveLength(inputRange.length);
+      expect(inputRange).toEqual([...inputRange].sort((a, b) => a - b));
+      expect(Math.max(...inputRange)).toBeLessThanOrEqual(LIKE_CELEBRATION_MS);
+    }
+
+    hooks.effects.forEach((effect) => effect());
+    expect(LIKE_CELEBRATION_MS).toBeLessThan(1000);
+    expect(hooks.timing).toHaveBeenCalledExactlyOnceWith({
+      toValue: LIKE_CELEBRATION_MS,
+      duration: LIKE_CELEBRATION_MS,
+      easing: 'linear',
+      useNativeDriver: true,
+    });
+    hooks.timingFinished?.({ finished: false });
+    expect(onComplete).not.toHaveBeenCalled();
+    hooks.timingFinished?.({ finished: true });
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it('suppresses the celebration under reduced motion', () => {
     hooks.reducedMotion = true;
     const beforeTap = propsOf(renderLike({ track }));
     (beforeTap.onPress as () => void)();

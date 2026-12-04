@@ -511,7 +511,7 @@ export default function PlayerBar({ offlineOnly = false }: { offlineOnly?: boole
   return (
     <>
       {nowPlayingOpen && track && <NowPlaying onClose={closeNowPlaying} offlineOnly={offlineOnly} />}
-      <footer aria-label="Musikplayer" className="like-celebration-surface relative z-20 shrink-0 bg-backdrop">
+      <footer aria-label="Musikplayer" className="relative z-20 shrink-0 bg-backdrop">
         <PlayerErrors />
         <DesktopBar track={track} offlineOnly={offlineOnly} />
         {/* The banner stays mounted while the mini player comes and goes. */}

@@ -242,7 +242,7 @@ function LibrarySection() {
       </div>
 
       <div className="flex gap-1.5 px-3 pb-3 pt-1">
-        <Shortcut href="/library?tab=liked" label="Favoriten" icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-like" />} />
+        <Shortcut href="/library?tab=liked" label="Favoriten" icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-accent" />} />
         <Shortcut href="/library?tab=recent" label="Verlauf" icon={<ClockIcon width={17} height={17} />} />
         <Shortcut href="/library?tab=downloads" label="Offline" icon={<DownloadedIcon width={17} height={17} className="text-success" />} />
       </div>

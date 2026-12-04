@@ -39,14 +39,6 @@
   --on-light: #0c0b0d;
   --on-accent: #10140a;
 
-  /* The liked heart: resting colour, its gradient and its glow. */
-  --like: #f084cf;
-  --like-from: #ff84cc;
-  --like-via: #ed64bd;
-  --like-to: #9d7bff;
-  --like-stroke: #ef81d0;
-  --like-glow: #ff72c3;
-
   /* Initial-letter avatars: one fixed hue per name. */
   --avatar-1: #7c5cff;
   --avatar-2: #e0507a;
@@ -118,7 +110,6 @@
   --color-accent-soft: var(--accent-soft);
   --color-accent-deep: var(--accent-deep);
   --color-brand: var(--brand);
-  --color-like: var(--like);
   --color-on-accent: var(--on-accent);
   --color-on-light: var(--on-light);
   --color-muted: var(--muted);
@@ -352,6 +343,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes eqBounce { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
 .skeleton { background: linear-gradient(90deg, rgb(255 255 255 / 0.05) 25%, rgb(255 255 255 / 0.1) 50%, rgb(255 255 255 / 0.05) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
 .eq-bar { transform-origin: bottom; animation: eqBounce .9s ease-in-out infinite; }
+/* The fullscreen player's name line still carries this class. */
 .like-celebration-surface { position: relative; isolation: isolate; }
 .equalizer-bars { display: inline-flex; flex-shrink: 0; align-items: flex-end; justify-content: center; gap: 2px; color: var(--accent-soft); }
 .equalizer-bars [data-equalizer-bar] { width: 3px; height: 100%; border-radius: 1px; transform-origin: bottom; background: var(--accent-soft); transition: transform 65ms linear; }

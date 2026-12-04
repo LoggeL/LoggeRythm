@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
-import { getLikeBurstGeometry, LIKE_BURST_DURATION } from "../src/components/LikeButton.motion.ts";
+import { getLikeBurstGeometry, LIKE_BURST_DURATION, LIKE_STEPS, LIKE_TILE_SIZE } from "../src/components/LikeButton.motion.ts";
 
 const fixture = { hooks: [], effects: [], cursor: 0, nextEffects: [] };
 globalThis.__likeCelebrationFixture = fixture;
@@ -10,7 +10,6 @@ const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source)
 const stubs = {
   react: moduleUrl(`
     export function useRef(value) { const f = globalThis.__likeCelebrationFixture; const index = f.cursor++; return f.hooks[index] ??= {current: value}; }
-    export function useId() { return useRef('like-gradient').current; }
     export function useState(initial) { const f = globalThis.__likeCelebrationFixture; const index = f.cursor++; if (!(index in f.hooks)) f.hooks[index] = initial; return [f.hooks[index], (value) => { f.hooks[index] = typeof value === 'function' ? value(f.hooks[index]) : value; }]; }
     export function useEffect(callback, deps) { const f = globalThis.__likeCelebrationFixture; const index = f.cursor++; f.nextEffects.push({index, callback, deps}); }
   `),
@@ -50,12 +49,27 @@ function eventTarget() {
   };
 }
 
-function sourceButton({ left = 320, top = 400, surface = { left: 10, top: 390, width: 370, height: 64 } } = {}) {
+const APP_COLORS = { "--like-ink": " #d6ff4b", "--like-paper": " #0f0e11" };
+
+/** A like button in `page`, by default the main document set up for the test. */
+function sourceButton({ left = 320, top = 400, page = document } = {}) {
   return {
     isConnected: true,
+    ownerDocument: page,
     getBoundingClientRect: () => ({ left, top, width: 36, height: 36 }),
-    closest: () => surface ? { getBoundingClientRect: () => surface } : null,
   };
+}
+
+/** A window with its own document, timers, viewport and resolved colours. */
+function browserWindow({ width, height, colors = APP_COLORS }) {
+  const view = {
+    ...eventTarget(), innerWidth: width, innerHeight: height, timers: new Map(),
+    setTimeout(callback, duration) { const id = Symbol("timer"); view.timers.set(id, {callback, duration}); return id; },
+    clearTimeout(id) { view.timers.delete(id); },
+    getComputedStyle: () => ({ getPropertyValue: (name) => colors[name] ?? "" }),
+  };
+  const page = { ...eventTarget(), body: {}, hidden: false, defaultView: view };
+  return { view, page };
 }
 
 function unmount() {
@@ -70,14 +84,12 @@ function setup(overrides = {}) {
     me: { id: "local-user" }, liked: false, pending: false,
     mutationPending: false, requests: [], routes: [],
     track: { id: "916424", title: "Without Me" },
-    timers: new Map(), ...overrides,
+    ...overrides,
   });
-  globalThis.window = {
-    ...eventTarget(), innerWidth: 390, innerHeight: 844,
-    setTimeout(callback, duration) { const id = Symbol("timer"); fixture.timers.set(id, {callback, duration}); return id; },
-    clearTimeout(id) { fixture.timers.delete(id); },
-  };
-  globalThis.document = { ...eventTarget(), body: {}, hidden: false };
+  const { view, page } = browserWindow({ width: 390, height: 844 });
+  fixture.timers = view.timers;
+  globalThis.window = view;
+  globalThis.document = page;
 }
 
 function render() {
@@ -91,6 +103,13 @@ function render() {
     fixture.effects[effect.index] = { ...effect, cleanup: effect.callback() };
   }
   return { button: screen.props.children[0].props, celebration: screen.props.children[1] };
+}
+
+function portalOf(celebration) {
+  const portal = celebration.type(celebration.props);
+  const tile = portal.children.props.children;
+  const [playhead, steps] = tile.props.children.props.children;
+  return { portal, tile, playhead, steps };
 }
 
 function complete(request = fixture.requests.at(-1), success = true) {
@@ -120,10 +139,12 @@ test("a saved like celebrates once in a body portal, never before the API succee
   const saved = render();
   assert.equal(saved.button["aria-pressed"], true);
   assert.match(saved.button.className, /celebrating/);
-  const portal = saved.celebration.type(saved.celebration.props);
+  const { portal, tile, steps } = portalOf(saved.celebration);
   assert.equal(portal.container, document.body);
   assert.equal(portal.children.props["aria-hidden"], "true");
-  assert.equal(saved.celebration.props.burst.particles.length, 40);
+  assert.equal(tile.props.style["--like-ink"], "#d6ff4b");
+  assert.equal(tile.props.style["--like-paper"], "#0f0e11");
+  assert.equal(steps.length, 49);
   assert.equal(fixture.timers.size, 1);
   assert.equal([...fixture.timers.values()][0].duration, LIKE_BURST_DURATION);
 });
@@ -187,7 +208,7 @@ test("late saves after detachment, a track change, or unmount cannot launch a gh
   render().button.onClick({ currentTarget: sourceButton() });
   unmount();
   complete();
-  assert.equal(fixture.hooks[3].celebration, null);
+  assert.equal(fixture.hooks[2].celebration, null);
 });
 
 test("the same component instance cannot resurrect a previous song's burst after A, B, A", () => {
@@ -242,26 +263,67 @@ test("scroll, resize, hidden pages, timer expiry, and unmount clean up the effec
   }
 });
 
-test("mobile edge particles stay inside the viewport and the surface flare is bounded", () => {
-  for (const [left, top] of [[0, 0], [354, 0], [0, 808], [354, 808]]) {
-    const geometry = getLikeBurstGeometry(sourceButton({ left, top, surface: { left: -80, top: -40, width: 550, height: 920 } }), 390, 844);
-    assert.deepEqual(geometry.surface, { left: 0, top: 0, width: 390, height: 844 });
-    for (const particle of geometry.particles) {
-      const margin = particle.size / 2 + 5;
-      assert.ok(geometry.x + particle.x >= margin - .001);
-      assert.ok(geometry.x + particle.x <= 390 - margin + .001);
-      assert.ok(geometry.y + particle.y >= margin - .001);
-      assert.ok(geometry.y + particle.y <= 844 - margin + .001);
-    }
+test("the step grid draws a symmetric heart with the logo's one off-beat hit", () => {
+  const rows = Array.from({ length: 7 }, (_, row) => LIKE_STEPS
+    .filter((step) => step.row === row)
+    .sort((a, b) => a.column - b.column)
+    .map((step) => ({ rest: ".", hit: "#", offbeat: "o" })[step.kind])
+    .join(""));
+  assert.deepEqual(rows, ["......o", ".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."]);
+});
+
+test("a like in the mini-player window celebrates there, in that window's colours", () => {
+  setup();
+  const pip = browserWindow({ width: 340, height: 220, colors: { "--like-ink": "rgb(20 30 90)", "--like-paper": "rgb(240 232 214)" } });
+  render().button.onClick({ currentTarget: sourceButton({ left: 286, top: 20, page: pip.page }) });
+  complete();
+  const { portal, tile } = portalOf(render().celebration);
+  assert.equal(portal.container, pip.page.body);
+  assert.equal(tile.props.style["--like-ink"], "rgb(20 30 90)");
+  assert.equal(tile.props.style["--like-paper"], "rgb(240 232 214)");
+  assert.equal(tile.props.style.left, 340 - LIKE_TILE_SIZE / 2 - 9, "clamped to the small window");
+  assert.equal(pip.view.timers.size, 1);
+  assert.equal(window.timers.size, 0);
+  assert.equal(pip.page.listeners.get("scroll").size, 1);
+  unmount();
+  assert.equal(pip.view.timers.size, 0);
+  assert.equal(pip.page.listeners.get("scroll").size, 0);
+});
+
+test("a missing surface colour fails loudly instead of drawing an invisible tile", () => {
+  setup();
+  const bare = browserWindow({ width: 390, height: 844, colors: { "--like-ink": "#d6ff4b" } });
+  render().button.onClick({ currentTarget: sourceButton({ page: bare.page }) });
+  assert.throws(() => fixture.requests[0].callbacks.onSuccess(), /--like-paper is not defined/);
+});
+
+test("the tile stays on screen at every edge and still collapses into its button", () => {
+  const reach = LIKE_TILE_SIZE / 2 + 9;
+  for (const [left, top] of [[0, 0], [354, 0], [0, 808], [354, 808], [177, 400]]) {
+    const geometry = getLikeBurstGeometry(sourceButton({ left, top }), 390, 844);
+    assert.ok(geometry.x >= reach && geometry.x <= 390 - reach);
+    assert.ok(geometry.y >= reach && geometry.y <= 844 - reach);
+    assert.equal(geometry.x + geometry.homeX, left + 18);
+    assert.equal(geometry.y + geometry.homeY, top + 18);
   }
-  assert.equal(getLikeBurstGeometry(sourceButton({ surface: null }), 390, 844).surface, null);
+  assert.deepEqual(getLikeBurstGeometry(sourceButton({ left: 177, top: 400 }), 390, 844), { x: 195, y: 418, homeX: 0, homeY: 0 });
   assert.throws(() => getLikeBurstGeometry(sourceButton(), 0, 844), /positive, finite viewport/);
 });
 
-test("reduced motion replaces all animated decoration with an explicit static heart", async () => {
+test("the effect is short, never takes taps, and CSS agrees with its timer and size", async () => {
+  const css = await readFile(new URL("../src/components/LikeButton.module.css", import.meta.url), "utf8");
+  assert.ok(LIKE_BURST_DURATION < 1000);
+  assert.match(css, new RegExp(`animation: tile ${LIKE_BURST_DURATION}ms`));
+  assert.match(css, new RegExp(`animation: heartReturn ${LIKE_BURST_DURATION}ms`));
+  assert.match(css, new RegExp(`\\.tile \\{[^}]*width: ${LIKE_TILE_SIZE}px;[^}]*height: ${LIKE_TILE_SIZE}px;`));
+  assert.match(css, /\.celebration \{ position: fixed;[^}]*pointer-events: none/);
+  assert.match(css, /\.celebration \* \{ pointer-events: none; \}/);
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, "colours come from the surface, never from literals");
+});
+
+test("reduced motion shows the finished pattern without any movement", async () => {
   const css = await readFile(new URL("../src/components/LikeButton.module.css", import.meta.url), "utf8");
   const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-  assert.match(reduced, /\.celebrating \.heart \{ animation: none/);
-  assert.match(reduced, /\.surface, \.origin > :not\(\.motionlessFeedback\) \{ display: none; animation: none/);
-  assert.match(reduced, /\.motionlessFeedback \{\s*display: grid/);
+  assert.match(reduced, /\.celebrating \.heart, \.tile, \.playhead, \.tile \.step\[data-step\]::after \{ animation: none; \}/);
+  assert.match(css, /\.playhead \{[^}]*opacity: 0;/, "the resting playhead is invisible");
 });
