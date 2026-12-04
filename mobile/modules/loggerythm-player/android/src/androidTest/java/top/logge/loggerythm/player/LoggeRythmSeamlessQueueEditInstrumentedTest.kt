@@ -390,13 +390,17 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
   }
 
   @Test
-  fun crossfadeKeepsIncomingPositionWhenPrimaryAdvancesBeforeTheFadeFinishes() {
+  fun crossfadeHandsTheIncomingItemOverWhereTheDeckAlreadyIs() {
     val outgoing = createWavFixture("fade_out.wav", durationSec = 25, hz = 220.0)
     val incoming = createWavFixture("fade_in.wav", durationSec = 25, hz = 440.0)
     val connected = connectController()
     try {
       bindPersistenceOnMain(binding)
       val observer = ContinuityObserver("exo")
+      val controllerObserver = ContinuityObserver("controller")
+      onLooper(connected.handler) {
+        connected.controller.addListener(controllerObserver)
+      }
       instrumentation.runOnMainSync {
         LoggeRythmAudioCraftServiceBridge.requireControl().setCrossfadeConfig(true, 4.0)
         assertTrue(LoggeRythmExoPlayerObservationHook.addListeners(observer, AudioPipelineObserver()))
@@ -407,23 +411,33 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
           PlayerCommand.SetQueue(
             listOf(localSpec("fade:a", outgoing), localSpec("fade:b", incoming, contextOrder = 1)),
             startIndex = 0,
-            // Only three seconds remain, so the four-second fade cannot finish before EOF.
-            startPositionMs = 22_000L,
+            // With a four-second fade the deck is requested at 19.3 s and B enters at 20.8 s, so
+            // both happen ahead of A's end. Starting inside the fade window instead leaves B only
+            // what remains of A once the deck is ready, which measures the device, not the player.
+            startPositionMs = 18_000L,
           ),
         )
         applyPlayerCommand(connected.controller, PlayerCommand.Play)
       }
+      awaitPlayingAtLeast(connected, expectedMediaId = "fade:a", minPosMs = 18_000L)
+      // The handoff is the primary's own seek into B, to where the deck already is. A cut without a
+      // crossfade only auto-advances to B at 0 and never gets here.
+      awaitObserved(
+        "B entered without the crossfade handoff (logcat 'Smart crossfade ... failed in' names " +
+          "why; without such a line the deck was not ready before A ended)",
+        observer,
+        controllerObserver,
+      ) { it.seekInto("fade:b") != null }
+      // Judge the position the seek landed on, taken from the event itself: a position polled later
+      // also contains however long this thread took to look, which would hide a restart.
+      val enteredAt = checkNotNull(observer.seekInto("fade:b")).newPositionMs
+      assertTrue(
+        "Crossfade restarted the incoming item: the handoff entered it at ${enteredAt}ms (or the " +
+          "deck was ready too late; see 'fade over mixer frames' in logcat)",
+        enteredAt >= 1_500L,
+      )
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = 0L)
       val position = currentPosition(connected)
-      // The mixer clamps the fade to end before A's last frame and then self-seeks the primary into
-      // B (SEEK); if A's stream still ends first, the primary advances on its own (AUTO_TRANSITION)
-      // and takes the same handoff. Either way B must come in where the deck already is.
-      val reasons = observer.discontinuityReasons.toList()
-      assertTrue(
-        "B entered without the crossfade handoff (discontinuities $reasons)",
-        reasons.contains(Player.DISCONTINUITY_REASON_SEEK) ||
-          reasons.contains(Player.DISCONTINUITY_REASON_AUTO_TRANSITION),
-      )
       assertTrue("Crossfade restarted the incoming item at ${position}ms", position >= 1_500L)
       awaitPlayingAtLeast(connected, expectedMediaId = "fade:b", minPosMs = position + 250L)
     } finally {
@@ -628,6 +642,10 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     val isPlayingFalseCount = AtomicInteger(0)
     val discontinuityReasons = CopyOnWriteArrayList<Int>()
     val transitionIds = CopyOnWriteArrayList<String>()
+    private val seeks = CopyOnWriteArrayList<Seek>()
+
+    /** The first seek that landed in [mediaId], or null. */
+    fun seekInto(mediaId: String): Seek? = seeks.firstOrNull { it.newMediaId == mediaId }
 
     fun reset() {
       Log.i(LOG_TAG, "$name: reset")
@@ -635,6 +653,7 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       isPlayingFalseCount.set(0)
       discontinuityReasons.clear()
       transitionIds.clear()
+      seeks.clear()
     }
 
     fun describe(): String =
@@ -661,6 +680,9 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
         "$name: discontinuity reason=$reason ${oldPosition.mediaItem?.mediaId}@${oldPosition.positionMs}" +
           " -> ${newPosition.mediaItem?.mediaId}@${newPosition.positionMs}",
       )
+      if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        seeks += Seek(newPosition.mediaItem?.mediaId, newPosition.positionMs)
+      }
       discontinuityReasons += reason
     }
 
@@ -669,6 +691,8 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
       transitionIds += (mediaItem?.mediaId ?: "<null>")
     }
   }
+
+  private data class Seek(val newMediaId: String?, val newPositionMs: Long)
 
   private class AudioPipelineObserver : AnalyticsListener {
     val audioTrackInitializedCount = AtomicInteger(0)
