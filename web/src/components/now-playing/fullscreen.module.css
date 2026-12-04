@@ -578,6 +578,11 @@ a.actTitle:hover { text-decoration: underline; }
   font-variant-numeric: tabular-nums;
 }
 .actButtons { display: flex; flex-shrink: 0; align-items: center; }
+/* A touch target reaches 44px, past the narrow buttons: keep it inside the row,
+   or the list scrolls sideways. */
+@media (hover: none), (pointer: coarse) {
+  .actButtons { padding-inline-end: 6px; }
+}
 .pick {
   display: inline-flex;
   flex-shrink: 0;
@@ -605,20 +610,33 @@ a.actTitle:hover { text-decoration: underline; }
 
 /* A narrow stage: the headliner leads the bill, and both scroll as one. */
 @container programme (max-width: 760px) {
-  .runningOrder { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  /* The end padding keeps the poster type clear of an overlaid scrollbar. */
+  .runningOrder { display: block; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: 10px; }
   .acts { overflow: visible; }
   .headliner { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: 1.2em; }
-  .headlinerSleeve { grid-column: 1; grid-row: 1; width: 100%; margin-left: 0.3em; align-self: center; }
+  /* Room for the outline and the tilt, which the scroller would cut off. */
+  .headlinerSleeve { grid-column: 1; grid-row: 1; width: calc(100% - 1em); margin-left: 0; place-self: center; }
   .headlinerType { grid-column: 2; grid-row: 1; height: min(40cqw, 11em); }
   .headlinerLine { grid-column: 1 / -1; grid-row: 2; }
   .act { grid-template-columns: 3.1em minmax(0, 1fr) auto; column-gap: 0.6em; padding-inline: 0.1em; }
   .actNumber, .act > div > .actDuration { display: none; }
 }
 
-/* A wide but low stage (a phone held sideways): a smaller sleeve beside the title. */
-@container programme (min-width: 761px) and (max-height: 330px) {
-  .headliner { padding-top: 0.6em; gap: 0.4em; }
-  .headlinerSleeve { display: none; }
+/* A low stage (a phone held sideways): the headliner is one row on top of the
+   bill, and both scroll as one. */
+@container programme (max-height: 300px) {
+  .programmeHead { padding-bottom: 0.3em; border-bottom-width: 2px; }
+  .pill { min-height: 34px; }
+  .runningOrder { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .acts { overflow: visible; }
+  /* One line, so the whole headliner fits the first view and its title stays large. */
+  .headliner { display: grid; grid-template-columns: 4em minmax(0, 3fr) minmax(0, 2fr); align-items: center; column-gap: 1.1em; padding: 0.5em 0 0.3em 0.3em; }
+  .headlinerSleeve { grid-column: 1; width: 4em; margin-left: 0; }
+  .headlinerType { grid-column: 2; height: 4em; }
+  .headlinerLine { grid-column: 3; min-width: 0; }
+  .headlinerLine p { font-size: 1.05em; }
+  .silence { height: auto; }
+  .silence .headlinerType { height: 4em; }
 }
 
 /* ---- Party ------------------------------------------------------------ */
