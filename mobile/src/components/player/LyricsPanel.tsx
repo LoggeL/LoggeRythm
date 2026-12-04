@@ -46,11 +46,13 @@ import {
   lyricLineKey,
   lyricsFollowTarget,
   lyricsSourceKind,
+  needsWordTimings,
   resolveLyricsTranslation,
   resolveLyricsVisualState,
   type LyricsFollowIdentity,
   type LyricsTranslationView,
 } from '../../screens/lyricsModel';
+import { getConnectivitySnapshot, subscribeConnectivity } from '../../connectivity/store';
 
 const EMPTY_LINES: readonly LyricsLine[] = Object.freeze([]);
 const TRANSLATION_OFF: LyricsTranslationView = Object.freeze({ status: 'off', translations: null });
@@ -139,6 +141,11 @@ export interface LyricsPanelViewProps {
   onToggleTranslation?: () => void;
   translation?: LyricsTranslationView;
   onRetryTranslation?: () => void;
+  /** Word times for the shown provider text are being computed. */
+  wordsPending?: boolean;
+  /** Why the word times could not be computed; the text stays line-timed. */
+  wordsError?: string | null;
+  onRetryWords?: () => void;
   onScrollToIndexFailed?: (info: {
     index: number;
     highestMeasuredFrameIndex: number;
@@ -489,6 +496,9 @@ export function LyricsPanelView({
   onToggleTranslation,
   translation = TRANSLATION_OFF,
   onRetryTranslation,
+  wordsPending = false,
+  wordsError = null,
+  onRetryWords,
   onScrollToIndexFailed,
 }: LyricsPanelViewProps) {
   const selection = selectionMode?.selection ?? null;
@@ -508,6 +518,9 @@ export function LyricsPanelView({
   const isSynced = response?.synced === true;
   const isInstrumental = response?.instrumental === true;
   const hasWordTimings = isSynced && lines.some((line) => (line.words?.length ?? 0) > 0);
+  const alignment = isSynced ? response?.word_alignment : undefined;
+  const partlyWordTimed =
+    alignment !== undefined && alignment.aligned_lines < alignment.text_lines;
   const provider = response === undefined ? null : sourceLabel(response);
   const showSyncAction =
     !selecting
@@ -567,7 +580,20 @@ export function LyricsPanelView({
               />
             )}
             {hasWordTimings ? (
-              <Badge testID="lyrics-karaoke" label={wave2Strings.lyrics.karaokeBadge} />
+              <Badge
+                testID="lyrics-karaoke"
+                label={
+                  partlyWordTimed
+                    ? wave2Strings.lyrics.wordLines(alignment.aligned_lines, alignment.text_lines)
+                    : wave2Strings.lyrics.karaokeBadge
+                }
+              />
+            ) : alignment !== undefined ? (
+              <Badge
+                testID="lyrics-line-by-line"
+                label={wave2Strings.lyrics.lineByLine}
+                tone="secondary"
+              />
             ) : null}
             {response.ai_generated ? (
               <Badge testID="lyrics-ai-generated" label={strings.player.lyrics.aiGenerated} />
@@ -763,6 +789,30 @@ export function LyricsPanelView({
         />
       ) : null}
 
+      {wordsPending ? (
+        <AppText
+          testID="lyrics-words-pending"
+          accessibilityRole="progressbar"
+          accessibilityLabel={wave2Strings.lyrics.wordsPending}
+          accessibilityLiveRegion="polite"
+          variant="caption"
+          color="secondary"
+          align="center"
+          style={styles.status}
+        >
+          {wave2Strings.lyrics.wordsPending}
+        </AppText>
+      ) : null}
+
+      {wordsError !== null && onRetryWords !== undefined ? (
+        <CachedNotice
+          testID="lyrics-words-error"
+          message={wave2Strings.lyrics.wordsFailed(wordsError)}
+          retryBusy={false}
+          onRetry={onRetryWords}
+        />
+      ) : null}
+
       {translation.status === 'loading' ? (
         <AppText
           testID="lyrics-translating"
@@ -872,7 +922,32 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   const query = variant === 'ai' ? ai : standard;
   const showingStandardForAi = variant === 'ai' && !!standard.data?.lines?.length &&
     !ai.data?.lines?.length && !ai.data?.instrumental;
-  const response = showingStandardForAi ? standard.data : query.data;
+  // The server transcribes the track once to time the provider's words.
+  const connectivity = useSyncExternalStore(
+    subscribeConnectivity,
+    getConnectivitySnapshot,
+    getConnectivitySnapshot,
+  );
+  const wantWords =
+    variant === 'default' && DEEZER_TRACK_ID.test(track.id) && needsWordTimings(standard.data);
+  const words = useQuery({
+    ...musicQueries.lyrics(track.artist, track.title, track.id, 'words', lookup),
+    enabled: wantWords && connectivity.status !== 'offline',
+  });
+  const wordTimed = wantWords && words.data?.lines?.length ? words.data : undefined;
+  const response = showingStandardForAi ? standard.data : (wordTimed ?? query.data);
+  const wordsPending = wantWords && words.isFetching;
+  const wordsError =
+    !wantWords || words.isFetching || !words.error
+      ? null
+      : words.error instanceof Error
+        ? words.error.message
+        : String(words.error);
+  useEffect(() => {
+    if (wordsError !== null) {
+      console.error(`[LoggeRythm] Word timing for track ${track.id} failed: ${wordsError}`);
+    }
+  }, [track.id, wordsError]);
   const reducedMotion = useReducedMotion();
   const isSynced = response?.synced === true;
   const lines = response?.lines ?? EMPTY_LINES;
@@ -1082,6 +1157,10 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
     void query.refetch();
   }, [query]);
 
+  const handleRetryWords = useCallback(() => {
+    void words.refetch();
+  }, [words]);
+
   const handleScrollFailure = useCallback(
     (info: { index: number; averageItemLength: number }) => {
       // Variable lyric line heights can be unmeasured on first render. Move to
@@ -1119,6 +1198,9 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       onToggleTranslation={canTranslate ? handleToggleTranslation : undefined}
       translation={translation}
       onRetryTranslation={handleRetryTranslation}
+      wordsPending={wordsPending}
+      wordsError={wordsError}
+      onRetryWords={handleRetryWords}
       onScrollToIndexFailed={handleScrollFailure}
     />
   );

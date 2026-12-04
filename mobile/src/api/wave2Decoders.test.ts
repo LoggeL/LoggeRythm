@@ -38,6 +38,17 @@ describe('Wave 2 API decoders', () => {
     ).toThrow(/Deezer ID/);
   });
 
+  it('decodes how much provider text was word-timed and rejects a broken count', () => {
+    const payload = { lines: [], synced: true, source: 'lrclib', ai_generated: false };
+    expect(
+      decodeLyricsResponse({ ...payload, word_alignment: { aligned_lines: 3, text_lines: 5 } })
+        .word_alignment,
+    ).toEqual({ aligned_lines: 3, text_lines: 5 });
+    expect(decodeLyricsResponse({ ...payload, word_alignment: null }).word_alignment).toBeUndefined();
+    expect(() => decodeLyricsResponse({ ...payload, word_alignment: { aligned_lines: 3 } }))
+      .toThrow(/word_alignment\.text_lines/);
+  });
+
   it('decodes word-level karaoke lyrics and instrumental flag', () => {
     const karaoke = decodeLyricsResponse({
       lines: [

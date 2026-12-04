@@ -1073,6 +1073,14 @@ export function decodeLyricsResponse(value: unknown): LyricsResponse {
   if ('instrumental' in source && source.instrumental !== undefined) {
     result.instrumental = boolean(source.instrumental, 'LyricsResponse.instrumental');
   }
+  if (source.word_alignment !== undefined && source.word_alignment !== null) {
+    const path = 'LyricsResponse.word_alignment';
+    const alignment = object(source.word_alignment, path);
+    result.word_alignment = {
+      aligned_lines: nonNegativeNumber(alignment.aligned_lines, `${path}.aligned_lines`),
+      text_lines: nonNegativeNumber(alignment.text_lines, `${path}.text_lines`),
+    };
+  }
   const cached = optionalTrue(source, 'cached', 'LyricsResponse');
   return cached === undefined ? result : { ...result, cached };
 }

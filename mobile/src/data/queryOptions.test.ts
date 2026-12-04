@@ -691,6 +691,25 @@ describe('music query options', () => {
     expect(getRadio).toHaveBeenCalledWith('42', controller.signal);
   });
 
+  it('never answers a word-timing request from the offline copy', async () => {
+    offlineLyricsMocks.scope = 'https://music.example.test::user:7';
+    offlineLyricsMocks.readOfflineLyrics.mockReset();
+
+    try {
+      const getLyrics = vi.fn();
+      const queries = createMusicQueryOptions({ getLyrics } as unknown as MusicRepository);
+      const option = queries.lyrics('Artist', 'Title', '42', 'words');
+      expect(option.queryKey).toEqual(['music', 'lyrics', 'Artist', 'Title', '42', 'words']);
+
+      const offline = new ApiError(0, '', 'Network offline');
+      getLyrics.mockRejectedValueOnce(offline);
+      await expect(option.queryFn!(queryContext(new AbortController().signal))).rejects.toBe(offline);
+      expect(offlineLyricsMocks.readOfflineLyrics).not.toHaveBeenCalled();
+    } finally {
+      offlineLyricsMocks.scope = null;
+    }
+  });
+
   it('falls back to offline lyrics only on transport failures, never on 401/403 or abort', async () => {
     const cached = { lines: [{ t: 1, text: 'Cached' }], synced: true, source: 'lrclib', ai_generated: false, cached: true };
     offlineLyricsMocks.scope = 'https://music.example.test::user:7';

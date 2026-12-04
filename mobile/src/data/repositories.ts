@@ -81,6 +81,7 @@ import * as savedAlbumsApi from './savedAlbums';
 import type { SavedAlbum } from './savedAlbums';
 import type {
   LyricsLookupOptions,
+  LyricsRequestVariant,
   LyricsVariant,
   MeUpdateRequest,
   PartyCreateRequest,
@@ -140,7 +141,7 @@ export interface CatalogRepository {
     title: string,
     deezerId?: DeezerId,
     signal?: AbortSignal,
-    variant?: LyricsVariant,
+    variant?: LyricsRequestVariant,
     options?: LyricsLookupOptions,
   ): Promise<LyricsResponse>;
   getLyricsTranslation(

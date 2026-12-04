@@ -747,17 +747,20 @@ export function getDeezerPlaylist(
 }
 
 export type LyricsVariant = 'default' | 'ai';
+/** `words` is the default text with a transcription's word times under it. */
+export type LyricsRequestVariant = LyricsVariant | 'words';
 
 export function getLyrics(
   artist: string,
   title: string,
   deezerId?: DeezerId,
   signal?: AbortSignal,
-  variant?: LyricsVariant,
+  variant?: LyricsRequestVariant,
   options?: LyricsLookupOptions,
 ): Promise<LyricsResponse> {
   const track = deezerId === undefined ? '' : `&deezer_id=${encodeURIComponent(deezerId)}`;
-  const variantQuery = variant === 'ai' ? '&variant=ai' : '';
+  const variantQuery =
+    variant === undefined || variant === 'default' ? '' : `&variant=${variant}`;
   const albumQuery =
     options?.album !== undefined && options.album.trim().length > 0
       ? `&album=${encodeURIComponent(options.album.trim())}`

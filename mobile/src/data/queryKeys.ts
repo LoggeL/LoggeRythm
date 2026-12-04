@@ -82,15 +82,20 @@ export const queryKeys = {
     importJob: (scope: QueryScope, id: string) =>
       [...queryKeys.external.importJobs(scope), scalar(id, 'import job id')] as const,
   },
-  lyrics: (artist: string, title: string, deezerId?: DeezerId, variant?: 'default' | 'ai') =>
-    variant === 'ai'
+  lyrics: (
+    artist: string,
+    title: string,
+    deezerId?: DeezerId,
+    variant?: 'default' | 'ai' | 'words',
+  ) =>
+    variant === 'ai' || variant === 'words'
       ? ([
           ...root,
           'lyrics',
           scalar(artist, 'lyrics artist'),
           scalar(title, 'lyrics title'),
           deezerId === undefined ? null : scalar(deezerId, 'lyrics track id'),
-          'ai',
+          variant,
         ] as const)
       : ([
           ...root,
