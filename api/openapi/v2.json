@@ -17378,7 +17378,7 @@
             "required": false,
             "schema": {
               "default": "default",
-              "pattern": "^(default|ai)$",
+              "pattern": "^(default|ai|words)$",
               "title": "Variant",
               "type": "string"
             }

@@ -321,6 +321,8 @@ export interface LyricsResponse {
   ai_generated?: boolean;
   cached?: boolean;
   instrumental?: boolean;
+  /** Set once provider lines were checked against a transcription for word times. */
+  word_alignment?: { aligned_lines: number; text_lines: number };
 }
 
 export type LyricsTranslationLanguage = "de" | "en" | "es" | "fr" | "it" | "pt" | "nl" | "pl" | "tr";

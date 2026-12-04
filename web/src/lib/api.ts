@@ -613,7 +613,7 @@ export const api = {
     artist: string,
     title: string,
     deezerId?: string,
-    variant?: "ai",
+    variant?: "ai" | "words",
     options?: { album?: string; duration_sec?: number },
   ) => {
     const parts = [

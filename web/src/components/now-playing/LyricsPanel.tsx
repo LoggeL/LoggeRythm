@@ -6,6 +6,7 @@ import { useLyrics } from "@/hooks/useLyrics";
 import { useLyricsTranslation } from "@/hooks/useLyricsTranslation";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
+import WordTimingStatus from "@/components/WordTimingStatus";
 import { countInDots, posterWords, sungUntil } from "@/lib/poster";
 import type { Track } from "@/types";
 import InkedWord from "./InkedWord";
@@ -28,7 +29,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
     album: track.album,
     duration_sec: track.duration_sec,
   });
-  const { lines, active, hasTimedLines, hasWordTimings, instrumental } = lyrics;
+  const { lines, active, hasTimedLines, instrumental } = lyrics;
   const { scrollRef, activeRef, userScrolled, resumeSync } = useActiveLineScroll(active, lines.length);
   const showLines = !instrumental && lines.length > 0 && !lyrics.isError;
   const [translateOn, setTranslateOn] = useState(false);
@@ -56,11 +57,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
         <h2 className="sr-only">Songtext</h2>
         <LyricsVariantToggle lyrics={lyrics} />
         {showLines && !hasTimedLines && <span className={`${PILL} border-white/14 text-foreground/85`}>Nicht synchronisiert</span>}
-        {showLines && hasTimedLines && (
-          <span className={`${PILL} ${hasWordTimings ? "border-accent/45 text-accent-soft" : "border-white/14 text-foreground/85"}`}>
-            {hasWordTimings ? "Wort für Wort" : "Zeile für Zeile"}
-          </span>
-        )}
+        {showLines && hasTimedLines && <WordTimingStatus lyrics={lyrics} />}
         {showLines && translation.available && (
           <button
             type="button"

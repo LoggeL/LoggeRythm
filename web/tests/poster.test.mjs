@@ -85,3 +85,11 @@ test("sungUntil knows the end of a sung line only from its word timings", () => 
   assert.equal(poster.sungUntil({ t: 4, text: "line only" }), null);
   assert.equal(poster.sungUntil({ t: 9, text: "" }), 9);
 });
+
+test("a line takes over with its first heard word, but at most a second early", () => {
+  const line = (...starts) => ({ t: 10, text: "a", words: starts.map((t) => ({ t, end: t + 0.2, text: "a" })) });
+  assert.equal(poster.lineStartsAt({ t: 10, text: "a" }), 10);
+  assert.equal(poster.lineStartsAt(line(9.6)), 9.6);
+  assert.equal(poster.lineStartsAt(line(10.4)), 10);
+  assert.equal(poster.lineStartsAt(line(6.5)), 9);
+});

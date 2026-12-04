@@ -7,6 +7,7 @@ import { readOfflineLyrics } from "@/lib/offlineLyrics";
 import { useMe } from "@/hooks/useAuth";
 import { usePlayerStore } from "@/store/player";
 import { findLyricsSuspicion } from "@/lib/lyricsQuality";
+import { lineStartsAt } from "@/lib/poster";
 import type { LyricsLine, LyricsResponse } from "@/types";
 
 export type LyricsVariant = "normal" | "ai";
@@ -33,6 +34,13 @@ export interface LyricsData {
   hasTimedLines: boolean;
   /** True when any line carries word-by-word karaoke timestamps. */
   hasWordTimings: boolean;
+  /** How many lines of the provider text got word times, once checked. */
+  wordAlignment: LyricsResponse["word_alignment"] | null;
+  /** Word times for the provider text are being computed. */
+  wordsLoading: boolean;
+  /** Why the word times could not be computed; the text stays line-timed. */
+  wordsError: Error | null;
+  retryWords: () => void;
   /** True when lrclib explicitly identified this track as instrumental. */
   instrumental: boolean;
   /** Provider source label (e.g. "lrclib", "lrclib-plain", "groq-word-v4"). */
@@ -125,10 +133,29 @@ export function useLyrics(
     retry: false,
   });
 
+  // Provider lyrics are timed line by line only. The server puts the word times
+  // of a transcription under them, unless it already did.
+  const wantWords =
+    !offlineMode && !instrumental && !!trackId && !normalIsAi && !wantAi &&
+    data?.synced === true && normalLines.length > 0 && !data.word_alignment;
+  const wordsQuery = useQuery({
+    queryKey: ["lyrics", String(trackId), "words"],
+    queryFn: () =>
+      api.lyrics(artist, title, String(trackId), "words", {
+        album: options?.album,
+        duration_sec: effectiveDuration,
+      }),
+    enabled: wantWords,
+    staleTime: 3600_000,
+    retry: false,
+  });
+
   const aiLines = aiQuery.data?.lines ?? [];
   const aiReady = wantAi && aiLines.length > 0;
-  const activePayload = aiReady ? aiQuery.data : data;
-  const lines = aiReady ? aiLines : normalLines;
+  const wordsReady = wantWords && !!wordsQuery.data?.lines?.length;
+  const providerPayload = wordsReady ? wordsQuery.data : data;
+  const activePayload = aiReady ? aiQuery.data : providerPayload;
+  const lines = aiReady ? aiLines : wordsReady ? (wordsQuery.data?.lines ?? []) : normalLines;
   const variant: LyricsVariant = aiReady || normalIsAi ? "ai" : "normal";
 
   const syncedFlag = activePayload?.synced;
@@ -140,7 +167,7 @@ export function useLyrics(
   let active = -1;
   if (hasTimedLines) {
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].t <= currentTime + 0.15) active = i;
+      if (lineStartsAt(lines[i]) <= currentTime + 0.15) active = i;
       else break;
     }
   }
@@ -150,6 +177,10 @@ export function useLyrics(
     active,
     hasTimedLines,
     hasWordTimings,
+    wordAlignment: activePayload?.word_alignment ?? null,
+    wordsLoading: wantWords && wordsQuery.isFetching,
+    wordsError: wantWords && !wordsQuery.isFetching ? wordsQuery.error : null,
+    retryWords: () => { void wordsQuery.refetch(); },
     instrumental,
     source: activePayload?.source ?? null,
     isLoading,

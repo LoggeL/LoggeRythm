@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import unittest
+
+from app.services.lyrics_alignment import align_words
+
+
+def heard(*words: tuple[str, float, float]) -> list[dict]:
+    return [{"words": [{"text": text, "t": t, "end": end} for text, t, end in words]}]
+
+
+def words(line: dict) -> list[tuple[str, float, float]]:
+    return [(word["text"], word["t"], word["end"]) for word in line["words"]]
+
+
+class AlignWordsTests(unittest.TestCase):
+    def test_words_keep_the_provider_spelling_and_take_the_heard_times(self) -> None:
+        lines = [{"t": 10.0, "text": "Über den Wolken, cryin'"}]
+        result, alignment = align_words(lines, heard(
+            ("uber", 9.8, 10.2), ("den", 10.2, 10.4),
+            ("Wolken", 10.5, 11.0), ("crying", 11.2, 11.9),
+        ))
+        self.assertEqual(words(result[0]), [
+            ("Über", 9.8, 10.2), ("den", 10.2, 10.4),
+            ("Wolken,", 10.5, 11.0), ("cryin'", 11.2, 11.9),
+        ])
+        self.assertEqual((result[0]["t"], result[0]["text"]), (10.0, lines[0]["text"]))
+        self.assertEqual(alignment, {"aligned_lines": 1, "text_lines": 1})
+        self.assertNotIn("words", lines[0])
+
+    def test_unheard_words_fill_the_gaps_between_heard_ones(self) -> None:
+        result, _ = align_words(
+            [{"t": 1.0, "text": "one two three four five six"},
+             {"t": 9.0, "text": ""}],
+            heard(("two", 2.0, 2.3), ("three", 2.3, 2.8), ("five", 4.0, 4.4)),
+        )
+        timed = words(result[0])
+        starts = [start for _, start, _ in timed]
+        self.assertEqual(starts, sorted(starts))
+        self.assertGreaterEqual(timed[0][1], 1.0)
+        self.assertEqual(timed[0][2], 2.0)
+        self.assertEqual(timed[3], ("four", 2.8, 4.0))
+        self.assertEqual(timed[5][1], 4.4)
+        self.assertGreater(timed[5][2], 4.4)
+        self.assertLessEqual(timed[5][2], 9.0)
+
+    def test_a_barely_heard_line_stays_line_timed(self) -> None:
+        result, alignment = align_words(
+            [{"t": 1.0, "text": "completely different screamed words"},
+             {"t": 5.0, "text": "this one is heard"},
+             {"t": 8.0, "text": ""}],
+            heard(("words", 3.0, 3.4), ("this", 5.0, 5.2), ("one", 5.2, 5.4),
+                  ("is", 5.4, 5.5), ("heard", 5.5, 6.0)),
+        )
+        self.assertNotIn("words", result[0])
+        self.assertIn("words", result[1])
+        self.assertEqual(result[2], {"t": 8.0, "text": ""})
+        self.assertEqual(alignment, {"aligned_lines": 1, "text_lines": 2})
+
+    def test_repeated_lines_take_their_own_occurrence(self) -> None:
+        lines = [{"t": t, "text": "never let go"} for t in (10.0, 13.0, 16.0)]
+        sung = [(word, t + i * 0.4, t + i * 0.4 + 0.3)
+                for t in (10.0, 13.0, 16.0)
+                for i, word in enumerate(("never", "let", "go"))]
+        result, alignment = align_words(lines, heard(*sung))
+        self.assertEqual([line["words"][0]["t"] for line in result], [10.0, 13.0, 16.0])
+        self.assertEqual(alignment["aligned_lines"], 3)
+
+    def test_the_same_words_far_from_their_line_do_not_count(self) -> None:
+        result, alignment = align_words(
+            [{"t": 100.0, "text": "never let go"}, {"t": 104.0, "text": ""}],
+            heard(("never", 10.0, 10.3), ("let", 10.4, 10.6), ("go", 10.7, 11.0)),
+        )
+        self.assertNotIn("words", result[0])
+        self.assertEqual(alignment, {"aligned_lines": 0, "text_lines": 1})
+
+    def test_a_transcription_without_vocals_times_nothing(self) -> None:
+        result, alignment = align_words([{"t": 1.0, "text": "hello"}], [])
+        self.assertEqual(result, [{"t": 1.0, "text": "hello"}])
+        self.assertEqual(alignment, {"aligned_lines": 0, "text_lines": 1})
+
+    def test_a_transcription_line_without_words_is_an_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no word timings"):
+            align_words([{"t": 1.0, "text": "hello"}], [{"t": 1.0, "text": "hello"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
