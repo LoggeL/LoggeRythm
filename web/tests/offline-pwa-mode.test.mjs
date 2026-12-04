@@ -236,3 +236,49 @@ test("sw.js networkFirstNav caches per-route shells without clobbering '/' and f
   const otherOffline = await sw.dispatchFetch(navReq("https://music.example/album/123"));
   assert.equal(await otherOffline.text(), "<html>page:/</html>");
 });
+
+const COVER = "https://cdn.example/images/cover/abc/1000x1000-000000-80-0-0.jpg";
+
+/** Node cannot build an opaque response; this has what the worker looks at. */
+function opaqueCover() {
+  const response = { type: "opaque", ok: false, status: 0, clone: () => response };
+  return response;
+}
+
+/** A CDN as the browser sees it: opaque for `<img>`, readable for `crossOrigin="anonymous"`. */
+function coverCdn() {
+  const cdn = { online: true, asked: [] };
+  cdn.fetchImpl = async (request) => {
+    cdn.asked.push(request.mode);
+    if (!cdn.online) throw new TypeError("Failed to fetch");
+    if (request.mode === "no-cors") return opaqueCover();
+    const response = { type: "cors", ok: true, status: 200, clone: () => response };
+    return response;
+  };
+  return cdn;
+}
+
+test("sw.js never answers a CORS cover request with an opaque copy", async () => {
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
+
+  // A thumbnail shows the cover first, then the dot raster reads its pixels.
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "cors" }))).type, "cors");
+  assert.deepEqual(cdn.asked, ["no-cors", "cors"]);
+
+  // The readable copy replaces the opaque one and serves both kinds from then on.
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "cors");
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "cors" }))).type, "cors");
+  assert.deepEqual(cdn.asked, ["no-cors", "cors"]);
+});
+
+test("sw.js offline keeps showing a downloaded cover but reports that it cannot be read", async () => {
+  const cdn = coverCdn();
+  const sw = bootServiceWorker({ fetchImpl: cdn.fetchImpl });
+  await (await sw.caches.open("sf-img")).put(COVER, opaqueCover());
+  cdn.online = false;
+
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
+  assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "cors" }))).type, "error");
+});

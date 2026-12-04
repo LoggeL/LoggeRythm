@@ -77,13 +77,16 @@ self.addEventListener("fetch", (event) => {
 async function cacheFirst(req, cacheName) {
   const c = await caches.open(cacheName);
   const hit = await c.match(req);
-  if (hit) return hit;
+  // The cache matches by URL alone. A copy fetched for a plain <img> is opaque,
+  // and the browser rejects it for a crossOrigin request (dot raster, cover
+  // colours): such a request goes to the network and stores a readable copy.
+  if (hit && (hit.type !== "opaque" || req.mode === "no-cors")) return hit;
   try {
     const res = await fetch(req);
     if (res && (res.ok || res.type === "opaque")) c.put(req, res.clone());
     return res;
   } catch {
-    return hit || Response.error();
+    return Response.error();
   }
 }
 
