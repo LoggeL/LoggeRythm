@@ -319,6 +319,81 @@ test("a listening session survives a reload paused at its playhead", () => {
   assert.equal(state().isPlaying, false);
 });
 
+function reloadPage() {
+  const stored = JSON.parse(JSON.stringify(capturePlayerSession(state(), "7")));
+  usePlayerStore.setState(usePlayerStore.getInitialState(), true);
+  usePlayerStore.setState(restoredPlayerState(parsePlayerSession(stored)));
+}
+const originalIds = () => state().originalQueue.map((item) => item.id);
+
+test("after a reload songs can still be queued, played next and removed", () => {
+  state().playQueue([track(1), track(2), track(3)], 0, "Mix");
+  reloadPage();
+  state().addToQueue(track(8));
+  state().playNext(track(9));
+  assert.deepEqual(ids(), ["1", "9", "8", "2", "3"]);
+  state().addManyToQueue([track(10)]);
+  assert.deepEqual(ids(), ["1", "9", "8", "10", "2", "3"]);
+  state().removeFromQueue(4);
+  assert.deepEqual(ids(), ["1", "9", "8", "10", "3"]);
+  assert.deepEqual(originalIds(), ids());
+});
+
+test("after a reload a shuffled queue can be edited, replayed and unshuffled", () => {
+  state().playQueue([track(1), track(2), track(3), track(4), track(5)], 0, "Mix");
+  state().toggleShuffle();
+  state().jumpTo(2);
+  reloadPage();
+  state().jumpTo(1);
+  state().playNext(track(9));
+  assert.equal(ids()[2], "9");
+  state().toggleShuffle();
+  assert.deepEqual(state().queue.slice(2).filter((item) => item.id !== "9").map((item) => item.id),
+    originalIds().filter((id) => id !== "9" && !ids().slice(0, 2).includes(id)));
+});
+
+test("after a reload a song that is queued twice keeps both entries addressable", () => {
+  state().playQueue([track(1), track(2)], 0, "Mix");
+  state().playNext(track(1));
+  state().addToQueue(track(1));
+  state().jumpTo(1);
+  reloadPage();
+  state().addToQueue(track(3));
+  assert.deepEqual(ids(), ["1", "1", "1", "3", "2"]);
+  assert.deepEqual(originalIds(), ids());
+  state().removeFromQueue(2);
+  assert.deepEqual(originalIds(), ["1", "1", "3", "2"]);
+});
+
+test("a queue edit that fails is named on screen and still throws", () => {
+  state().playQueue([track(1), track(2)]);
+  usePlayerStore.setState({ originalQueue: [track(1), track(2)] });
+  for (const edit of [
+    () => state().addToQueue(track(3)),
+    () => state().playNext(track(3)),
+    () => state().addManyToQueue([track(3)]),
+  ]) {
+    useToastStore.setState({ toasts: [] });
+    assert.throws(edit, /does not contain the active queue item/);
+    assert.deepEqual(useToastStore.getState().toasts.map((item) => item.kind), ["error"]);
+    assert.match(useToastStore.getState().toasts[0].message, /Warteschlange nicht geändert/);
+  }
+  assert.deepEqual(ids(), ["1", "2"]);
+});
+
+test("a stored session whose two queue orders hold different songs fails loudly", () => {
+  state().playQueue([track(1), track(2)]);
+  const stored = JSON.parse(JSON.stringify(capturePlayerSession(state(), "7")));
+  assert.throws(
+    () => parsePlayerSession({ ...stored, originalQueue: [track(1), track(5)] }),
+    /sf_player_session.*originalQueue/,
+  );
+  assert.throws(
+    () => parsePlayerSession({ ...stored, originalQueue: [track(1)], originalOrigins: ["context"] }),
+    /sf_player_session.*originalQueue/,
+  );
+});
+
 test("an idle player restores to an idle player, and a party queue is never captured", () => {
   const idle = restoredPlayerState(parsePlayerSession(JSON.parse(JSON.stringify(capturePlayerSession(state(), "7")))));
   assert.equal(idle.index, -1);

@@ -20,6 +20,7 @@ import {
 } from "./queuePolicy";
 
 import { buildSmartShuffleQueue, SmartShuffleUnavailableError } from "@/lib/smartShuffle";
+import { toast } from "@/store/toast";
 
 export type { QueueOrigin } from "./queuePolicy";
 export type {
@@ -101,6 +102,16 @@ export function assertStoredTracks(source: string, value: unknown, expected: str
     ) {
       throw new Error(`Lokale Daten "${source}": Titel an Position ${index + 1} hat ein ungültiges Format.`);
     }
+  }
+}
+
+/** A failed queue edit must not look like an ignored click: name it, then rethrow. */
+function reportQueueFailure(edit: () => void): void {
+  try {
+    edit();
+  } catch (cause) {
+    toast.error(`Warteschlange nicht geändert: ${cause instanceof Error ? cause.message : String(cause)}`);
+    throw cause;
   }
 }
 
@@ -731,13 +742,13 @@ export const usePlayerStore = create<PlayerState>()(
           get().playTrack(track);
           return;
         }
-        set((s) => {
+        reportQueueFailure(() => set((s) => {
           const next = insertManualItem(s, { ...track }, "tail");
           return {
             ...next,
             ...reconcileTransitionPatch(s, next),
           };
-        });
+        }));
       },
 
       addManyToQueue: (tracks, context) => {
@@ -756,7 +767,7 @@ export const usePlayerStore = create<PlayerState>()(
           get().playQueue(tracks, 0, context);
           return;
         }
-        set((s) => {
+        reportQueueFailure(() => set((s) => {
           let nextState = {
             queue: s.queue,
             origins: s.origins,
@@ -772,7 +783,7 @@ export const usePlayerStore = create<PlayerState>()(
             ...nextState,
             ...reconcileTransitionPatch(s, nextState),
           };
-        });
+        }));
       },
 
       playNext: (track) => {
@@ -791,13 +802,13 @@ export const usePlayerStore = create<PlayerState>()(
           get().playTrack(track);
           return;
         }
-        set((s) => {
+        reportQueueFailure(() => set((s) => {
           const next = insertManualItem(s, { ...track }, "next");
           return {
             ...next,
             ...reconcileTransitionPatch(s, next),
           };
-        });
+        }));
       },
 
       removeFromQueue: (i) => {

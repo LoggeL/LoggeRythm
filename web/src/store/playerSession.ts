@@ -83,6 +83,32 @@ function assertOrigins(
   }
 }
 
+/**
+ * `queue` and `originalQueue` are two orders of the same entries, and the queue
+ * engine tells entries apart by object identity. JSON writes every entry once
+ * per list, so reading has to join the two copies again. Identical entries (the
+ * same song queued twice) pair up in order of appearance.
+ */
+function joinOriginalQueue(queue: Track[], originalQueue: Track[]): Track[] {
+  if (originalQueue.length !== queue.length) {
+    throw invalid(`"originalQueue" hat ${originalQueue.length} Titel, "queue" hat ${queue.length}.`);
+  }
+  const unclaimed = new Map<string, Track[]>();
+  for (const track of queue) {
+    const key = JSON.stringify(track);
+    const copies = unclaimed.get(key);
+    if (copies) copies.push(track);
+    else unclaimed.set(key, [track]);
+  }
+  return originalQueue.map((track, position) => {
+    const entry = unclaimed.get(JSON.stringify(track))?.shift();
+    if (!entry) {
+      throw invalid(`"originalQueue" enthält an Position ${position + 1} einen Titel, der in "queue" fehlt.`);
+    }
+    return entry;
+  });
+}
+
 /** Validates a stored snapshot. Corrupt data throws; it is never repaired or ignored. */
 export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -117,7 +143,7 @@ export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
     userId: raw.userId,
     queue,
     origins,
-    originalQueue,
+    originalQueue: joinOriginalQueue(queue, originalQueue),
     originalOrigins,
     queueContext,
     index,
