@@ -18,8 +18,11 @@ gradle=(
 # time real playback, and in one shared run the release build (Kotlin, R8) kept compiling
 # next to them on the same machine. gradle-cache-seed.yml seeds the tasks of the first run.
 # This job builds nothing else, so the app needs no clean first.
+# The hostile-controller helper app is an androidTestUtil of the tests: only the connected
+# task depends on it, assembleDebugAndroidTest does not build it.
 "${gradle[@]}" \
   :loggerythm_player-native:assembleDebugAndroidTest \
+  :loggerythm_player-hostile-controller:assembleDebug \
   :app:assembleRelease
 
 "${gradle[@]}" :loggerythm_player-native:connectedDebugAndroidTest
