@@ -160,6 +160,7 @@ Server responses: 401 stops until the next sign-in; 403 means the server has con
 | --- | --- |
 | `smart-speed-unsupported` | Speed, pitch or skip-silence is not the default |
 | `smart-deck-not-ready` | B is not READY 1 s after `startAt`, or, when B was only requested later (playback started or was sought close to the end of A), 2.5 s after that request |
+| `smart-ended-before-fade` | B was requested, but A ended and Media3 advanced before the fade was armed (B was not ready in time and the `smart-deck-not-ready` deadline lay past the end of A, or the monitor did not get to arm). Detail: `requested_at_ms`, `remaining_at_request_ms`, `since_request_wall_ms`, `planned_start_ms`, `fade_ms`, `outgoing_duration_ms`, `undisturbed_from_ms`, `deck_state`. Not recorded when a seek, skip, play/pause, focus suppression, queue, repeat, shuffle, speed or crossfade setting change, sleep timer, DJ claim or gapless album left A less than 2.5 s from there |
 | `smart-deck-error` | The deck player failed |
 | `smart-deck-ended` | The deck player ended |
 | `smart-session-changed` | The audio session changed |

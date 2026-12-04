@@ -3,6 +3,7 @@ package top.logge.loggerythm.player
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -10,7 +11,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.util.concurrent.ExecutorService
@@ -210,6 +213,82 @@ internal class LoggeRythmSelfSeekTracker {
 }
 
 /**
+ * Remembers the deck request until the fade is armed or declined. When A ends first, Media3 advances
+ * on its own and the crossfade is lost; [onAutoTransition] turns that into the failure to record.
+ * A deck that is only ready after A's end never reaches `smart-deck-not-ready` when that deadline
+ * lies past A's end (a late request, a short fade, a stalled monitor).
+ *
+ * User actions (and anything else that rules the crossfade out) call [interrupted], which drops the
+ * request. A later loss counts only if A still had [MIN_UNDISTURBED_MS] left from there: a seek or
+ * queue change right at A's end leaves no time to prepare and is no failure.
+ */
+internal class LoggeRythmPendingFade {
+  data class Request(
+    val sourceMediaId: String,
+    val targetMediaId: String,
+    val positionMs: Long,
+    val outgoingDurationMs: Long,
+    val startAtMs: Long,
+    val fadeMs: Long,
+    val realtimeMs: Long,
+  )
+
+  data class Missed(val request: Request, val failure: LoggeRythmSmartHandoff.Failure)
+
+  private var request: Request? = null
+  /** A's position from which playback went on undisturbed: the last seek, resume, queue change... */
+  private var undisturbedFromMs = 0L
+
+  fun requested(next: Request) {
+    request = next
+  }
+
+  /** The fade is armed, or the transition was declined with a record of its own. */
+  fun settled() {
+    request = null
+  }
+
+  fun interrupted(positionMs: Long) {
+    request = null
+    undisturbedFromMs = positionMs.coerceAtLeast(0L)
+  }
+
+  /** The current item ended on its own and [toMediaId] began. Null: nothing was lost. */
+  fun onAutoTransition(fromMediaId: String?, toMediaId: String?, deckState: Int?, realtimeMs: Long): Missed? {
+    val pending = request
+    val from = undisturbedFromMs
+    interrupted(0L) // the next item starts here
+    if (pending == null || pending.sourceMediaId != fromMediaId || pending.targetMediaId != toMediaId) return null
+    if (pending.outgoingDurationMs - from < MIN_UNDISTURBED_MS) return null
+    val remainingMs = pending.outgoingDurationMs - pending.positionMs
+    return Missed(
+      pending,
+      LoggeRythmSmartHandoff.Failure(
+        "smart-ended-before-fade",
+        "A ended before the fade was armed: the deck was requested at ${pending.positionMs} ms with " +
+          "$remainingMs ms of A left (planned start ${pending.startAtMs} ms, deck state $deckState)",
+        mapOf(
+          "requested_at_ms" to pending.positionMs,
+          "remaining_at_request_ms" to remainingMs,
+          "since_request_wall_ms" to realtimeMs - pending.realtimeMs,
+          "planned_start_ms" to pending.startAtMs,
+          "fade_ms" to pending.fadeMs,
+          "outgoing_duration_ms" to pending.outgoingDurationMs,
+          "undisturbed_from_ms" to from,
+          "deck_state" to deckState,
+        ),
+      ),
+    )
+  }
+
+  companion object {
+    /** As long as a late-requested deck gets before it counts as not ready. */
+    const val MIN_UNDISTURBED_MS =
+      LoggeRythmCrossfadePlanner.PREPARE_LEAD_MS + LoggeRythmCrossfadePlanner.DECK_READY_GRACE_MS
+  }
+}
+
+/**
  * Focus ducking reaches only the primary's channel (Media3 multiplies its AudioOutput volume; the
  * deck has no focus). The duck factor is the primary channel's base gain over the player volume;
  * it is taken only from a reading seen twice in a row, so the short lag between a player.volume
@@ -315,7 +394,8 @@ internal object LoggeRythmSmartEventPolicy {
 internal class LoggeRythmDualPlayerCrossfadeController(
   private val context: Context,
   private val primaryPlayer: ExoPlayer,
-  private val playerCache: LoggeRythmPlayerCache,
+  /** What the deck reads B through (the service: the playback cache). */
+  private val deckDataSourceFactory: () -> DataSource.Factory,
   private val audioAttributes: AudioAttributes,
   /** The primary's mixer channel; [primaryPlayer] was built with its renderers factory. */
   private val primaryAudio: LoggeRythmMixerPlayerAudio,
@@ -353,6 +433,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private var monitorScheduled = false
   private var released = false
   private val selfSeeks = LoggeRythmSelfSeekTracker()
+  private val pendingFade = LoggeRythmPendingFade()
   private val duckMirror = LoggeRythmDuckMirror()
   private var unexpectedDiscontinuity = false
   private var unexpectedDiscontinuityIsFailure = false
@@ -389,6 +470,12 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       newPosition: Player.PositionInfo,
       reason: Int,
     ) {
+      if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+        // before this batch's onEvents releases the deck
+        recordIfEndedBeforeFade(oldPosition.mediaItem?.mediaId, newPosition.mediaItem?.mediaId)
+      } else if (!LoggeRythmSmartEventPolicy.isFailureDiscontinuity(reason)) {
+        pendingFade.interrupted(newPosition.positionMs)
+      }
       val t = transition ?: return
       val ours = when {
         selfSeeks.consume(reason, newPosition.mediaItemIndex, newPosition.positionMs) -> true
@@ -410,6 +497,22 @@ internal class LoggeRythmDualPlayerCrossfadeController(
         if (LoggeRythmSmartEventPolicy.isFailureDiscontinuity(reason)) unexpectedDiscontinuityIsFailure = true
       }
     }
+
+    // Queue, mode, speed and play/pause changes; a rebuffer is not among them.
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+      // a source update (a duration becoming known) is not a queue change
+      if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) interruptPendingFade()
+    }
+
+    override fun onRepeatModeChanged(repeatMode: Int) = interruptPendingFade()
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = interruptPendingFade()
+
+    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = interruptPendingFade()
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = interruptPendingFade()
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = interruptPendingFade()
 
     override fun onEvents(player: Player, events: Player.Events) {
       if (released) return
@@ -479,6 +582,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   fun currentConfig(): LoggeRythmCrossfadeConfig = config
 
   fun setConfig(next: LoggeRythmCrossfadeConfig) {
+    // the settings sync pushes the same config again; only a change is the user's
+    if (next != config) interruptPendingFade()
     config = next
     if (!next.enabled) {
       abortTransition("disabled")
@@ -519,8 +624,14 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       }
       return
     }
-    if (!config.enabled || !primaryPlayer.isPlaying || isSleepFading() || sleepsAfterCurrentItem() || isTransitionClaimed()) {
+    if (!primaryPlayer.isPlaying) {
+      // a pause interrupts through the listener; a rebuffer keeps the pending fade
       releasePreparedDeck()
+      return
+    }
+    if (!config.enabled || isSleepFading() || sleepsAfterCurrentItem() || isTransitionClaimed()) {
+      releasePreparedDeck()
+      interruptPendingFade()
       return
     }
 
@@ -535,6 +646,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     if (playsAlbumGapless(currentItem.mediaId, nextItem.mediaId)) {
       // adjacent tracks of one album: Media3 plays them gapless, no crossfade
       releasePreparedDeck()
+      interruptPendingFade()
       return
     }
     val durationMs = primaryPlayer.duration
@@ -580,6 +692,17 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     if (preparedTargetIndex != nextIndex || preparedTargetMediaId != nextItem.mediaId) {
       prepareSecondary(nextIndex, nextItem, plan.incomingStartPositionMs)
       preparedAtPositionMs = positionMs
+      pendingFade.requested(
+        LoggeRythmPendingFade.Request(
+          sourceMediaId = currentItem.mediaId,
+          targetMediaId = nextItem.mediaId,
+          positionMs = positionMs,
+          outgoingDurationMs = durationMs,
+          startAtMs = plan.startAtMs,
+          fadeMs = plan.fadeDurationMs,
+          realtimeMs = SystemClock.elapsedRealtime(),
+        ),
+      )
     }
     if (positionMs >= plan.startAtMs - ARM_LEAD_MS) {
       arm(primaryPlayer.currentMediaItemIndex, currentItem, nextIndex, nextItem, plan, durationMs, positionMs)
@@ -686,6 +809,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     deck.volume = (incomingBase * duckMirror.factor).coerceIn(0f, 1f)
     deck.play()
     transition = Transition(gen, sourceIndex, currentItem.mediaId, nextIndex, nextItem.mediaId, incomingBase, handoff)
+    pendingFade.settled()
     Log.i(
       TAG,
       "Smart crossfade ${currentItem.mediaId} -> ${nextItem.mediaId}: fade over mixer frames " +
@@ -973,7 +1097,25 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private fun declineTransition(pair: Pair<String, String>, failure: LoggeRythmSmartHandoff.Failure) {
     record(pair.first, pair.second, failure, "plan")
     failedTransition = pair
+    pendingFade.settled()
     releasePreparedDeck()
+  }
+
+  private fun interruptPendingFade() = pendingFade.interrupted(primaryPlayer.currentPosition)
+
+  /** A ended on its own while the deck was requested and no fade armed: the crossfade is lost. */
+  private fun recordIfEndedBeforeFade(fromMediaId: String?, toMediaId: String?) {
+    if (isSleepFading()) {
+      interruptPendingFade()
+      return
+    }
+    val missed = pendingFade.onAutoTransition(
+      fromMediaId,
+      toMediaId,
+      deckState = secondaryPlayer?.playbackState,
+      realtimeMs = SystemClock.elapsedRealtime(),
+    ) ?: return
+    record(missed.request.sourceMediaId, missed.request.targetMediaId, missed.failure, "plan")
   }
 
   /** The deck failed (e.g. its rate differs from the running mix, which is never resampled). */
@@ -1003,6 +1145,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       declineTransition(source to target, failure)
     } else {
       record(source, target, failure, "prepare")
+      pendingFade.settled()
       releasePreparedDeck()
     }
   }
@@ -1039,7 +1182,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
 
   private fun ensureSecondaryPlayer(): ExoPlayer {
     secondaryPlayer?.let { return it }
-    val mediaSourceFactory = DefaultMediaSourceFactory(playerCache.playbackDataSourceFactory())
+    val mediaSourceFactory = DefaultMediaSourceFactory(deckDataSourceFactory())
     val audio = newDeckAudio()
     return ExoPlayer.Builder(context.applicationContext, audio.renderersFactory)
       .setMediaSourceFactory(mediaSourceFactory)
