@@ -64,7 +64,14 @@ from .routers import (
     stats,
     stream,
 )
-from .services import deezer_client, import_jobs, likes_dedup, radar_preload, storage
+from .services import (
+    cover_repair,
+    deezer_client,
+    import_jobs,
+    likes_dedup,
+    radar_preload,
+    storage,
+)
 from .services import diagnostics as diagnostics_service
 
 app = FastAPI(title="LoggeRythm API", version=API_VERSION)
@@ -492,6 +499,7 @@ def _startup() -> None:
     threading.Thread(target=_cleanup_loop, daemon=True).start()
     radar_preload.start()  # background worker that pre-caches new radar tracks
     likes_dedup.start()  # background worker that backfills ISRCs and merges duplicate likes
+    cover_repair.start()  # background lookup for missing or redirecting covers
     print("LoggeRythm API started: DB ready, Deezer session initialized.")
 
 
@@ -501,6 +509,7 @@ def _shutdown() -> None:
     # download in flight finishes its track (materialize publishes atomically).
     radar_preload.stop()
     likes_dedup.stop()
+    cover_repair.stop()
 
 
 @app.get("/")

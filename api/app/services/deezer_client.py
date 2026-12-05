@@ -652,6 +652,14 @@ _album_record_type_flights = SingleFlightTtlCache[str, str](
 )
 
 
+_ALBUM_COVER_TTL_SEC = 7 * 24 * 3600
+_album_cover_flights = SingleFlightTtlCache[str, str](
+    ttl_seconds=_ALBUM_COVER_TTL_SEC,
+    max_entries=4096,
+    max_inflight=64,
+)
+
+
 def _cache_track_detail_meta(
     track_id: str,
     detail: dict,
@@ -840,6 +848,29 @@ def album_record_type(album_id: str) -> str:
         return str(detail.get("record_type") or "").strip().lower()
 
     return _album_record_type_flights.get(aid, load)
+
+
+def album_cover(album_id: str) -> str:
+    """The CDN address of an album's artwork.
+
+    Not the ``/album/{id}/image`` address: that one answers with a redirect,
+    which the Android app does not follow.
+    """
+    aid = str(album_id).strip()
+
+    def load() -> str:
+        try:
+            detail = _public_get(f"/album/{aid}")
+        except DeezerClientError as e:
+            raise _rewrap_deezer_error(e, f"Could not load the cover of album {aid}") from e
+        cover = detail.get("cover_big")
+        if not isinstance(cover, str) or ".dzcdn.net/images/cover/" not in cover:
+            raise DeezerClientError(
+                f"Deezer album {aid} has no CDN cover address: cover_big={cover!r}"
+            )
+        return cover
+
+    return _album_cover_flights.get(aid, load)
 
 
 def _peek_album_record_type(album_id: str) -> str:

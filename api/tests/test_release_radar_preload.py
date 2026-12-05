@@ -526,17 +526,21 @@ class ApiLifecycleTests(unittest.TestCase):
             patch.object(main.diagnostics_service, "prune_all_expired", return_value=0),
             patch.object(main.likes_dedup, "start") as likes_dedup_start,
             patch.object(main.likes_dedup, "stop") as likes_dedup_stop,
+            patch.object(main.cover_repair, "start") as cover_repair_start,
+            patch.object(main.cover_repair, "stop") as cover_repair_stop,
             patch("threading.Thread") as cleanup_daemon,
             patch.object(main, "print", create=True),
         ):
             main._startup()
             cleanup_daemon.assert_called_once()
             likes_dedup_start.assert_called_once()
+            cover_repair_start.assert_called_once()
             # Running: an empty radar is accepted (nothing to queue).
             self.assertIsNone(radar_preload.schedule([]))
 
             main._shutdown()
             likes_dedup_stop.assert_called_once()
+            cover_repair_stop.assert_called_once()
             with self.assertRaisesRegex(RuntimeError, "preloader is not running"):
                 radar_preload.schedule([])
 

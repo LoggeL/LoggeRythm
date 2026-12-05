@@ -6,7 +6,17 @@ import re
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    status,
+)
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BeforeValidator, WithJsonSchema
 from sqlalchemy import and_, case, delete, func, or_, select
@@ -34,7 +44,7 @@ from ..schemas.stats import (
     UserStats,
     UserStatsInsights,
 )
-from ..schemas.track import Track, album_cover_url, dump_artists, load_artists
+from ..schemas.track import Track, dump_artists, load_artists
 from ..schemas.wrapped import (
     WrappedCardFormat,
     WrappedCardTemplate,
@@ -47,6 +57,7 @@ from ..services.wrapped_exhibition import (
     get_wrapped_exhibition_json,
     wrapped_years,
 )
+from ..services import cover_repair
 from ..services.private_session import (
     PRIVATE_SESSION_INTERVAL_RETENTION,
     was_private_at,
@@ -178,6 +189,7 @@ def _top_artists(db: Session, where: ColumnElement[bool]) -> list[StatEntry]:
 @router.post("/plays", status_code=status.HTTP_204_NO_CONTENT)
 def record_play(
     track: Track,
+    background_tasks: BackgroundTasks,
     idempotency_key: Annotated[
         # Deliberately keep the wire annotation non-null while using ``None`` as
         # FastAPI's default for an omitted header. A present HTTP header is
@@ -245,7 +257,7 @@ def record_play(
             artists_json=dump_artists(track),
             album=track.album,
             album_id=str(track.album_id or ""),
-            cover_url=track.cover or album_cover_url(track.album_id),
+            cover_url=track.cover or None,
             duration_sec=track.duration_sec,
             played_at=when,
         )
@@ -266,6 +278,12 @@ def record_play(
         )
         if existing_id is None:
             raise
+    else:
+        # The Android play journal carries no cover address. Looking it up
+        # after the response keeps a Deezer outage from losing the play.
+        album_id = cover_repair.album_needing_cover(track.cover, track.album_id)
+        if album_id is not None:
+            background_tasks.add_task(cover_repair.repair_covers, db.get_bind(), (album_id,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
