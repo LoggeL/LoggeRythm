@@ -91,7 +91,7 @@ class DeezerPlaybackPageTests(unittest.TestCase):
 
     def test_http_failures_are_not_misreported_as_an_expired_cookie(self):
         for status, error in ((401, deezer.Deezer403Exception), (403, deezer.Deezer403Exception),
-                              (404, deezer.Deezer404Exception), (429, requests.HTTPError),
+                              (404, deezer.Deezer404Exception),
                               (500, requests.HTTPError)):
             with self.subTest(status=status):
                 self.response.status_code = status

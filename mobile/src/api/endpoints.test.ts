@@ -703,6 +703,8 @@ describe('web-parity endpoint contracts', () => {
       signal: controller.signal,
       timeoutMs: 900,
     });
+    preloadTrack('12', { quality: 'saver' });
+    expect(mocks.apiRequest).toHaveBeenLastCalledWith('/api/tracks/12/preload?quality=saver', { method: 'POST' });
   });
 
   it('constructs encoded party REST actions and authoritative playback bodies', () => {

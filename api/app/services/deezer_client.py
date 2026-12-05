@@ -10,7 +10,7 @@ must call them via starlette.concurrency.run_in_threadpool.
 """
 from __future__ import annotations
 
-import math
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +26,9 @@ from requests.adapters import HTTPAdapter
 from ..config import DEEZER_ARL, DEEZER_PUBLIC_API, DEEZER_QUALITY
 from . import deezer
 from .deezer_rate_limit import (
+    DeezerClientError,
     DeezerRateLimiter,
+    RateLimited,
     RateLimitBudgetExceeded,
     parse_retry_after,
 )
@@ -39,30 +41,12 @@ if TYPE_CHECKING:
 
 
 # --- error taxonomy -------------------------------------------------------
-class DeezerClientError(Exception):
-    """Base error for the Deezer adapter."""
-
-
 class AuthExpired(DeezerClientError):
     """The ARL/session is no longer valid (Deezer 403)."""
 
 
 class TrackUnavailable(DeezerClientError):
     """The requested track/resource was not found (Deezer 404)."""
-
-
-class RateLimited(DeezerClientError):
-    """Deezer signalled a rate limit / quota error."""
-
-    def __init__(self, message: str = "", *, retry_after_sec: float | None = None):
-        super().__init__(message)
-        self.retry_after_sec = (
-            float(retry_after_sec)
-            if retry_after_sec is not None
-            and math.isfinite(retry_after_sec)
-            and retry_after_sec > 0
-            else None
-        )
 
 
 class DecryptFailed(DeezerClientError):
@@ -90,7 +74,12 @@ def init_session() -> None:
             "DEEZER_ARL is empty — check api/.env (a UTF-8 BOM on the first line "
             "or a missing DEEZER_ARL key will blank it)."
         )
-    deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=DEEZER_ARL)
+    try:
+        deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=DEEZER_ARL)
+    except RateLimited as exc:
+        # The cookie session exists. The next cold download can finish the
+        # account check after the cooldown; stored files need no account call.
+        logging.getLogger(__name__).warning("Deezer account check deferred at startup: %s", exc)
 
 
 def health() -> bool:

@@ -83,11 +83,11 @@ function messageOf(value: unknown): string {
 
 function statusFromMessage(message: string): number | null {
   const contextual =
-    /(?:http(?: response)?(?: status)?|status(?: code)?|returned)\D{0,16}(401|403|404|416|5\d\d)\b/i.exec(
+    /(?:http(?: response)?(?: status)?|status(?: code)?|returned)\D{0,16}(401|403|404|416|429|5\d\d)\b/i.exec(
       message,
     );
   if (contextual !== null) return Number(contextual[1]);
-  const bare = /\b(401|403|404|416|5\d\d)\b/.exec(message);
+  const bare = /\b(401|403|404|416|429|5\d\d)\b/.exec(message);
   return bare === null ? null : Number(bare[1]);
 }
 

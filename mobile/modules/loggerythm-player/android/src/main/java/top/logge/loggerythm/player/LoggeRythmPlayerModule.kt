@@ -363,6 +363,27 @@ class LoggeRythmPlayerModule(
         put("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         put("type", "error")
         put("code", "player-error")
+        // Only send stable categories. Native messages can contain the request URL.
+        when (error.errorCode) {
+          PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+          PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> put("category", "network")
+          PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+          PlaybackException.ERROR_CODE_DECODING_FAILED,
+          PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+          PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+          PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> put("category", "renderer")
+          PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+          PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> put("category", "source")
+        }
+        val quota = error.httpRateLimit()
+        // MediaController can receive only the exception message across Binder.
+        if (quota != null || (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            error.cause?.message == "Response code: 429")) {
+          put("status", 429)
+          quota?.headerFields?.entries?.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+            ?.value?.firstOrNull()?.toLongOrNull()?.takeIf { it > 0 }
+            ?.let { put("retryAfterSeconds", it) }
+        }
       })
     }
 

@@ -9,7 +9,7 @@ import Player, {
   type PlaybackErrorEvent,
   type PlaybackProgressUpdatedEvent,
 } from './player';
-import type { ConnectPlaybackState, Track, TrackAudioMeta } from '../api/types';
+import type { AudioQualityTier, ConnectPlaybackState, Track, TrackAudioMeta } from '../api/types';
 import { activeConnectRouter } from '../connect/activeConnect';
 import { activeRemoteTrack, connectRepeatToPlayer } from '../connect/connectModel';
 import {
@@ -20,6 +20,8 @@ import {
   type AuthenticatedRequestAuthority,
 } from '../api/client';
 import { getApiBase } from '../config';
+import { rateLimitRetryAfterSeconds } from '../api/error';
+import { getAudioQualityPreference } from './qualityPreference';
 import { refreshLibraryAutoBrowse } from '../data/autoBrowseRefresh';
 import {
   invalidateListeningStats,
@@ -50,6 +52,7 @@ import {
   MAX_TOTAL_RECOVERY_ATTEMPTS,
   classifyPlaybackFailure,
   createRecoveryBudget,
+  httpStatusOf,
   nextRecoveryAttempt,
   observeRecoveryProgress,
   reclassifyRecoveryAttempt,
@@ -1652,10 +1655,12 @@ function refreshedRecoveryItem(
   target: RecoveryTarget,
   base: string,
   headers: Record<string, string>,
+  quality: AudioQualityTier,
 ): MediaItem {
   const refreshed = trackToMediaItem(target.track, base, headers, {
     mediaId: target.mediaId,
     radio: mediaItemIsRadio(item),
+    quality,
   });
   if (
     typeof refreshed.url !== 'object' ||
@@ -1672,7 +1677,10 @@ function refreshedRecoveryItem(
     ...item,
     ...refreshed,
     // Bypass a partial native cache entry while retaining the authenticated backend route.
-    url: { ...refreshed.url, uri: `${refreshed.url.uri}?lr_recovery=${recoveryKey}` },
+    url: {
+      ...refreshed.url,
+      uri: `${refreshed.url.uri}${refreshed.url.uri.includes('?') ? '&' : '?'}lr_recovery=${recoveryKey}`,
+    },
     extras: { ...item.extras, ...refreshed.extras },
   };
 }
@@ -1684,6 +1692,12 @@ function pauseAfterRecoveryFailure(): string {
   } catch {
     return ` ${strings.player.recovery.pauseFailed}`;
   }
+}
+
+function pauseForRateLimit(target: RecoveryTarget, error: unknown): void {
+  const pauseFailure = pauseAfterRecoveryFailure();
+  const message = strings.player.recovery.rateLimited(target.track.title, rateLimitRetryAfterSeconds(error));
+  reportPlayerError(strings.player.recovery.stoppedTitle, new UserFacingPlayerError(message + pauseFailure));
 }
 
 function finishExhaustedRecovery(
@@ -1768,12 +1782,18 @@ async function performPlaybackRecovery(
     return;
   }
 
+  if (httpStatusOf(event) === 429) {
+    pauseForRateLimit(target, event);
+    return;
+  }
+  const quality = getAudioQualityPreference();
   for (;;) {
     if (Date.now() - startedAt >= totalBudgetMs) {
       finishExhaustedRecovery(target, category);
       return;
     }
-    const decision = nextRecoveryAttempt(recoveryBudget, category);
+    const previousBudget = recoveryBudget;
+    const decision = nextRecoveryAttempt(previousBudget, category);
     recoveryBudget = decision.state;
     if (!decision.allowed) {
       finishExhaustedRecovery(target, category);
@@ -1791,6 +1811,7 @@ async function performPlaybackRecovery(
     try {
       await musicRepository.preloadTrack(target.track.id, {
         timeoutMs: Math.max(1, Math.min(requestTimeoutMs, remainingMs)),
+        ...(quality === 'high' ? {} : { quality }),
       });
       if (activeTargetIndex(target) === null) return;
       if (Date.now() - startedAt >= totalBudgetMs) {
@@ -1806,7 +1827,7 @@ async function performPlaybackRecovery(
 
       Player.replaceMediaItem(
         currentIndex,
-        refreshedRecoveryItem(currentItem, target, base, headers),
+        refreshedRecoveryItem(currentItem, target, base, headers, quality),
       );
       // Native SetQueue resets the persisted context-shuffle sidecar.
       persistContextShuffleState();
@@ -1815,6 +1836,11 @@ async function performPlaybackRecovery(
       return;
     } catch (error) {
       if (activeTargetIndex(target) === null) return;
+      if (httpStatusOf(error) === 429) {
+        recoveryBudget = previousBudget;
+        pauseForRateLimit(target, error);
+        return;
+      }
       const preciseCategory = classifyPlaybackFailure(event, error);
       recoveryBudget = reclassifyRecoveryAttempt(recoveryBudget, category, preciseCategory);
       category = preciseCategory;

@@ -1183,6 +1183,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private fun ensureSecondaryPlayer(): ExoPlayer {
     secondaryPlayer?.let { return it }
     val mediaSourceFactory = DefaultMediaSourceFactory(deckDataSourceFactory())
+      .setLoadErrorHandlingPolicy(LoggeRythmStreamLoadPolicy)
     val audio = newDeckAudio()
     return ExoPlayer.Builder(context.applicationContext, audio.renderersFactory)
       .setMediaSourceFactory(mediaSourceFactory)

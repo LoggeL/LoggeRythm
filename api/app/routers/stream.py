@@ -166,6 +166,8 @@ async def _materialize_track(
 
 
 def _track_error(deezer_id: str, exc: Exception) -> HTTPException:
+    if isinstance(exc, dc.RateLimited):
+        return to_http(exc)
     if isinstance(exc, deezer.Deezer404Exception):
         # Withdrawn catalog entries (``readable: false``) 404 on Deezer. That
         # is a client-visible fact about the track, not a gateway failure, and
@@ -340,12 +342,14 @@ def _growing_response(
 async def preload_track(
     deezer_id: str,
     user: User = Depends(get_current_user),
+    quality: AudioQuality | None = None,
 ) -> Response:
-    """Materialize a track without returning its audio payload."""
+    """Prepare the same audio quality as the stream without returning its payload."""
     await _materialize_track(
         deezer_id,
         requested_by_user_id=user.id,
         source="preload",
+        quality=effective_stream_quality(quality, user),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -14,6 +14,7 @@ import type {
   ArtistDetail,
   ArtistProfile,
   ArtistSummary,
+  AudioQualityTier,
   BatchPreloadResponse,
   CachedTrackIds,
   ConnectState,
@@ -157,6 +158,7 @@ export interface CatalogRepository {
 }
 
 export interface PreloadTrackOptions {
+  quality?: AudioQualityTier;
   signal?: AbortSignal;
   timeoutMs?: number;
 }

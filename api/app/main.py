@@ -500,7 +500,7 @@ def _startup() -> None:
     radar_preload.start()  # background worker that pre-caches new radar tracks
     likes_dedup.start()  # background worker that backfills ISRCs and merges duplicate likes
     cover_repair.start()  # background lookup for missing or redirecting covers
-    print("LoggeRythm API started: DB ready, Deezer session initialized.")
+    print("LoggeRythm API started: DB ready.")
 
 
 @app.on_event("shutdown")

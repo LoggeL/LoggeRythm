@@ -451,6 +451,16 @@ describe('NativeBackedPlayerPort', () => {
     expect(port.getQueue().map((item) => item.mediaId)).toEqual(['native-one']);
     expect(port.getPlaybackState()).toBe(PlaybackState.Error);
     expect(errors).toContainEqual({ code: 'unknown', message: 'Playback failed' });
+    emitter.emit(NATIVE_PLAYER_EVENT, {
+      eventJson: JSON.stringify({ schemaVersion: 1, type: 'error', code: 'player-error',
+        status: 429, retryAfterSeconds: 45, message: 'never-public' }),
+    });
+    expect(errors).toContainEqual({ code: 'unknown', message: 'Playback failed', status: 429, retryAfterSeconds: 45 });
+    emitter.emit(NATIVE_PLAYER_EVENT, {
+      eventJson: JSON.stringify({ schemaVersion: 1, type: 'error', code: 'player-error',
+        category: 'network', message: 'never-public' }),
+    });
+    expect(errors).toContainEqual({ code: 'network', message: 'Playback failed' });
     expect(JSON.stringify({ errors, snapshot: port.getSnapshot() })).not.toContain('never-public');
     expect(JSON.stringify({ errors, snapshot: port.getSnapshot() })).not.toContain('Cookie');
     port.dispose();

@@ -9,6 +9,7 @@ import {
   setPlaybackEventDrainerForTests,
 } from './controller';
 import { withQueueOrigin } from './queueContract';
+import { resetAudioQualityPreference, setAudioQualityPreference } from './qualityPreference';
 
 const mocks = vi.hoisted(() => ({
   queue: [] as MediaItem[],
@@ -181,6 +182,7 @@ describe('native playback recovery integration', () => {
 
   afterEach(() => {
     restorePlaybackEventDrainer();
+    resetAudioQualityPreference();
     vi.useRealTimers();
   });
 
@@ -218,6 +220,48 @@ describe('native playback recovery integration', () => {
       expect.objectContaining({ radio: true, queueOrigin: 'context' }),
     );
     expect(mocks.reportPlayerError).not.toHaveBeenCalled();
+  });
+
+  it.each(['saver', 'lossless'] as const)('preloads and resumes the same %s stream', async (quality) => {
+    setAudioQualityPreference(quality);
+    await backgroundError(playbackError('unknown', 'Playback failed'));
+
+    expect(mocks.preloadTrack).toHaveBeenCalledWith('bad', { timeoutMs: 2_500, quality });
+    const source = mocks.queue[0].url;
+    if (typeof source !== 'object' || typeof source.uri !== 'string') throw new Error('Expected a stream URI');
+    const url = new URL(source.uri);
+    expect(url.searchParams.get('quality')).toBe(quality);
+    expect(url.searchParams.get('lr_recovery')).toBeTruthy();
+    expect(mocks.seekTo).toHaveBeenCalledWith(37);
+    expect(mocks.play).toHaveBeenCalledOnce();
+  });
+
+  it('pauses on a quota response and keeps the queue ready for a later retry', async () => {
+    const before = [...mocks.queue];
+    const error = playbackError('unknown', 'Playback failed');
+    mocks.preloadTrack.mockRejectedValueOnce({ status: 429, retryAfterSeconds: 75 });
+    await backgroundError(error);
+
+    expect(mocks.preloadTrack).toHaveBeenCalledOnce();
+    expect(mocks.queue).toEqual(before);
+    expect(mocks.position).toBe(37);
+    expect(mocks.skipToNext).not.toHaveBeenCalled();
+    expect(mocks.pause).toHaveBeenCalledOnce();
+    expect(mocks.reportPlayerError).toHaveBeenCalledWith(strings.player.recovery.stoppedTitle,
+      expect.objectContaining({ message: strings.player.recovery.rateLimited(before[0].title!, 75) }));
+
+    await backgroundError(error);
+    expect(mocks.replaceMediaItem).toHaveBeenCalledOnce();
+    expect(mocks.play).toHaveBeenCalledOnce();
+  });
+
+  it('handles an explicit stream 429 without a preload or queue advance', async () => {
+    await backgroundError({ code: 'unknown', message: 'Playback failed', status: 429, retryAfterSeconds: 90 });
+    expect(mocks.preloadTrack).not.toHaveBeenCalled();
+    expect(mocks.skipToNext).not.toHaveBeenCalled();
+    expect(mocks.pause).toHaveBeenCalledOnce();
+    expect(mocks.reportPlayerError).toHaveBeenCalledWith(strings.player.recovery.stoppedTitle,
+      expect.objectContaining({ message: strings.player.recovery.rateLimited(mocks.queue[0].title!, 90) }));
   });
 
   it('skips a failed explicit download without probing or falling back to the network', async () => {

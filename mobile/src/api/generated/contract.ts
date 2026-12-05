@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "43309b9df4f0cc076a973fa6da5554d93f42e5603910db5e297a320a516bd535" as const;
+export const GENERATED_OPENAPI_SHA256 = "75304d008e88a6449797c25766562f268d79b462d52b695fce194977b7944baa" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -4126,6 +4126,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         deezer_id: string;
+      };
+      query?: {
+        quality?: "lossless" | "high" | "saver" | null;
       };
     };
     responses: {

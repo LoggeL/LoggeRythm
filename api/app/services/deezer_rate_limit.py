@@ -19,6 +19,22 @@ from typing import Callable
 DEFAULT_QUOTA_RETRY_AFTER_SEC = 5
 
 
+class DeezerClientError(Exception):
+    """Base error for the Deezer adapter."""
+
+
+class RateLimited(DeezerClientError):
+    """A Deezer quota was reached, possibly with a provider-specified delay."""
+
+    def __init__(self, message: str = "", *, retry_after_sec: float | None = None):
+        super().__init__(message)
+        self.retry_after_sec = (
+            float(retry_after_sec)
+            if retry_after_sec is not None and math.isfinite(retry_after_sec) and retry_after_sec > 0
+            else None
+        )
+
+
 class RateLimitBudgetExceeded(Exception):
     """Raised when pacing or an active upstream cooldown exceeds ``max_wait_sec``."""
 
@@ -168,7 +184,8 @@ class DeezerRateLimiter:
     def record_success(self) -> None:
         """Reset consecutive rate-limit backoff escalation after a healthy response."""
         with self._lock:
-            self._consecutive_rate_limits = 0
+            if self._clock() >= self._cooldown_until:
+                self._consecutive_rate_limits = 0
 
     def record_rate_limit(self, retry_after_sec: float | None = None) -> float:
         """Advance the shared cooldown deadline after an upstream 429 / quota error.
@@ -195,6 +212,14 @@ class DeezerRateLimiter:
         """Remaining shared cooldown in seconds (0.0 when inactive)."""
         with self._lock:
             return max(0.0, self._cooldown_until - self._clock())
+
+    def check_cooldown(self) -> None:
+        remaining = self.cooldown_remaining()
+        if remaining > 0:
+            raise RateLimited(
+                f"Deezer rate limit active. Retry after {math.ceil(remaining)}s.",
+                retry_after_sec=remaining,
+            )
 
     def reset(self) -> None:
         """Clear recorded request window and cooldown state (for tests/benchmarks)."""

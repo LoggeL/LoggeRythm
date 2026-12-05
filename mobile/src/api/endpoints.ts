@@ -828,14 +828,15 @@ export function getCachedTrackIds(signal?: AbortSignal): Promise<CachedTrackIds>
 
 export function preloadTrack(
   deezerId: DeezerId,
-  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+  options: { signal?: AbortSignal; timeoutMs?: number; quality?: AudioQualityTier } = {},
 ): Promise<void> {
   const request: { method: 'POST'; signal?: AbortSignal; timeoutMs?: number } = {
     method: 'POST',
   };
   if (options.signal !== undefined) request.signal = options.signal;
   if (options.timeoutMs !== undefined) request.timeoutMs = options.timeoutMs;
-  return apiRequest<void>(`/api/tracks/${pathSegment(deezerId)}/preload`, request);
+  const query = options.quality === undefined ? '' : `?quality=${options.quality}`;
+  return apiRequest<void>(`/api/tracks/${pathSegment(deezerId)}/preload${query}`, request);
 }
 
 export function getTrackPlayCounts(

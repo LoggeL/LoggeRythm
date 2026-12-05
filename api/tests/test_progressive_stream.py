@@ -288,6 +288,25 @@ class StreamEndpointTests(StorageTestCase):
             self.wait_until_done("314")
         self.assertEqual(response.status_code, 404)
 
+    def test_quota_leaves_stored_streams_and_matching_preload_quality_available(self) -> None:
+        clock = [100.0]
+        quota = deezer.DeezerRateLimiter(clock=lambda: clock[0])
+        self.enterContext(patch.object(deezer, "_media_quota", quota))
+        path = Path(storage.path_for_quality("315", "saver"))
+        path.write_bytes(TRACK)
+        quota.record_rate_limit(90)
+        with self.assertLogs(storage.logger, "ERROR"):
+            blocked = self.client.get("/api/tracks/316/stream")
+            self.wait_until_done("316")
+        clock[0] += 12
+        blocked_preload = self.client.post("/api/tracks/316/preload")
+        self.assertEqual((blocked.status_code, blocked.headers["Retry-After"]), (429, "90"))
+        self.assertEqual((blocked_preload.status_code, blocked_preload.headers["Retry-After"]), (429, "78"))
+        warm = self.client.get("/api/tracks/315/stream?quality=saver", headers={"Range": "bytes=3-9"})
+        self.assertEqual((warm.status_code, warm.content), (206, TRACK[3:10]))
+        self.assertEqual(self.client.post("/api/tracks/315/preload?quality=saver").status_code, 204)
+        deezer.get_song_infos_from_deezer_website.assert_not_called()
+
 
 class FakeCdnResponse:
     def __init__(self, body: bytes, headers: dict[str, str]):

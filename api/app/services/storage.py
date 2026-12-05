@@ -953,6 +953,7 @@ def _materialize_locked(
             )
             return final
 
+        deezer.check_download_quota()
         song = deezer.get_song_infos_from_deezer_website(deezer.TYPE_TRACK, deezer_id)
         if not isinstance(song, dict):
             raise ValueError(f"Deezer returned invalid metadata for track {deezer_id}")

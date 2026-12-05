@@ -293,6 +293,8 @@ export type PlaybackErrorCode =
 
 export interface PlaybackErrorEvent {
   code: PlaybackErrorCode;
+  status?: 429;
+  retryAfterSeconds?: number;
   /** Redacted, stable copy only. Native error details never cross this boundary. */
   message: string;
 }

@@ -248,6 +248,9 @@ interface NativePlayerEventV1 {
   schemaVersion: 1;
   type: 'error' | 'media-item-transition' | 'notification-favorite-request';
   code?: 'player-error';
+  category?: 'network' | 'source' | 'renderer';
+  status?: number;
+  retryAfterSeconds?: number;
   itemId?: string | null;
   reason?: 'auto' | 'seek' | 'repeat' | 'playlist-changed' | 'unknown';
   requestedLiked?: boolean;
@@ -1979,7 +1982,16 @@ export class NativeBackedPlayerPort implements PlayerPort {
           isPlaying: false,
         });
         this.recomputeVisible();
-        const safe = { code: 'unknown' as const, message: 'Playback failed' };
+        const wait = event.retryAfterSeconds;
+        const kind = event.category;
+        const safe = {
+          code: kind === 'network' || kind === 'source' || kind === 'renderer' ? kind : 'unknown' as const,
+          message: 'Playback failed',
+          ...(event.status === 429 && {
+            status: 429 as const,
+            ...(typeof wait === 'number' && Number.isSafeInteger(wait) && wait > 0 && { retryAfterSeconds: wait }),
+          }),
+        };
         backgroundEvent = { type: Event.PlaybackError, ...safe };
         dispatchForeground = () => this.dispatch(Event.PlaybackError, safe);
       } else if (event.type === 'media-item-transition') {

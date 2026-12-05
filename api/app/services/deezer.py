@@ -2,6 +2,8 @@ import sys
 import re
 import json
 import logging
+import math
+import threading
 import time
 from typing import Optional, Sequence
 
@@ -16,6 +18,7 @@ import os
 
 # env
 from dotenv import load_dotenv
+from .deezer_rate_limit import DeezerRateLimiter, RateLimited, parse_retry_after
 
 load_dotenv()
 
@@ -34,16 +37,43 @@ REQUEST_TIMEOUT = (5, 30)
 
 logger = logging.getLogger(__name__)
 
+# Account/page, media URL, and audio requests go to distinct services. A media
+# quota must not take down the catalog, account check, or locally stored audio.
+_website_quota = DeezerRateLimiter(default_quota_cooldowns=(5, 15, 30, 60))
+_media_quota = DeezerRateLimiter(default_quota_cooldowns=(5, 15, 30, 60))
+_audio_quota = DeezerRateLimiter(default_quota_cooldowns=(5, 15, 30, 60))
+_pending_quality: str | None = None
+_quality_lock = threading.Lock()
+
+
+def _check_quota(response: requests.Response, quota: DeezerRateLimiter, payload: object = None) -> None:
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if getattr(response, "status_code", None) == 429 or (
+        isinstance(error, dict) and error.get("code") in (4, "4")
+    ):
+        delay = quota.record_rate_limit(parse_retry_after(response.headers.get("Retry-After")))
+        raise RateLimited(
+            f"Deezer rate limit reached. Retry after {math.ceil(delay)}s.", retry_after_sec=delay
+        )
+
+
+def check_download_quota() -> None:
+    """Check every service a cold audio download will need before fetching its page."""
+    for quota in (_website_quota, _media_quota, _audio_quota):
+        quota.check_cooldown()
+
 
 def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[str, dict]:
     """Fetch an authenticated full-playback license, rejecting anonymous data."""
     if session is None:
         raise DeezerApiException("Deezer session is not initialized")
+    _website_quota.check_cooldown()
     try:
         response = session.get(
             "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token=",
             timeout=timeout,
         )
+        _check_quota(response, _website_quota)
         response.raise_for_status()
     except requests.exceptions.RequestException as exc:
         raise DeezerApiException(
@@ -54,6 +84,7 @@ def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[st
     except ValueError as exc:
         raise DeezerApiException("deezer.getUserData returned invalid JSON") from exc
 
+    _check_quota(response, _website_quota, payload)
     results = payload.get("results") if isinstance(payload, dict) else None
     user = results.get("USER") if isinstance(results, dict) else None
     if not isinstance(user, dict):
@@ -82,6 +113,7 @@ def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[st
         raise DeezerApiException("deezer.getUserData returned no valid license_token")
     if not isinstance(quality, dict):
         raise DeezerApiException("deezer.getUserData returned no valid web_sound_quality")
+    _website_quota.record_success()
     return current_license, quality
 
 
@@ -119,7 +151,7 @@ def get_deezer_arl() -> str:
 
 
 def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str | None = None):
-    global session, license_token, web_sound_quality
+    global session, _pending_quality
     header = {
         "Pragma": "no-cache",
         "Origin": "https://www.deezer.com",
@@ -142,8 +174,17 @@ def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str |
         print(f"Using proxy {proxy_server}")
         session.proxies.update({"https": proxy_server})
 
-    license_token, web_sound_quality = get_user_data()
-    set_song_quality(quality, web_sound_quality)
+    _pending_quality = quality
+    _initialize_account_quality()
+
+
+def _initialize_account_quality() -> None:
+    global _pending_quality, license_token
+    with _quality_lock:
+        if _pending_quality is not None:
+            license_token, capabilities = get_user_data()
+            set_song_quality(_pending_quality, capabilities)
+            _pending_quality = None
 
 
 class Deezer404Exception(Exception):
@@ -173,7 +214,7 @@ class TruncatedDownload(DeezerApiException):
 
 
 # HTTP statuses worth retrying (server-side / gateway hiccups).
-_TRANSIENT_STATUS = {429, 500, 502, 503, 504}
+_TRANSIENT_STATUS = {500, 502, 503, 504}
 # MP3 qualities in descending order; used as download fallbacks.
 _MP3_FORMATS = ["MP3_320", "MP3_256", "MP3_128", "MP3_64"]
 
@@ -537,6 +578,7 @@ def get_song_url(track_token: str, fmt: str | None = None) -> str:
     (caller should try another quality) and lets network errors propagate as
     ``requests`` exceptions so the retry layer can back off.
     """
+    _media_quota.check_cooldown()
     fmt = fmt or sound_format
     # License tokens expire independently of the ARL. A cold download must use
     # the current license instead of one captured when the process started.
@@ -556,6 +598,7 @@ def get_song_url(track_token: str, fmt: str | None = None) -> str:
         headers={"User-Agent": USER_AGENT},
         timeout=REQUEST_TIMEOUT,
     )
+    _check_quota(response, _media_quota)
     if response.status_code == 403:
         raise Deezer403Exception(
             f"Deezer denied full-track playback in {fmt} (HTTP 403). "
@@ -563,6 +606,7 @@ def get_song_url(track_token: str, fmt: str | None = None) -> str:
         )
     response.raise_for_status()
     data = response.json()
+    _check_quota(response, _media_quota, data)
 
     entry = (data.get("data") or [None])[0]
     if not entry or "errors" in entry:
@@ -573,7 +617,9 @@ def get_song_url(track_token: str, fmt: str | None = None) -> str:
         )
         raise TrackFormatUnavailable(f"format {fmt} unavailable: {msg}")
 
-    return entry["media"][0]["sources"][0]["url"]
+    url = entry["media"][0]["sources"][0]["url"]
+    _media_quota.record_success()
+    return url
 
 
 def _candidate_formats(song: dict, preferred_format: str | None = None) -> list[str]:
@@ -657,6 +703,7 @@ def _fetch_to_file(
     is_flac = fmt.upper() == "FLAC"
     if progress is not None:
         progress.begin_attempt()
+    _audio_quota.check_cooldown()
     with session.get(
         url,
         stream=True,
@@ -664,7 +711,9 @@ def _fetch_to_file(
         # The byte count must match Content-Length; no transparent gzip.
         headers={"Accept-Encoding": "identity"},
     ) as response:
+        _check_quota(response, _audio_quota)
         response.raise_for_status()
+        _audio_quota.record_success()
         audio_size = _cdn_audio_size(response, fmt)
         expected = int(song.get(f"FILESIZE_{fmt}", 0) or song.get("FILESIZE", 0) or 0)
         if expected > 0 and audio_size < expected * 0.9:
@@ -720,6 +769,8 @@ def download_song(
     """
     assert type(song) is dict, "song must be a dict"
     assert type(output_file) is str, "output_file must be a str"
+    check_download_quota()
+    _initialize_account_quality()
 
     # Try the primary track, then Deezer's designated FALLBACK track (if any).
     candidates = [song] + ([song["FALLBACK"]] if "FALLBACK" in song else [])
@@ -733,7 +784,7 @@ def download_song(
         for fmt in _candidate_formats(cand, preferred_format=fmt_override):
             try:
                 url = _retry_transient(lambda: get_song_url(cand["TRACK_TOKEN"], fmt))
-            except Deezer403Exception:
+            except (Deezer403Exception, RateLimited):
                 # Authentication/rights failures cannot be fixed by retrying
                 # other audio qualities or a different version of the track.
                 raise
@@ -755,6 +806,8 @@ def download_song(
                         progress=progress,
                     )
                 )
+            except RateLimited:
+                raise
             except Exception as e:  # noqa: BLE001 — recorded and surfaced below
                 errors.append(f"download {fmt}: {e}")
                 continue
@@ -792,7 +845,9 @@ def get_song_infos_from_deezer_website(search_type, id):
     def fetch_page():
         nonlocal attempts
         attempts += 1
+        _website_quota.check_cooldown()
         response = session.get(url, timeout=REQUEST_TIMEOUT)
+        _check_quota(response, _website_quota)
         if response.status_code == 404:
             raise Deezer404Exception(f"{context} page not found (HTTP 404)")
         if response.status_code in (401, 403):
@@ -800,6 +855,7 @@ def get_song_infos_from_deezer_website(search_type, id):
                 f"{context} page denied access (HTTP {response.status_code})"
             )
         response.raise_for_status()
+        _website_quota.record_success()
         return response
 
     try:
@@ -991,8 +1047,10 @@ def _gw_post(failure: str, **request) -> requests.Response:
     def send():
         nonlocal attempts
         attempts += 1
+        _website_quota.check_cooldown()
         try:
             response = session.post(_GW_URL, timeout=_GW_TIMEOUT, **request)
+            _check_quota(response, _website_quota)
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
             logger.warning("%s (%s), attempt %d", failure, type(exc).__name__, attempts)
@@ -1020,7 +1078,9 @@ def _gw_call(method: str, body: dict) -> dict:
         params={"method": "deezer.getUserData", "input": 3, "api_version": "1.0", "api_token": ""},
     )
     try:
-        user_results = user.json().get("results")
+        user_payload = user.json()
+        _check_quota(user, _website_quota, user_payload)
+        user_results = user_payload.get("results")
     except (ValueError, AttributeError) as exc:
         raise DeezerApiException(
             f"{method}: deezer.getUserData for the API token failed ({type(exc).__name__})"
@@ -1046,11 +1106,13 @@ def _gw_call(method: str, body: dict) -> dict:
         raise DeezerApiException(f"{method} returned invalid JSON") from exc
     if not isinstance(payload, dict):
         raise DeezerApiException(f"{method} returned a non-object response")
+    _check_quota(response, _website_quota, payload)
     if payload.get("error"):
         raise DeezerApiException(f"{method} failed: Deezer said {payload['error']!r}")
     results = payload.get("results")
     if not isinstance(results, dict):
         raise DeezerApiException(f"{method} returned no results object")
+    _website_quota.record_success()
     return results
 
 

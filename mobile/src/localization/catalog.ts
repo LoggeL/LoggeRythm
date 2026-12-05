@@ -637,6 +637,7 @@ export interface StringCatalog {
         unknown: string;
       };
       sessionExpired: (title: string) => string;
+      rateLimited: (title: string, seconds: number | null) => string;
       skipped: (title: string, attempts: string, reason: string) => string;
       skipFailed: (title: string, attempts: string) => string;
       stopped: (title: string, attempts: string, reason: string, atQueueEnd: boolean) => string;
@@ -2123,6 +2124,8 @@ export const de: StringCatalog = {
       },
       sessionExpired: (title) =>
         `Deine Sitzung ist beim Laden von „${title}“ abgelaufen. Melde dich erneut an. Die Warteschlange wurde beibehalten.`,
+      rateLimited: (title, seconds) =>
+        `Deezer begrenzt gerade die Anfragen für „${title}“. ${seconds === null ? 'Versuche es gleich noch einmal.' : `Versuche es in ${seconds} ${seconds === 1 ? 'Sekunde' : 'Sekunden'} noch einmal.`} Heruntergeladene Titel kannst du weiter abspielen.`,
       skipped: (title, attempts, reason) =>
         `„${title}“ wurde nach ${attempts} übersprungen, weil ${reason}.`,
       skipFailed: (title, attempts) =>
@@ -3542,6 +3545,8 @@ export const en: StringCatalog = {
       },
       sessionExpired: (title) =>
         `Your session expired while loading “${title}”. Sign in again. The queue was preserved.`,
+      rateLimited: (title, seconds) =>
+        `Deezer is limiting requests for “${title}”. ${seconds === null ? 'Try again shortly.' : `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`} You can still play downloaded tracks.`,
       skipped: (title, attempts, reason) =>
         `“${title}” was skipped after ${attempts} because ${reason}.`,
       skipFailed: (title, attempts) =>

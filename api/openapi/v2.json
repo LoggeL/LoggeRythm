@@ -26519,7 +26519,7 @@
     },
     "/api/tracks/{deezer_id}/preload": {
       "post": {
-        "description": "Materialize a track without returning its audio payload.",
+        "description": "Prepare the same audio quality as the stream without returning its payload.",
         "operationId": "preload_track_api_tracks__deezer_id__preload_post",
         "parameters": [
           {
@@ -26529,6 +26529,27 @@
             "schema": {
               "title": "Deezer Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "lossless",
+                    "high",
+                    "saver"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quality"
             }
           }
         ],

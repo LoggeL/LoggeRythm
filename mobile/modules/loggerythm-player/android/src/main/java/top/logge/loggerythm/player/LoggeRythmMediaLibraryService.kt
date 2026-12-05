@@ -735,6 +735,7 @@ class LoggeRythmMediaLibraryService :
     super.onCreate()
     playerCache = LoggeRythmPlayerCache(this)
     val mediaSourceFactory = DefaultMediaSourceFactory(playerCache.playbackDataSourceFactory())
+      .setLoadErrorHandlingPolicy(LoggeRythmStreamLoadPolicy)
     val audioAttributes = AudioAttributes.Builder()
       .setUsage(C.USAGE_MEDIA)
       .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

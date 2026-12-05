@@ -7,10 +7,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
 import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /**
  * Creates the only HTTP transport used by Media3. Redirects stay disabled even after an optional
@@ -18,7 +22,11 @@ import okhttp3.OkHttpClient
  */
 internal fun failClosedMediaHttpDataSourceFactory(
   configure: OkHttpClient.Builder.() -> Unit = {},
-): DataSource.Factory = OkHttpDataSource.Factory(failClosedMediaHttpClient(configure))
+): DataSource.Factory = OkHttpDataSource.Factory(failClosedMediaHttpClient {
+  // A cold stream can still be preparing its first bytes after OkHttp's 10s default.
+  readTimeout(45, TimeUnit.SECONDS)
+  configure()
+})
 
 internal fun failClosedMediaHttpClient(
   configure: OkHttpClient.Builder.() -> Unit = {},
@@ -27,6 +35,18 @@ internal fun failClosedMediaHttpClient(
     .followRedirects(false)
     .followSslRedirects(false)
     .build()
+
+@UnstableApi
+internal fun Throwable.httpRateLimit(): InvalidResponseCodeException? =
+  generateSequence(this) { it.cause }.filterIsInstance<InvalidResponseCodeException>()
+    .firstOrNull { it.responseCode == 429 }
+
+@UnstableApi
+internal object LoggeRythmStreamLoadPolicy : DefaultLoadErrorHandlingPolicy() {
+  override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
+    if (loadErrorInfo.exception.httpRateLimit() != null) C.TIME_UNSET
+    else super.getRetryDelayMsFor(loadErrorInfo)
+}
 
 @UnstableApi
 internal class LoggeRythmSecureDataSourceFactory internal constructor(
@@ -119,7 +139,8 @@ internal class LoggeRythmFailSafeCacheDataSourceFactory(
       active = cached
       return try {
         cached.open(dataSpec)
-      } catch (_: Exception) {
+      } catch (error: Exception) {
+        if (error.httpRateLimit() != null) throw error
         runCatching { cached.close() }
         active = fallback
         fallback.open(dataSpec)
@@ -133,7 +154,7 @@ internal class LoggeRythmFailSafeCacheDataSourceFactory(
           if (read != C.RESULT_END_OF_INPUT) bytesRead += read.toLong()
         }
       } catch (error: Exception) {
-        if (source !== cached) throw error
+        if (source !== cached || error.httpRateLimit() != null) throw error
         runCatching { cached.close() }
         val spec = originalSpec ?: throw error
         val remaining = if (spec.length == C.LENGTH_UNSET.toLong()) {

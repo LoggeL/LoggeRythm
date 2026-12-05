@@ -61,6 +61,8 @@ async def track_plays(
 async def health_deezer() -> dict:
     try:
         ok = await run_in_threadpool(dc.health)
+    except dc.RateLimited as exc:
+        raise to_http(exc) from exc
     except dc.DeezerClientError as exc:
         raise HTTPException(
             status_code=to_http(exc).status_code,
