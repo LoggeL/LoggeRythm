@@ -29,12 +29,13 @@ vi.mock('react', async (importOriginal) => {
     useEffect: vi.fn(),
     useCallback: <T,>(fn: T): T => fn,
     useState: () => {
-      const slot = stateCall++ % 5;
+      const slot = stateCall++ % 6;
       if (slot === 0) return [mocks.sleepSheetOpen, mocks.setSleepSheetOpen];
       if (slot === 1) return [mocks.timer, mocks.setTimer];
       if (slot === 2) return [mocks.visualizerOpen, mocks.setVisualizerOpen];
       if (slot === 3) return [mocks.alarmSheetOpen, mocks.setAlarmSheetOpen];
-      return [mocks.alarm, mocks.setAlarm];
+      if (slot === 4) return [mocks.alarm, mocks.setAlarm];
+      return [false, vi.fn()];
     },
   };
 });
@@ -115,6 +116,18 @@ describe('NowPlayingToolsBar', () => {
     expect(mocks.showTrackActions).toHaveBeenCalledWith(track, expect.any(Function), {
       openVisualizer: expect.any(Function),
     });
+  });
+
+  it('names and opens only the sleep timer on a TV, with the first preset focused', () => {
+    const tree = NowPlayingToolsBar({ track, tv: true });
+    expect(byTestId(tree, 'now-playing-sleep-timer').props.accessibilityLabel)
+      .toBe(strings.profile.sleepTitle);
+    expect(byTestId(tree, 'now-playing-sleep-sheet').props.title).toBeUndefined();
+    expect(byType(tree, 'SleepTimerPanel')[0]?.props.preferredFocus).toBe(true);
+    expect(queryByTestId(tree, 'now-playing-alarm-row')).toBeNull();
+
+    (byTestId(tree, 'now-playing-more').props.onPress as () => void)();
+    expect(mocks.showTrackActions).toHaveBeenCalledWith(track, expect.any(Function), {});
   });
 
   it('opens the full-screen Visualizer from the ⋯ sheet instead of its own toolbar button', () => {

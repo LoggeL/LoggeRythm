@@ -8,6 +8,7 @@ import { GoogleLinkSection } from '../components/profile/GoogleLinkPanel';
 import LanguageSelector from '../components/profile/LanguageSelector';
 import { PasskeysSection } from '../components/profile/PasskeysPanel';
 import PrivacySettingsPanel from '../components/profile/PrivacySettingsPanel';
+import { PrivateSessionTvSetting } from '../components/profile/PrivateSessionSetting';
 import ReleaseNotificationsPanel from '../components/profile/ReleaseNotificationsPanel';
 import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
 import { ProfileGroup } from '../components/profile/ProfileGroup';
@@ -20,14 +21,14 @@ import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicRepository, queryKeys } from '../data';
 import { strings } from '../localization';
 import { spacing } from '../theme';
-import { tvFocusRegistry, useTvEnvironment } from '../tv';
 import { profileDeleteFailureMessage } from './profileFeedback';
 import { persistProfileUpdate } from './profileUpdate';
 
 /**
  * Thematic Account & App settings screen: houses account details editing,
  * privacy (friends activity, diagnostics opt-ins and deletion), new-release notifications, device language selection, Android app version & updates, and the
- * destructive account-deletion confirmation flow.
+ * destructive account-deletion confirmation flow. Android TV keeps language, the
+ * private session and app updates only.
  */
 export default function AccountAppSettingsScreen() {
   const { user, refreshUser, deleteAccount } = useAuth();
@@ -39,7 +40,6 @@ export default function AccountAppSettingsScreen() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const tv = useTvEnvironment();
 
   const saveProfile = async (patch: MeUpdateRequest) => {
     await persistProfileUpdate(patch, user.id, {
@@ -63,7 +63,6 @@ export default function AccountAppSettingsScreen() {
   };
 
   const openDelete = () => {
-    if (tv.isTv) tvFocusRegistry.pushCheckpoint('profile-delete');
     setDeleteError(null);
     setConfirmingDelete(true);
   };
@@ -72,7 +71,6 @@ export default function AccountAppSettingsScreen() {
     if (deleting) return;
     setDeleteError(null);
     setConfirmingDelete(false);
-    if (tv.isTv) tvFocusRegistry.popAndRestore();
   };
 
   const accountDetailsCard = (
@@ -157,21 +155,12 @@ export default function AccountAppSettingsScreen() {
       testID="profile-account-app-screen"
       scrollTestID="profile-account-app-scroll"
       tvScope="profile-account-app"
-      tvLeft={(
+      tvContent={(
         <>
-          {accountDetailsCard}
-          {editForm}
-          {passkeysSection}
-          {googleLinkSection}
-          {privacyPanel}
-          {releaseNotificationsPanel}
-          {dangerGroup}
-        </>
-      )}
-      tvRight={(
-        <>
-          {languagePanel}
-          {updateCard}
+          <LanguageSelector tvPreferredFocus />
+          <PrivateSessionTvSetting />
+          {/* Last: the tallest card, and its check runs while the page opens. */}
+          <AndroidUpdateCard tv />
         </>
       )}
       overlay={deleteSheet}

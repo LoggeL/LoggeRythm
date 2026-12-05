@@ -335,6 +335,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   const renderQueueRow = (entryId: number, index: number, title: string) => (
     <ConnectedPartyQueueRow
       key={entryId}
+      tv={tv.isTv}
       party={party}
       index={index}
       buffering={buffering}
@@ -424,11 +425,14 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         ending={ending}
         locked={locked}
         controlOnly={session.controlOnly}
+        tv={tv.isTv}
+        preferredFocus={!(hasCurrent && sharedControl)}
         onShare={share}
         onLeave={leave}
         onEnd={party.is_host ? endJam : undefined}
         onRename={
-          party.is_host
+          // Renaming needs typing: phone only.
+          party.is_host && !tv.isTv
             ? (nextName) =>
                 run(
                   'rename',
@@ -479,7 +483,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
             : undefined
         }
         fillingAutoDj={pending === 'fill-auto-dj'}
-        onSaveAsPlaylist={() => setSaveSheetOpen(true)}
+        onSaveAsPlaylist={tv.isTv ? undefined : () => setSaveSheetOpen(true)}
         onOpenKiosk={() => setKioskOpen(true)}
         onToggleControlOnly={
           !party.is_host
@@ -493,6 +497,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
 
   const nowPlayingSection = hasCurrent ? (
     <ConnectedPartyNowPlayingCard
+      tv={tv.isTv}
       party={party}
       buffering={buffering}
       locked={locked}
@@ -529,6 +534,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         votingSkip={pending === 'vote-skip'}
         onVoteSkip={handleVoteSkip}
         onReact={handleReact}
+        tv={tv.isTv}
       />
       <View style={[styles.sectionHeader, hasCurrent ? styles.upNextHeader : null]}>
         <SectionHeader
@@ -645,8 +651,8 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         members={party.members}
         isHost={party.is_host}
         locked={locked}
-        onKick={party.is_host ? kickMember : undefined}
-        onTransferHost={party.is_host ? transferHost : undefined}
+        onKick={party.is_host && !tv.isTv ? kickMember : undefined}
+        onTransferHost={party.is_host && !tv.isTv ? transferHost : undefined}
       />
     </View>
   );
@@ -670,38 +676,19 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   );
 
   if (tv.isTv) {
-    const leftWidth = Math.round(tv.contentWidth * tv.splitPrimaryRatio);
+    // One column for the remote: playback first. Adding songs needs typing, so
+    // the search section stays on the phone.
     return (
       <TvFocusScope scope="party">
-        <View
+        <ScrollView
           testID="party-screen"
-          style={[
-            styles.screen,
-            styles.tvSplit,
-            { gap: tv.gridGap },
-          ]}
+          style={styles.screen}
+          contentContainerStyle={{ paddingBottom: bottomInset }}
         >
-          <ScrollView
-            testID="party-tv-left-pane"
-            showsVerticalScrollIndicator={false}
-            style={{ width: leftWidth, flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={{ paddingBottom: bottomInset }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {headerAndNotices}
-            {searchSection}
-            {membersSection}
-          </ScrollView>
-          <ScrollView
-            testID="party-tv-queue-pane"
-            showsVerticalScrollIndicator={false}
-            style={styles.tvQueuePane}
-            contentContainerStyle={{ paddingBottom: bottomInset }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {queueSection}
-          </ScrollView>
-        </View>
+          {headerAndNotices}
+          {queueSection}
+          {membersSection}
+        </ScrollView>
         {modals}
       </TvFocusScope>
     );
@@ -763,6 +750,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.pagePadding,
     paddingTop: spacing.md,
   },
-  tvSplit: { flexDirection: 'row', alignItems: 'stretch' },
-  tvQueuePane: { flex: 1, minWidth: 0 },
 });

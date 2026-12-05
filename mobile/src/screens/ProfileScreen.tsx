@@ -5,13 +5,14 @@ import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
 import AdminHubPanel from '../components/profile/AdminHubPanel';
 import AndroidUpdateCard from '../components/profile/AndroidUpdateCard';
-import { ProfileBottomSafeSpacer } from '../components/profile/ProfileChrome';
+import { ProfileBottomSafeSpacer, TV_LIST_MAX_WIDTH } from '../components/profile/ProfileChrome';
 import { ProfileSettingsMenu } from '../components/profile/ProfileOverviewNavigation';
 import { ProfileIdentityCard } from '../components/profile/ProfileSections';
 import { useAndroidUpdatePlacement } from '../components/profile/useAndroidUpdatePlacement';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
+import { rootNavigation } from '../navigation/rootNavigation';
 import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { androidUpdateStore } from '../update/androidUpdateStore';
@@ -32,6 +33,11 @@ function safeAvatarUri(value: string | null, apiBase: string): string | null {
   } catch (error) {
     throw new Error('Profile avatar URL is invalid for the selected server', { cause: error });
   }
+}
+
+/** TV's way to the listening history: the phone reaches it through Insights. */
+function openListeningHistory(): void {
+  rootNavigation.navigate('ListeningHistory');
 }
 
 /**
@@ -57,14 +63,20 @@ export function ProfileTvFocusEffect() {
  * or unacknowledged install failure waits for the user, while suppressing
  * duplicate TalkBack announcements whenever a settings sub-screen covers Profile.
  */
-export function ProfileUrgentUpdateCard() {
+export function ProfileUrgentUpdateCard({ tv = false }: { tv?: boolean } = {}) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
   useEffect(() => {
     focusedRef.current = isFocused;
   }, [isFocused]);
 
-  return <AndroidUpdateCard shouldAnnounce={() => focusedRef.current} />;
+  return (
+    <AndroidUpdateCard
+      shouldAnnounce={() => focusedRef.current}
+      tv={tv}
+      preferredFocus={tv}
+    />
+  );
 }
 
 /**
@@ -85,6 +97,8 @@ export function ProfileBackgroundUpdateCheck() {
  * the Insights entry, and grouped navigation into three thematic settings
  * pages (Playback, Devices & Storage, Account & App). Listening stats live in
  * Insights; player tools (sleep timer, audio effects, devices) in the player.
+ * Android TV shows one short list: listening history and the three settings
+ * pages, without Insights, the inbox or administration.
  */
 export default function ProfileScreen({
   onOpenPlaybackSettings,
@@ -104,7 +118,7 @@ export default function ProfileScreen({
 
   const avatarUri = safeAvatarUri(user.avatar_url, apiBase);
 
-  const urgentUpdateCard = updatePlacement === 'top' ? <ProfileUrgentUpdateCard /> : null;
+  const urgentUpdateCard = updatePlacement === 'top' ? <ProfileUrgentUpdateCard tv={tv.isTv} /> : null;
   const backgroundUpdateCheck = updatePlacement === 'bottom' ? <ProfileBackgroundUpdateCheck /> : null;
   const identityCard = (
     <ProfileIdentityCard
@@ -112,15 +126,7 @@ export default function ProfileScreen({
       avatarUri={avatarUri}
       serverOrigin={apiBase}
       compact
-    />
-  );
-  const adminPanel = user.is_admin ? <AdminHubPanel scope={scope} apiBase={apiBase} currentUserId={user.id} /> : null;
-  const settingsMenu = (
-    <ProfileSettingsMenu
-      onOpenInsights={onOpenInsights}
-      onOpenPlaybackSettings={onOpenPlaybackSettings}
-      onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
-      onOpenAccountAppSettings={onOpenAccountAppSettings}
+      decorativeAvatar={tv.isTv}
     />
   );
   if (tv.isTv) {
@@ -140,15 +146,17 @@ export default function ProfileScreen({
               },
             ]}
           >
-            {urgentUpdateCard}
-            <View testID="profile-tv-columns" style={[styles.tvColumns, { gap: tv.gridGap }]}>
-              <View style={styles.tvColumn}>
-                {identityCard}
-                {settingsMenu}
-              </View>
-              <View style={styles.tvColumn}>
-                {adminPanel}
-              </View>
+            <View testID="profile-tv-list" style={styles.tvList}>
+              {urgentUpdateCard}
+              {identityCard}
+              <ProfileSettingsMenu
+                onOpenInsights={onOpenInsights}
+                onOpenPlaybackSettings={onOpenPlaybackSettings}
+                onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
+                onOpenAccountAppSettings={onOpenAccountAppSettings}
+                onOpenHistory={openListeningHistory}
+                preferredFocus={urgentUpdateCard === null}
+              />
             </View>
           </ScrollView>
         </View>
@@ -167,8 +175,13 @@ export default function ProfileScreen({
       >
         {urgentUpdateCard}
         {identityCard}
-        {settingsMenu}
-        {adminPanel}
+        <ProfileSettingsMenu
+          onOpenInsights={onOpenInsights}
+          onOpenPlaybackSettings={onOpenPlaybackSettings}
+          onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
+          onOpenAccountAppSettings={onOpenAccountAppSettings}
+        />
+        {user.is_admin ? <AdminHubPanel scope={scope} apiBase={apiBase} currentUserId={user.id} /> : null}
       </ScrollView>
       <ProfileBottomSafeSpacer />
     </View>
@@ -183,13 +196,9 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
     paddingHorizontal: layout.pagePadding,
   },
-  tvColumns: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  tvColumn: {
-    flex: 1,
-    minWidth: 0,
+  tvList: {
+    width: '100%',
+    maxWidth: TV_LIST_MAX_WIDTH,
     gap: layout.stackGap,
   },
 });

@@ -45,7 +45,7 @@ import { useActivePartySelector } from '../party/activeParty';
 import { partyDisplayName } from '../party/partyModel';
 import type { PartySessionSnapshot } from '../party/partySession';
 import { colors, elevation, metrics, opacity, radii, spacing, typography } from '../theme';
-import { tvFocusRegistry, useTvEnvironment } from '../tv';
+import { useTvEnvironment } from '../tv';
 import { showDevicePicker } from './connect/devicePicker';
 import TrackLikeButton from './TrackLikeButton';
 import PrivateSessionMarker from './player/PrivateSessionMarker';
@@ -202,36 +202,20 @@ const MiniPlayerPaletteWash = React.memo(function MiniPlayerPaletteWash({
 /** Artwork plus title/artist: the current lane and the outgoing ghost draw the same thing. */
 function MiniPlayerLaneContent({
   display,
-  artworkSize,
-  tv,
   textStyle,
 }: {
   display: MiniPlayerLaneDisplay;
-  artworkSize: number;
-  tv: ReturnType<typeof useTvEnvironment>;
   /** Titles fade on their own schedule (see `lanePlan`). */
   textStyle: Record<string, unknown>;
 }) {
   return (
     <>
-      <Artwork uri={display.cover} size={artworkSize} />
+      <Artwork uri={display.cover} size={ARTWORK_SIZE} />
       <Animated.View style={[styles.meta, textStyle]}>
-        <Text
-          style={[
-            styles.title,
-            tv.isTv ? { fontSize: tv.typography.label.fontSize, lineHeight: tv.typography.label.lineHeight } : null,
-          ]}
-          numberOfLines={1}
-        >
+        <Text style={styles.title} numberOfLines={1}>
           {display.title}
         </Text>
-        <Text
-          style={[
-            styles.artist,
-            tv.isTv ? { fontSize: tv.typography.caption.fontSize, lineHeight: tv.typography.caption.lineHeight } : null,
-          ]}
-          numberOfLines={1}
-        >
+        <Text style={styles.artist} numberOfLines={1}>
           {display.artist}
         </Text>
       </Animated.View>
@@ -282,7 +266,7 @@ function selectSelfDeviceId(snapshot: ConnectSessionSnapshot): string | null {
 export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }) {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParams>>();
-  const tv = useTvEnvironment();
+  const { isTv } = useTvEnvironment();
   const reducedMotion = useReducedMotion();
   const haptics = useHaptics();
   const effective = useEffectivePlayback();
@@ -418,11 +402,8 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
 
   const openNowPlaying = useCallback(() => {
     haptics.trigger('tap');
-    if (tv.isTv) {
-      tvFocusRegistry.pushCheckpoint('mini-player');
-    }
     navigation.navigate('NowPlaying');
-  }, [haptics, navigation, tv.isTv]);
+  }, [haptics, navigation]);
 
   const resetLift = useCallback(
     (immediate: boolean) => {
@@ -445,7 +426,7 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
   const swipeResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponderCapture: (_event, gesture) =>
-      !tv.isTv && shouldCaptureMiniPlayerSwipe(gesture),
+      shouldCaptureMiniPlayerSwipe(gesture),
     onPanResponderMove: (_event, gesture) => {
       if (reducedMotion) return;
       const offset = miniPlayerDragOffset(gesture.dx, gesture.dy);
@@ -472,21 +453,19 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
       resetLift(false);
     },
     onPanResponderTerminationRequest: () => true,
-  }), [haptics, lane, openNowPlaying, reducedMotion, resetLift, skip, translateY, tv.isTv]);
+  }), [haptics, lane, openNowPlaying, reducedMotion, resetLift, skip, translateY]);
 
-  if (track === null) return null;
+  // Android TV has no mini player: the navigation rail shows what is playing.
+  if (isTv || track === null) return null;
   const showDeviceSelector = connectWantsDeviceSelector || activeParty !== null;
   const showRemoteStrip = effective.mode === 'remote' && effective.activeDevice !== null;
   const showJamStrip = !showRemoteStrip && activeParty !== null;
   const hasOutputStrip = showRemoteStrip || showJamStrip;
 
-  const dockBottom = (hasTabBar && !tv.isTv ? TAB_BAR_HEIGHT : 0) + insets.bottom;
-  const barBottom = tv.isTv
-    ? Math.max(spacing.md, insets.bottom + metrics.miniPlayerGap)
-    : dockBottom + metrics.miniPlayerGap;
-  const baseBarHeight = tv.isTv ? TV_BAR_HEIGHT : metrics.miniPlayerSurfaceHeight;
-  const barHeight = baseBarHeight + (hasOutputStrip ? MINI_PLAYER_OUTPUT_STRIP_HEIGHT : 0);
-  const artworkSize = tv.isTv ? TV_ARTWORK_SIZE : ARTWORK_SIZE;
+  const dockBottom = (hasTabBar ? TAB_BAR_HEIGHT : 0) + insets.bottom;
+  const barBottom = dockBottom + metrics.miniPlayerGap;
+  const barHeight = metrics.miniPlayerSurfaceHeight
+    + (hasOutputStrip ? MINI_PLAYER_OUTPUT_STRIP_HEIGHT : 0);
   const shieldHeight = hasTabBar
     ? metrics.miniPlayerGap + radii.panel
     : insets.bottom + metrics.miniPlayerGap + radii.panel;
@@ -501,37 +480,25 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
           bottom={barBottom + barHeight + spacing.xs}
         />
       )}
-      {!tv.isTv ? (
-        <View
-          testID="mini-player-bottom-shield"
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          pointerEvents="none"
-          style={[
-            styles.bottomShield,
-            { bottom: shieldBottom, height: shieldHeight },
-          ]}
-        />
-      ) : null}
+      <View
+        testID="mini-player-bottom-shield"
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+        style={[
+          styles.bottomShield,
+          { bottom: shieldBottom, height: shieldHeight },
+        ]}
+      />
       <Animated.View
         testID="mini-player"
-        style={[
-          styles.bar,
-          tv.isTv ? styles.tvBar : null,
-          {
-            bottom: barBottom,
-            height: barHeight,
-            left: tv.isTv ? tv.contentPaddingHorizontal : spacing.xs,
-            right: tv.isTv ? tv.contentPaddingHorizontal : spacing.xs,
-          },
-          presenceStyle,
-        ]}
+        style={[styles.bar, { bottom: barBottom, height: barHeight }, presenceStyle]}
         pointerEvents={exiting ? 'none' : 'auto'}
         importantForAccessibility={exiting ? 'no-hide-descendants' : 'auto'}
-        {...(tv.isTv || exiting ? null : swipeResponder.panHandlers)}
+        {...(exiting ? null : swipeResponder.panHandlers)}
       >
         <MiniPlayerPaletteWash coverUri={track.cover} />
-        <View style={[styles.mainRow, { height: baseBarHeight }]}>
+        <View style={[styles.mainRow, { height: metrics.miniPlayerSurfaceHeight }]}>
           <Pressable
             testID="mini-player-open"
             accessibilityRole="button"
@@ -554,8 +521,6 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
               >
                 <MiniPlayerLaneContent
                   display={ghost.display}
-                  artworkSize={artworkSize}
-                  tv={tv}
                   textStyle={lane.ghostTextStyle}
                 />
               </Animated.View>
@@ -566,8 +531,6 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
             >
               <MiniPlayerLaneContent
                 display={{ cover: track.cover, title: track.title, artist: artistLabel }}
-                artworkSize={artworkSize}
-                tv={tv}
                 textStyle={lane.laneTextStyle}
               />
             </Animated.View>
@@ -721,8 +684,6 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
 }
 
 const ARTWORK_SIZE = 44;
-const TV_ARTWORK_SIZE = 52;
-const TV_BAR_HEIGHT = 76;
 const PLAY_DISC_SIZE = 40;
 
 const styles = StyleSheet.create({
@@ -745,9 +706,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     zIndex: 2,
     ...elevation.floating,
-  },
-  tvBar: {
-    paddingHorizontal: spacing.xxs,
   },
   mainRow: {
     flexDirection: 'row',

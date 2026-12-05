@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
-import { byTestId } from '../test/render';
+import { byTestId, byType } from '../test/render';
 import PendingApprovalScreen from './PendingApprovalScreen';
 
 const mocks = vi.hoisted(() => ({
   announce: vi.fn(),
   useAuth: vi.fn(),
   useState: vi.fn(),
+  tvEnv: { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } },
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -24,6 +25,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('../auth/AuthContext', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../components/BrandLockup', () => ({ default: 'BrandLockup' }));
+vi.mock('../tv', () => ({ useTvEnvironment: () => mocks.tvEnv }));
 
 function render({ busy = null, status = null }: { busy?: 'refresh' | 'logout' | null; status?: string | null } = {}) {
   const setBusy = vi.fn();
@@ -39,6 +41,7 @@ function render({ busy = null, status = null }: { busy?: 'refresh' | 'logout' | 
 describe('PendingApprovalScreen transition feedback', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.tvEnv = { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } };
   });
 
   it('announces and renders a successful still-pending recheck', async () => {
@@ -155,5 +158,19 @@ describe('PendingApprovalScreen transition feedback', () => {
     expect(byTestId(tree, 'approval-status').props.children)
       .toBe(strings.auth.approvalStillPending);
     expect(byTestId(tree, 'approval-status').props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  it('starts on the recheck button on TV and keeps the logo out of the focus order', () => {
+    mocks.useAuth.mockReturnValue({
+      user: { email: 'pending@example.test' },
+      refreshUser: vi.fn(),
+      logout: vi.fn(),
+    });
+    mocks.tvEnv = { isTv: true, overscan: { top: 27, right: 48, bottom: 27, left: 48 } };
+    const tree = render().tree;
+
+    expect(byTestId(tree, 'approval-recheck').props.hasTVPreferredFocus).toBe(true);
+    expect(byType(tree, 'BrandLockup')[0].props.accessible).toBe(false);
+    expect(byTestId(tree, 'approval-server-origin')).toBeDefined();
   });
 });

@@ -11,6 +11,7 @@ import GenreScreen from './GenreScreen';
 import LibraryScreen from './LibraryScreen';
 import PartyScreen from './PartyScreen';
 import PlaylistScreen from './PlaylistScreen';
+import { showTrackActions } from '../components/trackActions';
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   onAir: null as { id: string; label: string | null; playing: boolean } | null,
   playTracks: vi.fn(),
   playTrackRow: vi.fn(),
+  startRadio: vi.fn(),
   toggleShuffle: vi.fn(),
   findCachedAlbumSummary: vi.fn(),
   findCachedArtistSummary: vi.fn(),
@@ -49,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     contentPaddingHorizontal: 20,
     sectionGap: 28,
     overscan: { top: 0, right: 0, bottom: 0, left: 0 },
+    typography: { label: { fontSize: 16 } },
   },
 }));
 
@@ -424,6 +427,7 @@ vi.mock('../data', () => ({
 vi.mock('../player/controller', () => ({
   playTracks: mocks.playTracks,
   playTrackRow: mocks.playTrackRow,
+  startRadio: mocks.startRadio,
   toggleShuffle: mocks.toggleShuffle,
 }));
 
@@ -484,6 +488,7 @@ beforeEach(() => {
     contentPaddingHorizontal: 20,
     sectionGap: 28,
     overscan: { top: 0, right: 0, bottom: 0, left: 0 },
+    typography: { label: { fontSize: 16 } },
   };
   mocks.useAuth.mockReturnValue({ user: { id: 7 } });
   mocks.useQueryClient.mockReturnValue({ fetchQuery: vi.fn() });
@@ -590,7 +595,7 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
     expect(queryByTestId(header, 'playlist-empty')).toBeNull();
   });
 
-  it('renders a 16:9 side-by-side TV split and direct D-Pad reorder toggle on PlaylistScreen without double overscan', () => {
+  it('renders a 16:9 side-by-side TV split on PlaylistScreen with playback controls only', () => {
     mocks.tvEnv = {
       ...mocks.tvEnv,
       isTv: true,
@@ -642,8 +647,22 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
     expect(heroPane.props.contentContainerStyle).toEqual({ paddingBottom: 96 });
     const tracksPane = byTestId(tree, 'playlist-tv-tracks-pane');
     expect(byTestId(tracksPane, 'playlist-list').props.removeClippedSubviews).toBe(false);
-    expect(byTestId(heroPane, 'playlist-tv-reorder')).toBeDefined();
     expect(byTestId(heroPane, 'playlist-play-all').props.hasTVPreferredFocus).toBe(true);
+    // No download, menu or editing on TV: not in the hero, not above or below the rows.
+    const playlistList = byTestId(tracksPane, 'playlist-list');
+    expect(playlistList.props.ListHeaderComponent).toBeNull();
+    expect(playlistList.props.ListFooterComponent).toBeNull();
+    for (const testID of ['playlist-download', 'playlist-actions', 'playlist-filter-sort-bar']) {
+      expect(queryByTestId(heroPane, testID)).toBeNull();
+    }
+    // The track menu gets no remove-from-playlist authority on TV.
+    const row = (playlistList.props.renderItem as (info: { item: unknown }) => React.ReactElement<{
+      onOpenActions: () => void;
+    }>)({ item: { track: { ...sampleTrack, playlist_entry_id: 9 }, sourceIndex: 0 } });
+    row.props.onOpenActions();
+    expect(showTrackActions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: '101' }), expect.any(Function), undefined,
+    );
     expect(mocks.useTvFocusReturn).toHaveBeenLastCalledWith({
       scope: 'playlist',
       active: true,
@@ -921,6 +940,30 @@ describe('LibraryScreen & PlaylistScreen modernization', () => {
     });
     const tvList = (tvLibrary.props.children as React.ReactElement<{ children: React.ReactElement[] }>).props.children[0];
     expect((tvList.props as { gridColumns: number }).gridColumns).toBe(2);
+
+    // TV trims: no create button, invitations or filter chips above the list.
+    const tvProps = tvList.props as {
+      tvMode: boolean;
+      header: React.ReactElement<{ children: unknown[] }>;
+      renderItem: (item: unknown, firstOnTv?: boolean) => React.ReactElement;
+    };
+    expect(tvProps.tvMode).toBe(true);
+    const [title, invitations, filters] = tvProps.header.props.children;
+    expect(
+      (title as React.ReactElement<{ action: React.ReactElement<{ children: unknown[] }> }>)
+        .props.action.props.children[0],
+    ).toBeNull();
+    expect(invitations).toBeNull();
+    expect(filters).toBeNull();
+
+    // The first row asks for D-pad focus until it has had it once.
+    const followingRow = { kind: 'following-row', artists: [{ id: '1', name: 'A', picture: '' }] };
+    const entry = () =>
+      elements(tvProps.renderItem(followingRow, true))
+        .find((element) => element.props.artist !== undefined)!.props;
+    expect(entry().hasTVPreferredFocus).toBe(true);
+    (entry().onFocus as () => void)();
+    expect(entry().hasTVPreferredFocus).toBeUndefined();
   });
 });
 
@@ -1118,6 +1161,53 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     expect(byTestId(tvTree, 'artist-shuffle')).toBeDefined();
     const props = (tracksPane.props.children as React.ReactElement<{ popularTracks: Track[] }>).props;
     expect(props.popularTracks).toEqual([sampleTrack]);
+
+    // TV is for playing: no song search, no biography, no personal stats, and no request for them.
+    const tvList = tracksPane.props.children as React.ReactElement<{
+      header: unknown;
+      searchHeader: unknown;
+      footer: React.ReactElement<{ about: unknown }>;
+    }>;
+    expect(tvList.props.header).toBeNull();
+    expect(tvList.props.searchHeader).toBeNull();
+    expect(tvList.props.footer.props.about).toBeNull();
+    for (const key of ['artistAbout', 'personalArtistStats']) {
+      const calls = mocks.useQuery.mock.calls
+        .map(([options]) => options as { queryKey: string[]; enabled?: boolean })
+        .filter((options) => options.queryKey[0] === key);
+      expect(calls.at(-1)?.enabled).toBe(false);
+    }
+  });
+
+  it('leaves only Save beside Play and Shuffle on the TV album page', () => {
+    mocks.tvEnv = { ...mocks.tvEnv, isTv: true, contentWidth: 700 };
+    const detail: AlbumDetail = {
+      id: '55',
+      title: 'Horizon',
+      artist: 'Solstice',
+      artist_id: '7',
+      cover: 'https://img.example.test/h.jpg',
+      release_date: '2026-01-01',
+      nb_tracks: 1,
+      tracks: [sampleTrack],
+    };
+    mocks.useQuery.mockReturnValue(queryResult({
+      data: detail, isPending: false, isFetching: false, fetchStatus: 'idle',
+    }));
+
+    const tree = AlbumScreen({ albumId: '55', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
+    const page = tree.props.children as React.ReactElement<{ hero: React.ReactElement<{
+      actions: React.ReactNode;
+      play: { hasTVPreferredFocus?: boolean };
+    }> }>;
+    const { actions, play } = page.props.hero.props;
+    const shown = elements(actions);
+
+    expect(shown.some((element) => element.type === 'AlbumSaveButton')).toBe(true);
+    expect(shown.some((element) => element.type === 'AlbumPinButton')).toBe(false);
+    expect(shown.map((element) => element.props.testID)).not.toContain('album-download');
+    expect(shown.map((element) => element.props.testID)).not.toContain('album-share');
+    expect(play.hasTVPreferredFocus).toBe(true);
   });
 
   it('hides „Du & {Name}" for a never-played artist and shows a retryable notice on failure', () => {
@@ -1197,6 +1287,10 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
     const tvTracksPane = byTestId(tvTree, 'genre-tv-tracks-pane');
     expect((tvTracksPane.props.children as React.ReactElement<Record<string, unknown>>).props.contentPaddingBottom)
       .toBeUndefined();
+    // Stacked hero on TV: the title is a page header below the cover, not squeezed beside it.
+    const genreHeroPane = byTestId(tvTree, 'genre-tv-hero-pane');
+    expect(byTestId(genreHeroPane, 'genre-title').props.accessibilityRole).toBe('header');
+    expect(byTestId(byTestId(genreHeroPane, 'catalog-hero-tv-action-row'), 'genre-play-all')).toBeDefined();
   });
 
   it('renders Entdecken as personal and mood radios, the catalog shelves, then genre radios', () => {
@@ -1292,8 +1386,7 @@ describe('Album, Artist, Genre, and Discover modernization', () => {
       enabled: true,
     });
     expect(JSON.stringify(byTestId(partyTree, 'party-screen').props.style)).not.toContain('"paddingTop":27');
-    expect(byTestId(partyTree, 'party-tv-left-pane').props.contentContainerStyle).toEqual({ paddingBottom: 96 });
-    expect(byTestId(partyTree, 'party-tv-queue-pane').props.contentContainerStyle).toEqual({ paddingBottom: 96 });
+    expect(byTestId(partyTree, 'party-screen').props.contentContainerStyle).toEqual({ paddingBottom: 96 });
 
     resetState();
     mocks.isFocused = true;

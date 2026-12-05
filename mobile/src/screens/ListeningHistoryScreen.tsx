@@ -46,7 +46,7 @@ import { useBottomInset } from '../hooks/useBottomInset';
 import { getActiveLocale, type AppLocale } from '../localization';
 import { playTrackRow } from '../player/controller';
 import { colors, layout, metrics, radii, spacing, typography } from '../theme';
-import { TvFocusScope } from '../tv';
+import { TvFocusScope, useTvEnvironment } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 
 export const HISTORY_SEARCH_DEBOUNCE_MS = 300;
@@ -87,6 +87,8 @@ export interface ListeningHistoryScreenViewProps {
   onDismissNotice: () => void;
   onOpenAlbum: (params: AlbumRouteParams) => void;
   onOpenArtist: (params: ArtistRouteParams) => void;
+  /** Android TV: replay only. Searching needs typing; clearing and removing are phone work. */
+  isTv?: boolean;
 }
 
 function rowTestId(entry: HistoryEntry): string {
@@ -156,6 +158,7 @@ export function ListeningHistoryScreenView({
   onDismissNotice,
   onOpenAlbum,
   onOpenArtist,
+  isTv = false,
 }: ListeningHistoryScreenViewProps) {
   const renderItem = ({
     item,
@@ -172,15 +175,20 @@ export function ListeningHistoryScreenView({
           onActions={() => onActions(item)}
           onOpenAlbum={onOpenAlbum}
           onOpenArtist={onOpenArtist}
+          hasTVPreferredFocus={
+            isTv && index === 0 && section.key === sections[0]?.key ? true : undefined
+          }
         />
       </View>
-      <IconButton
-        testID={`${rowTestId(item)}-remove`}
-        icon="close"
-        size="sm"
-        accessibilityLabel={historyStrings.removeEntry(item.title)}
-        onPress={() => onRemove(item)}
-      />
+      {isTv ? null : (
+        <IconButton
+          testID={`${rowTestId(item)}-remove`}
+          icon="close"
+          size="sm"
+          accessibilityLabel={historyStrings.removeEntry(item.title)}
+          onPress={() => onRemove(item)}
+        />
+      )}
     </View>
   );
 
@@ -202,41 +210,43 @@ export function ListeningHistoryScreenView({
 
   return (
     <View testID="history-screen" style={styles.screen}>
-      <View style={styles.toolbar}>
-        <View style={styles.searchBar}>
-          <AppIcon name="magnify" color={colors.textSecondary} size={22} />
-          <TextInput
-            testID="history-search"
-            accessibilityLabel={historyStrings.searchLabel}
-            style={styles.searchInput}
-            placeholder={historyStrings.searchPlaceholder}
-            placeholderTextColor={colors.textMuted}
-            selectionColor={colors.accent}
-            value={search}
-            onChangeText={onChangeSearch}
-            returnKeyType="search"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {search.length > 0 ? (
-            <IconButton
-              testID="history-search-clear"
-              icon="close-circle"
-              size="sm"
-              accessibilityLabel={historyStrings.clearSearch}
-              onPress={() => onChangeSearch('')}
+      {isTv ? null : (
+        <View style={styles.toolbar}>
+          <View style={styles.searchBar}>
+            <AppIcon name="magnify" color={colors.textSecondary} size={22} />
+            <TextInput
+              testID="history-search"
+              accessibilityLabel={historyStrings.searchLabel}
+              style={styles.searchInput}
+              placeholder={historyStrings.searchPlaceholder}
+              placeholderTextColor={colors.textMuted}
+              selectionColor={colors.accent}
+              value={search}
+              onChangeText={onChangeSearch}
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
             />
-          ) : null}
+            {search.length > 0 ? (
+              <IconButton
+                testID="history-search-clear"
+                icon="close-circle"
+                size="sm"
+                accessibilityLabel={historyStrings.clearSearch}
+                onPress={() => onChangeSearch('')}
+              />
+            ) : null}
+          </View>
+          <IconButton
+            testID="history-clear-menu"
+            icon="delete-sweep-outline"
+            accessibilityLabel={historyStrings.clearMenu}
+            busy={clearBusy}
+            disabled={clearBusy}
+            onPress={onOpenClearMenu}
+          />
         </View>
-        <IconButton
-          testID="history-clear-menu"
-          icon="delete-sweep-outline"
-          accessibilityLabel={historyStrings.clearMenu}
-          busy={clearBusy}
-          disabled={clearBusy}
-          onPress={onOpenClearMenu}
-        />
-      </View>
+      )}
 
       {notice === null ? null : (
         <View style={styles.notice}>
@@ -313,24 +323,26 @@ export function ListeningHistoryScreenView({
         />
       )}
 
-      <BottomSheet
-        testID="history-clear-sheet"
-        visible={clearMenuOpen}
-        onClose={onCloseClearMenu}
-        closeLabel={historyStrings.clearMenuClose}
-        title={historyStrings.clearMenu}
-      >
-        {HISTORY_CLEAR_RANGES.map((range) => (
-          <SheetActionRow
-            key={range}
-            testID={`history-clear-${range}`}
-            icon="delete-clock-outline"
-            tone="danger"
-            label={historyStrings.clearOptions[range]}
-            onPress={() => onSelectClearRange(range)}
-          />
-        ))}
-      </BottomSheet>
+      {isTv ? null : (
+        <BottomSheet
+          testID="history-clear-sheet"
+          visible={clearMenuOpen}
+          onClose={onCloseClearMenu}
+          closeLabel={historyStrings.clearMenuClose}
+          title={historyStrings.clearMenu}
+        >
+          {HISTORY_CLEAR_RANGES.map((range) => (
+            <SheetActionRow
+              key={range}
+              testID={`history-clear-${range}`}
+              icon="delete-clock-outline"
+              tone="danger"
+              label={historyStrings.clearOptions[range]}
+              onPress={() => onSelectClearRange(range)}
+            />
+          ))}
+        </BottomSheet>
+      )}
     </View>
   );
 }
@@ -360,6 +372,7 @@ export default function ListeningHistoryScreen({
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
   const bottomInset = useBottomInset({ hasTabBar: false });
   const locale = getActiveLocale();
+  const tv = useTvEnvironment();
 
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -450,6 +463,7 @@ export default function ListeningHistoryScreen({
         onDismissNotice={() => setNotice(null)}
         onOpenAlbum={onOpenAlbum}
         onOpenArtist={onOpenArtist}
+        isTv={tv.isTv}
       />
     </TvFocusScope>
   );

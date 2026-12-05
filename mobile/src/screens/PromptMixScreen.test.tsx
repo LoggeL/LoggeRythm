@@ -28,6 +28,7 @@ vi.mock('react-native', () => ({
   TextInput: 'TextInput',
   View: 'View',
 }));
+vi.mock('../tv', () => ({ useTvEnvironment: () => ({ isTv: false }) }));
 vi.mock('../components/ui', () => ({
   ActionButton: 'ActionButton',
   AppText: 'AppText',
@@ -324,6 +325,33 @@ describe('PromptMixScreenView states', () => {
     expect(() => PromptMixScreenView(viewProps({ status: 'result' }))).toThrow(/does not match the result/);
     expect(() => PromptMixScreenView(viewProps({ status: 'idle', result: RESULT }))).toThrow(/does not match the result/);
     expect(() => PromptMixScreenView(viewProps({ status: 'error' }))).toThrow(/does not match the failure/);
+  });
+
+  it('Android TV: examples instead of typing, first one focused and kept focusable while loading', () => {
+    const props = viewProps({ isTv: true });
+    const tree = header(props);
+    for (const id of ['prompt-mix-input', 'prompt-mix-counter', 'prompt-mix-create']) {
+      expect(queryByTestId(tree, id)).toBeNull();
+    }
+    expect(byTestId(tree, 'prompt-mix-example-0').props.hasTVPreferredFocus).toBe(true);
+    expect(byTestId(tree, 'prompt-mix-example-1').props.hasTVPreferredFocus).toBeUndefined();
+    press(byTestId(tree, 'prompt-mix-example-1'));
+    expect(props.onExample).toHaveBeenCalledWith('90er Eurodance fürs Putzen');
+
+    const busy = viewProps({ isTv: true, status: 'loading' });
+    const chip = byTestId(header(busy), 'prompt-mix-example-1');
+    expect(chip.props.disabled).toBe(false);
+    press(chip);
+    expect(busy.onExample).not.toHaveBeenCalled();
+  });
+
+  it('Android TV: a mix offers play, shuffle and reroll only', () => {
+    const tree = header(viewProps({ isTv: true, status: 'result', result: RESULT }));
+    expect(byTestId(tree, 'prompt-mix-play').props.hasTVPreferredFocus).toBe(true);
+    expect(byTestId(tree, 'prompt-mix-shuffle')).toBeDefined();
+    expect(byTestId(tree, 'prompt-mix-reroll')).toBeDefined();
+    expect(queryByTestId(tree, 'prompt-mix-save')).toBeNull();
+    expect(queryByTestId(tree, 'prompt-mix-not-found-toggle')).toBeNull();
   });
 
   it('plays the mix as a labelled collection context', () => {

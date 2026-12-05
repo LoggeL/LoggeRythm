@@ -161,47 +161,52 @@ export default function AlbumScreen(props: AlbumScreenProps) {
             eyebrow={catalogStrings.album.typeLabel}
             title={title}
             titleTestID="album-title"
+            // TV is for playing: only Save stays beside Play and Shuffle there.
             actions={
               <>
-                <IconButton
-                  testID="album-download"
-                  icon={
-                    albumOffline.phase === 'downloaded'
-                      ? 'check-circle'
-                      : 'download-circle-outline'
-                  }
-                  variant="tonal"
-                  selected={albumOffline.phase === 'downloaded'}
-                  busy={albumOffline.busy}
-                  disabled={detail === undefined || detail.tracks.length === 0 || scope === undefined}
-                  accessibilityLabel={
-                    albumOffline.phase === 'downloaded'
-                      ? catalogStrings.album.removeDownload
-                      : catalogStrings.album.download
-                  }
-                  onPress={
-                    albumOffline.phase === 'downloaded'
-                      ? albumOffline.removeAll
-                      : albumOffline.downloadAll
-                  }
-                />
-                <IconButton
-                  testID="album-share"
-                  icon="share-variant"
-                  variant="tonal"
-                  accessibilityLabel={catalogStrings.common.share}
-                  disabled={title.length === 0}
-                  onPress={() => {
-                    setRuntimeError(null);
-                    openShareSheet({
-                      kind: 'album',
-                      albumId,
-                      title,
-                      artist: artistName,
-                      cover: cover.length > 0 ? cover : null,
-                    });
-                  }}
-                />
+                {tv.isTv ? null : (
+                  <IconButton
+                    testID="album-download"
+                    icon={
+                      albumOffline.phase === 'downloaded'
+                        ? 'check-circle'
+                        : 'download-circle-outline'
+                    }
+                    variant="tonal"
+                    selected={albumOffline.phase === 'downloaded'}
+                    busy={albumOffline.busy}
+                    disabled={detail === undefined || detail.tracks.length === 0 || scope === undefined}
+                    accessibilityLabel={
+                      albumOffline.phase === 'downloaded'
+                        ? catalogStrings.album.removeDownload
+                        : catalogStrings.album.download
+                    }
+                    onPress={
+                      albumOffline.phase === 'downloaded'
+                        ? albumOffline.removeAll
+                        : albumOffline.downloadAll
+                    }
+                  />
+                )}
+                {tv.isTv ? null : (
+                  <IconButton
+                    testID="album-share"
+                    icon="share-variant"
+                    variant="tonal"
+                    accessibilityLabel={catalogStrings.common.share}
+                    disabled={title.length === 0}
+                    onPress={() => {
+                      setRuntimeError(null);
+                      openShareSheet({
+                        kind: 'album',
+                        albumId,
+                        title,
+                        artist: artistName,
+                        cover: cover.length > 0 ? cover : null,
+                      });
+                    }}
+                  />
+                )}
                 {scope !== undefined ? (
                   <AlbumSaveButton
                     scope={scope}
@@ -210,7 +215,7 @@ export default function AlbumScreen(props: AlbumScreenProps) {
                     onResult={setRuntimeError}
                   />
                 ) : null}
-                {scope !== undefined ? (
+                {!tv.isTv && scope !== undefined ? (
                   <AlbumPinButton
                     scope={scope}
                     albumId={albumId}

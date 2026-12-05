@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
     error: null as string | null,
     state: { devices: [{ id: 'a' }, { id: 'b' }] },
   },
+  isTv: false,
+}));
+vi.mock('../../tv', () => ({
+  TvFocusable: 'TvFocusable',
+  useTvEnvironment: () => ({ isTv: mocks.isTv }),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -64,5 +69,18 @@ describe('ConnectSettingsPanel', () => {
 
     expect(byTestId(tree, 'profile-connect-ws-error').props.children).toBe('Verbindung fehlgeschlagen');
     mocks.connect.error = null;
+  });
+
+  it('offers only the switch row on TV: renaming needs typing', () => {
+    mocks.useState.mockImplementation((initial: unknown) => [initial, vi.fn()]);
+    mocks.isTv = true;
+    const tree = ConnectSettingsPanel();
+
+    const toggle = byTestId(tree, 'profile-connect-toggle');
+    expect(toggle.props.accessibilityState).toEqual({ checked: true, busy: false });
+    expect(toggle.props.preferredFocus).toBe(true);
+    expect(queryByTestId(tree, 'profile-connect-name-input')).toBeNull();
+    expect(queryByTestId(tree, 'profile-connect-name-save')).toBeNull();
+    mocks.isTv = false;
   });
 });

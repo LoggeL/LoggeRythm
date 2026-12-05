@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { historyStrings } from '../../history/historyStrings';
 import { triggerHaptic } from '../../hooks/useHaptics';
+import { strings } from '../../localization';
 import { sendToFriendStrings } from '../../localization/sendToFriendStrings';
 import { accountStrings } from '../../screens/accountStrings';
 import { useInboxUnreadCount, useSocialScope } from '../../social/sendToFriend/queries';
@@ -52,6 +54,10 @@ export interface ProfileSettingsMenuProps {
   onOpenPlaybackSettings: () => void;
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
+  /** Required on Android TV, which lists the listening history instead of Insights. */
+  onOpenHistory?: () => void;
+  /** Android TV: the first row takes initial focus unless something above it does. */
+  preferredFocus?: boolean;
 }
 
 export interface ProfileSettingsMenuViewProps extends ProfileSettingsMenuProps {
@@ -76,7 +82,8 @@ const ROW_SEPARATOR_INSET = spacing.sm + layout.artwork.xs + spacing.sm;
  * Pure presentation of Profile's navigation: the Insights entry on its own,
  * then one Surface with the three thematic settings pages and concise,
  * non-duplicated summaries. Player tools (sleep timer, audio effects, devices)
- * live in the player, not here.
+ * live in the player, not here. Android TV gets one list: listening history and
+ * the three settings pages.
  */
 export function ProfileSettingsMenuView({
   onOpenInsights,
@@ -84,6 +91,8 @@ export function ProfileSettingsMenuView({
   onOpenPlaybackSettings,
   onOpenDevicesStorageSettings,
   onOpenAccountAppSettings,
+  onOpenHistory,
+  preferredFocus = false,
   accountAppAttention,
 }: ProfileSettingsMenuViewProps) {
   const tv = useTvEnvironment();
@@ -143,7 +152,7 @@ export function ProfileSettingsMenuView({
 
   const rowMinHeight = tv.isTv ? tv.minFocusTargetHeight : metrics.minimumTouchTarget;
 
-  const renderRow = (row: SettingsMenuRow) => {
+  const renderRow = (row: SettingsMenuRow, rowPreferredFocus = false) => {
     const attentionLabel =
       row.attention === 'update-available'
         ? copy.settingsAccountAppUpdateAvailable
@@ -158,6 +167,7 @@ export function ProfileSettingsMenuView({
       <TvFocusable
         testID={row.testID}
         focusKey={row.focusKey}
+        preferredFocus={rowPreferredFocus}
         ringRadius="md"
         focusScale={1.01}
         accessibilityRole="button"
@@ -177,7 +187,7 @@ export function ProfileSettingsMenuView({
           <AppText variant="bodyStrong" numberOfLines={1}>
             {row.title}
           </AppText>
-          <AppText variant="callout" color="secondary" numberOfLines={2}>
+          <AppText variant="callout" color="secondary" numberOfLines={tv.isTv ? 1 : 2}>
             {row.summary}
           </AppText>
         </View>
@@ -203,6 +213,42 @@ export function ProfileSettingsMenuView({
       </TvFocusable>
     );
   };
+
+  if (tv.isTv) {
+    if (onOpenHistory === undefined) {
+      throw new Error('ProfileSettingsMenuView needs onOpenHistory on Android TV');
+    }
+    const [playbackRow, devicesRow, accountAppRow] = rows;
+    const tvRows: readonly SettingsMenuRow[] = [
+      {
+        testID: 'profile-open-history',
+        focusKey: 'profile-open-history',
+        icon: 'history',
+        title: historyStrings.title,
+        summary: historyStrings.entrySummary,
+        attention: 'none',
+        onPress: onOpenHistory,
+      },
+      playbackRow,
+      // TV keeps no downloads, so the page is about devices alone.
+      {
+        ...devicesRow,
+        title: strings.connect.settingsTitle,
+        summary: strings.connect.syncEnabledLabel,
+      },
+      { ...accountAppRow, summary: copy.settingsAccountAppTvSummary },
+    ];
+    return (
+      <Surface testID="profile-settings-menu" style={styles.menuCard}>
+        {tvRows.map((row, index) => (
+          <React.Fragment key={row.testID}>
+            {index > 0 ? <ListSeparator inset={ROW_SEPARATOR_INSET} /> : null}
+            {renderRow(row, preferredFocus && index === 0)}
+          </React.Fragment>
+        ))}
+      </Surface>
+    );
+  }
 
   return (
     <View style={styles.sections}>

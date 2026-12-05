@@ -4,9 +4,11 @@ import { strings } from '../../localization';
 import { setAutoRadioEnabled } from '../../player/controller';
 import Player, { useAutoRadioEnabled, usePlayerIsSetup } from '../../player/player';
 import { ensurePlayer } from '../../player/setup';
-import { colors } from '../../theme';
-import { AppText } from '../ui';
+import { colors, spacing } from '../../theme';
+import { useTvEnvironment } from '../../tv';
+import { AppText, Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
+import { TvToggleRow } from './TvSettingsRow';
 
 interface AutoplayPanelViewProps {
   enabled: boolean;
@@ -56,6 +58,33 @@ export function AutoplayPanelView({ enabled, ready, busy, error, onChange }: Aut
   );
 }
 
+/** Android TV: Autoplay as one switch row, without the explanatory subtitle. */
+export function AutoplayTvRow({ enabled, ready, busy, error, onChange }: AutoplayPanelViewProps) {
+  return (
+    <Surface testID="profile-autoplay" style={{ padding: spacing.xxs }}>
+      <TvToggleRow
+        testID="profile-autoplay-switch"
+        title={strings.profile.autoplayTitle}
+        checked={enabled}
+        locked={!ready || busy}
+        onToggle={onChange}
+      />
+      {error ? (
+        <AppText
+          testID="profile-autoplay-error"
+          variant="callout"
+          color="danger"
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          style={{ padding: spacing.sm }}
+        >
+          {error}
+        </AppText>
+      ) : null}
+    </Surface>
+  );
+}
+
 /** Applies the change through the native player and confirms it from its snapshot. */
 export async function changeAutoplay(enabled: boolean): Promise<void> {
   await ensurePlayer();
@@ -69,6 +98,7 @@ export async function changeAutoplay(enabled: boolean): Promise<void> {
 export default function AutoplayPanel() {
   const enabled = useAutoRadioEnabled();
   const ready = usePlayerIsSetup();
+  const tv = useTvEnvironment();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const locked = useRef(false);
@@ -92,8 +122,9 @@ export default function AutoplayPanel() {
     }
   };
 
+  const Presentation = tv.isTv ? AutoplayTvRow : AutoplayPanelView;
   return (
-    <AutoplayPanelView
+    <Presentation
       enabled={enabled}
       ready={ready}
       busy={busy}

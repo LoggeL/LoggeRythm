@@ -8,6 +8,7 @@ import {
   Skeleton,
   TrackRowSkeleton,
 } from './Skeleton';
+import { getTvEnvironment, setTvModeOverride } from '../../tv/tvEnvironment';
 
 const mocks = vi.hoisted(() => {
   const loop = { start: vi.fn(), stop: vi.fn() };
@@ -46,6 +47,8 @@ vi.mock('react-native', () => ({
     sequence: mocks.sequence,
     loop: mocks.loopFactory,
   },
+  Dimensions: { get: () => ({ width: 960, height: 540 }) },
+  Platform: { OS: 'android', isTV: false },
   StyleSheet: { create: <T,>(styles: T): T => styles },
   View: 'View',
 }));
@@ -159,6 +162,21 @@ describe('skeleton groups', () => {
       width: layout.artwork.lg,
       height: layout.artwork.lg,
     });
+  });
+
+  it('draws the TV hero artwork at the TV page size', () => {
+    setTvModeOverride(true);
+    try {
+      const tv = getTvEnvironment();
+      const artwork = byType(DetailHeroSkeleton({ testID: 'hero-tv' }), 'Animated.View')[0];
+      expect(flatStyle(artwork.props.style)).toMatchObject({
+        width: tv.heroArtworkSize,
+        height: tv.heroArtworkSize,
+      });
+      expect(tv.heroArtworkSize).toBeLessThan(layout.artwork.hero);
+    } finally {
+      setTvModeOverride(null);
+    }
   });
 
   it('renders full and compact DetailHeroSkeletons with 64dp PlayButton action space', () => {

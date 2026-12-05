@@ -52,6 +52,7 @@ import {
 } from '../config';
 import { strings } from '../localization';
 import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
+import { useTvEnvironment } from '../tv';
 import { authErrorField } from './authErrorField';
 
 type AuthMode = 'sign-in' | 'create-account';
@@ -59,6 +60,8 @@ type AuthMode = 'sign-in' | 'create-account';
 const formGutter = spacing.xl;
 /** The form never grows wider than a phone column on tablets and in landscape. */
 const FORM_MAX_WIDTH = layout.artwork.hero * 2;
+/** Android TV: one centred column that is quick to read from the sofa. */
+const TV_FORM_MAX_WIDTH = 440;
 
 export default function LoginScreen() {
   const {
@@ -72,6 +75,7 @@ export default function LoginScreen() {
     completePasskeySignup,
   } = useAuth();
   const insets = useSafeAreaInsets();
+  const tv = useTvEnvironment();
   const [mode, setMode] = useState<AuthMode>('sign-in');
   const [serverUrl, setServerUrl] = useState(getCurrentApiBase());
   const serverUrlRef = useRef(serverUrl);
@@ -405,6 +409,188 @@ export default function LoginScreen() {
   const fieldError = (field: NonNullable<typeof errorField>) =>
     errorField === field ? error : null;
 
+  // The TV keeps the server field below the fold, so its error shows by the button.
+  const serverError = tv.isTv ? null : fieldError('server');
+  const formError = errorField === null || (tv.isTv && errorField === 'server') ? error : null;
+  const tvFocusRing = tv.isTv ? true : undefined;
+
+  const serverFields = (
+    <>
+      <FormField
+        testID="login-server"
+        label={strings.auth.server}
+        accessibilityLabel={strings.auth.server}
+        placeholder={strings.auth.serverPlaceholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        value={serverUrl}
+        onChangeText={changeServerUrl}
+        maxLength={MAX_API_ORIGIN_LENGTH + 1}
+        returnKeyType="next"
+        editable={!busy}
+        error={serverError}
+        tvFocusRing={tvFocusRing}
+      />
+      <AppText testID="login-server-hint" variant="caption" color="secondary">
+        {strings.auth.serverCredentialNotice}
+      </AppText>
+    </>
+  );
+  const switchNotice = serverSwitchNotice ? (
+    <AppText testID="login-server-switch-notice" variant="callout" color="warning">
+      {serverSwitchNotice}
+    </AppText>
+  ) : null;
+
+  const credentialFields = (
+    <>
+      {creatingAccount ? (
+        <FormField
+          testID="register-display-name"
+          label={strings.auth.displayName}
+          accessibilityLabel={strings.auth.displayName}
+          value={displayName}
+          onChangeText={setDisplayName}
+          autoComplete="name"
+          maxLength={120}
+          returnKeyType="next"
+          editable={!busy}
+          error={fieldError('displayName')}
+          autoFocus={tv.isTv ? true : undefined}
+          tvFocusRing={tvFocusRing}
+        />
+      ) : null}
+      <FormField
+        testID="login-email"
+        label={strings.auth.email}
+        accessibilityLabel={strings.auth.email}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        value={email}
+        onChangeText={setEmail}
+        autoComplete="email"
+        returnKeyType="next"
+        editable={!busy}
+        error={fieldError('email')}
+        autoFocus={tv.isTv && !creatingAccount ? true : undefined}
+        tvFocusRing={tvFocusRing}
+      />
+      <PasswordField
+        testID="login-password"
+        label={strings.auth.password}
+        accessibilityLabel={strings.auth.password}
+        value={password}
+        onChangeText={setPassword}
+        autoComplete={creatingAccount ? 'new-password' : 'current-password'}
+        returnKeyType={creatingAccount ? 'next' : 'done'}
+        onSubmitEditing={creatingAccount ? undefined : () => void onSubmit()}
+        editable={!busy}
+        error={fieldError('password')}
+        tvFocusRing={tvFocusRing}
+      />
+      {creatingAccount ? (
+        <>
+          <PasswordField
+            testID="register-confirm-password"
+            label={strings.auth.confirmPassword}
+            accessibilityLabel={strings.auth.confirmPassword}
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            autoComplete="new-password"
+            returnKeyType="next"
+            editable={!busy}
+            error={fieldError('confirmPassword')}
+            tvFocusRing={tvFocusRing}
+          />
+          <FormField
+            testID="register-invite"
+            label={strings.auth.inviteOptional}
+            accessibilityLabel={strings.auth.inviteOptional}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={invite}
+            onChangeText={setInvite}
+            returnKeyType="done"
+            onSubmitEditing={() => void onSubmit()}
+            editable={!busy}
+            tvFocusRing={tvFocusRing}
+          />
+        </>
+      ) : null}
+    </>
+  );
+
+  const errorAlert = formError !== null ? (
+    <View
+      testID="auth-error"
+      accessibilityRole="alert"
+      accessibilityLiveRegion="assertive"
+      style={styles.error}
+    >
+      <AppIcon name="alert-circle-outline" color={colors.danger} size={20} />
+      <AppText variant="callout" color="danger" style={styles.errorText}>{formError}</AppText>
+    </View>
+  ) : null;
+
+  const submitActions = (
+    <>
+      {busy ? (
+        <View
+          testID="auth-submit-progress"
+          accessibilityRole="progressbar"
+          accessibilityLabel={busyLabel}
+          accessibilityLiveRegion="polite"
+        >
+          <AppText variant="callout" color="secondary" align="center">{busyLabel}</AppText>
+        </View>
+      ) : null}
+      <ActionButton
+        testID={creatingAccount ? 'register-submit' : 'login-submit'}
+        label={submitLabel}
+        accessibilityLabel={busy ? busyLabel : submitLabel}
+        busy={busy}
+        disabled={requiredMissing}
+        fullWidth
+        onPress={onSubmit}
+      />
+      <PasskeyAuthButton
+        serverUrl={serverUrl}
+        creatingAccount={creatingAccount}
+        disabled={busy}
+        onPress={() => void onPasskey()}
+      />
+      <GoogleAuthButton
+        serverUrl={serverUrl}
+        creatingAccount={creatingAccount}
+        disabled={busy}
+        busy={false}
+        onPress={() => void onStartGoogle()}
+      />
+    </>
+  );
+
+  const modeToggle = (
+    <Pressable
+      testID="auth-mode-toggle"
+      accessibilityLabel={creatingAccount ? strings.auth.signInInstead : strings.auth.createAccountInstead}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: busy }}
+      style={({ pressed }) => [
+        styles.modeToggle,
+        pressed ? styles.pressed : null,
+        busy ? styles.disabled : null,
+      ]}
+      onPress={changeMode}
+      disabled={busy}
+    >
+      <AppText variant="label" color="accent" align="center">
+        {creatingAccount ? strings.auth.existingAccountPrompt : strings.auth.newAccountPrompt}
+      </AppText>
+    </Pressable>
+  );
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -415,181 +601,60 @@ export default function LoginScreen() {
         testID="auth-scroll"
         contentContainerStyle={[
           styles.scrollContent,
-          {
-            paddingTop: formGutter + insets.top,
-            paddingRight: formGutter + insets.right,
-            paddingBottom: formGutter + insets.bottom,
-            paddingLeft: formGutter + insets.left,
-          },
+          tv.isTv
+            ? {
+                paddingTop: tv.overscan.top,
+                paddingRight: tv.overscan.right,
+                paddingBottom: tv.overscan.bottom,
+                paddingLeft: tv.overscan.left,
+              }
+            : {
+                paddingTop: formGutter + insets.top,
+                paddingRight: formGutter + insets.right,
+                paddingBottom: formGutter + insets.bottom,
+                paddingLeft: formGutter + insets.left,
+              },
         ]}
         contentInsetAdjustmentBehavior="never"
         scrollIndicatorInsets={insets}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
       >
-        <View testID="auth-card" style={styles.card}>
-          <BrandLockup style={styles.logo} />
-          <AppText variant="title" align="center" accessibilityRole="header">{submitLabel}</AppText>
-
-          <View style={styles.fields}>
-            <FormField
-              testID="login-server"
-              label={strings.auth.server}
-              accessibilityLabel={strings.auth.server}
-              placeholder={strings.auth.serverPlaceholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              value={serverUrl}
-              onChangeText={changeServerUrl}
-              maxLength={MAX_API_ORIGIN_LENGTH + 1}
-              returnKeyType="next"
-              editable={!busy}
-              error={fieldError('server')}
-            />
-            <AppText testID="login-server-hint" variant="caption" color="secondary">
-              {strings.auth.serverCredentialNotice}
-            </AppText>
-            {serverSwitchNotice ? (
-              <AppText testID="login-server-switch-notice" variant="callout" color="warning">
-                {serverSwitchNotice}
-              </AppText>
-            ) : null}
-
-            {creatingAccount ? (
-              <FormField
-                testID="register-display-name"
-                label={strings.auth.displayName}
-                accessibilityLabel={strings.auth.displayName}
-                value={displayName}
-                onChangeText={setDisplayName}
-                autoComplete="name"
-                maxLength={120}
-                returnKeyType="next"
-                editable={!busy}
-                error={fieldError('displayName')}
-              />
-            ) : null}
-            <FormField
-              testID="login-email"
-              label={strings.auth.email}
-              accessibilityLabel={strings.auth.email}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-              autoComplete="email"
-              returnKeyType="next"
-              editable={!busy}
-              error={fieldError('email')}
-            />
-            <PasswordField
-              testID="login-password"
-              label={strings.auth.password}
-              accessibilityLabel={strings.auth.password}
-              value={password}
-              onChangeText={setPassword}
-              autoComplete={creatingAccount ? 'new-password' : 'current-password'}
-              returnKeyType={creatingAccount ? 'next' : 'done'}
-              onSubmitEditing={creatingAccount ? undefined : () => void onSubmit()}
-              editable={!busy}
-              error={fieldError('password')}
-            />
-            {creatingAccount ? (
-              <>
-                <PasswordField
-                  testID="register-confirm-password"
-                  label={strings.auth.confirmPassword}
-                  accessibilityLabel={strings.auth.confirmPassword}
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  autoComplete="new-password"
-                  returnKeyType="next"
-                  editable={!busy}
-                  error={fieldError('confirmPassword')}
-                />
-                <FormField
-                  testID="register-invite"
-                  label={strings.auth.inviteOptional}
-                  accessibilityLabel={strings.auth.inviteOptional}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={invite}
-                  onChangeText={setInvite}
-                  returnKeyType="done"
-                  onSubmitEditing={() => void onSubmit()}
-                  editable={!busy}
-                />
-              </>
-            ) : null}
-          </View>
-
-          {error !== null && errorField === null ? (
-            <View
-              testID="auth-error"
-              accessibilityRole="alert"
-              accessibilityLiveRegion="assertive"
-              style={styles.error}
-            >
-              <AppIcon name="alert-circle-outline" color={colors.danger} size={20} />
-              <AppText variant="callout" color="danger" style={styles.errorText}>{error}</AppText>
+        {tv.isTv ? (
+          // Sign-in first. Creating an account and joining a Jam need long typing
+          // and are left to the phone; an invite link still opens registration.
+          <View testID="auth-card" style={styles.tvCard}>
+            <View style={styles.tvHeader}>
+              <BrandLockup compact horizontal accessible={false} />
+              <AppText variant="title" accessibilityRole="header">{submitLabel}</AppText>
             </View>
-          ) : null}
-
-          <View style={styles.actions}>
-            {busy ? (
-              <View
-                testID="auth-submit-progress"
-                accessibilityRole="progressbar"
-                accessibilityLabel={busyLabel}
-                accessibilityLiveRegion="polite"
-              >
-                <AppText variant="callout" color="secondary" align="center">{busyLabel}</AppText>
-              </View>
-            ) : null}
-            <ActionButton
-              testID={creatingAccount ? 'register-submit' : 'login-submit'}
-              label={submitLabel}
-              accessibilityLabel={busy ? busyLabel : submitLabel}
-              busy={busy}
-              disabled={requiredMissing}
-              fullWidth
-              onPress={onSubmit}
-            />
-            <PasskeyAuthButton
-              serverUrl={serverUrl}
-              creatingAccount={creatingAccount}
-              disabled={busy}
-              onPress={() => void onPasskey()}
-            />
-            <GoogleAuthButton
-              serverUrl={serverUrl}
-              creatingAccount={creatingAccount}
-              disabled={busy}
-              busy={false}
-              onPress={() => void onStartGoogle()}
-            />
-            <Pressable
-              testID="auth-mode-toggle"
-              accessibilityLabel={creatingAccount ? strings.auth.signInInstead : strings.auth.createAccountInstead}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              style={({ pressed }) => [
-                styles.modeToggle,
-                pressed ? styles.pressed : null,
-                busy ? styles.disabled : null,
-              ]}
-              onPress={changeMode}
-              disabled={busy}
-            >
-              <AppText variant="label" color="accent" align="center">
-                {creatingAccount ? strings.auth.existingAccountPrompt : strings.auth.newAccountPrompt}
-              </AppText>
-            </Pressable>
-            <GuestJamEntry serverUrl={serverUrl} disabled={busy} />
+            {switchNotice}
+            {credentialFields}
+            {errorAlert}
+            {submitActions}
+            {creatingAccount ? modeToggle : null}
+            {serverFields}
           </View>
-        </View>
+        ) : (
+          <View testID="auth-card" style={styles.card}>
+            <BrandLockup style={styles.logo} />
+            <AppText variant="title" align="center" accessibilityRole="header">{submitLabel}</AppText>
+
+            <View style={styles.fields}>
+              {serverFields}
+              {switchNotice}
+              {credentialFields}
+            </View>
+
+            {errorAlert}
+
+            <View style={styles.actions}>
+              {submitActions}
+              {modeToggle}
+              <GuestJamEntry serverUrl={serverUrl} disabled={busy} />
+            </View>
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -600,6 +665,13 @@ const styles = StyleSheet.create({
   scrollContent: { flexGrow: 1, justifyContent: 'center', alignItems: 'center' },
   card: { gap: spacing.xl, width: '100%', maxWidth: FORM_MAX_WIDTH },
   logo: { alignSelf: 'center' },
+  tvCard: { gap: spacing.sm, width: '100%', maxWidth: TV_FORM_MAX_WIDTH },
+  tvHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
   fields: { gap: layout.stackGap },
   error: {
     flexDirection: 'row',

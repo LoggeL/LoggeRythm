@@ -144,7 +144,9 @@ export function LibrarySectionHeader(props: LibrarySectionPresentationProps) {
 }
 
 /** Shared last-good/stale notice presenter placed after virtualized rows. */
-export function LibrarySectionFooter(props: LibrarySectionPresentationProps) {
+export function LibrarySectionFooter(
+  props: LibrarySectionPresentationProps & { tvMode?: boolean },
+) {
   if (props.state.kind === 'policy') return null;
 
   const { id, title } = props;
@@ -194,7 +196,9 @@ export function LibrarySectionFooter(props: LibrarySectionPresentationProps) {
       {visual.notice === 'stale' ? (
         <View
           testID={`${sectionId}-stale`}
-          accessible
+          // On TV an accessible view is a D-pad stop; this marker has no action.
+          accessible={!props.tvMode}
+          importantForAccessibility={props.tvMode ? 'no-hide-descendants' : undefined}
           accessibilityLabel={libraryStrings.common.stale}
           accessibilityLiveRegion="polite"
           style={styles.staleMarker}

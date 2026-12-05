@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ArtistSummary, PlaylistSummary } from '../../api/types';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../../test/render';
-import { metrics } from '../../theme';
+import { colors, metrics, radii } from '../../theme';
 import {
   LibraryFollowingRow,
   LibraryLikedCollectionCard,
@@ -177,6 +177,23 @@ describe('LibraryFollowingRow', () => {
     (button.props.onPress as () => void)();
     expect(onOpenArtist).toHaveBeenCalledOnce();
     expect(onOpenArtist.mock.calls[0][0]).toMatchObject({ artistId: 'artist-1' });
+  });
+});
+
+describe('Library TV grid card', () => {
+  it('draws the row as a bordered surface card only when asked to', () => {
+    const base = { playlist, apiBase: 'https://music.test', onOpenPlaylist: vi.fn() };
+    const flat = flatStyle(byTestId(LibraryPlaylistRow(base), 'library-playlist-7').props.style);
+    const card = flatStyle(
+      byTestId(LibraryPlaylistRow({ ...base, card: true }), 'library-playlist-7').props.style,
+    );
+
+    expect(flat.backgroundColor).toBeUndefined();
+    expect(card).toMatchObject({
+      backgroundColor: colors.surface,
+      borderRadius: radii.panel,
+      borderWidth: 1,
+    });
   });
 });
 

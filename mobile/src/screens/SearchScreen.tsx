@@ -92,6 +92,9 @@ export type {
 const EMPTY_GENRES: readonly Genre[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
 const SEARCH_TV_SCOPE = 'search';
+const TV_GENRE_COLUMNS = 4;
+/** Two label lines above the corner picture. */
+const TV_GENRE_TILE_HEIGHT = layout.artwork.lg - spacing.md;
 
 export default function SearchScreen(props: Partial<SearchScreenProps>) {
   assertSearchRouteCallbacks(props);
@@ -200,6 +203,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
     locale,
     libraryTrackIds: library.shownIds,
     libraryTracks: library.shown,
+    tvMode: tv.isTv,
   });
   const { wanted, tracks, state: searchState } = results;
 
@@ -436,12 +440,11 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
 
   const tvPaddingHorizontal = tv.isTv ? tv.contentPaddingHorizontal : undefined;
   const tvGap = tv.isTv ? tv.gridGap : undefined;
-  const tvCardSize = tv.isTv ? tv.cardSize : undefined;
-  const tvGenreColumns = tv.isTv ? Math.min(4, Math.max(3, tv.gridColumns)) : undefined;
-  const tvGenreTileHeight = tv.isTv ? Math.round(layout.artwork.lg * 1.15) : undefined;
+  const tvGenreColumns = tv.isTv ? TV_GENRE_COLUMNS : undefined;
+  const tvGenreTileHeight = tv.isTv ? TV_GENRE_TILE_HEIGHT : undefined;
+  const tvGenreArtwork = tv.isTv ? layout.artwork.sm : undefined;
   const tvLabelStyle = tv.isTv ? tv.typography.label : undefined;
   const tvBodyStyle = tv.isTv ? tv.typography.body : undefined;
-  const tvTitleStyle = tv.isTv ? tv.typography.bodyStrong : undefined;
   const tvSubtitleStyle = tv.isTv ? tv.typography.callout : undefined;
   const tvSectionTitleStyle = tv.isTv ? tv.typography.section : undefined;
   const tvTopArtwork = tv.isTv ? Math.round((layout.artwork.md + spacing.md) * 1.25) : undefined;
@@ -481,8 +484,9 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         />
       ) : null}
       {/* Only on the empty search (or while importing): while results show,
-          the import entry would just be one more row above them. */}
-      {importing || browsing ? (
+          the import entry would just be one more row above them. TV offers no
+          import of its own; it only shows the toggle to close a shared one. */}
+      {importing || (browsing && !tv.isTv) ? (
         <SpotifyImportToggle
           expanded={importing}
           onToggle={toggleImport}
@@ -495,7 +499,8 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           onFocus={() => recordSearchFocus('spotify-import-toggle')}
         />
       ) : null}
-      {!importing && inputIsSearchable ? (
+      {/* No result tabs or sort control on TV: the results follow the field directly. */}
+      {!tv.isTv && !importing && inputIsSearchable ? (
         <SearchTabs
           tab={tab}
           onSelect={setTab}
@@ -503,7 +508,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           onChipFocus={recordSearchFocus}
         />
       ) : null}
-      {!importing && inputIsSearchable && searchTabSortsTracks(tab) ? (
+      {!tv.isTv && !importing && inputIsSearchable && searchTabSortsTracks(tab) ? (
         <SearchSortControls
           sort={sort}
           onSelect={setSort}
@@ -530,6 +535,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         minTargetHeight={tv.isTv ? tv.minFocusTargetHeight : undefined}
         labelStyle={tvLabelStyle}
         onChipFocus={recordSearchFocus}
+        selectOnly={tv.isTv}
       />
       <SearchGenreBrowse
         testID="search-genre-browse"
@@ -541,9 +547,10 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         onOpenGenre={openSearchGenre}
         columns={tvGenreColumns}
         tileHeight={tvGenreTileHeight}
+        artworkSize={tvGenreArtwork}
         paddingHorizontal={tvPaddingHorizontal}
         gap={tvGap}
-        titleStyle={tvTitleStyle}
+        titleStyle={tvLabelStyle}
         onTileFocus={recordSearchFocus}
         tvMode={tv.isTv}
       />
@@ -745,7 +752,6 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           <SearchArtistSection
             artists={row.artists}
             onOpenArtist={openSearchArtist}
-            cardSize={tvCardSize}
             paddingHorizontal={tvPaddingHorizontal}
             gap={tvGap}
             titleStyle={tvLabelStyle}
@@ -759,7 +765,6 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             profiles={row.profiles}
             apiBase={apiBase}
             onOpenProfile={openSearchProfile}
-            cardSize={tvCardSize}
             paddingHorizontal={tvPaddingHorizontal}
             gap={tvGap}
             titleStyle={tvLabelStyle}
@@ -801,7 +806,6 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
           <SearchAlbumSection
             albums={row.albums}
             onOpenAlbum={openSearchAlbum}
-            cardSize={tvCardSize}
             paddingHorizontal={tvPaddingHorizontal}
             gap={tvGap}
             titleStyle={tvLabelStyle}
@@ -815,7 +819,6 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             playlists={row.playlists}
             startingPlaylistId={startingPlaylist}
             onStartPlaylist={(playlistId) => void startDeezerPlaylist(playlistId)}
-            cardSize={tvCardSize}
             paddingHorizontal={tvPaddingHorizontal}
             gap={tvGap}
             titleStyle={tvLabelStyle}

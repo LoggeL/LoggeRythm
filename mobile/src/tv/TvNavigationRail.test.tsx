@@ -58,20 +58,17 @@ describe('TvNavigationRail', () => {
   it('renders 10-foot primary destinations, playback shortcuts, profile, and overscan padding', () => {
     const onSelectTab = vi.fn();
     const onOpenNowPlaying = vi.fn();
-    const onOpenQueue = vi.fn();
     const onOpenProfile = vi.fn();
 
     const rendered = TvNavigationRail({
       activeRoute: 'HomeTab',
       onSelectTab,
       onOpenNowPlaying,
-      onOpenQueue,
       onOpenProfile,
       nowPlaying: {
         title: 'Midnight Groove',
         artist: 'Neon Pulse',
         isPlaying: true,
-        queueCount: 14,
       },
       profileAttention: true,
       contentEntryFocusKey: 'home-first-card',
@@ -82,7 +79,9 @@ describe('TvNavigationRail', () => {
     const rail = byTestId(rendered, 'tv-navigation-rail');
     const railStyle = flatStyle(rail.props.style);
     expect(railStyle.width).toBe(tvEnv.navRailTotalWidth);
-    expect(railStyle.paddingLeft).toBeGreaterThanOrEqual(tvEnv.overscan.left);
+    const rowStyle = flatStyle(byTestId(rendered, 'tv-nav-home').props.style);
+    expect((railStyle.paddingLeft as number) + (rowStyle.paddingLeft as number))
+      .toBeGreaterThanOrEqual(tvEnv.overscan.left);
     expect(railStyle.paddingTop).toBeGreaterThanOrEqual(tvEnv.overscan.top);
     expect(railStyle.paddingBottom).toBeGreaterThanOrEqual(tvEnv.overscan.bottom);
 
@@ -93,7 +92,7 @@ describe('TvNavigationRail', () => {
     expect(brandLockups[0].props.focusable).toBe(false);
     expect(brandLockups[0].props.importantForAccessibility).toBe('no-hide-descendants');
 
-    // Compact row heights keep all 8 rail items (including Profile) within 540dp TV height + 5% overscan.
+    // Compact row heights keep all rail items (including Profile) within 540dp TV height + 5% overscan.
     const homeStyle = flatStyle(byTestId(rendered, 'tv-nav-home').props.style);
     const nowPlayingStyle = flatStyle(byTestId(rendered, 'tv-nav-now-playing').props.style);
     expect(homeStyle.minHeight).toBeLessThanOrEqual(42);
@@ -129,11 +128,8 @@ describe('TvNavigationRail', () => {
     (nowPlaying.props.onPress as () => void)();
     expect(onOpenNowPlaying).toHaveBeenCalledTimes(1);
 
-    const queue = byTestId(rendered, 'tv-nav-queue');
-    expect(textContent(queue)).toContain(strings.queue.title);
-    expect(textContent(queue)).toContain('14');
-    (queue.props.onPress as () => void)();
-    expect(onOpenQueue).toHaveBeenCalledTimes(1);
+    // The queue lives in the fullscreen player, not in the rail.
+    expect(queryByTestId(rendered, 'tv-nav-queue')).toBeNull();
 
     const profile = byTestId(rendered, 'tv-nav-profile');
     expect(byTestId(rendered, 'tv-nav-profile-attention-dot')).toBeTruthy();
@@ -168,9 +164,19 @@ describe('TvNavigationRail', () => {
     const tvEnv = mocks.tvEnv!;
     expect(flatStyle(content.props.style)).toMatchObject({
       paddingTop: tvEnv.overscan.top,
-      paddingRight: tvEnv.overscan.right,
-      paddingBottom: tvEnv.overscan.bottom,
+      paddingRight: tvEnv.contentInsetRight,
     });
+    expect(flatStyle(content.props.style).paddingBottom).toBeUndefined();
+
+    // The fullscreen player takes the whole screen.
+    const immersive = TvShellLayout({
+      activeRoute: 'NowPlaying',
+      onSelectTab: vi.fn(),
+      onOpenProfile: vi.fn(),
+      children: React.createElement('MainApp', { testID: 'main-app' }),
+    });
+    expect(queryByTestId(immersive, 'tv-navigation-rail')).toBeNull();
+    expect(flatStyle(byTestId(immersive, 'tv-shell-content').props.style).paddingTop).toBeUndefined();
 
     mocks.tvEnv = computeTvEnvironment({ width: 390, height: 844 }, false);
     const phoneRendered = TvShellLayout({

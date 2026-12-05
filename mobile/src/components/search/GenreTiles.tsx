@@ -43,6 +43,8 @@ interface GenreTileProps extends TvFocusProps {
   accessibilityLabel: string;
   onPress: () => void;
   tileHeight?: number;
+  /** Edge of the corner picture (smaller on the denser TV tiles). */
+  artworkSize?: number;
   titleStyle?: TextStyle;
   titleLines?: 1 | 2;
 }
@@ -55,6 +57,7 @@ export function GenreTile({
   accessibilityLabel,
   onPress,
   tileHeight = TILE_HEIGHT,
+  artworkSize = TILE_ARTWORK,
   titleStyle,
   titleLines = 2,
   focusable,
@@ -82,12 +85,18 @@ export function GenreTile({
         { backgroundColor: genreTileTint(index) },
       ]}
     >
-      <Artwork uri={genre.picture} size={TILE_ARTWORK} radius="sm" style={styles.tileArtwork} />
+      <Artwork uri={genre.picture} size={artworkSize} radius="sm" style={styles.tileArtwork} />
       <AppText
         variant="bodyStrong"
         numberOfLines={titleLines}
         ellipsizeMode="tail"
-        style={[titleLines === 2 && styles.tileLabel, titleStyle]}
+        style={[
+          titleLines === 2 && styles.tileLabel,
+          titleLines === 2 && artworkSize !== TILE_ARTWORK
+            ? { paddingRight: artworkSize / 2 }
+            : null,
+          titleStyle,
+        ]}
       >
         {genre.name}
       </AppText>
@@ -104,6 +113,7 @@ interface GenreTileGridProps {
   /** Column count (2 on phone, 3–4 on 16:9 Android TV). */
   columns?: number;
   tileHeight?: number;
+  artworkSize?: number;
   paddingHorizontal?: number;
   gap?: number;
   titleStyle?: TextStyle;
@@ -120,6 +130,7 @@ export function GenreTileGrid({
   onOpenGenre,
   columns = COLUMNS,
   tileHeight = TILE_HEIGHT,
+  artworkSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -149,6 +160,7 @@ export function GenreTileGrid({
                 testID={tileId}
                 accessibilityLabel={tileAccessibilityLabel(genre)}
                 tileHeight={tileHeight}
+                artworkSize={artworkSize}
                 titleStyle={titleStyle}
                 titleLines={titleLines}
                 onFocus={onTileFocus ? () => onTileFocus(tileId) : undefined}

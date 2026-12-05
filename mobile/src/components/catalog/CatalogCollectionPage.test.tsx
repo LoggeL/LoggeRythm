@@ -80,7 +80,7 @@ describe('CatalogCollectionPage', () => {
       gridGap: 16,
       overscan: { top: 27, right: 48, bottom: 27, left: 48 },
     } as unknown as TvEnvironment;
-    const rendered = page({ tv, bottomInset: 112, trackListTitle: 'Track list' });
+    const rendered = page({ tv, bottomInset: 112, trackListTitle: 'Track list', tvPlayFocus: true });
 
     const screen = byTestId(rendered, 'album-screen');
     expect(JSON.stringify(screen.props.style)).not.toContain('"paddingTop":27');
@@ -94,7 +94,15 @@ describe('CatalogCollectionPage', () => {
     const trackList = tracksPane.props.children as TestElement;
     expect(trackList.type).toBe('CatalogTrackList');
     expect(trackList.props.contentPaddingBottom).toBeUndefined();
-    expect(byTestId(heroPane, 'hero')).toBeDefined();
+    expect(byTestId(heroPane, 'hero').props.tv).toBe(tv);
+    expect(byTestId(heroPane, 'hero').props.tvPlayFocus).toBe(true);
     expect(byTestId(heroPane, 'status')).toBeDefined();
+  });
+
+  it('hands the hero no TV metrics on phones', () => {
+    const tv = { isTv: false } as unknown as TvEnvironment;
+    const header = list(page({ tv })).props.header as React.ReactNode;
+
+    expect(byTestId(header, 'hero').props.tv).toBeUndefined();
   });
 });

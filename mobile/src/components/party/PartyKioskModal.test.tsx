@@ -24,6 +24,8 @@ vi.mock('../player/NowPlayingArtwork', () => ({
 }));
 vi.mock('../player/VisualizerStage', () => ({ VisualizerStage: 'VisualizerStage' }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
+const tv = vi.hoisted(() => ({ isTv: false, overscan: { top: 27, right: 48, bottom: 27, left: 48 } }));
+vi.mock('../../tv', () => ({ isTvMode: () => tv.isTv, useTvEnvironment: () => tv }));
 
 const sampleParty: PartyState = {
   code: 'JAM999',
@@ -125,5 +127,21 @@ describe('PartyKioskModal', () => {
     expect(textContent(byTestId(tree, 'party-kiosk-added-by')).join(' ')).toContain('Sam');
     expect(textContent(byTestId(tree, 'party-kiosk-reaction')).join(' ')).toContain('🔥');
     expect(textContent(byTestId(tree, 'party-kiosk-up-next')).join(' ')).toContain('Afterglow');
+  });
+
+  it('starts on the close button inside the overscan margins on TV, with a non-selectable code', () => {
+    tv.isTv = true;
+    const tree = PartyKioskContent({
+      party: sampleParty,
+      joinUrl: 'https://music.example/party/JAM999',
+      onClose: vi.fn(),
+    });
+    expect(byTestId(tree, 'party-kiosk-close').props.hasTVPreferredFocus).toBe(true);
+    expect(byTestId(tree, 'party-kiosk-screen').props.style).toEqual([
+      expect.any(Object),
+      expect.objectContaining({ paddingHorizontal: 48, paddingTop: 27, paddingBottom: 27 }),
+    ]);
+    expect(byTestId(tree, 'party-kiosk-code').props.selectable).toBe(false);
+    tv.isTv = false;
   });
 });

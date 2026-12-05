@@ -15,6 +15,7 @@ import {
   SectionHeader,
   type CardRailSkeletonVariant,
 } from '../ui';
+import { HomeTvNotice } from './HomeTvNotice';
 
 /** The remote state of one Home section, straight from its query. */
 export interface HomeSectionState {
@@ -61,7 +62,10 @@ export interface HomeSectionProps extends HomeSectionState {
   skeletonCardHeight?: number;
   /** Optional horizontal padding override for 16:9 TV layout. */
   paddingHorizontal?: number;
-  /** On Android TV, decorative status markers stay non-accessible so Fabric never makes them D-Pad focusable. */
+  /**
+   * Android TV: decorative status markers stay non-accessible so Fabric never
+   * makes them D-Pad focusable, and failures use the low TV notice.
+   */
   tvMode?: boolean;
   children: React.ReactNode;
 }
@@ -168,9 +172,15 @@ export function HomeSection({
 
   const cachedNotice =
     visual.notice === 'cached-offline'
-      ? { testID: `home-section-${id}-cached-offline`, text: strings.home.cachedOffline, icon: 'wifi-off' as const }
+      ? {
+          kind: 'cached-offline' as const,
+          testID: `home-section-${id}-cached-offline`,
+          text: strings.home.cachedOffline,
+          icon: 'wifi-off' as const,
+        }
       : visual.notice === 'cached-refresh-error'
         ? {
+            kind: 'cached-error' as const,
             testID: `home-section-${id}-cached-error`,
             text: strings.home.cachedRefreshFailed,
             icon: 'alert-circle-outline' as const,
@@ -184,6 +194,20 @@ export function HomeSection({
     testID: `home-section-${id}-loading`,
     accessibilityLabel: strings.home.sectionLoading(title),
   };
+  const failure =
+    visual.body === 'offline'
+      ? {
+          kind: 'offline' as const,
+          testID: `home-section-${id}-offline`,
+          message: strings.home.sectionOffline,
+        }
+      : visual.body === 'hard-error'
+        ? {
+            kind: 'error' as const,
+            testID: `home-section-${id}-error`,
+            message: strings.home.sectionLoadFailed,
+          }
+        : null;
 
   return (
     <View testID={`home-section-${id}`} style={styles.section} onLayout={onLayout}>
@@ -221,31 +245,38 @@ export function HomeSection({
               paddingHorizontal,
             )
         : null}
-      {visual.body === 'offline' ? (
-        <ErrorState
-          kind="offline"
-          testID={`home-section-${id}-offline`}
-          message={strings.home.sectionOffline}
+      {failure === null ? null : tvMode ? (
+        <HomeTvNotice
+          {...failure}
           onRetry={onRetry}
           retryBusy={retryBusy}
           retryAccessibilityLabel={retryLabel}
           retryTestID={retryTestID}
           style={gutterStyle}
         />
-      ) : null}
-      {visual.body === 'hard-error' ? (
+      ) : (
         <ErrorState
-          testID={`home-section-${id}-error`}
-          message={strings.home.sectionLoadFailed}
+          {...failure}
           onRetry={onRetry}
           retryBusy={retryBusy}
           retryAccessibilityLabel={retryLabel}
           retryTestID={retryTestID}
           style={gutterStyle}
         />
-      ) : null}
+      )}
       {visual.body === 'content' ? children : null}
-      {cachedNotice ? (
+      {cachedNotice === null ? null : tvMode ? (
+        <HomeTvNotice
+          testID={cachedNotice.testID}
+          kind={cachedNotice.kind}
+          message={cachedNotice.text}
+          onRetry={onRetry}
+          retryBusy={retryBusy}
+          retryAccessibilityLabel={retryLabel}
+          retryTestID={retryTestID}
+          style={gutterStyle}
+        />
+      ) : (
         <View
           testID={cachedNotice.testID}
           accessibilityRole="alert"
@@ -265,7 +296,7 @@ export function HomeSection({
             accessibilityLabel={retryLabel}
           />
         </View>
-      ) : null}
+      )}
     </View>
   );
 }

@@ -24,6 +24,10 @@ vi.mock('react', async (importOriginal) => {
   return { ...actual, default: actual, useState: mocks.useState, useEffect: mocks.useEffect };
 });
 vi.mock('../../api/client', () => ({ captureSessionGuard: mocks.captureSessionGuard }));
+vi.mock('../../tv', () => ({
+  TvFocusable: 'TvFocusable',
+  useTvEnvironment: () => ({ isTv: false }),
+}));
 vi.mock('../../player/playbackSettingsSync', () => ({
   syncNativePlaybackSettings: mocks.syncNativePlaybackSettings,
 }));
@@ -102,6 +106,32 @@ describe('PlaybackSettingsPanelView', () => {
     expect(() =>
       PlaybackSettingsPanelView({ ...viewProps, settings: undefined, onUpdate: vi.fn() }),
     ).toThrow(/neither loaded, failed nor is pending/);
+  });
+
+  it('uses switch rows without hint paragraphs on TV and keeps controls focusable while saving', () => {
+    const onUpdate = vi.fn();
+    const settings = { crossfade_enabled: true, crossfade_duration_sec: 4 };
+    const tree = PlaybackSettingsPanelView({
+      ...viewProps, settings, onUpdate, isTv: true, hideHeader: true,
+    });
+
+    expect(textContent(tree)).not.toContain(strings.profile.crossfadeHint);
+    expect(textContent(tree)).not.toContain(strings.profile.djTransitionsHint);
+    expect(byTestId(tree, 'profile-crossfade-0').props.hasTVPreferredFocus).toBe(true);
+    expect(byTestId(tree, 'profile-crossfade-4').props.hasTVPreferredFocus).toBeUndefined();
+    (byTestId(tree, 'profile-dj-transitions-toggle').props.onPress as () => void)();
+    expect(onUpdate).toHaveBeenLastCalledWith({ dj_transitions_enabled: true });
+    (byTestId(tree, 'profile-gapless-albums-toggle').props.onPress as () => void)();
+    expect(onUpdate).toHaveBeenLastCalledWith({ gapless_albums_enabled: false });
+
+    onUpdate.mockClear();
+    const saving = PlaybackSettingsPanelView({
+      ...viewProps, settings, onUpdate, isTv: true, saving: true,
+    });
+    expect(byTestId(saving, 'profile-crossfade-8').props.disabled).toBe(false);
+    (byTestId(saving, 'profile-crossfade-8').props.onPress as () => void)();
+    (byTestId(saving, 'profile-dj-transitions-toggle').props.onPress as () => void)();
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 
   it('shows DJ transitions off by default and saves the toggle', () => {

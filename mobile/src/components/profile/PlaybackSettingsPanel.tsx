@@ -10,8 +10,10 @@ import { musicCacheScope, musicQueries, musicRepository, queryKeys } from '../..
 import { strings } from '../../localization';
 import { syncNativePlaybackSettings } from '../../player/playbackSettingsSync';
 import { colors, layout, spacing } from '../../theme';
+import { useTvEnvironment } from '../../tv';
 import { AppText, ErrorState, FilterChip, Skeleton, Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
+import { TvToggleRow } from './TvSettingsRow';
 
 export const CROSSFADE_PRESETS_SECONDS = [0, 2, 4, 6, 8, 12] as const;
 
@@ -40,6 +42,8 @@ export interface PlaybackSettingsPanelViewProps {
   onRetry: () => void;
   onUpdate: (patch: PlaybackSettingsUpdate) => void;
   hideHeader?: boolean;
+  /** Android TV: no hint paragraphs, whole-row switches, controls keep focus while saving. */
+  isTv?: boolean;
 }
 
 export function PlaybackSettingsPanelView({
@@ -52,6 +56,7 @@ export function PlaybackSettingsPanelView({
   onRetry,
   onUpdate,
   hideHeader = false,
+  isTv = false,
 }: PlaybackSettingsPanelViewProps) {
   const djTransitions = settings?.dj_transitions_enabled === true;
   // absent only from a server that predates the setting: its default, on
@@ -80,9 +85,11 @@ export function PlaybackSettingsPanelView({
     <>
       <View style={styles.toggleCopy}>
         <AppText variant="bodyStrong">{strings.profile.crossfadeTitle}</AppText>
-        <AppText variant="caption" color="secondary">
-          {strings.profile.crossfadeHint}
-        </AppText>
+        {isTv ? null : (
+          <AppText variant="caption" color="secondary">
+            {strings.profile.crossfadeHint}
+          </AppText>
+        )}
       </View>
 
       <View style={styles.chips}>
@@ -94,53 +101,77 @@ export function PlaybackSettingsPanelView({
               testID={`profile-crossfade-${seconds}`}
               label={strings.profile.crossfadeDuration(seconds)}
               selected={selected}
-              disabled={saving}
-              onPress={() =>
+              // A disabled chip would throw the TV remote's focus elsewhere.
+              disabled={saving && !isTv}
+              hasTVPreferredFocus={isTv && seconds === CROSSFADE_PRESETS_SECONDS[0] ? true : undefined}
+              onPress={() => {
+                if (saving && isTv) return;
                 onUpdate({
                   crossfade_enabled: seconds > 0,
                   crossfade_duration_sec: seconds,
-                })
-              }
+                });
+              }}
             />
           );
         })}
       </View>
 
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <AppText variant="bodyStrong">{strings.profile.djTransitionsEnabled}</AppText>
-          <AppText variant="caption" color="secondary">
-            {strings.profile.djTransitionsHint}
-          </AppText>
+      {isTv ? (
+        <View>
+          <TvToggleRow
+            testID="profile-dj-transitions-toggle"
+            title={strings.profile.djTransitionsEnabled}
+            checked={djTransitions}
+            locked={saving}
+            onToggle={(next) => onUpdate({ dj_transitions_enabled: next })}
+          />
+          <TvToggleRow
+            testID="profile-gapless-albums-toggle"
+            title={strings.profile.gaplessAlbumsEnabled}
+            checked={gaplessAlbums}
+            locked={saving}
+            onToggle={(next) => onUpdate({ gapless_albums_enabled: next })}
+          />
         </View>
-        <Switch
-          testID="profile-dj-transitions-toggle"
-          accessibilityLabel={strings.profile.djTransitionsEnabled}
-          disabled={saving}
-          value={djTransitions}
-          onValueChange={(next) => onUpdate({ dj_transitions_enabled: next })}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={djTransitions ? colors.onAccent : colors.textSecondary}
-        />
-      </View>
+      ) : (
+        <>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleCopy}>
+              <AppText variant="bodyStrong">{strings.profile.djTransitionsEnabled}</AppText>
+              <AppText variant="caption" color="secondary">
+                {strings.profile.djTransitionsHint}
+              </AppText>
+            </View>
+            <Switch
+              testID="profile-dj-transitions-toggle"
+              accessibilityLabel={strings.profile.djTransitionsEnabled}
+              disabled={saving}
+              value={djTransitions}
+              onValueChange={(next) => onUpdate({ dj_transitions_enabled: next })}
+              trackColor={{ false: colors.border, true: colors.accentSolid }}
+              thumbColor={djTransitions ? colors.onAccent : colors.textSecondary}
+            />
+          </View>
 
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleCopy}>
-          <AppText variant="bodyStrong">{strings.profile.gaplessAlbumsEnabled}</AppText>
-          <AppText variant="caption" color="secondary">
-            {strings.profile.gaplessAlbumsHint}
-          </AppText>
-        </View>
-        <Switch
-          testID="profile-gapless-albums-toggle"
-          accessibilityLabel={strings.profile.gaplessAlbumsEnabled}
-          disabled={saving}
-          value={gaplessAlbums}
-          onValueChange={(next) => onUpdate({ gapless_albums_enabled: next })}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={gaplessAlbums ? colors.onAccent : colors.textSecondary}
-        />
-      </View>
+          <View style={styles.toggleRow}>
+            <View style={styles.toggleCopy}>
+              <AppText variant="bodyStrong">{strings.profile.gaplessAlbumsEnabled}</AppText>
+              <AppText variant="caption" color="secondary">
+                {strings.profile.gaplessAlbumsHint}
+              </AppText>
+            </View>
+            <Switch
+              testID="profile-gapless-albums-toggle"
+              accessibilityLabel={strings.profile.gaplessAlbumsEnabled}
+              disabled={saving}
+              value={gaplessAlbums}
+              onValueChange={(next) => onUpdate({ gapless_albums_enabled: next })}
+              trackColor={{ false: colors.border, true: colors.accentSolid }}
+              thumbColor={gaplessAlbums ? colors.onAccent : colors.textSecondary}
+            />
+          </View>
+        </>
+      )}
 
       {savedNotice ? (
         <AppText
@@ -201,6 +232,7 @@ export default function PlaybackSettingsPanel({
 }: PlaybackSettingsPanelProps = {}) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const tv = useTvEnvironment();
   const scope = user === null ? null : musicCacheScope(getCurrentApiBase(), user.id);
   const [savedNotice, setSavedNotice] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -255,6 +287,7 @@ export default function PlaybackSettingsPanel({
       onRetry={() => void query.refetch()}
       onUpdate={(patch) => mutation.mutate(patch)}
       hideHeader={hideHeader}
+      isTv={tv.isTv}
     />
   );
 }

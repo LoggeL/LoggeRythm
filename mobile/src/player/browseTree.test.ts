@@ -29,8 +29,13 @@ import {
   refreshBrowseTree,
   refreshOfflineBrowseTree,
 } from './browseTree';
+import { setTvModeOverride } from '../tv/tvEnvironment';
 
-vi.mock('react-native', () => ({ NativeEventEmitter: class {}, NativeModules: {} }));
+vi.mock('react-native', () => ({
+  NativeEventEmitter: class {},
+  NativeModules: {},
+  Platform: { OS: 'android', isTV: false },
+}));
 
 const mocks = vi.hoisted(() => ({
   setBrowseTree: vi.fn(),
@@ -237,6 +242,23 @@ describe('Android Auto browse-tree publication', () => {
     expect(() => mapBrowseTreeToNative([category!])).not.toThrow();
     expect(mocks.getApiBase).not.toHaveBeenCalled();
     expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
+  });
+
+  it('gives a TV the session credentials but loads no car library', async () => {
+    setTvModeOverride(true);
+    try {
+      await publishBrowseTree();
+    } finally {
+      setTvModeOverride(null);
+    }
+
+    expect(mocks.setBrowseTree).toHaveBeenCalledTimes(1);
+    expect(mocks.setBrowseTree).toHaveBeenCalledWith([], expect.objectContaining({
+      headers: expect.anything(),
+    }));
+    expect(mocks.getLikes).not.toHaveBeenCalled();
+    expect(mocks.getPlaylists).not.toHaveBeenCalled();
+    expect(mocks.getDaypartMix).not.toHaveBeenCalled();
   });
 
   it('clears only the car-library notice after a successful retry', async () => {

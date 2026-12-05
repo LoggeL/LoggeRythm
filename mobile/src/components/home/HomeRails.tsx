@@ -64,12 +64,14 @@ interface HomeShelfRailProps {
   shelves: readonly HomeShelf[];
   action: 'play' | 'open';
   onPress: (shelf: HomeShelf) => void;
-  cardSize?: number;
   paddingHorizontal?: number;
   gap?: number;
   titleStyle?: TextStyle;
   subtitleStyle?: TextStyle;
+  subtitleLines?: number;
   onCardFocus?: (focusKey: string) => void;
+  /** TV: give the first card the initial D-Pad focus. */
+  preferFirstCard?: boolean;
 }
 
 /** A rail of mix / collection cards that all play or all open. */
@@ -79,12 +81,13 @@ export function HomeShelfRail({
   shelves,
   action,
   onPress,
-  cardSize,
   paddingHorizontal,
   gap,
   titleStyle,
   subtitleStyle,
+  subtitleLines,
   onCardFocus,
+  preferFirstCard = false,
 }: HomeShelfRailProps) {
   return (
     <HorizontalShelf
@@ -93,17 +96,18 @@ export function HomeShelfRail({
       paddingHorizontal={paddingHorizontal}
       gap={gap}
       keyExtractor={(shelf) => shelf.key}
-      renderItem={(shelf) => {
+      renderItem={(shelf, index) => {
         const cardTestId = `${testIdPrefix}-${testIdSegment(shelf.key)}`;
         return (
           <HomeShelfCard
             shelf={shelf}
             testID={cardTestId}
             action={action}
-            cardSize={cardSize}
             titleStyle={titleStyle}
             subtitleStyle={subtitleStyle}
+            subtitleLines={subtitleLines}
             onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
+            hasTVPreferredFocus={preferFirstCard && index === 0 ? true : undefined}
             onPress={() => onPress(shelf)}
           />
         );

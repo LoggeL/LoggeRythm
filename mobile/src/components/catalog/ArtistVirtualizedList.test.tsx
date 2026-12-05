@@ -181,6 +181,29 @@ describe('ArtistVirtualizedList', () => {
     expect(sections[1]?.data).toEqual([]);
   });
 
+  it('draws no search heading, not even its spacing, without a song search (TV)', () => {
+    const rendered = ArtistVirtualizedList({
+      artistName: 'Artist',
+      liked: null,
+      popularTracks: [track('1')],
+      searchTracks: [],
+      searchActive: false,
+      refreshing: false,
+      refreshAccessibilityLabel: 'Refresh',
+      onRefresh: vi.fn(),
+      header: null,
+      likedHeader: React.createElement('MockHeader'),
+      popularHeader: React.createElement('MockHeader'),
+      searchHeader: null,
+      footer: React.createElement('MockFooter'),
+      renderTrackItem: () => React.createElement('MockTrack'),
+    });
+    const sections = rendered.props.sections as { id: string }[];
+    const search = sections.find((section) => section.id === 'search');
+
+    expect(rendered.props.renderSectionHeader({ section: search })).toBeNull();
+  });
+
   function likedList(liked: Parameters<typeof ArtistVirtualizedList>[0]['liked']) {
     const likedHeader = React.createElement('MockHeader', { testID: 'liked-header' });
     const popularHeader = React.createElement('MockHeader', { testID: 'popular-header' });

@@ -34,6 +34,7 @@ import { PlayerStartupError, PlayerStartupStatus } from './navigation/PlayerStar
 import {
   openSpotifyImport,
   resolveActiveTvRoute,
+  returnToTabs,
   rootNavigation,
 } from './navigation/rootNavigation';
 import {
@@ -228,12 +229,15 @@ function TvShellChrome({ activeRoute, children }: TvShellChromeProps) {
       title: track.title,
       artist: trackArtistLabel(track),
       isPlaying: effective.playing,
+      outputLabel: effective.mode === 'remote' && effective.activeDevice !== null
+        ? strings.connect.listeningOn(effective.activeDevice.name)
+        : undefined,
     };
-  }, [effective.playing, effective.track]);
+  }, [effective.activeDevice, effective.mode, effective.playing, effective.track]);
 
   const handleSelectTab = useCallback((tab: TvNavPrimaryKey) => {
     if (!rootNavigation.isReady()) return;
-    rootNavigation.navigate('Tabs', { screen: tab });
+    returnToTabs({ screen: tab });
   }, []);
 
   const handleOpenNowPlaying = useCallback(() => {
@@ -242,14 +246,6 @@ function TvShellChrome({ activeRoute, children }: TvShellChromeProps) {
       tvFocusRegistry.pushCheckpoint('tv-now-playing');
     }
     rootNavigation.navigate('NowPlaying');
-  }, [activeRoute]);
-
-  const handleOpenQueue = useCallback(() => {
-    if (!rootNavigation.isReady()) return;
-    if (activeRoute !== 'Queue') {
-      tvFocusRegistry.pushCheckpoint('tv-queue');
-    }
-    rootNavigation.navigate('Queue');
   }, [activeRoute]);
 
   const handleOpenProfile = useCallback(() => {
@@ -265,7 +261,6 @@ function TvShellChrome({ activeRoute, children }: TvShellChromeProps) {
       activeRoute={activeRoute}
       onSelectTab={handleSelectTab}
       onOpenNowPlaying={handleOpenNowPlaying}
-      onOpenQueue={handleOpenQueue}
       onOpenProfile={handleOpenProfile}
       nowPlaying={nowPlaying}
       profileAttention={updateAttention !== 'none'}
@@ -399,10 +394,14 @@ export default function RootNavigator() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
     [localeRevision],
   );
+  const { isTv } = useTvEnvironment();
   const devicesStorageSettingsScreenOptions = useMemo<NativeStackNavigationOptions>(
-    () => ({ title: accountStrings.profile.settingsDevicesStorageTitle }),
+    // A TV has no downloads or cache settings, so the page is only about devices.
+    () => ({
+      title: isTv ? strings.connect.settingsTitle : accountStrings.profile.settingsDevicesStorageTitle,
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
-    [localeRevision],
+    [isTv, localeRevision],
   );
   const accountAppSettingsScreenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({ title: accountStrings.profile.settingsAccountAppTitle }),

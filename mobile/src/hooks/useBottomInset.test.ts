@@ -5,13 +5,13 @@ import { layout } from '../theme';
 import {
   bottomInset,
   MINI_PLAYER_OUTPUT_STRIP_HEIGHT,
-  TV_MINI_PLAYER_HEIGHT,
   useBottomInset,
 } from './useBottomInset';
 
 const mocks = vi.hoisted(() => ({
   hasActiveTrack: false,
   isTv: false,
+  overscanBottom: 27,
   controllingRemote: false,
   partyActive: false,
   insets: { top: 0, right: 0, bottom: 34, left: 0 },
@@ -33,7 +33,10 @@ vi.mock('../party/activeParty', async (importOriginal) => ({
   }),
 }));
 vi.mock('../tv/tvEnvironment', () => ({
-  useTvEnvironment: () => ({ isTv: mocks.isTv }),
+  useTvEnvironment: () => ({
+    isTv: mocks.isTv,
+    overscan: { top: 27, right: 48, bottom: mocks.isTv ? mocks.overscanBottom : 0, left: 48 },
+  }),
 }));
 
 beforeEach(() => {
@@ -60,14 +63,11 @@ describe('bottomInset', () => {
       .toBe(34 + layout.miniPlayerHeight + layout.scrollEndGap + 10);
   });
 
-  it('clears the taller 92dp Android TV MiniPlayer when isTv is true', () => {
-    expect(TV_MINI_PLAYER_HEIGHT).toBe(92);
-    expect(bottomInset({ safeAreaBottom: 0, hasTabBar: true, miniPlayerVisible: false, isTv: true }))
-      .toBe(layout.scrollEndGap);
-    expect(bottomInset({ safeAreaBottom: 0, hasTabBar: true, miniPlayerVisible: true, isTv: true }))
-      .toBe(92 + layout.scrollEndGap);
-    expect(bottomInset({ safeAreaBottom: 0, hasTabBar: false, miniPlayerVisible: true, isTv: true, extra: 12 }))
-      .toBe(92 + layout.scrollEndGap + 12);
+  it('reserves the overscan margin and no mini player space on Android TV', () => {
+    expect(bottomInset({ safeAreaBottom: 27, hasTabBar: true, miniPlayerVisible: true, isTv: true }))
+      .toBe(27 + layout.scrollEndGap);
+    expect(bottomInset({ safeAreaBottom: 27, hasTabBar: false, miniPlayerVisible: true, isTv: true, extra: 12 }))
+      .toBe(27 + layout.scrollEndGap + 12);
   });
 });
 
@@ -82,9 +82,10 @@ describe('useBottomInset', () => {
 
     mocks.isTv = true;
     mocks.insets = { top: 0, right: 0, bottom: 0, left: 0 };
-    expect(useBottomInset()).toBe(92 + layout.scrollEndGap);
+    mocks.partyActive = true;
+    expect(useBottomInset()).toBe(27 + layout.scrollEndGap);
     mocks.hasActiveTrack = false;
-    expect(useBottomInset()).toBe(layout.scrollEndGap);
+    expect(useBottomInset()).toBe(27 + layout.scrollEndGap);
 
     // Output strip (active Jam or remote Connect) adds clearance only while MiniPlayer is visible.
     mocks.isTv = false;

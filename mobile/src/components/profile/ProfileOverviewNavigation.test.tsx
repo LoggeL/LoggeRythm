@@ -114,7 +114,14 @@ describe('ProfileOverviewNavigation', () => {
 
     activateLocale('de');
     mocks.tvEnv = { isTv: true, minFocusTargetHeight: 54 };
-    const tvTree = ProfileSettingsMenuView({ ...callbacks, accountAppAttention: 'update-available' });
+    const onOpenHistory = vi.fn();
+    const tvTree = ProfileSettingsMenuView({
+      ...callbacks,
+      onOpenHistory,
+      preferredFocus: true,
+      inbox: { unreadCount: 3, onOpen: vi.fn() },
+      accountAppAttention: 'update-available',
+    });
     expect(byTestId(tvTree, 'profile-account-app-update-dot')).toBeDefined();
     expect(byTestId(tvTree, 'profile-nav-account-app').props.accessibilityLabel).toContain(
       accountStrings.profile.settingsAccountAppUpdateAvailable,
@@ -127,21 +134,31 @@ describe('ProfileOverviewNavigation', () => {
     const focusKeys = elements(tvTree)
       .filter((el) => el.type === 'TvFocusable')
       .map((el) => el.props.focusKey);
+    // TV: no Insights, no inbox; the history takes their place.
     expect(focusKeys).toEqual([
-      'profile-open-insights',
+      'profile-open-history',
       'profile-nav-playback',
       'profile-nav-devices-storage',
       'profile-nav-account-app',
     ]);
 
-    (byTestId(tvTree, 'profile-open-insights').props.onPress as () => void)();
+    expect(byTestId(tvTree, 'profile-open-history').props.preferredFocus).toBe(true);
+    expect(byTestId(tvTree, 'profile-nav-playback').props.preferredFocus).toBe(false);
+    expect(textContent(tvTree)).toContain(accountStrings.profile.settingsAccountAppTvSummary);
+    expect(textContent(tvTree)).not.toContain(accountStrings.profile.settingsDevicesStorageTitle);
+
+    (byTestId(tvTree, 'profile-open-history').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-playback').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-devices-storage').props.onPress as () => void)();
     (byTestId(tvTree, 'profile-nav-account-app').props.onPress as () => void)();
-    expect(callbacks.onOpenInsights).toHaveBeenCalledOnce();
+    expect(onOpenHistory).toHaveBeenCalledOnce();
+    expect(callbacks.onOpenInsights).not.toHaveBeenCalled();
     expect(callbacks.onOpenPlaybackSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenDevicesStorageSettings).toHaveBeenCalledOnce();
     expect(callbacks.onOpenAccountAppSettings).toHaveBeenCalledOnce();
+
+    expect(() => ProfileSettingsMenuView({ ...callbacks, accountAppAttention: 'none' }))
+      .toThrow(/needs onOpenHistory on Android TV/);
   });
 
   it('adds the Gesendet an dich entry under Insights with an unread dot and count', () => {

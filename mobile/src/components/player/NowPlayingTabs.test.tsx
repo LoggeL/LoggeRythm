@@ -92,29 +92,6 @@ describe('NowPlayingTabs', () => {
     );
   });
 
-  it('supports a custom compact tab subset for the 16:9 Android TV right panel', () => {
-    const onSelect = vi.fn();
-    const rendered = NowPlayingTabs({
-      selected: 'lyrics',
-      tabs: ['lyrics', 'similar', 'queue'],
-      compact: true,
-      onSelect,
-    });
-    const orderedTabs = elements(rendered)
-      .filter((element) => element.type === 'Pressable' && element.props.accessibilityRole === 'tab')
-      .map((element) => element.props.testID);
-    expect(orderedTabs).toEqual([
-      'now-playing-tab-lyrics',
-      'now-playing-tab-similar',
-      'now-playing-tab-queue',
-    ]);
-    const queue = byTestId(rendered, 'now-playing-tab-queue');
-    expect(queue.props.focusable).toBe(true);
-    expect(flatStyle(queue.props.style).paddingHorizontal).toBeLessThanOrEqual(12);
-    (queue.props.onPress as () => void)();
-    expect(onSelect).toHaveBeenCalledWith('queue');
-  });
-
   it('selects Queue through the typed tab callback', () => {
     const onSelect = vi.fn();
     const rendered = NowPlayingTabs({ selected: 'queue', onSelect });

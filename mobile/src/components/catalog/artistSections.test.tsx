@@ -2,7 +2,8 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArtistDetail } from '../../api/types';
 import { catalogStrings } from '../../screens/catalogStrings';
-import { byTestId, byType, elements, queryByTestId, textContent } from '../../test/render';
+import { byTestId, byType, elements, flatStyle, queryByTestId, textContent } from '../../test/render';
+import type { TvEnvironment } from '../../tv';
 import { ArtistAbout, artistAboutHasContent } from './ArtistAbout';
 import { ArtistFooter } from './ArtistFooter';
 import { ArtistHero } from './ArtistHero';
@@ -110,6 +111,37 @@ describe('ArtistHero', () => {
     const updating = byTestId(hero({ followUpdating: true }), 'artist-follow-toggle');
     expect(updating.props.disabled).toBe(true);
     expect(updating.props.accessibilityState).toEqual({ disabled: true, busy: true });
+  });
+
+  const tv = { isTv: true, heroArtworkSize: 148 } as unknown as TvEnvironment;
+  const extras = {
+    onShuffle: vi.fn(),
+    onShare: vi.fn(),
+    pinAction: React.createElement('Pin', { testID: 'artist-pin' }),
+  };
+
+  it('offers only Play, Shuffle and Follow on TV, in that order', () => {
+    const rendered = hero({ ...extras, tv, preferredPlayFocus: true });
+    const row = byTestId(rendered, 'catalog-hero-tv-action-row');
+
+    expect(byType(row, 'Pressable').map((button) => button.props.testID))
+      .toEqual(['artist-play-all', 'artist-shuffle', 'artist-follow-toggle']);
+    expect(byTestId(rendered, 'artist-play-all').props.hasTVPreferredFocus).toBe(true);
+    expect(queryByTestId(rendered, 'artist-share')).toBeNull();
+    expect(queryByTestId(rendered, 'artist-pin')).toBeNull();
+
+    // The follow pill takes its own line so the narrow column cannot squeeze it.
+    const boundary = flatStyle(byTestId(rendered, 'artist-follow-state').props.style);
+    expect(boundary.width).toBe('100%');
+    expect(boundary.flex).toBeUndefined();
+  });
+
+  it('keeps pin and share on phones', () => {
+    const rendered = hero(extras);
+
+    expect(byTestId(rendered, 'artist-share')).toBeDefined();
+    expect(byTestId(rendered, 'artist-pin')).toBeDefined();
+    expect(flatStyle(byTestId(rendered, 'artist-follow-state').props.style).flex).toBe(1);
   });
 
   it('shows a placeholder, not a guessed state, while the follow state loads', () => {
@@ -347,6 +379,15 @@ describe('ArtistFooter', () => {
     expect(queryByTestId(rendered, 'catalog-section-artist-albums')).toBeNull();
     expect(queryByTestId(rendered, 'catalog-section-artist-related')).toBeNull();
     expect(byTestId(rendered, 'catalog-section-artist-about')).toBeDefined();
+  });
+
+  it('leaves the biography section out when the page has none (TV)', () => {
+    const rendered = footer({ about: null });
+
+    expect(queryByTestId(rendered, 'catalog-section-artist-about')).toBeNull();
+    expect(queryByTestId(rendered, 'artist-about-content')).toBeNull();
+    expect(byTestId(rendered, 'catalog-section-artist-albums')).toBeDefined();
+    expect(byTestId(rendered, 'catalog-section-artist-related')).toBeDefined();
   });
 
   it('gives the about section its own loading, empty and failure states', () => {

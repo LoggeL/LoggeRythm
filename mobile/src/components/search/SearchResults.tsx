@@ -84,8 +84,6 @@ interface SearchEntityCardProps extends TvFocusProps {
   disabled?: boolean;
   busy?: boolean;
   onPress: () => void;
-  /** Optional square card size override for 16:9 Android TV. */
-  cardSize?: number;
   titleStyle?: TextStyle;
   subtitleStyle?: TextStyle;
 }
@@ -102,7 +100,6 @@ export function SearchEntityCard({
   disabled = false,
   busy = false,
   onPress,
-  cardSize = layout.artwork.card,
   titleStyle,
   subtitleStyle,
   focusable,
@@ -112,10 +109,6 @@ export function SearchEntityCard({
   focused,
   focusedStyle,
 }: SearchEntityCardProps) {
-  const cardStyle =
-    cardSize === layout.artwork.card
-      ? styles.entityCard
-      : [styles.entityCard, { width: cardSize }];
   return (
     <PressableScale
       testID={testID}
@@ -130,12 +123,12 @@ export function SearchEntityCard({
       focused={focused}
       focusedStyle={focusedStyle}
       onPress={onPress}
-      style={cardStyle}
+      style={styles.entityCard}
     >
       <View>
         <Artwork
           uri={imageUri}
-          size={cardSize}
+          size={layout.artwork.card}
           shape={round ? 'round' : 'square'}
           icon={icon}
         />

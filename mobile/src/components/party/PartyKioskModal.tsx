@@ -10,6 +10,7 @@ import type { PartyState, PartyTrack, Track } from '../../api/types';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { partyDisplayName } from '../../party/partyModel';
 import { colors, layout, radii, spacing } from '../../theme';
+import { useTvEnvironment } from '../../tv';
 import { LiveLyricsPanel } from '../player/LyricsPanel';
 import { MemoNowPlayingArtwork, MemoNowPlayingBackdrop } from '../player/NowPlayingArtwork';
 import { VisualizerStage } from '../player/VisualizerStage';
@@ -18,6 +19,7 @@ import { encodeQrMatrix } from './qrMatrix';
 
 const QR_TARGET_PX = 148;
 const QR_QUIET_ZONE_MODULES = 4;
+const TV_VISUALIZER_BAR_PX = 72;
 
 /**
  * Encode the party join URL (or code) into a genuine ISO/IEC 18004 QR code matrix.
@@ -59,6 +61,9 @@ export function PartyKioskContent({
   onSeek,
 }: PartyKioskContentProps) {
   const window = useWindowDimensions();
+  // Android TV: the close button is the one D-pad stop and the screen cannot be
+  // scrolled by touch, so everything has to fit 960x540 inside the overscan.
+  const tv = useTvEnvironment();
   const isWide = window.width >= 720;
   const currentEntry = party.current_index >= 0 ? party.tracks[party.current_index] ?? null : null;
   const currentTrack = useMemo(
@@ -67,8 +72,8 @@ export function PartyKioskContent({
   );
   const upNext = useMemo(() => {
     const start = party.current_index >= 0 ? party.current_index + 1 : 0;
-    return party.tracks.slice(start, start + 4);
-  }, [party.current_index, party.tracks]);
+    return party.tracks.slice(start, start + (tv.isTv ? 3 : 4));
+  }, [party.current_index, party.tracks, tv.isTv]);
   const qrPayload = joinUrl.trim() || party.code.trim();
   const matrix = useMemo(() => buildCodeMatrix(qrPayload), [qrPayload]);
   const modulePx = Math.max(
@@ -78,7 +83,20 @@ export function PartyKioskContent({
   const quietZonePx = modulePx * QR_QUIET_ZONE_MODULES;
 
   return (
-    <View testID="party-kiosk-screen" style={styles.root}>
+    <View
+      testID="party-kiosk-screen"
+      style={[
+        styles.root,
+        tv.isTv
+          ? {
+              paddingHorizontal: tv.overscan.left,
+              paddingTop: tv.overscan.top,
+              paddingBottom: tv.overscan.bottom,
+              gap: spacing.sm,
+            }
+          : null,
+      ]}
+    >
       <MemoNowPlayingBackdrop coverUri={currentEntry?.cover ?? null} testID="party-kiosk-backdrop" />
 
       <View style={styles.topBar}>
@@ -103,6 +121,7 @@ export function PartyKioskContent({
           icon="close"
           variant="tonal"
           focusable
+          hasTVPreferredFocus={tv.isTv ? true : undefined}
           accessibilityLabel={wave2Strings.party2.kioskClose}
           onPress={onClose}
         />
@@ -110,14 +129,18 @@ export function PartyKioskContent({
 
       <ScrollView
         style={styles.body}
-        contentContainerStyle={[styles.bodyContent, isWide ? styles.wideGrid : null]}
+        contentContainerStyle={[
+          styles.bodyContent,
+          isWide ? styles.wideGrid : null,
+          tv.isTv ? styles.tvBodyContent : null,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.primaryCol, isWide ? styles.widePrimary : null]}>
+        <View style={[styles.primaryCol, isWide ? styles.widePrimary : null, tv.isTv ? styles.tvColumn : null]}>
           <View style={styles.heroRow}>
             <MemoNowPlayingArtwork
               coverUri={currentEntry?.cover ?? null}
-              style={isWide ? styles.artWide : styles.artCompact}
+              style={isWide && !tv.isTv ? styles.artWide : styles.artCompact}
               testID="party-kiosk-artwork"
             />
             <View style={styles.heroMeta}>
@@ -137,9 +160,13 @@ export function PartyKioskContent({
             </View>
           </View>
 
-          <VisualizerStage active maxBarHeight={isWide ? 140 : 108} testID="party-kiosk-visualizer" />
+          <VisualizerStage
+            active
+            maxBarHeight={tv.isTv ? TV_VISUALIZER_BAR_PX : isWide ? 140 : 108}
+            testID="party-kiosk-visualizer"
+          />
 
-          <View testID="party-kiosk-up-next" style={styles.upNextCard}>
+          <View testID="party-kiosk-up-next" style={[styles.upNextCard, tv.isTv ? styles.tvCard : null]}>
             <AppText variant="overline" color="secondary">
               {wave2Strings.party2.kioskUpNext}
             </AppText>
@@ -166,8 +193,8 @@ export function PartyKioskContent({
           </View>
         </View>
 
-        <View style={[styles.secondaryCol, isWide ? styles.wideSecondary : null]}>
-          <View testID="party-kiosk-join-card" style={styles.joinCard}>
+        <View style={[styles.secondaryCol, isWide ? styles.wideSecondary : null, tv.isTv ? styles.tvColumn : null]}>
+          <View testID="party-kiosk-join-card" style={[styles.joinCard, tv.isTv ? styles.tvCard : null]}>
             <View
               testID="party-kiosk-qr"
               style={[styles.matrixFrame, { padding: quietZonePx }]}
@@ -191,7 +218,7 @@ export function PartyKioskContent({
               <AppText variant="overline" color="muted">
                 {wave2Strings.party2.kioskCodeLabel}
               </AppText>
-              <AppText testID="party-kiosk-code" variant="display" color="accent" selectable>
+              <AppText testID="party-kiosk-code" variant="display" color="accent" selectable={!tv.isTv}>
                 {party.code}
               </AppText>
               <AppText variant="caption" color="secondary" numberOfLines={2}>
@@ -201,7 +228,7 @@ export function PartyKioskContent({
           </View>
 
           {currentTrack !== null ? (
-            <View testID="party-kiosk-lyrics" style={styles.lyricsCard}>
+            <View testID="party-kiosk-lyrics" style={[styles.lyricsCard, tv.isTv ? styles.tvLyricsCard : null]}>
               <LiveLyricsPanel
                 track={currentTrack}
                 onSeek={(seconds) => onSeek?.(seconds)}
@@ -245,6 +272,9 @@ export function PartyKioskModal({
 }
 
 const styles = StyleSheet.create({
+  tvBodyContent: { paddingBottom: 0 },
+  tvColumn: { gap: spacing.sm },
+  tvCard: { padding: spacing.sm },
   root: {
     flex: 1,
     backgroundColor: colors.background,
@@ -371,4 +401,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.hairline,
   },
+  tvLyricsCard: { height: 220, padding: spacing.sm },
 });

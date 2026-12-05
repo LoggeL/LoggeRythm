@@ -54,7 +54,10 @@ function playlistName(playlist: PlaylistSummary): string {
   return playlist.name;
 }
 
-/** One folder of the Library: its playlists, plus reorder/rename/delete in the ⋯ sheet. */
+/**
+ * One folder of the Library: its playlists, plus reorder/rename/delete in the ⋯
+ * sheet. On TV the page only lists the playlists: there is no folder editing.
+ */
 export default function PlaylistFolderScreen({
   folderId,
   name: routeName,
@@ -170,7 +173,7 @@ export default function PlaylistFolderScreen({
           busy={folders.reorderPlaylists.isPending}
           onPress={() => setReordering(false)}
         />
-      ) : (
+      ) : tv.isTv ? null : (
         <IconButton
           testID="folder-open-actions"
           icon="dots-horizontal"
@@ -217,7 +220,8 @@ export default function PlaylistFolderScreen({
         layout="page"
         icon="folder-outline"
         title={folderStrings.empty}
-        message={folderStrings.emptyHint}
+        // The hint explains editing, which TV does not offer.
+        message={tv.isTv ? undefined : folderStrings.emptyHint}
       />
     );
   }

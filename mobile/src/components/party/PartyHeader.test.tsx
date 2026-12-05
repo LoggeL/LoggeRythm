@@ -138,6 +138,23 @@ beforeEach(() => {
 });
 
 describe('PartyHeader', () => {
+  it('has no share button or selectable code on TV and starts on the menu when asked to', () => {
+    const { onShare, onRename, onSaveAsPlaylist, ...handlers } = allHandlers();
+    const tree = PartyHeader({
+      party: party(), phase: 'live', leaving: false, locked: false,
+      ...handlers, onShare, tv: true, preferredFocus: true,
+    });
+
+    const visible = visibleTestIds(tree);
+    expect(visible).toEqual(expect.arrayContaining(['party-code', 'party-menu-open', 'party-end']));
+    expect(visible).not.toContain('party-share');
+    expect(visible).not.toContain('party-avatar-stack');
+    expect(byTestId(tree, 'party-code').props.selectable).toBe(false);
+    expect(byTestId(tree, 'party-menu-open').props.hasTVPreferredFocus).toBe(true);
+    expect(queryByTestId(tree, 'party-rename-open')).toBeNull();
+    expect(queryByTestId(tree, 'party-save-playlist')).toBeNull();
+  });
+
   it('shows the host only code, share, the ⋯ menu and "Jam beenden"; the rest lives in the menu', () => {
     const tree = PartyHeader({ party: party(), phase: 'live', leaving: false, locked: false, ...allHandlers() });
 

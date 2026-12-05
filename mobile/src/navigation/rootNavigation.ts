@@ -56,10 +56,23 @@ function activeChildRoute(state: NavStateLike) {
   return routes[index] ?? null;
 }
 
+/** The `Tabs` instance on screen: a second one can be stacked above the first (deep links). */
 function findTabsRoute(state: NavStateLike) {
   const routes = state?.routes;
   if (!Array.isArray(routes)) return null;
-  return routes.find((route) => route.name === 'Tabs') ?? null;
+  for (let index = routes.length - 1; index >= 0; index -= 1) {
+    if (routes[index].name === 'Tabs') return routes[index];
+  }
+  return null;
+}
+
+/**
+ * Closes whatever root screen lies above `Tabs` and shows the requested tab.
+ * `pop` matters: React Navigation 7 otherwise stacks a second `Tabs` on top,
+ * with fresh navigators and the old ones hidden underneath.
+ */
+export function returnToTabs(params: RootStackParams['Tabs']): void {
+  rootNavigation.navigate('Tabs', params, { pop: true });
 }
 
 /**
@@ -136,9 +149,7 @@ function openDetailInActiveTab(
 
   // If the active tab is already displaying this exact album/artist, avoid pushing a duplicate.
   if (matchesDetailRoute(topSectionRoute, screen, params)) {
-    if (!onTabsRoot) {
-      rootNavigation.navigate('Tabs', { screen: activeTab });
-    }
+    if (!onTabsRoot) returnToTabs({ screen: activeTab });
     return 'opened';
   }
 
@@ -147,9 +158,7 @@ function openDetailInActiveTab(
     ? sectionState.key
     : null;
   if (sectionKey !== null && typeof rootNavigation.dispatch === 'function') {
-    if (!onTabsRoot) {
-      rootNavigation.navigate('Tabs', { screen: activeTab });
-    }
+    if (!onTabsRoot) returnToTabs({ screen: activeTab });
     rootNavigation.dispatch({
       ...StackActions.push(screen, params),
       target: sectionKey,
@@ -159,12 +168,12 @@ function openDetailInActiveTab(
 
   // Before the active tab stack has a mounted navigator key, navigate into the active tab.
   if (screen === 'Album') {
-    rootNavigation.navigate('Tabs', {
+    returnToTabs({
       screen: activeTab,
       params: { screen: 'Album', params: params as AlbumRouteParams },
     });
   } else {
-    rootNavigation.navigate('Tabs', {
+    returnToTabs({
       screen: activeTab,
       params: { screen: 'Artist', params: params as ArtistRouteParams },
     });
@@ -198,17 +207,12 @@ export function openPlaylistInActiveTab(params: OwnedPlaylistRouteParams): 'open
   const sectionKey = sectionState && 'key' in sectionState && typeof sectionState.key === 'string'
     ? sectionState.key
     : null;
-  if (topRoot !== null && topRoot.name !== 'Tabs') {
-    rootNavigation.navigate('Tabs', { screen: activeTab });
-  }
+  if (topRoot !== null && topRoot.name !== 'Tabs') returnToTabs({ screen: activeTab });
   if (sectionKey !== null && typeof rootNavigation.dispatch === 'function') {
     rootNavigation.dispatch({ ...StackActions.push('Playlist', params), target: sectionKey });
     return 'opened';
   }
-  rootNavigation.navigate('Tabs', {
-    screen: activeTab,
-    params: { screen: 'Playlist', params },
-  });
+  returnToTabs({ screen: activeTab, params: { screen: 'Playlist', params } });
   return 'opened';
 }
 

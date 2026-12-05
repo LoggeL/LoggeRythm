@@ -21,6 +21,7 @@ import {
   offlineUriForTrack,
   type OfflineRuntimeSnapshot,
 } from '../offline/registry';
+import { isTvMode } from '../tv/tvEnvironment';
 
 type BrowseChange = 'all' | 'likes' | 'playlists' | 'radar' | 'mixes';
 let publicationRevision = 0;
@@ -381,6 +382,15 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       throw new Error('Android Auto requires the active library account at the configured origin');
     }
     const catalog = { origin: base, accountScope: publicationScope.slice(base.length + 2), headers: streamHeaders };
+    // A TV has no car. The native player still gets the session credentials it
+    // uses for artwork, voice requests and DJ analysis, but no library.
+    if (isTvMode()) {
+      await commitPublication(async () => {
+        assertCurrent(revision, signal);
+        await Player.setBrowseTree([], catalog);
+      });
+      return;
+    }
     const retained = retainedRemoteForScope(publicationScope);
     if (retained.length === 0) change = 'all';
     const categories = new Map(retained.map((category) => [category.mediaId, category]));

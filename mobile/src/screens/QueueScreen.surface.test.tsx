@@ -303,6 +303,19 @@ describe('Queue surface standalone and embedded contracts', () => {
     expect(onClearUpcoming).toHaveBeenCalledOnce();
   });
 
+  it('drops "save as playlist" on TV, where naming it would need typing', () => {
+    const tools = QueueSurfaceTools({
+      busy: false,
+      clearDisabled: false,
+      onClearUpcoming: vi.fn(),
+      saveDisabled: false,
+      onSaveAsPlaylist: vi.fn(),
+      isTv: true,
+    });
+    expect(byTestId(tools, 'queue-clear-upcoming')).not.toBeNull();
+    expect(byTestId(tools, 'queue-save-playlist')).toBeNull();
+  });
+
   it('disables "save as playlist" for an empty queue', () => {
     const tools = QueueSurfaceTools({
       busy: false,

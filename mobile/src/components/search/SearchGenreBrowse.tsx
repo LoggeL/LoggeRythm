@@ -22,6 +22,7 @@ interface SearchGenreBrowseProps {
   /** Optional 16:9 Android TV layout overrides. */
   columns?: number;
   tileHeight?: number;
+  artworkSize?: number;
   paddingHorizontal?: number;
   gap?: number;
   titleStyle?: TextStyle;
@@ -40,6 +41,7 @@ export function SearchGenreBrowse({
   onOpenGenre,
   columns,
   tileHeight,
+  artworkSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -82,6 +84,7 @@ export function SearchGenreBrowse({
           genres={genres}
           columns={columns}
           tileHeight={tileHeight}
+          artworkSize={artworkSize}
           paddingHorizontal={paddingHorizontal}
           gap={gap}
           titleStyle={titleStyle}

@@ -13,7 +13,14 @@ import { reportPlayerError } from '../../player/errors';
 import { openSocialActivityStream } from '../../social/socialActivityStream';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
-import { ActionButton, AppText, Artwork, SectionHeader } from '../ui';
+import {
+  ActionButton,
+  AppText,
+  Artwork,
+  createFocusRingController,
+  FocusRingOverlay,
+  SectionHeader,
+} from '../ui';
 
 export interface FriendsListeningViewProps {
   items: readonly FriendActivityItem[];
@@ -58,6 +65,7 @@ export function FriendsListeningView({
         {items.map((item) => {
           const avatarUri = item.avatar_url ? resolveServerUrl(item.avatar_url, apiBase) : null;
           const displayName = item.display_name?.trim() || `#${item.user_id}`;
+          const playFocus = createFocusRingController();
           return (
             <View
               key={item.user_id}
@@ -84,6 +92,8 @@ export function FriendsListeningView({
                   testID={`friend-play-${item.user_id}`}
                   accessibilityRole="button"
                   focusable
+                  onFocus={() => playFocus.setFocused(true)}
+                  onBlur={() => playFocus.setFocused(false)}
                   onPress={() => onPlayTrack(item.track!)}
                   style={({ pressed }) => [styles.trackRow, pressed ? styles.pressed : null]}
                 >
@@ -97,6 +107,7 @@ export function FriendsListeningView({
                     </AppText>
                   </View>
                   <AppIcon name="play-circle-outline" size={22} color={colors.accent} />
+                  <FocusRingOverlay controller={playFocus} borderRadius={radii.md} />
                 </Pressable>
               ) : null}
 

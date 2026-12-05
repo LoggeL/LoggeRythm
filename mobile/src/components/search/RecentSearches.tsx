@@ -28,6 +28,8 @@ export interface RecentSearchesProps {
   labelStyle?: TextStyle;
   /** Optional TV focus-memory callback. */
   onChipFocus?: (focusKey: string) => void;
+  /** TV: a chip only runs its search; removing and clearing are left to the phone. */
+  selectOnly?: boolean;
 }
 
 function errorMessage(error: RecentSearchesError): string {
@@ -38,7 +40,7 @@ function errorMessage(error: RecentSearchesError): string {
 
 /**
  * Account-scoped recent searches rendered in idle Search (matching `web/SearchIdle.tsx`).
- * Every chip and remove control is D-Pad focusable and storage failures surface loudly.
+ * Every rendered control is D-Pad focusable and storage failures surface loudly.
  */
 export function RecentSearches({
   recent,
@@ -51,6 +53,7 @@ export function RecentSearches({
   minTargetHeight = metrics.minimumTouchTarget,
   labelStyle,
   onChipFocus,
+  selectOnly = false,
 }: RecentSearchesProps) {
   if (recent.length === 0 && error === null) return null;
 
@@ -68,7 +71,7 @@ export function RecentSearches({
         title={strings.search.recentTitle}
         style={headerStyle}
         trailing={
-          recent.length > 0 ? (
+          recent.length > 0 && !selectOnly ? (
             <Pressable
               testID="search-recent-clear"
               accessibilityRole="button"
@@ -138,6 +141,7 @@ export function RecentSearches({
                   }}
                   style={({ pressed }) => [
                     styles.chipMain,
+                    selectOnly ? styles.chipOnly : null,
                     minTargetHeight !== metrics.minimumTouchTarget
                       ? { minHeight: minTargetHeight }
                       : null,
@@ -150,32 +154,34 @@ export function RecentSearches({
                   </AppText>
                   <FocusRingOverlay controller={openController} borderRadius={radii.pill} />
                 </Pressable>
-                <Pressable
-                  testID={removeKey}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.search.recentRemove(term)}
-                  focusable
-                  android_ripple={{ color: colors.fillStrong, borderless: true }}
-                  onFocus={() => {
-                    removeController.setFocused(true);
-                    onChipFocus?.(removeKey);
-                  }}
-                  onBlur={() => removeController.setFocused(false)}
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    onRemove(term);
-                  }}
-                  style={({ pressed }) => [
-                    styles.chipRemove,
-                    minTargetHeight !== metrics.minimumTouchTarget
-                      ? { minHeight: minTargetHeight, minWidth: minTargetHeight }
-                      : null,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <AppIcon name="close" color={colors.textMuted} size={16} />
-                  <FocusRingOverlay controller={removeController} borderRadius={radii.pill} />
-                </Pressable>
+                {selectOnly ? null : (
+                  <Pressable
+                    testID={removeKey}
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.search.recentRemove(term)}
+                    focusable
+                    android_ripple={{ color: colors.fillStrong, borderless: true }}
+                    onFocus={() => {
+                      removeController.setFocused(true);
+                      onChipFocus?.(removeKey);
+                    }}
+                    onBlur={() => removeController.setFocused(false)}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      onRemove(term);
+                    }}
+                    style={({ pressed }) => [
+                      styles.chipRemove,
+                      minTargetHeight !== metrics.minimumTouchTarget
+                        ? { minHeight: minTargetHeight, minWidth: minTargetHeight }
+                        : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <AppIcon name="close" color={colors.textMuted} size={16} />
+                    <FocusRingOverlay controller={removeController} borderRadius={radii.pill} />
+                  </Pressable>
+                )}
               </View>
             );
           })}
@@ -220,6 +226,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.xs,
   },
   chipText: { flexShrink: 1 },
+  chipOnly: { paddingRight: spacing.md },
   chipRemove: {
     minHeight: metrics.minimumTouchTarget,
     minWidth: metrics.minimumTouchTarget - spacing.xs,

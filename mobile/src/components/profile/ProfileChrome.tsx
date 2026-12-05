@@ -31,28 +31,30 @@ export function ProfileSettingsTvFocusEffect({ scope }: { scope: string }) {
   return null;
 }
 
+/** Width of the single settings column on Android TV; wider rows are harder to scan from afar. */
+export const TV_LIST_MAX_WIDTH = 560;
+
 export interface ProfileSettingsShellProps {
   testID: string;
   scrollTestID: string;
   tvScope: string;
   children: ReactNode;
-  tvLeft: ReactNode;
-  tvRight: ReactNode;
+  /** Android TV shows this trimmed list instead of `children`. */
+  tvContent: ReactNode;
   overlay?: ReactNode;
 }
 
 /**
  * Shared responsive container for thematic profile settings screens. Keeps
  * bottom safe-area clipping and MiniPlayer clearance on phones, and switches
- * to a 2-column D-Pad-focusable layout without double overscan on Android TV.
+ * to one short D-Pad-focusable column without double overscan on Android TV.
  */
 export function ProfileSettingsShell({
   testID,
   scrollTestID,
   tvScope,
   children,
-  tvLeft,
-  tvRight,
+  tvContent,
   overlay,
 }: ProfileSettingsShellProps) {
   const bottom = useBottomInset({ hasTabBar: false });
@@ -74,10 +76,7 @@ export function ProfileSettingsShell({
               },
             ]}
           >
-            <View testID={`${testID}-tv-columns`} style={[styles.tvColumns, { gap: tv.gridGap }]}>
-              <View style={styles.tvColumn}>{tvLeft}</View>
-              <View style={styles.tvColumn}>{tvRight}</View>
-            </View>
+            <View testID={`${testID}-tv-list`} style={styles.tvList}>{tvContent}</View>
           </ScrollView>
           {overlay}
         </View>
@@ -110,13 +109,9 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingHorizontal: layout.pagePadding,
   },
-  tvColumns: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  tvColumn: {
-    flex: 1,
-    minWidth: 0,
+  tvList: {
+    width: '100%',
+    maxWidth: TV_LIST_MAX_WIDTH,
     gap: layout.stackGap,
   },
 });

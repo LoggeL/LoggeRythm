@@ -17,6 +17,8 @@ export interface PartyInteractionBarProps {
   votingSkip: boolean;
   onVoteSkip: () => void;
   onReact: (emoji: string) => void;
+  /** Android TV: vote-skip only; five emoji buttons would bury it. */
+  tv?: boolean;
 }
 
 /** Live Vote-to-Skip + Emoji Reaction bar + latest reaction toast for Party Jam 2.0. */
@@ -26,6 +28,7 @@ export function PartyInteractionBar({
   votingSkip,
   onVoteSkip,
   onReact,
+  tv = false,
 }: PartyInteractionBarProps) {
   const skipVotes = party.skip_votes ?? [];
   const skipNeeded = party.skip_votes_needed ?? 1;
@@ -44,24 +47,26 @@ export function PartyInteractionBar({
       ) : null}
 
       <View style={styles.controlsRow}>
-        <View style={styles.emojiRow} accessibilityLabel={wave2Strings.party2.reactionsLabel}>
-          {PARTY_REACTION_EMOJIS.map((emoji) => (
-            <Pressable
-              key={emoji}
-              testID={`party-react-${emoji}`}
-              accessibilityRole="button"
-              accessibilityLabel={`${wave2Strings.party2.reactionsLabel}: ${emoji}`}
-              disabled={locked}
-              onPress={() => {
-                triggerHaptic('tap');
-                onReact(emoji);
-              }}
-              style={({ pressed }) => [styles.emojiBtn, pressed ? styles.pressed : null]}
-            >
-              <AppText variant="bodyStrong">{emoji}</AppText>
-            </Pressable>
-          ))}
-        </View>
+        {tv ? null : (
+          <View style={styles.emojiRow} accessibilityLabel={wave2Strings.party2.reactionsLabel}>
+            {PARTY_REACTION_EMOJIS.map((emoji) => (
+              <Pressable
+                key={emoji}
+                testID={`party-react-${emoji}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${wave2Strings.party2.reactionsLabel}: ${emoji}`}
+                disabled={locked}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  onReact(emoji);
+                }}
+                style={({ pressed }) => [styles.emojiBtn, pressed ? styles.pressed : null]}
+              >
+                <AppText variant="bodyStrong">{emoji}</AppText>
+              </Pressable>
+            ))}
+          </View>
+        )}
 
         {hasCurrent ? (
           <ActionButton

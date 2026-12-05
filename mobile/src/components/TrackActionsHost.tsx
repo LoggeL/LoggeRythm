@@ -872,6 +872,7 @@ export default function TrackActionsHost() {
     request,
     accountScope,
     individuallyDownloaded,
+    isTv,
   );
 
   return (
@@ -1003,23 +1004,27 @@ export default function TrackActionsHost() {
         />
       ) : (
         <View style={styles.playlistPanel}>
-          <TrackActionRow
-            testID="track-action-new-playlist"
-            label={strings.trackActions.newPlaylist}
-            icon="plus"
-            disabled={pending}
-            hasTVPreferredFocus={isTv && visible ? true : undefined}
-            onPress={() => {
-              setRuntimeError(null);
-              setMode('create');
-            }}
-          />
-          <ListSeparator />
-          <TrackActionsPlaylistFilter
-            value={playlistFilter}
-            onChangeText={setPlaylistFilter}
-            disabled={pending}
-          />
+          {/* Naming and filtering need a keyboard, so the TV only picks a playlist. */}
+          {isTv ? null : (
+            <>
+              <TrackActionRow
+                testID="track-action-new-playlist"
+                label={strings.trackActions.newPlaylist}
+                icon="plus"
+                disabled={pending}
+                onPress={() => {
+                  setRuntimeError(null);
+                  setMode('create');
+                }}
+              />
+              <ListSeparator />
+              <TrackActionsPlaylistFilter
+                value={playlistFilter}
+                onChangeText={setPlaylistFilter}
+                disabled={pending}
+              />
+            </>
+          )}
           <TrackActionsPlaylistPicker
             hasData={playlists.data !== undefined}
             empty={(playlists.data?.filter((playlist) => playlist.can_edit_tracks).length ?? 0) === 0}
@@ -1044,7 +1049,7 @@ export default function TrackActionsHost() {
                   const hay = `${playlist.name} ${playlist.owner_name ?? ''}`.toLocaleLowerCase('en-US');
                   return hay.includes(needle);
                 })
-                .map((playlist) => {
+                .map((playlist, index) => {
                   const detail = !playlist.is_owner && playlist.owner_name
                     ? strings.trackActions.playlistSharedTrackCount(
                         playlist.owner_name,
@@ -1083,7 +1088,8 @@ export default function TrackActionsHost() {
                       }
                       alreadyAdded={alreadyAdded}
                       selected={selected}
-                      onToggleSelect={() => togglePlaylistSelection(playlist.id)}
+                      hasTVPreferredFocus={isTv && visible && index === 0 ? true : undefined}
+                      onToggleSelect={isTv ? undefined : () => togglePlaylistSelection(playlist.id)}
                       accessibilityLabel={strings.trackActions.addToNamedPlaylist(
                         request?.track.title ?? '',
                         playlist.name,

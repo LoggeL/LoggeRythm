@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { layout, spacing } from '../../theme';
+import type { TvEnvironment } from '../../tv';
 import { AppText, IconButton, PlayButton } from '../ui';
 
 export interface CatalogHeroPlayAction {
@@ -12,7 +13,7 @@ export interface CatalogHeroPlayAction {
 }
 
 interface CatalogDetailHeroProps {
-  /** The cover: `CatalogHeroArtwork` or an `Artwork`. */
+  /** The cover: `CatalogHeroArtwork` or an `Artwork`. On TV the hero sets its `size`. */
   artwork: React.ReactNode;
   /**
    * With `title`: supporting copy under it (byline, meta line).
@@ -33,6 +34,14 @@ interface CatalogDetailHeroProps {
   play?: CatalogHeroPlayAction;
   /** Centre the identity under the cover (artists). Stacked layout only. */
   centered?: boolean;
+  /**
+   * With `tv.isTv` the stacked hero fits the narrow left column of the 16:9
+   * split: smaller cover and title, and one wrapping action row that starts
+   * with Play, so the D-pad reaches it first. Stacked layout only.
+   */
+  tv?: TvEnvironment;
+  /** Give PlayButton the initial D-pad focus when the screen cannot set it on `play`. */
+  tvPlayFocus?: boolean;
 }
 
 /**
@@ -54,6 +63,8 @@ export function CatalogDetailHero({
   shuffle,
   play,
   centered = false,
+  tv,
+  tvPlayFocus = false,
 }: CatalogDetailHeroProps) {
   if (title === undefined) {
     return (
@@ -67,49 +78,80 @@ export function CatalogDetailHero({
     );
   }
   const align = centered ? 'center' : undefined;
+  const isTv = tv?.isTv === true;
+  const copy = (
+    <View style={[styles.copy, centered ? styles.copyCentered : null]}>
+      {eyebrow === undefined ? null : (
+        <AppText testID={eyebrowTestID} variant="overline" color="accent" align={align}>
+          {eyebrow}
+        </AppText>
+      )}
+      <AppText
+        testID={titleTestID}
+        accessibilityRole="header"
+        variant={isTv ? 'title' : 'hero'}
+        align={align}
+        numberOfLines={isTv ? 2 : 3}
+      >
+        {title}
+      </AppText>
+      {children}
+    </View>
+  );
+  const shuffleControl = shuffle ? (
+    <IconButton
+      testID={shuffle.testID}
+      icon="shuffle-variant"
+      variant="tonal"
+      accessibilityLabel={shuffle.accessibilityLabel}
+      disabled={shuffle.disabled}
+      onPress={shuffle.onPress}
+    />
+  ) : null;
+  const playControl = play ? (
+    <PlayButton
+      testID={play.testID}
+      size="lg"
+      accessibilityLabel={play.accessibilityLabel}
+      disabled={play.disabled}
+      hasTVPreferredFocus={tvPlayFocus ? true : play.hasTVPreferredFocus}
+      onPress={play.onPress}
+    />
+  ) : null;
+
+  if (tv?.isTv) {
+    if (!React.isValidElement<{ size?: number }>(artwork)) {
+      throw new Error('CatalogDetailHero needs an artwork element to size it for Android TV');
+    }
+    return (
+      <View style={[styles.hero, styles.tvHero]}>
+        <View style={centered ? styles.stackedArtwork : null}>
+          {React.cloneElement(artwork, { size: tv.heroArtworkSize })}
+        </View>
+        {copy}
+        {actions || shuffle || play ? (
+          <View
+            testID="catalog-hero-tv-action-row"
+            style={[styles.tvActionRow, centered ? styles.tvRowCentered : null]}
+          >
+            {playControl}
+            {shuffleControl}
+            {actions}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.hero}>
       <View style={styles.stackedArtwork}>{artwork}</View>
-      <View style={[styles.copy, centered ? styles.copyCentered : null]}>
-        {eyebrow === undefined ? null : (
-          <AppText testID={eyebrowTestID} variant="overline" color="accent" align={align}>
-            {eyebrow}
-          </AppText>
-        )}
-        <AppText
-          testID={titleTestID}
-          accessibilityRole="header"
-          variant="hero"
-          align={align}
-          numberOfLines={3}
-        >
-          {title}
-        </AppText>
-        {children}
-      </View>
+      {copy}
       {actions || shuffle || play ? (
         <View style={styles.actionRow}>
           <View style={styles.secondaryActions}>{actions}</View>
-          {shuffle ? (
-            <IconButton
-              testID={shuffle.testID}
-              icon="shuffle-variant"
-              variant="tonal"
-              accessibilityLabel={shuffle.accessibilityLabel}
-              disabled={shuffle.disabled}
-              onPress={shuffle.onPress}
-            />
-          ) : null}
-          {play ? (
-            <PlayButton
-              testID={play.testID}
-              size="lg"
-              accessibilityLabel={play.accessibilityLabel}
-              disabled={play.disabled}
-              hasTVPreferredFocus={play.hasTVPreferredFocus}
-              onPress={play.onPress}
-            />
-          ) : null}
+          {shuffleControl}
+          {playControl}
         </View>
       ) : null}
     </View>
@@ -139,4 +181,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
+  tvHero: { gap: spacing.sm },
+  tvActionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  tvRowCentered: { justifyContent: 'center' },
 });

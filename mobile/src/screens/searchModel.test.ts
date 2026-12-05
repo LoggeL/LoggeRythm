@@ -164,6 +164,14 @@ describe('search model', () => {
     expect(resultLimit('album', 'album')).toBeUndefined();
   });
 
+  it('shows the longer „all" view on TV, which has no result tabs', () => {
+    expect(resultLimit('all', 'track', true)).toBe(10);
+    expect(resultLimit('all', 'album', true)).toBeUndefined();
+    expect(resultLimit('all', 'artist', true)).toBeUndefined();
+    expect(resultLimit('all', 'playlist', true)).toBeUndefined();
+    expect(resultLimit('all', 'profile', true)).toBeUndefined();
+  });
+
   it('starts the playlist from a single detail read with original ordering, duplicates and credits', async () => {
     const first = track('2', 'First', 180);
     const tracks = [first, track('1', 'Second', 190), first];

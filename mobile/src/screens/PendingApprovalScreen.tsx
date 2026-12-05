@@ -10,9 +10,12 @@ import { ActionButton, AppText, Surface } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { strings } from '../localization';
 import { colors, layout, radii, spacing } from '../theme';
+import { useTvEnvironment } from '../tv';
 
 /** Same column width as the sign-in form. */
 const CARD_MAX_WIDTH = layout.artwork.hero * 2;
+/** Android TV has width to spare and only 540dp of height. */
+const TV_CARD_MAX_WIDTH = 560;
 
 export default function PendingApprovalScreen() {
   const { user, refreshUser, logout } = useAuth();
@@ -20,6 +23,7 @@ export default function PendingApprovalScreen() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
+  const tv = useTvEnvironment();
 
   const recheck = async () => {
     setBusy('refresh');
@@ -59,17 +63,22 @@ export default function PendingApprovalScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          {
-            paddingTop: spacing.xl + insets.top,
-            paddingBottom: spacing.xl + insets.bottom,
-          },
+          tv.isTv
+            ? { gap: spacing.md, paddingTop: tv.overscan.top, paddingBottom: tv.overscan.bottom }
+            : {
+                paddingTop: spacing.xl + insets.top,
+                paddingBottom: spacing.xl + insets.bottom,
+              },
         ]}
       >
-        <BrandLockup compact />
-        <Surface padded radius="sheet" style={styles.card}>
-          <View accessible={false} style={styles.glyph}>
-            <AppIcon name="account-clock-outline" color={colors.warning} size={28} />
-          </View>
+        {/* On TV an announced logo would take the remote's first focus. */}
+        {tv.isTv ? <BrandLockup compact horizontal accessible={false} /> : <BrandLockup compact />}
+        <Surface padded radius="sheet" style={[styles.card, tv.isTv ? styles.tvCard : null]}>
+          {tv.isTv ? null : (
+            <View accessible={false} style={styles.glyph}>
+              <AppIcon name="account-clock-outline" color={colors.warning} size={28} />
+            </View>
+          )}
           <AppText variant="title" align="center" accessibilityRole="header">
             {strings.auth.approvalTitle}
           </AppText>
@@ -125,6 +134,7 @@ export default function PendingApprovalScreen() {
               busy={busy === 'refresh'}
               disabled={busy !== null}
               fullWidth
+              hasTVPreferredFocus={tv.isTv ? true : undefined}
               onPress={() => void recheck()}
             />
             <ActionButton
@@ -161,6 +171,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.xl,
   },
+  tvCard: { maxWidth: TV_CARD_MAX_WIDTH, padding: spacing.lg },
   glyph: {
     width: layout.artwork.md,
     height: layout.artwork.md,

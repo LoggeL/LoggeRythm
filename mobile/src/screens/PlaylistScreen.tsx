@@ -484,7 +484,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     showTrackActions(
       track,
       (message) => setRuntimeError(playlistFailureMessage('track-action', message)),
-      canEditTracks && props.kind === 'playlist'
+      !tv.isTv && canEditTracks && props.kind === 'playlist'
         ? {
             authorizedRemove: {
               accountScope: scope,
@@ -809,19 +809,11 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         description={description}
         playable={playable}
         preferredPlayFocus={tv.isTv && isFocused && playable}
+        tv={tv}
         onPlay={() => playContext(firstLocalPlaybackIndex)}
         onShuffle={() => playContext(firstLocalPlaybackIndex, true)}
         onSmartShuffle={
           smartShufflePlaylistId === null ? undefined : () => smartShuffle(smartShufflePlaylistId)
-        }
-        reorder={
-          tv.isTv && canEditTracks && tracks.length > 0
-            ? {
-                active: reordering,
-                disabled: mutations.pending,
-                onPress: toggleReordering,
-              }
-            : null
         }
         download={
           props.kind === 'liked'
@@ -877,7 +869,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         }
       />
 
-      {isFrozenCollaborator ? (
+      {!tv.isTv && isFrozenCollaborator ? (
         <InlineNotice
           testID="playlist-frozen-banner"
           message={libraryStrings.playlist.frozenNotice}
@@ -949,7 +941,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         />
       )}
 
-      {!showRowControls && !seededInitialLoading && (tracks.length > 0 || (props.kind === 'playlist' && canEditTracks)) ? (
+      {!tv.isTv && !showRowControls && !seededInitialLoading && (tracks.length > 0 || (props.kind === 'playlist' && canEditTracks)) ? (
         <PlaylistFilterSortBar
           query={filterQuery}
           onChangeQuery={setFilterQuery}
@@ -1021,7 +1013,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
       message={
         props.kind === 'liked'
           ? libraryStrings.library.noLikesHint
-          : libraryStrings.playlist.noTracksHint
+          // TV offers no playlist editing, so it does not explain how to add tracks.
+          : tv.isTv ? undefined : libraryStrings.playlist.noTracksHint
       }
     />
   );
@@ -1126,7 +1119,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         }}
         ListEmptyComponent={emptyOrLoading}
         ListFooterComponent={
-          props.kind === 'playlist'
+          !tv.isTv
+          && props.kind === 'playlist'
           && canEditTracks
           && !localFallback
           && !reordering

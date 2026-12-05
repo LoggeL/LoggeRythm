@@ -27,7 +27,10 @@ function timerStatus(timer: ProfileSleepTimerState): string {
  * status pill, one chip per preset plus "end of track" / "current
  * remaining", and a cancel button that is enabled only while a timer runs.
  */
-export function SleepTimerPanel() {
+export function SleepTimerPanel({ preferredFocus = false }: {
+  /** Give the first preset the initial D-pad focus (pass only on TV). */
+  preferredFocus?: boolean;
+} = {}) {
   const [timer, setTimer] = useState<ProfileSleepTimerState>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,10 +86,11 @@ export function SleepTimerPanel() {
         </AppText>
       </View>
       <View style={styles.chips}>
-        {SLEEP_PRESETS_MINUTES.map((minutes) => (
+        {SLEEP_PRESETS_MINUTES.map((minutes, index) => (
           <FilterChip
             key={minutes}
             testID={`profile-sleep-${minutes}`}
+            hasTVPreferredFocus={(preferredFocus && index === 0) || undefined}
             label={strings.profile.minutes(minutes)}
             disabled={blocked}
             onPress={() => void run(String(minutes), () => setPresetSleepTimer(minutes))}

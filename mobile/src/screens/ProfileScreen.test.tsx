@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   useTvFocusReturn: vi.fn(),
   pushCheckpoint: vi.fn(),
   popAndRestore: vi.fn(),
+  navigate: vi.fn(),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -44,6 +45,9 @@ vi.mock('react', async (importOriginal) => {
 
 vi.mock('@react-navigation/native', () => ({
   useIsFocused: () => mocks.isFocused,
+}));
+vi.mock('../navigation/rootNavigation', () => ({
+  rootNavigation: { navigate: mocks.navigate },
 }));
 
 vi.mock('react-native', () => ({
@@ -255,20 +259,20 @@ describe('ProfileScreen overview', () => {
     expect(elements(tree).some((el) => el.type === ProfileBackgroundUpdateCheck)).toBe(false);
   });
 
-  it('exposes the administration panel only to administrators on phone and TV', () => {
+  it('exposes the administration panel only to administrators, and never on TV', () => {
     const auth = mocks.useAuth();
     for (const isTv of [false, true]) {
       mocks.tvEnv.isTv = isTv;
       for (const isAdmin of [false, true]) {
         mocks.useAuth.mockReturnValue({ ...auth, user: { ...auth.user, is_admin: isAdmin } });
         const panel = elements(renderOverview().tree).find((el) => el.type === 'AdminHubPanel');
-        expect(Boolean(panel)).toBe(isAdmin);
+        expect(Boolean(panel)).toBe(isAdmin && !isTv);
         if (panel) expect(panel.props.currentUserId).toBe(auth.user.id);
       }
     }
   });
 
-  it('guards the bottom Android gesture bar with ProfileBottomSafeSpacer and renders a 2-column TV layout without double overscan', () => {
+  it('guards the bottom Android gesture bar with ProfileBottomSafeSpacer and renders one TV column without double overscan', () => {
     mocks.safeInsets = { top: 0, right: 0, bottom: 28, left: 0 };
     const spacer = ProfileBottomSafeSpacer();
     expect(spacer?.props.testID).toBe('profile-bottom-safe-spacer');
@@ -285,7 +289,12 @@ describe('ProfileScreen overview', () => {
       gridGap: 16,
     };
     const tvTree = renderOverview().tree;
-    expect(byTestId(tvTree, 'profile-tv-columns')).toBeDefined();
+    expect(byTestId(tvTree, 'profile-tv-list')).toBeDefined();
+    expect(byType(tvTree, 'ProfileIdentityCard').props.decorativeAvatar).toBe(true);
+    const menu = byType(tvTree, 'ProfileSettingsMenu');
+    expect(menu.props.preferredFocus).toBe(true);
+    (menu.props.onOpenHistory as () => void)();
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('ListeningHistory');
     expect(JSON.stringify(byTestId(tvTree, 'profile-screen').props.style)).not.toContain('"paddingTop":27');
     expect(byTestId(tvTree, 'profile-scroll').props.contentContainerStyle).toEqual([
       expect.any(Object),

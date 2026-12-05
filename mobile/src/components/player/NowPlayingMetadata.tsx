@@ -12,8 +12,6 @@ export interface NowPlayingMetadataProps {
   onOpenAlbum: () => void;
   onOpenArtist: (artist: ArtistRef) => void;
   compact?: boolean;
-  /** Enlarged 10-foot sizing when rendered inside the Android TV split layout. */
-  isTv?: boolean;
 }
 
 /**
@@ -26,15 +24,12 @@ export default function NowPlayingMetadata({
   onOpenAlbum,
   onOpenArtist,
   compact = false,
-  isTv = false,
 }: NowPlayingMetadataProps) {
   const albumNavigable = trackAlbumRoute(track) !== null;
   const artists = trackArtistCredits(track);
-  const titleVariant = compact ? 'bodyStrong' : isTv ? 'section' : 'title';
-  const artistVariant = compact ? 'callout' : isTv ? 'body' : 'body';
+  const titleVariant = compact ? 'bodyStrong' : 'title';
+  const artistVariant = compact ? 'callout' : 'body';
   const albumFocus = createFocusRingController();
-  const titleLinkStyle = isTv ? styles.tvLink : styles.link;
-  const artistLinkStyle = isTv ? styles.tvArtistLink : styles.artistLink;
 
   return (
     <View testID="now-playing-metadata" style={styles.container}>
@@ -47,7 +42,7 @@ export default function NowPlayingMetadata({
           onFocus={() => albumFocus.setFocused(true)}
           onBlur={() => albumFocus.setFocused(false)}
           onPress={onOpenAlbum}
-          style={({ pressed }) => [titleLinkStyle, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.link, pressed && styles.pressed]}
         >
           <AppText variant={titleVariant} numberOfLines={compact ? 1 : 2}>
             {track.title}
@@ -55,7 +50,7 @@ export default function NowPlayingMetadata({
           <FocusRingOverlay controller={albumFocus} borderRadius={radii.sm} />
         </Pressable>
       ) : (
-        <View testID="now-playing-title-text" style={titleLinkStyle}>
+        <View testID="now-playing-title-text" style={styles.link}>
           <AppText variant={titleVariant} numberOfLines={compact ? 1 : 2}>
             {track.title}
           </AppText>
@@ -90,7 +85,7 @@ export default function NowPlayingMetadata({
                   onFocus={() => artistFocus.setFocused(true)}
                   onBlur={() => artistFocus.setFocused(false)}
                   onPress={() => onOpenArtist(artist)}
-                  style={({ pressed }) => [artistLinkStyle, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.artistLink, pressed && styles.pressed]}
                 >
                   <AppText variant={artistVariant} color="secondary" numberOfLines={1}>
                     {artist.name}
@@ -127,25 +122,10 @@ const styles = StyleSheet.create({
     marginHorizontal: -spacing.xxs,
     borderRadius: radii.sm,
   },
-  tvLink: {
-    minHeight: 32,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xxs,
-    marginHorizontal: -spacing.xxs,
-    borderRadius: radii.sm,
-  },
   artistRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   artistLink: {
     minHeight: metrics.minimumTouchTarget,
     minWidth: metrics.minimumTouchTarget,
-    justifyContent: 'center',
-    maxWidth: '100%',
-    paddingHorizontal: spacing.xxs,
-    marginHorizontal: -spacing.xxs,
-    borderRadius: radii.sm,
-  },
-  tvArtistLink: {
-    minHeight: 28,
     justifyContent: 'center',
     maxWidth: '100%',
     paddingHorizontal: spacing.xxs,

@@ -12,6 +12,7 @@ import TrackShelfCard, {
   areTrackShelfCardViewPropsEqual,
   type TrackShelfCardViewProps,
 } from './TrackShelfCard';
+import { setTvModeOverride } from '../../tv/tvEnvironment';
 
 const mocks = vi.hoisted(() => ({
   presentation: {
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
   Image: 'Image',
+  Platform: { OS: 'android', isTV: false },
   Pressable: 'Pressable',
   StyleSheet: {
     create: <T,>(styles: T): T => styles,
@@ -358,6 +360,28 @@ describe('shared track compositions', () => {
         presentation: { ...baseRowProps.presentation, playback: 'paused', active: true },
       }),
     ).toBe(false);
+  });
+
+  it('leaves only the cover and More focusable on a TV card', () => {
+    setTvModeOverride(true);
+    try {
+      const rendered = unwrapMemoRoot(
+        TrackShelfCard({
+          track,
+          testID: 'card-tv',
+          onPlay: vi.fn(),
+          onActions: vi.fn(),
+          onOpenAlbum: vi.fn(),
+          onOpenArtist: vi.fn(),
+        }),
+      );
+      expect(elements(rendered).some((element) => element.type === 'TrackLikeButton')).toBe(false);
+      expect(elements(rendered).find((element) => element.type === 'TrackIdentityLinks')?.props.interactive)
+        .toBe(false);
+      expect(byTestID(rendered, 'card-tv-actions').props.accessibilityRole).toBe('button');
+    } finally {
+      setTvModeOverride(null);
+    }
   });
 
   it('uses a dedicated artwork play target and sibling card controls with TV focus forwarding', () => {

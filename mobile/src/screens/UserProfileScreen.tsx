@@ -355,12 +355,12 @@ export default function UserProfileScreen({
         isError={query.isError}
         refreshing={query.isFetching && !query.isPending}
         bottomInset={bottomInset}
-        cardSize={tv.isTv ? tv.cardSize : undefined}
         onRefresh={() => void query.refetch()}
         onOpenPlaylist={onOpenPlaylist}
         onOpenArtist={onOpenArtist}
+        // Android TV is for browsing and playing: following and Taste Blend stay on the phone.
         blendSection={
-          profile === undefined ? null : (
+          profile === undefined || tv.isTv ? null : (
             <>
               <FollowUserButton userId={profile.id} name={profileDisplayName(profile, name)} />
               <TasteBlendCard

@@ -1,6 +1,8 @@
+import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { byTestId, byType, queryByTestId, textContent } from '../../test/render';
+import { byTestId, byType, elements, queryByTestId, textContent } from '../../test/render';
+import type { TvEnvironment } from '../../tv';
 import { PlaylistHero, playlistDurationLabel, type PlaylistHeroProps } from './PlaylistHero';
 
 vi.mock('react-native', () => ({
@@ -44,6 +46,43 @@ describe('playlistDurationLabel', () => {
 });
 
 describe('PlaylistHero', () => {
+  it('is for playing only on TV: Play and Shuffle are the only focus stops', () => {
+    const { tree } = render({
+      tv: { isTv: true, heroArtworkSize: 148 } as unknown as TvEnvironment,
+      preferredPlayFocus: true,
+      onOpenOwner: vi.fn(),
+      visibility: 'private',
+      collaborative: true,
+      collaborators: {
+        owner: { key: 'owner-1', name: 'Logge', avatarUrl: null },
+        members: [{ key: 'member-2', name: 'Jule', avatarUrl: null }],
+        onPress: vi.fn(),
+      },
+      download: {
+        kind: 'idle',
+        accessibilityLabel: libraryStrings.playlist.downloadAction,
+        disabled: false,
+        onPress: vi.fn(),
+      },
+      pinAction: React.createElement('Pin', { testID: 'playlist-liked-pin' }),
+    });
+
+    expect(byType(tree, 'Pressable').map((button) => button.props.testID))
+      .toEqual(['playlist-play-all', 'playlist-shuffle']);
+    expect(byTestId(tree, 'playlist-play-all').props.hasTVPreferredFocus).toBe(true);
+    expect(queryByTestId(tree, 'playlist-liked-pin')).toBeNull();
+    // Owner and length stay as text; badges and collaborators are gone.
+    expect(textContent(tree)).toEqual([
+      'Night Drive',
+      libraryStrings.playlist.byOwner('Logge'),
+      libraryStrings.common.tracks(12),
+      libraryStrings.playlist.durationMinutes(48),
+      'Late hours',
+    ]);
+    const cover = elements(tree).find((element) => element.props.uri === 'https://music.test/covers/7.jpg');
+    expect(cover?.props.size).toBe(148);
+  });
+
   it('replaces the cover with the BlendCover for a blend', () => {
     const { tree } = render({
       blendMembers: [

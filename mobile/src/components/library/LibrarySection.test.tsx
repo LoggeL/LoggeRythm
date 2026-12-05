@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { elements, queryByTestId as byTestId } from '../../test/render';
-import { LibrarySection } from './LibrarySection';
+import { LibrarySection, LibrarySectionFooter } from './LibrarySection';
 import {
   LIBRARY_POLICY_SECTION_STATE,
   type LibraryQuerySectionState,
@@ -142,5 +142,19 @@ describe('LibrarySection', () => {
     const retry = byTestId(failed, 'library-section-following-retry');
     expect(retry?.props.disabled).toBe(true);
     expect(retry?.props.accessibilityState).toEqual({ disabled: true, busy: true });
+  });
+
+  it('keeps the stale marker out of the TV focus order', () => {
+    const footer = (tvMode: boolean) =>
+      LibrarySectionFooter({
+        id: 'following',
+        title: libraryStrings.library.following,
+        state: queryState({ stale: true }),
+        emptyText: libraryStrings.library.noFollowing,
+        onRetry: vi.fn(),
+        tvMode,
+      });
+    expect(byTestId(footer(false), 'library-section-following-stale')?.props.accessible).toBe(true);
+    expect(byTestId(footer(true), 'library-section-following-stale')?.props.accessible).toBe(false);
   });
 });

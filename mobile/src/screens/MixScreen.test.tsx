@@ -218,6 +218,7 @@ describe('MixScreen missing-route query state', () => {
     expect(page.type).toBe('CatalogCollectionPage');
     expect(page.props.bottomInset).toBe(96);
     expect(page.props.tv).toBe(mocks.tvEnv);
+    expect(page.props.tvPlayFocus).toBe(false);
   });
 
   it.each(['on-repeat', 'forgotten-favorites', 'unheard-cuts'])(

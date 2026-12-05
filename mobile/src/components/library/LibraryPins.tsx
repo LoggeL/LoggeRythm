@@ -55,23 +55,39 @@ function PinArtwork({ pin, apiBase, size }: { pin: LibraryPin; apiBase: string; 
   }
 }
 
-export interface LibraryPinTileProps {
+/** What the screen sets on the one item that takes initial D-pad focus on TV. */
+export interface LibraryEntryFocusProps {
+  hasTVPreferredFocus?: boolean;
+  onFocus?: () => void;
+}
+
+export interface LibraryPinTileProps extends LibraryEntryFocusProps {
   pin: LibraryPin;
   apiBase: string;
   onPress: (pin: LibraryPin) => void;
 }
 
 /** A compact cover tile of the „Angeheftet“ grid. */
-export function LibraryPinTile({ pin, apiBase, onPress }: LibraryPinTileProps) {
+export function LibraryPinTile({
+  pin,
+  apiBase,
+  onPress,
+  hasTVPreferredFocus,
+  onFocus,
+}: LibraryPinTileProps) {
   const focusController = createFocusRingController();
   const title = libraryPinTitle(pin);
   return (
     <Pressable
       testID={`library-pin-${pin.kind}-${pin.item_id}`}
       focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
       accessibilityLabel={libraryStrings.pins.open(title, libraryPinKindLabel(pin.kind))}
-      onFocus={() => focusController.setFocused(true)}
+      onFocus={() => {
+        focusController.setFocused(true);
+        onFocus?.();
+      }}
       onBlur={() => focusController.setFocused(false)}
       onPress={() => onPress(pin)}
       style={({ pressed }) => [styles.tile, pressed ? styles.pressed : null]}
@@ -94,10 +110,21 @@ export interface LibraryPinnedGridProps {
   onOpenPin: (pin: LibraryPin) => void;
   /** Opens „Angeheftete sortieren“; omitted where dragging is unavailable (TV). */
   onSort?: () => void;
+  /** Gap between the two columns; TV passes its grid gap so the columns line up. */
+  columnGap?: number;
+  /** TV initial focus, applied to the first tile. */
+  firstTileFocus?: LibraryEntryFocusProps;
 }
 
 /** „Angeheftet“: the pinned items as a two-column grid at the top of „Alle“. */
-export function LibraryPinnedGrid({ pins, apiBase, onOpenPin, onSort }: LibraryPinnedGridProps) {
+export function LibraryPinnedGrid({
+  pins,
+  apiBase,
+  onOpenPin,
+  onSort,
+  columnGap,
+  firstTileFocus,
+}: LibraryPinnedGridProps) {
   if (pins.length === 0) {
     throw new Error('LibraryPinnedGrid must not be rendered without pins');
   }
@@ -118,10 +145,18 @@ export function LibraryPinnedGrid({ pins, apiBase, onOpenPin, onSort }: LibraryP
         )}
       </View>
       {libraryPinGridRows(pins).map((row) => (
-        <View key={row.map(libraryPinKey).join('|')} style={styles.row}>
+        <View
+          key={row.map(libraryPinKey).join('|')}
+          style={columnGap === undefined ? styles.row : [styles.row, { gap: columnGap }]}
+        >
           {row.map((pin) => (
             <View key={libraryPinKey(pin)} style={styles.cell}>
-              <LibraryPinTile pin={pin} apiBase={apiBase} onPress={onOpenPin} />
+              <LibraryPinTile
+                pin={pin}
+                apiBase={apiBase}
+                onPress={onOpenPin}
+                {...(pin === pins[0] ? firstTileFocus : undefined)}
+              />
             </View>
           ))}
           {row.length === 1 ? <View style={styles.cell} /> : null}

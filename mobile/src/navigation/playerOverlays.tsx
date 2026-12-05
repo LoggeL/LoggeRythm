@@ -14,9 +14,6 @@ import { clearPlayerError, usePlayerError } from '../player/errors';
 import { colors, elevation, metrics, opacity, radii, spacing, typography } from '../theme';
 import { useTvEnvironment } from '../tv';
 
-/** Matches `TV_BAR_HEIGHT` in `MiniPlayer.tsx` (76dp surface + 16dp bottom offset = 92dp). */
-const TV_MINI_PLAYER_SURFACE_HEIGHT = 76;
-
 export interface PlayerOverlayBottomOffsetInput {
   hasTabBar: boolean;
   bottomInset: number;
@@ -28,8 +25,7 @@ export interface PlayerOverlayBottomOffsetInput {
 
 /**
  * Computes overlay bottom clearance across phones (optional 64dp tab bar +
- * 72dp MiniPlayer) and Android TV (no phone tab bar; 92dp TV MiniPlayer
- * footprint when a MiniPlayer sits below).
+ * 72dp MiniPlayer) and Android TV (neither tab bar nor MiniPlayer).
  */
 export function playerOverlayBottomOffset({
   hasTabBar,
@@ -38,13 +34,7 @@ export function playerOverlayBottomOffset({
   aboveMiniPlayer,
   outputStripHeight = 0,
 }: PlayerOverlayBottomOffsetInput): number {
-  if (isTv) {
-    if (!aboveMiniPlayer) {
-      return Math.max(spacing.md, bottomInset + spacing.xs);
-    }
-    const tvBarBottom = Math.max(spacing.md, bottomInset + metrics.miniPlayerGap);
-    return tvBarBottom + TV_MINI_PLAYER_SURFACE_HEIGHT + outputStripHeight + spacing.xs;
-  }
+  if (isTv) return Math.max(spacing.md, bottomInset + spacing.xs);
   return (
     (hasTabBar ? TAB_BAR_HEIGHT : 0) +
     bottomInset +
@@ -63,7 +53,7 @@ export function PlayerErrorBanner({ hasTabBar = true }: { hasTabBar?: boolean })
   if (!error) return null;
   const bottom = playerOverlayBottomOffset({
     hasTabBar: hasTabBar && !tv.isTv,
-    bottomInset: insets.bottom,
+    bottomInset: tv.isTv ? tv.overscan.bottom : insets.bottom,
     isTv: tv.isTv,
     aboveMiniPlayer: true,
     outputStripHeight,
@@ -95,15 +85,18 @@ export function PlayerErrorBanner({ hasTabBar = true }: { hasTabBar?: boolean })
   );
 }
 
-/** Non-fatal notices while nothing is loaded; MiniPlayer hosts them otherwise. */
+/**
+ * Non-fatal notices wherever no MiniPlayer hosts them: on phones while nothing
+ * is loaded, on Android TV (which has no MiniPlayer) always.
+ */
 export function PlayerNoticeWithoutMiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }) {
   const hasActiveTrack = useHasEffectiveActiveTrack();
   const insets = useSafeAreaInsets();
   const tv = useTvEnvironment();
-  if (hasActiveTrack) return null;
+  if (hasActiveTrack && !tv.isTv) return null;
   const bottom = playerOverlayBottomOffset({
     hasTabBar: hasTabBar && !tv.isTv,
-    bottomInset: insets.bottom,
+    bottomInset: tv.isTv ? tv.overscan.bottom : insets.bottom,
     isTv: tv.isTv,
     aboveMiniPlayer: false,
   });

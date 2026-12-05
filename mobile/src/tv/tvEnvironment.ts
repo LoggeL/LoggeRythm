@@ -41,8 +41,10 @@ export interface TvEnvironment {
   readonly navRailWidth: number;
   /** Total left rail footprint including left overscan inset (0 on phones). */
   readonly navRailTotalWidth: number;
-  /** Usable horizontal content width to the right of the TV rail and inside right overscan. */
+  /** Width of a screen to the right of the TV rail, including its own horizontal padding. */
   readonly contentWidth: number;
+  /** What the shell pads on the right: overscan minus the screen's own padding. */
+  readonly contentInsetRight: number;
   readonly contentPaddingHorizontal: number;
   readonly sectionGap: number;
   readonly headerGap: number;
@@ -51,6 +53,8 @@ export interface TvEnvironment {
   readonly gridColumns: number;
   /** Primary column ratio for side-by-side 16:9 TV views (NowPlaying, Queue, Search, Library). */
   readonly splitPrimaryRatio: number;
+  /** Artwork edge of a detail page's hero column on TV; `layout.artwork.hero` on phones. */
+  readonly heroArtworkSize: number;
   /** Minimum D-Pad focusable row/button height on TV (52dp) vs phone (48dp). */
   readonly minFocusTargetHeight: number;
   readonly focusRingWidth: number;
@@ -66,12 +70,15 @@ const ZERO_OVERSCAN: TvOverscanInsets = Object.freeze({
   left: 0,
 });
 
-const TV_BASE_NAV_RAIL_WIDTH = 212;
-const TV_BASE_CONTENT_PADDING = 28;
+const TV_BASE_NAV_RAIL_WIDTH = 180;
+/** Same gutter as the phone, so components padded with `layout.pagePadding` line up. */
+const TV_BASE_CONTENT_PADDING = layout.pagePadding;
+const TV_BASE_CARD_SIZE = 120;
+const TV_BASE_HERO_ARTWORK = 148;
 const TV_BASE_MIN_FOCUS_HEIGHT = 52;
 const TV_BASE_FOCUS_RING_WIDTH = 3;
 const TV_BASE_FOCUS_SCALE = 1.04;
-const TV_SPLIT_PRIMARY_RATIO = 0.44;
+const TV_SPLIT_PRIMARY_RATIO = 0.38;
 const TV_MIN_SCALE = 0.9;
 const TV_MAX_SCALE = 1.5;
 
@@ -82,10 +89,10 @@ const TV_MAX_SCALE = 1.5;
 const TV_BASE_TYPE_SIZES: Readonly<
   Record<TypographyVariant, { readonly fontSize: number; readonly lineHeight: number }>
 > = Object.freeze({
-  display: { fontSize: 44, lineHeight: 52 },
-  hero: { fontSize: 36, lineHeight: 44 },
-  title: { fontSize: 28, lineHeight: 36 },
-  section: { fontSize: 24, lineHeight: 30 },
+  display: { fontSize: 40, lineHeight: 48 },
+  hero: { fontSize: 32, lineHeight: 40 },
+  title: { fontSize: 26, lineHeight: 32 },
+  section: { fontSize: 20, lineHeight: 26 },
   bodyStrong: { fontSize: 17, lineHeight: 24 },
   body: { fontSize: 17, lineHeight: 24 },
   callout: { fontSize: 15, lineHeight: 22 },
@@ -211,6 +218,7 @@ export function computeTvEnvironment(
       navRailWidth: 0,
       navRailTotalWidth: 0,
       contentWidth: width,
+      contentInsetRight: 0,
       contentPaddingHorizontal: layout.pagePadding,
       sectionGap: layout.sectionGap,
       headerGap: layout.headerGap,
@@ -218,6 +226,7 @@ export function computeTvEnvironment(
       cardSize: layout.artwork.card,
       gridColumns: 2,
       splitPrimaryRatio: 0.5,
+      heroArtworkSize: layout.artwork.hero,
       minFocusTargetHeight: metrics.minimumTouchTarget,
       focusRingWidth: TV_BASE_FOCUS_RING_WIDTH,
       focusScale: 1,
@@ -238,13 +247,14 @@ export function computeTvEnvironment(
   const navRailWidth = Math.round(TV_BASE_NAV_RAIL_WIDTH * scale);
   const navRailTotalWidth = navRailWidth + overscan.left;
   const contentPaddingHorizontal = Math.round(TV_BASE_CONTENT_PADDING * scale);
+  const contentInsetRight = Math.max(0, overscan.right - contentPaddingHorizontal);
   const contentWidth = Math.max(
-    Math.round(width - navRailTotalWidth - overscan.right),
+    Math.round(width - navRailTotalWidth - contentInsetRight),
     Math.round(TV_REFERENCE_WIDTH * 0.5),
   );
   const gridGap = Math.round(spacing.md * scale);
   const innerStageWidth = Math.max(contentWidth - contentPaddingHorizontal * 2, 320);
-  const targetCardSize = Math.round(148 * scale);
+  const targetCardSize = Math.round(TV_BASE_CARD_SIZE * scale);
   const gridColumns = Math.max(
     3,
     Math.min(6, Math.floor((innerStageWidth + gridGap) / (targetCardSize + gridGap))),
@@ -262,6 +272,7 @@ export function computeTvEnvironment(
     navRailWidth,
     navRailTotalWidth,
     contentWidth,
+    contentInsetRight,
     contentPaddingHorizontal,
     sectionGap: Math.round(layout.sectionGap * scale),
     headerGap: Math.round(spacing.md * scale),
@@ -269,6 +280,7 @@ export function computeTvEnvironment(
     cardSize,
     gridColumns,
     splitPrimaryRatio: TV_SPLIT_PRIMARY_RATIO,
+    heroArtworkSize: Math.round(TV_BASE_HERO_ARTWORK * scale),
     minFocusTargetHeight: Math.round(TV_BASE_MIN_FOCUS_HEIGHT * scale),
     focusRingWidth: TV_BASE_FOCUS_RING_WIDTH,
     focusScale: TV_BASE_FOCUS_SCALE,

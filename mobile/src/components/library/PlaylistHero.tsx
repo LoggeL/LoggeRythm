@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
+import type { TvEnvironment } from '../../tv';
 import AppIcon, { type AppIconName } from '../AppIcon';
 import type { OfflinePlaylistControlState } from '../offline/OfflinePlaylistControl';
 import {
@@ -90,14 +91,15 @@ export interface PlaylistHeroProps {
   onOpenActions?: () => void;
   /** The pin toggle (Lieblingstitel), placed before the overflow button. */
   pinAction?: React.ReactNode;
-  /** Optional direct D-Pad reorder toggle shown in the action row on TV. */
-  reorder?: {
-    active: boolean;
-    disabled?: boolean;
-    onPress: () => void;
-  } | null;
   /** Request initial TV D-Pad focus on PlayButton (strictly pass only on TV). */
   preferredPlayFocus?: boolean;
+  /**
+   * With `tv.isTv` the hero is for playing only and fits the narrow left column
+   * of the 16:9 split: cover, title, owner and length, Play and Shuffle, then
+   * the description. Download, pin, menu, owner link, badges and collaborators
+   * are left out.
+   */
+  tv?: TvEnvironment;
 }
 
 /**
@@ -124,8 +126,8 @@ export function PlaylistHero({
   download,
   onOpenActions,
   pinAction = null,
-  reorder = null,
   preferredPlayFocus = false,
+  tv,
 }: PlaylistHeroProps) {
   const duration = playlistDurationLabel(durationSeconds);
   const showCollaborators =
@@ -164,21 +166,101 @@ export function PlaylistHero({
       ) : null}
     </>
   ) : null;
+  const coverSize = tv?.isTv ? tv.heroArtworkSize : layout.artwork.hero;
+  const cover = liked ? (
+    <View style={[styles.likedCover, tv?.isTv ? { width: coverSize, height: coverSize } : null]}>
+      <AppIcon
+        name="heart"
+        color={colors.onAccent}
+        size={tv?.isTv ? layout.artwork.md : layout.artwork.lg}
+      />
+    </View>
+  ) : blendMembers !== null ? (
+    <BlendCover members={blendMembers} size={coverSize} testID="playlist-blend-cover" />
+  ) : (
+    <Artwork uri={coverUrl} size={coverSize} icon="playlist-music" />
+  );
+  const trackCountText = trackCount === null ? null : (
+    <AppText testID="playlist-track-count" variant="callout" color="secondary">
+      {libraryStrings.common.tracks(trackCount)}
+    </AppText>
+  );
+  const durationText = duration === null ? null : (
+    <AppText testID="playlist-duration" variant="callout" color="secondary">
+      {duration}
+    </AppText>
+  );
+  const descriptionText = description ? (
+    <AppText
+      testID="playlist-description"
+      variant="callout"
+      color="muted"
+      align="center"
+      numberOfLines={3}
+    >
+      {description}
+    </AppText>
+  ) : null;
+  const playControls = playable ? (
+    <>
+      <PlayButton
+        testID="playlist-play-all"
+        size="lg"
+        accessibilityLabel={libraryStrings.playlist.playAll}
+        hasTVPreferredFocus={preferredPlayFocus || undefined}
+        onPress={onPlay}
+      />
+      <IconButton
+        testID="playlist-shuffle"
+        icon="shuffle-variant"
+        variant="tonal"
+        accessibilityLabel={libraryStrings.playlist.shuffle}
+        accessibilityHint={
+          onSmartShuffle === undefined ? undefined : libraryStrings.playlist.shuffleHint
+        }
+        onPress={onShuffle}
+        onLongPress={onSmartShuffle}
+      />
+    </>
+  ) : null;
+
+  if (tv?.isTv) {
+    return (
+      <View style={[styles.hero, styles.tvHero]}>
+        {cover}
+        <View style={styles.identity}>
+          <AppText
+            testID="playlist-title"
+            accessibilityRole="header"
+            variant="title"
+            align="center"
+            numberOfLines={2}
+          >
+            {title}
+          </AppText>
+          <View style={styles.meta}>
+            {ownerName ? (
+              <AppText variant="callout" color="secondary" numberOfLines={1} style={styles.owner}>
+                {libraryStrings.playlist.byOwner(ownerName)}
+              </AppText>
+            ) : null}
+            {trackCountText}
+            {durationText}
+          </View>
+        </View>
+        {playControls === null ? null : (
+          <View testID="playlist-action-row" style={styles.tvActions}>
+            {playControls}
+          </View>
+        )}
+        {descriptionText}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.hero}>
-      {liked ? (
-        <View style={styles.likedCover}>
-          <AppIcon name="heart" color={colors.onAccent} size={layout.artwork.lg} />
-        </View>
-      ) : blendMembers !== null ? (
-        <BlendCover
-          members={blendMembers}
-          size={layout.artwork.hero}
-          testID="playlist-blend-cover"
-        />
-      ) : (
-        <Artwork uri={coverUrl} size={layout.artwork.hero} icon="playlist-music" />
-      )}
+      {cover}
 
       <View style={styles.identity}>
         <AppText
@@ -211,16 +293,8 @@ export function PlaylistHero({
               </AppText>
             )
           ) : null}
-          {trackCount === null ? null : (
-            <AppText testID="playlist-track-count" variant="callout" color="secondary">
-              {libraryStrings.common.tracks(trackCount)}
-            </AppText>
-          )}
-          {duration === null ? null : (
-            <AppText testID="playlist-duration" variant="callout" color="secondary">
-              {duration}
-            </AppText>
-          )}
+          {trackCountText}
+          {durationText}
           {visibility === null ? null : (
             <View testID="playlist-visibility-badge" style={styles.badge}>
               <AppIcon
@@ -269,57 +343,11 @@ export function PlaylistHero({
             </View>
           )
         ) : null}
-        {description ? (
-          <AppText
-            testID="playlist-description"
-            variant="callout"
-            color="muted"
-            align="center"
-            numberOfLines={3}
-          >
-            {description}
-          </AppText>
-        ) : null}
+        {descriptionText}
       </View>
 
       <View testID="playlist-action-row" style={styles.actions}>
-        {playable ? (
-          <>
-            <PlayButton
-              testID="playlist-play-all"
-              size="lg"
-              accessibilityLabel={libraryStrings.playlist.playAll}
-              hasTVPreferredFocus={preferredPlayFocus || undefined}
-              onPress={onPlay}
-            />
-            <IconButton
-              testID="playlist-shuffle"
-              icon="shuffle-variant"
-              variant="tonal"
-              accessibilityLabel={libraryStrings.playlist.shuffle}
-              accessibilityHint={
-                onSmartShuffle === undefined ? undefined : libraryStrings.playlist.shuffleHint
-              }
-              onPress={onShuffle}
-              onLongPress={onSmartShuffle}
-            />
-          </>
-        ) : null}
-        {reorder === null ? null : (
-          <IconButton
-            testID="playlist-tv-reorder"
-            icon="swap-vertical"
-            variant="tonal"
-            selected={reorder.active}
-            disabled={reorder.disabled}
-            accessibilityLabel={
-              reorder.active
-                ? libraryStrings.playlist.reorderDone
-                : libraryStrings.playlist.reorder
-            }
-            onPress={reorder.onPress}
-          />
-        )}
+        {playControls}
         {download === null ? null : (
           <IconButton
             testID="playlist-download"
@@ -419,4 +447,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
   },
+  tvHero: { gap: spacing.sm },
+  tvActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

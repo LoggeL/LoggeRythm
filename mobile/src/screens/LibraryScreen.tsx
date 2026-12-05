@@ -58,7 +58,7 @@ import { strings } from '../localization';
 import { folderStrings } from '../localization/folderStrings';
 import { useOfflineManifestState } from '../offline/hooks';
 import { playTrackRow, type PlayTracksOptions } from '../player/controller';
-import { colors, layout, radii, spacing } from '../theme';
+import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, tvFocusRegistry, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { startRecentlyHeardPlayback } from './homePlayback';
 import {
@@ -231,6 +231,9 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [recentPlaybackIndex, setRecentPlaybackIndex] = useState<number | null>(null);
   const recentPlaybackInFlight = useRef(false);
+  // Android TV: the first item takes D-pad focus once per view, so opening the
+  // Library or „Alle anzeigen" lands on content.
+  const tvFocusServedRef = useRef<LibraryFilter | 'none'>('none');
   const folders = usePlaylistFolders(scope);
   const folderForm = useFolderNameForm();
   const [createMenuVisible, setCreateMenuVisible] = useState(false);
@@ -439,16 +442,18 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const savedAlbumList = savedAlbums.data ?? EMPTY_ALBUMS;
   // Until pins load (or when they fail, shown as a notice) the block stays hidden.
   const pinList = pins.data ?? EMPTY_PINS;
-  const pinned = useMemo(
-    () => ({
-      playlists: pinnedItemIds(pinList, 'playlist'),
-      folders: pinnedItemIds(pinList, 'folder'),
-      albums: pinnedItemIds(pinList, 'album'),
-      artists: pinnedItemIds(pinList, 'artist'),
-      liked: pinnedItemIds(pinList, 'liked').size > 0,
-    }),
-    [pinList],
-  );
+  // TV rows carry no pin glyph: it would be a second D-pad stop inside the row,
+  // and the pinned items already lead the page.
+  const pinned = useMemo(() => {
+    const marked = tv.isTv ? EMPTY_PINS : pinList;
+    return {
+      playlists: pinnedItemIds(marked, 'playlist'),
+      folders: pinnedItemIds(marked, 'folder'),
+      albums: pinnedItemIds(marked, 'album'),
+      artists: pinnedItemIds(marked, 'artist'),
+      liked: pinnedItemIds(marked, 'liked').size > 0,
+    };
+  }, [pinList, tv.isTv]);
 
   const collections = useMemo(
     () => ({
@@ -536,7 +541,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       ),
       emptyText: libraryStrings.library.noPlaylists,
       emptyIcon: 'playlist-plus' as const,
-      emptyAction: (
+      emptyAction: tv.isTv ? undefined : (
         <ActionButton
           testID="library-empty-create-playlist"
           label={libraryStrings.library.createPlaylist}
@@ -557,6 +562,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       refetchPlaylists,
       openCreateSheet,
       folderGroups.length,
+      tv.isTv,
     ],
   );
   const albumsPresentation = useMemo(
@@ -574,7 +580,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         albumsData?.length === 0,
       ),
       emptyText: libraryStrings.library.noAlbums,
-      emptyHint: libraryStrings.library.noAlbumsHint,
+      emptyHint: tv.isTv ? undefined : libraryStrings.library.noAlbumsHint,
       emptyIcon: 'album' as const,
       onRetry: () => void refetchAlbums(),
     }),
@@ -586,6 +592,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       albumsStale,
       albumsFetchStatus,
       refetchAlbums,
+      tv.isTv,
     ],
   );
   const likedPresentation = useMemo(
@@ -603,7 +610,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
         likesData?.length === 0,
       ),
       emptyText: libraryStrings.library.noLikes,
-      emptyHint: libraryStrings.library.noLikesHint,
+      emptyHint: tv.isTv ? undefined : libraryStrings.library.noLikesHint,
       emptyIcon: 'heart-outline' as const,
       onRetry: () => void refetchLikes(),
     }),
@@ -615,6 +622,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       likesStale,
       likesFetchStatus,
       refetchLikes,
+      tv.isTv,
     ],
   );
   const recentPresentation = useMemo(
@@ -708,7 +716,16 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   // Horizontal playlist/artist cards need ~290dp+ width on 16:9 TVs so titles stay readable at 10 feet.
   const tvGridColumns = tv.isTv ? Math.min(tv.gridColumns, 2) : 1;
 
-  const renderLibraryItem = useCallback((item: LibraryContentItem) => {
+  const renderLibraryItem = useCallback((item: LibraryContentItem, firstOnTv?: boolean) => {
+    const entryFocus = firstOnTv === true
+      ? {
+          hasTVPreferredFocus:
+            isFocused && tvFocusServedRef.current !== filter ? true : undefined,
+          onFocus: () => {
+            tvFocusServedRef.current = filter;
+          },
+        }
+      : undefined;
     switch (item.kind) {
       case 'pinned-grid':
         return (
@@ -717,6 +734,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
             apiBase={apiBase}
             onOpenPin={openPin}
             onSort={tv.isTv ? undefined : openPinOrder}
+            columnGap={tv.isTv ? tv.gridGap : undefined}
+            firstTileFocus={entryFocus}
           />
         );
       case 'folder':
@@ -740,20 +759,34 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       case 'playlist-row':
         return (
           <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
-            {item.playlists.map((playlist) => (
+            {item.folders.map((group, cell) => (
+              <View key={`folder-${group.folder.id}`} style={styles.tvGridCell}>
+                <LibraryFolderRow
+                  {...(cell === 0 ? entryFocus : undefined)}
+                  folder={group.folder}
+                  playlistCount={group.playlists.length}
+                  onOpenFolder={openFolder}
+                  pinned={pinned.folders.has(String(group.folder.id))}
+                  card
+                />
+              </View>
+            ))}
+            {item.playlists.map((playlist, cell) => (
               <View key={playlist.id} style={styles.tvGridCell}>
                 <LibraryPlaylistRow
+                  {...(cell === 0 && item.folders.length === 0 ? entryFocus : undefined)}
                   playlist={playlist}
                   apiBase={apiBase}
                   onOpenPlaylist={onOpenPlaylist}
                   pinned={pinned.playlists.has(String(playlist.id))}
-                  style={styles.tvGridCard}
+                  card
                 />
               </View>
             ))}
-            {Array.from({ length: Math.max(0, tvGridColumns - item.playlists.length) }, (_, idx) => (
-              <View key={`spacer-${idx}`} style={styles.tvGridCell} />
-            ))}
+            {Array.from(
+              { length: Math.max(0, tvGridColumns - item.folders.length - item.playlists.length) },
+              (_, idx) => <View key={`spacer-${idx}`} style={styles.tvGridCell} />,
+            )}
           </View>
         );
       case 'saved-album':
@@ -767,13 +800,14 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       case 'saved-album-row':
         return (
           <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
-            {item.albums.map((album) => (
+            {item.albums.map((album, cell) => (
               <View key={album.id} style={styles.tvGridCell}>
                 <LibrarySavedAlbumRow
+                  {...(cell === 0 ? entryFocus : undefined)}
                   album={album}
                   onOpenAlbum={onOpenAlbum}
                   pinned={pinned.albums.has(album.id)}
-                  style={styles.tvGridCard}
+                  card
                 />
               </View>
             ))}
@@ -785,6 +819,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       case 'liked-collection':
         return (
           <LibraryLikedCollectionCard
+            {...entryFocus}
             count={likedTracks.length}
             onOpenPlaylist={onOpenPlaylist}
             pinned={pinned.liked}
@@ -851,13 +886,14 @@ export default function LibraryScreen(props: LibraryScreenProps) {
       case 'following-row':
         return (
           <View style={[styles.tvGridRow, { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }]}>
-            {item.artists.map((artist) => (
+            {item.artists.map((artist, cell) => (
               <View key={artist.id} style={styles.tvGridCell}>
                 <LibraryFollowingRow
+                  {...(cell === 0 ? entryFocus : undefined)}
                   artist={artist}
                   onOpenArtist={onOpenArtist}
                   pinned={pinned.artists.has(String(artist.id))}
-                  style={styles.tvGridCard}
+                  card
                 />
               </View>
             ))}
@@ -869,6 +905,8 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     }
   }, [
     apiBase,
+    filter,
+    isFocused,
     likedTracks,
     offlineAvailability,
     offlinePlaylists,
@@ -901,6 +939,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
           collections={collections}
           presentations={presentations}
           filter={filter}
+          tvMode={tv.isTv}
           previewCount={OVERVIEW_TRACK_PREVIEW}
           collectionPreviewCount={OVERVIEW_COLLECTION_PREVIEW}
           gridColumns={tvGridColumns}
@@ -916,23 +955,29 @@ export default function LibraryScreen(props: LibraryScreenProps) {
                 style={styles.gutter}
                 action={
                   <>
-                    <IconButton
-                      testID="library-create-playlist"
-                      icon="plus"
-                      variant="filled"
-                      accessibilityLabel={folderStrings.createMenuTitle}
-                      onPress={openCreateMenu}
-                    />
+                    {/* The TV browses and plays: creating and organizing stay on the phone. */}
+                    {tv.isTv ? null : (
+                      <IconButton
+                        testID="library-create-playlist"
+                        icon="plus"
+                        variant="filled"
+                        accessibilityLabel={folderStrings.createMenuTitle}
+                        onPress={openCreateMenu}
+                      />
+                    )}
                     <TabRootProfileAction />
                   </>
                 }
               />
-              <LibraryInvitations
-                scope={scope}
-                apiBase={apiBase}
-                onOpenPlaylist={onOpenPlaylist}
-              />
-              <LibraryFilterBar filter={filter} onChange={setFilter} />
+              {tv.isTv ? null : (
+                <LibraryInvitations
+                  scope={scope}
+                  apiBase={apiBase}
+                  onOpenPlaylist={onOpenPlaylist}
+                />
+              )}
+              {/* TV has no chip row: „Alle anzeigen" focuses a section, Back returns. */}
+              {tv.isTv ? null : <LibraryFilterBar filter={filter} onChange={setFilter} />}
               {folders.query.error !== null ? (
                 <InlineNotice
                   testID="library-folders-error"
@@ -1034,12 +1079,4 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   tvGridCell: { flex: 1, minWidth: 0 },
-  tvGridCard: {
-    borderRadius: radii.panel,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
 });

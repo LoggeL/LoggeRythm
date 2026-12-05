@@ -46,7 +46,10 @@ vi.mock('../data/queryClient', () => ({ musicCacheScope: vi.fn() }));
 vi.mock('../api/generatedOperationClient', () => ({ requestGeneratedOperation: vi.fn() }));
 vi.mock('../hooks/useBottomInset', () => ({ useBottomInset: () => 24 }));
 vi.mock('../player/controller', () => ({ playTrackRow: vi.fn() }));
-vi.mock('../tv', () => ({ TvFocusScope: 'TvFocusScope' }));
+vi.mock('../tv', () => ({
+  TvFocusScope: 'TvFocusScope',
+  useTvEnvironment: () => ({ isTv: false }),
+}));
 
 const SCOPE = 'https://music.example::user:7';
 
@@ -277,6 +280,21 @@ describe('ListeningHistoryScreenView', () => {
     (byTestId(withNotice, 'history-notice-dismiss').props.onPress as () => void)();
     expect(onDismissNotice).toHaveBeenCalledOnce();
     expect(textContent(withNotice)).toEqual([]);
+  });
+});
+
+describe('ListeningHistoryScreenView on Android TV', () => {
+  it('keeps replay only: no search, clearing or removing, and starts on the newest play', () => {
+    const tree = ListeningHistoryScreenView(viewProps({ isTv: true }));
+
+    expect(queryByTestId(tree, 'history-search')).toBeNull();
+    expect(queryByTestId(tree, 'history-clear-menu')).toBeNull();
+    expect(queryByTestId(tree, 'history-clear-sheet')).toBeNull();
+    const first = renderRow(tree, 0, 0);
+    const second = renderRow(tree, 0, 1);
+    expect(trackRow(first).props.hasTVPreferredFocus).toBe(true);
+    expect(trackRow(second).props.hasTVPreferredFocus).toBeUndefined();
+    expect(elements(first).some((el) => el.props.icon === 'close')).toBe(false);
   });
 });
 

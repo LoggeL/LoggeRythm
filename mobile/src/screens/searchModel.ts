@@ -169,8 +169,17 @@ export function sortSearchTracks(
   return sorted;
 }
 
-export function resultLimit(tab: SearchTab, entity: SearchEntity): number | undefined {
+const TV_TRACK_RESULT_LIMIT = 10;
+
+export function resultLimit(
+  tab: SearchTab,
+  entity: SearchEntity,
+  tvMode = false,
+): number | undefined {
   if (tab !== 'all') return undefined;
+  // Android TV has no result tabs, so „Alle" is the whole result: rails carry
+  // everything (sideways costs no extra stop) and the track list is longer.
+  if (tvMode) return entity === 'track' ? TV_TRACK_RESULT_LIMIT : undefined;
   if (entity === 'track') return 6;
   // Listeners on this server: a short list under "Alle", the rest under "Leute".
   if (entity === 'profile') return 3;

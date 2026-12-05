@@ -149,7 +149,8 @@ export default function RadarScreen(props: RadarScreenProps) {
               onPress: () => play(tracks, 0, context),
             }}
           >
-            <AppText variant="callout" color="secondary" numberOfLines={3}>
+            {/* The narrow TV column needs more lines for the same sentence and date. */}
+            <AppText variant="callout" color="secondary" numberOfLines={tv.isTv ? 6 : 3}>
               {strings.home.radarRule}
               {radar.updatedAt ? ` · ${new Date(radar.updatedAt).toLocaleString()}` : ''}
               {radar.isFetching && radar.total ? ` (${radar.completed}/${radar.total})` : ''}

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { accountStrings } from '../screens/accountStrings';
 import { colors, metrics, opacity, radii, spacing, typography } from '../theme';
-import { AppText, IconButton } from './ui';
+import { AppText, createFocusRingController, FocusRingOverlay, IconButton } from './ui';
 
 export interface FormFieldProps extends TextInputProps {
   /** Visible label above the input; also its accessible name unless `labelNativeID` is set. */
@@ -16,6 +16,8 @@ export interface FormFieldProps extends TextInputProps {
   /** Control rendered inside the input outline (e.g. the password visibility toggle). */
   trailing?: React.ReactNode;
   errorTestID?: string;
+  /** Android TV: ring the outline while the D-pad focus is on the input. */
+  tvFocusRing?: boolean;
 }
 
 /**
@@ -33,8 +35,10 @@ export function FormField({
   errorTestID,
   editable,
   style,
+  tvFocusRing = false,
   ...input
 }: FormFieldProps) {
+  const focusRing = tvFocusRing ? createFocusRingController() : null;
   return (
     <View style={styles.field}>
       <AppText variant="label" nativeID={labelNativeID}>{label}</AppText>
@@ -53,8 +57,21 @@ export function FormField({
           {...input}
           editable={editable}
           style={[styles.input, style]}
+          {...(focusRing === null ? null : {
+            onFocus: (event: Parameters<NonNullable<TextInputProps['onFocus']>>[0]) => {
+              focusRing.setFocused(true);
+              input.onFocus?.(event);
+            },
+            onBlur: (event: Parameters<NonNullable<TextInputProps['onBlur']>>[0]) => {
+              focusRing.setFocused(false);
+              input.onBlur?.(event);
+            },
+          })}
         />
         {trailing}
+        {focusRing === null ? null : (
+          <FocusRingOverlay controller={focusRing} borderRadius={radii.md} />
+        )}
       </View>
       {error ? (
         <AppText

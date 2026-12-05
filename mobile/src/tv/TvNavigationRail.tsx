@@ -71,7 +71,8 @@ export interface TvNavNowPlayingSummary {
   readonly title: string;
   readonly artist: string;
   readonly isPlaying: boolean;
-  readonly queueCount?: number;
+  /** Set while another device plays; replaces the artist line so that is visible everywhere. */
+  readonly outputLabel?: string;
 }
 
 export interface TvNavigationRailProps {
@@ -81,11 +82,9 @@ export interface TvNavigationRailProps {
   onSelectTab: (tab: TvNavPrimaryKey) => void;
   /** Quick shortcut to fullscreen NowPlaying (shown when provided). */
   onOpenNowPlaying?: () => void;
-  /** Quick shortcut to Queue (shown when provided). */
-  onOpenQueue?: () => void;
   /** Open Profile / account settings. */
   onOpenProfile: () => void;
-  /** Optional current playback metadata displayed in the NowPlaying / Queue quick section. */
+  /** Optional current playback metadata displayed on the NowPlaying shortcut. */
   nowPlaying?: TvNavNowPlayingSummary | null;
   /** Show an accent attention indicator on Profile (e.g. pending Android update). */
   profileAttention?: boolean;
@@ -101,14 +100,13 @@ const RAIL_FOCUS_SCALE = 1.02;
 const ACTIVE_MARKER_WIDTH = 3;
 const ACTIVE_MARKER_HEIGHT = 20;
 const NAV_ICON_SIZE = 20;
-/** Compact 10-foot row height so all 8 rail items (including Profile) fit inside 540dp TV height with 5% overscan. */
+/** Compact 10-foot row height so every rail item (including Profile) fits inside 540dp TV height with 5% overscan. */
 const RAIL_ROW_MIN_HEIGHT = 40;
 const RAIL_NOW_PLAYING_MIN_HEIGHT = 48;
 
 interface RailRowProps {
   label: string;
   subtitle?: string;
-  badgeText?: string;
   icon: AppIconName;
   active: boolean;
   attentionDot?: boolean;
@@ -127,7 +125,6 @@ interface RailRowProps {
 function RailRow({
   label,
   subtitle,
-  badgeText,
   icon,
   active,
   attentionDot = false,
@@ -197,13 +194,6 @@ function RailRow({
               </AppText>
             ) : null}
           </View>
-          {badgeText ? (
-            <View style={styles.badge}>
-              <AppText variant="micro" color="primary" numberOfLines={1}>
-                {badgeText}
-              </AppText>
-            </View>
-          ) : null}
           {attentionDot ? (
             <View
               testID={`${testID}-attention-dot`}
@@ -226,7 +216,6 @@ export function TvNavigationRail({
   activeRoute,
   onSelectTab,
   onOpenNowPlaying,
-  onOpenQueue,
   onOpenProfile,
   nowPlaying = null,
   profileAttention = false,
@@ -238,8 +227,8 @@ export function TvNavigationRail({
   const tv = useTvEnvironment();
 
   const labelTextStyle = {
-    fontSize: tv.typography.label.fontSize,
-    lineHeight: tv.typography.label.lineHeight,
+    fontSize: tv.typography.callout.fontSize,
+    lineHeight: tv.typography.callout.lineHeight,
     fontWeight: tv.typography.label.fontWeight as '600',
   };
   const subtitleTextStyle = {
@@ -248,19 +237,20 @@ export function TvNavigationRail({
     fontWeight: tv.typography.caption.fontWeight as '400',
   };
 
-  const hasPlaybackShortcuts = Boolean(onOpenNowPlaying || onOpenQueue);
   const nowPlayingLabel = nowPlaying ? nowPlaying.title : strings.player.nowPlayingHeading;
-  const nowPlayingSubtitle = nowPlaying ? nowPlaying.artist : strings.player.nothingPlaying;
+  const nowPlayingSubtitle = nowPlaying
+    ? nowPlaying.outputLabel ?? nowPlaying.artist
+    : undefined;
   const nowPlayingAccessibility = nowPlaying
-    ? strings.player.openNowPlaying(nowPlaying.title, nowPlaying.artist)
-    : strings.player.nowPlayingHeading;
+    ? [strings.player.openNowPlaying(nowPlaying.title, nowPlaying.artist), nowPlaying.outputLabel]
+      .filter(Boolean)
+      .join('. ')
+    : `${strings.player.nowPlayingHeading}. ${strings.player.nothingPlaying}`;
   const nowPlayingIcon: AppIconName = nowPlaying
     ? nowPlaying.isPlaying
       ? 'pause-circle'
       : 'play-circle'
     : 'music-note';
-  const queueCount = nowPlaying?.queueCount;
-  const queueBadge = typeof queueCount === 'number' && queueCount > 0 ? String(queueCount) : undefined;
 
   const railRowMinHeight = Math.round(RAIL_ROW_MIN_HEIGHT * tv.scale);
   const railNowPlayingMinHeight = Math.round(RAIL_NOW_PLAYING_MIN_HEIGHT * tv.scale);
@@ -274,7 +264,8 @@ export function TvNavigationRail({
           styles.rail,
           {
             width: tv.isTv ? tv.navRailTotalWidth : 224,
-            paddingLeft: tv.overscan.left + spacing.sm,
+            // Rows pad their content by spacing.sm, which keeps icons on the overscan margin.
+            paddingLeft: Math.max(spacing.xs, tv.overscan.left - spacing.sm),
             paddingTop: tv.overscan.top + spacing.xs,
             paddingBottom: tv.overscan.bottom + spacing.xs,
           },
@@ -316,45 +307,26 @@ export function TvNavigationRail({
           })}
         </View>
 
-        {hasPlaybackShortcuts ? (
+        {/* The queue is a tab of the fullscreen player, not a stop of its own. */}
+        {onOpenNowPlaying ? (
           <View style={styles.sectionDividerGroup}>
             <View style={styles.divider} />
-            {onOpenNowPlaying ? (
-              <RailRow
-                label={nowPlayingLabel}
-                subtitle={nowPlayingSubtitle}
-                icon={nowPlayingIcon}
-                active={activeRoute === 'NowPlaying'}
-                testID="tv-nav-now-playing"
-                focusKey={TV_NAV_FOCUS_KEYS.NowPlaying}
-                accessibilityLabel={nowPlayingAccessibility}
-                accessibilityRole="button"
-                preferredFocus={preferredFocus && activeRoute === 'NowPlaying'}
-                nextFocusRightKey={contentEntryFocusKey}
-                minHeight={railNowPlayingMinHeight}
-                textStyle={labelTextStyle}
-                subtitleStyle={subtitleTextStyle}
-                onPress={onOpenNowPlaying}
-              />
-            ) : null}
-            {onOpenQueue ? (
-              <RailRow
-                label={strings.queue.title}
-                badgeText={queueBadge}
-                icon="playlist-play"
-                active={activeRoute === 'Queue'}
-                testID="tv-nav-queue"
-                focusKey={TV_NAV_FOCUS_KEYS.Queue}
-                accessibilityLabel={strings.player.openQueue}
-                accessibilityRole="button"
-                preferredFocus={preferredFocus && activeRoute === 'Queue'}
-                nextFocusRightKey={contentEntryFocusKey}
-                minHeight={railRowMinHeight}
-                textStyle={labelTextStyle}
-                subtitleStyle={subtitleTextStyle}
-                onPress={onOpenQueue}
-              />
-            ) : null}
+            <RailRow
+              label={nowPlayingLabel}
+              subtitle={nowPlayingSubtitle}
+              icon={nowPlayingIcon}
+              active={activeRoute === 'NowPlaying'}
+              testID="tv-nav-now-playing"
+              focusKey={TV_NAV_FOCUS_KEYS.NowPlaying}
+              accessibilityLabel={nowPlayingAccessibility}
+              accessibilityRole="button"
+              preferredFocus={preferredFocus && activeRoute === 'NowPlaying'}
+              nextFocusRightKey={contentEntryFocusKey}
+              minHeight={railNowPlayingMinHeight}
+              textStyle={labelTextStyle}
+              subtitleStyle={subtitleTextStyle}
+              onPress={onOpenNowPlaying}
+            />
           </View>
         ) : null}
 
@@ -404,18 +376,18 @@ export function TvShellLayout({
   if (!tv.isTv) {
     return <>{children}</>;
   }
+  // The fullscreen player takes the whole screen and keeps the overscan margins itself.
+  const immersive = railProps.activeRoute === 'NowPlaying';
   return (
     <View testID="tv-shell-layout" style={styles.shell}>
-      <TvNavigationRail {...railProps} />
+      {immersive ? null : <TvNavigationRail {...railProps} />}
       <View
         testID={contentTestID}
         style={[
           styles.shellContent,
-          {
-            paddingTop: tv.overscan.top,
-            paddingRight: tv.overscan.right,
-            paddingBottom: tv.overscan.bottom,
-          },
+          // No bottom padding: scroll content runs to the screen edge and ends
+          // with the overscan margin (see useBottomInset).
+          immersive ? null : { paddingTop: tv.overscan.top, paddingRight: tv.contentInsetRight },
         ]}
       >
         {children}
@@ -464,8 +436,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.xs,
     paddingVertical: spacing.xxs,
     borderRadius: radii.md,
     position: 'relative',
@@ -488,12 +461,6 @@ const styles = StyleSheet.create({
   rowTextBlock: {
     flex: 1,
     minWidth: 0,
-  },
-  badge: {
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xxs / 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.accentSubtle,
   },
   attentionDot: {
     width: metrics.badgeDot - metrics.badgeDotRing,

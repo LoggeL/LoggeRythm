@@ -71,6 +71,21 @@ describe('RecentSearches', () => {
     expect(onClear).toHaveBeenCalledOnce();
   });
 
+  it('keeps only the search chips on TV', () => {
+    const tree = RecentSearches({
+      recent: ['Daft Punk'],
+      error: null,
+      onSelect: vi.fn(),
+      onRemove: vi.fn(),
+      onClear: vi.fn(),
+      selectOnly: true,
+    });
+
+    expect(byTestId(tree, 'search-recent-open-0').props.focusable).toBe(true);
+    expect(queryByTestId(tree, 'search-recent-remove-0')).toBeNull();
+    expect(queryByTestId(tree, 'search-recent-clear')).toBeNull();
+  });
+
   it('surfaces load and save storage failures loudly with real error detail and retry on load error', () => {
     const onRetry = vi.fn();
     const loadFailed = RecentSearches({

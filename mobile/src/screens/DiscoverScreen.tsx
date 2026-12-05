@@ -27,6 +27,7 @@ import {
 } from './catalogModel';
 import { catalogFailureMessage } from './catalogFeedback';
 import { catalogStrings } from './catalogStrings';
+import { RADIO_MOODS } from './radioModel';
 import { useDiscoverCatalog } from './useDiscoverCatalog';
 
 export type DiscoverScreenProps = DiscoverRouteCallbacks;
@@ -58,6 +59,8 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const bottomInset = useBottomInset();
+  // Android TV: the first station takes D-pad focus once, when the tab opens.
+  const [tvFocusServed, setTvFocusServed] = useState(false);
 
   const { refetchAll } = catalog;
   const { refresh: refreshRadio } = radio;
@@ -93,6 +96,24 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
     ? { gap: tv.gridGap, paddingHorizontal: tv.contentPaddingHorizontal }
     : undefined;
   const stationRailStyle = catalogRailStyle ?? styles.stationRail;
+  // All mood radios side by side across the TV content column.
+  const tvMoodCardWidth = tv.isTv
+    ? Math.floor(
+        (tv.contentWidth
+          - 2 * tv.contentPaddingHorizontal
+          - (RADIO_MOODS.length - 1) * tv.gridGap)
+          / RADIO_MOODS.length,
+      )
+    : undefined;
+  const entryFocus = tv.isTv
+    ? {
+        hasTVPreferredFocus: isFocused && !tvFocusServed ? true : undefined,
+        onFocus: () => setTvFocusServed(true),
+      }
+    : undefined;
+  // The first station on screen: personal radios, else (once known) the moods.
+  const personalLeads = radio.personalState.body === 'content' && radio.personal.length > 0;
+  const moodsLead = !personalLeads && radio.personalState.body !== 'loading';
 
   return (
     <TvFocusScope scope="discover">
@@ -125,11 +146,15 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
             radio={radio}
             railStyle={stationRailStyle}
             gutterStyle={gutterStyle}
+            entryFocus={personalLeads ? entryFocus : undefined}
           />
           <MoodStationsSection
             radio={radio}
             railStyle={stationRailStyle}
             gutterStyle={gutterStyle}
+            entryFocus={moodsLead ? entryFocus : undefined}
+            compactWidth={tvMoodCardWidth}
+            titleStyle={tv.isTv ? tv.typography.label : undefined}
           />
           <DiscoverChartsSection
             charts={catalog.charts}
@@ -143,7 +168,6 @@ export default function DiscoverScreen(props: DiscoverScreenProps) {
           <DiscoverNewReleasesSection
             releases={catalog.releases}
             railStyle={catalogRailStyle}
-            cardSize={tv.isTv ? tv.cardSize : undefined}
             onOpenAlbum={onOpenAlbum}
           />
           <DiscoverPlaylistsSection

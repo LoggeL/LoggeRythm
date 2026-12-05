@@ -175,7 +175,7 @@ describe('rootNavigation active-tab routing', () => {
     };
 
     expect(openAlbumInActiveTab({ albumId: '9', title: 'Parity' })).toBe('opened');
-    expect(navMocks.navigate).toHaveBeenCalledWith('Tabs', { screen: 'LibraryTab' });
+    expect(navMocks.navigate).toHaveBeenCalledWith('Tabs', { screen: 'LibraryTab' }, { pop: true });
     expect(navMocks.dispatch).toHaveBeenCalledWith({
       type: 'PUSH',
       payload: { name: 'Album', params: { albumId: '9', title: 'Parity' } },
@@ -233,7 +233,17 @@ describe('rootNavigation active-tab routing', () => {
     expect(navMocks.navigate).toHaveBeenCalledWith('Tabs', {
       screen: 'DiscoverTab',
       params: { screen: 'Artist', params: { artistId: '7', name: 'Primary Artist' } },
+    }, { pop: true });
+  });
+
+  it('reads the tab on screen when a second Tabs is stacked above the first', () => {
+    const tabs = (index: number) => ({
+      name: 'Tabs',
+      state: { index, routes: [{ name: 'HomeTab' }, { name: 'LibraryTab' }] },
     });
+    const state = { index: 2, routes: [tabs(0), { name: 'NowPlaying' }, tabs(1)] };
+    expect(resolveActiveTabName(state)).toBe('LibraryTab');
+    expect(resolveActiveTvRoute(state)).toBe('LibraryTab');
   });
 
   it('rejects invalid tracks and reports not-ready loudly', () => {

@@ -128,9 +128,12 @@ describe('tvEnvironment', () => {
     });
     expect(tv.overscan).toEqual({ top: 27, right: 48, bottom: 27, left: 48 });
     expect(tv.navRailTotalWidth).toBe(tv.navRailWidth + tv.overscan.left);
-    expect(tv.contentWidth).toBe(TV_REFERENCE_WIDTH - tv.navRailTotalWidth - tv.overscan.right);
-    expect(tv.gridColumns).toBeGreaterThanOrEqual(3);
-    expect(tv.cardSize).toBeGreaterThan(120);
+    // One gutter for all screens: items end exactly at the right overscan margin.
+    expect(tv.contentPaddingHorizontal).toBe(layout.pagePadding);
+    expect(tv.contentInsetRight + tv.contentPaddingHorizontal).toBe(tv.overscan.right);
+    expect(tv.contentWidth).toBe(TV_REFERENCE_WIDTH - tv.navRailTotalWidth - tv.contentInsetRight);
+    expect(tv.gridColumns).toBe(5);
+    expect(tv.cardSize).toBeGreaterThanOrEqual(120);
     expect(tv.minFocusTargetHeight).toBeGreaterThanOrEqual(52);
     expect(tv.focusScale).toBeGreaterThan(1);
 

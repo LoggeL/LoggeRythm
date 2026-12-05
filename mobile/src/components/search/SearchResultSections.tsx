@@ -23,7 +23,6 @@ interface SearchResultSectionProps {
 }
 
 interface SearchSectionTvProps {
-  cardSize?: number;
   paddingHorizontal?: number;
   gap?: number;
   titleStyle?: TextStyle;
@@ -57,7 +56,6 @@ interface SearchArtistSectionProps extends SearchSectionTvProps {
 export function SearchArtistSection({
   artists,
   onOpenArtist,
-  cardSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -85,7 +83,6 @@ export function SearchArtistSection({
               imageUri={artist.picture}
               icon="account-music"
               round
-              cardSize={cardSize}
               titleStyle={titleStyle}
               onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
               onPress={() => onOpenArtist({ artistId: artist.id, name: artist.name })}
@@ -109,7 +106,6 @@ export function SearchProfileSection({
   profiles,
   apiBase,
   onOpenProfile,
-  cardSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -143,7 +139,6 @@ export function SearchProfileSection({
               imageUri={profile.avatar_url ? resolveServerUrl(profile.avatar_url, apiBase) : null}
               icon="account"
               round
-              cardSize={cardSize}
               titleStyle={titleStyle}
               subtitleStyle={subtitleStyle}
               onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
@@ -164,7 +159,6 @@ interface SearchAlbumSectionProps extends SearchSectionTvProps {
 export function SearchAlbumSection({
   albums,
   onOpenAlbum,
-  cardSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -193,7 +187,6 @@ export function SearchAlbumSection({
               subtitle={album.artistName}
               imageUri={album.artworkUrl}
               icon="album"
-              cardSize={cardSize}
               titleStyle={titleStyle}
               subtitleStyle={subtitleStyle}
               onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}
@@ -217,7 +210,6 @@ export function SearchPlaylistSection({
   playlists,
   startingPlaylistId,
   onStartPlaylist,
-  cardSize,
   paddingHorizontal,
   gap,
   titleStyle,
@@ -251,7 +243,6 @@ export function SearchPlaylistSection({
               icon="playlist-music"
               disabled={startingPlaylistId !== null}
               busy={busy}
-              cardSize={cardSize}
               titleStyle={titleStyle}
               subtitleStyle={subtitleStyle}
               onFocus={onCardFocus ? () => onCardFocus(cardTestId) : undefined}

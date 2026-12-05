@@ -53,7 +53,11 @@ export type {
 const EMPTY_RECENT: readonly RecentPlay[] = [];
 const EMPTY_TRACKS: readonly Track[] = [];
 const HOME_TV_SCOPE = 'home';
+/** TV initial focus: whatever plays first — the quick grid, else the first „Für dich" card. */
+const HOME_TV_PRIMARY_KEY = 'home-primary';
 const TV_QUICK_GRID_COLUMNS = 3;
+/** Holds a two-line title plus the artist line in the TV type scale. */
+const TV_QUICK_TILE_HEIGHT = layout.artwork.md + spacing.lg;
 
 /**
  * Home is the personal page: greeting with the profile avatar, the mood
@@ -61,6 +65,9 @@ const TV_QUICK_GRID_COLUMNS = 3;
  * jump back in, friends, mixes, the release radar and "because you listened".
  * Catalog-wide shelves (charts, new releases, community playlists, genres)
  * live only on Entdecken, and search only in the Suche tab.
+ *
+ * Android TV drops the mood switcher and „Mix beschreiben" so the first thing
+ * to play is the first D-Pad stop.
  */
 export default function HomeScreen(props: HomeScreenProps) {
   assertHomeRouteCallbacks(props);
@@ -77,33 +84,29 @@ export default function HomeScreen(props: HomeScreenProps) {
   const scope = musicCacheScope(apiBase, user.id);
   const bottomInset = useBottomInset();
 
-  const [requestedFocusKey, setRequestedFocusKey] = useState<string | null>(null);
+  const [primaryFocusRequested, setPrimaryFocusRequested] = useState(false);
 
   useEffect(() => {
     if (!tv.isTv) return;
-    const unregisters = HOME_MOODS.map((mood) => {
-      const key = `home-mood-${mood.key}`;
-      return tvFocusRegistry.register(
-        key,
-        { requestFocus: () => setRequestedFocusKey(key) },
-        HOME_TV_SCOPE,
-      );
-    });
-    return () => {
-      unregisters.forEach((unregister) => unregister());
-    };
+    return tvFocusRegistry.register(
+      HOME_TV_PRIMARY_KEY,
+      { requestFocus: () => setPrimaryFocusRequested(true) },
+      HOME_TV_SCOPE,
+    );
   }, [tv.isTv]);
 
   useTvFocusReturn({
     scope: HOME_TV_SCOPE,
     active: isFocused,
-    fallbackKey: 'home-mood-top',
+    fallbackKey: HOME_TV_PRIMARY_KEY,
     enabled: tv.isTv,
   });
 
   const recordHomeFocus = useCallback(
     (focusKey: string) => {
-      if (tv.isTv) tvFocusRegistry.recordFocus(focusKey, HOME_TV_SCOPE);
+      if (!tv.isTv) return;
+      setPrimaryFocusRequested(false);
+      tvFocusRegistry.recordFocus(focusKey, HOME_TV_SCOPE);
     },
     [tv.isTv],
   );
@@ -137,13 +140,10 @@ export default function HomeScreen(props: HomeScreenProps) {
   const moodTracks = feed.mood.data ?? EMPTY_TRACKS;
 
   const quickGridColumns = tv.isTv ? TV_QUICK_GRID_COLUMNS : QUICK_GRID_COLUMNS;
-  const quickTileHeight = tv.isTv
-    ? Math.max(tv.minFocusTargetHeight + spacing.md, Math.round(layout.artwork.md * 1.25))
-    : layout.artwork.md;
+  const quickTileHeight = tv.isTv ? TV_QUICK_TILE_HEIGHT : layout.artwork.md;
   const tvPaddingHorizontal = tv.isTv ? tv.contentPaddingHorizontal : undefined;
   const tvRailGap = tv.isTv ? tv.gridGap : undefined;
-  const tvCardSize = tv.isTv ? tv.cardSize : undefined;
-  const tvTitleStyle = tv.isTv ? tv.typography.bodyStrong : undefined;
+  const tvTitleStyle = tv.isTv ? tv.typography.label : undefined;
   const tvSubtitleStyle = tv.isTv ? tv.typography.callout : undefined;
   const tvCaptionStyle = tv.isTv ? tv.typography.caption : undefined;
 
@@ -151,6 +151,9 @@ export default function HomeScreen(props: HomeScreenProps) {
     () => homeRecentShelf(recent, HOME_QUICK_GRID_LIMIT),
     [recent],
   );
+  const focusPrimary = tv.isTv && isFocused && primaryFocusRequested;
+  // Without any listening history the first „Für dich" card is the primary action.
+  const noHistory = feed.stats.data !== undefined && quickGridRecent.length === 0;
   const recentOccurrence = useMemo(
     () => ({ queueContext: { type: 'recent' as const, id: String(user.id) } }),
     [user.id],
@@ -230,6 +233,8 @@ export default function HomeScreen(props: HomeScreenProps) {
                 tileHeight={quickTileHeight}
                 titleStyle={tvTitleStyle}
                 subtitleStyle={tvCaptionStyle}
+                titleLines={tv.isTv ? 2 : undefined}
+                hasTVPreferredFocus={focusPrimary && index === 0 ? true : undefined}
                 onFocus={() => recordHomeFocus(tileTestID)}
                 onPlay={() => playback.playRecent(index)}
               />
@@ -248,13 +253,13 @@ export default function HomeScreen(props: HomeScreenProps) {
         personalMixes={feed.personalMixes}
         mixes={feed.mixes}
         offlineMixes={offlineMixes}
-        cardSize={tvCardSize}
         paddingHorizontal={tvPaddingHorizontal}
         gap={tvRailGap}
         tvMode={tv.isTv}
         titleStyle={tvTitleStyle}
-        subtitleStyle={tvSubtitleStyle}
+        subtitleStyle={tvCaptionStyle}
         onCardFocus={recordHomeFocus}
+        preferFirstCard={focusPrimary && noHistory}
         onOpenMix={openMixRoute}
         onOpenPromptMix={onOpenPromptMix}
       />
@@ -306,7 +311,6 @@ export default function HomeScreen(props: HomeScreenProps) {
         title={strings.home.becauseYouListened}
         {...feed.because.state}
         skeletonVariant="card"
-        skeletonCardSize={tvCardSize}
         paddingHorizontal={tvPaddingHorizontal}
         tvMode={tv.isTv}
         empty={feed.because.data !== undefined && becauseShelves.length === 0}
@@ -316,11 +320,11 @@ export default function HomeScreen(props: HomeScreenProps) {
           testIdPrefix="home-shelf-card-because"
           shelves={becauseShelves}
           action="play"
-          cardSize={tvCardSize}
           paddingHorizontal={tvPaddingHorizontal}
           gap={tvRailGap}
           titleStyle={tvTitleStyle}
-          subtitleStyle={tvSubtitleStyle}
+          subtitleStyle={tvCaptionStyle}
+          subtitleLines={tv.isTv ? 2 : undefined}
           onCardFocus={recordHomeFocus}
           onPress={(shelf) =>
             playback.playContext(shelf.tracks, 0, homeQueueContext({ kind: 'because', shelf }))
@@ -404,41 +408,27 @@ export default function HomeScreen(props: HomeScreenProps) {
               }
               action={<TabRootProfileAction />}
             />
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={
-                tvPaddingHorizontal === undefined
-                  ? styles.chips
-                  : [styles.chips, { paddingHorizontal: tvPaddingHorizontal }]
-              }
-              accessibilityRole="tablist"
-            >
-              {HOME_MOODS.map((mood) => {
-                const chipTestId = `home-mood-${mood.key}`;
-                return (
+            {/* No mood switcher on TV: the same moods are radios on Entdecken, and
+                without the chip row the first thing to play gets the focus. */}
+            {tv.isTv ? null : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chips}
+                accessibilityRole="tablist"
+              >
+                {HOME_MOODS.map((mood) => (
                   <FilterChip
                     key={mood.key}
-                    testID={chipTestId}
+                    testID={`home-mood-${mood.key}`}
                     accessibilityRole="tab"
                     label={strings.home.moods[mood.key]}
                     selected={mood.key === moodKey}
-                    hasTVPreferredFocus={
-                      tv.isTv && isFocused && requestedFocusKey === chipTestId
-                        ? true
-                        : undefined
-                    }
-                    onFocus={() => {
-                      setRequestedFocusKey((current) =>
-                        current === chipTestId ? null : current,
-                      );
-                      recordHomeFocus(chipTestId);
-                    }}
                     onPress={() => setMoodKey(mood.key)}
                   />
-                );
-              })}
-            </ScrollView>
+                ))}
+              </ScrollView>
+            )}
           </View>
 
           {activeMood.tag === null ? renderDiscovery() : renderMood()}

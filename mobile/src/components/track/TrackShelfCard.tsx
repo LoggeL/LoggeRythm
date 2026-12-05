@@ -9,6 +9,7 @@ import { useTrackPresentation } from '../player/TrackPresentationProvider';
 import TrackLikeButton from '../TrackLikeButton';
 import TrackStateIndicator, { MemoEqualizerBars } from '../TrackStateIndicator';
 import { colors, layout, radii, spacing } from '../../theme';
+import { isTvMode } from '../../tv/tvEnvironment';
 import { IconButton, PressableScale, type TvFocusProps } from '../ui';
 import { TrackArtworkOverlay } from './TrackArtworkOverlay';
 import TrackIdentityLinks from './TrackIdentityLinks';
@@ -85,6 +86,8 @@ export function TrackShelfCardView({
   focusedStyle,
   presentation,
 }: TrackShelfCardViewProps) {
+  // On a TV the cover plays and "more" holds the rest, so a rail stays quick to cross.
+  const isTv = isTvMode();
   const buffering = presentation.playback === 'buffering';
   const showEqualizer =
     presentation.active
@@ -141,6 +144,7 @@ export function TrackShelfCardView({
           showDuration={false}
           showPopularity={false}
           active={presentation.active}
+          interactive={!isTv}
         />
         {showEqualizer ? (
           <MemoEqualizerBars
@@ -157,7 +161,7 @@ export function TrackShelfCardView({
         />
       </View>
       <View style={styles.actionsRow}>
-        <TrackLikeButton track={track} testID={`${testID}-like`} />
+        {isTv ? <View /> : <TrackLikeButton track={track} testID={`${testID}-like`} />}
         {onActions === undefined ? null : (
           <IconButton
             testID={`${testID}-actions`}
@@ -179,7 +183,8 @@ const MemoTrackShelfCardView = React.memo(
 /**
  * The rail card of a track: the cover is the springy play target, identity
  * links sit below it and Like / More are sibling controls, so no action
- * overlaps another. The active occurrence is tinted like the active row.
+ * overlaps another. On a TV the names are plain text and only More remains.
+ * The active occurrence is tinted like the active row.
  */
 export default function TrackShelfCard({
   track,

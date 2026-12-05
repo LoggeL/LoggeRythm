@@ -257,6 +257,29 @@ describe('Library virtualized presentation', () => {
     expect(libraryListItemKey(playlistSection!.data[0])).toBe('folder:9');
   });
 
+  it('puts folders into the same TV grid as playlists, folders first', () => {
+    const folderGroup = {
+      folder: { id: 9, name: 'Chill', position: 0, playlist_ids: [], created_at: '2026-12-02' },
+      playlists: [],
+    };
+    const sections = createLibraryListSections(
+      {
+        ...collections(),
+        folders: [folderGroup],
+        playlists: [playlist, { ...playlist, id: 8 }],
+      },
+      presentations(),
+      { gridColumns: 2 },
+    );
+    const rows = sections.find((section) => section.id === 'playlists')!.data;
+
+    expect(rows).toEqual([
+      { kind: 'playlist-row', folders: [folderGroup], playlists: [playlist] },
+      { kind: 'playlist-row', folders: [], playlists: [{ ...playlist, id: 8 }] },
+    ]);
+    expect(rows.map(libraryListItemKey)).toEqual(['playlist-row:folder-9,7', 'playlist-row:8']);
+  });
+
   it('lists every liked track below the collection card when the liked chip is selected', () => {
     const sections = createLibraryListSections(collections(), presentations(), {
       filter: 'liked',
@@ -712,5 +735,40 @@ describe('Library pinned grid', () => {
     expect(renderItem).toHaveBeenCalledWith({ kind: 'pinned-grid', pins: pinned });
     expect((props.renderSectionHeader as (info: { section: unknown }) => unknown)({ section })).toBeNull();
     expect((props.renderSectionFooter as (info: { section: unknown }) => unknown)({ section })).toBeNull();
+  });
+
+  it('on TV leaves out history and downloads, marks the first row and drops the empty hint', () => {
+    const renderItem = vi.fn((item: LibraryListItem) =>
+      React.createElement('LibraryRow', { kind: item.kind }),
+    );
+    const rendered = LibraryVirtualizedList({
+      collections: { ...collections(), pinned },
+      presentations: presentations(),
+      refreshing: false,
+      onRefresh: vi.fn(),
+      header: React.createElement('LibraryHero'),
+      renderItem,
+      bottomInset: 0,
+      gridColumns: 2,
+      tvMode: true,
+    });
+    const props = propsOf(rendered);
+    const sections = props.sections as { id: string; data: LibraryListItem[] }[];
+    expect(sections.map((section) => section.id))
+      .toEqual(['pinned', 'playlists', 'albums', 'liked', 'following']);
+
+    const render = props.renderItem as (info: { item: LibraryListItem }) => React.ReactElement;
+    render({ item: sections[0].data[0] });
+    expect(renderItem).toHaveBeenLastCalledWith(sections[0].data[0], true);
+    render({ item: sections[1].data[0] });
+    expect(renderItem).toHaveBeenLastCalledWith(sections[1].data[0], false);
+    expect(propsOf(props.ListEmptyComponent as React.ReactNode).message).toBeUndefined();
+
+    expect(() =>
+      createLibraryListSections(collections(), presentations(), {
+        filter: 'downloads',
+        hiddenSections: ['downloads'],
+      }),
+    ).toThrow('hidden');
   });
 });

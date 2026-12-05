@@ -17,7 +17,15 @@ import AppIcon, { type AppIconName } from '../AppIcon';
 import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
 import { trackStateIndicatorCopy } from '../track/trackPresentationCopy';
 import TrackStateIndicator, { MemoEqualizerBars } from '../TrackStateIndicator';
-import { ActionButton, AppText, Artwork, FilterChip, IconButton } from '../ui';
+import {
+  ActionButton,
+  AppText,
+  Artwork,
+  createFocusRingController,
+  FilterChip,
+  FocusRingOverlay,
+  IconButton,
+} from '../ui';
 import { PartyMenuSheet, partyMenuHasItems } from './PartyMenuSheet';
 
 interface PartyHeaderProps {
@@ -38,6 +46,13 @@ interface PartyHeaderProps {
   onSaveAsPlaylist?: () => void;
   onOpenKiosk?: () => void;
   onToggleControlOnly?: (enabled: boolean) => void;
+  /**
+   * Android TV: no sharing and no avatar stack (members are listed below), and
+   * the end/leave button sits beside the code to save height.
+   */
+  tv?: boolean;
+  /** Android TV: initial focus on the menu when there are no playback controls. */
+  preferredFocus?: boolean;
 }
 
 /**
@@ -64,6 +79,8 @@ export function PartyHeader({
   onSaveAsPlaylist,
   onOpenKiosk,
   onToggleControlOnly,
+  tv = false,
+  preferredFocus = false,
 }: PartyHeaderProps) {
   const stale = phase === 'stale';
   const [editingName, setEditingName] = useState(false);
@@ -96,6 +113,27 @@ export function PartyHeader({
     onLeave: hostEnds ? onLeave : undefined,
   };
   const hasMenu = partyMenuHasItems(menuActions);
+  const primaryAction = hostEnds ? (
+    <ActionButton
+      testID="party-end"
+      label={ending ? strings.party.endingJam : strings.party.endJam}
+      icon="stop-circle-outline"
+      variant="danger"
+      busy={ending}
+      disabled={locked}
+      onPress={onEnd}
+    />
+  ) : (
+    <ActionButton
+      testID="party-leave"
+      label={leaving ? strings.party.leaving : strings.party.leave}
+      icon="logout"
+      variant="secondary"
+      busy={leaving}
+      disabled={locked}
+      onPress={onLeave}
+    />
+  );
 
   return (
     <View testID="party-header" style={styles.header}>
@@ -155,7 +193,7 @@ export function PartyHeader({
         </AppText>
       </View>
 
-      {stackedAvatars.length > 0 ? (
+      {!tv && stackedAvatars.length > 0 ? (
         <View testID="party-avatar-stack" style={styles.avatarStack}>
           {stackedAvatars.map((member, index) => (
             <View
@@ -174,53 +212,36 @@ export function PartyHeader({
           <AppText
             testID="party-code"
             variant="display"
-            selectable
+            // Selectable text is a D-pad stop on TV, where there is nothing to copy to.
+            selectable={!tv}
             accessibilityLabel={`${strings.party.codeLabel} ${party.code.split('').join(' ')}`}
           >
             {party.code}
           </AppText>
         </View>
-        <IconButton
-          testID="party-share"
-          icon="share-variant"
-          variant="tonal"
-          accessibilityLabel={strings.party.share}
-          onPress={onShare}
-        />
+        {tv ? null : (
+          <IconButton
+            testID="party-share"
+            icon="share-variant"
+            variant="tonal"
+            accessibilityLabel={strings.party.share}
+            onPress={onShare}
+          />
+        )}
         {hasMenu ? (
           <IconButton
             testID="party-menu-open"
             icon="dots-horizontal"
             variant="tonal"
             accessibilityLabel={wave2Strings.party2.menuOpen}
+            hasTVPreferredFocus={tv && preferredFocus ? true : undefined}
             onPress={() => setMenuOpen(true)}
           />
         ) : null}
+        {tv ? primaryAction : null}
       </View>
 
-      <View style={styles.headerActions}>
-        {hostEnds ? (
-          <ActionButton
-            testID="party-end"
-            label={ending ? strings.party.endingJam : strings.party.endJam}
-            icon="stop-circle-outline"
-            variant="danger"
-            busy={ending}
-            disabled={locked}
-            onPress={onEnd}
-          />
-        ) : (
-          <ActionButton
-            testID="party-leave"
-            label={leaving ? strings.party.leaving : strings.party.leave}
-            icon="logout"
-            variant="secondary"
-            busy={leaving}
-            disabled={locked}
-            onPress={onLeave}
-          />
-        )}
-      </View>
+      {tv ? null : <View style={styles.headerActions}>{primaryAction}</View>}
 
       {hasMenu ? (
         <PartyMenuSheet
@@ -414,6 +435,8 @@ export interface PartyNowPlayingCardProps {
   onPrev: () => void;
   onTogglePlay: () => void;
   onNext: () => void;
+  /** Android TV: play/pause takes initial focus. */
+  tv?: boolean;
 }
 
 /** Spotify Jam "Now Playing" hero card with contributor info and shared controls. */
@@ -425,6 +448,7 @@ export function PartyNowPlayingCard({
   onPrev,
   onTogglePlay,
   onNext,
+  tv = false,
 }: PartyNowPlayingCardProps) {
   const entry = party.current_index >= 0 ? party.tracks[party.current_index] : undefined;
   if (entry === undefined) return null;
@@ -483,6 +507,7 @@ export function PartyNowPlayingCard({
             variant="tonal"
             disabled={locked}
             accessibilityLabel={party.is_playing ? strings.common.pause : strings.common.play}
+            hasTVPreferredFocus={tv ? true : undefined}
             onPress={onTogglePlay}
           />
           <IconButton
@@ -515,6 +540,8 @@ export interface PartyQueueRowProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onRemove: () => void;
+  /** Android TV: no reordering, and a focus ring on the play target. */
+  tv?: boolean;
 }
 
 /**
@@ -531,6 +558,7 @@ export function PartyQueueRow({
   onMoveUp,
   onMoveDown,
   onRemove,
+  tv = false,
 }: PartyQueueRowProps) {
   const entry = party.tracks[index];
   if (entry === undefined) throw new RangeError(`Party queue row ${index} does not exist`);
@@ -545,6 +573,7 @@ export function PartyQueueRow({
     party.is_playing,
     current && buffering,
   );
+  const focusRing = tv ? createFocusRingController() : null;
   const body = (
     <>
       <Artwork uri={entry.cover} size={layout.artwork.sm} icon="music-note" />
@@ -593,14 +622,19 @@ export function PartyQueueRow({
           accessibilityState={{ selected: current, disabled: locked }}
           disabled={locked}
           onPress={onPlay}
+          onFocus={focusRing === null ? undefined : () => focusRing.setFocused(true)}
+          onBlur={focusRing === null ? undefined : () => focusRing.setFocused(false)}
           style={({ pressed }) => [styles.rowMain, pressed ? styles.pressed : null]}
         >
           {body}
+          {focusRing === null ? null : (
+            <FocusRingOverlay controller={focusRing} borderRadius={radii.md} />
+          )}
         </Pressable>
       ) : (
         <View style={styles.rowMain}>{body}</View>
       )}
-      {canControl ? (
+      {canControl && !tv ? (
         <View style={styles.rowActions}>
           <IconButton
             testID={`party-track-${entry.id}-up`}

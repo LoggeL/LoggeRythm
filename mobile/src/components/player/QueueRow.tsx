@@ -41,7 +41,7 @@ export interface QueueRowProps {
   /** The handle was activated by an assistive technology (a touch tap arrives through `dragHandlers`). */
   onToggleMoveControls?: () => void;
   rowRef?: React.Ref<View>;
-  /** Android TV mode exposes direct D-Pad focusable move-up/move-down/remove actions instead of touch drag. */
+  /** Android TV rows play and remove only: reordering would add two D-Pad stops to every row. */
   isTv?: boolean;
   onSkip: () => void;
   onMoveUp: () => void;
@@ -59,9 +59,8 @@ export interface QueueRowProps {
  * One queue entry: the full left track body (cover + title + artist/duration)
  * is one generous tap-to-skip button (long-press opens the track actions), while remove and reorder stay clear 48dp
  * targets that never overlap. On phones, dragging the handle reorders the row
- * and tapping it reveals move-up/move-down controls; on Android TV, direct
- * D-Pad focusable up/down/remove buttons make queue reordering one-click with a
- * remote.
+ * and tapping it reveals move-up/move-down controls; on Android TV a row has
+ * only the remove button.
  */
 export function QueueRow({
   track,
@@ -175,38 +174,16 @@ export function QueueRow({
         {active ? null : (
           <View style={styles.controls}>
             {isTv ? (
-              <>
-                <IconButton
-                  testID={`${testID}-move-up`}
-                  icon="chevron-up"
-                  size="sm"
-                  haptic="tap"
-                  focusable
-                  accessibilityLabel={strings.queue.moveUp(track.title)}
-                  disabled={disabled || !canMoveUp}
-                  onPress={onMoveUp}
-                />
-                <IconButton
-                  testID={`${testID}-move-down`}
-                  icon="chevron-down"
-                  size="sm"
-                  haptic="tap"
-                  focusable
-                  accessibilityLabel={strings.queue.moveDown(track.title)}
-                  disabled={disabled || !canMoveDown}
-                  onPress={onMoveDown}
-                />
-                <IconButton
-                  testID={`${testID}-remove`}
-                  icon="close"
-                  size="sm"
-                  haptic="tap"
-                  focusable
-                  accessibilityLabel={strings.queue.remove(track.title)}
-                  disabled={disabled}
-                  onPress={onRemove}
-                />
-              </>
+              <IconButton
+                testID={`${testID}-remove`}
+                icon="close"
+                size="sm"
+                haptic="tap"
+                focusable
+                accessibilityLabel={strings.queue.remove(track.title)}
+                disabled={disabled}
+                onPress={onRemove}
+              />
             ) : (
               <>
                 <IconButton

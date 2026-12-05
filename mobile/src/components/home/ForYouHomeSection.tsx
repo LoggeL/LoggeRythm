@@ -13,6 +13,7 @@ import { ErrorState } from '../ui';
 import { mergeForYouSources, withOfflineMixSource } from './forYouMixes';
 import { HomeShelfRail } from './HomeRails';
 import { HomeSection } from './HomeSection';
+import { HomeTvNotice } from './HomeTvNotice';
 
 export interface ForYouHomeSectionProps {
   /** `GET /api/home/daypart-mix` as rail shelves (`daypartRailShelves`): „Dein Freitagabend“. */
@@ -23,15 +24,16 @@ export interface ForYouHomeSectionProps {
   mixes: HomeFeedSection<readonly HomeShelf[]>;
   /** "Mixe offline halten": kept mixes (downloaded tracks only), shown when both sources are offline. */
   offlineMixes?: readonly HomeShelf[];
-  cardSize?: number;
   paddingHorizontal?: number;
   gap?: number;
   tvMode?: boolean;
   titleStyle?: TextStyle;
   subtitleStyle?: TextStyle;
   onCardFocus?: (focusKey: string) => void;
+  /** TV: give the first card the initial D-Pad focus. */
+  preferFirstCard?: boolean;
   onOpenMix: (shelf: HomeShelf) => void;
-  /** „Mix beschreiben" link in the rail header. */
+  /** „Mix beschreiben" link in the rail header; not offered on TV (it needs typing). */
   onOpenPromptMix: () => void;
 }
 
@@ -48,13 +50,13 @@ export function ForYouHomeSection({
   personalMixes,
   mixes,
   offlineMixes = [],
-  cardSize,
   paddingHorizontal,
   gap,
   tvMode,
   titleStyle,
   subtitleStyle,
   onCardFocus,
+  preferFirstCard,
   onOpenMix,
   onOpenPromptMix,
 }: ForYouHomeSectionProps) {
@@ -74,7 +76,7 @@ export function ForYouHomeSection({
     <HomeSection
       id="mixes"
       title={strings.home.mixes}
-      headerAction={{
+      headerAction={tvMode ? undefined : {
         label: promptMixStrings.title,
         accessibilityLabel: promptMixStrings.entryAccessibility,
         testID: 'home-section-mixes-prompt-mix',
@@ -82,7 +84,6 @@ export function ForYouHomeSection({
       }}
       {...rail.state}
       skeletonVariant="card"
-      skeletonCardSize={cardSize}
       paddingHorizontal={paddingHorizontal}
       tvMode={tvMode}
       empty={rail.empty}
@@ -93,31 +94,34 @@ export function ForYouHomeSection({
           testIdPrefix="home-shelf-card-mixes"
           shelves={rail.shelves}
           action="open"
-          cardSize={cardSize}
           paddingHorizontal={paddingHorizontal}
           gap={gap}
           titleStyle={titleStyle}
           subtitleStyle={subtitleStyle}
+          subtitleLines={tvMode ? 2 : undefined}
           onCardFocus={onCardFocus}
+          preferFirstCard={preferFirstCard}
           onPress={onOpenMix}
         />
       ) : null}
       {rail.failed.map((source) => {
         const { error, fetchStatus, onRetry } = source.section.state;
         const offline = isRemoteOffline(error, fetchStatus);
-        return (
-          <ErrorState
-            key={source.id}
-            kind={offline ? 'offline' : 'error'}
-            testID={`home-section-mixes-${source.id}-${offline ? 'offline' : 'error'}`}
-            title={source.label}
-            message={offline ? strings.home.sectionOffline : strings.home.sectionLoadFailed}
-            onRetry={onRetry}
-            retryBusy={fetchStatus === 'fetching'}
-            retryAccessibilityLabel={strings.home.retrySection(source.label)}
-            retryTestID={`home-section-mixes-${source.id}-retry`}
-            style={noticeStyle}
-          />
+        const notice = {
+          kind: offline ? ('offline' as const) : ('error' as const),
+          testID: `home-section-mixes-${source.id}-${offline ? 'offline' : 'error'}`,
+          title: source.label,
+          message: offline ? strings.home.sectionOffline : strings.home.sectionLoadFailed,
+          onRetry,
+          retryBusy: fetchStatus === 'fetching',
+          retryAccessibilityLabel: strings.home.retrySection(source.label),
+          retryTestID: `home-section-mixes-${source.id}-retry`,
+          style: noticeStyle,
+        };
+        return tvMode ? (
+          <HomeTvNotice key={source.id} {...notice} />
+        ) : (
+          <ErrorState key={source.id} {...notice} />
         );
       })}
     </HomeSection>

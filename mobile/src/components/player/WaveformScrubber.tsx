@@ -89,7 +89,6 @@ export interface WaveformScrubberViewProps {
   position: number;
   duration: number;
   compact?: boolean;
-  isTv?: boolean;
   testIDPrefix?: string;
   onPositionChange: (seconds: number) => void;
   onSeek: (seconds: number) => void;
@@ -101,7 +100,6 @@ export function WaveformScrubberView({
   position,
   duration,
   compact = false,
-  isTv = false,
   testIDPrefix = 'now-playing',
   onPositionChange,
   onSeek,
@@ -139,7 +137,7 @@ export function WaveformScrubberView({
     ? Math.max(0, Math.min(1, effectivePosition / usableDuration))
     : 0;
   const playedBars = Math.round(progressRatio * bars.length);
-  const barMaxHeight = compact ? 22 : isTv ? 28 : 36;
+  const barMaxHeight = compact ? 22 : 36;
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;

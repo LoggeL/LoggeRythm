@@ -6,7 +6,6 @@ import {
   resolveNowPlayingBody,
   resolveNowPlayingContextLabel,
   resolveNowPlayingEyebrow,
-  resolveTvPanelTab,
 } from './nowPlayingModel';
 
 describe('Now Playing eyebrow', () => {
@@ -46,20 +45,11 @@ describe('Now Playing body state', () => {
     expect(adjacentNowPlayingTab('playing', 'previous')).toBe('playing');
   });
 
-  it('steps secondary tabs back to playing on phone Back and dismisses directly on playing or TV split', () => {
-    expect(resolveNowPlayingBackAction('lyrics', false)).toBe('return-to-playing');
-    expect(resolveNowPlayingBackAction('similar', false)).toBe('return-to-playing');
-    expect(resolveNowPlayingBackAction('queue', false)).toBe('return-to-playing');
-    expect(resolveNowPlayingBackAction('playing', false)).toBe('dismiss');
-    expect(resolveNowPlayingBackAction('lyrics', true)).toBe('dismiss');
-    expect(resolveNowPlayingBackAction('queue', true)).toBe('dismiss');
-  });
-
-  it('maps playing stage to lyrics inside the TV split side panel', () => {
-    expect(resolveTvPanelTab('playing')).toBe('lyrics');
-    expect(resolveTvPanelTab('lyrics')).toBe('lyrics');
-    expect(resolveTvPanelTab('similar')).toBe('similar');
-    expect(resolveTvPanelTab('queue')).toBe('queue');
+  it('steps secondary tabs back to playing on Back before dismissing', () => {
+    expect(resolveNowPlayingBackAction('lyrics')).toBe('return-to-playing');
+    expect(resolveNowPlayingBackAction('similar')).toBe('return-to-playing');
+    expect(resolveNowPlayingBackAction('queue')).toBe('return-to-playing');
+    expect(resolveNowPlayingBackAction('playing')).toBe('dismiss');
   });
 
   it('resolves the queue context label from active media item metadata and throws on corrupt context', () => {

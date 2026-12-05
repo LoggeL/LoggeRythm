@@ -63,10 +63,18 @@ export interface LibraryFolderGroup {
 export type LibraryListItem =
   /** „Angeheftet“: the whole two-column grid of pins as one row (overview only). */
   | { kind: 'pinned-grid'; pins: readonly LibraryPin[] }
-  /** A playlist folder; always one full-width row, listed before loose playlists. */
+  /** A playlist folder as a full-width row of the single-column list, before loose playlists. */
   | { kind: 'folder'; folder: PlaylistFolder; playlistCount: number }
   | { kind: 'playlist'; playlist: PlaylistSummary }
-  | { kind: 'playlist-row'; playlists: readonly PlaylistSummary[] }
+  /**
+   * One row of the multi-column playlists grid: folders are cells like
+   * playlists and come first.
+   */
+  | {
+      kind: 'playlist-row';
+      folders: readonly LibraryFolderGroup[];
+      playlists: readonly PlaylistSummary[];
+    }
   | { kind: 'saved-album'; album: SavedAlbum }
   | { kind: 'saved-album-row'; albums: readonly SavedAlbum[] }
   | { kind: 'liked-collection' }
@@ -176,7 +184,15 @@ export interface LibraryListOptions {
    * `albums` and `following`). Defaults to 1 (single-column phone list).
    */
   gridColumns?: number;
+  /** Sections this device leaves out altogether (TV: history preview and downloads). */
+  hiddenSections?: readonly LibrarySectionId[];
 }
+
+/**
+ * Android TV browses and plays: the history preview repeats Home's „Weiterhören"
+ * and the TV keeps no downloads.
+ */
+const TV_HIDDEN_SECTIONS: readonly LibrarySectionId[] = ['recent', 'downloads'];
 
 export type LibraryListSection = QueryListSection | PolicyListSection | PinnedListSection;
 
@@ -186,6 +202,27 @@ function chunkItems<T>(items: readonly T[], size: number): T[][] {
     chunks.push(items.slice(index, index + size));
   }
   return chunks;
+}
+
+type PlaylistGridCell =
+  | { type: 'folder'; group: LibraryFolderGroup }
+  | { type: 'playlist'; playlist: PlaylistSummary };
+
+/** Folders and playlists share one grid, in list order: folders first. */
+function playlistGridRows(
+  folders: readonly LibraryFolderGroup[],
+  playlists: readonly PlaylistSummary[],
+  columns: number,
+): LibraryListItem[] {
+  const cells: PlaylistGridCell[] = [
+    ...folders.map((group): PlaylistGridCell => ({ type: 'folder', group })),
+    ...playlists.map((playlist): PlaylistGridCell => ({ type: 'playlist', playlist })),
+  ];
+  return chunkItems(cells, columns).map((row): LibraryListItem => ({
+    kind: 'playlist-row',
+    folders: row.flatMap((cell) => (cell.type === 'folder' ? [cell.group] : [])),
+    playlists: row.flatMap((cell) => (cell.type === 'playlist' ? [cell.playlist] : [])),
+  }));
 }
 
 function visibleItems(
@@ -236,12 +273,16 @@ export function createLibraryListSections(
     previewCount,
     collectionPreviewCount,
     gridColumns = 1,
+    hiddenSections = [],
   }: LibraryListOptions = {},
 ): LibraryListSection[] {
   assertPreviewCount('previewCount', previewCount);
   assertPreviewCount('collectionPreviewCount', collectionPreviewCount);
   if (!Number.isInteger(gridColumns) || gridColumns < 1) {
     throw new Error('Library gridColumns must be a positive integer');
+  }
+  if (filter !== 'all' && hiddenSections.includes(filter)) {
+    throw new Error(`Library section ${filter} is hidden and cannot be focused`);
   }
   const overview = filter === 'all';
   const limitOf = (count: number | undefined): number | null =>
@@ -275,17 +316,16 @@ export function createLibraryListSections(
     collectionLimit === null ? null : Math.max(0, collectionLimit - shownFolders.length),
   );
   const playlistItems: LibraryListItem[] = [
-    ...shownFolders.map((group): LibraryListItem => ({
-      kind: 'folder',
-      folder: group.folder,
-      playlistCount: group.playlists.length,
-    })),
     ...(gridColumns > 1
-      ? chunkItems(shownPlaylists, gridColumns).map((playlists): LibraryListItem => ({
-          kind: 'playlist-row',
-          playlists,
-        }))
-      : shownPlaylists.map((playlist): LibraryListItem => ({ kind: 'playlist', playlist }))),
+      ? playlistGridRows(shownFolders, shownPlaylists, gridColumns)
+      : [
+          ...shownFolders.map((group): LibraryListItem => ({
+            kind: 'folder',
+            folder: group.folder,
+            playlistCount: group.playlists.length,
+          })),
+          ...shownPlaylists.map((playlist): LibraryListItem => ({ kind: 'playlist', playlist })),
+        ]),
     ...showAll('playlists', playlistsTruncated, playlistTotal),
   ];
 
@@ -393,7 +433,11 @@ export function createLibraryListSections(
   ];
 
   return overview
-    ? sections.filter((section) => !libraryOverviewHidesSection(section))
+    ? sections.filter(
+        (section) =>
+          !(section.id !== 'pinned' && hiddenSections.includes(section.id))
+          && !libraryOverviewHidesSection(section),
+      )
     : sections.filter((section) => section.id === filter);
 }
 
@@ -407,7 +451,10 @@ export function libraryListItemKey(item: LibraryListItem): string {
     case 'playlist':
       return `playlist:${item.playlist.id}`;
     case 'playlist-row':
-      return `playlist-row:${item.playlists.map((playlist) => playlist.id).join(',')}`;
+      return `playlist-row:${[
+        ...item.folders.map((group) => `folder-${group.folder.id}`),
+        ...item.playlists.map((playlist) => String(playlist.id)),
+      ].join(',')}`;
     case 'saved-album':
       return `album:${item.album.id}`;
     case 'saved-album-row':
@@ -475,7 +522,7 @@ function sectionHeader(
   return <View style={styles.sectionHeader}>{sectionHeading(section, onShowSection)}</View>;
 }
 
-function sectionFooter(section: LibraryListSection) {
+function sectionFooter(section: LibraryListSection, tvMode: boolean) {
   if (section.id === 'pinned') return null;
   if (section.id === 'downloads') {
     return (
@@ -495,6 +542,7 @@ function sectionFooter(section: LibraryListSection) {
       emptyText={section.emptyText}
       onRetry={section.onRetry}
       action={section.action}
+      tvMode={tvMode}
     />
   );
 }
@@ -505,7 +553,10 @@ export interface LibraryVirtualizedListProps extends LibraryListOptions {
   refreshing: boolean;
   onRefresh: () => void;
   header: React.ReactElement;
-  renderItem: (item: LibraryContentItem) => React.ReactElement;
+  /** `firstOnTv` marks the list's first content row on Android TV (initial D-pad focus). */
+  renderItem: (item: LibraryContentItem, firstOnTv?: boolean) => React.ReactElement;
+  /** Android TV: fewer sections, no touch hints, no passive focus stops. */
+  tvMode?: boolean;
   /** `paddingBottom` that clears the mini player: pass `useBottomInset()`. */
   bottomInset: number;
   /** Focuses a previewed section when its "show all" link or row is pressed. */
@@ -526,6 +577,7 @@ export function LibraryVirtualizedList({
   collectionPreviewCount,
   gridColumns,
   onShowSection,
+  tvMode = false,
 }: LibraryVirtualizedListProps) {
   const {
     playlists,
@@ -566,7 +618,13 @@ export function LibraryVirtualizedList({
           downloads: downloadsPresentation,
           following: followingPresentation,
         },
-        { filter, previewCount, collectionPreviewCount, gridColumns },
+        {
+          filter,
+          previewCount,
+          collectionPreviewCount,
+          gridColumns,
+          hiddenSections: tvMode ? TV_HIDDEN_SECTIONS : undefined,
+        },
       ),
     [
       playlists,
@@ -587,11 +645,17 @@ export function LibraryVirtualizedList({
       previewCount,
       collectionPreviewCount,
       gridColumns,
+      tvMode,
     ],
   );
+  const firstTvItem = tvMode
+    ? sections.find((section) => section.data.length > 0)?.data[0]
+    : undefined;
   const renderListItem = useCallback(
     ({ item }: { item: LibraryListItem }) => {
-      if (item.kind !== 'show-all') return renderItem(item);
+      if (item.kind !== 'show-all') {
+        return tvMode ? renderItem(item, item === firstTvItem) : renderItem(item);
+      }
       if (onShowSection === undefined) {
         throw new Error(
           `Library section ${item.section} was previewed without an onShowSection handler`,
@@ -606,15 +670,15 @@ export function LibraryVirtualizedList({
         />
       );
     },
-    [onShowSection, renderItem],
+    [firstTvItem, onShowSection, renderItem, tvMode],
   );
   const renderHeader = useCallback(
     ({ section }: { section: LibraryListSection }) => sectionHeader(section, onShowSection),
     [onShowSection],
   );
   const renderFooter = useCallback(
-    ({ section }: { section: LibraryListSection }) => sectionFooter(section),
-    [],
+    ({ section }: { section: LibraryListSection }) => sectionFooter(section, tvMode),
+    [tvMode],
   );
   const contentContainerStyle = useMemo(
     () => [styles.content, { paddingBottom: bottomInset }],
@@ -635,7 +699,8 @@ export function LibraryVirtualizedList({
         <EmptyState
           testID="library-overview-empty"
           title={libraryStrings.library.overviewEmpty}
-          message={libraryStrings.library.overviewEmptyHint}
+          // The hint is about creating and collecting, which the TV does not offer here.
+          message={tvMode ? undefined : libraryStrings.library.overviewEmptyHint}
         />
       }
       refreshControl={

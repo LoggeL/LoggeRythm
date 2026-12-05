@@ -32,7 +32,8 @@ export interface ArtistVirtualizedListProps {
   /** Heading and remote state of the liked block. Only rendered while `liked` is not null. */
   likedHeader: React.ReactElement;
   popularHeader: React.ReactElement;
-  searchHeader: React.ReactElement;
+  /** Heading and field of the song search; null leaves the search off the page (TV). */
+  searchHeader: React.ReactElement | null;
   footer: React.ReactElement;
   renderTrackItem: (item: ArtistTrackListItem) => React.ReactElement;
   /** Optional bottom padding override (e.g. TV overscan inset). */
@@ -63,7 +64,7 @@ export function ArtistVirtualizedList({
   const bottom = useBottomInset();
   const reducedMotion = useReducedMotion();
   const listRef = useRef<SectionList<ArtistTrackListItem, ArtistTrackListSection>>(null);
-  const sectionHeaders = useMemo<Record<ArtistTrackSectionId, React.ReactElement>>(
+  const sectionHeaders = useMemo<Record<ArtistTrackSectionId, React.ReactElement | null>>(
     () => ({
       liked: likedHeader,
       popular: popularHeader,
@@ -105,9 +106,12 @@ export function ArtistVirtualizedList({
     [renderTrackItem],
   );
   const renderSectionHeader = useCallback(
-    ({ section }: { section: ArtistTrackListSection }) => (
-      <View style={styles.sectionHeader}>{sectionHeaders[section.id]}</View>
-    ),
+    ({ section }: { section: ArtistTrackListSection }) => {
+      const sectionHeader = sectionHeaders[section.id];
+      return sectionHeader === null ? null : (
+        <View style={styles.sectionHeader}>{sectionHeader}</View>
+      );
+    },
     [sectionHeaders],
   );
   const paddingBottom = contentPaddingBottom ?? bottom;

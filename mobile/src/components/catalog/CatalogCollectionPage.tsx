@@ -13,7 +13,7 @@ export interface CatalogCollectionPageProps {
    */
   id: string;
   tracks: readonly Track[];
-  /** The `CatalogDetailHero` of the page. */
+  /** The `CatalogDetailHero` of the page. On TV the page hands it its `tv` metrics. */
   hero: React.ReactElement;
   /** Runtime errors and the cached-content notice, between hero and tracks. */
   status?: React.ReactNode;
@@ -27,8 +27,10 @@ export interface CatalogCollectionPageProps {
   renderTrack: (track: Track, index: number) => React.ReactElement;
   /** Optional TV metrics; enables 16:9 side-by-side hero + tracklist split when `tv.isTv` is true. */
   tv?: TvEnvironment;
-  /** Optional bottom inset for the TV hero pane so it clears TV MiniPlayer. */
+  /** Optional bottom inset for the TV hero pane. */
   bottomInset?: number;
+  /** On TV, gives the hero's PlayButton the initial D-pad focus. */
+  tvPlayFocus?: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ export function CatalogCollectionPage({
   renderTrack,
   tv,
   bottomInset,
+  tvPlayFocus,
 }: CatalogCollectionPageProps) {
   const trackHeading =
     trackListTitle !== undefined ? (
@@ -81,7 +84,10 @@ export function CatalogCollectionPage({
             bottomInset !== undefined ? { paddingBottom: bottomInset } : null,
           ]}
         >
-          {hero}
+          {React.cloneElement(
+            hero as React.ReactElement<{ tv?: TvEnvironment; tvPlayFocus?: boolean }>,
+            { tv, tvPlayFocus },
+          )}
           {status}
         </ScrollView>
         <View testID={`${id}-tv-tracks-pane`} style={styles.tvTracksPane}>

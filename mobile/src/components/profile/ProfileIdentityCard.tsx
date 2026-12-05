@@ -15,6 +15,8 @@ export interface ProfileIdentityCardProps {
    * (including the server origin) lives in Account & App.
    */
   compact?: boolean;
+  /** Android TV: an announced avatar is also a D-pad stop; the name beside it says enough. */
+  decorativeAvatar?: boolean;
 }
 
 export interface ProfileAccountDetailsCardProps {
@@ -58,6 +60,7 @@ export function ProfileIdentityCard({
   avatarUri,
   serverOrigin,
   compact = false,
+  decorativeAvatar = false,
 }: ProfileIdentityCardProps) {
   const name = user.display_name?.trim() || user.email;
   if (compact) {
@@ -70,12 +73,12 @@ export function ProfileIdentityCard({
             size={layout.artwork.md}
             shape="round"
             icon="account"
-            accessibilityLabel={name}
+            accessibilityLabel={decorativeAvatar ? undefined : name}
           />
         ) : (
           <View
             testID="profile-avatar"
-            accessible
+            accessible={!decorativeAvatar}
             accessibilityRole="image"
             accessibilityLabel={name}
             style={styles.compactInitials}

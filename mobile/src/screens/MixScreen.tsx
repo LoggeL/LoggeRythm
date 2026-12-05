@@ -44,14 +44,21 @@ export type MixScreenProps = HomeMixRouteParams & TrackCatalogRouteCallbacks;
  * preserves its exact `useAuth -> useQuery -> useState` hook order pinned by
  * `MixScreen.test.tsx`.
  */
-export function MixCollectionTvShell(props: Omit<CatalogCollectionPageProps, 'tv' | 'bottomInset'>) {
+export function MixCollectionTvShell(
+  props: Omit<CatalogCollectionPageProps, 'tv' | 'bottomInset' | 'tvPlayFocus'>,
+) {
   const isFocused = useIsFocused();
   const bottomInset = useBottomInset();
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'mix', active: isFocused, enabled: tv.isTv });
   return (
     <TvFocusScope scope="mix">
-      <CatalogCollectionPage {...props} tv={tv} bottomInset={bottomInset} />
+      <CatalogCollectionPage
+        {...props}
+        tv={tv}
+        bottomInset={bottomInset}
+        tvPlayFocus={tv.isTv && isFocused && props.tracks.length > 0}
+      />
     </TvFocusScope>
   );
 }

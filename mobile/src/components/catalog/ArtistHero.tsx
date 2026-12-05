@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import type { ArtistDetail } from '../../api/types';
 import { strings } from '../../localization';
 import { catalogStrings } from '../../screens/catalogStrings';
+import type { TvEnvironment } from '../../tv';
 import { ActionButton, AppText, IconButton } from '../ui';
 import { CatalogHeroArtwork } from './CatalogCards';
 import { CatalogDetailHero } from './CatalogDetailHero';
@@ -21,6 +22,13 @@ export interface ArtistHeroProps {
   onShare?: () => void;
   /** The pin toggle; shown only for a followed artist (one in the library). */
   pinAction?: React.ReactNode;
+  /**
+   * TV metrics for the narrow hero column of the 16:9 split. TV is for playing:
+   * it shows Play, Shuffle and Follow, but no pin and no share.
+   */
+  tv?: TvEnvironment;
+  /** Give PlayButton the initial D-pad focus (pass only on TV). */
+  preferredPlayFocus?: boolean;
 }
 
 /**
@@ -39,10 +47,14 @@ export function ArtistHero({
   onShuffle,
   onShare,
   pinAction = null,
+  tv,
+  preferredPlayFocus = false,
 }: ArtistHeroProps) {
+  const isTv = tv?.isTv === true;
   return (
     <CatalogDetailHero
       centered
+      tv={tv}
       artwork={<CatalogHeroArtwork uri={artist.picture} round />}
       eyebrow={catalogStrings.artist.typeLabel}
       eyebrowTestID="artist-type-label"
@@ -62,6 +74,7 @@ export function ArtistHero({
         testID: 'artist-play-all',
         accessibilityLabel: catalogStrings.common.play,
         disabled: artist.top.length === 0,
+        hasTVPreferredFocus: preferredPlayFocus || undefined,
         onPress: onPlay,
       }}
       actions={
@@ -79,7 +92,9 @@ export function ArtistHero({
             skeleton="pill"
             padded={false}
             refreshIndicator={false}
-            style={styles.follow}
+            // The TV column is too narrow to share a line: a flexed boundary
+            // would shrink the pill until its label is gone.
+            style={isTv ? styles.tvFollow : styles.follow}
           >
             <ActionButton
               testID="artist-follow-toggle"
@@ -100,11 +115,11 @@ export function ArtistHero({
               variant={following ? 'secondary' : 'primary'}
               icon={following ? 'check' : 'plus'}
               onPress={onToggleFollow}
-              style={styles.followButton}
+              style={isTv ? undefined : styles.followButton}
             />
           </CatalogQueryBoundary>
-          {pinAction}
-          {onShare !== undefined ? (
+          {isTv ? null : pinAction}
+          {!isTv && onShare !== undefined ? (
             <IconButton
               testID="artist-share"
               icon="share-variant"
@@ -128,4 +143,5 @@ export function ArtistHero({
 const styles = StyleSheet.create({
   follow: { flex: 1, minWidth: 0 },
   followButton: { alignSelf: 'flex-start' },
+  tvFollow: { width: '100%', alignItems: 'center' },
 });

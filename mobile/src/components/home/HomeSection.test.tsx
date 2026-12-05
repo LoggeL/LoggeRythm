@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '../../localization';
-import { byTestId, byType, elements, queryByTestId, textContent } from '../../test/render';
+import { byTestId, byType, elements, flatStyle, queryByTestId, textContent } from '../../test/render';
 import { HomeSection, type HomeSectionSkeletonProps } from './HomeSection';
 
 vi.mock('react-native', () => ({
@@ -220,6 +220,26 @@ describe('HomeSection state contract', () => {
     expect(queryByTestId(offline, 'home-section-recently-heard-cached-offline')).not.toBeNull();
     expect(queryByTestId(offline, 'home-section-recently-heard-offline')).toBeNull();
     expect(queryByTestId(offline, 'recent-content')).toBeNull();
+  });
+
+  it('keeps the same alert and retry contract in the low TV notice', () => {
+    const onRetry = vi.fn();
+    const failed = section({ hasData: false, empty: false, error: new Error('down'), onRetry, tvMode: true });
+    const error = byTestId(failed, 'home-section-recently-heard-error');
+    expect(error.props.accessibilityRole).toBe('alert');
+    expect(error.props.accessibilityLiveRegion).toBe('assertive');
+    expect(flatStyle(error.props.style).flexDirection).toBe('row');
+    expect(textContent(error)).toContain(strings.home.sectionLoadFailed);
+    expect(retryControl(failed)?.props.testID).toBe('home-section-recently-heard-retry');
+    (retryControl(failed)?.props.onPress as () => void)();
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    const cached = section({ error: new Error('refresh failed'), tvMode: true });
+    const notice = byTestId(cached, 'home-section-recently-heard-cached-error');
+    expect(notice.props.accessibilityLiveRegion).toBe('polite');
+    expect(flatStyle(notice.props.style).flexDirection).toBe('row');
+    expect(textContent(notice)).toContain(strings.home.cachedRefreshFailed);
+    expect(queryByTestId(cached, 'recent-content')).not.toBeNull();
   });
 
   it('disables the owned retry while a failed refresh is already fetching', () => {

@@ -311,15 +311,11 @@ describe('navigation shell & TV rail integration', () => {
     });
 
     (shell.props.onSelectTab as (tab: string) => void)('SearchTab');
-    expect(mocks.navigate).toHaveBeenCalledWith('Tabs', { screen: 'SearchTab' });
+    expect(mocks.navigate).toHaveBeenCalledWith('Tabs', { screen: 'SearchTab' }, { pop: true });
 
     (shell.props.onOpenNowPlaying as () => void)();
     expect(mocks.pushCheckpoint).toHaveBeenCalledWith('tv-now-playing');
     expect(mocks.navigate).toHaveBeenCalledWith('NowPlaying');
-
-    (shell.props.onOpenQueue as () => void)();
-    expect(mocks.pushCheckpoint).toHaveBeenCalledWith('tv-queue');
-    expect(mocks.navigate).toHaveBeenCalledWith('Queue');
 
     (shell.props.onOpenProfile as () => void)();
     expect(mocks.pushCheckpoint).toHaveBeenCalledWith('tv-profile');

@@ -15,7 +15,7 @@ import { strings } from '../../localization';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { PlaylistArtwork } from '../PlaylistArtwork';
-import { LibraryPinnedGlyph } from './LibraryPins';
+import { LibraryPinnedGlyph, type LibraryEntryFocusProps } from './LibraryPins';
 import {
   AppText,
   Artwork,
@@ -26,7 +26,7 @@ import {
 
 const CHEVRON_SIZE = 22;
 
-interface LibraryRowProps {
+interface LibraryRowProps extends LibraryEntryFocusProps {
   testID: string;
   accessibilityLabel: string;
   onPress: () => void;
@@ -36,6 +36,8 @@ interface LibraryRowProps {
   trailing?: React.ReactNode;
   /** Shows the small pin glyph: the item is also in „Angeheftet“. */
   pinned?: boolean;
+  /** A bordered surface card (a cell of the TV grid) instead of a flat list row. */
+  card?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -52,19 +54,31 @@ export function LibraryRow({
   subtitle,
   trailing,
   pinned = false,
+  card = false,
   style,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibraryRowProps) {
   const focusController = createFocusRingController();
   return (
     <Pressable
       testID={testID}
       focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onFocus={() => focusController.setFocused(true)}
+      onFocus={() => {
+        focusController.setFocused(true);
+        onFocus?.();
+      }}
       onBlur={() => focusController.setFocused(false)}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, style, pressed ? styles.pressed : null]}
+      style={({ pressed }) => [
+        styles.row,
+        card ? styles.card : null,
+        style,
+        pressed ? styles.pressed : null,
+      ]}
     >
       {artwork}
       <View style={styles.copy}>
@@ -79,18 +93,22 @@ export function LibraryRow({
       {trailing ?? (
         <AppIcon name="chevron-right" color={colors.textMuted} size={CHEVRON_SIZE} />
       )}
-      <FocusRingOverlay controller={focusController} borderRadius={radii.md} />
+      <FocusRingOverlay
+        controller={focusController}
+        borderRadius={card ? radii.panel : radii.md}
+      />
     </Pressable>
   );
 }
 
-export interface LibraryPlaylistRowProps {
+export interface LibraryPlaylistRowProps extends LibraryEntryFocusProps {
   playlist: PlaylistSummary;
   apiBase: string;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
   /** Replaces the chevron/badge (e.g. a drag handle while reordering). */
   trailing?: React.ReactNode;
   pinned?: boolean;
+  card?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -100,7 +118,10 @@ export function LibraryPlaylistRow({
   onOpenPlaylist,
   trailing,
   pinned,
+  card,
   style,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibraryPlaylistRowProps) {
   const description = playlist.description?.trim();
   const count = libraryStrings.common.tracks(playlist.track_count);
@@ -144,12 +165,15 @@ export function LibraryPlaylistRow({
         ) : undefined)
       }
       pinned={pinned}
+      card={card}
       style={style}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
     />
   );
 }
 
-export interface LibraryFolderRowProps {
+export interface LibraryFolderRowProps extends LibraryEntryFocusProps {
   folder: PlaylistFolder;
   /** Playlists of the folder that are in the loaded library list. */
   playlistCount: number;
@@ -157,6 +181,7 @@ export interface LibraryFolderRowProps {
   /** Replaces the chevron (e.g. a drag handle while reordering). */
   trailing?: React.ReactNode;
   pinned?: boolean;
+  card?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -167,7 +192,10 @@ export function LibraryFolderRow({
   onOpenFolder,
   trailing,
   pinned,
+  card,
   style,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibraryFolderRowProps) {
   return (
     <LibraryRow
@@ -183,12 +211,15 @@ export function LibraryFolderRow({
       subtitle={folderStrings.playlistCount(playlistCount)}
       trailing={trailing}
       pinned={pinned}
+      card={card}
       style={style}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
     />
   );
 }
 
-export interface LibraryLikedCollectionCardProps {
+export interface LibraryLikedCollectionCardProps extends LibraryEntryFocusProps {
   count: number;
   onOpenPlaylist: (params: LibraryPlaylistRouteParams) => void;
   pinned?: boolean;
@@ -199,11 +230,15 @@ export function LibraryLikedCollectionCard({
   count,
   onOpenPlaylist,
   pinned = false,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibraryLikedCollectionCardProps) {
   return (
     <PressableScale
       testID="library-open-liked"
       focusable
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
       accessibilityRole="button"
       accessibilityLabel={libraryStrings.library.openLiked(count)}
       onPress={() => onOpenPlaylist({ kind: 'liked', name: libraryStrings.library.likedTracks })}
@@ -227,10 +262,11 @@ export function LibraryLikedCollectionCard({
   );
 }
 
-export interface LibraryFollowingRowProps {
+export interface LibraryFollowingRowProps extends LibraryEntryFocusProps {
   artist: ArtistSummary;
   onOpenArtist: (params: LibraryArtistRouteParams) => void;
   pinned?: boolean;
+  card?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -238,7 +274,10 @@ export function LibraryFollowingRow({
   artist,
   onOpenArtist,
   pinned,
+  card,
   style,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibraryFollowingRowProps) {
   return (
     <LibraryRow
@@ -255,15 +294,19 @@ export function LibraryFollowingRow({
       }
       title={artist.name}
       pinned={pinned}
+      card={card}
       style={style}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
     />
   );
 }
 
-export interface LibrarySavedAlbumRowProps {
+export interface LibrarySavedAlbumRowProps extends LibraryEntryFocusProps {
   album: SavedAlbum;
   onOpenAlbum: (params: LibraryAlbumRouteParams) => void;
   pinned?: boolean;
+  card?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -272,7 +315,10 @@ export function LibrarySavedAlbumRow({
   album,
   onOpenAlbum,
   pinned,
+  card,
   style,
+  hasTVPreferredFocus,
+  onFocus,
 }: LibrarySavedAlbumRowProps) {
   return (
     <LibraryRow
@@ -290,7 +336,10 @@ export function LibrarySavedAlbumRow({
       title={album.title}
       subtitle={libraryStrings.library.savedAlbumSubtitle(album.artist, album.track_count)}
       pinned={pinned}
+      card={card}
       style={style}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
     />
   );
 }
@@ -347,6 +396,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: layout.pagePadding,
     paddingVertical: spacing.xs,
+  },
+  card: {
+    borderRadius: radii.panel,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.sm,
   },
   copy: { flex: 1, minWidth: 0, gap: spacing.xxs / 2 },
   likedCard: {

@@ -45,6 +45,7 @@ import { refreshBrowseTree } from '../player/browseTree';
 import { reportPlayerNotice } from '../player/notices';
 import type { QueueContext } from '../player/queueContract';
 import { colors, layout, radii, spacing, typography } from '../theme';
+import { useTvEnvironment } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
 import {
@@ -84,6 +85,8 @@ export interface PromptMixScreenViewProps {
   runtimeError: string | null;
   saving: boolean;
   bottomInset: number;
+  /** Android TV is driven by remote: the examples replace typing, and nothing is saved from here. */
+  isTv?: boolean;
   onChangeInput: (value: string) => void;
   onSubmit: () => void;
   onExample: (example: string) => void;
@@ -105,17 +108,55 @@ function trackKey(track: Track, index: number): string {
   return `${track.id}:${index}`;
 }
 
+function PromptExamples({
+  busy,
+  isTv,
+  onExample,
+}: Pick<PromptMixScreenViewProps, 'onExample'> & { busy: boolean; isTv: boolean }) {
+  const copy = promptMixStrings;
+  return (
+    <>
+      <AppText variant="caption" color="secondary">{copy.examplesLabel}</AppText>
+      <View style={styles.chips}>
+        {copy.examples.map((example, index) => (
+          <FilterChip
+            key={example}
+            testID={`prompt-mix-example-${index}`}
+            label={example}
+            accessibilityLabel={copy.exampleAccessibility(example)}
+            // A disabled chip would drop D-pad focus while the mix loads: on TV it only ignores presses.
+            disabled={busy && !isTv}
+            hasTVPreferredFocus={isTv && index === 0 ? true : undefined}
+            onPress={() => {
+              if (!busy) onExample(example);
+            }}
+          />
+        ))}
+      </View>
+    </>
+  );
+}
+
 function PromptComposer({
   input,
   busy,
+  isTv,
   onChangeInput,
   onSubmit,
   onExample,
 }: Pick<PromptMixScreenViewProps, 'input' | 'onChangeInput' | 'onSubmit' | 'onExample'> & {
   busy: boolean;
+  isTv: boolean;
 }) {
   const copy = promptMixStrings;
   const state = promptInputState(input);
+  if (isTv) {
+    return (
+      <View style={styles.composer}>
+        <PromptExamples busy={busy} isTv onExample={onExample} />
+      </View>
+    );
+  }
   return (
     <View style={styles.composer}>
       <View style={styles.inputBox}>
@@ -152,19 +193,7 @@ function PromptComposer({
           </AppText>
         </View>
       </View>
-      <AppText variant="caption" color="secondary">{copy.examplesLabel}</AppText>
-      <View style={styles.chips}>
-        {copy.examples.map((example, index) => (
-          <FilterChip
-            key={example}
-            testID={`prompt-mix-example-${index}`}
-            label={example}
-            accessibilityLabel={copy.exampleAccessibility(example)}
-            disabled={busy}
-            onPress={() => onExample(example)}
-          />
-        ))}
-      </View>
+      <PromptExamples busy={busy} isTv={false} onExample={onExample} />
       <ActionButton
         testID="prompt-mix-create"
         variant="primary"
@@ -186,6 +215,7 @@ function PromptMixResultHeader({
   notFoundExpanded,
   runtimeError,
   saving,
+  isTv = false,
   onToggleNotFound,
   onPlay,
   onShuffle,
@@ -197,6 +227,7 @@ function PromptMixResultHeader({
   | 'notFoundExpanded'
   | 'runtimeError'
   | 'saving'
+  | 'isTv'
   | 'onToggleNotFound'
   | 'onPlay'
   | 'onShuffle'
@@ -216,7 +247,7 @@ function PromptMixResultHeader({
         {' · '}
         {strings.common.trackCount(result.tracks.length)}
       </AppText>
-      {unmatched.length > 0 ? (
+      {!isTv && unmatched.length > 0 ? (
         <View style={styles.notFound}>
           <Pressable
             testID="prompt-mix-not-found-toggle"
@@ -258,6 +289,7 @@ function PromptMixResultHeader({
           icon="play"
           label={copy.play}
           disabled={empty || busy}
+          hasTVPreferredFocus={isTv && !empty ? true : undefined}
           onPress={onPlay}
         />
         <ActionButton
@@ -277,15 +309,17 @@ function PromptMixResultHeader({
           disabled={busy}
           onPress={onReroll}
         />
-        <ActionButton
-          testID="prompt-mix-save"
-          variant="secondary"
-          icon="playlist-plus"
-          label={copy.saveAsPlaylist}
-          busy={saving}
-          disabled={empty || busy || saving}
-          onPress={onSave}
-        />
+        {isTv ? null : (
+          <ActionButton
+            testID="prompt-mix-save"
+            variant="secondary"
+            icon="playlist-plus"
+            label={copy.saveAsPlaylist}
+            busy={saving}
+            disabled={empty || busy || saving}
+            onPress={onSave}
+          />
+        )}
       </View>
       {runtimeError !== null ? (
         <InlineNotice
@@ -308,6 +342,7 @@ export function PromptMixScreenView(props: PromptMixScreenViewProps) {
     failure,
     rerolling,
     bottomInset,
+    isTv = false,
     onChangeInput,
     onSubmit,
     onExample,
@@ -333,6 +368,7 @@ export function PromptMixScreenView(props: PromptMixScreenViewProps) {
       <PromptComposer
         input={input}
         busy={busy}
+        isTv={isTv}
         onChangeInput={onChangeInput}
         onSubmit={onSubmit}
         onExample={onExample}
@@ -411,6 +447,7 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
   const scope = musicCacheScope(getCurrentApiBase(), user.id);
   const queryClient = useQueryClient();
   const bottomInset = useBottomInset();
+  const tv = useTvEnvironment();
   const copy = promptMixStrings;
 
   const [input, setInput] = useState('');
@@ -503,6 +540,7 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
         runtimeError={runtimeError}
         saving={save.isPending}
         bottomInset={bottomInset}
+        isTv={tv.isTv}
         onChangeInput={setInput}
         onSubmit={() => run({ prompt: input.trim(), reroll: false })}
         onExample={(example) => {

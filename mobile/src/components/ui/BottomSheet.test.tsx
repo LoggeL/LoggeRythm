@@ -83,6 +83,7 @@ vi.mock('react-native', () => ({
     timing: mocks.timing,
   },
   Modal: 'Modal',
+  Platform: { OS: 'android', isTV: false },
   PanResponder: {
     create: (config: unknown) => {
       mocks.panConfig = config;

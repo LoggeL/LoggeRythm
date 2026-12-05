@@ -1,11 +1,17 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, type TextStyle } from 'react-native';
 import { strings } from '../../localization';
 import { accountStrings } from '../../screens/accountStrings';
 import { colors, elevation, layout, radii, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { AppText, Artwork, PressableScale } from '../ui';
-import { RADIO_PLAY_DISC, RADIO_TILE_WIDTH, RADIO_WIDE_HEIGHT, RADIO_WIDE_WIDTH } from './radioLayout';
+import {
+  RADIO_COMPACT_HEIGHT,
+  RADIO_PLAY_DISC,
+  RADIO_TILE_WIDTH,
+  RADIO_WIDE_HEIGHT,
+  RADIO_WIDE_WIDTH,
+} from './radioLayout';
 
 export interface RadioStationCardProps {
   testID: string;
@@ -23,6 +29,17 @@ export interface RadioStationCardProps {
   /** Whether playback is actively running (only meaningful when `onAir` is true). */
   onAirPlaying?: boolean;
   onPress: () => void;
+  /**
+   * Android TV mood radios: a low card of this width with the play disc and the
+   * title only, so all of them fit side by side.
+   */
+  compactWidth?: number;
+  /** What the compact card prints; the spoken name stays `title`. */
+  compactLabel?: string;
+  /** Title type override of the compact card (TV scale). */
+  titleStyle?: TextStyle;
+  hasTVPreferredFocus?: boolean;
+  onFocus?: () => void;
 }
 
 function PlayDisc({
@@ -67,6 +84,11 @@ export function RadioStationCard({
   onAir = false,
   onAirPlaying = true,
   onPress,
+  compactWidth,
+  compactLabel,
+  titleStyle,
+  hasTVPreferredFocus,
+  onFocus,
 }: RadioStationCardProps) {
   const wide = variant === 'mood';
   const activelyPlaying = onAir && onAirPlaying;
@@ -88,6 +110,8 @@ export function RadioStationCard({
     <PressableScale
       testID={testID}
       focusable={!blocked}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+      onFocus={onFocus}
       accessibilityRole="button"
       accessibilityLabel={strings.radio.startStation(title)}
       accessibilityHint={
@@ -101,11 +125,22 @@ export function RadioStationCard({
       disabled={blocked}
       onPress={busy ? undefined : onPress}
       style={[
-        wide ? styles.wide : styles.tile,
+        compactWidth !== undefined
+          ? [styles.compact, { width: compactWidth }]
+          : wide
+            ? styles.wide
+            : styles.tile,
         activelyPlaying ? styles.onAir : pausedOnAir ? styles.onAirPaused : null,
       ]}
     >
-      {wide ? (
+      {compactWidth !== undefined ? (
+        <>
+          <PlayDisc busy={busy} onAir={onAir} playing={onAirPlaying} />
+          <AppText variant="bodyStrong" numberOfLines={2} style={[styles.compactTitle, titleStyle]}>
+            {compactLabel ?? title}
+          </AppText>
+        </>
+      ) : wide ? (
         <>
           <Artwork uri={cover} size={layout.artwork.lg} icon="radio" />
           <View style={styles.wideCopy}>
@@ -155,6 +190,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   wideCopy: { flex: 1, minWidth: 0, gap: spacing.xxs / 2 },
+  compact: {
+    minHeight: RADIO_COMPACT_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    padding: spacing.xs,
+    borderRadius: radii.panel,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+  },
+  compactTitle: { flex: 1, minWidth: 0 },
   onAir: { borderColor: colors.accent, backgroundColor: colors.accentSubtle },
   onAirPaused: { borderColor: colors.border, backgroundColor: colors.surfaceElevated },
   disc: {

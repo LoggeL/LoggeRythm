@@ -111,4 +111,26 @@ describe('radio shelves on Entdecken', () => {
     expect(onAirMock.useOnAirStation).toHaveBeenCalled();
     onAirMock.useOnAirStation.mockReturnValue(null);
   });
+
+  it('hands the TV entry focus and card width to the first mood radio only', () => {
+    const radio = {
+      ...radioState(null),
+      moods: [{ tag: 'chill' }, { tag: 'focus' }],
+    } as unknown as RadioStations;
+    const entryFocus = { hasTVPreferredFocus: true, onFocus: vi.fn() };
+    const tree = MoodStationsSection({
+      radio,
+      railStyle: null,
+      gutterStyle: null,
+      entryFocus,
+      compactWidth: 154,
+    });
+    const card = (testID: string) =>
+      elements(tree).find((element) => element.props.testID === testID)!.props;
+
+    expect(card('radio-mood-chill').hasTVPreferredFocus).toBe(true);
+    expect(card('radio-mood-chill').compactWidth).toBe(154);
+    expect(card('radio-mood-focus').hasTVPreferredFocus).toBeUndefined();
+    expect(card('radio-mood-focus').compactWidth).toBe(154);
+  });
 });

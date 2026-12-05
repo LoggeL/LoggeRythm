@@ -380,7 +380,7 @@ describe('MiniPlayer', () => {
     });
   });
 
-  it('adapts to Android TV with D-Pad focusability, checkpoint push, and disabled touch swipe', () => {
+  it('renders nothing on Android TV, where the navigation rail shows what is playing', () => {
     harness.tv = {
       isTv: true,
       isWidescreen: true,
@@ -393,19 +393,7 @@ describe('MiniPlayer', () => {
         caption: { fontSize: 14, lineHeight: 20, fontWeight: '400' },
       },
     };
-    const rendered = MiniPlayer({ hasTabBar: false });
-    const bar = byTestId(rendered, 'mini-player');
-    expect(bar.props.onMoveShouldSetResponderCapture).toBeUndefined();
-    expect(queryByTestId(rendered, 'mini-player-bottom-shield')).toBeNull();
-
-    const open = byTestId(rendered, 'mini-player-open');
-    expect(open.props.focusable).toBe(true);
-    expect(byTestId(rendered, 'mini-player-play-pause').props.focusable).toBe(true);
-    expect(byTestId(rendered, 'mini-player-next').props.focusable).toBe(true);
-
-    (open.props.onPress as () => void)();
-    expect(harness.pushCheckpoint).toHaveBeenCalledWith('mini-player');
-    expect(harness.navigate).toHaveBeenCalledWith('NowPlaying');
+    expect(MiniPlayer({ hasTabBar: false })).toBeNull();
   });
 
   it('hides the device selector for a single device and shows it for >1 devices, remote playback, or an active Jam', () => {

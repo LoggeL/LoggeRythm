@@ -315,7 +315,8 @@ function QueueTool({
 
 /**
  * Queue commands. Shuffle lives only on the Now Playing transport, so the
- * queue offers "clear upcoming" and "save as playlist" here.
+ * queue offers "clear upcoming" and "save as playlist" here. Android TV has no
+ * "save as playlist": naming the playlist needs typing.
  */
 export function QueueSurfaceTools({
   busy,
@@ -323,12 +324,14 @@ export function QueueSurfaceTools({
   onClearUpcoming,
   saveDisabled,
   onSaveAsPlaylist,
+  isTv = false,
 }: {
   busy: boolean;
   clearDisabled: boolean;
   onClearUpcoming: () => void;
   saveDisabled: boolean;
   onSaveAsPlaylist: () => void;
+  isTv?: boolean;
 }) {
   return (
     <View testID="queue-tools" style={styles.tools}>
@@ -342,16 +345,18 @@ export function QueueSurfaceTools({
         disabled={clearDisabled}
         onPress={onClearUpcoming}
       />
-      <QueueTool
-        testID="queue-save-playlist"
-        icon="playlist-plus"
-        label={queueSaveStrings.toolLabel}
-        accessibilityLabel={queueSaveStrings.toolLabel}
-        accessibilityHint={queueSaveStrings.toolHint}
-        busy={false}
-        disabled={saveDisabled}
-        onPress={onSaveAsPlaylist}
-      />
+      {isTv ? null : (
+        <QueueTool
+          testID="queue-save-playlist"
+          icon="playlist-plus"
+          label={queueSaveStrings.toolLabel}
+          accessibilityLabel={queueSaveStrings.toolLabel}
+          accessibilityHint={queueSaveStrings.toolHint}
+          busy={false}
+          disabled={saveDisabled}
+          onPress={onSaveAsPlaylist}
+        />
+      )}
     </View>
   );
 }
@@ -854,11 +859,12 @@ export function QueueSurface({
   );
 
   // TvShellLayout already applies the 5% TV overscan margins around RootStack.
+  // Header, tools and banners bring their own page gutter, as on the phone.
   const surfacePadding = !embedded && tv.isTv
     ? {
         paddingTop: spacing.sm,
-        paddingBottom: spacing.sm,
-        paddingHorizontal: tv.contentPaddingHorizontal,
+        // The list runs to the screen edge; its content ends with the overscan margin.
+        paddingBottom: 0,
       }
     : queueSurfacePadding(embedded, insets.top, insets.bottom);
 
@@ -893,6 +899,7 @@ export function QueueSurface({
         onSaveAsPlaylist={() =>
           setSaveSnapshot(queueTracksToSave(rows, queue.activeIndex))
         }
+        isTv={tv.isTv}
       />
       {saveSnapshot !== null ? (
         <QueueSaveSheets
@@ -969,7 +976,11 @@ export function QueueSurface({
               onScroll={drag.onScroll}
               scrollEventThrottle={16}
               onContentSizeChange={drag.onContentSizeChange}
-              contentContainerStyle={rows.length === 0 ? styles.emptyList : styles.list}
+              contentContainerStyle={
+                rows.length === 0
+                  ? styles.emptyList
+                  : [styles.list, !embedded && tv.isTv ? { paddingBottom: tv.overscan.bottom + layout.scrollEndGap } : null]
+              }
               ListEmptyComponent={listEmpty}
               renderSectionHeader={renderSectionHeader}
               renderItem={renderItem}

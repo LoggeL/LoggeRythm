@@ -52,10 +52,10 @@ interface ShelfCardProps extends TvFocusProps {
   /** play starts the shelf directly (button); open navigates to its detail (link). */
   action?: 'play' | 'open';
   onPress: () => void;
-  /** Optional square card size override for 16:9 Android TV. */
-  cardSize?: number;
   titleStyle?: TextStyle;
   subtitleStyle?: TextStyle;
+  /** Lines of the subtitle before it truncates (2 on TV). */
+  subtitleLines?: number;
 }
 
 /**
@@ -67,9 +67,9 @@ export function HomeShelfCard({
   testID,
   action = 'play',
   onPress,
-  cardSize = CARD_SIZE,
   titleStyle,
   subtitleStyle,
+  subtitleLines = 1,
   focusable,
   hasTVPreferredFocus,
   onFocus,
@@ -78,7 +78,6 @@ export function HomeShelfCard({
   focusedStyle,
 }: ShelfCardProps) {
   const cover = shelf.cover || shelf.tracks.find((track) => track.cover)?.cover;
-  const cardStyle = cardSize === CARD_SIZE ? styles.card : [styles.card, { width: cardSize }];
   return (
     <PressableScale
       testID={testID}
@@ -95,10 +94,10 @@ export function HomeShelfCard({
       focused={focused}
       focusedStyle={focusedStyle}
       onPress={onPress}
-      style={cardStyle}
+      style={styles.card}
     >
       <View>
-        <Artwork uri={cover} size={cardSize} icon="playlist-music" />
+        <Artwork uri={cover} size={CARD_SIZE} icon="playlist-music" />
         {action === 'play' ? (
           <View testID={`${testID}-play`} accessible={false} style={styles.playDisc}>
             <AppIcon name="play" color={colors.textPrimary} size={22} />
@@ -107,7 +106,12 @@ export function HomeShelfCard({
       </View>
       <View style={styles.copy}>
         <AppText variant="bodyStrong" numberOfLines={2} style={titleStyle}>{shelf.title}</AppText>
-        <AppText variant="callout" color="secondary" numberOfLines={1} style={subtitleStyle}>
+        <AppText
+          variant="callout"
+          color="secondary"
+          numberOfLines={subtitleLines}
+          style={subtitleStyle}
+        >
           {shelf.subtitle || strings.common.trackCount(shelf.tracks.length)}
         </AppText>
       </View>

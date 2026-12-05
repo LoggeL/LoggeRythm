@@ -42,6 +42,8 @@ interface SearchResultsInput {
   libraryTrackIds: ReadonlySet<string>;
   /** Full library tracks shown above; enables ISRC/recording dedupe across releases. */
   libraryTracks?: readonly Track[];
+  /** Android TV: no result tabs, so the „all" view is longer. */
+  tvMode?: boolean;
 }
 
 interface OwnedQuery<Key extends string> {
@@ -51,8 +53,13 @@ interface OwnedQuery<Key extends string> {
   retry: () => void;
 }
 
-function limited<T>(items: readonly T[], tab: SearchTab, entity: SearchEntity): readonly T[] {
-  const limit = resultLimit(tab, entity);
+function limited<T>(
+  items: readonly T[],
+  tab: SearchTab,
+  entity: SearchEntity,
+  tvMode: boolean,
+): readonly T[] {
+  const limit = resultLimit(tab, entity, tvMode);
   if (limit === undefined || items.length <= limit) return items;
   return items.slice(0, limit);
 }
@@ -71,6 +78,7 @@ export function useSearchResults({
   locale,
   libraryTrackIds,
   libraryTracks,
+  tvMode = false,
 }: SearchResultsInput) {
   const wanted = useMemo(() => wantedSearchEntities(tab), [tab]);
 
@@ -105,15 +113,30 @@ export function useSearchResults({
     () => withoutLibraryTracks(foundTracks, libraryTrackIds, libraryTracks),
     [foundTracks, libraryTrackIds, libraryTracks],
   );
-  const shownTracks = useMemo(() => limited(tracks, tab, 'track'), [tab, tracks]);
+  const shownTracks = useMemo(
+    () => limited(tracks, tab, 'track', tvMode),
+    [tab, tracks, tvMode],
+  );
   const albums = albumsQuery.data ?? EMPTY_ALBUMS;
   const artists = artistsQuery.data ?? EMPTY_ARTISTS;
   const playlists = playlistsQuery.data ?? EMPTY_PLAYLISTS;
-  const shownAlbums = useMemo(() => limited(albums, tab, 'album'), [albums, tab]);
-  const shownArtists = useMemo(() => limited(artists, tab, 'artist'), [artists, tab]);
-  const shownPlaylists = useMemo(() => limited(playlists, tab, 'playlist'), [playlists, tab]);
+  const shownAlbums = useMemo(
+    () => limited(albums, tab, 'album', tvMode),
+    [albums, tab, tvMode],
+  );
+  const shownArtists = useMemo(
+    () => limited(artists, tab, 'artist', tvMode),
+    [artists, tab, tvMode],
+  );
+  const shownPlaylists = useMemo(
+    () => limited(playlists, tab, 'playlist', tvMode),
+    [playlists, tab, tvMode],
+  );
   const profiles = profilesQuery.data ?? EMPTY_PROFILES;
-  const shownProfiles = useMemo(() => limited(profiles, tab, 'profile'), [profiles, tab]);
+  const shownProfiles = useMemo(
+    () => limited(profiles, tab, 'profile', tvMode),
+    [profiles, tab, tvMode],
+  );
 
   const trackPlayRequest = useMemo(
     () => shownTracks.map(({ id, artist, title }) => ({ id, artist, title })),

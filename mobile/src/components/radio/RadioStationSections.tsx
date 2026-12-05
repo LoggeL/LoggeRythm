@@ -1,5 +1,12 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  ScrollView,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 import { trackArtistLabel } from '../../api/trackArtists';
 import { strings } from '../../localization';
 import { layout, spacing } from '../../theme';
@@ -29,6 +36,13 @@ interface StationShelfProps {
   railStyle: StyleProp<ViewStyle>;
   /** Horizontal page gutter for the shelf's start-failure banner. */
   gutterStyle: StyleProp<ViewStyle>;
+  /** TV initial D-pad focus, applied to the shelf's first station. */
+  entryFocus?: StationEntryFocus;
+}
+
+export interface StationEntryFocus {
+  hasTVPreferredFocus?: boolean;
+  onFocus: () => void;
 }
 
 function stationState(radio: RadioStations, key: string) {
@@ -77,7 +91,12 @@ export function OnAirStationStatus({ style }: { style: StyleProp<ViewStyle> }) {
 }
 
 /** "Für dich gemacht": track radios seeded from the listener's recent plays. */
-export function PersonalStationsSection({ radio, railStyle, gutterStyle }: StationShelfProps) {
+export function PersonalStationsSection({
+  radio,
+  railStyle,
+  gutterStyle,
+  entryFocus,
+}: StationShelfProps) {
   const onAir = useOnAirStation();
   const onAirPlaying = onAir?.playing ?? false;
   return (
@@ -98,8 +117,9 @@ export function PersonalStationsSection({ radio, railStyle, gutterStyle }: Stati
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={railStyle}
       >
-        {radio.personal.map(({ id, track }) => (
+        {radio.personal.map(({ id, track }, index) => (
           <RadioStationCard
+            {...(index === 0 ? entryFocus : undefined)}
             key={id}
             testID={`radio-personal-${id}`}
             title={track.title}
@@ -118,7 +138,18 @@ export function PersonalStationsSection({ radio, railStyle, gutterStyle }: Stati
 }
 
 /** "Stimmungs-Radios": fixed mood stations, resolved only when one is started. */
-export function MoodStationsSection({ radio, railStyle, gutterStyle }: StationShelfProps) {
+export function MoodStationsSection({
+  radio,
+  railStyle,
+  gutterStyle,
+  entryFocus,
+  compactWidth,
+  titleStyle,
+}: StationShelfProps & {
+  /** Android TV: low cards of this width, all moods side by side. */
+  compactWidth?: number;
+  titleStyle?: TextStyle;
+}) {
   const onAir = useOnAirStation();
   const onAirPlaying = onAir?.playing ?? false;
   return (
@@ -130,13 +161,18 @@ export function MoodStationsSection({ radio, railStyle, gutterStyle }: StationSh
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={railStyle}
       >
-        {radio.moods.map((mood) => {
+        {radio.moods.map((mood, index) => {
           const key = radioStationKey.mood(mood.tag);
           return (
             <RadioStationCard
+              {...(index === 0 ? entryFocus : undefined)}
+              compactWidth={compactWidth}
+              titleStyle={titleStyle}
               key={mood.tag}
               testID={`radio-mood-${mood.tag}`}
               title={strings.radio.moods[mood.tag].title}
+              // Under "Stimmungs-Radios" the mood's name is enough and never breaks mid-word.
+              compactLabel={strings.home.moods[mood.tag]}
               variant="mood"
               cover=""
               {...stationState(radio, key)}

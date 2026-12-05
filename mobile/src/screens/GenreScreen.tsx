@@ -99,39 +99,59 @@ export default function GenreScreen(props: GenreScreenProps) {
     );
   };
 
+  const playable = detail !== undefined && detail.tracks.length > 0;
+  const trackCountLine = detail !== undefined ? (
+    <AppText variant="callout" color="secondary">
+      {catalogStrings.common.tracks(detail.tracks.length)}
+    </AppText>
+  ) : null;
+
+  // The compact row (cover beside copy) has no room in the TV hero column, so
+  // TV uses the stacked hero of the other detail pages.
+  const hero = tv.isTv ? (
+    <CatalogDetailHero
+      tv={tv}
+      artwork={<CatalogHeroArtwork uri={genrePicture} />}
+      title={genreName}
+      titleTestID="genre-title"
+      play={{
+        testID: 'genre-play-all',
+        accessibilityLabel: catalogStrings.common.playAll,
+        disabled: !playable,
+        hasTVPreferredFocus: isFocused && playable ? true : undefined,
+        onPress: () => startGenrePlayback(0, 'context'),
+      }}
+    >
+      {trackCountLine}
+    </CatalogDetailHero>
+  ) : (
+    <CatalogDetailHero
+      artwork={<CatalogHeroArtwork uri={genrePicture} compact />}
+      actions={
+        <PlayButton
+          testID="genre-play-all"
+          size="lg"
+          accessibilityLabel={catalogStrings.common.playAll}
+          disabled={!playable}
+          onPress={() => startGenrePlayback(0, 'context')}
+        />
+      }
+    >
+      <AppText
+        testID="genre-title"
+        accessibilityRole="header"
+        variant="title"
+        numberOfLines={2}
+      >
+        {genreName}
+      </AppText>
+      {trackCountLine}
+    </CatalogDetailHero>
+  );
+
   const heroBlock = (
     <View style={styles.heroBlock}>
-      {genreName ? <CatalogDetailHero
-        artwork={<CatalogHeroArtwork uri={genrePicture} compact={!tv.isTv} />}
-        actions={
-          <PlayButton
-            testID="genre-play-all"
-            size="lg"
-            accessibilityLabel={catalogStrings.common.playAll}
-            disabled={detail === undefined || detail.tracks.length === 0}
-            hasTVPreferredFocus={
-              tv.isTv && isFocused && detail !== undefined && detail.tracks.length > 0
-                ? true
-                : undefined
-            }
-            onPress={() => startGenrePlayback(0, 'context')}
-          />
-        }
-      >
-        <AppText
-          testID="genre-title"
-          accessibilityRole="header"
-          variant={tv.isTv ? 'hero' : 'title'}
-          numberOfLines={2}
-        >
-          {genreName}
-        </AppText>
-        {detail !== undefined ? (
-          <AppText variant="callout" color="secondary">
-            {catalogStrings.common.tracks(detail.tracks.length)}
-          </AppText>
-        ) : null}
-      </CatalogDetailHero> : <CatalogPageGate id="genre" variant="compact" hasData={false} {...catalogQueryFlags(genre)}
+      {genreName ? hero : <CatalogPageGate id="genre" variant="compact" hasData={false} {...catalogQueryFlags(genre)}
         loadingLabel={catalogStrings.genre.loading} onRetry={refetch} />}
       <CatalogRuntimeError id="genre" message={runtimeError} />
       {genreName ? (
@@ -186,7 +206,6 @@ export default function GenreScreen(props: GenreScreenProps) {
           renderItem={(album) => (
             <CatalogAlbumCard
               album={album}
-              cardSize={tv.isTv ? tv.cardSize : undefined}
               testID={`genre-album-${catalogTestIdSegment(album.id)}`}
               onPress={() => props.onOpenAlbum({ albumId: album.id, title: album.title })}
             />
@@ -208,7 +227,6 @@ export default function GenreScreen(props: GenreScreenProps) {
           renderItem={(artist) => (
             <CatalogArtistCard
               artist={artist}
-              cardSize={tv.isTv ? tv.cardSize : undefined}
               testID={`genre-artist-${catalogTestIdSegment(artist.id)}`}
               onPress={() => props.onOpenArtist({ artistId: artist.id, name: artist.name })}
             />

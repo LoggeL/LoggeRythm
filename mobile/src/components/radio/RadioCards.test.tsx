@@ -83,6 +83,34 @@ describe('Radio query-state presentation', () => {
     expect(onPress).toHaveBeenCalledOnce();
   });
 
+  it('draws the compact TV card as play disc and title, keeping entry focus', () => {
+    const onFocus = vi.fn();
+    const tree = RadioStationCard({
+      testID: 'radio-mood-chill',
+      title: strings.radio.moods.chill.title,
+      cover: '',
+      variant: 'mood',
+      busy: false,
+      blocked: false,
+      onPress: vi.fn(),
+      compactWidth: 154,
+      compactLabel: strings.home.moods.chill,
+      hasTVPreferredFocus: true,
+      onFocus,
+    });
+    const card = byTestId(tree, 'radio-mood-chill');
+
+    expect(card?.props.hasTVPreferredFocus).toBe(true);
+    expect(card?.props.onFocus).toBe(onFocus);
+    expect(elements(tree).some((element) => element.props.children === strings.radio.badge))
+      .toBe(false);
+    expect(elements(tree).some((element) => element.type === 'Image')).toBe(false);
+    expect(elements(tree).some((element) => element.props.children === strings.home.moods.chill))
+      .toBe(true);
+    expect(card?.props.accessibilityLabel)
+      .toBe(strings.radio.startStation(strings.radio.moods.chill.title));
+  });
+
   it('renders no subtitle line when a station has none', () => {
     const tree = RadioStationCard({
       testID: 'radio-genre-9',

@@ -22,8 +22,6 @@ const mocks = vi.hoisted(() => ({
     gridGap: 14,
   },
   useTvFocusReturn: vi.fn(),
-  pushCheckpoint: vi.fn(),
-  popAndRestore: vi.fn(),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -60,10 +58,6 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 vi.mock('../tv', () => ({
   TvFocusScope: 'TvFocusScope',
-  tvFocusRegistry: {
-    pushCheckpoint: mocks.pushCheckpoint,
-    popAndRestore: mocks.popAndRestore,
-  },
   useTvEnvironment: () => mocks.tvEnv,
   useTvFocusReturn: mocks.useTvFocusReturn,
 }));
@@ -81,6 +75,9 @@ vi.mock('../components/profile/StorageCachePanel', () => ({ default: 'StorageCac
 vi.mock('../components/profile/LanguageSelector', () => ({ default: 'LanguageSelector' }));
 vi.mock('../components/profile/PasskeysPanel', () => ({ PasskeysSection: 'PasskeysSection' }));
 vi.mock('../components/profile/PrivacySettingsPanel', () => ({ default: 'PrivacySettingsPanel' }));
+vi.mock('../components/profile/PrivateSessionSetting', () => ({
+  PrivateSessionTvSetting: 'PrivateSessionTvSetting',
+}));
 vi.mock('../components/profile/GoogleLinkPanel', () => ({ GoogleLinkSection: 'GoogleLinkSection' }));
 vi.mock('../components/profile/AndroidUpdateCard', () => ({ default: 'AndroidUpdateCard' }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
@@ -223,18 +220,10 @@ describe('thematic profile settings screens', () => {
     expect(mocks.persistProfileUpdate).toHaveBeenCalledOnce();
   });
 
-  it('preserves the full account deletion confirmation, error recovery, pending dismissal lock, and TV focus checkpoints', async () => {
-    mocks.tvEnv = {
-      isTv: true,
-      overscan: { top: 27, right: 48, bottom: 27, left: 48 },
-      contentPaddingHorizontal: 28,
-      gridGap: 16,
-    };
-
+  it('preserves the full account deletion confirmation, error recovery and pending dismissal lock', async () => {
     const opening = renderAccountApp(false, false, null);
     expect(expandTree(opening.tree).find((el) => el.type === 'BottomSheet')?.props.visible).toBe(false);
     (byTestId(opening.tree, 'profile-delete').props.onPress as () => void)();
-    expect(mocks.pushCheckpoint).toHaveBeenCalledWith('profile-delete');
     expect(opening.setError).toHaveBeenCalledExactlyOnceWith(null);
     expect(opening.setConfirming).toHaveBeenCalledExactlyOnceWith(true);
     expect(mocks.deleteAccount).not.toHaveBeenCalled();
@@ -244,7 +233,6 @@ describe('thematic profile settings screens', () => {
     (byTestId(cancelling.tree, 'profile-delete-cancel').props.onPress as () => void)();
     expect(cancelling.setError).toHaveBeenCalledExactlyOnceWith(null);
     expect(cancelling.setConfirming).toHaveBeenCalledExactlyOnceWith(false);
-    expect(mocks.popAndRestore).toHaveBeenCalledOnce();
 
     mocks.useState.mockReset();
     mocks.deleteAccount.mockRejectedValueOnce(new Error('last admin policy'));
@@ -272,7 +260,7 @@ describe('thematic profile settings screens', () => {
     expect(pending.setConfirming).not.toHaveBeenCalled();
   });
 
-  it('renders 2-column TV layouts with dedicated TvFocusScopes and focus return across all three settings screens', () => {
+  it('renders one TV column with dedicated TvFocusScopes and focus return across all three settings screens', () => {
     mocks.tvEnv = {
       isTv: true,
       overscan: { top: 27, right: 48, bottom: 27, left: 48 },
@@ -282,16 +270,31 @@ describe('thematic profile settings screens', () => {
 
     const playbackNodes = expandTree(PlaybackSettingsScreen());
     expect(playbackNodes.some((el) => el.type === 'TvFocusScope' && el.props.scope === 'profile-playback')).toBe(true);
-    expect(playbackNodes.some((el) => el.props.testID === 'profile-playback-screen-tv-columns')).toBe(true);
+    expect(playbackNodes.some((el) => el.props.testID === 'profile-playback-screen-tv-list')).toBe(true);
+    expect(playbackNodes.some((el) => el.type === 'AutoplayPanel')).toBe(true);
+    expect(playbackNodes.some((el) => el.type === 'AutoResumeHeadphonesPanel')).toBe(false);
+    expect(playbackNodes.some((el) => el.type === 'HiddenItemsPanel')).toBe(false);
     expect(playbackNodes.some((el) => el.type === ProfileSettingsTvFocusEffect)).toBe(true);
 
     const devicesNodes = expandTree(DevicesStorageSettingsScreen());
     expect(devicesNodes.some((el) => el.type === 'TvFocusScope' && el.props.scope === 'profile-devices-storage')).toBe(true);
-    expect(devicesNodes.some((el) => el.props.testID === 'profile-devices-storage-screen-tv-columns')).toBe(true);
+    expect(devicesNodes.some((el) => el.props.testID === 'profile-devices-storage-screen-tv-list')).toBe(true);
+    expect(devicesNodes.some((el) => el.type === 'ConnectSettingsPanel')).toBe(true);
+    expect(devicesNodes.some((el) => el.type === 'StorageCachePanel')).toBe(false);
 
     const accountNodes = expandTree(renderAccountApp(false, false, null).tree);
     expect(accountNodes.some((el) => el.type === 'TvFocusScope' && el.props.scope === 'profile-account-app')).toBe(true);
-    expect(accountNodes.some((el) => el.props.testID === 'profile-account-app-screen-tv-columns')).toBe(true);
+    expect(accountNodes.some((el) => el.props.testID === 'profile-account-app-screen-tv-list')).toBe(true);
+    expect(accountNodes.find((el) => el.type === 'LanguageSelector')?.props.tvPreferredFocus).toBe(true);
+    expect(accountNodes.find((el) => el.type === 'AndroidUpdateCard')?.props.tv).toBe(true);
+    expect(accountNodes.some((el) => el.type === 'PrivateSessionTvSetting')).toBe(true);
+    for (const hidden of [
+      'ProfileAccountDetailsCard', 'ProfileEditForm', 'PasskeysSection', 'GoogleLinkSection',
+      'PrivacySettingsPanel', 'ReleaseNotificationsPanel',
+    ]) {
+      expect(accountNodes.some((el) => el.type === hidden)).toBe(false);
+    }
+    expect(accountNodes.some((el) => el.props.testID === 'profile-delete')).toBe(false);
 
     mocks.isFocused = false;
     expect(ProfileSettingsTvFocusEffect({ scope: 'profile-playback' })).toBeNull();

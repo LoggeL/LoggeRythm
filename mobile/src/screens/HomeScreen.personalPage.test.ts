@@ -36,7 +36,13 @@ describe('HomeScreen is the personal page', () => {
 
   it('registers TV fallback focus targets, gates preferredFocus on isFocused, and avoids unmatched checkpoint pushes', () => {
     expect(homeSource).toContain('tvFocusRegistry.register(');
-    expect(homeSource).toContain('tv.isTv && isFocused && requestedFocusKey === chipTestId');
+    expect(homeSource).toContain('const focusPrimary = tv.isTv && isFocused && primaryFocusRequested;');
     expect(homeSource).not.toContain('pushCheckpoint(');
+  });
+
+  it('gives TV focus to something playable instead of a mood chip row', () => {
+    expect(homeSource).toContain('{tv.isTv ? null : (');
+    expect(homeSource).toContain('hasTVPreferredFocus={focusPrimary && index === 0 ? true : undefined}');
+    expect(homeSource).toContain('preferFirstCard={focusPrimary && noHistory}');
   });
 });

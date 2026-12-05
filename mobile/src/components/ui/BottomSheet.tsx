@@ -15,6 +15,7 @@ import { useBackHandler } from '../../hooks/useBackHandler';
 import { triggerHaptic } from '../../hooks/useHaptics';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { colors, elevation, metrics, radii, spacing, typography } from '../../theme';
+import { isTvMode } from '../../tv/tvEnvironment';
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -171,6 +172,9 @@ export function BottomSheet({
             testID={testID ? `${testID}-scrim` : undefined}
             accessibilityRole="button"
             accessibilityLabel={closeLabel}
+            // On a TV an accessible view takes the D-pad focus despite
+            // focusable={false}, and nothing lies beyond a full-screen scrim.
+            accessible={!isTvMode()}
             focusable={false}
             onPress={onClose}
             style={styles.scrim}

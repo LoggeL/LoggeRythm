@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Slider from '@react-native-community/slider';
-import { triggerHaptic } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
 import { useEffectiveProgress } from '../../connect/effectivePlaybackState';
-import { colors, elevation, metrics, radii, spacing } from '../../theme';
-import { TvFocusable } from '../../tv';
-import AppIcon from '../AppIcon';
+import { colors, metrics, spacing } from '../../theme';
 import { AppText, IconButton, PlayButton } from '../ui';
 import {
   unexpectedAudioMetaErrorMessage,
@@ -28,12 +25,6 @@ export interface NowPlayingTransportProps {
   testIDPrefix?: string;
   leadingControl?: ReactNode;
   trailingControl?: ReactNode;
-  /** Strictly TV-only initial D-Pad focus preference for the primary Play/Pause button. */
-  tvPreferredPlayFocus?: boolean;
-  /** Optional `TvFocusRegistry` focus key registered for the Play/Pause button in TV mode. */
-  tvPlayFocusKey?: string;
-  /** Tighter vertical spacing so full controls fit inside 540dp 16:9 Android TV height. */
-  isTv?: boolean;
 }
 
 export interface LiveNowPlayingTransportProps
@@ -52,7 +43,6 @@ interface ScrubberSectionProps {
   position: number;
   duration: number;
   compact: boolean;
-  isTv: boolean;
   testIDPrefix: string;
   onPositionChange: (seconds: number) => void;
   onSeek: (seconds: number) => void;
@@ -62,7 +52,6 @@ function renderScrubberSection({
   position,
   duration,
   compact,
-  isTv,
   testIDPrefix,
   onPositionChange,
   onSeek,
@@ -81,7 +70,7 @@ function renderScrubberSection({
       accessibilityState={{ disabled: usableDuration === 0 }}
       accessibilityValue={{ min: 0, max: maximumValue, now: sliderPosition }}
       disabled={usableDuration === 0}
-      style={compact ? styles.compactSlider : isTv ? styles.tvSlider : styles.slider}
+      style={compact ? styles.compactSlider : styles.slider}
       minimumValue={0}
       maximumValue={maximumValue}
       value={sliderPosition}
@@ -123,7 +112,6 @@ function renderScrubberSection({
 
 interface TransportControlsProps {
   compact: boolean;
-  isTv: boolean;
   testIDPrefix: string;
   playing: boolean;
   buffering: boolean;
@@ -132,13 +120,10 @@ interface TransportControlsProps {
   onNext: () => void;
   leadingControl?: ReactNode;
   trailingControl?: ReactNode;
-  tvPreferredPlayFocus?: boolean;
-  tvPlayFocusKey?: string;
 }
 
 function renderTransportControls({
   compact,
-  isTv,
   testIDPrefix,
   playing,
   buffering,
@@ -147,14 +132,10 @@ function renderTransportControls({
   onNext,
   leadingControl,
   trailingControl,
-  tvPreferredPlayFocus,
-  tvPlayFocusKey,
 }: TransportControlsProps) {
-  const ring = compact ? COMPACT_RING : isTv ? TV_RING : FULL_RING;
-  const tvPlayDiameter = compact ? metrics.minimumTouchTarget : 56;
-  const tvPlayGlyph = compact ? 26 : 30;
+  const ring = compact ? COMPACT_RING : FULL_RING;
   return (
-    <View style={[styles.controls, isTv && styles.tvControls, compact && styles.compactControls]}>
+    <View style={[styles.controls, compact && styles.compactControls]}>
       {leadingControl}
       <IconButton
         testID={`${testIDPrefix}-previous`}
@@ -169,43 +150,15 @@ function renderTransportControls({
       />
       <View style={styles.playSlot}>
         {/* Never `busy`: a stalled buffer must stay pausable. */}
-        {tvPlayFocusKey !== undefined ? (
-          <TvFocusable
-            testID={`${testIDPrefix}-play-pause`}
-            focusKey={tvPlayFocusKey}
-            preferredFocus={tvPreferredPlayFocus}
-            ringRadius="pill"
-            accessibilityRole="button"
-            accessibilityLabel={playing ? strings.common.pause : strings.common.play}
-            accessibilityState={{ disabled: false, busy: false }}
-            onPress={() => {
-              triggerHaptic('commit');
-              onTogglePlay();
-            }}
-            style={[
-              styles.tvPlayButton,
-              styles.target,
-              { width: tvPlayDiameter, height: tvPlayDiameter },
-            ]}
-          >
-            <AppIcon
-              name={playing ? 'pause' : 'play'}
-              color={colors.onAccent}
-              size={tvPlayGlyph}
-            />
-          </TvFocusable>
-        ) : (
-          <PlayButton
-            testID={`${testIDPrefix}-play-pause`}
-            size={compact ? 'sm' : 'lg'}
-            playing={playing}
-            focusable
-            hasTVPreferredFocus={tvPreferredPlayFocus ? true : undefined}
-            accessibilityLabel={playing ? strings.common.pause : strings.common.play}
-            onPress={onTogglePlay}
-            style={styles.target}
-          />
-        )}
+        <PlayButton
+          testID={`${testIDPrefix}-play-pause`}
+          size={compact ? 'sm' : 'lg'}
+          playing={playing}
+          focusable
+          accessibilityLabel={playing ? strings.common.pause : strings.common.play}
+          onPress={onTogglePlay}
+          style={styles.target}
+        />
         {buffering ? (
           <View pointerEvents="none" style={styles.bufferingRing}>
             <ActivityIndicator
@@ -253,9 +206,6 @@ export default function NowPlayingTransport({
   testIDPrefix = 'now-playing',
   leadingControl,
   trailingControl,
-  tvPreferredPlayFocus = false,
-  tvPlayFocusKey,
-  isTv = false,
 }: NowPlayingTransportProps) {
   const compact = variant === 'compact';
 
@@ -268,14 +218,12 @@ export default function NowPlayingTransport({
         position,
         duration,
         compact,
-        isTv,
         testIDPrefix,
         onPositionChange,
         onSeek,
       })}
       {renderTransportControls({
         compact,
-        isTv,
         testIDPrefix,
         playing,
         buffering,
@@ -284,8 +232,6 @@ export default function NowPlayingTransport({
         onNext,
         leadingControl,
         trailingControl,
-        tvPreferredPlayFocus,
-        tvPlayFocusKey,
       })}
     </View>
   );
@@ -299,13 +245,11 @@ export default function NowPlayingTransport({
 const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
   trackId,
   compact,
-  isTv,
   testIDPrefix,
   onSeek,
 }: {
   trackId: string;
   compact: boolean;
-  isTv: boolean;
   testIDPrefix: string;
   onSeek: (seconds: number) => void;
 }) {
@@ -347,7 +291,6 @@ const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
           position={displayPosition}
           duration={usableDuration}
           compact={compact}
-          isTv={isTv}
           testIDPrefix={testIDPrefix}
           onPositionChange={handlePositionChange}
           onSeek={handleSeek}
@@ -378,7 +321,6 @@ const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
     position: sliderPosition,
     duration,
     compact,
-    isTv,
     testIDPrefix,
     onPositionChange: handlePositionChange,
     onSeek: handleSeek,
@@ -425,9 +367,6 @@ export const LiveNowPlayingTransport = React.memo(function LiveNowPlayingTranspo
   testIDPrefix = 'now-playing',
   leadingControl,
   trailingControl,
-  tvPreferredPlayFocus = false,
-  tvPlayFocusKey,
-  isTv = false,
 }: LiveNowPlayingTransportProps) {
   const compact = variant === 'compact';
 
@@ -439,13 +378,11 @@ export const LiveNowPlayingTransport = React.memo(function LiveNowPlayingTranspo
       <LiveTransportScrubber
         trackId={trackId}
         compact={compact}
-        isTv={isTv}
         testIDPrefix={testIDPrefix}
         onSeek={onSeek}
       />
       <MemoTransportControls
         compact={compact}
-        isTv={isTv}
         testIDPrefix={testIDPrefix}
         playing={playing}
         buffering={buffering}
@@ -454,16 +391,13 @@ export const LiveNowPlayingTransport = React.memo(function LiveNowPlayingTranspo
         onNext={onNext}
         leadingControl={leadingControl}
         trailingControl={trailingControl}
-        tvPreferredPlayFocus={tvPreferredPlayFocus}
-        tvPlayFocusKey={tvPlayFocusKey}
       />
     </View>
   );
 });
 
-/** Spinner diameters: a ring just outside the 64dp / 56dp / 48dp play button. */
+/** Spinner diameters: a ring just outside the 64dp / 48dp play button. */
 const FULL_RING = 84;
-const TV_RING = 74;
 const COMPACT_RING = 64;
 
 const styles = StyleSheet.create({
@@ -474,7 +408,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.hairline,
   },
   slider: { width: '100%', height: metrics.minimumTouchTarget, marginTop: spacing.sm },
-  tvSlider: { width: '100%', height: 34, marginTop: 0 },
   compactSlider: { flex: 1, height: metrics.minimumTouchTarget },
   compactProgressRow: {
     minHeight: metrics.minimumTouchTarget,
@@ -495,23 +428,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: spacing.lg,
   },
-  tvControls: {
-    marginTop: spacing.xs,
-  },
   compactControls: { justifyContent: 'center', gap: spacing.xl, marginTop: spacing.xxs },
   target: {
     minWidth: metrics.minimumTouchTarget,
     minHeight: metrics.minimumTouchTarget,
   },
   playSlot: { alignItems: 'center', justifyContent: 'center' },
-  tvPlayButton: {
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-    ...elevation.floating,
-    shadowColor: colors.accent,
-  },
   bufferingRing: {
     position: 'absolute',
     top: 0,

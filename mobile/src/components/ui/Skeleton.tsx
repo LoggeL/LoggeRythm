@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
+import { getTvEnvironment, isTvMode } from '../../tv/tvEnvironment';
 
 export interface SkeletonProps {
   width?: DimensionValue;
@@ -255,11 +256,13 @@ export function DetailHeroSkeleton({
       </View>
     );
   }
+  // A TV page draws its hero artwork smaller than a phone does.
+  const artworkSize = isTvMode() ? getTvEnvironment().heroArtworkSize : layout.artwork.hero;
   return (
     <View testID={testID} style={[styles.hero, round ? styles.heroCentered : null, style]}>
       <Skeleton
-        width={layout.artwork.hero}
-        height={layout.artwork.hero}
+        width={artworkSize}
+        height={artworkSize}
         radius={round ? 'pill' : 'panel'}
         style={styles.heroArtwork}
       />

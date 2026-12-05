@@ -22,8 +22,11 @@ type ShelfQuery<T> = CatalogQueryFlags & { data: readonly T[] | undefined; refet
 export interface ArtistFooterProps {
   albums: ShelfQuery<AlbumSummary>;
   related: ShelfQuery<ArtistSummary>;
-  /** The about query. It only runs once the artist name is known (`aboutEnabled`). */
-  about: CatalogQueryFlags & { data: ArtistAboutData | undefined; refetch: () => unknown };
+  /**
+   * The about query. It only runs once the artist name is known (`aboutEnabled`).
+   * null leaves the biography section off the page (TV).
+   */
+  about: (CatalogQueryFlags & { data: ArtistAboutData | undefined; refetch: () => unknown }) | null;
   aboutEnabled: boolean;
   onOpenAlbum: (params: AlbumRouteParams) => void;
   onOpenArtist: (params: ArtistRouteParams) => void;
@@ -86,21 +89,23 @@ export function ArtistFooter({
         </CatalogSection>
       ) : null}
 
-      <CatalogSection
-        id="artist-about"
-        title={catalogStrings.artist.about}
-        hasData={!aboutEnabled || about.data !== undefined}
-        empty={!aboutEnabled || !artistAboutHasContent(about.data)}
-        emptyLabel={catalogStrings.artist.aboutUnavailable}
-        emptyIcon="text-box-outline"
-        {...(aboutEnabled ? catalogQueryFlags(about) : settledCatalogQueryFlags)}
-        onRetry={() => void about.refetch()}
-        skeleton="text"
-      >
-        {about.data !== undefined ? (
-          <ArtistAbout about={about.data} onTagPress={onTagPress} busyTag={busyTag} />
-        ) : null}
-      </CatalogSection>
+      {about === null ? null : (
+        <CatalogSection
+          id="artist-about"
+          title={catalogStrings.artist.about}
+          hasData={!aboutEnabled || about.data !== undefined}
+          empty={!aboutEnabled || !artistAboutHasContent(about.data)}
+          emptyLabel={catalogStrings.artist.aboutUnavailable}
+          emptyIcon="text-box-outline"
+          {...(aboutEnabled ? catalogQueryFlags(about) : settledCatalogQueryFlags)}
+          onRetry={() => void about.refetch()}
+          skeleton="text"
+        >
+          {about.data !== undefined ? (
+            <ArtistAbout about={about.data} onTagPress={onTagPress} busyTag={busyTag} />
+          ) : null}
+        </CatalogSection>
+      )}
     </View>
   );
 }

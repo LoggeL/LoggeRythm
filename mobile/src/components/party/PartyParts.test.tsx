@@ -121,6 +121,16 @@ describe('party parts', () => {
     expect(queryByTestId(shared, 'party-track-3-remove')).not.toBeNull();
   });
 
+  it('drops reordering from a TV queue row and keeps play and remove', () => {
+    const row = PartyQueueRow({
+      party: party({ is_host: true }), index: 1, buffering: false, locked: false, tv: true, ...handlers(),
+    });
+    expect(queryByTestId(row, 'party-track-2-play')).not.toBeNull();
+    expect(queryByTestId(row, 'party-track-2-remove')).not.toBeNull();
+    expect(queryByTestId(row, 'party-track-2-up')).toBeNull();
+    expect(queryByTestId(row, 'party-track-2-down')).toBeNull();
+  });
+
   it('gives the host play, move and remove, bounded by the queue ends and the lock', () => {
     const actions = handlers();
     const first = PartyQueueRow({ party: party({ is_host: true }), index: 0, buffering: false, locked: false, ...actions });

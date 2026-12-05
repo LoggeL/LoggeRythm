@@ -4,18 +4,22 @@ import { connectSession, useConnectSession } from '../../connect/connectRuntime'
 import { strings } from '../../localization';
 import { partyErrorDetail } from '../../party/partyErrors';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
+import { useTvEnvironment } from '../../tv';
 import AppIcon from '../AppIcon';
 import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
-import { ActionButton, AppText } from '../ui';
+import { ActionButton, AppText, Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
+import { TvToggleRow } from './TvSettingsRow';
 
 /**
  * Isolated Profile section for personal multi-device Connect settings:
  * enable/disable WebSocket sync and rename this device. Picking a playback
- * device lives in the player's device picker, not here.
+ * device lives in the player's device picker, not here. Android TV only offers
+ * the switch: renaming needs typing.
  */
 export default function ConnectSettingsPanel() {
   const connect = useConnectSession();
+  const tv = useTvEnvironment();
   const [draftName, setDraftName] = useState(connect.selfDeviceName);
   const [lastKnownName, setLastKnownName] = useState(connect.selfDeviceName);
   const [saving, setSaving] = useState(false);
@@ -58,6 +62,32 @@ export default function ConnectSettingsPanel() {
       })
       .finally(() => setSaving(false));
   };
+
+  if (tv.isTv) {
+    return (
+      <Surface testID="profile-connect" style={styles.tvCard}>
+        <TvToggleRow
+          testID="profile-connect-toggle"
+          title={strings.connect.syncEnabledLabel}
+          detail={connect.selfDeviceName}
+          checked={connect.enabled}
+          locked={toggling}
+          preferredFocus
+          onToggle={handleToggle}
+        />
+        {error !== null ? (
+          <AppText testID="profile-connect-error" accessibilityRole="alert" variant="callout" color="danger" style={styles.tvNotice}>
+            {error}
+          </AppText>
+        ) : null}
+        {connect.error !== null ? (
+          <AppText testID="profile-connect-ws-error" accessibilityRole="alert" variant="callout" color="danger" style={styles.tvNotice}>
+            {connect.error}
+          </AppText>
+        ) : null}
+      </Surface>
+    );
+  }
 
   return (
     <ProfileGroup
@@ -127,6 +157,8 @@ export default function ConnectSettingsPanel() {
 }
 
 const styles = StyleSheet.create({
+  tvCard: { padding: spacing.xxs },
+  tvNotice: { padding: spacing.sm },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -80,7 +80,9 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   );
   const routeName = props.name?.trim() ?? '';
   const artistName = artist.data?.name.trim() ?? seededArtist?.name ?? routeName;
-  const aboutEnabled = artistName.length > 0;
+  // TV is for playing: it has no biography, personal stats or song search, so
+  // their data is not requested there.
+  const aboutEnabled = artistName.length > 0 && !tv.isTv;
   const about = useQuery({
     ...musicQueries.artistAbout(artistName || '__artist_pending__'),
     enabled: aboutEnabled,
@@ -150,7 +152,10 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     enabled: hasPopularTracks,
   });
   // „Du & {Name}": the listener's own plays of this artist (primary credit).
-  const personalStats = useQuery(musicQueries.personalArtistStats(scope, artistId));
+  const personalStats = useQuery({
+    ...musicQueries.personalArtistStats(scope, artistId),
+    enabled: !tv.isTv,
+  });
 
   const likedSectionVisible = artistLikedSectionVisible(
     { hasData: likes.data !== undefined, ...catalogQueryFlags(likes) },
@@ -167,7 +172,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
       artist.refetch(), top.refetch(), albums.refetch(), related.refetch(),
       follow.state.refetch(),
       likes.refetch(),
-      personalStats.refetch(),
+      ...(tv.isTv ? [] : [personalStats.refetch()]),
       ...(aboutEnabled ? [about.refetch()] : []),
       ...(hasPopularTracks ? [trackPlays.refetch()] : []),
       ...(songSearch.enabled ? [songSearch.search.refetch()] : []),
@@ -183,6 +188,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
     songSearch.enabled,
     songSearch.search,
     trackPlays,
+    tv.isTv,
   ]);
 
   const startTagRadio = useCallback(async (tag: string) => {
@@ -254,6 +260,8 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         }
         onPlay={playArtistAll}
         onShuffle={shuffleArtistAll}
+        tv={tv}
+        preferredPlayFocus={tv.isTv && isFocused && detail.top.length > 0}
         onShare={() => {
           setRuntimeError(null);
           void shareArtist(detail.id, detail.name).catch(() => {
@@ -270,7 +278,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         refreshIndicator={false}
         onRetry={() => void artist.refetch()}
       /> : null}
-      {artistName ? (
+      {artistName && !tv.isTv ? (
         <ArtistPersonalStatsCard
           artistName={artistName}
           stats={personalStats}
@@ -335,7 +343,7 @@ export default function ArtistScreen(props: ArtistScreenProps) {
             </View>
         </CatalogSection>
       }
-      searchHeader={
+      searchHeader={tv.isTv ? null : (
         <ArtistSongSearchHeader
           artistName={detail.name}
           input={songSearch.input}
@@ -345,14 +353,13 @@ export default function ArtistScreen(props: ArtistScreenProps) {
           search={songSearch.search}
           resultCount={songSearch.results.length}
         />
-      }
+      )}
       footer={
         <ArtistFooter
           albums={albums}
           related={related}
-          about={about}
+          about={tv.isTv ? null : about}
           aboutEnabled={aboutEnabled}
-          cardSize={tv.isTv ? tv.cardSize : undefined}
           onOpenAlbum={props.onOpenAlbum}
           onOpenArtist={props.onOpenArtist}
           onTagPress={(tag) => void startTagRadio(tag)}

@@ -182,9 +182,7 @@ vi.mock('../components/player/NowPlayingArtwork', () => ({
   MemoNowPlayingArtwork: 'NowPlayingArtwork',
   MemoNowPlayingBackdrop: 'NowPlayingBackdrop',
 }));
-vi.mock('../components/player/LyricsPanel', () => ({
-  LiveLyricsPanel: 'LiveLyricsPanel',
-}));
+vi.mock('../components/player/poster/TvPosterPlayer', () => ({ default: 'TvPosterPlayer' }));
 vi.mock('../components/player/NowPlayingLyricsSurface', () => ({
   LiveNowPlayingLyricsSurface: 'LyricsSurface',
 }));
@@ -285,7 +283,7 @@ function byId(rendered: React.ReactNode, id: string): RenderedPath {
   return found;
 }
 
-describe('fullscreen player gesture ownership, progress isolation, Back, context & TV split', () => {
+describe('fullscreen player gesture ownership, progress isolation, Back, context & TV poster', () => {
   beforeEach(() => {
     harness.tab = 'playing';
     harness.isFocused = true;
@@ -450,20 +448,30 @@ describe('fullscreen player gesture ownership, progress isolation, Back, context
     expect(harness.reportPlayerError.mock.calls[0][1]).toBeInstanceOf(Error);
   });
 
-  it('renders 16:9 TV split without double overscan, uses tv.contentWidth artwork sizing, registers focus key, and consumes checkpoints cleanly', () => {
+  it('shows the poster on Android TV, keeps the overscan itself and consumes the focus checkpoint once', () => {
     harness.tv = {
       isTv: true,
       isWidescreen: true,
       width: 960,
       height: 540,
-      contentWidth: 652,
+      contentWidth: 704,
       overscan: { top: 27, right: 48, bottom: 27, left: 48 },
-      contentPaddingHorizontal: 28,
-      splitPrimaryRatio: 0.44,
+      contentPaddingHorizontal: 20,
+      splitPrimaryRatio: 0.38,
     };
+    harness.tab = 'queue';
     const rendered = screen();
-    expect(byId(rendered, 'now-playing-tv-split')).toBeDefined();
-    expect(byId(rendered, 'now-playing-tv-panel')).toBeDefined();
+    const poster = byId(rendered, 'now-playing-screen').element.props.children as Element;
+    expect(poster.type).toBe('TvPosterPlayer');
+    expect(poster.props).toMatchObject({
+      tab: 'queue',
+      isFocused: true,
+      playFocusKey: 'now-playing-play-pause',
+      contextLabel: 'Late Night Drive',
+      eyebrow: strings.player.playingFrom,
+    });
+    // The poster replaces the phone surfaces entirely.
+    expect(paths(rendered).some(({ element }) => element.type === 'NowPlayingTabs')).toBe(false);
     expect(harness.tvFocusReturnOptions).toMatchObject({
       scope: 'now-playing',
       active: true,
@@ -471,37 +479,20 @@ describe('fullscreen player gesture ownership, progress isolation, Back, context
       enabled: true,
     });
 
-    // No double TV overscan padding: TvShellLayout already applies tv.overscan.*.
-    const screenStyle = (byId(rendered, 'now-playing-screen').element.props.style as Record<string, unknown>[])[1];
-    expect(screenStyle).toEqual({
-      paddingTop: 4,
-      paddingBottom: 4,
-      paddingHorizontal: 16,
-    });
+    // Back closes a sheet before it leaves the player.
+    expect(harness.backHandlers[0]()).toBe(true);
+    expect(harness.setTab).toHaveBeenCalledWith('playing');
+    expect(harness.goBack).not.toHaveBeenCalled();
 
-    // Artwork is bounded by tv.contentWidth (652) and overscan-adjusted height (486) so header and full transport fit inside 486dp.
-    const artwork = paths(rendered).find(({ element }) => element.type === 'NowPlayingArtwork')?.element;
-    expect(artwork?.props.style).toEqual({ width: 155, height: 155 });
-
-    const transport = paths(rendered).find(({ element }) => element.type === 'Transport')?.element;
-    expect(transport?.props.isTv).toBe(true);
-    expect(transport?.props.tvPreferredPlayFocus).toBe(true);
-    expect(transport?.props.tvPlayFocusKey).toBe('now-playing-play-pause');
-    const tvTabs = paths(rendered).find(({ element }) => element.type === 'NowPlayingTabs')?.element;
-    expect(tvTabs?.props.tabs).toEqual(['lyrics', 'similar', 'queue']);
-    expect(tvTabs?.props.compact).toBe(true);
-    expect(tvTabs?.props.selected).toBe('lyrics');
-    expect(paths(rendered).some(({ element }) => element.type === 'LiveLyricsPanel')).toBe(true);
-
-    // Navigating forward out of NowPlaying consumes the TV checkpoint so it never leaks.
-    const metadata = paths(rendered).find(({ element }) => element.type === 'Metadata')?.element;
-    (metadata?.props.onOpenAlbum as () => void)();
+    // Navigating forward out of the player consumes the TV checkpoint so it never leaks.
+    (poster.props.onOpenAlbum as () => void)();
     expect(harness.openAlbumInActiveTab).toHaveBeenCalledOnce();
     expect(harness.popAndRestore).toHaveBeenCalledOnce();
 
-    // Subsequent dismiss does not double-pop the already-consumed checkpoint.
-    expect(harness.backHandlers[0]()).toBe(true);
+    // A later dismiss does not pop the already consumed checkpoint again.
+    (poster.props.onClose as () => void)();
     expect(harness.popAndRestore).toHaveBeenCalledOnce();
     expect(harness.goBack).toHaveBeenCalledOnce();
   });
+
 });

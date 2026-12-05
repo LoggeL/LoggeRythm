@@ -12,28 +12,28 @@ import { ProfileSettingsShell } from '../components/profile/ProfileChrome';
  * „Weiterspielen, wenn Kopfhörer verbunden werden" and „Ausgeblendete
  * Inhalte" (tracks/artists hidden from mixes and radio). The sleep timer
  * lives in the Now Playing player; audio quality and Equalizer & Effects in
- * its Klang sheet.
+ * its Klang sheet. Android TV keeps the playback options and Autoplay only.
  */
 export default function PlaybackSettingsScreen() {
   const playbackPanel = <PlaybackSettingsPanel hideHeader />;
-  const deviceSettings = (
-    <>
-      <AutoplayPanel />
-      <AutoResumeHeadphonesPanel />
-      <HiddenItemsPanel />
-    </>
-  );
+  const autoplayPanel = <AutoplayPanel />;
 
   return (
     <ProfileSettingsShell
       testID="profile-playback-screen"
       scrollTestID="profile-playback-scroll"
       tvScope="profile-playback"
-      tvLeft={playbackPanel}
-      tvRight={deviceSettings}
+      tvContent={(
+        <>
+          {playbackPanel}
+          {autoplayPanel}
+        </>
+      )}
     >
       {playbackPanel}
-      {deviceSettings}
+      {autoplayPanel}
+      <AutoResumeHeadphonesPanel />
+      <HiddenItemsPanel />
     </ProfileSettingsShell>
   );
 }

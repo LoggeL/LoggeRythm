@@ -87,7 +87,7 @@ describe('playerOverlays TV & phone clearance', () => {
     mocks.clearPlayerError.mockClear();
   });
 
-  it('computes phone offsets with/without tab bar and TV offsets with 92dp MiniPlayer clearance and zero phone tab bar', () => {
+  it('computes phone offsets with/without tab bar and TV offsets without tab bar or MiniPlayer', () => {
     // Phone with tab bar: 64 + 12 + 72 + 8 = 156
     expect(
       playerOverlayBottomOffset({
@@ -108,25 +108,17 @@ describe('playerOverlays TV & phone clearance', () => {
       }),
     ).toBe(12 + spacing.xs);
 
-    // Android TV above MiniPlayer: never reserves 64dp phone tab bar; clears 92dp TV MiniPlayer + spacing.xs
-    expect(
-      playerOverlayBottomOffset({
-        hasTabBar: true,
-        bottomInset: 0,
-        isTv: true,
-        aboveMiniPlayer: true,
-      }),
-    ).toBe(92 + spacing.xs);
-
-    // Android TV without MiniPlayer: sits cleanly at bottom edge (16dp), never floating 64dp up
-    expect(
-      playerOverlayBottomOffset({
-        hasTabBar: true,
-        bottomInset: 0,
-        isTv: true,
-        aboveMiniPlayer: false,
-      }),
-    ).toBe(spacing.md);
+    // Android TV has neither phone tab bar nor MiniPlayer: overlays sit at the bottom edge.
+    for (const aboveMiniPlayer of [true, false]) {
+      expect(
+        playerOverlayBottomOffset({
+          hasTabBar: true,
+          bottomInset: 0,
+          isTv: true,
+          aboveMiniPlayer,
+        }),
+      ).toBe(spacing.md);
+    }
   });
 
   it('lifts the error banner above the mini player output strip instead of covering the bar', () => {
@@ -146,10 +138,10 @@ describe('playerOverlays TV & phone clearance', () => {
     mocks.tvEnv = computeTvEnvironment({ width: 960, height: 540 }, true);
     mocks.error = 'Playback failed';
 
+    // The shell has no bottom padding on TV, so overlays keep the overscan margin themselves.
+    const clearance = mocks.tvEnv.overscan.bottom + spacing.xs;
     const banner = PlayerErrorBanner({ hasTabBar: true });
-    expect(flatStyle(byTestId(banner, 'player-error-banner').props.style).bottom).toBe(
-      92 + spacing.xs,
-    );
+    expect(flatStyle(byTestId(banner, 'player-error-banner').props.style).bottom).toBe(clearance);
     const dismiss = byTestId(banner, 'player-error-dismiss');
     expect(dismiss.props.focusable).toBe(true);
     (dismiss.props.onPress as () => void)();
@@ -157,9 +149,10 @@ describe('playerOverlays TV & phone clearance', () => {
 
     mocks.hasActiveTrack = false;
     const notice = PlayerNoticeWithoutMiniPlayer({ hasTabBar: true });
-    expect(notice?.props.bottom).toBe(spacing.md);
+    expect(notice?.props.bottom).toBe(clearance);
 
+    // There is no TV MiniPlayer to host notices, so they stay here while a track plays.
     mocks.hasActiveTrack = true;
-    expect(PlayerNoticeWithoutMiniPlayer({ hasTabBar: false })).toBeNull();
+    expect(PlayerNoticeWithoutMiniPlayer({ hasTabBar: false })?.props.bottom).toBe(clearance);
   });
 });

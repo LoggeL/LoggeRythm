@@ -299,10 +299,14 @@ function ReleaseOffer({
   snapshot,
   release,
   locale,
+  tv,
+  preferredFocus,
 }: {
   snapshot: AndroidUpdateSnapshot;
   release: AndroidUpdateRelease;
   locale: AppLocale;
+  tv: boolean;
+  preferredFocus: boolean;
 }) {
   const update = strings.profile.update;
   const installed = snapshot.installed;
@@ -333,7 +337,7 @@ function ReleaseOffer({
           {update.availableMeta(size, formatAndroidReleaseDate(release.publishedAt, locale))}
         </AppText>
       </View>
-      {release.summary !== null ? (
+      {release.summary !== null && !tv ? (
         <View style={styles.block}>
           <AppText variant="overline" color="muted">{update.notesLabel}</AppText>
           <AppText testID="android-update-release-notes" variant="callout" numberOfLines={3}>
@@ -412,6 +416,7 @@ function ReleaseOffer({
           label={state.kind === 'permission' ? update.permissionContinue : update.install(size)}
           busy={installBusy}
           fullWidth
+          hasTVPreferredFocus={preferredFocus ? true : undefined}
           onPress={install}
         />
       ) : null}
@@ -422,16 +427,19 @@ function ReleaseOffer({
           icon="restart"
           label={update.restartInstall}
           style={styles.inlineAction}
+          hasTVPreferredFocus={preferredFocus ? true : undefined}
           onPress={install}
         />
       ) : null}
-      <AndroidReleaseLink
-        testID="android-update-release-link"
-        // An uninstallable release has nothing to install: the link leads to
-        // the release page that explains why, not to a changelog.
-        label={uninstallable ? update.viewRelease : update.releaseLink}
-        url={release.releaseUrl}
-      />
+      {tv ? null : (
+        <AndroidReleaseLink
+          testID="android-update-release-link"
+          // An uninstallable release has nothing to install: the link leads to
+          // the release page that explains why, not to a changelog.
+          label={uninstallable ? update.viewRelease : update.releaseLink}
+          url={release.releaseUrl}
+        />
+      )}
     </>
   );
 }
@@ -485,10 +493,12 @@ function CheckResult({
   result,
   checkedAt,
   locale,
+  tv,
 }: {
   result: AndroidUpdateCheck;
   checkedAt: number | null;
   locale: AppLocale;
+  tv: boolean;
 }) {
   const update = strings.profile.update;
   // Keyed by the check time: a newer check remounts it and reads the clock again.
@@ -519,11 +529,13 @@ function CheckResult({
           </AppText>
           {lastChecked}
         </View>
-        <AndroidReleaseLink
-          testID="android-update-release-link"
-          label={update.viewRelease}
-          url={result.releaseUrl}
-        />
+        {tv ? null : (
+          <AndroidReleaseLink
+            testID="android-update-release-link"
+            label={update.viewRelease}
+            url={result.releaseUrl}
+          />
+        )}
       </>
     );
   }
@@ -548,6 +560,10 @@ function cardHeader(
 export interface AndroidUpdateCardProps {
   /** Optional guard suppressing duplicate announcements while a parent screen is covered. */
   shouldAnnounce?: () => boolean;
+  /** Android TV: check and install only (no browser link, release notes or safety note). */
+  tv?: boolean;
+  /** Android TV: initial focus on the install button, else on the re-check button. */
+  preferredFocus?: boolean;
 }
 
 /**
@@ -559,6 +575,8 @@ export interface AndroidUpdateCardProps {
  */
 export default function AndroidUpdateCard({
   shouldAnnounce,
+  tv = false,
+  preferredFocus = false,
 }: AndroidUpdateCardProps = {}) {
   const snapshot = useAndroidUpdateSnapshot();
 
@@ -600,6 +618,8 @@ export default function AndroidUpdateCard({
   const checkFailureFolded = check.kind === 'failed' && installKind === 'failed';
   const uninstallable = installFailedForGood(snapshot.install);
   const header = cardHeader(release, result, uninstallable);
+  // The install and restart buttons take TV focus while an offer shows them.
+  const installOffered = release !== null && installKind !== 'failed';
   const recheckButton = (
     <ActionButton
       testID="android-update-recheck"
@@ -609,6 +629,7 @@ export default function AndroidUpdateCard({
       busy={check.kind === 'checking'}
       disabled={installBusy}
       style={styles.inlineAction}
+      hasTVPreferredFocus={preferredFocus && !installOffered ? true : undefined}
       onPress={recheck}
     />
   );
@@ -620,12 +641,19 @@ export default function AndroidUpdateCard({
         <StatusRow testID="android-update-checking" text={update.checking} />
       ) : null}
       {release !== null ? (
-        <ReleaseOffer snapshot={snapshot} release={release} locale={locale} />
+        <ReleaseOffer
+          snapshot={snapshot}
+          release={release}
+          locale={locale}
+          tv={tv}
+          preferredFocus={preferredFocus}
+        />
       ) : result !== null ? (
         <CheckResult
           result={result}
           checkedAt={androidUpdateResultCheckedAt(snapshot)}
           locale={locale}
+          tv={tv}
         />
       ) : null}
       {visibleAndroidUpdateStartupNotes(snapshot).map((note, index) => (
@@ -661,7 +689,7 @@ export default function AndroidUpdateCard({
           retry={installBusy ? null : { label: update.recheck, onPress: recheck }}
         />
       ) : recheckButton}
-      {release !== null && !uninstallable ? (
+      {release !== null && !uninstallable && !tv ? (
         // What gets verified before an install; nothing will be installed here.
         <AppText variant="caption" color="muted">{update.safety}</AppText>
       ) : null}

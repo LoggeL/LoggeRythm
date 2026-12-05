@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   user: { id: 3, display_name: 'Logge', avatar_url: '/api/users/3/avatar?v=2' } as
     | { id: number; display_name: string | null; avatar_url: string | null }
     | null,
+  isTv: false,
+  profile: undefined as unknown,
 }));
 
 vi.mock('react', async (importOriginal) =>
@@ -29,7 +31,7 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: vi.fn(),
+  useQuery: () => ({ data: mocks.profile, isPending: false, isError: false, isFetching: false }),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidate }),
   useMutation: (options: typeof mocks.options) => {
     mocks.options = options;
@@ -65,14 +67,17 @@ vi.mock('../data', () => ({
 }));
 vi.mock('../hooks/useBottomInset', () => ({ useBottomInset: () => 96 }));
 vi.mock('../components/social/FollowUserButton', () => ({ FollowUserButton: 'FollowUserButton' }));
-vi.mock('../tv', () => ({ TvFocusScope: 'TvFocusScope', useTvEnvironment: () => ({ isTv: false }) }));
+vi.mock('../tv', () => ({
+  TvFocusScope: 'TvFocusScope',
+  useTvEnvironment: () => ({ isTv: mocks.isTv, cardSize: 160 }),
+}));
 
 import type React from 'react';
 import type { PlaylistBlendResult, PublicProfile } from '../api/types';
 import { mountWithHooks, type MountedComponent } from '../components/blend/blendTestHarness';
 import { wave2Strings } from '../localization/wave2Strings';
 import { byTestId, elements, queryByTestId, type TestElement } from '../test/render';
-import { TasteBlendCard } from './UserProfileScreen';
+import UserProfileScreen, { TasteBlendCard, UserProfileView } from './UserProfileScreen';
 
 const API = 'https://music.example.test';
 const partner: PublicProfile = {
@@ -132,6 +137,30 @@ function overlay(tree: React.ReactNode): TestElement | null {
 function press(tree: React.ReactNode, testID: string) {
   (byTestId(tree, testID).props.onPress as () => void)();
 }
+
+describe('UserProfileScreen social actions', () => {
+  afterEach(() => {
+    mocks.isTv = false;
+    mocks.profile = undefined;
+  });
+
+  function blendSection(): React.ReactNode {
+    mocks.profile = partner;
+    const tree = UserProfileScreen({ userId: partner.id, onOpenPlaylist: vi.fn(), onOpenArtist: vi.fn() });
+    const view = (tree as React.ReactElement<{ children: React.ReactElement }>).props.children;
+    expect(view.type).toBe(UserProfileView);
+    return (view.props as { blendSection: React.ReactNode }).blendSection;
+  }
+
+  it('offers follow and Taste Blend on the phone', () => {
+    expect(blendSection()).not.toBeNull();
+  });
+
+  it('leaves both out on Android TV', () => {
+    mocks.isTv = true;
+    expect(blendSection()).toBeNull();
+  });
+});
 
 describe('TasteBlendCard', () => {
   beforeEach(() => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
-import { byTestId, byType, queryByTestId } from '../test/render';
+import { byTestId, byType, elements, queryByTestId } from '../test/render';
 import LoginScreen from './LoginScreen';
 
 const mocks = vi.hoisted(() => ({
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   useEffect: vi.fn(),
   useRef: vi.fn(),
   useState: vi.fn(),
+  tvEnv: { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } },
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -88,6 +89,7 @@ vi.mock('../components/PasskeyAuthButton', () => ({
 vi.mock('../components/party/GuestJamEntry', () => ({
   GuestJamEntry: 'GuestJamEntry',
 }));
+vi.mock('../tv', () => ({ useTvEnvironment: () => mocks.tvEnv }));
 
 interface RenderOptions {
   mode?: 'sign-in' | 'create-account';
@@ -158,6 +160,7 @@ describe('LoginScreen action feedback', () => {
     mocks.consumePendingGoogleOAuth.mockResolvedValue({ kind: 'none' });
     mocks.savePendingGoogleOAuth.mockResolvedValue(undefined);
     mocks.clearPendingGoogleOAuth.mockResolvedValue(undefined);
+    mocks.tvEnv = { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } };
   });
 
   it('announces a successful sign-in and exposes its lifecycle state', async () => {
@@ -767,5 +770,42 @@ describe('LoginScreen action feedback', () => {
       expect(rendered.authRequestInFlightRef.current).toBe(false);
     }
     expect(completePasskeyLogin).not.toHaveBeenCalled();
+  });
+
+  it('starts on the first field on TV, puts submit before the server field and drops typing extras', () => {
+    mocks.useAuth.mockReturnValue({});
+    mocks.tvEnv = { isTv: true, overscan: { top: 27, right: 48, bottom: 27, left: 48 } };
+    const { tree } = render();
+
+    const order = elements(tree)
+      .map((element) => element.props.testID)
+      .filter((testID): testID is string => typeof testID === 'string' && testID.startsWith('login-'));
+    expect([...new Set(order)]).toEqual([
+      'login-email', 'login-password', 'login-submit', 'login-server', 'login-server-hint',
+    ]);
+    expect(byTestId(tree, 'login-email').props.autoFocus).toBe(true);
+    expect(byTestId(tree, 'login-email').props.tvFocusRing).toBe(true);
+    expect(byType(tree, 'BrandLockup')[0].props.accessible).toBe(false);
+    expect(byType(tree, 'GuestJamEntry')).toHaveLength(0);
+    expect(queryByTestId(tree, 'auth-mode-toggle')).toBeNull();
+  });
+
+  it('keeps the way back to sign-in on a TV that an invite link switched to registration', () => {
+    mocks.useAuth.mockReturnValue({});
+    mocks.tvEnv = { isTv: true, overscan: { top: 27, right: 48, bottom: 27, left: 48 } };
+    const { tree } = render({ mode: 'create-account' });
+
+    expect(byTestId(tree, 'register-display-name').props.autoFocus).toBe(true);
+    expect(byTestId(tree, 'login-email').props.autoFocus).toBeUndefined();
+    expect(byTestId(tree, 'auth-mode-toggle')).toBeDefined();
+  });
+
+  it('shows a server field error by the submit button on TV, where the field is below the fold', () => {
+    mocks.useAuth.mockReturnValue({});
+    mocks.tvEnv = { isTv: true, overscan: { top: 27, right: 48, bottom: 27, left: 48 } };
+    const { tree } = render({ error: strings.auth.serverInvalid });
+
+    expect(byTestId(tree, 'auth-error')).toBeDefined();
+    expect(byTestId(tree, 'login-server').props.error).toBeNull();
   });
 });

@@ -86,11 +86,27 @@ export function getTrackActionRequest(): TrackActionRequest | null {
   return activeRequest;
 }
 
+/**
+ * What the sheet offers on Android TV: playing and finding music. Downloads,
+ * sharing, the visualizer and removing from a playlist stay on the phone.
+ */
+const TV_TRACK_ACTIONS: ReadonlySet<TrackActionId> = new Set<TrackActionId>([
+  'move-next',
+  'play-next',
+  'add-to-queue',
+  'start-radio',
+  'add-to-playlist',
+  'open-album',
+  'open-artist',
+  'not-interested',
+]);
+
 /** Exact TalkBack/focus order; Remove exists only for the granting account. */
 export function trackActionIdsForRequest(
   request: TrackActionRequest | null,
   currentAccountScope: string | null,
   individuallyDownloaded = false,
+  tv = false,
 ): TrackActionId[] {
   const canRemove =
     request?.authorizedRemove !== undefined &&
@@ -112,7 +128,8 @@ export function trackActionIdsForRequest(
     if (queueEntry.moveNext !== null) actions.unshift('move-next');
   }
   if (request?.openVisualizer !== undefined) actions.push('open-visualizer');
-  return canRemove ? [...actions, 'remove'] : actions;
+  if (canRemove) actions.push('remove');
+  return tv ? actions.filter((action) => TV_TRACK_ACTIONS.has(action)) : actions;
 }
 
 /**

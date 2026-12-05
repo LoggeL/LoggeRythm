@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../../test/render';
+import type { TvEnvironment } from '../../tv';
 import { CatalogDetailHero } from './CatalogDetailHero';
 
 vi.mock('react-native', () => ({
@@ -12,7 +13,61 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 
+const tv = { isTv: true, heroArtworkSize: 148 } as unknown as TvEnvironment;
+
+function actionHero(environment?: TvEnvironment) {
+  return CatalogDetailHero({
+    artwork: React.createElement('Cover', { testID: 'cover' }),
+    title: 'Album',
+    titleTestID: 'album-title',
+    actions: React.createElement('Action', { testID: 'action' }),
+    shuffle: { testID: 'album-shuffle', accessibilityLabel: 'Shuffle play', onPress: vi.fn() },
+    play: { testID: 'album-play-all', accessibilityLabel: 'Play all', onPress: vi.fn() },
+    tv: environment,
+  });
+}
+
 describe('CatalogDetailHero', () => {
+  it('sizes the cover for the TV column and lines up one wrapping row that starts with Play', () => {
+    const rendered = actionHero(tv);
+
+    expect(byTestId(rendered, 'cover').props.size).toBe(148);
+    expect(byTestId(rendered, 'album-title').props.numberOfLines).toBe(2);
+    const row = byTestId(rendered, 'catalog-hero-tv-action-row');
+    expect(byType(row, 'Pressable').map((button) => button.props.testID))
+      .toEqual(['album-play-all', 'album-shuffle']);
+    expect(byTestId(row, 'action')).toBeDefined();
+    expect(flatStyle(row.props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(byTestId(rendered, 'album-play-all').props.hasTVPreferredFocus).toBeUndefined();
+  });
+
+  it('gives Play the initial D-pad focus when the page asks for it', () => {
+    const rendered = CatalogDetailHero({
+      artwork: React.createElement('Cover'),
+      title: 'Mix',
+      play: { testID: 'mix-play-all', accessibilityLabel: 'Play', onPress: vi.fn() },
+      tv,
+      tvPlayFocus: true,
+    });
+
+    expect(byTestId(rendered, 'mix-play-all').props.hasTVPreferredFocus).toBe(true);
+  });
+
+  it('leaves the phone layout alone without TV metrics', () => {
+    const rendered = actionHero({ isTv: false, heroArtworkSize: 220 } as unknown as TvEnvironment);
+
+    expect(byTestId(rendered, 'cover').props.size).toBeUndefined();
+    expect(byTestId(rendered, 'album-title').props.numberOfLines).toBe(3);
+    expect(queryByTestId(rendered, 'catalog-hero-tv-action-row')).toBeNull();
+    expect(byType(rendered, 'Pressable').map((button) => button.props.testID))
+      .toEqual(['album-shuffle', 'album-play-all']);
+  });
+
+  it('fails loudly on TV when there is no artwork element to size', () => {
+    expect(() => CatalogDetailHero({ artwork: null, title: 'Album', tv }))
+      .toThrow('needs an artwork element');
+  });
+
   it('stacks cover, eyebrow, header title and copy above one play action', () => {
     const onPress = vi.fn();
     const rendered = CatalogDetailHero({

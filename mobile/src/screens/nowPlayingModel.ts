@@ -13,13 +13,6 @@ export const NOW_PLAYING_TAB_ORDER: readonly NowPlayingTab[] = [
   'queue',
 ];
 
-/** Side-panel tabs shown beside the persistent stage in 16:9 Android TV split mode. */
-export const TV_NOW_PLAYING_PANEL_TABS: readonly Exclude<NowPlayingTab, 'playing'>[] = [
-  'lyrics',
-  'similar',
-  'queue',
-];
-
 /**
  * The authenticated navigator normally gates this screen on player readiness.
  * Keeping readiness explicit prevents a future deep-link/cold-start path from
@@ -46,20 +39,10 @@ export function adjacentNowPlayingTab(
 
 /**
  * Android Back steps secondary fullscreen surfaces (`lyrics`, `similar`, `queue`)
- * back to the `'playing'` stage before dismissing the modal on phones. In 16:9
- * TV split mode the stage is permanently visible, so Back dismisses directly.
+ * back to the `'playing'` stage before dismissing the player.
  */
-export function resolveNowPlayingBackAction(
-  tab: NowPlayingTab,
-  isTvSplit: boolean,
-): NowPlayingBackAction {
-  if (!isTvSplit && tab !== 'playing') return 'return-to-playing';
-  return 'dismiss';
-}
-
-/** In 16:9 TV split mode the stage is always visible on the left; default right pane to Lyrics. */
-export function resolveTvPanelTab(tab: NowPlayingTab): Exclude<NowPlayingTab, 'playing'> {
-  return tab === 'playing' ? 'lyrics' : tab;
+export function resolveNowPlayingBackAction(tab: NowPlayingTab): NowPlayingBackAction {
+  return tab === 'playing' ? 'dismiss' : 'return-to-playing';
 }
 
 /**

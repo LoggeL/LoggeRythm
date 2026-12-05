@@ -166,6 +166,8 @@ export interface RecentCardProps extends TvFocusProps {
   /** Optional TV typography overrides for 10-foot legibility. */
   titleStyle?: TextStyle;
   subtitleStyle?: TextStyle;
+  /** Lines of the title before it truncates (2 on TV, whose tiles are taller). */
+  titleLines?: number;
 }
 
 /**
@@ -183,6 +185,7 @@ export function HomeRecentCard({
   tileHeight = TILE_HEIGHT,
   titleStyle,
   subtitleStyle,
+  titleLines = 1,
   focusable,
   hasTVPreferredFocus,
   onFocus,
@@ -251,7 +254,7 @@ export function HomeRecentCard({
           <AppText
             variant="bodyStrong"
             color={presentation.active ? 'accent' : 'primary'}
-            numberOfLines={1}
+            numberOfLines={titleLines}
             style={titleStyle}
           >
             {play.title}

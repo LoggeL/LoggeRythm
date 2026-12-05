@@ -20,6 +20,7 @@ import Player, {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AppIcon from '../components/AppIcon';
 import PrivateSessionMarker from '../components/player/PrivateSessionMarker';
+import TvPosterPlayer from '../components/player/poster/TvPosterPlayer';
 import { libraryStrings } from './libraryStrings';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import TrackLikeButton from '../components/TrackLikeButton';
@@ -28,7 +29,6 @@ import {
   MemoNowPlayingArtwork,
   MemoNowPlayingBackdrop,
 } from '../components/player/NowPlayingArtwork';
-import { LiveLyricsPanel } from '../components/player/LyricsPanel';
 import { LiveNowPlayingLyricsSurface } from '../components/player/NowPlayingLyricsSurface';
 import { MemoNowPlayingMetadata } from '../components/player/NowPlayingMetadata';
 import {
@@ -67,7 +67,7 @@ import { AppText, EmptyState, IconButton, Skeleton } from '../components/ui';
 import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
-import { nowPlayingArtworkSize, nowPlayingTvArtworkSize } from './nowPlayingLayout';
+import { nowPlayingArtworkSize } from './nowPlayingLayout';
 import {
   openNowPlayingAlbum,
   openNowPlayingArtist,
@@ -80,8 +80,6 @@ import {
   resolveNowPlayingBody,
   resolveNowPlayingContextLabel,
   resolveNowPlayingEyebrow,
-  resolveTvPanelTab,
-  TV_NOW_PLAYING_PANEL_TABS,
 } from './nowPlayingModel';
 import {
   resolveFullscreenTabSwipe,
@@ -125,7 +123,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
   const [shufflePending, setShufflePending] = useState(false);
   const [tab, setTab] = useState<NowPlayingTab>(DEFAULT_NOW_PLAYING_TAB);
 
-  const isTvSplit = tv.isTv && tv.isWidescreen;
   const tvFocusReturn = useTvFocusReturn({
     scope: 'now-playing',
     active: isFocused,
@@ -227,7 +224,7 @@ export default function NowPlayingScreen({ navigation }: Props) {
   }), [haptics, navigation, reducedMotion, resetSheetPosition, translateY, tv.isTv]);
 
   useBackHandler(isFocused, () => {
-    if (resolveNowPlayingBackAction(tab, isTvSplit) === 'return-to-playing') {
+    if (resolveNowPlayingBackAction(tab) === 'return-to-playing') {
       haptics.trigger('tap');
       setTab('playing');
       return true;
@@ -387,9 +384,9 @@ export default function NowPlayingScreen({ navigation }: Props) {
       <View
         testID="now-playing-gesture-header"
         style={styles.headerGestureSurface}
-        {...(isTvSplit ? null : fullscreenResponder.panHandlers)}
+        {...(tv.isTv ? null : fullscreenResponder.panHandlers)}
       >
-        {!isTvSplit ? <View accessible={false} style={styles.grabber} /> : null}
+        {!tv.isTv ? <View accessible={false} style={styles.grabber} /> : null}
         <View style={styles.eyebrow}>
           {eyebrow.recommended ? (
             <AppIcon
@@ -427,22 +424,19 @@ export default function NowPlayingScreen({ navigation }: Props) {
     </View>
   );
 
-  // TvShellLayout already applies the 5% TV overscan margins around RootStack.
-  const tvSplitPrimaryRatio = 0.43;
-  const framePadding = isTvSplit
+  // The TV shell leaves the fullscreen player unpadded, so it keeps the overscan margins itself.
+  const framePadding = tv.isTv
     ? {
-        paddingTop: spacing.xxs,
-        paddingBottom: spacing.xxs,
-        paddingHorizontal: spacing.md,
+        paddingTop: tv.overscan.top,
+        paddingBottom: tv.overscan.bottom,
+        paddingLeft: tv.overscan.left,
+        paddingRight: tv.overscan.right,
       }
     : {
         paddingTop: insets.top + spacing.xs,
         paddingBottom: insets.bottom + spacing.md,
       };
-  const tvContentHeight = Math.max(0, window.height - tv.overscan.top - tv.overscan.bottom);
-  const loadingCoverSize = isTvSplit
-    ? nowPlayingTvArtworkSize(tv.contentWidth, tvContentHeight, tvSplitPrimaryRatio)
-    : nowPlayingArtworkSize(window.width, window.height);
+  const coverSize = nowPlayingArtworkSize(window.width, window.height);
 
   if (body === 'loading') {
     return (
@@ -457,8 +451,8 @@ export default function NowPlayingScreen({ navigation }: Props) {
             style={styles.loading}
           >
             <Skeleton
-              width={loadingCoverSize}
-              height={loadingCoverSize}
+              width={coverSize}
+              height={coverSize}
               radius="xl"
               style={styles.loadingCover}
             />
@@ -491,7 +485,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
 
   const displayedShuffle = effective.shuffle ?? shuffle;
   const displayedRepeat = effective.repeatMode ?? repeat;
-  const artworkSize = loadingCoverSize;
   const activeParty = party.party !== null && !party.detached ? party.party : null;
   const isRemote = effective.mode === 'remote' && effective.activeDevice !== null;
   const deviceLabel = isRemote && effective.activeDevice !== null
@@ -567,6 +560,13 @@ export default function NowPlayingScreen({ navigation }: Props) {
     </View>
   );
 
+  const cycleRepeatMode = () =>
+    run(strings.player.repeatFailed, () => {
+      const nextMode = effectiveCycleRepeat(displayedRepeat);
+      setRepeat(nextMode);
+      AccessibilityInfo.announceForAccessibility(repeatModeLabel(nextMode));
+    });
+
   const shuffleButton = (
     <PlayerToggleButton
       testID="now-playing-shuffle"
@@ -590,17 +590,77 @@ export default function NowPlayingScreen({ navigation }: Props) {
       focusable
       accessibilityLabel={repeatModeLabel(displayedRepeat)}
       accessibilityHint={strings.player.changeRepeatMode}
-      onPress={() =>
-        run(strings.player.repeatFailed, () => {
-          const nextMode = effectiveCycleRepeat(displayedRepeat);
-          setRepeat(nextMode);
-          AccessibilityInfo.announceForAccessibility(repeatModeLabel(nextMode));
-        })
-      }
+      onPress={cycleRepeatMode}
     />
   );
 
-  const tvRightTab = resolveTvPanelTab(tab);
+  const devicesLabel = isRemote && effective.activeDevice !== null
+    ? strings.connect.listeningOn(effective.activeDevice.name)
+    : strings.connect.devicesButton(effective.activeDevice?.name ?? null);
+  const devicesIcon = effective.activeDevice !== null
+    ? deviceTypeIcon(effective.activeDevice.device_type)
+    : 'speaker-wireless';
+  const banners = (
+    <>
+      {playerError ? (
+        <PlayerErrorBanner
+          testID="now-playing-player-error"
+          message={playerError}
+          onDismiss={clearPlayerError}
+          style={styles.playerError}
+        />
+      ) : null}
+      <PlayerNoticeBanner />
+    </>
+  );
+
+  if (tv.isTv) {
+    return (
+      <TvFocusScope scope="now-playing">
+        <View testID="now-playing-screen" style={styles.posterScreen}>
+          <TvPosterPlayer
+            track={track}
+            displayTrack={displayTrack ?? track}
+            playing={playing}
+            buffering={buffering}
+            isFocused={isFocused}
+            tab={tab}
+            onSelectTab={setTab}
+            eyebrow={eyebrow.recommended ? `✦ ${eyebrow.text}` : eyebrow.text}
+            contextLabel={contextLabel}
+            shuffle={displayedShuffle}
+            shuffleBusy={shufflePending}
+            onToggleShuffle={() => void toggleContextShuffle()}
+            repeatMode={displayedRepeat}
+            repeatLabel={`${repeatModeLabel(displayedRepeat)}. ${strings.player.changeRepeatMode}`}
+            onCycleRepeat={cycleRepeatMode}
+            devices={{
+              label: deviceLabel,
+              accessibilityLabel: devicesLabel,
+              icon: devicesIcon,
+              remote: isRemote,
+            }}
+            onOpenDevices={() => showDevicePicker('devices')}
+            party={activeParty === null
+              ? null
+              : { name: partyDisplayName(activeParty), onOpen: () => openParty(activeParty.code) }}
+            playFocusKey={NOW_PLAYING_TV_PLAY_FOCUS_KEY}
+            banners={banners}
+            onClose={dismissNowPlaying}
+            onSeek={commitSeek}
+            onPrevious={playPrevious}
+            onTogglePlay={togglePlayback}
+            onNext={playNext}
+            onOpenAlbum={openAlbum}
+            onOpenArtist={openArtist}
+            onOpenCatalogAlbum={openCatalogAlbum}
+            onOpenCatalogArtist={openCatalogArtist}
+            onOpenParty={openParty}
+          />
+        </View>
+      </TvFocusScope>
+    );
+  }
 
   return (
     <TvFocusScope scope="now-playing">
@@ -609,100 +669,18 @@ export default function NowPlayingScreen({ navigation }: Props) {
         style={[
           styles.container,
           framePadding,
-          isTvSplit
-            ? null
-            : {
-                opacity: sheetOpacity,
-                transform: [{ translateY }],
-              },
+          {
+            opacity: sheetOpacity,
+            transform: [{ translateY }],
+          },
         ]}
       >
         <MemoNowPlayingBackdrop coverUri={track.cover} />
         {topBar}
-        {!isTvSplit ? (
-          <MemoNowPlayingTabs selected={tab} onSelect={setTab} fullBleed />
-        ) : null}
-        {playerError ? (
-          <PlayerErrorBanner
-            testID="now-playing-player-error"
-            message={playerError}
-            onDismiss={clearPlayerError}
-            style={styles.playerError}
-          />
-        ) : null}
-        <PlayerNoticeBanner />
+        <MemoNowPlayingTabs selected={tab} onSelect={setTab} fullBleed />
+        {banners}
 
-        {isTvSplit ? (
-          <View testID="now-playing-tv-split" style={styles.tvSplit}>
-            <View style={[styles.tvPrimaryPane, { flex: tvSplitPrimaryRatio }]}>
-              <View style={styles.tvArtWrap}>
-                <MemoNowPlayingArtwork
-                  coverUri={track.cover}
-                  style={{ width: artworkSize, height: artworkSize }}
-                />
-              </View>
-              <View style={styles.tvTitleRow}>
-                <MemoNowPlayingMetadata
-                  track={displayTrack ?? track}
-                  isTv
-                  onOpenAlbum={openAlbum}
-                  onOpenArtist={openArtist}
-                />
-                <TrackLikeButton
-                  track={displayTrack ?? track}
-                  testID="now-playing-like"
-                  style={styles.likeButton}
-                />
-              </View>
-              <LiveNowPlayingTransport
-                trackId={track.id}
-                playing={playing}
-                buffering={buffering}
-                isTv
-                tvPreferredPlayFocus={isFocused}
-                tvPlayFocusKey={NOW_PLAYING_TV_PLAY_FOCUS_KEY}
-                onSeek={commitSeek}
-                onPrevious={playPrevious}
-                onTogglePlay={togglePlayback}
-                onNext={playNext}
-                leadingControl={shuffleButton}
-                trailingControl={repeatButton}
-              />
-              {connectUtilityBar}
-              <NowPlayingToolsBar track={track} />
-            </View>
-
-            <View
-              testID="now-playing-tv-panel"
-              style={[styles.tvSecondaryPane, { flex: 1 - tvSplitPrimaryRatio }]}
-            >
-              <MemoNowPlayingTabs
-                selected={tvRightTab}
-                tabs={TV_NOW_PLAYING_PANEL_TABS}
-                compact
-                onSelect={setTab}
-              />
-              <View style={styles.tvPanelBody}>
-                {tvRightTab === 'lyrics' ? (
-                  <LiveLyricsPanel key={track.id} track={track} onSeek={commitSeek} />
-                ) : tvRightTab === 'similar' ? (
-                  <SimilarPanel
-                    seed={track}
-                    onOpenAlbum={openCatalogAlbum}
-                    onOpenArtist={openCatalogArtist}
-                  />
-                ) : (
-                  <QueueSurface
-                    embedded
-                    onOpenAlbum={openCatalogAlbum}
-                    onOpenArtist={openCatalogArtist}
-                    onOpenParty={openParty}
-                  />
-                )}
-              </View>
-            </View>
-          </View>
-        ) : tab === 'lyrics' ? (
+        {tab === 'lyrics' ? (
           <LiveNowPlayingLyricsSurface
             key={track.id}
             track={displayTrack ?? track}
@@ -744,7 +722,7 @@ export default function NowPlayingScreen({ navigation }: Props) {
             >
               <MemoNowPlayingArtwork
                 coverUri={track.cover}
-                style={{ width: artworkSize, height: artworkSize }}
+                style={{ width: coverSize, height: coverSize }}
               />
             </View>
 
@@ -761,8 +739,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
               trackId={track.id}
               playing={playing}
               buffering={buffering}
-              tvPlayFocusKey={tv.isTv ? NOW_PLAYING_TV_PLAY_FOCUS_KEY : undefined}
-              tvPreferredPlayFocus={tv.isTv && isFocused}
               onSeek={commitSeek}
               onPrevious={playPrevious}
               onTogglePlay={togglePlayback}
@@ -787,6 +763,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     paddingHorizontal: layout.pagePadding,
   },
+  posterScreen: { flex: 1 },
   fullBleedTab: { flex: 1, minHeight: 0, marginHorizontal: -layout.pagePadding },
   topBar: {
     flexDirection: 'row',
@@ -841,44 +818,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  tvSplit: {
-    flex: 1,
-    minHeight: 0,
-    flexDirection: 'row',
-    gap: spacing.lg,
-    paddingTop: spacing.xs,
-  },
-  tvPrimaryPane: {
-    minWidth: 0,
-    minHeight: 0,
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-    overflow: 'hidden',
-  },
-  tvArtWrap: {
-    flexShrink: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tvTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  tvSecondaryPane: {
-    minWidth: 0,
-    minHeight: 0,
-    borderRadius: radii.panel,
-    backgroundColor: colors.fill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    padding: spacing.sm,
-    gap: spacing.xs,
-  },
-  tvPanelBody: {
-    flex: 1,
-    minHeight: 0,
   },
   connectBar: {
     flexDirection: 'row',
