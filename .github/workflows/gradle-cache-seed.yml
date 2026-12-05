@@ -58,7 +58,7 @@ jobs:
           CI: "true"
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Build the arm64 release tasks into the cache
+      - name: Build the ARM release tasks into the cache
         working-directory: mobile/android
         env:
           ALLOW_DEBUG_RELEASE_SIGNING: "true"
@@ -72,7 +72,7 @@ jobs:
             :loggerythm_player-native:lintRelease \
             :loggerythm_player-hostile-controller:lintDebug \
             :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease \
-            -PreactNativeArchitectures=arm64-v8a \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             -PhermesEnabled=true \
             -Pandroid.enableMinifyInReleaseBuilds=true \
             -Pandroid.enableShrinkResourcesInReleaseBuilds=true

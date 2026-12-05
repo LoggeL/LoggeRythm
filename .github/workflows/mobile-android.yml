@@ -173,7 +173,7 @@ jobs:
             :loggerythm_player-native:lintRelease \
             :loggerythm_player-hostile-controller:lintDebug \
             :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease \
-            -PreactNativeArchitectures=arm64-v8a \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             -PhermesEnabled=true \
             -Pandroid.enableMinifyInReleaseBuilds=true \
             -Pandroid.enableShrinkResourcesInReleaseBuilds=true
@@ -183,7 +183,7 @@ jobs:
           fi
 
       - name: Verify standalone APK contents and Android Auto manifest
-        id: verify-arm64-release
+        id: verify-arm-release
         working-directory: mobile/android
         run: |
           set -euo pipefail
@@ -205,10 +205,17 @@ jobs:
           unzip -Z1 "$apk" > /tmp/apk-files.txt
           require_regex '^assets/index[.]android[.]bundle$' /tmp/apk-files.txt 'Hermes bundle is missing from the APK'
           require_regex '^lib/arm64-v8a/' /tmp/apk-files.txt 'APK has no arm64-v8a native libraries'
-          if grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/' /tmp/apk-files.txt; then
-            echo 'Unexpected non-arm64 native library in APK' >&2
+          require_regex '^lib/armeabi-v7a/' /tmp/apk-files.txt 'APK has no armeabi-v7a native libraries (32-bit Android TV)'
+          if grep -Eq '^lib/(x86|x86_64)/' /tmp/apk-files.txt; then
+            echo 'Unexpected x86 native library in the ARM APK' >&2
             exit 1
           fi
+          # Every 64-bit library needs its 32-bit twin, or the app dies on a TV
+          # the first time it loads the missing one.
+          diff \
+            <(sed -n 's|^lib/arm64-v8a/||p' /tmp/apk-files.txt | sort) \
+            <(sed -n 's|^lib/armeabi-v7a/||p' /tmp/apk-files.txt | sort) \
+            || fail 'arm64-v8a and armeabi-v7a carry different native libraries'
           python3 - "$apk" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk_zip:
@@ -477,13 +484,13 @@ jobs:
           mkdir -p release-evidence/r8
           mkdir -p release-evidence/native
           mkdir -p release-evidence/hermes
-          cp "$apk" LoggeRythm-native-arm64-v8a.apk
-          cp app/build/outputs/mapping/release/mapping.txt release-evidence/r8/mapping-arm64-v8a.txt
-          cp app/build/outputs/mapping/release/resources.txt release-evidence/r8/resources-arm64-v8a.txt
-          cp app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip release-evidence/native/native-debug-symbols-arm64-v8a.zip
+          cp "$apk" LoggeRythm-native-arm.apk
+          cp app/build/outputs/mapping/release/mapping.txt release-evidence/r8/mapping-arm.txt
+          cp app/build/outputs/mapping/release/resources.txt release-evidence/r8/resources-arm.txt
+          cp app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip release-evidence/native/native-debug-symbols-arm.zip
           cp app/build/generated/sourcemaps/react/release/index.android.bundle.map release-evidence/hermes/index.android.bundle.map
           sha256sum \
-            LoggeRythm-native-arm64-v8a.apk \
+            LoggeRythm-native-arm.apk \
             release-evidence/r8/* \
             release-evidence/native/* \
             release-evidence/hermes/* \
@@ -491,11 +498,11 @@ jobs:
           cat release-evidence/SHA256SUMS
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.verify-arm64-release.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.verify-arm-release.outcome == 'success' }}
         with:
-          name: loggerythm-native-arm64-v8a-apk
+          name: loggerythm-native-arm-apk
           path: |
-            mobile/android/LoggeRythm-native-arm64-v8a.apk
+            mobile/android/LoggeRythm-native-arm.apk
             mobile/android/release-evidence/**/*
           if-no-files-found: error
 

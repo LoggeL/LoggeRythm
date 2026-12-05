@@ -1,26 +1,28 @@
 # Android ABI policy
 
-**Status:** accepted for QA and private ARM64 distribution; production signing
+**Status:** accepted for QA and private ARM distribution; production signing
 and Play-channel approval remain separate release decisions.
 
 ## Outputs
 
 | Channel | ABI | Purpose | Release status |
 |---|---|---|---|
-| Private/QA phone APK | `arm64-v8a` only | Primary optimized phone artifact and physical-device QA | Required |
+| Private/QA phone and TV APK | `arm64-v8a` + `armeabi-v7a` | The one published artifact: phones and 32-bit Android TVs | Required |
 | Emulator QA APK | `x86_64` only | GitHub Actions/Android Studio cold-warm and instrumentation coverage | Required, never promoted as production |
 | Play | App Bundle ABI splits | Only if Play distribution is approved | Not yet configured |
-| Universal APK | Multiple ABIs | Exceptional compatibility/debug request only | Not a default release artifact |
+| Universal APK | ARM and x86 | Exceptional compatibility/debug request only | Not a default release artifact |
 
-`armeabi-v7a` and x86 are intentionally excluded. The app's supported release
-hardware is 64-bit, and carrying unused 32-bit native libraries would increase
-download size and multiply an untested native surface.
+`armeabi-v7a` is included since 2026-12-05 because many Android TVs run a
+32-bit userspace on 64-bit chips, and the in-app updater needs a release with
+exactly one `.apk`, so phones and TVs share it. This makes the download larger.
+x86 stays excluded from the published APK.
 
 ## Enforced gates
 
-- The ARM64 build passes
-  `-PreactNativeArchitectures=arm64-v8a`; the unpacked-APK gate requires at
-  least one `lib/arm64-v8a/` entry and fails on armeabi-v7a, x86, or x86_64.
+- The ARM build passes
+  `-PreactNativeArchitectures=arm64-v8a,armeabi-v7a`; the unpacked-APK gate
+  requires the same native libraries under `lib/arm64-v8a/` and
+  `lib/armeabi-v7a/` and fails on x86 or x86_64.
 - The x86_64 build passes
   `-PreactNativeArchitectures=x86_64` and is installed only by the API 36
   emulator job for `connectedDebugAndroidTest` plus standalone cold/warm smoke.
@@ -29,7 +31,7 @@ download size and multiply an untested native surface.
 - Every release record includes package, `versionName`, monotonic
   `versionCode`, ABI, certificate identity, size, and SHA-256.
 - If Play is approved, an AAB must be tested through generated device-specific
-  splits; the existing ARM64 APK remains a separate private-distribution
+  splits; the existing ARM APK remains a separate private-distribution
   artifact rather than proof that the AAB path works.
 
 ## Current evidence

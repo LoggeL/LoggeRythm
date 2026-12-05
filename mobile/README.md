@@ -35,14 +35,14 @@ npx expo prebuild --platform android   # generates Android Auto, Share, and medi
 npm run android                         # build + install + launch on device/emulator
 ```
 
-Or build the same standalone arm64 APK produced by CI (embedded JS/Hermes;
+Or build the same standalone ARM APK (64- and 32-bit) produced by CI (embedded JS/Hermes;
 Metro is not needed at runtime):
 
 ```bash
 cd android
 NODE_ENV=production ALLOW_DEBUG_RELEASE_SIGNING=true ANDROID_VERSION_CODE=10018 \
   ./gradlew assembleRelease \
-  -PreactNativeArchitectures=arm64-v8a \
+  -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
   -PhermesEnabled=true \
   -Pandroid.enableMinifyInReleaseBuilds=true \
   -Pandroid.enableShrinkResourcesInReleaseBuilds=true
