@@ -224,7 +224,6 @@ internal fun applyPlayerCommand(
       if (
         LoggeRythmSessionClosePolicy.requiresPrepareBeforePlay(
           playbackState = active.playbackState,
-          hasPlayerError = active.playerError != null,
           mediaItemCount = active.mediaItemCount,
         )
       ) {
@@ -376,13 +375,13 @@ class LoggeRythmPlayerModule(
           PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> put("category", "source")
         }
         val quota = error.httpRateLimit()
-        // MediaController can receive only the exception message across Binder.
-        if (quota != null || (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+        // Binder can strip HTTP headers from the exception. Match this exact service error.
+        val wait = quota?.retryAfterSeconds()
+          ?: LoggeRythmMediaSessionServiceBridge.playbackRetryAfterSeconds(error.timestampMs)
+        if (wait != null || quota != null || (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
             error.cause?.message == "Response code: 429")) {
           put("status", 429)
-          quota?.headerFields?.entries?.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
-            ?.value?.firstOrNull()?.toLongOrNull()?.takeIf { it > 0 }
-            ?.let { put("retryAfterSeconds", it) }
+          wait?.let { put("retryAfterSeconds", it) }
         }
       })
     }

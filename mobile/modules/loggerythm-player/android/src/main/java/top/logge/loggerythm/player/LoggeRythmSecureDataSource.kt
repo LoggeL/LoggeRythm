@@ -42,6 +42,11 @@ internal fun Throwable.httpRateLimit(): InvalidResponseCodeException? =
     .firstOrNull { it.responseCode == 429 }
 
 @UnstableApi
+internal fun InvalidResponseCodeException.retryAfterSeconds(): Long? =
+  headerFields.entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+    ?.value?.firstOrNull()?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+
+@UnstableApi
 internal object LoggeRythmStreamLoadPolicy : DefaultLoadErrorHandlingPolicy() {
   override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
     if (loadErrorInfo.exception.httpRateLimit() != null) C.TIME_UNSET

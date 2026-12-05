@@ -207,8 +207,8 @@ When the React activity is destroyed (task swiped from recents, activity finishe
 the service to `closeSessionUnlessPlaying`. Playback that is playing or buffering continues in the
 background unchanged. Anything else is paused and stopped: the player goes idle, the notification
 is removed, and the queue, active item and position stay in the player and in the encrypted state.
-`play` prepares a stopped player that still has a queue, so reopening the app resumes where it
-was; a failed player is left to the JavaScript recovery policy. Media3's default idle-notification
+An explicit `play` prepares an idle player that still has a queue, including after a temporary
+stream failure. It resumes at the current position. JavaScript handles automatic recovery. Media3's default idle-notification
 mode is restored as soon as the player is prepared again.
 
 A session that is paused from the notification or a headset after the app was closed while

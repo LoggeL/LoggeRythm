@@ -264,6 +264,7 @@ internal interface LoggeRythmMediaSessionServiceControl {
     callback: (Result<Unit>) -> Unit,
   )
   fun closeSessionUnlessPlaying()
+  fun playbackRetryAfterSeconds(errorTimestampMs: Long): Long?
 }
 
 /**
@@ -276,12 +277,9 @@ internal object LoggeRythmSessionClosePolicy {
     playWhenReady &&
       (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
 
-  /** A stopped (not failed) player with a queue must be prepared again before it can play. */
-  fun requiresPrepareBeforePlay(
-    playbackState: Int,
-    hasPlayerError: Boolean,
-    mediaItemCount: Int,
-  ): Boolean = playbackState == Player.STATE_IDLE && !hasPlayerError && mediaItemCount > 0
+  /** An explicit Play retries the current item at its position, including after a source error. */
+  fun requiresPrepareBeforePlay(playbackState: Int, mediaItemCount: Int): Boolean =
+    playbackState == Player.STATE_IDLE && mediaItemCount > 0
 }
 
 /** In-process command-policy bridge. It deliberately carries no identity, source, or credential. */
@@ -332,6 +330,9 @@ internal object LoggeRythmMediaSessionServiceBridge {
       active.publishNotificationFavorite(mediaId, liked, callback)
     }
   }
+
+  fun playbackRetryAfterSeconds(errorTimestampMs: Long): Long? =
+    synchronized(lock) { control }?.playbackRetryAfterSeconds(errorTimestampMs)
 
   /** Without a running service there is no session and no media notification to close. */
   fun closeSessionUnlessPlaying() {

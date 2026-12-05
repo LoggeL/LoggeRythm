@@ -1037,6 +1037,9 @@ class LoggeRythmMediaLibraryService :
    * non-dismissible media notification (and OEM mini players built on it) alive indefinitely.
    * Stopping keeps the queue and position; they stay persisted and playable.
    */
+  override fun playbackRetryAfterSeconds(errorTimestampMs: Long): Long? =
+    player.playerError?.takeIf { it.timestampMs == errorTimestampMs }?.httpRateLimit()?.retryAfterSeconds()
+
   override fun closeSessionUnlessPlaying() {
     if (serviceDestroyed) return
     if (
@@ -2026,7 +2029,6 @@ class LoggeRythmMediaLibraryService :
       if (
         LoggeRythmSessionClosePolicy.requiresPrepareBeforePlay(
           playbackState = player.playbackState,
-          hasPlayerError = player.playerError != null,
           mediaItemCount = player.mediaItemCount,
         )
       ) {
