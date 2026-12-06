@@ -1,4 +1,4 @@
-import { streamUrl } from "@/lib/api";
+import { ApiError, api, streamUrl } from "@/lib/api";
 import { clearOfflineLyricsCache, deleteOfflineLyrics } from "@/lib/offlineLyrics";
 import type { Track } from "@/types";
 
@@ -89,13 +89,20 @@ export function pruneDownloadCovers(): Promise<number> {
     const raw = window.localStorage.getItem(DOWNLOADS_STORAGE_KEY);
     const downloads: unknown = raw === null ? {} : JSON.parse(raw);
     assertDownloadEntries(downloads);
+    // Downloads from before the title snapshot do not say which covers they need.
+    const legacy = Object.values(downloads).filter((entry) => !entry.tracks?.length);
+    if (legacy.length > 0) {
+      const names = new Intl.ListFormat("de", { type: "conjunction" }).format(legacy.map((entry) => `„${entry.name}“`));
+      throw new Error(
+        (legacy.length === 1
+          ? `Die Offline-Sammlung ${names} stammt aus einer älteren App-Version ohne Titelliste. `
+          : `Die Offline-Sammlungen ${names} stammen aus einer älteren App-Version ohne Titelliste. `) +
+          "Entferne sie unter Bibliothek → Downloads und lade sie bei Bedarf neu herunter.",
+      );
+    }
     const keep = new Set<string>();
     for (const entry of Object.values(downloads)) {
-      // Downloads from before the title snapshot do not say which covers they need.
-      if (!entry.tracks?.length) {
-        throw new Error(`"${entry.name}" hat keine gespeicherte Titelliste. Lade die Sammlung einmal neu herunter.`);
-      }
-      for (const cover of [entry.cover, ...entry.tracks.map((track) => track.cover)]) {
+      for (const cover of [entry.cover, ...(entry.tracks ?? []).map((track) => track.cover)]) {
         if (cover) keep.add(new URL(cover, window.location.href).href);
       }
     }
@@ -106,6 +113,28 @@ export function pruneDownloadCovers(): Promise<number> {
     }
     return unused.length;
   });
+}
+
+/**
+ * The titles of an older download that does not list them, read from its playlist.
+ * A playlist that is gone leaves no way to tell which stored audio is its own.
+ */
+export async function legacyPlaylistTracks(id: string, name: string): Promise<Track[]> {
+  let tracks: unknown;
+  try {
+    ({ tracks } = await api.playlist(id));
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404) {
+      throw new Error(
+        `„${name}“ gibt es nicht mehr als Playlist, und dieser ältere Download nennt seine Titel nicht. ` +
+          "Entfernen lässt er sich nur zusammen mit allen anderen Downloads über „Alle Offline-Downloads löschen“.",
+        { cause },
+      );
+    }
+    throw cause;
+  }
+  if (!Array.isArray(tracks)) throw new Error("Die Playlist-Antwort enthält keine gültige Titelliste.");
+  return tracks;
 }
 
 function detail(cause: unknown): string {

@@ -49,7 +49,7 @@ const stubs = {
   "@/hooks/useDownloads": moduleUrl(
     `export const useDownloads = () => ({downloads: globalThis.__libraryRouteFixture.downloads, supported: true});`,
   ),
-  "@/lib/api": moduleUrl(`export const api = {};`),
+  "@/lib/offlineDownloads": moduleUrl(`export const legacyPlaylistTracks = async () => { throw new Error("not in route tests"); };`),
   "@/lib/slugs": moduleUrl(
     `export const playlistPath = (playlist) => "/playlist/" + playlist.id;`,
   ),

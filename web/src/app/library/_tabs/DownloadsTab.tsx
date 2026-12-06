@@ -7,8 +7,7 @@ import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import { DownloadIcon, DownloadedIcon, PlayIcon, ShuffleIcon } from "@/components/icons";
 import { useDownloads } from "@/hooks/useDownloads";
-import { api } from "@/lib/api";
-import type { DownloadEntry, DownloadKind } from "@/lib/offlineDownloads";
+import { legacyPlaylistTracks, type DownloadEntry, type DownloadKind } from "@/lib/offlineDownloads";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import TabHeader from "./TabHeader";
@@ -71,9 +70,7 @@ export default function DownloadsTab({
       if (downloads[id].trackIds) {
         await removeDownload(id);
       } else {
-        const playlist = await api.playlist(id);
-        if (!Array.isArray(playlist.tracks)) throw new Error("Die Playlist-Antwort enthält keine gültige Titelliste.");
-        await removeDownload(id, playlist.tracks);
+        await removeDownload(id, await legacyPlaylistTracks(id, downloads[id].name));
       }
       toast.info("Offline-Download entfernt.");
     } catch (error) {

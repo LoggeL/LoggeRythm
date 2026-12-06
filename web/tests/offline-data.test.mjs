@@ -11,9 +11,9 @@ const resolver = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, pruneDownloadCovers, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
+const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, legacyPlaylistTracks, pruneDownloadCovers, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
 const { useDownloadedTracks, reportTrackCacheFailure } = await import("../src/store/downloads.ts");
-const { api } = await import("../src/lib/api.ts");
+const { api, ApiError } = await import("../src/lib/api.ts");
 const { useToastStore } = await import("../src/store/toast.ts");
 resolver.deregister();
 
@@ -130,12 +130,57 @@ test("pruning keeps the covers of downloads and drops everything merely browsed"
   assert.deepEqual([...cached.images.keys()].sort(), [cdn("collection"), cdn("track"), cdn("with%20space")]);
 });
 
-test("pruning deletes nothing while a download does not say which titles it holds", async () => {
+test("pruning deletes nothing while a download does not say which titles it holds, and says how to fix it", async () => {
   const cached = cacheFixture();
   cached.images.set("https://cdn.example/maybe-needed.jpg", "x");
-  saved.set("sf_downloads", JSON.stringify({ legacy: { name: "Alt", total: 1, cover: "" } }));
-  await assert.rejects(pruneDownloadCovers(), /"Alt" hat keine gespeicherte Titelliste/);
+  const fresh = { name: "Neu", total: 1, tracks: [{ id: "1", title: "T", artist: "A", album: "B", cover: "", duration_sec: 10 }] };
+  saved.set("sf_downloads", JSON.stringify({ legacy: { name: "Alt", total: 1, cover: "" }, fresh }));
+  await assert.rejects(pruneDownloadCovers(), {
+    message:
+      "Die Offline-Sammlung „Alt“ stammt aus einer älteren App-Version ohne Titelliste. " +
+      "Entferne sie unter Bibliothek → Downloads und lade sie bei Bedarf neu herunter.",
+  });
+
+  saved.set("sf_downloads", JSON.stringify({
+    a: { name: "Alt", total: 1, cover: "" },
+    b: { name: "Älter", total: 2, trackIds: ["1", "2"] },
+    c: { name: "Uralt", total: 3, tracks: [] },
+    fresh,
+  }));
+  await assert.rejects(pruneDownloadCovers(), {
+    message:
+      "Die Offline-Sammlungen „Alt“, „Älter“ und „Uralt“ stammen aus einer älteren App-Version ohne Titelliste. " +
+      "Entferne sie unter Bibliothek → Downloads und lade sie bei Bedarf neu herunter.",
+  });
   assert.equal(cached.images.size, 1);
+});
+
+test("an older download of a playlist that is gone says it can only go with all downloads", async (t) => {
+  const gone = new ApiError(404, "Playlist nicht gefunden");
+  t.mock.method(api, "playlist", async () => { throw gone; });
+  await assert.rejects(legacyPlaylistTracks("4", "L&E"), (error) => {
+    assert.equal(
+      error.message,
+      "„L&E“ gibt es nicht mehr als Playlist, und dieser ältere Download nennt seine Titel nicht. " +
+        "Entfernen lässt er sich nur zusammen mit allen anderen Downloads über „Alle Offline-Downloads löschen“.",
+    );
+    assert.equal(error.cause, gone);
+    return true;
+  });
+});
+
+test("an older download reads its titles from its playlist; other failures stay as they are", async (t) => {
+  const tracks = [track("1", "/cover-1.jpg")];
+  const playlist = t.mock.method(api, "playlist", async () => ({ id: 4, name: "L&E", tracks }));
+  assert.equal(await legacyPlaylistTracks("4", "L&E"), tracks);
+  assert.deepEqual(playlist.mock.calls.map((call) => call.arguments), [["4"]]);
+
+  const offline = new ApiError(503, "Server nicht erreichbar");
+  playlist.mock.mockImplementation(async () => { throw offline; });
+  await assert.rejects(legacyPlaylistTracks("4", "L&E"), (error) => error === offline);
+
+  playlist.mock.mockImplementation(async () => ({ id: 4, name: "L&E" }));
+  await assert.rejects(legacyPlaylistTracks("4", "L&E"), /keine gültige Titelliste/);
 });
 
 test("pruning waits for a running download, and refuses a corrupt download index", async () => {
