@@ -1,10 +1,12 @@
 "use client";
 
-import { usePlayerStore } from "@/store/player";
+import { usePlayerStore, currentTrack } from "@/store/player";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { useMe } from "@/hooks/useAuth";
+import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
 import { ChevronDownIcon, CloseIcon, SavePlaylistIcon } from "@/components/icons";
 import { useUpcomingQueue } from "@/components/queue/QueueList";
+import QueueAutoRadioFooter from "@/components/queue/QueueAutoRadioFooter";
 import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo";
 import { useQueueReorder } from "@/components/queue/useQueueReorder";
 import { Act, Headliner, Programme, Silence, type QueuedAct } from "./Programme";
@@ -14,16 +16,43 @@ import styles from "./fullscreen.module.css";
  * "Folgt" of the fullscreen player: the queue as the night's programme, the
  * next track as its headliner. Edits the same queue as the docked panel.
  */
-export default function QueuePanel({ onClose }: { onClose: () => void }) {
+export default function QueuePanel({
+  onClose,
+  offlineOnly = false,
+}: {
+  onClose: () => void;
+  offlineOnly?: boolean;
+}) {
   const { data: me } = useMe();
+  const cur = usePlayerStore(currentTrack);
   const queue = usePlayerStore((s) => s.queue);
   const queueContext = usePlayerStore((s) => s.queueContext);
+  const radioActive = usePlayerStore((s) => s.radioActive);
+  const autoRadioEnabled = usePlayerStore((s) => s.autoRadioEnabled);
+  const autoRadioLoading = usePlayerStore((s) => s.autoRadioLoading);
+  const repeat = usePlayerStore((s) => s.repeat);
+  const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack);
+  const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
+  const partyActive = usePlayerStore((s) => s.partyBridge !== null);
+  const remoteActive = usePlayerStore((s) => s.remoteBridge !== null);
   const jumpTo = usePlayerStore((s) => s.jumpTo);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const { previous, upcoming, manual, context } = useUpcomingQueue();
   const reorder = useQueueReorder();
   const clearing = useClearQueueWithUndo();
   const head = upcoming.length > 0 ? upcoming[0] : null;
+  const contextRuns = groupUpcomingContextRuns(context);
+  const tailMode = resolveQueueTailMode({
+    hasCurrentTrack: cur !== null,
+    radioActive,
+    autoRadioEnabled,
+    repeat,
+    sleepAfterTrack,
+    suppressLocalAudio,
+    partyActive,
+    remoteActive,
+    offlineOnly,
+  });
 
   const queued = (index: number): QueuedAct => ({
     index,
@@ -36,11 +65,11 @@ export default function QueuePanel({ onClose }: { onClose: () => void }) {
     onRemove: () => removeFromQueue(index),
   });
 
-  const section = (title: string, entries: typeof upcoming) => {
+  const section = (key: string, title: string, entries: typeof upcoming) => {
     const rest = entries.filter((entry) => entry.index !== head?.index);
     if (rest.length === 0) return null;
     return (
-      <section aria-label={title}>
+      <section key={key} aria-label={title}>
         <h3 className={styles.actsTitle}>{title}</h3>
         <ul>
           {rest.map(({ track, index }) => (
@@ -78,7 +107,13 @@ export default function QueuePanel({ onClose }: { onClose: () => void }) {
 
   return (
     <Programme
-      heading={upcoming.length === 1 ? "1 Titel folgt" : `${upcoming.length} Titel folgen`}
+      heading={
+        upcoming.length === 0 && autoRadioLoading
+          ? "Auto-Radio lädt…"
+          : upcoming.length === 1
+            ? "1 Titel folgt"
+            : `${upcoming.length} Titel folgen`
+      }
       actions={
         <>
           {me?.is_approved && queue.length > 0 && (
@@ -120,16 +155,45 @@ export default function QueuePanel({ onClose }: { onClose: () => void }) {
             onNavigate={onClose}
           />
           <div data-np-scroll className={styles.acts}>
-            {section("Deine nächsten Titel", manual)}
-            {section(queueContext ? `Aus ${queueContext}` : "Weitere Titel", context)}
+            {section("manual", "Deine nächsten Titel", manual)}
+            {contextRuns.map((run, runIndex) =>
+              run.kind === "auto-radio"
+                ? section(
+                    `auto-radio-${runIndex}`,
+                    run.seedLabel ? `Auto-Radio · ähnlich zu ${run.seedLabel}` : "Auto-Radio",
+                    run.entries,
+                  )
+                : section(
+                    `context-${runIndex}`,
+                    queueContext ? `Aus ${queueContext}` : "Weitere Titel",
+                    run.entries,
+                  ),
+            )}
+            <QueueAutoRadioFooter variant="poster" offlineOnly={offlineOnly} onNavigate={onClose} />
             {played}
           </div>
         </div>
       ) : (
         <div data-queue-list data-np-scroll className={styles.acts}>
-          <Silence headline="Danach ist Stille">
-            <p className={styles.note}>Füge Titel über das Titelmenü hinzu oder starte ein Album oder eine Playlist.</p>
-          </Silence>
+          {tailMode === "auto-radio" || tailMode === "radio" ? (
+            <>
+              {autoRadioLoading && (
+                <div role="status" aria-label="Auto-Radio lädt ähnliche Titel" className={styles.actsSkeleton}>
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <span key={i} />
+                  ))}
+                </div>
+              )}
+              <QueueAutoRadioFooter variant="poster" offlineOnly={offlineOnly} onNavigate={onClose} />
+            </>
+          ) : (
+            <>
+              <Silence headline="Danach ist Stille">
+                <p className={styles.note}>Füge Titel über das Titelmenü hinzu oder starte ein Album oder eine Playlist.</p>
+              </Silence>
+              <QueueAutoRadioFooter variant="poster" offlineOnly={offlineOnly} onNavigate={onClose} />
+            </>
+          )}
           {played}
         </div>
       )}

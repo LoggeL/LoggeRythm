@@ -138,6 +138,7 @@ const settings = {
   crossfade_duration_sec: 5,
   share_listening_activity: false,
   dj_transitions_enabled: false,
+  auto_radio_enabled: true,
   privacy: {
     share_listening_activity: false,
     diagnostics_transitions: false,

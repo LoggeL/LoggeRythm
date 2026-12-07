@@ -9,7 +9,7 @@ import CacheMarker from "@/components/CacheMarker";
 import TrackContext from "@/components/TrackContext";
 import TrackTitle from "@/components/TrackTitle";
 import Cover from "@/components/ui/Cover";
-import { ChevronDownIcon, CloseIcon, MoreIcon, PlayIcon, SparklesIcon } from "@/components/icons";
+import { ChevronDownIcon, CloseIcon, MoreIcon, PlayIcon, RadioIcon, SparklesIcon } from "@/components/icons";
 import type { DropEdge, QueueRowDragProps } from "@/components/queue/useQueueReorder";
 import PosterType from "./PosterType";
 import styles from "./fullscreen.module.css";
@@ -70,7 +70,7 @@ function queueItemProps(track: Track, queued: QueuedAct | undefined) {
     "data-queue-index": queued.index,
     "data-dragging": queued.dragging ? "true" : undefined,
     "data-drop": queued.dropEdge ?? undefined,
-    "aria-label": `${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : ""}. Mit Alt und Pfeiltasten verschieben.`,
+    "aria-label": `${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : track.auto_radio_for ? ", Auto-Radio-Vorschlag" : ""}. Mit Alt und Pfeiltasten verschieben.`,
   };
 }
 
@@ -106,6 +106,12 @@ function Byline({ track, onNavigate }: { track: Track; onNavigate: () => void })
         <span title={`Smart-Shuffle-Empfehlung für „${track.recommended_for}“`} className={styles.pick}>
           <SparklesIcon aria-hidden="true" width={11} height={11} />
           Empfehlung
+        </span>
+      )}
+      {!track.recommended_for && track.auto_radio_for && (
+        <span title={`Auto-Radio-Vorschlag · ähnlich zu „${track.auto_radio_for}“`} className={styles.pick}>
+          <RadioIcon aria-hidden="true" width={11} height={11} />
+          Auto-Radio
         </span>
       )}
       <CacheMarker trackId={track.id} />

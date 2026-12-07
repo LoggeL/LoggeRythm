@@ -3,6 +3,7 @@ import {
   clearUpcomingQueue,
   getQueueSnapshot,
   moveQueueItem,
+  pruneUpcomingAutoRadioItems,
   removeQueueItem,
   skipToQueueItem,
 } from './controller';
@@ -261,5 +262,46 @@ describe('native queue mutations', () => {
       contextShuffleEnabled: true,
       contextShuffleRestoreOrder: ['b'],
     });
+  });
+
+  it('prunes only upcoming Auto-Radio suggestions while keeping active, manual, album, and explicit radio rows', async () => {
+    const row = (
+      id: string,
+      opts: { origin: 'manual' | 'context'; radio: boolean; contextType: 'album' | 'radio' },
+    ) => ({
+      mediaId: id,
+      url: `https://music.test/${id}`,
+      extras: {
+        queueStableId: id,
+        queueOrigin: opts.origin,
+        radio: opts.radio,
+        queueContextType: opts.contextType,
+        queueContextId: `${opts.contextType}-1`,
+      },
+    });
+    player.queue = [
+      row('a1', { origin: 'context', radio: false, contextType: 'album' }),
+      row('m1', { origin: 'manual', radio: false, contextType: 'radio' }),
+      row('a2', { origin: 'context', radio: false, contextType: 'album' }),
+      row('auto1', { origin: 'context', radio: false, contextType: 'radio' }),
+      row('auto2', { origin: 'context', radio: false, contextType: 'radio' }),
+    ];
+    player.activeIndex = 0;
+
+    const removed = await pruneUpcomingAutoRadioItems();
+    expect(removed).toBe(2);
+    expect(player.removeMediaItems).toHaveBeenCalledExactlyOnceWith(3, 5);
+    expect(player.queue.map((entry) => entry.mediaId)).toEqual(['a1', 'm1', 'a2']);
+
+    // Explicit song radio (radio: true) must never be pruned when disabling Autoplay.
+    player.removeMediaItems.mockClear();
+    player.queue = [
+      row('r0', { origin: 'context', radio: true, contextType: 'radio' }),
+      row('r1', { origin: 'context', radio: true, contextType: 'radio' }),
+    ];
+    player.activeIndex = 0;
+    await expect(pruneUpcomingAutoRadioItems()).resolves.toBe(0);
+    expect(player.removeMediaItems).not.toHaveBeenCalled();
+    expect(player.removeMediaItem).not.toHaveBeenCalled();
   });
 });

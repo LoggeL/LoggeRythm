@@ -425,6 +425,11 @@ export interface PlaybackSettings {
    */
   gapless_albums_enabled?: boolean;
   /**
+   * Automatic radio continuation at the end of a queue. Absent from a server
+   * that predates the setting; the app then applies the server's default, on.
+   */
+  auto_radio_enabled?: boolean;
+  /**
    * Absent when the server predates client diagnostics (it does not send `privacy`). The app then
    * treats diagnostics as unsupported by this server: the toggles are hidden and native consent is
    * all off. That is the true state of such a server, not a fallback.

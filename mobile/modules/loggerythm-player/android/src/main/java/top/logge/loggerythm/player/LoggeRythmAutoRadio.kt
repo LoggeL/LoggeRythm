@@ -49,5 +49,26 @@ internal fun radioExtensionEligible(
   return contextType != PARTY_CONTEXT_TYPE
 }
 
+/**
+ * Whether appending radio tracks to the tail must explicitly advance ExoPlayer:
+ * if the last item already hit `STATE_ENDED` before the radio fetch finished,
+ * calling `addMediaItems` alone can leave the player stopped at the old tail.
+ * Never resumes when paused or when a sleep-after-track target ends playback.
+ */
+internal fun shouldResumeAppendedRadioTail(
+  playbackState: Int,
+  activeIndex: Int,
+  previousCount: Int,
+  playWhenReady: Boolean,
+  sleepStopsAtActiveTrack: Boolean,
+  appendedCount: Int,
+): Boolean =
+  playbackState == Player.STATE_ENDED &&
+    previousCount > 0 &&
+    activeIndex == previousCount - 1 &&
+    playWhenReady &&
+    !sleepStopsAtActiveTrack &&
+    appendedCount > 0
+
 private const val QUEUE_CONTEXT_TYPE_EXTRA = "queueContextType"
 private const val PARTY_CONTEXT_TYPE = "party"

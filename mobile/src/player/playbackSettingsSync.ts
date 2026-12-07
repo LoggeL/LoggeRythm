@@ -22,6 +22,29 @@ async function loadNativeAudioCraft(): Promise<typeof import('./nativeAudioCraft
   }
 }
 
+async function loadNativePlayer(): Promise<typeof import('./player').default | null> {
+  try {
+    return (await import('./player')).default;
+  } catch (error) {
+    if (process.env.VITEST === 'true') return null;
+    throw new Error(
+      `Failed to load native player for playback settings sync: ${(error as Error).message}`,
+    );
+  }
+}
+
+async function pushNativeAutoRadio(enabled: boolean): Promise<void> {
+  const player = await loadNativePlayer();
+  if (player === null || typeof player.getSnapshot !== 'function' || !player.getSnapshot().isSetup) {
+    return;
+  }
+  player.setAutoRadioEnabled(enabled);
+  await player.flush();
+  if (player.isAutoRadioEnabled() !== enabled) {
+    throw new Error(`Native player kept Autoplay ${enabled ? 'off' : 'on'} after sync`);
+  }
+}
+
 async function loadDiagnosticsRuntime(): Promise<typeof import('../diagnostics/diagnosticsRuntime')> {
   try {
     return await import('../diagnostics/diagnosticsRuntime');
@@ -118,6 +141,11 @@ export async function syncNativePlaybackSettings(
       run: () => craft.setGaplessAlbumsEnabled(settings.gapless_albums_enabled !== false),
     });
   }
+  parts.push({
+    name: 'auto radio',
+    // absent only from a server that predates the setting: its default, on
+    run: () => pushNativeAutoRadio(settings.auto_radio_enabled !== false),
+  });
   // Promise.resolve().then: a part that throws synchronously still lets the others run
   const results = await Promise.allSettled(parts.map((part) => Promise.resolve().then(part.run)));
   const failures = results.flatMap((result, index) =>
@@ -163,6 +191,11 @@ export function resetNativePlaybackSettings(): void {
     .catch((cause: unknown) => {
       console.error('[LoggeRythm] Failed to reset native crossfade config on sign-out:', cause);
     });
+  // Separate chain: reset Auto-Radio back to its default (on) so a previous
+  // account's opt-out never silences the next listener's queue.
+  void pushNativeAutoRadio(true).catch((cause: unknown) => {
+    console.error('[LoggeRythm] Failed to reset native Auto-Radio on sign-out:', cause);
+  });
   // Separate chain: the diagnostics reset does not need the media service and must not depend on
   // the crossfade reset succeeding. All off is persisted natively and purges this account's outbox.
   void craftLoad

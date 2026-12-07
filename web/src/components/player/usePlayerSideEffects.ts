@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { usePlayerStore, currentTrack } from "@/store/player";
+import {
+  AUTO_RADIO_BATCH_SIZE,
+  pickAutoRadioBatch,
+  selectAutoRadioSeed,
+  shouldFetchAutoRadio,
+  stampAutoRadioTracks,
+} from "@/lib/autoRadio";
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
@@ -150,48 +158,173 @@ function useTabTitle() {
 }
 
 /**
- * Endless radio: when the queue runs low, pull ~5 more similar songs seeded
- * by the current track so the station keeps evolving.
+ * Automatic radio & explicit song-radio top-up:
+ * - Syncs the user's profile Auto-Radio setting from `/api/me/settings`.
+ * - Whenever the queue runs low (≤ 2 upcoming tracks) or playback reaches the
+ *   tail waiting for suggestions, appends ~5 similar tracks so playback never
+ *   falls into unintended silence.
+ * - Fails loudly with an error toast and retry state; never fails silently.
  */
-function useRadioTopUp() {
-  const track = usePlayerStore(currentTrack);
-  const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
-  const radioActive = usePlayerStore((s) => s.radioActive);
-  const radioSession = usePlayerStore((s) => s.radioSession);
-  const queueLen = usePlayerStore((s) => s.queue.length);
-  const index = usePlayerStore((s) => s.index);
-  const fetchingSession = useRef<number | null>(null);
+function useAutoRadio(offlineOnly: boolean) {
+  const { data: me } = useMe();
+  const settingsQuery = useQuery({
+    queryKey: ["playback-settings"],
+    queryFn: api.settings,
+    enabled: !offlineOnly && Boolean(me?.is_approved),
+    staleTime: 5 * 60_000,
+  });
+  const settings = settingsQuery.data;
+  const settingsLoaded = !me?.is_approved || settings !== undefined;
+  const settingsAutoRadio = settings?.auto_radio_enabled !== false;
 
   useEffect(() => {
-    if (suppressLocalAudio || !radioActive || !track) return;
-    if (queueLen - index > 2) return;
-    if (fetchingSession.current === radioSession) return;
-    fetchingSession.current = radioSession;
-    const requestSession = radioSession;
-    const stillOwned = () => {
-      const state = usePlayerStore.getState();
-      return state.radioSession === requestSession && state.radioActive;
+    usePlayerStore.getState()._setAutoRadioOffline(offlineOnly);
+  }, [offlineOnly]);
+
+  useEffect(() => {
+    if (settings !== undefined) {
+      usePlayerStore.getState().syncAutoRadioEnabled(settingsAutoRadio);
+    }
+  }, [settings, settingsAutoRadio]);
+
+  const queue = usePlayerStore((s) => s.queue);
+  const index = usePlayerStore((s) => s.index);
+  const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
+  const partyActive = usePlayerStore((s) => s.partyBridge !== null);
+  const remoteActive = usePlayerStore((s) => s.remoteBridge !== null);
+  const repeat = usePlayerStore((s) => s.repeat);
+  const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack);
+  const radioActive = usePlayerStore((s) => s.radioActive);
+  const radioSession = usePlayerStore((s) => s.radioSession);
+  const autoRadioEnabled = usePlayerStore((s) => s.autoRadioEnabled);
+  const awaitingAutoRadio = usePlayerStore((s) => s.awaitingAutoRadio);
+  const retryNonce = usePlayerStore((s) => s.autoRadioRetryNonce);
+
+  const inFlightTag = useRef<string | null>(null);
+  const failedKey = useRef<string | null>(null);
+  const seed = selectAutoRadioSeed(queue, index, radioActive);
+  const seedId = seed ? String(seed.id) : null;
+  const seedTitle = seed?.title ?? "";
+  const queueLen = queue.length;
+
+  useEffect(() => {
+    if (!radioActive && settingsQuery.isError && awaitingAutoRadio) {
+      const detail =
+        settingsQuery.error instanceof Error
+          ? settingsQuery.error.message
+          : String(settingsQuery.error);
+      const message = `Auto-Radio-Einstellung konnte nicht geladen werden: ${detail}`;
+      usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: message });
+      toast.error(message);
+    }
+  }, [radioActive, settingsQuery.isError, settingsQuery.error, awaitingAutoRadio]);
+
+  useEffect(() => {
+    if (!seedId) return;
+    if (!radioActive && !settingsLoaded) return;
+    const eligibleInput = {
+      index,
+      queueLength: queueLen,
+      radioActive,
+      autoRadioEnabled,
+      repeat,
+      sleepAfterTrack,
+      suppressLocalAudio,
+      partyActive,
+      remoteActive,
+      offlineOnly,
     };
-    api
-      .radio(String(track.id))
-      .then((more) => {
-        if (!stillOwned()) return;
-        const state = usePlayerStore.getState();
-        const have = new Set(state.queue.map((t) => String(t.id)));
-        const fresh = more.filter((t) => !have.has(String(t.id))).slice(0, 5);
-        if (fresh.length) state.appendToQueue(fresh);
-      })
-      .catch((e) => {
-        if (!stillOwned()) return;
-        usePlayerStore.getState().setRadioActive(false);
-        toast.error(
-          `Song-Radio konnte nicht erweitert werden: ${e instanceof Error ? e.message : String(e)}`,
-        );
+    if (!shouldFetchAutoRadio({ ...eligibleInput, awaitingAutoRadio })) {
+      return;
+    }
+
+    const mode = radioActive ? "radio" : "auto";
+    const baseTag = `${radioSession}:${mode}:${seedId}:${queueLen}`;
+    const attemptKey = `${baseTag}:${retryNonce}`;
+    if (inFlightTag.current === baseTag || failedKey.current === attemptKey) return;
+
+    inFlightTag.current = baseTag;
+    const requestSession = radioSession;
+    usePlayerStore.getState()._setAutoRadioStatus({ loading: true, error: null });
+
+    const stillEligible = () => {
+      const state = usePlayerStore.getState();
+      if (state.radioSession !== requestSession) return false;
+      return shouldFetchAutoRadio({
+        index: state.index,
+        queueLength: state.queue.length,
+        radioActive: state.radioActive,
+        autoRadioEnabled: state.autoRadioEnabled,
+        repeat: state.repeat,
+        sleepAfterTrack: state.sleepAfterTrack,
+        suppressLocalAudio: state.suppressLocalAudio,
+        partyActive: state.partyBridge !== null,
+        remoteActive: state.remoteBridge !== null,
+        offlineOnly: state.autoRadioOffline,
+        awaitingAutoRadio: state.awaitingAutoRadio,
+      });
+    };
+
+    (async () => {
+      const initial = await api.radio(seedId);
+      if (!stillEligible()) return;
+      let state = usePlayerStore.getState();
+      let fresh = pickAutoRadioBatch(initial, state.queue, AUTO_RADIO_BATCH_SIZE);
+      if (fresh.length === 0) {
+        const excludeIds = state.queue.map((item) => String(item.id)).slice(-500);
+        const seeded = await api.radioSeed({
+          track_ids: [seedId],
+          exclude_ids: excludeIds,
+          limit: 20,
+        });
+        if (!stillEligible()) return;
+        state = usePlayerStore.getState();
+        fresh = pickAutoRadioBatch(seeded, state.queue, AUTO_RADIO_BATCH_SIZE);
+      }
+      if (fresh.length === 0) {
+        throw new Error("Keine neuen ähnlichen Titel verfügbar.");
+      }
+      const toAppend = state.radioActive ? fresh : stampAutoRadioTracks(fresh, seedTitle);
+      state.appendToQueue(toAppend);
+      usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: null });
+    })()
+      .catch((error: unknown) => {
+        if (usePlayerStore.getState().radioSession !== requestSession) return;
+        failedKey.current = attemptKey;
+        const detail = error instanceof Error ? error.message : String(error);
+        const prefix = radioActive
+          ? "Song-Radio konnte nicht erweitert werden"
+          : "Auto-Radio konnte keine ähnlichen Titel laden";
+        const message = `${prefix}: ${detail}`;
+        usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: message });
+        toast.error(message);
       })
       .finally(() => {
-        if (fetchingSession.current === requestSession) fetchingSession.current = null;
+        if (inFlightTag.current === baseTag) {
+          inFlightTag.current = null;
+          if (usePlayerStore.getState().autoRadioLoading) {
+            usePlayerStore.getState()._setAutoRadioStatus({ loading: false });
+          }
+        }
       });
-  }, [suppressLocalAudio, radioActive, radioSession, index, queueLen, track]);
+  }, [
+    seedId,
+    seedTitle,
+    settingsLoaded,
+    index,
+    queueLen,
+    radioActive,
+    radioSession,
+    autoRadioEnabled,
+    repeat,
+    sleepAfterTrack,
+    suppressLocalAudio,
+    partyActive,
+    remoteActive,
+    offlineOnly,
+    awaitingAutoRadio,
+    retryNonce,
+  ]);
 }
 
 const MEDIA_SESSION_ACTIONS: MediaSessionAction[] = [
@@ -504,11 +637,11 @@ function useNowPlayingBridge() {
 }
 
 /** Everything the player does besides driving the audio decks. */
-export function usePlayerSideEffects(): void {
+export function usePlayerSideEffects(offlineOnly = false): void {
   usePlayerSession();
   usePlayRecorder();
   useTabTitle();
-  useRadioTopUp();
+  useAutoRadio(offlineOnly);
   useMediaSession();
   useSleepTimer();
   useLikeCurrentTrackShortcut();

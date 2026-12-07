@@ -31,6 +31,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
   const setOpen = usePlayerStore((s) => s.setQueueOpen);
   const queue = usePlayerStore((s) => s.queue);
   const queueContext = usePlayerStore((s) => s.queueContext);
+  const autoRadioLoading = usePlayerStore((s) => s.autoRadioLoading);
   const partyActive = usePartyStore((s) => s.active);
   const partyCode = usePartyStore((s) => s.code);
   const partyName = usePartyStore((s) => s.name);
@@ -115,7 +116,13 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
             <div className="min-w-0">
               <h2 className="text-xl font-extrabold tracking-[-0.03em]">Warteschlange</h2>
               <p className="label-mono mt-1" aria-live="polite">
-                {upcoming.length === 0 ? "Keine weiteren Titel" : upcoming.length === 1 ? "1 Titel als Nächstes" : `${upcoming.length} Titel als Nächstes`}
+                {upcoming.length === 0
+                  ? autoRadioLoading
+                    ? "Auto-Radio lädt…"
+                    : "Keine weiteren Titel"
+                  : upcoming.length === 1
+                    ? "1 Titel als Nächstes"
+                    : `${upcoming.length} Titel als Nächstes`}
               </p>
             </div>
             <button data-dialog-autofocus type="button" onClick={closeQueue} aria-label="Warteschlange schließen" className="action-icon">
@@ -196,7 +203,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
           </div>
 
           <div className="scroll-area min-h-0 flex-1 overflow-y-auto px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
-            <QueueList />
+            <QueueList offlineOnly={offlineOnly} onNavigate={!docked ? closeQueue : undefined} />
           </div>
 
           {clearing.undo && (

@@ -1472,6 +1472,63 @@ export function setAutoRadioEnabled(enabled: boolean): void {
 }
 
 /**
+ * Remove upcoming (unplayed) tracks that were appended automatically by
+ * Autoplay, leaving explicit song radio (`radio: true`), manual picks, and the
+ * user's album/playlist untouched. Returns how many entries were removed.
+ */
+export async function pruneUpcomingAutoRadioItems(): Promise<number> {
+  const { items, activeIndex } = getQueueSnapshot();
+  if (activeIndex === null) return 0;
+  const removeIndices: number[] = [];
+  const removedStableIds = new Set<string>();
+  for (let index = activeIndex + 1; index < items.length; index += 1) {
+    const item = items[index];
+    if (
+      queueOriginOf(item) === 'context'
+      && !mediaItemIsRadio(item)
+      && queueContextOf(item)?.type === 'radio'
+    ) {
+      removeIndices.push(index);
+      removedStableIds.add(queueStableIdOf(item));
+    }
+  }
+  if (removeIndices.length === 0) return 0;
+  const activeStableId = requireUniqueStableId(items, activeIndex, 'Prune autoplay');
+  const expectedLength = items.length - removeIndices.length;
+
+  queueGeneration += 1;
+  // Remove from back to front so earlier indices stay valid (contiguous suffix is one native call).
+  const contiguousSuffix =
+    removeIndices[removeIndices.length - 1] === items.length - 1
+    && removeIndices.every((idx, pos) => idx === removeIndices[0] + pos);
+  if (contiguousSuffix) {
+    Player.removeMediaItems(removeIndices[0], items.length);
+  } else {
+    for (let pos = removeIndices.length - 1; pos >= 0; pos -= 1) {
+      Player.removeMediaItem(removeIndices[pos]);
+    }
+  }
+  await waitForNativeQueueMutation('Prune autoplay items', () => {
+    const snapshot = getQueueSnapshot();
+    const activeItem =
+      snapshot.activeIndex === null ? null : snapshot.items[snapshot.activeIndex];
+    return (
+      snapshot.items.length === expectedLength
+      && !snapshot.items.some((item) => removedStableIds.has(queueStableIdOf(item)))
+      && activeItem !== null
+      && queueStableIdOf(activeItem) === activeStableId
+    );
+  });
+  if (contextShuffleRestoreOrder.length > 0) {
+    contextShuffleRestoreOrder = contextShuffleRestoreOrder.filter(
+      (id) => !removedStableIds.has(id),
+    );
+  }
+  persistContextShuffleState();
+  return removeIndices.length;
+}
+
+/**
  * Mirrors the native near-tail rule: an explicit song radio always extends
  * itself; any other queue only with Autoplay on, repeat off and outside a party.
  */

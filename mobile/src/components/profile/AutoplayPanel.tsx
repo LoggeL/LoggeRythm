@@ -1,7 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Switch } from 'react-native';
+import { captureSessionGuard } from '../../api/client';
+import type { PlaybackSettings } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { getCurrentApiBase } from '../../config';
+import { musicCacheScope, musicQueryClient, musicRepository, queryKeys } from '../../data';
 import { strings } from '../../localization';
-import { setAutoRadioEnabled } from '../../player/controller';
+import { pruneUpcomingAutoRadioItems, setAutoRadioEnabled } from '../../player/controller';
 import Player, { useAutoRadioEnabled, usePlayerIsSetup } from '../../player/player';
 import { ensurePlayer } from '../../player/setup';
 import { colors, spacing } from '../../theme';
@@ -85,20 +90,46 @@ export function AutoplayTvRow({ enabled, ready, busy, error, onChange }: Autopla
   );
 }
 
-/** Applies the change through the native player and confirms it from its snapshot. */
-export async function changeAutoplay(enabled: boolean): Promise<void> {
+/**
+ * Persists Autoplay to the account profile (`PATCH /api/me/settings`), updates
+ * the cached settings, applies it through the native player, and removes
+ * unplayed Auto-Radio suggestions when disabling so silence follows the queue.
+ */
+export async function changeAutoplay(
+  enabled: boolean,
+  options?: { scope?: string | null },
+): Promise<void> {
+  const isStillCurrent = await captureSessionGuard();
+  const saved = await musicRepository.updatePlaybackSettings({ auto_radio_enabled: enabled });
+  if (!isStillCurrent()) {
+    throw new Error('The account signed out or changed while Autoplay was being saved');
+  }
+  const effective = saved.auto_radio_enabled !== false;
+  if (options?.scope) {
+    musicQueryClient.setQueryData(queryKeys.profile.settings(options.scope), saved);
+  } else {
+    musicQueryClient.setQueriesData<PlaybackSettings>(
+      { predicate: (query) => query.queryKey[0] === 'profile' && query.queryKey[1] === 'settings' },
+      saved,
+    );
+  }
   await ensurePlayer();
-  setAutoRadioEnabled(enabled);
+  setAutoRadioEnabled(effective);
   await Player.flush();
-  if (Player.isAutoRadioEnabled() !== enabled) {
-    throw new Error(`Native player kept Autoplay ${enabled ? 'off' : 'on'} after the change`);
+  if (Player.isAutoRadioEnabled() !== effective) {
+    throw new Error(`Native player kept Autoplay ${effective ? 'off' : 'on'} after the change`);
+  }
+  if (!effective) {
+    await pruneUpcomingAutoRadioItems();
   }
 }
 
 export default function AutoplayPanel() {
+  const { user } = useAuth();
   const enabled = useAutoRadioEnabled();
   const ready = usePlayerIsSetup();
   const tv = useTvEnvironment();
+  const scope = user === null ? null : musicCacheScope(getCurrentApiBase(), user.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const locked = useRef(false);
@@ -109,7 +140,7 @@ export default function AutoplayPanel() {
     setBusy(true);
     setError(null);
     try {
-      await changeAutoplay(next);
+      await changeAutoplay(next, { scope });
       AccessibilityInfo.announceForAccessibility(
         next ? strings.profile.autoplayEnabled : strings.profile.autoplayDisabled,
       );

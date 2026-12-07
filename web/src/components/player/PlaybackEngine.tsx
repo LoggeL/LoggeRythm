@@ -129,8 +129,8 @@ function releaseMedia(el: HTMLAudioElement): void {
  * stream-error recovery and next-track preloading. It renders no UI — every
  * visible surface reads from the player store, which this component feeds.
  */
-export default function PlaybackEngine() {
-  usePlayerSideEffects();
+export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: boolean }) {
+  usePlayerSideEffects(offlineOnly);
   // Two interchangeable decks: one is "active" (drives the store + UI), the
   // other prefetches the next track for a gapless crossfade. On handoff we just
   // swap which deck is active — the faded-in deck keeps playing, so there is no
@@ -267,6 +267,7 @@ export default function PlaybackEngine() {
   const seekTo = usePlayerStore((s) => s.seekTo);
   const repeat = usePlayerStore((s) => s.repeat);
   const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
+  const awaitingAutoRadio = usePlayerStore((s) => s.awaitingAutoRadio);
 
   const eqEnabled = useAudioEffectsStore((s) => s.eqEnabled);
   const eqPreset = useAudioEffectsStore((s) => s.preset);
@@ -504,7 +505,7 @@ export default function PlaybackEngine() {
   useEffect(() => {
     const el = (activeIdx === 0 ? deckA : deckB).current;
     if (!el) return;
-    if (suppressLocalAudio) {
+    if (suppressLocalAudio || awaitingAutoRadio) {
       cancelCrossfade();
       el.pause();
       return;
@@ -531,6 +532,7 @@ export default function PlaybackEngine() {
     }
   }, [
     suppressLocalAudio,
+    awaitingAutoRadio,
     isPlaying,
     trackId,
     activeIdx,

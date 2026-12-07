@@ -19,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   setGaplessAlbumsEnabled: vi.fn(),
   setDiagnosticsConsent: vi.fn(),
   requestDiagnosticsUpload: vi.fn(),
+  playerIsSetup: vi.fn(),
+  playerAutoRadio: true,
+  setAutoRadioEnabled: vi.fn(),
+  isAutoRadioEnabled: vi.fn(),
+  playerFlush: vi.fn(),
 }));
 
 vi.mock('../data', () => ({
@@ -36,6 +41,14 @@ vi.mock('./nativeAudioCraft', () => ({
 }));
 vi.mock('../diagnostics/diagnosticsRuntime', () => ({
   requestDiagnosticsUpload: mocks.requestDiagnosticsUpload,
+}));
+vi.mock('./player', () => ({
+  default: {
+    getSnapshot: () => ({ isSetup: mocks.playerIsSetup() }),
+    setAutoRadioEnabled: mocks.setAutoRadioEnabled,
+    isAutoRadioEnabled: mocks.isAutoRadioEnabled,
+    flush: mocks.playerFlush,
+  },
 }));
 
 const sampleSettings: PlaybackSettings = {
@@ -55,6 +68,13 @@ describe('playbackSettingsSync', () => {
     mocks.setDjTransitionsEnabled.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
     mocks.setGaplessAlbumsEnabled.mockImplementation((enabled: boolean) => Promise.resolve(enabled));
     mocks.setDiagnosticsConsent.mockImplementation((consent: unknown) => Promise.resolve(consent));
+    mocks.playerIsSetup.mockReturnValue(true);
+    mocks.playerAutoRadio = true;
+    mocks.setAutoRadioEnabled.mockImplementation((enabled: boolean) => {
+      mocks.playerAutoRadio = enabled;
+    });
+    mocks.isAutoRadioEnabled.mockImplementation(() => mocks.playerAutoRadio);
+    mocks.playerFlush.mockResolvedValue(undefined);
   });
 
   it('pushes the account diagnostics consent to native and uploads when any is on', async () => {
@@ -190,6 +210,25 @@ describe('playbackSettingsSync', () => {
     expect(mocks.setCrossfadeConfig).toHaveBeenCalledExactlyOnceWith(true, 6);
   });
 
+  it('pushes auto_radio_enabled to the native player, defaulting to on when absent', async () => {
+    await syncNativePlaybackSettings({ ...sampleSettings, auto_radio_enabled: false });
+    expect(mocks.setAutoRadioEnabled).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mocks.playerFlush).toHaveBeenCalledOnce();
+
+    mocks.setAutoRadioEnabled.mockClear();
+    mocks.playerFlush.mockClear();
+    await syncNativePlaybackSettings({ crossfade_enabled: false, crossfade_duration_sec: 0 });
+    expect(mocks.setAutoRadioEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(mocks.playerFlush).toHaveBeenCalledOnce();
+  });
+
+  it('names a failed auto radio push', async () => {
+    mocks.playerFlush.mockRejectedValueOnce(new Error('player flush failed'));
+    await expect(syncNativePlaybackSettings(sampleSettings)).rejects.toThrow(
+      /auto radio: player flush failed/,
+    );
+  });
+
   it('skips applying hydrated settings if the session is no longer current', async () => {
     mocks.fetchQuery.mockResolvedValueOnce(sampleSettings);
 
@@ -205,6 +244,7 @@ describe('playbackSettingsSync', () => {
     mocks.setCrossfadeConfig.mockClear();
     mocks.setDjTransitionsEnabled.mockClear();
     mocks.setGaplessAlbumsEnabled.mockClear();
+    mocks.setAutoRadioEnabled.mockClear();
 
     resetNativePlaybackSettings();
     mocks.setDiagnosticsConsent.mockClear();
@@ -212,6 +252,7 @@ describe('playbackSettingsSync', () => {
       expect(mocks.setCrossfadeConfig).toHaveBeenCalledExactlyOnceWith(false, 0);
       expect(mocks.setDjTransitionsEnabled).toHaveBeenCalledExactlyOnceWith(false);
       expect(mocks.setGaplessAlbumsEnabled).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mocks.setAutoRadioEnabled).toHaveBeenCalledExactlyOnceWith(true);
       expect(mocks.setDiagnosticsConsent).toHaveBeenCalledExactlyOnceWith({
         transitions: false,
         audioPerformance: false,

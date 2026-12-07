@@ -7,7 +7,8 @@ import { useConnectStore } from "@/store/connect";
 import { api } from "@/lib/api";
 import { AUDIO_QUALITY_META, AUDIO_QUALITY_ORDER } from "@/lib/audioIntelligence";
 import { toast } from "@/store/toast";
-import { AudioQualityIcon, ClockIcon, DevicesIcon, RefreshIcon, SlidersIcon, VisualizerIcon } from "@/components/icons";
+import { AudioQualityIcon, ClockIcon, DevicesIcon, RadioIcon, RefreshIcon, SlidersIcon, VisualizerIcon } from "@/components/icons";
+import { useToggleAutoRadio } from "@/hooks/useAutoRadioSetting";
 import type { AudioQuality, PlaybackSettings } from "@/types";
 import { errorMessage, SectionError, SettingsCard, SettingsRow, Switch } from "./presentation";
 
@@ -360,10 +361,50 @@ function AudioQualitySettings() {
   );
 }
 
-/** "Wiedergabe" tab: audio quality, crossfade, sleep timer, and multi-device Connect settings. */
+function AutoRadioSettings() {
+  const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
+    queryKey: ["playback-settings"],
+    queryFn: api.settings,
+  });
+  const toggleAutoRadio = useToggleAutoRadio();
+
+  return (
+    <SettingsCard
+      title="Auto-Radio"
+      description="Hält die Musik am Laufen, wenn deine Warteschlange endet."
+      icon={<RadioIcon width={18} height={18} />}
+    >
+      {isLoading && <span className="skeleton block h-14 rounded-xl" />}
+      {error && (
+        <SectionError
+          label="Die Auto-Radio-Einstellung"
+          error={error}
+          retrying={isFetching}
+          onRetry={() => void refetch()}
+        />
+      )}
+      {data && (
+        <SettingsRow
+          label="Automatisch ähnliche Titel abspielen"
+          description="Schlägt am Ende der Warteschlange automatisch passende Titel vor, damit keine Stille entsteht."
+        >
+          <Switch
+            label="Auto-Radio aktivieren"
+            checked={data.auto_radio_enabled !== false}
+            disabled={toggleAutoRadio.isPending}
+            onChange={(checked) => toggleAutoRadio.mutate(checked)}
+          />
+        </SettingsRow>
+      )}
+    </SettingsCard>
+  );
+}
+
+/** "Wiedergabe" tab: audio quality, auto-radio, crossfade, sleep timer, and multi-device Connect settings. */
 export default function PlaybackTab() {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
+      <AutoRadioSettings />
       <AudioQualitySettings />
       <CrossfadeSettings />
       <SleepTimer />

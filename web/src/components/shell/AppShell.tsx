@@ -156,7 +156,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
         </div>
         <QueueSidebar offlineOnly />
       </div>
-      <PlaybackEngine />
+      <PlaybackEngine offlineOnly />
       <PlayerBar offlineOnly />
       <SleepTimerHost />
       <AudioEffectsHost />

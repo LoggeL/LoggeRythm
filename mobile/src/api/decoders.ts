@@ -872,6 +872,12 @@ export function decodePlaybackSettings(value: unknown): PlaybackSettings {
       'PlaybackSettings.gapless_albums_enabled',
     );
   }
+  if ('auto_radio_enabled' in source && source.auto_radio_enabled !== undefined) {
+    settings.auto_radio_enabled = boolean(
+      source.auto_radio_enabled,
+      'PlaybackSettings.auto_radio_enabled',
+    );
+  }
   // A server before client diagnostics sends no `privacy`; the settings then carry none and the
   // app treats diagnostics as unsupported (see PlaybackSettings.privacy). When present it is strict.
   if ('privacy' in source && source.privacy !== undefined) {

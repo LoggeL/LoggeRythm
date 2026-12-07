@@ -51,7 +51,11 @@ const sideEffectsUrl = await compileSource(
   "src/components/player/usePlayerSideEffects.ts",
   {
     react: import.meta.resolve("react"),
+    "@tanstack/react-query": moduleUrl("export const useQuery = () => ({ data: undefined, isError: false, error: null });"),
     "@/store/player": moduleUrl("export const usePlayerStore = () => null; export const currentTrack = () => null;"),
+    "@/lib/autoRadio": moduleUrl(
+      "export const AUTO_RADIO_BATCH_SIZE = 5; export const pickAutoRadioBatch = () => []; export const selectAutoRadioSeed = () => null; export const shouldFetchAutoRadio = () => false; export const stampAutoRadioTracks = (t) => t;",
+    ),
     "@/store/connect": moduleUrl("export const useConnectStore = { getState: () => ({}) };"),
     "@/store/uiModals": moduleUrl("export const useUiModalsStore = { getState: () => ({}) };"),
     "@/store/addToPlaylist": moduleUrl("export const openAddToPlaylist = () => {};"),

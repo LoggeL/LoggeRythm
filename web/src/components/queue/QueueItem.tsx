@@ -50,7 +50,7 @@ export default function QueueItem({
       {...dragProps}
       data-queue-index={index}
       tabIndex={0}
-      aria-label={`${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : ""}. Mit Alt und Pfeiltasten verschieben.`}
+      aria-label={`${track.title}, ${track.artist}${track.recommended_for ? ", Smart-Shuffle-Empfehlung" : track.auto_radio_for ? ", Auto-Radio-Vorschlag" : ""}. Mit Alt und Pfeiltasten verschieben.`}
       className={`group relative flex flex-wrap items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.08] focus-within:bg-white/[0.08] ${dragging ? "opacity-40" : ""}`}
     >
       {dropEdge && (

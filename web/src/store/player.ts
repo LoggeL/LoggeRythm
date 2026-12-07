@@ -20,6 +20,7 @@ import {
 } from "./queuePolicy";
 
 import { buildSmartShuffleQueue, SmartShuffleUnavailableError } from "@/lib/smartShuffle";
+import { isAutoRadioTrack } from "@/lib/autoRadio";
 import { toast } from "@/store/toast";
 
 export type { QueueOrigin } from "./queuePolicy";
@@ -291,6 +292,22 @@ interface PlayerState {
   // Changes on every explicit radio-mode transition, even when the boolean
   // value is unchanged, so async station work can identify its owning session.
   radioSession: number;
+  /** Profile preference mirrored from `/api/me/settings` (opt-out; default on). */
+  autoRadioEnabled: boolean;
+  /** True while the app is running in explicit read-only Offline Mode. */
+  autoRadioOffline: boolean;
+  /** True while an Auto-Radio / radio top-up request is in flight. */
+  autoRadioLoading: boolean;
+  /** Last Auto-Radio fetch error for the current tail, if any. */
+  autoRadioError: string | null;
+  /**
+   * True when playback reached the tail of the queue with Auto-Radio / radio
+   * active and is waiting for the next batch to arrive instead of stopping in
+   * silence. The next `appendToQueue` promotes playback immediately.
+   */
+  awaitingAutoRadio: boolean;
+  /** Incremented to retry a failed Auto-Radio fetch for the current queue state. */
+  autoRadioRetryNonce: number;
 
   // Sleep timer: pause playback at `sleepAt` (epoch ms), or after the current
   // track finishes when `sleepAfterTrack` is set. Both cleared once they fire.
@@ -329,6 +346,16 @@ interface PlayerState {
   // playhead alone). No-op while nothing is loaded (index < 0).
   followHostPlayback: (isPlaying: boolean, seekTo: number | null) => void;
   setRadioActive: (v: boolean) => void;
+  /** Mirror the account's Auto-Radio setting; disabling removes unplayed Auto-Radio suggestions. */
+  syncAutoRadioEnabled: (enabled: boolean) => void;
+  /** Mark explicit Offline Mode so Auto-Radio stays quiet without network access. */
+  _setAutoRadioOffline: (offline: boolean) => void;
+  /** Update Auto-Radio request status; an error while awaiting at tail stops buffering loudly. */
+  _setAutoRadioStatus: (status: { loading?: boolean; error?: string | null }) => void;
+  /** Retry a failed Auto-Radio fetch for the current queue tail. */
+  retryAutoRadio: () => void;
+  /** Remove upcoming Auto-Radio suggestions without touching manual or collection tracks. */
+  pruneUpcomingAutoRadio: () => void;
   /**
    * Start a new radio request without touching `radioActive`: pending station
    * work of the previous session is superseded, while the station that is on
@@ -430,6 +457,12 @@ export const usePlayerStore = create<PlayerState>()(
 
       radioActive: false,
       radioSession: 0,
+      autoRadioEnabled: true,
+      autoRadioOffline: false,
+      autoRadioLoading: false,
+      autoRadioError: null,
+      awaitingAutoRadio: false,
+      autoRadioRetryNonce: 0,
 
       sleepAt: null,
       sleepAfterTrack: false,
@@ -442,23 +475,40 @@ export const usePlayerStore = create<PlayerState>()(
         set((s) => ({
           sleepAfterTrack: v,
           sleepAt: null,
+          ...(v ? { awaitingAutoRadio: false } : {}),
           ...reconcileTransitionPatch(s, { sleepAfterTrack: v }),
         })),
 
       setPartyBridge: (b) =>
         set((s) => ({
           partyBridge: b,
-          ...(b ? { radioActive: false, radioSession: s.radioSession + 1 } : {}),
+          ...(b
+            ? {
+                radioActive: false,
+                radioSession: s.radioSession + 1,
+                awaitingAutoRadio: false,
+                autoRadioLoading: false,
+                autoRadioError: null,
+              }
+            : {}),
         })),
       setRemoteBridge: (b) =>
         set((s) => ({
           remoteBridge: b,
-          ...(b ? { radioActive: false, radioSession: s.radioSession + 1 } : {}),
+          ...(b
+            ? {
+                radioActive: false,
+                radioSession: s.radioSession + 1,
+                awaitingAutoRadio: false,
+                autoRadioLoading: false,
+                autoRadioError: null,
+              }
+            : {}),
         })),
       setSuppressLocalAudio: (v) =>
         set((s) => ({
           suppressLocalAudio: v,
-          ...(v ? cancelledTransitionPatch(s.transition) : {}),
+          ...(v ? { awaitingAutoRadio: false, ...cancelledTransitionPatch(s.transition) } : {}),
         })),
       applyRemotePlaybackState: (playback, positionSec) => {
         const queue = playback.queue.map((track) => ({ ...track }));
@@ -491,6 +541,9 @@ export const usePlayerStore = create<PlayerState>()(
           seekTo: null,
           isBuffering: false,
           error: null,
+          awaitingAutoRadio: false,
+          autoRadioLoading: false,
+          autoRadioError: null,
           partyQueueItemIds: [],
           ...cancelledTransitionPatch(s.transition),
         }));
@@ -530,6 +583,9 @@ export const usePlayerStore = create<PlayerState>()(
           error: null,
           radioActive: false,
           radioSession: s.radioSession + 1,
+          awaitingAutoRadio: false,
+          autoRadioLoading: false,
+          autoRadioError: null,
           partyQueueItemIds: [],
           ...cancelledTransitionPatch(s.transition),
         }));
@@ -619,25 +675,152 @@ export const usePlayerStore = create<PlayerState>()(
         set((s) => ({
           radioActive: v,
           radioSession: s.radioSession + 1,
+          autoRadioError: null,
+          ...(!v && !s.autoRadioEnabled ? { awaitingAutoRadio: false } : {}),
         })),
+      syncAutoRadioEnabled: (enabled) =>
+        set((s) => {
+          const base: Partial<PlayerState> = {
+            autoRadioEnabled: enabled,
+            autoRadioError: null,
+          };
+          if (enabled) return base;
+          const removed = new Set<Track>();
+          const nextQueue: Track[] = [];
+          const nextOrigins: QueueOrigin[] = [];
+          s.queue.forEach((item, idx) => {
+            if (idx > s.index && s.origins[idx] === "context" && isAutoRadioTrack(item)) {
+              removed.add(item);
+            } else {
+              nextQueue.push(item);
+              nextOrigins.push(s.origins[idx]);
+            }
+          });
+          const nextOriginalQueue: Track[] = [];
+          const nextOriginalOrigins: QueueOrigin[] = [];
+          s.originalQueue.forEach((item, idx) => {
+            if (!removed.has(item)) {
+              nextOriginalQueue.push(item);
+              nextOriginalOrigins.push(s.originalOrigins[idx]);
+            }
+          });
+          const stopWaiting =
+            s.awaitingAutoRadio && !s.radioActive
+              ? { awaitingAutoRadio: false, isPlaying: false, isBuffering: false }
+              : {};
+          if (removed.size === 0) {
+            return {
+              ...base,
+              ...stopWaiting,
+              autoRadioLoading: s.radioActive ? s.autoRadioLoading : false,
+            };
+          }
+          return {
+            ...base,
+            ...stopWaiting,
+            autoRadioLoading: s.radioActive ? s.autoRadioLoading : false,
+            queue: nextQueue,
+            origins: nextOrigins,
+            originalQueue: nextOriginalQueue,
+            originalOrigins: nextOriginalOrigins,
+            ...reconcileTransitionPatch(s, { queue: nextQueue }),
+          };
+        }),
+      _setAutoRadioOffline: (offline) =>
+        set((s) => {
+          if (s.autoRadioOffline === offline) return {};
+          return {
+            autoRadioOffline: offline,
+            ...(offline
+              ? {
+                  awaitingAutoRadio: false,
+                  autoRadioLoading: false,
+                  autoRadioError: null,
+                  ...(s.awaitingAutoRadio ? { isPlaying: false, isBuffering: false } : {}),
+                }
+              : {}),
+          };
+        }),
+      _setAutoRadioStatus: ({ loading, error }) =>
+        set((s) => {
+          const patch: Partial<PlayerState> = {};
+          if (loading !== undefined) patch.autoRadioLoading = loading;
+          if (error !== undefined) patch.autoRadioError = error;
+          if (error !== null && error !== undefined && s.awaitingAutoRadio) {
+            patch.awaitingAutoRadio = false;
+            patch.isPlaying = false;
+            patch.isBuffering = false;
+          }
+          return patch;
+        }),
+      retryAutoRadio: () =>
+        set((s) => ({
+          autoRadioError: null,
+          autoRadioRetryNonce: s.autoRadioRetryNonce + 1,
+        })),
+      pruneUpcomingAutoRadio: () =>
+        set((s) => {
+          const removed = new Set<Track>();
+          const nextQueue: Track[] = [];
+          const nextOrigins: QueueOrigin[] = [];
+          s.queue.forEach((item, idx) => {
+            if (idx > s.index && s.origins[idx] === "context" && isAutoRadioTrack(item)) {
+              removed.add(item);
+            } else {
+              nextQueue.push(item);
+              nextOrigins.push(s.origins[idx]);
+            }
+          });
+          if (removed.size === 0) return {};
+          const nextOriginalQueue: Track[] = [];
+          const nextOriginalOrigins: QueueOrigin[] = [];
+          s.originalQueue.forEach((item, idx) => {
+            if (!removed.has(item)) {
+              nextOriginalQueue.push(item);
+              nextOriginalOrigins.push(s.originalOrigins[idx]);
+            }
+          });
+          return {
+            queue: nextQueue,
+            origins: nextOrigins,
+            originalQueue: nextOriginalQueue,
+            originalOrigins: nextOriginalOrigins,
+            ...reconcileTransitionPatch(s, { queue: nextQueue }),
+          };
+        }),
       claimRadioSession: () => {
         set((s) => ({ radioSession: s.radioSession + 1 }));
         return get().radioSession;
       },
       appendToQueue: (tracks) => {
         if (!tracks.length) return;
+        let promotedTrack: Track | null = null;
         set((s) => {
           const appended = tracks.map((track) => ({ ...track }));
           const ctx = fillOrigins(appended.length, "context");
+          const prevLength = s.queue.length;
           const nextQueue = [...s.queue, ...appended];
+          const promoteAwaiting =
+            s.awaitingAutoRadio && s.index >= 0 && s.index === prevLength - 1;
+          if (promoteAwaiting) {
+            promotedTrack = nextQueue[prevLength];
+          }
           return {
             queue: nextQueue,
             origins: [...s.origins, ...ctx],
             originalQueue: [...s.originalQueue, ...appended],
             originalOrigins: [...s.originalOrigins, ...ctx],
-            ...reconcileTransitionPatch(s, { queue: nextQueue }),
+            autoRadioError: null,
+            ...(promoteAwaiting
+              ? {
+                  ...startTrack(nextQueue, prevLength, true),
+                  awaitingAutoRadio: false,
+                  ...cancelledTransitionPatch(s.transition),
+                }
+              : reconcileTransitionPatch(s, { queue: nextQueue })),
           };
         });
+        if (promotedTrack) pushRecent(promotedTrack);
       },
 
       toggleQueue: () => set({ queueOpen: !get().queueOpen }),
@@ -666,6 +849,8 @@ export const usePlayerStore = create<PlayerState>()(
           ...startTrack([queueTrack], 0),
           radioActive: false,
           radioSession: s.radioSession + 1,
+          awaitingAutoRadio: false,
+          autoRadioError: null,
           partyQueueItemIds: [],
           ...cancelledTransitionPatch(s.transition),
         }));
@@ -699,6 +884,8 @@ export const usePlayerStore = create<PlayerState>()(
           ...startTrack(productQueue.queue, productQueue.index),
           radioActive: false,
           radioSession: s.radioSession + 1,
+          awaitingAutoRadio: false,
+          autoRadioError: null,
           partyQueueItemIds: [],
           ...cancelledTransitionPatch(s.transition),
         }));
@@ -722,6 +909,8 @@ export const usePlayerStore = create<PlayerState>()(
           ...startTrack(queue, 0),
           radioActive: false,
           radioSession: s.radioSession + 1,
+          awaitingAutoRadio: false,
+          autoRadioError: null,
           partyQueueItemIds: [],
           ...cancelledTransitionPatch(s.transition),
         }));
@@ -744,6 +933,14 @@ export const usePlayerStore = create<PlayerState>()(
         }
         reportQueueFailure(() => set((s) => {
           const next = insertManualItem(s, { ...track }, "tail");
+          if (s.awaitingAutoRadio && s.index >= 0 && s.index + 1 < next.queue.length) {
+            return {
+              ...next,
+              ...startTrack(next.queue, s.index + 1, true),
+              awaitingAutoRadio: false,
+              ...cancelledTransitionPatch(s.transition),
+            };
+          }
           return {
             ...next,
             ...reconcileTransitionPatch(s, next),
@@ -781,7 +978,13 @@ export const usePlayerStore = create<PlayerState>()(
           }
           return {
             ...nextState,
-            ...reconcileTransitionPatch(s, nextState),
+            ...(s.awaitingAutoRadio && s.index >= 0 && s.index + 1 < nextState.queue.length
+              ? {
+                  ...startTrack(nextState.queue, s.index + 1, true),
+                  awaitingAutoRadio: false,
+                  ...cancelledTransitionPatch(s.transition),
+                }
+              : reconcileTransitionPatch(s, nextState)),
           };
         }));
       },
@@ -804,6 +1007,14 @@ export const usePlayerStore = create<PlayerState>()(
         }
         reportQueueFailure(() => set((s) => {
           const next = insertManualItem(s, { ...track }, "next");
+          if (s.awaitingAutoRadio && s.index >= 0 && s.index + 1 < next.queue.length) {
+            return {
+              ...next,
+              ...startTrack(next.queue, s.index + 1, true),
+              awaitingAutoRadio: false,
+              ...cancelledTransitionPatch(s.transition),
+            };
+          }
           return {
             ...next,
             ...reconcileTransitionPatch(s, next),
@@ -848,6 +1059,8 @@ export const usePlayerStore = create<PlayerState>()(
               ...reconcileTransitionPatch(s, next),
               radioActive: false,
               radioSession: s.radioSession + 1,
+              awaitingAutoRadio: false,
+              autoRadioError: null,
             };
           });
         } else {
@@ -860,6 +1073,9 @@ export const usePlayerStore = create<PlayerState>()(
             ...startTrack([], -1, false),
             radioActive: false,
             radioSession: s.radioSession + 1,
+            awaitingAutoRadio: false,
+            autoRadioLoading: false,
+            autoRadioError: null,
             partyQueueItemIds: [],
             ...cancelledTransitionPatch(s.transition),
           }));
@@ -910,6 +1126,8 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           ...origins,
           ...startTrack(queue, i),
+          awaitingAutoRadio: false,
+          autoRadioError: null,
           // A pending radio start has disabled radioActive. Choosing another
           // existing entry must supersede it just like choosing a new queue.
           ...(!state.radioActive ? { radioSession: state.radioSession + 1 } : {}),
@@ -933,7 +1151,9 @@ export const usePlayerStore = create<PlayerState>()(
         const nextPlaying = !isPlaying;
         set((s) => ({
           isPlaying: nextPlaying,
-          ...(!nextPlaying ? cancelledTransitionPatch(s.transition) : {}),
+          ...(!nextPlaying
+            ? { awaitingAutoRadio: false, isBuffering: false, ...cancelledTransitionPatch(s.transition) }
+            : {}),
         }));
       },
 
@@ -965,6 +1185,8 @@ export const usePlayerStore = create<PlayerState>()(
         }
         set((s) => ({
           isPlaying: false,
+          awaitingAutoRadio: false,
+          isBuffering: false,
           ...cancelledTransitionPatch(s.transition),
         }));
       },
@@ -981,18 +1203,43 @@ export const usePlayerStore = create<PlayerState>()(
           remote.next();
           return;
         }
-        const { index, queue, repeat, radioActive, radioSession } = get();
+        const {
+          index,
+          queue,
+          repeat,
+          radioActive,
+          radioSession,
+          autoRadioEnabled,
+          autoRadioOffline,
+          sleepAfterTrack,
+          suppressLocalAudio,
+        } = get();
         if (index < 0) return;
         if (index < queue.length - 1) {
           get().jumpTo(index + 1);
         } else if (repeat === "all" && queue.length) {
           get().jumpTo(0);
+        } else if (
+          !suppressLocalAudio &&
+          !autoRadioOffline &&
+          !sleepAfterTrack &&
+          (radioActive || autoRadioEnabled)
+        ) {
+          set((s) => ({
+            awaitingAutoRadio: true,
+            isPlaying: true,
+            isBuffering: true,
+            autoRadioError: null,
+            autoRadioRetryNonce: s.autoRadioRetryNonce + 1,
+            ...cancelledTransitionPatch(s.transition),
+          }));
         } else {
           set((s) => ({
             isPlaying: false,
             currentTime: 0,
             seekTo: 0,
             isBuffering: false,
+            awaitingAutoRadio: false,
             ...(!radioActive ? { radioSession: radioSession + 1 } : {}),
             ...cancelledTransitionPatch(s.transition),
           }));
@@ -1017,6 +1264,7 @@ export const usePlayerStore = create<PlayerState>()(
           set((s) => ({
             seekTo: 0,
             currentTime: 0,
+            awaitingAutoRadio: false,
             ...cancelledTransitionPatch(s.transition),
           }));
           return;
@@ -1027,6 +1275,7 @@ export const usePlayerStore = create<PlayerState>()(
           set((s) => ({
             seekTo: 0,
             currentTime: 0,
+            awaitingAutoRadio: false,
             ...cancelledTransitionPatch(s.transition),
           }));
         }
@@ -1052,6 +1301,7 @@ export const usePlayerStore = create<PlayerState>()(
         set((s) => ({
           seekTo: target,
           currentTime: target,
+          awaitingAutoRadio: false,
           ...cancelledTransitionPatch(s.transition),
         }));
       },
@@ -1250,6 +1500,7 @@ export const usePlayerStore = create<PlayerState>()(
             currentTime: 0,
             seekTo: null,
             isBuffering: false,
+            awaitingAutoRadio: false,
             ...cancelledTransitionPatch(s.transition),
           }));
           return;
@@ -1260,6 +1511,7 @@ export const usePlayerStore = create<PlayerState>()(
             currentTime: 0,
             isPlaying: true,
             isBuffering: false,
+            awaitingAutoRadio: false,
             ...cancelledTransitionPatch(s.transition),
           }));
           return;
@@ -1271,7 +1523,7 @@ export const usePlayerStore = create<PlayerState>()(
         set((s) => ({
           error: msg,
           isBuffering: false,
-          ...(msg !== null ? cancelledTransitionPatch(s.transition) : {}),
+          ...(msg !== null ? { awaitingAutoRadio: false, ...cancelledTransitionPatch(s.transition) } : {}),
         })),
       _clearSeek: () => set({ seekTo: null }),
     }),

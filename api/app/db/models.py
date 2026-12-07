@@ -82,6 +82,10 @@ class User(Base):
     gapless_albums_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
     )
+    # Automatic radio continuation when the queue runs out (opt-out; default on).
+    auto_radio_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     # Privacy consent for uploading Android diagnostics (all opt-in). See
     # docs/CLIENT_DIAGNOSTICS.md: the server refuses events without consent.
     privacy_diagnostics_transitions: Mapped[bool] = mapped_column(

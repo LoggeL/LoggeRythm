@@ -218,7 +218,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           className={styles.sheet}
         >
           {view === "lyrics" && <LyricsPanel track={track} />}
-          {view === "queue" && <QueuePanel onClose={onClose} />}
+          {view === "queue" && <QueuePanel onClose={onClose} offlineOnly={offlineOnly} />}
           {view === "similar" && <SimilarPanel seedId={track.id} onClose={onClose} />}
         </div>
       </div>

@@ -601,6 +601,54 @@ a.actTitle:hover { text-decoration: underline; }
 
 .silence { display: flex; flex-direction: column; gap: 0.8em; height: min(60cqh, 28em); padding-top: 1em; }
 .silence .typeBox { justify-content: flex-start; }
+.autoRadioFooter {
+  margin-top: 1.2em;
+  padding: 0.9em 0.5em 0.4em;
+  border-top: 2px solid var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+}
+.autoRadioRow {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+}
+.autoRadioGlyph {
+  display: grid;
+  place-items: center;
+  width: 2.2em;
+  height: 2.2em;
+  flex-shrink: 0;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+.autoRadioCopy {
+  min-width: 0;
+  flex: 1;
+}
+.autoRadioTitle {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.autoRadioDetail {
+  margin-top: 0.2em;
+  font-size: 0.85em;
+  opacity: 0.82;
+}
+.autoRadioError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  padding: 0.6em 0.75em;
+  border: 2px solid var(--ink);
+  font-size: 0.82em;
+}
 .actsSkeleton { display: flex; flex-direction: column; gap: 0.6em; padding-top: 1em; }
 .actsSkeleton span {
   height: 3.6em;

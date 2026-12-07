@@ -62,6 +62,7 @@ vi.mock('../player/player', async () => {
 
 vi.mock('@tanstack/react-query', () => ({ useQuery: vi.fn() }));
 vi.mock('../components/PlayerNoticeBanner', () => ({ default: 'PlayerNoticeBanner' }));
+vi.mock('../components/profile/AutoplayPanel', () => ({ changeAutoplay: vi.fn() }));
 vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../components/player/QueueSaveSheets', () => ({ QueueSaveSheets: 'QueueSaveSheets' }));
 vi.mock('../components/ui', async (original) => ({

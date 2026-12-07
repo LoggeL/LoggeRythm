@@ -2,13 +2,15 @@
 
 import type { Track } from "@/types";
 import { usePlayerStore, currentTrack } from "@/store/player";
-import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon } from "@/components/icons";
+import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
+import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon, RadioIcon } from "@/components/icons";
 import CacheMarker from "@/components/CacheMarker";
 import TrackTitle from "@/components/TrackTitle";
 import ArtistLinks from "@/components/ArtistLinks";
 import EqualizerBars from "@/components/EqualizerBars";
 import Cover from "@/components/ui/Cover";
 import QueueItem from "./QueueItem";
+import QueueAutoRadioFooter from "./QueueAutoRadioFooter";
 import { useQueueReorder } from "./useQueueReorder";
 
 interface Entry {
@@ -63,21 +65,59 @@ function NowPlayingCard({ track, onNavigate }: { track: Track; onNavigate?: () =
  * the rest of the play context. Shared by the docked queue panel and the
  * fullscreen player.
  */
-export default function QueueList({ onNavigate }: { onNavigate?: () => void }) {
+export default function QueueList({
+  onNavigate,
+  offlineOnly = false,
+}: {
+  onNavigate?: () => void;
+  offlineOnly?: boolean;
+}) {
   const cur = usePlayerStore(currentTrack);
   const queueContext = usePlayerStore((s) => s.queueContext);
+  const radioActive = usePlayerStore((s) => s.radioActive);
+  const autoRadioEnabled = usePlayerStore((s) => s.autoRadioEnabled);
+  const repeat = usePlayerStore((s) => s.repeat);
+  const sleepAfterTrack = usePlayerStore((s) => s.sleepAfterTrack);
+  const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
+  const partyActive = usePlayerStore((s) => s.partyBridge !== null);
+  const remoteActive = usePlayerStore((s) => s.remoteBridge !== null);
   const jumpTo = usePlayerStore((s) => s.jumpTo);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const { previous, upcoming, manual, context } = useUpcomingQueue();
   const reorder = useQueueReorder();
+  const contextRuns = groupUpcomingContextRuns(context);
+  const tailMode = resolveQueueTailMode({
+    hasCurrentTrack: cur !== null,
+    radioActive,
+    autoRadioEnabled,
+    repeat,
+    sleepAfterTrack,
+    suppressLocalAudio,
+    partyActive,
+    remoteActive,
+    offlineOnly,
+  });
 
-  const renderSection = (title: string, entries: Entry[]) =>
+  const renderSection = (
+    key: string,
+    title: string,
+    entries: Entry[],
+    options?: { autoRadio?: boolean; subtitle?: string | null },
+  ) =>
     entries.length > 0 && (
-      <section aria-label={title} className="mb-5 px-0.5">
-        <h3 className="mb-1.5 flex items-baseline justify-between gap-3 px-3 text-xs font-semibold text-muted">
-          <span className="truncate">{title}</span>
-          <span className="shrink-0 font-normal tabular-nums text-subtle">{entries.length}</span>
-        </h3>
+      <section key={key} aria-label={title} className="mb-5 px-0.5">
+        <div className="mb-1.5 px-3">
+          <h3 className="flex items-baseline justify-between gap-3 text-xs font-semibold text-muted">
+            <span className={`inline-flex min-w-0 items-center gap-1.5 ${options?.autoRadio ? "text-accent-soft" : ""}`}>
+              {options?.autoRadio && <RadioIcon width={13} height={13} aria-hidden="true" className="shrink-0" />}
+              <span className="truncate">{title}</span>
+            </span>
+            <span className="shrink-0 font-normal tabular-nums text-subtle">{entries.length}</span>
+          </h3>
+          {options?.subtitle && (
+            <p className="mt-0.5 truncate text-[11px] text-subtle">{options.subtitle}</p>
+          )}
+        </div>
         <ul className="flex flex-col">
           {entries.map(({ track, index }) => (
             <QueueItem
@@ -102,9 +142,16 @@ export default function QueueList({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div data-queue-list>
       {cur && <NowPlayingCard track={cur} onNavigate={onNavigate} />}
-      {renderSection("Deine nächsten Titel", manual)}
-      {renderSection(queueContext ? `Aus ${queueContext}` : "Weitere Titel", context)}
-      {upcoming.length === 0 && (
+      {renderSection("manual", "Deine nächsten Titel", manual)}
+      {contextRuns.map((run, runIndex) =>
+        run.kind === "auto-radio"
+          ? renderSection(`auto-radio-${runIndex}`, "Auto-Radio", run.entries, {
+              autoRadio: true,
+              subtitle: run.seedLabel ? `Automatisch vorgeschlagen · ähnlich zu „${run.seedLabel}“` : "Automatisch vorgeschlagen",
+            })
+          : renderSection(`context-${runIndex}`, queueContext ? `Aus ${queueContext}` : "Weitere Titel", run.entries),
+      )}
+      {upcoming.length === 0 && (cur === null || tailMode === null) && (
         <div className="mx-2 flex flex-col items-center rounded-xl border border-dashed border-border px-5 py-8 text-center">
           <span className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-white/[0.06] text-muted">
             <QueueIcon width={22} height={22} />
@@ -117,6 +164,7 @@ export default function QueueList({ onNavigate }: { onNavigate?: () => void }) {
           </p>
         </div>
       )}
+      <QueueAutoRadioFooter offlineOnly={offlineOnly} onNavigate={onNavigate} />
       {previous.length > 0 && (
         <details className="group mt-4 px-0.5">
           <summary className="label-mono flex cursor-pointer list-none items-center justify-between gap-2 border-t border-hairline px-3 py-3 text-muted hover:text-foreground [&::-webkit-details-marker]:hidden">

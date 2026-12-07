@@ -787,6 +787,12 @@ internal class LoggeRythmPersistedPlayerCoordinator(
         normalizeAuxiliaryForTimeline()
         applyCurrentLoudnessGain()
         notifyFavoriteStateChanged()
+        if (!events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+          maybeEnqueueTailRadioEvent()
+        }
+      }
+      if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) {
+        maybeEnqueueTailRadioEvent()
       }
       if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)) handleMediaItemSleepAtEnd()
 
@@ -1044,10 +1050,17 @@ internal class LoggeRythmPersistedPlayerCoordinator(
         validateCandidate(contextShuffle = contextShuffle, sleep = proposed)
         replaceSleep(proposed)
       }
-      PlayerCommand.CancelSleepTimer -> replaceSleep(null)
+      PlayerCommand.CancelSleepTimer -> {
+        replaceSleep(null)
+        maybeEnqueueTailRadioEvent()
+      }
       is PlayerCommand.SetAutoRadioEnabled -> {
-        // A device preference, not queue state: nothing to persist in the encrypted snapshot.
+        // Account-synced preference mirrored locally for background/Auto sessions.
         LoggeRythmAutoRadioPreference.setEnabled(appContext, command.enabled)
+        if (command.enabled) {
+          radioDedupeMediaIds.clear()
+          maybeEnqueueTailRadioEvent()
+        }
         return true
       }
       else -> return false
@@ -1334,6 +1347,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           LoggeRythmPlayerRuntime.currentQueueGeneration() == event.queueGeneration &&
             currentMediaId == event.activeMediaId &&
             activeIndex in 0 until player.mediaItemCount &&
+            !isSleepAfterActiveTrack(activeIndex) &&
             currentSourceExtendable &&
             player.mediaItemCount - activeIndex <= 2
         val shouldAppend = liveEventStillCurrent && completion.items.isNotEmpty()
@@ -1411,6 +1425,15 @@ internal class LoggeRythmPersistedPlayerCoordinator(
               if (LoggeRythmPlayerRuntime.currentQueueGeneration() != expectedQueueGeneration) {
                 operationFailure("radio-completion-generation-mismatch")
               }
+              val previousCount = player.mediaItemCount
+              val resumeAppendedTail = shouldResumeAppendedRadioTail(
+                playbackState = player.playbackState,
+                activeIndex = player.currentMediaItemIndex,
+                previousCount = previousCount,
+                playWhenReady = player.playWhenReady,
+                sleepStopsAtActiveTrack = isSleepAfterActiveTrack(player.currentMediaItemIndex),
+                appendedCount = completion.items.size,
+              )
               val appended = LoggeRythmPlayerRuntime.appendQueue(completion.items)
               if (LoggeRythmPlayerRuntime.currentQueueGeneration() != nextQueueGeneration) {
                 operationFailure("radio-completion-generation-mismatch")
@@ -1418,6 +1441,11 @@ internal class LoggeRythmPersistedPlayerCoordinator(
               player.addMediaItems(appended)
               if (player.mediaItemCount != candidateState.queue.size) {
                 operationFailure("radio-completion-timeline-mismatch")
+              }
+              if (resumeAppendedTail) {
+                player.seekTo(previousCount, 0L)
+                player.prepare()
+                player.play()
               }
               playbackEventJournal.commit(mutation)
               playbackEventsForPersistence = playbackEventJournal.snapshot(nowEpochMs())
@@ -1898,6 +1926,9 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     schedulePlaybackJournalWake()
     notifyFavoriteStateChanged()
     callback(Result.success(Unit))
+    if (player.mediaItemCount > 0) {
+      maybeEnqueueTailRadioEvent()
+    }
   }
 
   private fun applyRestoredState(state: LoggeRythmPersistedPlayerState): Boolean {
@@ -2700,6 +2731,83 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     }
   }
 
+  private fun isSleepAfterActiveTrack(activeIndex: Int): Boolean {
+    val activeSleep = sleep as? LoggeRythmPersistedSleepState.MediaItem ?: return false
+    return activeSleep.targetIndex == activeIndex
+  }
+
+  /**
+   * Re-evaluate Auto-Radio near the queue tail without emitting a duplicate
+   * PLAY event: covers queue trims (Clear upcoming / Remove), Repeat toggled
+   * off, Autoplay toggled on, sleep-after-track cancelled, and session restore.
+   */
+  private fun maybeEnqueueTailRadioEvent() {
+    if (!isReady()) return
+    val activeIndex = player.currentMediaItemIndex
+    if (activeIndex !in 0 until player.mediaItemCount) return
+    if (player.mediaItemCount - activeIndex > 2) return
+    if (isSleepAfterActiveTrack(activeIndex)) return
+    val activeMediaId = player.currentMediaItem?.mediaId ?: return
+    val source = LoggeRythmPlayerRuntime.queueSources().firstOrNull { it.id == activeMediaId }
+      ?: return
+    val track = playbackEventTrackMetadata(source) ?: return
+    val queueGeneration = LoggeRythmPlayerRuntime.currentQueueGeneration()
+    if (radioDedupeGeneration != queueGeneration) {
+      radioDedupeGeneration = queueGeneration
+      radioDedupeMediaIds.clear()
+    }
+    if (activeMediaId in radioDedupeMediaIds) return
+    val eligible = try {
+      radioExtensionEligible(
+        source.extrasJson,
+        LoggeRythmAutoRadioPreference.isEnabled(appContext),
+        player.repeatMode,
+      )
+    } catch (_: Exception) {
+      false
+    }
+    if (!eligible) return
+
+    enqueuePlaybackJournalOperation(
+      start = { operationTicket ->
+        if (
+          LoggeRythmPlayerRuntime.currentQueueGeneration() != queueGeneration ||
+          player.currentMediaItem?.mediaId != activeMediaId ||
+          player.mediaItemCount - player.currentMediaItemIndex > 2 ||
+          isSleepAfterActiveTrack(player.currentMediaItemIndex)
+        ) {
+          finishPlaybackJournalOperation(operationTicket)
+          return@enqueuePlaybackJournalOperation
+        }
+        val radioContext = LoggeRythmPlaybackEventRadioContext(activeMediaId, queueGeneration)
+        val radioMutation = try {
+          playbackEventJournal.previewEnqueueRadio(
+            track = track,
+            activeMediaId = activeMediaId,
+            queueGeneration = queueGeneration,
+            nowMs = nowEpochMs(),
+          )
+        } catch (_: Exception) {
+          schedulePlaybackJournalWake()
+          finishPlaybackJournalOperation(operationTicket)
+          return@enqueuePlaybackJournalOperation
+        }
+        persistPlaybackJournalMutation(
+          operationTicket,
+          radioMutation,
+          lastPlayMediaId,
+        ) { result ->
+          if (result.isSuccess && retainedRadioTransition(radioMutation, radioContext)) {
+            radioDedupeMediaIds += activeMediaId
+          }
+          schedulePlaybackJournalWake()
+          finishPlaybackJournalOperation(operationTicket)
+        }
+      },
+      cancel = {},
+    )
+  }
+
   private fun enqueuePlaybackEventsForTransition(mediaItem: MediaItem?, reason: Int) {
     val activeMediaId = mediaItem?.mediaId ?: return
     val activeIndex = player.currentMediaItemIndex
@@ -2713,6 +2821,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       radioDedupeMediaIds.clear()
     }
     val radioNearTail = player.mediaItemCount - activeIndex <= 2 &&
+      !isSleepAfterActiveTrack(activeIndex) &&
       activeMediaId !in radioDedupeMediaIds &&
       radioExtensionEligible(
         source.extrasJson,

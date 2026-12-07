@@ -1,4 +1,5 @@
 import { usePlayerStore } from "@/store/player";
+import { isAutoRadioTrack } from "@/lib/autoRadio";
 
 type PlayerSnapshot = ReturnType<typeof usePlayerStore.getState>;
 
@@ -34,9 +35,19 @@ export function clearQueueForUndo(): ClearedQueue | null {
   };
 }
 
-/** True while the cleared queue can be put back without clobbering newer changes. */
+/**
+ * True while the cleared queue can be put back without clobbering newer
+ * user-initiated changes. Trailing Auto-Radio suggestions appended after the
+ * clear do not block Undo.
+ */
 export function isClearedQueueRestorable(cleared: ClearedQueue, state: Pick<PlayerSnapshot, "queue" | "index">): boolean {
-  return state.index === cleared.index && state.queue.length === state.index + 1 && String(state.queue[state.index]?.id) === cleared.trackId;
+  if (state.index !== cleared.index || String(state.queue[state.index]?.id) !== cleared.trackId) {
+    return false;
+  }
+  for (let i = state.index + 1; i < state.queue.length; i += 1) {
+    if (!isAutoRadioTrack(state.queue[i])) return false;
+  }
+  return true;
 }
 
 /**
@@ -49,6 +60,12 @@ export function restoreClearedQueue(cleared: ClearedQueue): void {
   if (!isClearedQueueRestorable(cleared, current)) {
     throw new Error("Die geleerte Warteschlange passt nicht mehr zur laufenden Wiedergabe und kann nicht wiederhergestellt werden.");
   }
-  usePlayerStore.setState(cleared.state);
+  usePlayerStore.setState((s) => ({
+    ...cleared.state,
+    awaitingAutoRadio: false,
+    autoRadioError: null,
+    // Supersede any in-flight Auto-Radio fetch that started while the queue was cleared.
+    radioSession: s.radioSession + 1,
+  }));
   if (cleared.radioActive) usePlayerStore.getState().setRadioActive(true);
 }

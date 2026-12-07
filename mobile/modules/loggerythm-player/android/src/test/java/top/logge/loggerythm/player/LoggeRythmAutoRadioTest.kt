@@ -42,4 +42,70 @@ class LoggeRythmAutoRadioTest {
   fun legacyItemsWithoutContextAreExtendedByAutoplay() {
     assertTrue(radioExtensionEligible("{}", autoRadioEnabled = true, Player.REPEAT_MODE_OFF))
   }
+
+  @Test
+  fun lateAppendedRadioResumesWhenEndedAtTailWhilePlaying() {
+    assertTrue(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_ENDED,
+        activeIndex = 2,
+        previousCount = 3,
+        playWhenReady = true,
+        sleepStopsAtActiveTrack = false,
+        appendedCount = 5,
+      ),
+    )
+    // Paused listener or explicit sleep-after-track must stay silent.
+    assertFalse(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_ENDED,
+        activeIndex = 2,
+        previousCount = 3,
+        playWhenReady = false,
+        sleepStopsAtActiveTrack = false,
+        appendedCount = 5,
+      ),
+    )
+    assertFalse(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_ENDED,
+        activeIndex = 2,
+        previousCount = 3,
+        playWhenReady = true,
+        sleepStopsAtActiveTrack = true,
+        appendedCount = 5,
+      ),
+    )
+    // Still playing or not at tail or empty append: never seek unexpectedly.
+    assertFalse(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_READY,
+        activeIndex = 2,
+        previousCount = 3,
+        playWhenReady = true,
+        sleepStopsAtActiveTrack = false,
+        appendedCount = 5,
+      ),
+    )
+    assertFalse(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_ENDED,
+        activeIndex = 1,
+        previousCount = 3,
+        playWhenReady = true,
+        sleepStopsAtActiveTrack = false,
+        appendedCount = 5,
+      ),
+    )
+    assertFalse(
+      shouldResumeAppendedRadioTail(
+        playbackState = Player.STATE_ENDED,
+        activeIndex = 2,
+        previousCount = 3,
+        playWhenReady = true,
+        sleepStopsAtActiveTrack = false,
+        appendedCount = 0,
+      ),
+    )
+  }
 }

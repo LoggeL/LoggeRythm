@@ -8675,6 +8675,11 @@
       },
       "PlaybackSettings": {
         "properties": {
+          "auto_radio_enabled": {
+            "default": true,
+            "title": "Auto Radio Enabled",
+            "type": "boolean"
+          },
           "crossfade_duration_sec": {
             "title": "Crossfade Duration Sec",
             "type": "integer"
@@ -8734,6 +8739,17 @@
       },
       "PlaybackSettingsUpdate": {
         "properties": {
+          "auto_radio_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Radio Enabled"
+          },
           "crossfade_duration_sec": {
             "anyOf": [
               {

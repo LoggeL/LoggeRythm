@@ -91,6 +91,17 @@ describe('Wave 2 API decoders', () => {
     expect(() =>
       decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, gapless_albums_enabled: 1 }),
     ).toThrow(/gapless_albums_enabled/);
+    expect(
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, auto_radio_enabled: false })
+        .auto_radio_enabled,
+    ).toBe(false);
+    expect(
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, auto_radio_enabled: true })
+        .auto_radio_enabled,
+    ).toBe(true);
+    expect(() =>
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, auto_radio_enabled: 'yes' }),
+    ).toThrow(/auto_radio_enabled/);
     expect(() =>
       decodePlaybackSettings({
         crossfade_enabled: true,

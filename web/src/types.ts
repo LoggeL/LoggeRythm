@@ -47,6 +47,11 @@ export interface Track {
    * (`normalizeConnectTrack` builds the wire track field by field).
    */
   recommended_for?: string;
+  /**
+   * Client-only queue marker: set on tracks appended automatically by
+   * Auto-Radio (holds the seed track title). Never sent over Connect.
+   */
+  auto_radio_for?: string;
 }
 
 export type AudioQuality = "lossless" | "high" | "saver";
@@ -178,6 +183,8 @@ export interface PlaybackSettings {
   share_listening_activity?: boolean;
   /** Beat-matched DJ transitions; only the Android player implements them. */
   dj_transitions_enabled?: boolean;
+  /** Automatic radio continuation at the end of a queue (opt-out; default on). */
+  auto_radio_enabled?: boolean;
   privacy: PrivacySettings;
   /** End (ISO UTC) of the active private listening session, `null` when off. */
   private_session_until?: string | null;

@@ -118,6 +118,7 @@ class PlaybackSettings(BaseModel):
     share_listening_activity: bool = False
     dj_transitions_enabled: bool = False
     gapless_albums_enabled: bool = True
+    auto_radio_enabled: bool = True
     privacy: PrivacySettings
     # End (UTC) of the active private listening session, ``null`` when off.
     # While set, plays are not recorded and friends activity hides the user.
@@ -131,6 +132,7 @@ class PlaybackSettingsUpdate(BaseModel):
     share_listening_activity: bool | None = None
     dj_transitions_enabled: bool | None = None
     gapless_albums_enabled: bool | None = None
+    auto_radio_enabled: bool | None = None
     privacy: PrivacySettingsUpdate | None = None
     # ``true`` (re)starts a 6-hour private listening session, ``false`` ends it.
     private_session: bool | None = None
@@ -162,6 +164,7 @@ def _playback_settings(user: User) -> PlaybackSettings:
         share_listening_activity=bool(user.share_listening_activity),
         dj_transitions_enabled=bool(user.dj_transitions_enabled),
         gapless_albums_enabled=bool(user.gapless_albums_enabled),
+        auto_radio_enabled=bool(user.auto_radio_enabled),
         privacy=PrivacySettings(
             share_listening_activity=bool(user.share_listening_activity),
             diagnostics_transitions=bool(user.privacy_diagnostics_transitions),
@@ -420,6 +423,8 @@ def update_settings(
         user.dj_transitions_enabled = body.dj_transitions_enabled
     if body.gapless_albums_enabled is not None:
         user.gapless_albums_enabled = body.gapless_albums_enabled
+    if body.auto_radio_enabled is not None:
+        user.auto_radio_enabled = body.auto_radio_enabled
     if privacy is not None:
         _apply_diagnostics_privacy(db, user, privacy)
     if body.private_session is not None:
