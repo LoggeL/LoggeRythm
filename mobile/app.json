@@ -2,7 +2,7 @@
   "expo": {
     "name": "LoggeRythm",
     "slug": "loggerythm",
-    "version": "1.0.60",
+    "version": "1.0.61",
     "orientation": "default",
     "scheme": "loggerythm",
     "icon": "./assets/icon.png",
