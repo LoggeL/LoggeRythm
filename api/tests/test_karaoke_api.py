@@ -1575,6 +1575,42 @@ class KaraokeApiTests(unittest.TestCase):
         self.assertEqual(err_res.status_code, 500)
         self.assertIn("disk read-only", err_res.json()["detail"])
 
+    def test_pitch_note_rap_field_preserves_null_for_cached_v2_and_booleans_for_fresh_v2(self) -> None:
+        # 1. Existing cached v2 pitch.json without "rap" -> serialized as null (never coerced to false).
+        t_cached = "9201"
+        a_cached = self._seed_local_track(t_cached)
+        _write_karaoke_artifacts(karaoke_service.track_dir(t_cached, create=True), t_cached, a_cached)
+
+        res_cached = self.client.get(
+            f"/api/karaoke/{t_cached}/data",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res_cached.status_code, 200, res_cached.text)
+        cached_notes = res_cached.json()["pitch"]["notes"]
+        self.assertEqual(len(cached_notes), 2)
+        for note in cached_notes:
+            self.assertIsNone(note["rap"])
+
+        # 2. Fresh v2 pitch.json with explicit rap booleans -> preserved verbatim.
+        t_fresh = "9202"
+        a_fresh = self._seed_local_track(t_fresh)
+        fresh_dir = karaoke_service.track_dir(t_fresh, create=True)
+        _write_karaoke_artifacts(fresh_dir, t_fresh, a_fresh)
+        pitch_path = fresh_dir / "pitch.json"
+        pitch_data = json.loads(pitch_path.read_text(encoding="utf-8"))
+        pitch_data["notes"][0]["rap"] = False
+        pitch_data["notes"][1]["rap"] = True
+        pitch_path.write_text(json.dumps(pitch_data), encoding="utf-8")
+
+        res_fresh = self.client.get(
+            f"/api/karaoke/{t_fresh}/data",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res_fresh.status_code, 200, res_fresh.text)
+        fresh_notes = res_fresh.json()["pitch"]["notes"]
+        self.assertIs(fresh_notes[0]["rap"], False)
+        self.assertIs(fresh_notes[1]["rap"], True)
+
 
 if __name__ == "__main__":
     unittest.main()

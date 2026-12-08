@@ -1189,6 +1189,7 @@ export interface KaraokeWordAlignment {
 export interface KaraokePitchSummary {
   note_count: number;
   golden_count: number;
+  rap_count?: number;
   min_midi: number;
   max_midi: number;
   median_midi: number;
@@ -1269,6 +1270,8 @@ export interface KaraokePitchNote {
   midi_float: number;
   confidence: number;
   golden: boolean;
+  /** True for spoken/percussive rap bars scored on vocal timing & presence; null/undefined on older cached v2 tracks. */
+  rap?: boolean | null;
   text: string | null;
 }
 

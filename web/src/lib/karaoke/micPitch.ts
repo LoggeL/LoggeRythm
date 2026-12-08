@@ -22,6 +22,8 @@ export interface MicPitchSample {
   clarity: number;
   /** Frame root-mean-square amplitude in [0, 1]. */
   rms: number;
+  /** Adaptive unvoiced room noise floor RMS tracked inside the worklet. */
+  noiseRms?: number;
   /** Monotonic timestamp in ms (performance.now()). */
   timestampMs: number;
 }
@@ -66,15 +68,16 @@ export interface CalibrationSelfCheckResult {
 
 export const DEFAULT_MIN_HZ = 75;
 export const DEFAULT_MAX_HZ = 1050;
-export const DEFAULT_MIN_RMS = 0.012;
+export const DEFAULT_MIN_RMS = 0.006;
 export const DEFAULT_MIN_CLARITY = 0.62;
 export const DEFAULT_CUTOFF_RATIO = 0.80;
 
 const HPF_CUTOFF_HZ = 85;
 const LPF_CUTOFF_HZ = 3800;
 const BUTTERWORTH_Q = Math.SQRT1_2; // 0.7071
-const ADAPTIVE_NOISE_CAP = 0.035;
+const ADAPTIVE_NOISE_CAP = 0.015;
 const ADAPTIVE_NOISE_MULT = 1.6;
+const ADAPTIVE_NOISE_MAX_INPUT_MULT = 2.5;
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
@@ -429,6 +432,7 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
     this.noiseRms = 0;
     this.noiseCap = ${ADAPTIVE_NOISE_CAP};
     this.noiseMult = ${ADAPTIVE_NOISE_MULT};
+    this.noiseMaxInput = this.minRms * ${ADAPTIVE_NOISE_MAX_INPUT_MULT};
 
     const effectiveSr = sampleRate / this.decimate;
     const maxPossibleLag = Math.min(Math.floor(this.buf.length * 0.5), Math.ceil(effectiveSr / this.minHz));
@@ -436,6 +440,8 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
   }
 
   updateNoiseFloor(rms) {
+    // Never let loud unvoiced breaths/plosives poison the quiet room noise floor.
+    if (rms >= this.noiseMaxInput) return;
     const clamped = Math.min(this.noiseCap, rms);
     if (this.noiseRms === 0) {
       this.noiseRms = clamped;
@@ -585,6 +591,7 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
       this.linear.set(this.ring.subarray(this.writeIndex), 0);
       this.linear.set(this.ring.subarray(0, this.writeIndex), tailLen);
       const res = this.detect(this.linear, sampleRate);
+      res.noiseRms = this.noiseRms;
       this.port.postMessage(res);
     }
     return true;
@@ -805,7 +812,13 @@ export class MicPitchTracker {
       this.smoother.reset();
 
       workletNode.port.onmessage = (
-        event: MessageEvent<{ hz: number | null; midi: number | null; clarity: number; rms: number }>,
+        event: MessageEvent<{
+          hz: number | null;
+          midi: number | null;
+          clarity: number;
+          rms: number;
+          noiseRms?: number;
+        }>,
       ) => {
         const data = event.data;
         if (!data || typeof data !== "object") return;
@@ -817,6 +830,8 @@ export class MicPitchTracker {
           clarity:
             typeof data.clarity === "number" && Number.isFinite(data.clarity) ? data.clarity : 0,
           rms: typeof data.rms === "number" && Number.isFinite(data.rms) ? data.rms : 0,
+          noiseRms:
+            typeof data.noiseRms === "number" && Number.isFinite(data.noiseRms) ? data.noiseRms : 0,
           timestampMs: performance.now(),
         };
         const smoothed = this.smoother.push(rawSample);

@@ -219,6 +219,74 @@ class PitchExtractionTests(unittest.TestCase):
         self.assertEqual(res["hop_ms"], 40)
         self.assertTrue(all(v is None for v in res["contour_midi"]))
 
+    def test_classify_rap_notes_separates_rap_verses_from_melodic_chorus(self) -> None:
+        # Build a realistic hybrid track:
+        # - Verse 1 (0..3.6s): 12 short percussive rap syllables (0.12..0.18s)
+        # - Chorus (6.0..12.5s): 5 melodic sustained notes (0.35..1.10s)
+        # - Brief 3-note ornament inside melodic bridge (14.0..14.9s) followed by 0.8s note -> NOT rap
+        # - Verse 2 (20.0..23.2s): 10 short rap syllables (including one 0.24s bridged note)
+        notes: list[dict] = []
+        t = 0.0
+        for idx in range(12):
+            dur = 0.14 if idx % 3 != 0 else 0.18
+            notes.append({"start": round(t, 3), "end": round(t + dur, 3), "midi": 50 + (idx % 2), "golden": False})
+            t += dur + 0.14
+        verse1_end = len(notes)
+
+        t = 8.0
+        for dur, midi, gold in [(0.95, 54, True), (1.05, 51, True), (0.35, 56, False), (0.85, 54, False), (1.10, 51, True)]:
+            notes.append({"start": round(t, 3), "end": round(t + dur, 3), "midi": midi, "golden": gold})
+            t += dur + 0.25
+        chorus_end = len(notes)
+
+        # Isolated 3-note fast ornament (below RAP_MIN_RUN=4) -> must stay melodic!
+        t = 17.0
+        for _ in range(3):
+            notes.append({"start": round(t, 3), "end": round(t + 0.14, 3), "midi": 62, "golden": False})
+            t += 0.24
+        ornament_end = len(notes)
+
+        # Verse 2 rap (10 short notes)
+        t = 24.0
+        for idx in range(10):
+            dur = 0.24 if idx == 4 else 0.14
+            notes.append({"start": round(t, 3), "end": round(t + dur, 3), "midi": 59, "golden": False})
+            t += dur + 0.14
+
+        flags = pitch.classify_rap_notes(notes)
+        self.assertEqual(len(flags), len(notes))
+        self.assertTrue(all(flags[:verse1_end]), f"Expected all Verse 1 rap: {flags[:verse1_end]}")
+        self.assertFalse(any(flags[verse1_end:chorus_end]), f"Chorus falsely marked rap: {flags[verse1_end:chorus_end]}")
+        self.assertFalse(any(flags[chorus_end:ornament_end]), f"3-note ornament falsely marked rap: {flags[chorus_end:ornament_end]}")
+        self.assertTrue(all(flags[ornament_end:]), f"Expected all Verse 2 rap: {flags[ornament_end:]}")
+
+    def test_extract_vocal_pitch_emits_rap_flag_and_blocks_golden_on_rap(self) -> None:
+        sr = 16000
+        silence = lambda s: np.zeros(int(round(s * sr)), dtype=np.float32)  # noqa: E731
+
+        # 1. Pure melodic phrase -> every note has explicit rap=False and sustained note is golden.
+        mel_parts = [silence(0.2)]
+        for midi, dur in [(60, 0.50), (64, 0.55), (67, 1.05), (64, 0.60)]:
+            mel_parts.append(_synth_voice_note(_midi_to_hz(midi), dur, sr=sr))
+            mel_parts.append(silence(0.12))
+        mel_parts.append(silence(0.2))
+        mel_res = pitch.extract_vocal_pitch(np.concatenate(mel_parts), sr)
+        self.assertGreaterEqual(len(mel_res["notes"]), 4)
+        self.assertTrue(all(isinstance(n.get("rap"), bool) for n in mel_res["notes"]))
+        self.assertFalse(any(n["rap"] for n in mel_res["notes"]))
+        self.assertTrue(any(n["golden"] for n in mel_res["notes"]))
+
+        # 2. Fast percussive 10-syllable rap phrase (0.14s notes) -> marked rap=True and NEVER golden!
+        rap_parts = [silence(0.2)]
+        for i in range(10):
+            rap_parts.append(_synth_voice_note(_midi_to_hz(50 + (i % 2)), 0.15, sr=sr))
+            rap_parts.append(silence(0.12))
+        rap_parts.append(silence(0.2))
+        rap_res = pitch.extract_vocal_pitch(np.concatenate(rap_parts), sr)
+        self.assertGreaterEqual(len(rap_res["notes"]), 8)
+        self.assertTrue(all(n["rap"] for n in rap_res["notes"]), f"Expected rap=True: {rap_res['notes']}")
+        self.assertFalse(any(n["golden"] for n in rap_res["notes"]), "Rap notes must never be golden!")
+
 
 class TranscriptionAndVadTests(unittest.TestCase):
     def test_vad_pack_and_timestamp_roundtrip(self) -> None:

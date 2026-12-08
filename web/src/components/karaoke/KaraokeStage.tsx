@@ -219,7 +219,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const [micStarting, setMicStarting] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
-  const [latencyOffsetMs, setLatencyOffsetMs] = useState<number>(() => readStoredLatency(40));
+  const [latencyOffsetMs, setLatencyOffsetMs] = useState<number>(() => readStoredLatency(100));
   const [octaveTolerant, setOctaveTolerant] = useState<boolean>(() =>
     readStoredBool(STORAGE_OCTAVE_TOLERANT, true),
   );
@@ -453,11 +453,12 @@ export default function KaraokeStage({ track }: { track: Track }) {
         nowMs - sample.timestampMs <= MIC_STALE_MS;
       const sungMidi = freshMic ? sample.midi : null;
       const sungRms = freshMic ? sample.rms : 0;
+      const noiseRms = freshMic ? sample.noiseRms : undefined;
 
       const compensatedTime = Math.max(0, t - latencyOffsetMsRef.current / 1000);
       let evalResult;
       if (state.playing && micActiveRef.current) {
-        evalResult = scorer.evaluateFrame(compensatedTime, sungMidi);
+        evalResult = scorer.evaluateFrame(compensatedTime, sungMidi, undefined, sungRms, noiseRms);
         if (recordingEnabledRef.current) {
           const activeNote =
             evalResult.activeNoteIndex >= 0
@@ -476,11 +477,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
         }
       } else {
         const activeNoteIndex = scorer.findActiveNoteIndex(t);
+        const isRap = activeNoteIndex >= 0 && scorer.isNoteRap(activeNoteIndex);
         evalResult = {
           activeNoteIndex,
           comparison: null,
           hitNow: false,
-          goldenNow: activeNoteIndex >= 0 && Boolean(payload.pitch.notes[activeNoteIndex]?.golden),
+          goldenNow:
+            activeNoteIndex >= 0 && !isRap && Boolean(payload.pitch.notes[activeNoteIndex]?.golden),
+          rapNow: isRap,
         };
       }
 
@@ -497,6 +501,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
           comparison: evalResult.comparison,
           hitNow: evalResult.hitNow,
           goldenNow: evalResult.goldenNow,
+          rapNow: evalResult.rapNow,
           octaveTolerant: octaveTolerantRef.current,
           combo: liveSnap.combo,
           multiplier: liveSnap.multiplier,
@@ -681,6 +686,12 @@ export default function KaraokeStage({ track }: { track: Track }) {
     }
   }, [startMic]);
 
+  const handleEnableHeadphoneMode = useCallback(async () => {
+    if (headphoneModeRef.current) return;
+    await handleToggleHeadphoneMode();
+    toast.success("Kopfhörer-Modus aktiviert (Browser-AEC deaktiviert).");
+  }, [handleToggleHeadphoneMode]);
+
   const handleToggleRecordingEnabled = useCallback(() => {
     const next = !recordingEnabledRef.current;
     recordingEnabledRef.current = next;
@@ -717,6 +728,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
       totalNotes: payload.pitch.notes.length,
       goldenHits: 0,
       totalGolden: payload.pitch.notes.filter((n) => n.golden).length,
+      rapNotesHit: 0,
+      rapNotesPassed: 0,
+      totalRapNotes: 0,
+      melodicNotesHit: 0,
+      melodicNotesPassed: 0,
+      totalMelodicNotes: payload.pitch.notes.length,
+      rapAccuracy: 0,
+      melodicAccuracy: 0,
       rating: "C",
     };
     setReviewModalState({
@@ -1241,6 +1260,22 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
           <button
             type="button"
+            onClick={() => void handleToggleHeadphoneMode()}
+            disabled={micStarting}
+            aria-pressed={headphoneMode}
+            className={styles.headphoneQuickBtn}
+            title={
+              headphoneMode
+                ? "Kopfhörer-Modus aktiv (WebRTC AEC aus – saubere rohe Stimme ohne Gate-Aussetzer). Klicken für Lautsprecher-Modus."
+                : "Browser-Echo-Unterdrückung (AEC) aktiv – kann gehaltene Töne abschneiden! Mit Kopfhörern 1-Klick aktivieren."
+            }
+          >
+            <QualityHighIcon width={14} height={14} aria-hidden="true" />
+            <span>{headphoneMode ? "Kopfhörer: AN" : "Lautsprecher (AEC)"}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleRecordingEnabled}
             aria-pressed={recordingEnabled}
             data-recording={recordingEnabled && micActive && engineState.playing ? "true" : "false"}
@@ -1722,6 +1757,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
           headphoneMode={headphoneMode}
           octaveTolerant={octaveTolerant}
           onApplyLatencyOffset={handleApplyLatencyOffset}
+          onEnableHeadphoneMode={handleEnableHeadphoneMode}
           onClose={() => setReviewModalState(null)}
         />
       )}

@@ -20,6 +20,7 @@ const {
   KaraokeSessionRecorder,
   analyzeSessionRecording,
   buildSessionDiagnosticsExport,
+  detectAudioGateCliffs,
   encodeMonoWav,
   encodeMonoWavBytes,
   encodeStereoWav,
@@ -340,6 +341,14 @@ test("buildSessionDiagnosticsExport includes full offline-recalculation metadata
     totalNotes: 20,
     goldenHits: 2,
     totalGolden: 2,
+    rapNotesHit: 8,
+    rapNotesPassed: 10,
+    totalRapNotes: 10,
+    melodicNotesHit: 10,
+    melodicNotesPassed: 10,
+    totalMelodicNotes: 10,
+    rapAccuracy: 0.82,
+    melodicAccuracy: 0.86,
     rating: "A",
   };
 
@@ -379,4 +388,52 @@ test("buildSessionDiagnosticsExport includes full offline-recalculation metadata
   assert.equal(exported.telemetry[0].sungMidi, 60.0);
   assert.equal(exported.telemetry[1].rawMidi, null);
   assert.equal(exported.telemetry[1].sungMidi, 60.0);
+  assert.equal(exported.gate_cliff_count, diagnostics.gateCliffCount);
+  assert.deepEqual(exported.gate_cliff_timestamps_sec, diagnostics.gateCliffTimestampsSec);
+});
+
+test("detectAudioGateCliffs catches abrupt AEC/Voice-Isolation cutouts while ignoring natural pauses and digital zeros", () => {
+  const sampleRate = 16_000;
+  const durSec = 10;
+  const len = sampleRate * durSec;
+
+  // 1. Synthetic AEC take: active voice (-22 dBFS) with 5 sudden drops into -73 dBFS comfort noise
+  //    followed by voice recovery -> must detect all 5 cliffs with warning=true.
+  const aec = new Float32Array(len);
+  const comfort = deterministicNoise(len, 0.00038, 909); // ~ -73 dBFS RMS
+  for (let i = 0; i < len; i += 1) {
+    aec[i] = 0.11 * Math.sin((2 * Math.PI * 220 * i) / sampleRate) + comfort[i];
+  }
+  const cliffStartsSec = [1.0, 2.5, 4.0, 5.5, 7.0];
+  for (const t0 of cliffStartsSec) {
+    const s0 = Math.round(t0 * sampleRate);
+    const s1 = Math.round((t0 + 0.35) * sampleRate);
+    for (let i = s0; i < s1; i += 1) {
+      aec[i] = comfort[i];
+    }
+  }
+  const aecRes = detectAudioGateCliffs(aec, sampleRate);
+  assert.equal(aecRes.cliffCount, 5, `Expected 5 AEC cliffs, got ${aecRes.cliffCount}`);
+  assert.equal(aecRes.warning, true);
+  assert.equal(aecRes.cliffTimestampsSec.length, 5);
+
+  // 2. Clean singing with exact digital 0.0 pause gap (2s) + smooth natural 140 ms fade-out + trailing stop -> 0 cliffs!
+  const clean = new Float32Array(len);
+  const room = deterministicNoise(len, 0.0006, 808); // ~ -69 dBFS
+  for (let i = 0; i < len; i += 1) {
+    const t = i / sampleRate;
+    if (t >= 2.0 && t < 4.0) {
+      clean[i] = 0; // Exact digital zero pause/seek gap (must be ignored via ZERO_GUARD_DB)
+      continue;
+    }
+    let env = 0;
+    if (t < 1.5) env = 1;
+    else if (t < 1.66) env = Math.pow(10, (-2.5 * (t - 1.5)) / 0.16); // smooth natural exponential decay
+    else if (t >= 4.5 && t < 6.0) env = 1;
+    // Trailing silence 6.0..10.0s (no recovery -> end-of-take stop, must be ignored)
+    clean[i] = env * 0.11 * Math.sin((2 * Math.PI * 220 * i) / sampleRate) + room[i];
+  }
+  const cleanRes = detectAudioGateCliffs(clean, sampleRate);
+  assert.equal(cleanRes.cliffCount, 0, `Expected 0 false cliffs on clean take, got ${cleanRes.cliffCount}`);
+  assert.equal(cleanRes.warning, false);
 });

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "b158989d86a535793d5a0d60158427643fc6bd64e5d24cf5a755b50290e45e7f" as const;
+export const GENERATED_OPENAPI_SHA256 = "c0fc719b699d8c3bc2b550de8052d9fcc3ba79d5fda4528a75300c0e774eeb11" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1262,6 +1262,7 @@ export interface KaraokePitchNoteWire {
   golden: boolean;
   midi: number;
   midi_float: number;
+  rap?: boolean | null;
   start: number;
   text?: string | null;
 }

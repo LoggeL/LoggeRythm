@@ -267,6 +267,8 @@ class OpenApiContractTests(unittest.TestCase):
             set(schema["paths"]["/api/karaoke/{track_id}/prepare"]), {"post", "delete"}
         )
         self.assertIn("storage_bytes", schemas["KaraokeLibraryEntry"]["properties"])
+        self.assertIn("rap", schemas["KaraokePitchNote"]["properties"])
+        self.assertNotIn("rap", schemas["KaraokePitchNote"]["required"])
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}

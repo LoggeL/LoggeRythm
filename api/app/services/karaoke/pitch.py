@@ -52,6 +52,18 @@ _GOLDEN_FALLBACK_DURATION_S = 0.50
 _GOLDEN_MIN_CONFIDENCE = 0.70
 _GOLDEN_MAX_FRACTION = 0.14
 
+# SingStar / UltraStar-style percussive rap-note phrase classifier constants
+# (mirrored 1:1 in web/src/lib/karaoke/scoring.ts for cached v2 pitch.json fallback).
+RAP_WINDOW_S = 3.5
+RAP_MIN_NEIGHBORS = 4
+RAP_MAX_NOTE_DUR_S = 0.36
+RAP_MEDIAN_DUR_S = 0.20
+RAP_MAX_NEIGHBOR_DUR_S = 0.48
+RAP_SHORT_DUR_S = 0.22
+RAP_MIN_SHORT_FRAC = 0.60
+RAP_BRIDGE_GAP_S = 1.5
+RAP_MIN_RUN = 4
+
 
 def hz_to_midi(hz: np.ndarray | float) -> np.ndarray | float:
     return 69.0 + 12.0 * np.log2(np.asarray(hz, dtype=np.float64) / 440.0)
@@ -363,6 +375,87 @@ def _median_smooth_voiced(midi_track: np.ndarray, kernel: int = 5) -> np.ndarray
     return out
 
 
+def classify_rap_notes(notes: list[dict[str, Any]]) -> list[bool]:
+    """Classify percussive spoken/rap notes using local phrase duration structure.
+
+    Deterministic and note-only so the frontend can apply the exact same
+    algorithm as a fallback on cached v2 ``pitch.json`` files that predate the
+    explicit ``rap`` boolean field.
+
+    A note qualifies when it is short (``< RAP_MAX_NOTE_DUR_S``), not golden,
+    and sits inside a ``±RAP_WINDOW_S`` (7.0 s) neighborhood with at least
+    ``RAP_MIN_NEIGHBORS`` notes where:
+      - upper-middle median duration ``<= RAP_MEDIAN_DUR_S`` (0.20 s),
+      - longest neighbor duration ``< RAP_MAX_NEIGHBOR_DUR_S`` (0.48 s), and
+      - at least ``RAP_MIN_SHORT_FRAC`` (60%) of neighbors are ``<= RAP_SHORT_DUR_S`` (0.22 s).
+
+    Single-note gaps (``< RAP_MAX_NOTE_DUR_S``, total span ``<= RAP_BRIDGE_GAP_S``)
+    inside a rap run are bridged, and isolated runs shorter than ``RAP_MIN_RUN``
+    (4 notes) are cleared to avoid false positives on brief melodic ornaments.
+    """
+    n = len(notes)
+    if n < RAP_MIN_NEIGHBORS:
+        return [False] * n
+
+    mids = [0.5 * (float(item["start"]) + float(item["end"])) for item in notes]
+    durs = [max(0.0, float(item["end"]) - float(item["start"])) for item in notes]
+    golden = [bool(item.get("golden")) for item in notes]
+
+    raw = [False] * n
+    left = 0
+    right = 0
+    for i in range(n):
+        mi = mids[i]
+        while left < n and mi - mids[left] > RAP_WINDOW_S:
+            left += 1
+        while right < n and mids[right] - mi <= RAP_WINDOW_S:
+            right += 1
+        if durs[i] >= RAP_MAX_NOTE_DUR_S or golden[i]:
+            continue
+        nbr_count = right - left
+        if nbr_count < RAP_MIN_NEIGHBORS:
+            continue
+        nbr_durs = sorted(durs[left:right])
+        med_d = nbr_durs[nbr_count >> 1]
+        max_d = nbr_durs[-1]
+        short_frac = sum(1 for d in nbr_durs if d <= RAP_SHORT_DUR_S) / nbr_count
+        if (
+            med_d <= RAP_MEDIAN_DUR_S
+            and max_d < RAP_MAX_NEIGHBOR_DUR_S
+            and short_frac >= RAP_MIN_SHORT_FRAC
+        ):
+            raw[i] = True
+
+    out = list(raw)
+    # Bridge single short non-rap note sandwiched between two rap notes.
+    for i in range(1, n - 1):
+        if (
+            not out[i]
+            and out[i - 1]
+            and out[i + 1]
+            and durs[i] < RAP_MAX_NOTE_DUR_S
+            and not golden[i]
+            and float(notes[i + 1]["start"]) - float(notes[i - 1]["end"]) <= RAP_BRIDGE_GAP_S
+        ):
+            out[i] = True
+
+    # Drop isolated runs shorter than RAP_MIN_RUN notes.
+    i = 0
+    while i < n:
+        if not out[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and out[j]:
+            j += 1
+        if j - i < RAP_MIN_RUN:
+            for k in range(i, j):
+                out[k] = False
+        i = j
+
+    return out
+
+
 def _flatten_lyrics_words(lyrics_lines: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Extract sorted timed words ``[{t, end, text}]`` from karaoke lyrics lines."""
     if not lyrics_lines:
@@ -504,6 +597,7 @@ def _segment_note_bars(
                 "midi_float": round(midi_float, 2),
                 "confidence": round(max(0.0, min(1.0, conf)), 3),
                 "golden": False,
+                "rap": False,
                 "text": None,
             }
         )
@@ -533,21 +627,31 @@ def _segment_note_bars(
                     snippet = snippet[:31].rstrip() + "…"
                 notes[idx]["text"] = snippet
 
+    # 6b. Classify percussive rap / spoken-rhythm notes BEFORE Golden Note promotion
+    # so Golden Notes are strictly reserved for sustained melodic singing.
+    if notes:
+        rap_flags = classify_rap_notes(notes)
+        for idx, is_rap in enumerate(rap_flags):
+            notes[idx]["rap"] = bool(is_rap)
+
     # 7. Select SingStar Golden Notes: sustained (>= 0.75 s), high confidence (>= 0.7),
-    # top ~10-15% ranked by duration * confidence. If a vocal track has many notes
-    # (>= 8) but fast phrasing leaves none >= 0.75 s, allow sustained >= 0.50 s phrases.
+    # melodic (not rap), top ~10-15% ranked by duration * confidence. If a vocal track
+    # has many notes (>= 8) but fast phrasing leaves none >= 0.75 s, allow sustained
+    # >= 0.50 s melodic phrases.
     if notes:
         qualifying = [
             (idx, (n_item["end"] - n_item["start"]) * n_item["confidence"])
             for idx, n_item in enumerate(notes)
-            if (n_item["end"] - n_item["start"]) >= _GOLDEN_MIN_DURATION_S
+            if not n_item["rap"]
+            and (n_item["end"] - n_item["start"]) >= _GOLDEN_MIN_DURATION_S
             and n_item["confidence"] >= _GOLDEN_MIN_CONFIDENCE
         ]
         if not qualifying and len(notes) >= 8:
             qualifying = [
                 (idx, (n_item["end"] - n_item["start"]) * n_item["confidence"])
                 for idx, n_item in enumerate(notes)
-                if (n_item["end"] - n_item["start"]) >= _GOLDEN_FALLBACK_DURATION_S
+                if not n_item["rap"]
+                and (n_item["end"] - n_item["start"]) >= _GOLDEN_FALLBACK_DURATION_S
                 and n_item["confidence"] >= 0.72
             ]
         if qualifying:

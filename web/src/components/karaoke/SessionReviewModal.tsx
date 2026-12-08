@@ -43,6 +43,7 @@ export interface SessionReviewModalProps {
   headphoneMode: boolean;
   octaveTolerant: boolean;
   onApplyLatencyOffset: (offsetMs: number) => void;
+  onEnableHeadphoneMode?: () => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -147,6 +148,7 @@ export default function SessionReviewModal({
   headphoneMode,
   octaveTolerant,
   onApplyLatencyOffset,
+  onEnableHeadphoneMode,
   onClose,
 }: SessionReviewModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -636,6 +638,52 @@ export default function SessionReviewModal({
           </div>
         </section>
 
+        {/* Prominent AEC / OS Voice-Isolation Gate-Cliff Warning */}
+        {diagnostics.gateCliffWarning && (
+          <div role="alert" className={styles.gateCliffBanner}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-xs font-extrabold uppercase tracking-[0.1em] text-danger">
+                  Audio-Gate / AEC-Aussetzer erkannt ({diagnostics.gateCliffCount} Abbrüche ·{" "}
+                  {diagnostics.gateCliffsPerMinute.toFixed(1)}/Min)
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-foreground/90">
+                  Plötzliche digitale Stummschaltungen schneiden gehaltene Töne mitten im Gesang ab
+                  und erzeugen falsche Oktavsprünge (+12/+19 Halbtöne).
+                </p>
+              </div>
+              {!headphoneMode && onEnableHeadphoneMode ? (
+                <button
+                  type="button"
+                  onClick={() => void onEnableHeadphoneMode()}
+                  className={styles.gateCliffActionBtn}
+                >
+                  <QualityHighIcon width={14} height={14} aria-hidden="true" />
+                  Kopfhörer-Modus aktivieren
+                </button>
+              ) : headphoneMode ? (
+                <span className={styles.diagBadge} data-tone="good">
+                  <CheckIcon width={12} height={12} className="mr-1" />
+                  Kopfhörer-Modus aktiv
+                </span>
+              ) : null}
+            </div>
+            <ul className="mt-2 flex flex-col gap-1 text-[11.5px] leading-relaxed text-muted">
+              <li>
+                <strong className="text-foreground">macOS Menüleiste:</strong> Oranges Mikrofon-Symbol
+                oben rechts öffnen und Mikrofonmodus auf{" "}
+                <strong className="text-foreground">„Standard“</strong> (nicht{" "}
+                <em>„Stimmisolation“</em>) stellen.
+              </li>
+              <li>
+                <strong className="text-foreground">Headset / System:</strong> KI-Rauschunterdrückung
+                oder automatisches Noise-Gate in der Headset-Software bzw. im Betriebssystem
+                deaktivieren.
+              </li>
+            </ul>
+          </div>
+        )}
+
         {/* 3 Diagnostic Cards */}
         <div className={styles.diagGrid}>
           {/* Card 1: Microphone Quality */}
@@ -696,6 +744,24 @@ export default function SessionReviewModal({
                 <dt>Oktav-Spanne</dt>
                 <dd>{diagnostics.octaveSpread.toFixed(2)} Okt.</dd>
               </div>
+              {scoreSnapshot.totalRapNotes > 0 && (
+                <>
+                  <div>
+                    <dt>Gesang (Melodie)</dt>
+                    <dd>
+                      {scoreSnapshot.melodicNotesHit}/{scoreSnapshot.totalMelodicNotes} (
+                      {Math.round(scoreSnapshot.melodicAccuracy * 100)}%)
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Rap (Rhythmus)</dt>
+                    <dd style={{ color: "#7dd3fc" }}>
+                      {scoreSnapshot.rapNotesHit}/{scoreSnapshot.totalRapNotes} (
+                      {Math.round(scoreSnapshot.rapAccuracy * 100)}%)
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
           </article>
 

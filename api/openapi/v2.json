@@ -7772,6 +7772,17 @@
             "title": "Midi Float",
             "type": "number"
           },
+          "rap": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rap"
+          },
           "start": {
             "title": "Start",
             "type": "number"

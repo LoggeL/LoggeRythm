@@ -166,6 +166,7 @@ class KaraokePitchNote(BaseModel):
     midi_float: float
     confidence: float
     golden: bool
+    rap: bool | None = None
     text: str | None = None
 
 

@@ -77,6 +77,8 @@ export interface SessionDiagnosticsExport {
     duration_sec: number;
   };
   diagnostics: SessionDiagnostics;
+  gate_cliff_count: number;
+  gate_cliff_timestamps_sec: number[];
   telemetry_count: number;
   telemetry: readonly SessionTelemetryFrame[];
 }
@@ -91,6 +93,14 @@ export interface SessionAudioRecording {
 }
 
 export type MicHealthStatus = "gut" | "leise" | "verrauscht" | "uebersteuert";
+
+export interface AudioGateCliffResult {
+  cliffCount: number;
+  cliffsPerMinute: number;
+  activeDurationSec: number;
+  cliffTimestampsSec: number[];
+  warning: boolean;
+}
 
 export interface SessionDiagnostics {
   peakDbfs: number;
@@ -108,6 +118,10 @@ export interface SessionDiagnostics {
   estimatedOffsetMs: number;
   offsetConfidence: number;
   currentLatencyMs: number;
+  gateCliffCount: number;
+  gateCliffsPerMinute: number;
+  gateCliffWarning: boolean;
+  gateCliffTimestampsSec: number[];
   recommendations: string[];
 }
 
@@ -118,6 +132,19 @@ const CONTINUOUS_DRIFT_TOLERANCE_SEC = 0.08;
 const ANALYSIS_BIN_SEC = 0.02; // 20 ms envelope bins
 const MAX_LAG_MS = 300;
 const MAX_LAG_BINS = Math.round(MAX_LAG_MS / (ANALYSIS_BIN_SEC * 1000)); // 15 bins
+
+// Exact verified WebRTC AEC / OS Voice Isolation cliff detector constants (#140).
+const GATE_CLIFF_HOP_SEC = 0.02;
+const GATE_CLIFF_LOOKBACK_FRAMES = 4; // 80 ms
+const GATE_CLIFF_HOLD_FRAMES = 2; // 40 ms consecutive floor
+const GATE_CLIFF_MIN_ACTIVE_DB = -38.0;
+const GATE_CLIFF_FLOOR_DB = -64.0;
+const GATE_CLIFF_ZERO_GUARD_DB = -110.0;
+const GATE_CLIFF_MIN_DROP_DB = 30.0;
+const GATE_CLIFF_MIN_STEP_DROP_DB = 18.0;
+const GATE_CLIFF_COOLDOWN_FRAMES = 10; // 200 ms
+const GATE_CLIFF_RECOVERY_WINDOW_FRAMES = 150; // 3.0 s
+const GATE_CLIFF_RECOVERY_MIN_DB = -42.0;
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -591,8 +618,132 @@ export function buildSessionDiagnosticsExport(
       duration_sec: Math.round(input.totalDurationSec * 10) / 10,
     },
     diagnostics: input.diagnostics,
+    gate_cliff_count: input.diagnostics.gateCliffCount,
+    gate_cliff_timestamps_sec: input.diagnostics.gateCliffTimestampsSec,
     telemetry_count: input.telemetry.length,
     telemetry: input.telemetry,
+  };
+}
+
+/**
+ * Detect abrupt WebRTC AEC / macOS Voice Isolation / headset AI noise-gate
+ * mute cliffs (`>= 30 dB` collapse into `<= -64 dBFS` within 80 ms with a
+ * single-step drop `>= 18 dB` and subsequent vocal recovery within 3 s).
+ *
+ * Skips exact digital `0.0` pause/seek gaps (`<= -110 dBFS`) and end-of-take
+ * stops so natural singing pauses never trigger false positives.
+ */
+export function detectAudioGateCliffs(
+  samples: Float32Array,
+  sampleRate: number,
+): AudioGateCliffResult {
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48_000;
+  const hop = Math.max(1, Math.round(safeRate * GATE_CLIFF_HOP_SEC));
+  const nf = Math.floor(samples.length / hop);
+  if (nf < GATE_CLIFF_LOOKBACK_FRAMES + GATE_CLIFF_HOLD_FRAMES + 1) {
+    return {
+      cliffCount: 0,
+      cliffsPerMinute: 0,
+      activeDurationSec: 0,
+      cliffTimestampsSec: [],
+      warning: false,
+    };
+  }
+
+  const db = new Float32Array(nf);
+  let activeFrames = 0;
+  for (let f = 0; f < nf; f += 1) {
+    const start = f * hop;
+    const end = start + hop;
+    let sumSq = 0;
+    for (let i = start; i < end; i += 1) {
+      const s = samples[i];
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / hop);
+    const frameDb = rms > 1e-6 ? 20 * Math.log10(rms) : -120.0;
+    db[f] = frameDb;
+    if (frameDb > GATE_CLIFF_ZERO_GUARD_DB) {
+      activeFrames += 1;
+    }
+  }
+
+  const activeDurationSec = activeFrames * GATE_CLIFF_HOP_SEC;
+  const cliffTimestampsSec: number[] = [];
+
+  let i = GATE_CLIFF_LOOKBACK_FRAMES;
+  const maxStart = nf - GATE_CLIFF_HOLD_FRAMES;
+  while (i <= maxStart) {
+    // 1. Both hold frames must sit in the digital comfort-noise floor (<= -64 dBFS)
+    //    while staying strictly above exact-zero pause/seek gaps (> -110 dBFS).
+    let curMin = Infinity;
+    let validFloor = true;
+    for (let h = 0; h < GATE_CLIFF_HOLD_FRAMES; h += 1) {
+      const v = db[i + h];
+      if (v > GATE_CLIFF_FLOOR_DB || v <= GATE_CLIFF_ZERO_GUARD_DB) {
+        validFloor = false;
+        break;
+      }
+      if (v < curMin) curMin = v;
+    }
+    if (!validFloor) {
+      i += 1;
+      continue;
+    }
+
+    // 2. Lookback 80 ms must contain active singing (>= -38 dBFS), total drop >= 30 dB,
+    //    and a sharp single 20 ms step drop >= 18 dB (rules out natural decay).
+    let prevMax = -Infinity;
+    let maxStepDrop = -Infinity;
+    for (let k = i - GATE_CLIFF_LOOKBACK_FRAMES; k < i; k += 1) {
+      const cur = db[k];
+      const next = db[k + 1];
+      if (cur > prevMax) prevMax = cur;
+      if (cur > GATE_CLIFF_ZERO_GUARD_DB && next > GATE_CLIFF_ZERO_GUARD_DB) {
+        const drop = cur - next;
+        if (drop > maxStepDrop) maxStepDrop = drop;
+      }
+    }
+
+    if (
+      prevMax < GATE_CLIFF_MIN_ACTIVE_DB ||
+      prevMax - curMin < GATE_CLIFF_MIN_DROP_DB ||
+      maxStepDrop < GATE_CLIFF_MIN_STEP_DROP_DB
+    ) {
+      i += 1;
+      continue;
+    }
+
+    // 3. Require recovery >= -42 dBFS within 3.0 s to rule out end-of-take stops.
+    const recStart = i + GATE_CLIFF_HOLD_FRAMES;
+    const recEnd = Math.min(nf, recStart + GATE_CLIFF_RECOVERY_WINDOW_FRAMES);
+    let recovered = false;
+    for (let r = recStart; r < recEnd; r += 1) {
+      if (db[r] >= GATE_CLIFF_RECOVERY_MIN_DB) {
+        recovered = true;
+        break;
+      }
+    }
+    if (!recovered) {
+      i += 1;
+      continue;
+    }
+
+    cliffTimestampsSec.push(Math.round(i * GATE_CLIFF_HOP_SEC * 100) / 100);
+    i += GATE_CLIFF_COOLDOWN_FRAMES;
+  }
+
+  const cliffCount = cliffTimestampsSec.length;
+  const cliffsPerMinute =
+    activeDurationSec >= 5 ? (cliffCount / activeDurationSec) * 60 : 0;
+  const warning = cliffCount >= 4 || (cliffCount >= 3 && cliffsPerMinute >= 8);
+
+  return {
+    cliffCount,
+    cliffsPerMinute: Math.round(cliffsPerMinute * 10) / 10,
+    activeDurationSec: Math.round(activeDurationSec * 10) / 10,
+    cliffTimestampsSec,
+    warning,
   };
 }
 
@@ -847,9 +998,18 @@ export function analyzeSessionRecording(
     }
   }
 
+  // ---- AEC / OS Voice Isolation Gate-Cliff Detection ---------------------
+  const gateCliffs = detectAudioGateCliffs(samples, safeRate);
+
   // ---- German human-readable summary & actionable recommendations --------
   let micSummary: string;
   const recommendations: string[] = [];
+
+  if (gateCliffs.warning) {
+    recommendations.push(
+      `${gateCliffs.cliffCount} plötzliche Stummschaltungen (Audio-Gate / AEC) erkannt: Aktiviere den Kopfhörer-Modus und stelle unter macOS in der Menüleiste das Mikrofon auf „Standard“ statt „Stimmisolation“.`,
+    );
+  }
 
   switch (micHealth) {
     case "uebersteuert":
@@ -910,6 +1070,10 @@ export function analyzeSessionRecording(
     estimatedOffsetMs,
     offsetConfidence: Math.round(offsetConfidence * 100) / 100,
     currentLatencyMs,
+    gateCliffCount: gateCliffs.cliffCount,
+    gateCliffsPerMinute: gateCliffs.cliffsPerMinute,
+    gateCliffWarning: gateCliffs.warning,
+    gateCliffTimestampsSec: gateCliffs.cliffTimestampsSec,
     recommendations,
   };
 }

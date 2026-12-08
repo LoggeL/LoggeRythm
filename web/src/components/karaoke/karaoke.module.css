@@ -1607,6 +1607,40 @@
   animation: kQueuePulse 1.15s ease-in-out infinite;
 }
 
+.headphoneQuickBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.35rem 0.72rem;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(255 209 102 / 0.42);
+  background: rgb(255 209 102 / 0.09);
+  color: var(--k-gold);
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.headphoneQuickBtn:hover:not(:disabled) {
+  background: rgb(255 209 102 / 0.17);
+  border-color: rgb(255 209 102 / 0.65);
+}
+
+.headphoneQuickBtn[aria-pressed="true"] {
+  border-color: rgb(111 224 168 / 0.48);
+  background: rgb(111 224 168 / 0.13);
+  color: var(--k-success);
+}
+
+.headphoneQuickBtn[aria-pressed="true"]:hover:not(:disabled) {
+  background: rgb(111 224 168 / 0.22);
+}
+
+.headphoneQuickBtn:disabled {
+  opacity: 0.55;
+}
+
 /* ---- Session Review & Acoustic Diagnostics Modal ----------------------- */
 .reviewOverlay {
   position: absolute;
@@ -1818,6 +1852,35 @@
   border-radius: var(--radius-card);
   border: 1px solid rgb(214 255 75 / 0.22);
   background: rgb(214 255 75 / 0.05);
+}
+
+.gateCliffBanner {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-card);
+  border: 1px solid rgb(255 122 107 / 0.48);
+  background:
+    radial-gradient(90% 80% at 0% 0%, rgb(255 122 107 / 0.14), transparent 70%),
+    rgb(32 18 20 / 0.92);
+}
+
+.gateCliffActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.4rem 0.8rem;
+  border-radius: var(--radius-control);
+  background: var(--k-accent);
+  color: var(--k-on-accent);
+  font-size: 0.75rem;
+  font-weight: 750;
+  flex-shrink: 0;
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.gateCliffActionBtn:hover {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
 }
 
 .reviewFooter {

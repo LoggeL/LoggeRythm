@@ -5,6 +5,7 @@ import {
   KaraokeScorer,
   MAX_SINGSTAR_SCORE,
   classifyPitchHit,
+  classifyRapNotes,
   comboMultiplier,
   createOctaveDisplayState,
   formatPitchNotePill,
@@ -13,6 +14,7 @@ import {
   midiToNoteName,
   ratingForScore,
   resolveDisplayOctaveMidi,
+  resolveNoteRapFlags,
   semitoneError,
 } from "../scoring";
 import {
@@ -240,7 +242,7 @@ test("detectPitchMpm uses cutoffRatio=0.80 to avoid subharmonic -12/-19 st snaps
   assert.equal(DEFAULT_CUTOFF_RATIO, 0.8);
   assert.equal(DEFAULT_MIN_HZ, 75);
   assert.equal(DEFAULT_MIN_CLARITY, 0.62);
-  assert.equal(DEFAULT_MIN_RMS, 0.012);
+  assert.equal(DEFAULT_MIN_RMS, 0.006);
 
   // Realistic singing G4 (392 Hz, MIDI 67) with strong 2nd/3rd harmonics plus
   // subtle subharmonic/octave modulation that caused cutoffRatio=0.88 to snap -12/-19 st down.
@@ -374,8 +376,102 @@ test("resolveDisplayOctaveMidi eliminates +/-12 and +/-24 st teleporting while s
   }
   assert.equal(stepped, 60.0, "Expected smooth -12 st step after 12 consecutive out-of-band frames");
 
-  // After > 2.0s silence, octave shift re-initializes cleanly against song median.
+  // After > 2.0s silence, octave shift re-initializes cleanly against activeTargetMidi
+  // (NOT global songMedianMidi, preventing +12 st init jumps when Verse 2 skews the song median).
   wall += 2.5;
   const reanchored = resolveDisplayOctaveMidi(state, 48.0, 60, 59, wall, true);
   assert.equal(reanchored, 60.0, "Expected baritone C3 (48) to re-anchor +12 st to C4 (60) after silence");
+
+  // Frieden Verse 1 repro: global songMedian=59, Verse 1 target=51, singer=50.5 -> shift must be 0 (not +12!).
+  const friedenState = createOctaveDisplayState();
+  const friedenDisplay = resolveDisplayOctaveMidi(friedenState, 50.5, 51, 59, 1.0, true);
+  assert.equal(friedenDisplay, 50.5, "Expected shift=0 against activeTargetMidi=51 despite songMedian=59");
+  assert.equal(friedenState.shift, 0);
+
+  // When activeTargetMidi is null, falls back cleanly to songMedianMidi.
+  const fallbackState = createOctaveDisplayState();
+  const fallbackDisplay = resolveDisplayOctaveMidi(fallbackState, 48.0, null, 60, 1.0, true);
+  assert.equal(fallbackDisplay, 60.0);
+});
+
+test("classifyRapNotes and resolveNoteRapFlags separate rap verses from melodic choruses and respect explicit flags", () => {
+  // 8 rapid percussive rap notes (0.14s each) followed by 4 sustained melodic chorus notes (0.9s each).
+  const rapVerse: KaraokePitchNote[] = Array.from({ length: 8 }, (_, idx) =>
+    makeNote(idx * 0.22, idx * 0.22 + 0.14, 51, false, `r${idx}`),
+  );
+  const melodicChorus: KaraokePitchNote[] = Array.from({ length: 4 }, (_, idx) =>
+    makeNote(6.0 + idx * 1.1, 6.0 + idx * 1.1 + 0.9, 60 + idx, idx === 1, `m${idx}`),
+  );
+  const combined = [...rapVerse, ...melodicChorus];
+
+  const classified = classifyRapNotes(combined);
+  assert.deepEqual(
+    classified.slice(0, 8),
+    Array(8).fill(true),
+    "Expected all 8 rapid verse notes to be classified as rap",
+  );
+  assert.deepEqual(
+    classified.slice(8),
+    Array(4).fill(false),
+    "Expected all 4 sustained melodic chorus notes to stay strictly melodic",
+  );
+
+  // Cached v2 notes with `rap: null` trigger fallback classifier; explicit boolean overrides it.
+  const cachedNull = combined.map((n) => ({ ...n, rap: null }));
+  assert.deepEqual(resolveNoteRapFlags(cachedNull), classified);
+
+  const explicitOverride = combined.map((n, i) => ({ ...n, rap: i === 0 }));
+  assert.deepEqual(
+    resolveNoteRapFlags(explicitOverride),
+    combined.map((_, i) => i === 0),
+  );
+});
+
+test("KaraokeScorer scores rap notes on timing/presence while keeping melodic notes strictly pitched", () => {
+  const notes: KaraokePitchNote[] = [
+    { ...makeNote(0.0, 0.5, 51, false, "rap1"), rap: true },
+    { ...makeNote(0.6, 1.1, 51, false, "rap2"), rap: true },
+    { ...makeNote(1.5, 2.5, 62, true, "chorus"), rap: false },
+  ];
+  const scorer = new KaraokeScorer(notes, { octaveTolerant: true });
+
+  // 1. Rap note 0: voiced speech 4 semitones off target (MIDI 47 vs 51) -> still 100% perfect hit!
+  const dt = 0.05;
+  for (let step = 0; step < 10; step += 1) {
+    const res = scorer.evaluateFrame(step * dt + 0.01, 47.0, dt, 0.06, 0.002);
+    assert.equal(res.rapNow, true);
+    assert.equal(res.hitNow, true);
+    assert.equal(res.comparison?.quality, "perfect");
+  }
+
+  // 2. Rap note 1: unvoiced percussive consonants (midi=null, rms=0.025 >= 0.012) -> 0.80 good hit,
+  //    while quiet room bleed (rms=0.004) or below adaptive noise gate misses!
+  const bleedRes = scorer.evaluateFrame(0.62, null, dt, 0.004, 0.002);
+  assert.equal(bleedRes.hitNow, false);
+  const noiseGatedRes = scorer.evaluateFrame(0.67, null, dt, 0.018, 0.01); // gate = 0.025
+  assert.equal(noiseGatedRes.hitNow, false);
+  for (let step = 0; step < 8; step += 1) {
+    const percRes = scorer.evaluateFrame(0.72 + step * dt, null, dt, 0.03, 0.002);
+    assert.equal(percRes.rapNow, true);
+    assert.equal(percRes.hitNow, true);
+    assert.equal(percRes.comparison?.quality, "good");
+  }
+
+  // 3. Melodic Golden chorus note 2: singing 4 semitones off (58 vs 62) MUST still miss strictly!
+  for (let step = 0; step < 16; step += 1) {
+    const melRes = scorer.evaluateFrame(1.55 + step * dt, 58.0, dt, 0.1, 0.002);
+    assert.equal(melRes.rapNow, false);
+    assert.equal(melRes.goldenNow, true);
+    assert.equal(melRes.hitNow, false);
+  }
+
+  scorer.finalizeSong();
+  const snap = scorer.getSnapshot();
+  assert.equal(snap.totalRapNotes, 2);
+  assert.equal(snap.rapNotesHit, 2);
+  assert.equal(snap.totalMelodicNotes, 1);
+  assert.equal(snap.melodicNotesHit, 0);
+  assert.equal(snap.goldenHits, 0);
+  assert.ok(snap.rapAccuracy > 0.75);
+  assert.equal(snap.melodicAccuracy, 0);
 });
