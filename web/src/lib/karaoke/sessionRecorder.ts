@@ -8,15 +8,77 @@
  */
 
 import type { KaraokePitchData } from "@/types";
+import type { KaraokeScoreSnapshot } from "./scoring";
 
 export interface SessionTelemetryFrame {
   t: number;
+  /** Pre-smoother raw MPM MIDI reading for offline analysis/recalculation. */
+  rawMidi: number | null;
   sungMidi: number | null;
   targetMidi: number | null;
   clarity: number;
   rms: number;
   hit: boolean;
   delta: number | null;
+}
+
+export type ReviewMixMode = "mic_only" | "mic_inst" | "mic_orig" | "orig_only";
+
+export interface StemChannelData {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+}
+
+export interface RenderMixOptions {
+  latencyOffsetMs: number;
+  vocalGain: number;
+  startSec?: number;
+  endSec?: number;
+}
+
+export interface StereoMixBuffer {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+}
+
+export interface SessionDiagnosticsExportInput {
+  trackId: string;
+  title: string;
+  artist: string;
+  recording: SessionAudioRecording;
+  totalDurationSec: number;
+  headphoneMode: boolean;
+  latencyOffsetMs: number;
+  octaveTolerant: boolean;
+  scoreSnapshot: KaraokeScoreSnapshot;
+  diagnostics: SessionDiagnostics;
+  telemetry: readonly SessionTelemetryFrame[];
+}
+
+export interface SessionDiagnosticsExport {
+  exported_at: string;
+  track_id: string;
+  title: string;
+  artist: string;
+  sample_rate: number;
+  headphone_mode: boolean;
+  echo_cancellation: boolean;
+  latency_offset_ms: number;
+  octave_tolerant: boolean;
+  score: number;
+  accuracy: number;
+  score_snapshot: KaraokeScoreSnapshot;
+  recording: {
+    recorded_sec: number;
+    first_recorded_sec: number;
+    last_recorded_sec: number;
+    duration_sec: number;
+  };
+  diagnostics: SessionDiagnostics;
+  telemetry_count: number;
+  telemetry: readonly SessionTelemetryFrame[];
 }
 
 export interface SessionAudioRecording {
@@ -301,6 +363,237 @@ export function encodeMonoWavBytes(
 export function encodeMonoWav(samples: Float32Array, sampleRate: number): Blob {
   const bytes = encodeMonoWavBytes(samples, sampleRate);
   return new Blob([bytes], { type: "audio/wav" });
+}
+
+/**
+ * Encode stereo Float32 PCM channels into canonical 16-bit PCM interleaved RIFF/WAVE bytes.
+ */
+export function encodeStereoWavBytes(
+  left: Float32Array,
+  right: Float32Array,
+  sampleRate: number,
+): Uint8Array<ArrayBuffer> {
+  const safeRate = Math.max(8000, Math.round(Number.isFinite(sampleRate) ? sampleRate : 48_000));
+  const frameCount = Math.min(left.length, right.length);
+  const dataBytes = frameCount * 4; // 2 channels * 2 bytes/sample
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM fmt chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, 2, true); // NumChannels = 2 (stereo)
+  view.setUint32(24, safeRate, true); // SampleRate
+  view.setUint32(28, safeRate * 4, true); // ByteRate = SampleRate * 2 * 2
+  view.setUint16(32, 4, true); // BlockAlign = 2 * 2
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < frameCount; i += 1) {
+    const lRaw = left[i];
+    const rRaw = right[i];
+    const l = Number.isFinite(lRaw) ? clamp(lRaw, -1, 1) : 0;
+    const r = Number.isFinite(rRaw) ? clamp(rRaw, -1, 1) : 0;
+    view.setInt16(offset, l < 0 ? Math.round(l * 0x8000) : Math.round(l * 0x7fff), true);
+    view.setInt16(offset + 2, r < 0 ? Math.round(r * 0x8000) : Math.round(r * 0x7fff), true);
+    offset += 4;
+  }
+
+  return new Uint8Array(buffer);
+}
+
+/**
+ * Encode stereo Float32 PCM channels into a downloadable 16-bit PCM WAV Blob.
+ */
+export function encodeStereoWav(
+  left: Float32Array,
+  right: Float32Array,
+  sampleRate: number,
+): Blob {
+  const bytes = encodeStereoWavBytes(left, right, sampleRate);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
+export function reviewMixGains(
+  mode: ReviewMixMode,
+  vocalGain: number,
+): { mic: number; inst: number; orig: number } {
+  const safeVocal = Number.isFinite(vocalGain) ? clamp(vocalGain, 0, 2) : 1;
+  switch (mode) {
+    case "mic_only":
+      return { mic: safeVocal, inst: 0, orig: 0 };
+    case "mic_inst":
+      return { mic: safeVocal, inst: 0.85, orig: 0 };
+    case "mic_orig":
+      return { mic: safeVocal, inst: 0, orig: 0.72 };
+    case "orig_only":
+      return { mic: 0, inst: 0, orig: 1 };
+  }
+}
+
+function sampleLinear(buf: Float32Array, pos: number): number {
+  if (pos < 0 || pos >= buf.length) return 0;
+  const i0 = Math.floor(pos);
+  const i1 = i0 + 1;
+  if (i1 >= buf.length) return buf[i0];
+  const frac = pos - i0;
+  return buf[i0] * (1 - frac) + buf[i1] * frac;
+}
+
+/**
+ * Pure Float32 stereo mixer matching SessionReviewModal's exact 4-mode playback
+ * gains and latency compensation. Supports arbitrary sample-rate differences
+ * between the recorded microphone buffer and decoded stereo stem buffers.
+ */
+export function renderMixChannels(
+  mode: ReviewMixMode,
+  takeSamples: Float32Array,
+  takeSampleRate: number,
+  stems: { instrumental: StemChannelData; vocals: StemChannelData } | null,
+  options: RenderMixOptions,
+): StereoMixBuffer {
+  const safeTakeSr = Number.isFinite(takeSampleRate) && takeSampleRate > 0 ? takeSampleRate : 48_000;
+  const outSr = stems?.instrumental.sampleRate ?? safeTakeSr;
+  const gains = reviewMixGains(mode, options.vocalGain);
+
+  const takeDur = takeSamples.length / safeTakeSr;
+  const stemDur = stems
+    ? Math.min(
+        stems.instrumental.left.length / stems.instrumental.sampleRate,
+        stems.vocals.left.length / stems.vocals.sampleRate,
+      )
+    : takeDur;
+  const maxDur = Math.max(takeDur, stemDur, 0.1);
+
+  const startSec = clamp(options.startSec ?? 0, 0, maxDur);
+  const endSec = clamp(options.endSec ?? maxDur, startSec + 0.02, maxDur);
+  const frameCount = Math.max(1, Math.round((endSec - startSec) * outSr));
+
+  const left = new Float32Array(frameCount);
+  const right = new Float32Array(frameCount);
+
+  const offsetSec = (Number.isFinite(options.latencyOffsetMs) ? options.latencyOffsetMs : 0) / 1000;
+  const inst = gains.inst > 0 && stems ? stems.instrumental : null;
+  const orig = gains.orig > 0 && stems ? stems.vocals : null;
+  const useMic = gains.mic > 0 && takeSamples.length > 0;
+
+  let peak = 0;
+  for (let i = 0; i < frameCount; i += 1) {
+    const t = startSec + i / outSr;
+    let l = 0;
+    let r = 0;
+
+    if (useMic) {
+      const micPos = (t + offsetSec) * safeTakeSr;
+      if (micPos >= 0 && micPos < takeSamples.length) {
+        const m = sampleLinear(takeSamples, micPos) * gains.mic;
+        l += m;
+        r += m;
+      }
+    }
+
+    if (inst) {
+      const instPos = t * inst.sampleRate;
+      if (instPos >= 0 && instPos < inst.left.length) {
+        l += sampleLinear(inst.left, instPos) * gains.inst;
+        r += sampleLinear(inst.right, instPos) * gains.inst;
+      }
+    }
+
+    if (orig) {
+      const origPos = t * orig.sampleRate;
+      if (origPos >= 0 && origPos < orig.left.length) {
+        l += sampleLinear(orig.left, origPos) * gains.orig;
+        r += sampleLinear(orig.right, origPos) * gains.orig;
+      }
+    }
+
+    left[i] = l;
+    right[i] = r;
+    const absMax = Math.max(Math.abs(l), Math.abs(r));
+    if (absMax > peak) peak = absMax;
+  }
+
+  // Prevent digital clipping if mixed sum exceeds full scale.
+  if (peak > 0.99) {
+    const scale = 0.99 / peak;
+    for (let i = 0; i < frameCount; i += 1) {
+      left[i] *= scale;
+      right[i] *= scale;
+    }
+  }
+
+  return { left, right, sampleRate: outSr };
+}
+
+function extractAudioBufferChannels(buffer: AudioBuffer): StemChannelData {
+  const left = buffer.getChannelData(0);
+  const right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+  return { left, right, sampleRate: buffer.sampleRate };
+}
+
+/**
+ * Render the exact synchronized 4-mode Karaoke A/B review mix as a downloadable
+ * stereo 16-bit PCM WAV Blob.
+ */
+export function renderMixWav(
+  mode: ReviewMixMode,
+  takeSamples: Float32Array,
+  takeSampleRate: number,
+  buffers: { instrumental: AudioBuffer; vocals: AudioBuffer } | null,
+  options: RenderMixOptions,
+): Blob {
+  const stems = buffers
+    ? {
+        instrumental: extractAudioBufferChannels(buffers.instrumental),
+        vocals: extractAudioBufferChannels(buffers.vocals),
+      }
+    : null;
+  const mixed = renderMixChannels(mode, takeSamples, takeSampleRate, stems, options);
+  return encodeStereoWav(mixed.left, mixed.right, mixed.sampleRate);
+}
+
+/**
+ * Build the structured JSON diagnostics payload with full session metadata and
+ * per-frame `rawMidi` + smoothed `sungMidi` telemetry for offline recalculation.
+ */
+export function buildSessionDiagnosticsExport(
+  input: SessionDiagnosticsExportInput,
+): SessionDiagnosticsExport {
+  return {
+    exported_at: new Date().toISOString(),
+    track_id: input.trackId,
+    title: input.title,
+    artist: input.artist,
+    sample_rate: input.recording.sampleRate,
+    headphone_mode: input.headphoneMode,
+    echo_cancellation: !input.headphoneMode,
+    latency_offset_ms: input.latencyOffsetMs,
+    octave_tolerant: input.octaveTolerant,
+    score: input.scoreSnapshot.score,
+    accuracy: input.scoreSnapshot.accuracy,
+    score_snapshot: input.scoreSnapshot,
+    recording: {
+      recorded_sec: Math.round(input.recording.recordedSec * 10) / 10,
+      first_recorded_sec: Math.round(input.recording.firstRecordedSec * 10) / 10,
+      last_recorded_sec: Math.round(input.recording.lastRecordedSec * 10) / 10,
+      duration_sec: Math.round(input.totalDurationSec * 10) / 10,
+    },
+    diagnostics: input.diagnostics,
+    telemetry_count: input.telemetry.length,
+    telemetry: input.telemetry,
+  };
 }
 
 /**

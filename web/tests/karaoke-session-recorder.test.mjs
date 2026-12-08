@@ -19,8 +19,12 @@ const resolver = registerHooks({
 const {
   KaraokeSessionRecorder,
   analyzeSessionRecording,
+  buildSessionDiagnosticsExport,
   encodeMonoWav,
   encodeMonoWavBytes,
+  encodeStereoWav,
+  encodeStereoWavBytes,
+  renderMixChannels,
 } = await import("../src/lib/karaoke/sessionRecorder.ts");
 
 resolver.deregister();
@@ -197,10 +201,10 @@ test("analyzeSessionRecording estimates synthetic +120 ms delayed vocal latency 
   }
 
   const telemetry = [
-    { t: 0.7, sungMidi: 60.2, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.2 },
-    { t: 0.72, sungMidi: 60.4, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.4 },
-    { t: 0.74, sungMidi: 72.4, targetMidi: 60, clarity: 0.7, rms: 0.2, hit: false, delta: 0.4 },
-    { t: 0.76, sungMidi: 60.3, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.3 },
+    { t: 0.7, rawMidi: 60.2, sungMidi: 60.2, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.2 },
+    { t: 0.72, rawMidi: 60.4, sungMidi: 60.4, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.4 },
+    { t: 0.74, rawMidi: 72.4, sungMidi: 72.4, targetMidi: 60, clarity: 0.7, rms: 0.2, hit: false, delta: 0.4 },
+    { t: 0.76, rawMidi: 60.3, sungMidi: 60.3, targetMidi: 60, clarity: 0.9, rms: 0.2, hit: true, delta: 0.3 },
   ];
 
   const diag = analyzeSessionRecording(delayed, sampleRate, telemetry, pitch, 40);
@@ -215,4 +219,164 @@ test("analyzeSessionRecording estimates synthetic +120 ms delayed vocal latency 
   assert.equal(diag.voicedFrames, 4);
   assert.equal(diag.largeJumpCount, 2); // 60.4 -> 72.4 -> 60.3
   assert.ok(Math.abs(diag.meanSignedErrorSt - 0.325) < 0.02);
+});
+
+test("encodeStereoWav writes canonical 2-channel interleaved 16-bit RIFF/WAVE header and samples", () => {
+  const sampleRate = 44_100;
+  const left = new Float32Array([0.5, -0.25, 1.0]);
+  const right = new Float32Array([-0.5, 0.75, -1.0]);
+  const bytes = encodeStereoWavBytes(left, right, sampleRate);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  assert.equal(bytes.byteLength, 44 + 3 * 4);
+  assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), "RIFF");
+  assert.equal(view.getUint32(4, true), 36 + 12);
+  assert.equal(String.fromCharCode(...bytes.subarray(8, 12)), "WAVE");
+  assert.equal(view.getUint16(20, true), 1); // PCM
+  assert.equal(view.getUint16(22, true), 2); // stereo
+  assert.equal(view.getUint32(24, true), sampleRate);
+  assert.equal(view.getUint32(28, true), sampleRate * 4);
+  assert.equal(view.getUint16(32, true), 4);
+  assert.equal(view.getUint16(34, true), 16);
+  assert.equal(view.getUint32(40, true), 12);
+
+  // Interleaved L0, R0, L1, R1, L2, R2
+  assert.equal(view.getInt16(44, true), Math.round(0.5 * 0x7fff));
+  assert.equal(view.getInt16(46, true), Math.round(-0.5 * 0x8000));
+  assert.equal(view.getInt16(48, true), Math.round(-0.25 * 0x8000));
+  assert.equal(view.getInt16(50, true), Math.round(0.75 * 0x7fff));
+  assert.equal(view.getInt16(52, true), 0x7fff);
+  assert.equal(view.getInt16(54, true), -0x8000);
+
+  const blob = encodeStereoWav(left, right, sampleRate);
+  assert.equal(blob.type, "audio/wav");
+  assert.equal(blob.size, 44 + 12);
+});
+
+test("renderMixChannels aligns latency-compensated mic take with stereo stems across all 4 modes", () => {
+  const stemSr = 48_000;
+  const takeSr = 16_000;
+  const durSec = 1.0;
+
+  // Recorded take has a sharp vocal pulse at t = 0.62s (delayed +120 ms from target t = 0.50s).
+  const take = new Float32Array(Math.round(durSec * takeSr));
+  const takePulseIdx = Math.round(0.62 * takeSr);
+  for (let i = takePulseIdx - 4; i <= takePulseIdx + 4; i += 1) {
+    take[i] = 0.4;
+  }
+
+  // Stereo stems with distinct L/R signatures so stereo preservation is verified.
+  const instLeft = new Float32Array(Math.round(durSec * stemSr)).fill(0.2);
+  const instRight = new Float32Array(Math.round(durSec * stemSr)).fill(-0.2);
+  const origLeft = new Float32Array(Math.round(durSec * stemSr)).fill(0.1);
+  const origRight = new Float32Array(Math.round(durSec * stemSr)).fill(0.3);
+  const stems = {
+    instrumental: { left: instLeft, right: instRight, sampleRate: stemSr },
+    vocals: { left: origLeft, right: origRight, sampleRate: stemSr },
+  };
+
+  // Mode: Du + Instrumental with +120 ms latency compensation -> mic pulse lands at t = 0.50s!
+  const mixInst = renderMixChannels("mic_inst", take, takeSr, stems, {
+    latencyOffsetMs: 120,
+    vocalGain: 1.0,
+    startSec: 0,
+    endSec: durSec,
+  });
+  assert.equal(mixInst.sampleRate, stemSr);
+  const atHalfSec = Math.round(0.5 * stemSr);
+  // Left = 0.4 (mic) + 0.2 * 0.85 (inst L) = 0.57; Right = 0.4 + (-0.2 * 0.85) = 0.23.
+  assert.ok(Math.abs(mixInst.left[atHalfSec] - 0.57) < 0.01, `Expected ~0.57, got ${mixInst.left[atHalfSec]}`);
+  assert.ok(Math.abs(mixInst.right[atHalfSec] - 0.23) < 0.01, `Expected ~0.23, got ${mixInst.right[atHalfSec]}`);
+
+  // Mode: Nur Original-Vocals -> excludes mic completely, preserves stereo vocals.
+  const mixOrigOnly = renderMixChannels("orig_only", take, takeSr, stems, {
+    latencyOffsetMs: 120,
+    vocalGain: 1.5,
+    startSec: 0,
+    endSec: durSec,
+  });
+  assert.ok(Math.abs(mixOrigOnly.left[atHalfSec] - 0.1) < 1e-4);
+  assert.ok(Math.abs(mixOrigOnly.right[atHalfSec] - 0.3) < 1e-4);
+
+  // Mode: Du + Original-Vocals -> mic + 0.72 * orig vocals.
+  const mixMicOrig = renderMixChannels("mic_orig", take, takeSr, stems, {
+    latencyOffsetMs: 120,
+    vocalGain: 0.5,
+    startSec: 0,
+    endSec: durSec,
+  });
+  assert.ok(Math.abs(mixMicOrig.left[atHalfSec] - (0.4 * 0.5 + 0.1 * 0.72)) < 0.01);
+  assert.ok(Math.abs(mixMicOrig.right[atHalfSec] - (0.4 * 0.5 + 0.3 * 0.72)) < 0.01);
+
+  // Mode: Nur dein Mikro -> mono take centered in stereo, zero stem bleed.
+  const mixMicOnly = renderMixChannels("mic_only", take, takeSr, stems, {
+    latencyOffsetMs: 120,
+    vocalGain: 1.0,
+    startSec: 0,
+    endSec: durSec,
+  });
+  assert.ok(Math.abs(mixMicOnly.left[atHalfSec] - 0.4) < 0.01);
+  assert.ok(Math.abs(mixMicOnly.right[atHalfSec] - 0.4) < 0.01);
+  assert.equal(mixMicOnly.left[Math.round(0.1 * stemSr)], 0);
+});
+
+test("buildSessionDiagnosticsExport includes full offline-recalculation metadata and rawMidi telemetry", () => {
+  const sampleRate = 48_000;
+  const samples = new Float32Array(sampleRate * 2);
+  const telemetry = [
+    { t: 0.5, rawMidi: 72.1, sungMidi: 60.0, targetMidi: 60, clarity: 0.88, rms: 0.14, hit: true, delta: 0 },
+    { t: 0.52, rawMidi: null, sungMidi: 60.0, targetMidi: 60, clarity: 0.12, rms: 0.01, hit: true, delta: 0 },
+  ];
+  const pitch = makePitchData([makeNote(0.4, 1.2, 60)]);
+  const diagnostics = analyzeSessionRecording(samples, sampleRate, telemetry, pitch, 65);
+  const scoreSnapshot = {
+    score: 8420,
+    accuracy: 0.84,
+    combo: 5,
+    multiplier: 2,
+    maxCombo: 9,
+    notesHit: 18,
+    notesPassed: 20,
+    totalNotes: 20,
+    goldenHits: 2,
+    totalGolden: 2,
+    rating: "A",
+  };
+
+  const exported = buildSessionDiagnosticsExport({
+    trackId: "4323778432",
+    title: "Cry Baby Cry",
+    artist: "Provinz",
+    recording: {
+      samples,
+      sampleRate,
+      durationSec: 188,
+      recordedSec: 2.0,
+      firstRecordedSec: 0.2,
+      lastRecordedSec: 2.2,
+    },
+    totalDurationSec: 188,
+    headphoneMode: true,
+    latencyOffsetMs: 65,
+    octaveTolerant: true,
+    scoreSnapshot,
+    diagnostics,
+    telemetry,
+  });
+
+  assert.equal(exported.track_id, "4323778432");
+  assert.equal(exported.title, "Cry Baby Cry");
+  assert.equal(exported.artist, "Provinz");
+  assert.equal(exported.sample_rate, 48_000);
+  assert.equal(exported.headphone_mode, true);
+  assert.equal(exported.echo_cancellation, false);
+  assert.equal(exported.latency_offset_ms, 65);
+  assert.equal(exported.octave_tolerant, true);
+  assert.equal(exported.score, 8420);
+  assert.equal(exported.accuracy, 0.84);
+  assert.equal(exported.telemetry_count, 2);
+  assert.equal(exported.telemetry[0].rawMidi, 72.1);
+  assert.equal(exported.telemetry[0].sungMidi, 60.0);
+  assert.equal(exported.telemetry[1].rawMidi, null);
+  assert.equal(exported.telemetry[1].sungMidi, 60.0);
 });

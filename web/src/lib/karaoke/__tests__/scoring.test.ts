@@ -300,19 +300,27 @@ test("CausalPitchSmoother enforces 2-frame onset, 5-frame median outlier rejecti
     });
   };
 
-  // Single isolated consonant click is completely rejected by 2-frame onset debounce.
-  assert.equal(feed(65).midi, null);
+  // Single isolated consonant click is completely rejected by 2-frame onset debounce,
+  // while preserving pre-smoother `rawMidi` for offline diagnostics.
+  const isolatedClick = feed(65);
+  assert.equal(isolatedClick.midi, null);
+  assert.equal(isolatedClick.rawMidi, 65);
   assert.equal(feed(null).midi, null);
 
   // 2 consecutive voiced frames open the voiced run cleanly.
-  assert.equal(feed(60.0).midi, null);
+  const firstOnset = feed(60.0);
+  assert.equal(firstOnset.midi, null);
+  assert.equal(firstOnset.rawMidi, 60.0);
   const onset = feed(60.0);
   assert.notEqual(onset.midi, null);
+  assert.equal(onset.rawMidi, 60.0);
   assert.ok(Math.abs((onset.midi as number) - 60.0) < 0.05);
 
-  // Inject an extreme single-frame +12 st octave spike -> 5-frame median completely rejects it.
+  // Inject an extreme single-frame +12 st octave spike -> 5-frame median completely rejects it,
+  // while `rawMidi` records the raw 72.0 reading for debug export.
   const spiked = feed(72.0);
   assert.notEqual(spiked.midi, null);
+  assert.equal(spiked.rawMidi, 72.0);
   assert.ok(
     Math.abs((spiked.midi as number) - 60.0) < 0.25,
     `Expected outlier rejection near 60, got ${spiked.midi}`,
@@ -325,13 +333,16 @@ test("CausalPitchSmoother enforces 2-frame onset, 5-frame median outlier rejecti
   feed(67.0);
   const leaped = feed(67.0);
   assert.notEqual(leaped.midi, null);
+  assert.equal(leaped.rawMidi, 67.0);
   assert.ok(
     Math.abs((leaped.midi as number) - 67.0) < 0.05,
     `Expected clean leap snap to 67.0, got ${leaped.midi}`,
   );
 
-  // Brief 2-frame plosive dip holds pitch, 3rd unvoiced frame resets cleanly to null.
-  assert.ok(Math.abs((feed(null).midi as number) - 67.0) < 0.05);
+  // Brief 2-frame plosive dip holds pitch with rawMidi=null, 3rd unvoiced frame resets cleanly to null.
+  const hang1 = feed(null);
+  assert.ok(Math.abs((hang1.midi as number) - 67.0) < 0.05);
+  assert.equal(hang1.rawMidi, null);
   assert.ok(Math.abs((feed(null).midi as number) - 67.0) < 0.05);
   assert.equal(feed(null).midi, null);
 });

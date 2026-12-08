@@ -1563,6 +1563,50 @@
   color: var(--k-on-accent);
 }
 
+.recToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.35rem 0.72rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.04);
+  color: var(--k-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.recToggleBtn:hover {
+  background: rgb(244 240 230 / 0.1);
+  border-color: rgb(244 240 230 / 0.28);
+  color: var(--k-fg);
+}
+
+.recToggleBtn[aria-pressed="true"] {
+  border-color: rgb(255 122 107 / 0.45);
+  background: rgb(255 122 107 / 0.11);
+  color: #ffb4a8;
+}
+
+.recDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--k-subtle);
+  flex-shrink: 0;
+}
+
+.recToggleBtn[aria-pressed="true"] .recDot {
+  background: var(--k-danger);
+  box-shadow: 0 0 10px rgb(255 122 107 / 0.75);
+}
+
+.recToggleBtn[data-recording="true"] .recDot {
+  animation: kQueuePulse 1.15s ease-in-out infinite;
+}
+
 /* ---- Session Review & Acoustic Diagnostics Modal ----------------------- */
 .reviewOverlay {
   position: absolute;

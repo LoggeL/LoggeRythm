@@ -7,8 +7,12 @@ import { formatTime } from "@/lib/format";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import type { KaraokeScoreSnapshot } from "@/lib/karaoke/scoring";
 import {
+  buildSessionDiagnosticsExport,
   encodeMonoWav,
+  renderMixWav,
+  reviewMixGains,
   type MicHealthStatus,
+  type ReviewMixMode,
   type SessionAudioRecording,
   type SessionDiagnostics,
   type SessionTelemetryFrame,
@@ -25,7 +29,7 @@ import {
 } from "@/components/icons";
 import styles from "./karaoke.module.css";
 
-export type ReviewPlaybackMode = "mic_only" | "mic_inst" | "mic_orig" | "orig_only";
+export type ReviewPlaybackMode = ReviewMixMode;
 
 export interface SessionReviewModalProps {
   track: Track;
@@ -37,6 +41,7 @@ export interface SessionReviewModalProps {
   scoreSnapshot: KaraokeScoreSnapshot;
   latencyOffsetMs: number;
   headphoneMode: boolean;
+  octaveTolerant: boolean;
   onApplyLatencyOffset: (offsetMs: number) => void;
   onClose: () => void;
 }
@@ -117,19 +122,16 @@ function formatSignedBias(st: number): string {
   return `${st > 0 ? "+" : ""}${st.toFixed(1)} st (${st > 0 ? "zu hoch" : "zu tief"})`;
 }
 
-function gainsForMode(
-  mode: ReviewPlaybackMode,
-  vocalLevel: number,
-): { mic: number; inst: number; orig: number } {
+function modeFileSuffix(mode: ReviewPlaybackMode): string {
   switch (mode) {
     case "mic_only":
-      return { mic: vocalLevel, inst: 0, orig: 0 };
+      return "mikro";
     case "mic_inst":
-      return { mic: vocalLevel, inst: 0.85, orig: 0 };
+      return "du-instrumental";
     case "mic_orig":
-      return { mic: vocalLevel, inst: 0, orig: 0.72 };
+      return "du-original";
     case "orig_only":
-      return { mic: 0, inst: 0, orig: 1 };
+      return "original-vocals";
   }
 }
 
@@ -143,6 +145,7 @@ export default function SessionReviewModal({
   scoreSnapshot,
   latencyOffsetMs,
   headphoneMode,
+  octaveTolerant,
   onApplyLatencyOffset,
   onClose,
 }: SessionReviewModalProps) {
@@ -232,7 +235,7 @@ export default function SessionReviewModal({
       const micGain = ctx.createGain();
       const instGain = ctx.createGain();
       const origGain = ctx.createGain();
-      const gains = gainsForMode(modeRef.current, vocalVolRef.current);
+      const gains = reviewMixGains(modeRef.current, vocalVolRef.current);
       micGain.gain.value = gains.mic;
       instGain.gain.value = gains.inst;
       origGain.gain.value = gains.orig;
@@ -328,7 +331,7 @@ export default function SessionReviewModal({
   useEffect(() => {
     const ctx = ctxRef.current;
     if (!ctx || !micGainRef.current || !instGainRef.current || !origGainRef.current) return;
-    const gains = gainsForMode(mode, vocalVol);
+    const gains = reviewMixGains(mode, vocalVol);
     const now = ctx.currentTime;
     micGainRef.current.gain.setTargetAtTime(gains.mic, now, GAIN_TC_SEC);
     instGainRef.current.gain.setTargetAtTime(gains.inst, now, GAIN_TC_SEC);
@@ -446,36 +449,49 @@ export default function SessionReviewModal({
     triggerDownload(wav, `karaoke-${slugifyFilename(track.title)}-mikrofon.wav`);
   }, [exportSamples, recording, track.title]);
 
+  const handleDownloadMixWav = useCallback(() => {
+    const endSec = Math.min(totalDuration, recording.lastRecordedSec + 0.5);
+    const wav = renderMixWav(mode, recording.samples, recording.sampleRate, buffers, {
+      latencyOffsetMs,
+      vocalGain: vocalVol,
+      startSec: 0,
+      endSec,
+    });
+    triggerDownload(
+      wav,
+      `karaoke-${slugifyFilename(track.title)}-mix-${modeFileSuffix(mode)}.wav`,
+    );
+  }, [buffers, latencyOffsetMs, mode, recording, totalDuration, track.title, vocalVol]);
+
   const handleDownloadJson = useCallback(() => {
-    const report = {
-      exported_at: new Date().toISOString(),
-      track: {
-        id: track.id,
-        title: track.title,
-        artist: trackArtistLabel(track),
-      },
-      settings: {
-        latency_offset_ms: latencyOffsetMs,
-        headphone_mode: headphoneMode,
-        echo_cancellation: !headphoneMode,
-        sample_rate: recording.sampleRate,
-      },
-      recording: {
-        recorded_sec: Math.round(recording.recordedSec * 10) / 10,
-        first_recorded_sec: Math.round(recording.firstRecordedSec * 10) / 10,
-        last_recorded_sec: Math.round(recording.lastRecordedSec * 10) / 10,
-        duration_sec: Math.round(totalDuration * 10) / 10,
-      },
-      score: scoreSnapshot,
+    const report = buildSessionDiagnosticsExport({
+      trackId: String(track.id),
+      title: track.title,
+      artist: trackArtistLabel(track),
+      recording,
+      totalDurationSec: totalDuration,
+      headphoneMode,
+      latencyOffsetMs,
+      octaveTolerant,
+      scoreSnapshot,
       diagnostics,
-      telemetry_count: telemetry.length,
       telemetry,
-    };
+    });
     const blob = new Blob([JSON.stringify(report, null, 2)], {
       type: "application/json",
     });
     triggerDownload(blob, `karaoke-${slugifyFilename(track.title)}-diagnose.json`);
-  }, [diagnostics, headphoneMode, latencyOffsetMs, recording, scoreSnapshot, telemetry, totalDuration, track]);
+  }, [
+    diagnostics,
+    headphoneMode,
+    latencyOffsetMs,
+    octaveTolerant,
+    recording,
+    scoreSnapshot,
+    telemetry,
+    totalDuration,
+    track,
+  ]);
 
   const healthMeta = healthBadgeMeta(diagnostics.micHealth);
   const activeModeMeta = REVIEW_MODES.find((m) => m.id === mode) ?? REVIEW_MODES[0];
@@ -746,7 +762,7 @@ export default function SessionReviewModal({
           </div>
         )}
 
-        {/* Footer Actions: WAV + JSON Downloads & Close */}
+        {/* Footer Actions: WAV + Mix WAV + JSON Downloads & Close */}
         <div className={styles.reviewFooter}>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -756,6 +772,16 @@ export default function SessionReviewModal({
             >
               <DownloadIcon width={14} height={14} />
               Mikrofon (.wav)
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadMixWav}
+              disabled={!buffers && mode !== "mic_only"}
+              title={`Exportiert den aktuellen A/B-Mix (${activeModeMeta.label}) mit Latenz-Ausgleich als Stereo-WAV`}
+              className="action-secondary min-h-9 gap-1.5 px-3.5 text-xs"
+            >
+              <DownloadIcon width={14} height={14} />
+              Mix (.wav)
             </button>
             <button
               type="button"

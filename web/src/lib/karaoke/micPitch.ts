@@ -16,6 +16,8 @@ export interface MicPitchSample {
   hz: number | null;
   /** Continuous MIDI note number (A4 = 69.0), or null when unvoiced/silent. */
   midi: number | null;
+  /** Pre-smoother raw MPM MIDI note number for offline diagnostics & recalculation. */
+  rawMidi?: number | null;
   /** NSDF peak clarity in [0, 1]. */
   clarity: number;
   /** Frame root-mean-square amplitude in [0, 1]. */
@@ -111,7 +113,7 @@ export function detectPitchMpm(
   const timestampMs = typeof performance !== "undefined" ? performance.now() : Date.now();
 
   if (samples.length < 64 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
-    return { hz: null, midi: null, clarity: 0, rms: 0, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: 0, rms: 0, timestampMs };
   }
 
   let mean = 0;
@@ -127,7 +129,7 @@ export function detectPitchMpm(
   }
   const rms = Math.sqrt(energy / samples.length);
   if (rms < minRms) {
-    return { hz: null, midi: null, clarity: 0, rms, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: 0, rms, timestampMs };
   }
 
   // Sample-rate-aware decimation keeps effective sample rate around 16–24 kHz
@@ -162,7 +164,7 @@ export function detectPitchMpm(
   const minLag = Math.max(2, Math.floor(sr / maxHz));
   const maxLag = Math.min(Math.floor(n * 0.5), Math.ceil(sr / minHz));
   if (maxLag <= minLag + 2) {
-    return { hz: null, midi: null, clarity: 0, rms, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: 0, rms, timestampMs };
   }
 
   let totalSq = 0;
@@ -219,7 +221,7 @@ export function detectPitchMpm(
   }
 
   if (keyLags.length === 0 || nMax < minClarity) {
-    return { hz: null, midi: null, clarity: Math.max(0, nMax), rms, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: Math.max(0, nMax), rms, timestampMs };
   }
 
   const threshold = nMax * cutoffRatio;
@@ -234,7 +236,7 @@ export function detectPitchMpm(
   }
 
   if (chosenTau < minLag || chosenVal < minClarity) {
-    return { hz: null, midi: null, clarity: chosenVal, rms, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: chosenVal, rms, timestampMs };
   }
 
   // Parabolic interpolation around chosenTau for sub-sample frequency precision.
@@ -248,13 +250,14 @@ export function detectPitchMpm(
   const hz = sr / refinedTau;
 
   if (!Number.isFinite(hz) || hz < minHz || hz > maxHz) {
-    return { hz: null, midi: null, clarity: chosenVal, rms, timestampMs };
+    return { hz: null, midi: null, rawMidi: null, clarity: chosenVal, rms, timestampMs };
   }
 
   const midi = midiFromHz(hz);
   return {
     hz,
     midi,
+    rawMidi: midi,
     clarity: Math.max(0, Math.min(1, chosenVal)),
     rms,
     timestampMs,
@@ -298,6 +301,13 @@ export class CausalPitchSmoother {
   }
 
   push(sample: MicPitchSample): MicPitchSample {
+    const rawMidi =
+      sample.rawMidi !== undefined
+        ? sample.rawMidi
+        : sample.midi !== null && Number.isFinite(sample.midi)
+          ? sample.midi
+          : null;
+
     if (sample.midi !== null && Number.isFinite(sample.midi)) {
       this.unvoicedStreak = 0;
       this.voicedStreak += 1;
@@ -311,6 +321,7 @@ export class CausalPitchSmoother {
           ...sample,
           hz: null,
           midi: null,
+          rawMidi,
         };
       }
 
@@ -329,6 +340,7 @@ export class CausalPitchSmoother {
       return {
         ...sample,
         midi: smoothed,
+        rawMidi,
         hz: hzFromMidi(smoothed),
       };
     }
@@ -340,6 +352,7 @@ export class CausalPitchSmoother {
         return {
           ...sample,
           midi: this.prevSmoothed,
+          rawMidi: null,
           hz: hzFromMidi(this.prevSmoothed),
         };
       }
@@ -350,6 +363,7 @@ export class CausalPitchSmoother {
       ...sample,
       hz: null,
       midi: null,
+      rawMidi: null,
     };
   }
 }
@@ -654,6 +668,7 @@ export class MicPitchTracker {
   private latest: MicPitchSample = {
     hz: null,
     midi: null,
+    rawMidi: null,
     clarity: 0,
     rms: 0,
     timestampMs: 0,
@@ -794,9 +809,11 @@ export class MicPitchTracker {
       ) => {
         const data = event.data;
         if (!data || typeof data !== "object") return;
+        const parsedMidi = typeof data.midi === "number" && Number.isFinite(data.midi) ? data.midi : null;
         const rawSample: MicPitchSample = {
           hz: typeof data.hz === "number" && Number.isFinite(data.hz) ? data.hz : null,
-          midi: typeof data.midi === "number" && Number.isFinite(data.midi) ? data.midi : null,
+          midi: parsedMidi,
+          rawMidi: parsedMidi,
           clarity:
             typeof data.clarity === "number" && Number.isFinite(data.clarity) ? data.clarity : 0,
           rms: typeof data.rms === "number" && Number.isFinite(data.rms) ? data.rms : 0,
@@ -936,6 +953,7 @@ export class MicPitchTracker {
     this.latest = {
       hz: null,
       midi: null,
+      rawMidi: null,
       clarity: 0,
       rms: 0,
       timestampMs: 0,
