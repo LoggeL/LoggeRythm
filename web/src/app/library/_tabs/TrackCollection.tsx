@@ -6,7 +6,7 @@ import { PlayIcon, ShuffleIcon } from "@/components/icons";
 import { usePlayerStore } from "@/store/player";
 import type { Track } from "@/types";
 import ListFilter, { NoFilterMatch } from "./ListFilter";
-import { FILTER_THRESHOLD, matchesFilter } from "./filter";
+import { FILTER_THRESHOLD, matchesTrackFilter } from "./filter";
 
 type SortKey = "added" | "title" | "artist";
 const SORTS: { key: SortKey; label: string }[] = [
@@ -30,7 +30,7 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
   const [term, setTerm] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const listed = sortTracks(
-    tracks.filter((track) => matchesFilter(term, track.title, track.artist, track.album)),
+    tracks.filter((track) => matchesTrackFilter(term, track)),
     sort,
   );
   const long = tracks.length > FILTER_THRESHOLD;
@@ -53,7 +53,13 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
         </button>
         {long && (
           <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 max-sm:basis-full">
-            <ListFilter label={filterLabel} value={term} onChange={setTerm} className="flex-1 sm:max-w-64" />
+            <ListFilter
+              label={filterLabel}
+              placeholder="Nach Titel oder Interpret suchen…"
+              value={term}
+              onChange={setTerm}
+              className="flex-1 sm:max-w-72"
+            />
             {sortable && (
               <select
                 aria-label="Titel sortieren"

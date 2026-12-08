@@ -51,6 +51,7 @@ import type {
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
   KaraokeBatchStatusResponse,
+  KaraokeLibraryResponse,
   KaraokePayloadResponse,
   KaraokePrepareRequest,
   KaraokeReadyListResponse,
@@ -299,7 +300,8 @@ export const api = {
     req<unknown>(`/tracks/${encodeURIComponent(id)}/audio-meta`, { timeoutMs: 60_000 }),
   album: (id: string) => req<Album>(`/albums/${encodeURIComponent(id)}?summary=true`),
   artistProfile: (id: string) => req<Omit<Artist, "top" | "albums" | "related">>(`/artists/${encodeURIComponent(id)}/profile`),
-  artistTop: (id: string) => req<Track[]>(`/artists/${encodeURIComponent(id)}/top`),
+  artistTop: (id: string, signal?: AbortSignal) =>
+    req<Track[]>(`/artists/${encodeURIComponent(id)}/top`, { signal }),
   artistAlbums: (id: string) => req<AlbumSummary[]>(`/artists/${encodeURIComponent(id)}/albums`),
   artistRelated: (id: string) => req<ArtistSummary[]>(`/artists/${encodeURIComponent(id)}/related`),
   artist: (id: string) => req<Artist>(`/artists/${encodeURIComponent(id)}`),
@@ -905,6 +907,8 @@ export const api = {
     }),
   getKaraokeReadyTrackIds: () =>
     req<KaraokeReadyListResponse>(`/karaoke/ready`),
+  getKaraokeLibrary: (signal?: AbortSignal) =>
+    req<KaraokeLibraryResponse>(`/karaoke/library`, { signal }),
   prepareKaraoke: (trackId: string, body: KaraokePrepareRequest = {}) =>
     req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}/prepare`, {
       method: "POST",

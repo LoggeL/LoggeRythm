@@ -1,6 +1,6 @@
 "use client";
 
-import { use } from "react";
+import { use, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,8 @@ import { usePlayerStore } from "@/store/player";
 import TrackRow from "@/components/TrackRow";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
+import ListFilter, { NoFilterMatch } from "@/app/library/_tabs/ListFilter";
+import { FILTER_THRESHOLD, matchesTrackFilter } from "@/app/library/_tabs/filter";
 import { DownloadIcon, DownloadedIcon, SpinnerIcon, UserIcon } from "@/components/icons";
 import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionPageState from "@/app/playlist/_components/CollectionPageState";
@@ -48,7 +50,15 @@ function releaseDateLabel(value: string): string {
 function AlbumView({ album }: { album: Album }) {
   const router = useRouter();
   const playQueue = usePlayerStore((state) => state.playQueue);
-  const tracks = album.tracks ?? [];
+  const tracks = useMemo(() => album.tracks ?? [], [album.tracks]);
+  const [filterTerm, setFilterTerm] = useState("");
+  const displayedTracks = useMemo(
+    () =>
+      filterTerm.trim()
+        ? tracks.filter((track) => matchesTrackFilter(filterTerm, track))
+        : tracks,
+    [tracks, filterTerm],
+  );
   const year = album.release_date ? album.release_date.slice(0, 4) : "";
   const offline = usePlaylistOffline(`album:${album.id}`, album.title, tracks, {
     kind: "album",
@@ -118,7 +128,18 @@ function AlbumView({ album }: { album: Album }) {
           </>
         }
       />
-      <CollectionTracks key={album.id} count={tracks.length} showAlbum={false}>
+      {tracks.length > FILTER_THRESHOLD && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <ListFilter
+            label="In diesem Album suchen"
+            placeholder="Nach Titel oder Interpret suchen…"
+            value={filterTerm}
+            onChange={setFilterTerm}
+            className="flex-1 sm:max-w-72"
+          />
+        </div>
+      )}
+      <CollectionTracks key={album.id} count={displayedTracks.length} showAlbum={false}>
         {(visible) => tracks.length === 0 ? (
           <EmptyState
             title="Dieses Album enthält keine Titel"
@@ -130,9 +151,11 @@ function AlbumView({ album }: { album: Album }) {
               )
             }
           />
+        ) : displayedTracks.length === 0 ? (
+          <NoFilterMatch term={filterTerm} onReset={() => setFilterTerm("")} />
         ) : (
-          tracks.slice(0, visible).map((track, index) => (
-            <TrackRow key={`${track.id}:${index}`} track={track} index={index} showAlbum={false} showCover={false} onPlay={() => playQueue(tracks, index, album.title)} />
+          displayedTracks.slice(0, visible).map((track, index) => (
+            <TrackRow key={`${track.id}:${index}`} track={track} index={index} showAlbum={false} showCover={false} onPlay={() => playQueue(displayedTracks, index, album.title)} />
           ))
         )}
       </CollectionTracks>

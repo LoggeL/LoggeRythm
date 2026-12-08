@@ -204,7 +204,7 @@ const commonStubs = {
     `export default function ListFilter() { return null; } export function NoFilterMatch() { return null; }`,
   ),
   "@/app/library/_tabs/filter": moduleUrl(
-    `export const matchesFilter = () => true;`,
+    `export const matchesFilter = () => true; export const matchesTrackFilter = () => true;`,
   ),
   "../_components/PlaylistQuickAdd": moduleUrl(
     `export default function PlaylistQuickAdd() { return null; }`,

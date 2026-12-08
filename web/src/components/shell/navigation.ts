@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import { HomeIcon, SearchIcon, CompassIcon, LibraryIcon } from "@/components/icons";
+import { HomeIcon, SearchIcon, CompassIcon, LibraryIcon, MicrophoneIcon } from "@/components/icons";
 
 export interface NavItem {
   href: string;
@@ -7,6 +7,8 @@ export interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Extra path prefixes that should light this item up. */
   also?: string[];
+  /** Optional subtle desktop-sidebar tag (e.g. "Beta"). */
+  badge?: string;
   /** Hidden in the desktop sidebar, where the library has its own section. */
   mobileOnly?: boolean;
 }
@@ -16,6 +18,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Start", icon: HomeIcon, also: ["/mix", "/radar"] },
   { href: "/search", label: "Suchen", icon: SearchIcon },
   { href: "/genre", label: "Entdecken", icon: CompassIcon },
+  { href: "/karaoke", label: "Karaoke", icon: MicrophoneIcon, badge: "Beta" },
   { href: "/library", label: "Bibliothek", icon: LibraryIcon, also: ["/playlist"], mobileOnly: true },
 ];
 

@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { karaokeGlobalEventsUrl } from "@/lib/api";
+import { KARAOKE_LIBRARY_QUERY_KEY } from "@/lib/karaoke/library";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { toast } from "@/store/toast";
@@ -41,6 +44,62 @@ function isSnapshotPayload(value: unknown): value is KaraokeBatchStatusResponse 
     (obj.active_track_id === null || typeof obj.active_track_id === "string") &&
     (obj.ready_track_ids === undefined || Array.isArray(obj.ready_track_ids))
   );
+}
+
+/**
+ * Pure decision for whether the shared `/api/karaoke/events` SSE stream should
+ * be active. Always active on `/karaoke` (embedded Hub) even with an empty
+ * local queue so ready-songs updates from other tabs/users appear live.
+ */
+export function shouldOpenKaraokeEventStream(params: {
+  enabled: boolean;
+  pathname: string | null;
+  itemsCount: number;
+  drawerOpen: boolean;
+  karaokeAudioOwned: boolean;
+  activeTrackId: string | null;
+  queuedCount: number;
+}): boolean {
+  if (!params.enabled) return false;
+  const onKaraokeHub =
+    params.pathname === "/karaoke" ||
+    Boolean(params.pathname?.startsWith("/karaoke/"));
+  return (
+    onKaraokeHub ||
+    params.itemsCount > 0 ||
+    params.drawerOpen ||
+    params.karaokeAudioOwned ||
+    params.activeTrackId !== null ||
+    params.queuedCount > 0
+  );
+}
+
+/**
+ * Returns true if applying `snapshot` changes the set of ready track IDs
+ * compared to `prevReady` (e.g. a song finished preparing while disconnected).
+ */
+export function snapshotChangedReadyIds(
+  prevReady: Readonly<Record<string, true>>,
+  snapshot: KaraokeBatchStatusResponse,
+): boolean {
+  const nextReady =
+    snapshot.ready_track_ids !== undefined
+      ? new Set(snapshot.ready_track_ids.map(String))
+      : new Set(Object.keys(prevReady));
+  for (const [rawId, status] of Object.entries(snapshot.items)) {
+    const id = String(status.track_id || rawId);
+    if (status.status === "ready") {
+      nextReady.add(id);
+    } else if (status.status === "not_prepared" || status.status === "failed") {
+      nextReady.delete(id);
+    }
+  }
+  const prevKeys = Object.keys(prevReady);
+  if (nextReady.size !== prevKeys.length) return true;
+  for (const id of nextReady) {
+    if (!prevReady[id]) return true;
+  }
+  return false;
 }
 
 /**
@@ -104,6 +163,8 @@ export function openKaraokeQueueDrawer(fallbackTrack?: Track): void {
  */
 export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
   const enabled = options.enabled ?? true;
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
   const itemsCount = useKaraokeQueueStore((s) => s.items.length);
   const drawerOpen = useKaraokeQueueStore((s) => s.drawerOpen);
   const activeTrackId = useKaraokeQueueStore((s) => s.activeTrackId);
@@ -145,14 +206,16 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       });
   }, [enabled, itemsCount]);
 
-  // Open ONE shared global SSE stream only when Karaoke activity exists.
-  const shouldStream =
-    enabled &&
-    (itemsCount > 0 ||
-      drawerOpen ||
-      karaokeAudioOwned ||
-      activeTrackId !== null ||
-      queuedCount > 0);
+  // Open ONE shared global SSE stream when Karaoke Hub or any Karaoke activity is active.
+  const shouldStream = shouldOpenKaraokeEventStream({
+    enabled,
+    pathname,
+    itemsCount,
+    drawerOpen,
+    karaokeAudioOwned,
+    activeTrackId,
+    queuedCount,
+  });
 
   useEffect(() => {
     if (!shouldStream) return;
@@ -190,8 +253,12 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
         return;
       }
       const store = useKaraokeQueueStore.getState();
+      const readyChanged = snapshotChangedReadyIds(store.readyIds, parsed);
       store.applySnapshot(parsed);
       store.setStreamError(null);
+      if (readyChanged) {
+        void queryClient.invalidateQueries({ queryKey: KARAOKE_LIBRARY_QUERY_KEY });
+      }
     };
 
     const onStatus = (event: MessageEvent<string>) => {
@@ -216,11 +283,20 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       const store = useKaraokeQueueStore.getState();
       const id = String(parsed.track_id);
       const prevStatus = store.statuses[id]?.status;
+      const wasReady = Boolean(store.readyIds[id]);
       const queuedTrack = store.items.find((item) => String(item.id) === id);
       const wasActive = prevStatus === "queued" || prevStatus === "preparing";
 
       store.applyStatus(parsed);
       store.setStreamError(null);
+
+      // Refresh the dedicated `/karaoke` Ready-Songs Playlist whenever readiness changes.
+      if (
+        (parsed.status === "ready" && !wasReady) ||
+        (wasReady && (parsed.status === "not_prepared" || parsed.status === "failed"))
+      ) {
+        void queryClient.invalidateQueries({ queryKey: KARAOKE_LIBRARY_QUERY_KEY });
+      }
 
       // Announce background completions/failures for songs in the user's queue.
       if (queuedTrack && wasActive) {
@@ -289,7 +365,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       es.removeEventListener("status", onStatus as EventListener);
       es.close();
     };
-  }, [shouldStream, reconnectNonce]);
+  }, [shouldStream, reconnectNonce, queryClient]);
 }
 
 /** Headless shell watcher mounted once inside the approved signed-in workspace. */

@@ -40,13 +40,20 @@ function lineEnd(line: LyricsLine, nextLine: LyricsLine | null): number {
   return line.t + 4.0;
 }
 
-function findActiveLineIndex(lines: readonly LyricsLine[], timeSec: number): number {
+/**
+ * Find the active lyric line at `timeSec`. Scans all lines instead of breaking
+ * early so a single non-monotonic outlier timestamp can never freeze subsequent
+ * lines.
+ */
+export function findActiveLineIndex(lines: readonly LyricsLine[], timeSec: number): number {
   let active = -1;
+  let bestStart = -Infinity;
+  const threshold = timeSec + LEAD_IN_SEC;
   for (let i = 0; i < lines.length; i += 1) {
-    if (lineStart(lines[i]) <= timeSec + LEAD_IN_SEC) {
+    const start = lineStart(lines[i]);
+    if (Number.isFinite(start) && start <= threshold && start >= bestStart) {
+      bestStart = start;
       active = i;
-    } else {
-      break;
     }
   }
   return active;

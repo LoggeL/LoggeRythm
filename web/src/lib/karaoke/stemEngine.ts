@@ -27,6 +27,7 @@ type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 const START_LOOKAHEAD_SEC = 0.02;
 const GAIN_TIME_CONSTANT_SEC = 0.015;
 const VOLUME_CURVE_EXPONENT = 2;
+const MAX_OUTPUT_LATENCY_SEC = 0.5;
 
 function perceptualGain(position: number): number {
   const clamped = Math.max(0, Math.min(1, position));
@@ -204,7 +205,10 @@ export class KaraokeStemEngine {
       "outputLatency" in this.ctx && typeof this.ctx.outputLatency === "number"
         ? this.ctx.outputLatency
         : 0;
-    const outputLatency = Number.isFinite(rawLatency) && rawLatency > 0 ? rawLatency : 0;
+    const outputLatency =
+      Number.isFinite(rawLatency) && rawLatency > 0
+        ? Math.min(MAX_OUTPUT_LATENCY_SEC, rawLatency)
+        : 0;
     const elapsed = this.ctx.currentTime - this.startedAtCtxTime - outputLatency;
     const pos = this.offsetAtStart + Math.max(0, elapsed);
     if (this.duration > 0) {
@@ -332,6 +336,35 @@ export class KaraokeStemEngine {
     this.emitState();
   }
 
+  /**
+   * Release decoded stem buffers and return cleanly to `"idle"` (e.g. when
+   * switching tracks so the previous song's `"ready"` state never flashes).
+   */
+  unload(): void {
+    this.loadAbort?.abort();
+    this.loadAbort = null;
+    this.teardownSources();
+    const changed =
+      this.status !== "idle" ||
+      this.playing ||
+      this.duration !== 0 ||
+      this.pausedOffset !== 0 ||
+      this.instBuffer !== null ||
+      this.vocalsBuffer !== null ||
+      this.error !== null;
+    this.playing = false;
+    this.pausedOffset = 0;
+    this.offsetAtStart = 0;
+    this.duration = 0;
+    this.instBuffer = null;
+    this.vocalsBuffer = null;
+    this.status = "idle";
+    this.error = null;
+    if (changed) {
+      this.emitState();
+    }
+  }
+
   async toggle(): Promise<void> {
     if (this.playing) {
       this.pause();
@@ -346,6 +379,17 @@ export class KaraokeStemEngine {
     }
     const clamped = Math.max(0, this.duration > 0 ? Math.min(this.duration, seconds) : seconds);
     if (this.playing && this.status === "ready") {
+      if (this.ctx && this.ctx.state === "suspended") {
+        void this.ctx
+          .resume()
+          .then(() => {
+            if (!this.disposed && this.playing && this.status === "ready") {
+              this.startFromOffset(clamped);
+            }
+          })
+          .catch(() => undefined);
+        return;
+      }
       this.startFromOffset(clamped);
     } else {
       this.pausedOffset = clamped;

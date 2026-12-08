@@ -1250,6 +1250,19 @@ export interface KaraokeReadyListResponse {
   track_ids: string[];
 }
 
+export interface KaraokeLibraryEntry {
+  track: Track;
+  prepared_at: string | null;
+  duration_s: number | null;
+  lyrics_source: string | null;
+  word_alignment: KaraokeWordAlignment | null;
+  pitch_summary: KaraokePitchSummary | null;
+}
+
+export interface KaraokeLibraryResponse {
+  tracks: KaraokeLibraryEntry[];
+}
+
 export interface KaraokePitchNote {
   start: number;
   end: number;

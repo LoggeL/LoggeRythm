@@ -70,7 +70,12 @@ function PrimaryNav() {
           >
             {active && <ActiveMarker travels />}
             <Icon width={21} height={21} className={active ? "text-accent" : ""} />
-            {item.label}
+            <span className="truncate">{item.label}</span>
+            {item.badge && (
+              <span className="ml-auto shrink-0 rounded-full border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-accent">
+                {item.badge}
+              </span>
+            )}
           </Link>
         );
       })}

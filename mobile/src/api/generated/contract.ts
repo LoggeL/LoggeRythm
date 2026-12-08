@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "a0433b395284c89dd1fb4ef29fa1808182f705802dd11010c66863c13ccc8ad9" as const;
+export const GENERATED_OPENAPI_SHA256 = "c724646dc97a8f6f5907efc3ea8bea5e413b9cae28463e5f8d706ed6cc12f212" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1209,6 +1209,17 @@ export interface KaraokeBatchStatusResponseWire {
   items?: Record<string, KaraokeStatusResponseWire>;
   queued_track_ids?: string[];
 }
+export interface KaraokeLibraryEntryWire {
+  duration_s?: number | null;
+  lyrics_source?: string | null;
+  pitch_summary?: KaraokePitchSummaryWire | null;
+  prepared_at?: string | null;
+  track: TrackWire;
+  word_alignment?: KaraokeWordAlignmentWire | null;
+}
+export interface KaraokeLibraryResponseWire {
+  tracks?: KaraokeLibraryEntryWire[];
+}
 export interface KaraokeLyricsDataWire {
   ai_generated: boolean;
   lines: KaraokeLyricsLineWire[];
@@ -2396,6 +2407,8 @@ export interface GeneratedApiSchemas {
   "InviteInfo": InviteInfoWire;
   "KaraokeBatchStatusRequest": KaraokeBatchStatusRequestWire;
   "KaraokeBatchStatusResponse": KaraokeBatchStatusResponseWire;
+  "KaraokeLibraryEntry": KaraokeLibraryEntryWire;
+  "KaraokeLibraryResponse": KaraokeLibraryResponseWire;
   "KaraokeLyricsData": KaraokeLyricsDataWire;
   "KaraokeLyricsLine": KaraokeLyricsLineWire;
   "KaraokeLyricsWord": KaraokeLyricsWordWire;
@@ -4014,6 +4027,15 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
     };
     response: InviteInfoWire[];
+  };
+  "list_karaoke_library_api_karaoke_library_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": KaraokeLibraryResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: KaraokeLibraryResponseWire;
   };
   "list_likes_api_me_likes_get": {
     request: Record<never, never>;
@@ -6277,6 +6299,13 @@ export const GENERATED_API_OPERATIONS = {
   "list_invites_api_admin_invites_get": {
     method: "GET",
     path: "/api/admin/invites",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "list_karaoke_library_api_karaoke_library_get": {
+    method: "GET",
+    path: "/api/karaoke/library",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],

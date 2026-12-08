@@ -18,7 +18,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { MusicNoteIcon } from "@/components/icons";
 import ListFilter, { NoFilterMatch } from "@/app/library/_tabs/ListFilter";
-import { matchesFilter } from "@/app/library/_tabs/filter";
+import { matchesTrackFilter } from "@/app/library/_tabs/filter";
 import type { Playlist, PlaylistCollaboratorUser, PlaylistTrack } from "@/types";
 import CollectionHero from "../_components/CollectionHero";
 import CollectionPageState from "../_components/CollectionPageState";
@@ -113,11 +113,9 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
   const displayedTracks = useMemo(() => {
     const filtered = isFiltered
       ? tracks.filter((track) =>
-          matchesFilter(
+          matchesTrackFilter(
             filterTerm,
-            track.title,
-            track.artist,
-            track.album,
+            track,
             track.added_by?.display_name ?? undefined,
           ),
         )
@@ -247,6 +245,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
             label="In dieser Playlist suchen"
+            placeholder="Nach Titel oder Interpret suchen…"
             value={filterTerm}
             onChange={setFilterTerm}
             className="flex-1 sm:max-w-72"

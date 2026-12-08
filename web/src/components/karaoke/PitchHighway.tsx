@@ -16,6 +16,10 @@ export interface PitchHighwayFrame {
   hitNow: boolean;
   goldenNow: boolean;
   octaveTolerant: boolean;
+  combo: number;
+  multiplier: number;
+  notesHit: number;
+  goldenHits: number;
 }
 
 export interface PitchHighwayHandle {
@@ -41,12 +45,27 @@ interface HitParticle {
   gold: boolean;
 }
 
+interface FloatingCallout {
+  text: string;
+  x: number;
+  y: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  gold: boolean;
+  scale: number;
+}
+
 const LOOKBEHIND_SEC = 1.6;
 const LOOKAHEAD_SEC = 4.6;
 const TOTAL_WINDOW_SEC = LOOKBEHIND_SEC + LOOKAHEAD_SEC;
 const PLAYHEAD_RATIO = LOOKBEHIND_SEC / TOTAL_WINDOW_SEC; // ~25.8%
 const MAX_RIBBON_POINTS = 220;
-const PARTICLE_POOL_SIZE = 64;
+const PARTICLE_POOL_SIZE = 96;
+const CALLOUT_POOL_SIZE = 10;
+const COUNTDOWN_MIN_GAP_SEC = 2.5;
+const COUNTDOWN_WINDOW_SEC = 3.0;
 
 function foldMidiNearTarget(midi: number, anchorMidi: number): number {
   const diff = ((((midi - anchorMidi + 6) % 12) + 12) % 12) - 6;
@@ -105,6 +124,26 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
       })),
     );
     const particleCursorRef = useRef(0);
+    const calloutsRef = useRef<FloatingCallout[]>(
+      Array.from({ length: CALLOUT_POOL_SIZE }, () => ({
+        text: "",
+        x: 0,
+        y: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        color: "#d6ff4b",
+        gold: false,
+        scale: 1,
+      })),
+    );
+    const calloutCursorRef = useRef(0);
+    const lastProgressRef = useRef({
+      notesHit: 0,
+      goldenHits: 0,
+      multiplier: 1,
+      lastActiveNoteIndex: -1,
+    });
 
     useEffect(() => {
       pitchRef.current = pitch;
@@ -113,6 +152,14 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         maxMidi: Math.max(pitch.max_midi + 2, pitch.median_midi + 7),
       };
       ribbonRef.current = [];
+      for (const p of particlesRef.current) p.life = 0;
+      for (const c of calloutsRef.current) c.life = 0;
+      lastProgressRef.current = {
+        notesHit: 0,
+        goldenHits: 0,
+        multiplier: 1,
+        lastActiveNoteIndex: -1,
+      };
     }, [pitch]);
 
     // Track canvas size cleanly with DPR scaling via ResizeObserver.
@@ -143,6 +190,13 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         resetVisualHistory() {
           ribbonRef.current = [];
           for (const p of particlesRef.current) p.life = 0;
+          for (const c of calloutsRef.current) c.life = 0;
+          lastProgressRef.current = {
+            notesHit: 0,
+            goldenHits: 0,
+            multiplier: 1,
+            lastActiveNoteIndex: -1,
+          };
         },
         renderFrame(frame: PitchHighwayFrame, scorer: KaraokeScorer) {
           const canvas = canvasRef.current;
@@ -152,9 +206,10 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           const { width, height, dpr } = sizeRef.current;
           const nowMs = performance.now();
-          const dt = lastDrawMsRef.current > 0
-            ? Math.min(0.05, Math.max(0.001, (nowMs - lastDrawMsRef.current) / 1000))
-            : 1 / 60;
+          const dt =
+            lastDrawMsRef.current > 0
+              ? Math.min(0.05, Math.max(0.001, (nowMs - lastDrawMsRef.current) / 1000))
+              : 1 / 60;
           lastDrawMsRef.current = nowMs;
 
           const data = pitchRef.current;
@@ -163,6 +218,51 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           const windowStart = t - LOOKBEHIND_SEC;
           const windowEnd = t + LOOKAHEAD_SEC;
           const playheadX = width * PLAYHEAD_RATIO;
+
+          const spawnParticleBurst = (
+            cx: number,
+            cy: number,
+            count: number,
+            gold: boolean,
+          ) => {
+            const pool = particlesRef.current;
+            for (let k = 0; k < count; k += 1) {
+              const p = pool[particleCursorRef.current];
+              particleCursorRef.current = (particleCursorRef.current + 1) % PARTICLE_POOL_SIZE;
+              const angle = (Math.random() - 0.5) * Math.PI * 1.6;
+              const speed = 42 + Math.random() * 115;
+              p.x = cx + (Math.random() - 0.5) * 6;
+              p.y = cy + (Math.random() - 0.5) * 8;
+              p.vx = Math.cos(angle) * speed * (Math.random() < 0.7 ? -1 : 0.6);
+              p.vy = Math.sin(angle) * speed * 0.85 - 18;
+              p.maxLife = 0.34 + Math.random() * 0.38;
+              p.life = p.maxLife;
+              p.size = gold ? 2.8 + Math.random() * 2.1 : 2.1 + Math.random() * 1.6;
+              p.gold = gold;
+            }
+          };
+
+          const spawnCallout = (
+            text: string,
+            cx: number,
+            cy: number,
+            color: string,
+            gold: boolean,
+            scale = 1,
+          ) => {
+            const pool = calloutsRef.current;
+            const c = pool[calloutCursorRef.current];
+            calloutCursorRef.current = (calloutCursorRef.current + 1) % CALLOUT_POOL_SIZE;
+            c.text = text;
+            c.x = cx;
+            c.y = cy;
+            c.vy = -34;
+            c.maxLife = gold ? 1.15 : 0.92;
+            c.life = c.maxLife;
+            c.color = color;
+            c.gold = gold;
+            c.scale = scale;
+          };
 
           // 1. Dynamically smooth visible MIDI pitch range around upcoming notes.
           let localMin = Infinity;
@@ -212,6 +312,50 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           const timeToX = (sec: number) =>
             playheadX + ((sec - t) / TOTAL_WINDOW_SEC) * width;
 
+          // Detect newly completed notes / Golden Notes / combo tier-ups for floating callouts.
+          const progress = lastProgressRef.current;
+          if (frame.playing && frame.micActive) {
+            const noteIndexForY =
+              progress.lastActiveNoteIndex >= 0 && progress.lastActiveNoteIndex < notes.length
+                ? progress.lastActiveNoteIndex
+                : frame.activeNoteIndex;
+            const calloutY =
+              noteIndexForY >= 0 && noteIndexForY < notes.length
+                ? Math.max(padTop + 20, Math.min(height - padBottom - 16, midiToY(notes[noteIndexForY].midi) - 18))
+                : height * 0.38;
+
+            if (frame.goldenHits > progress.goldenHits) {
+              spawnCallout("★ GOLD-NOTE!", playheadX + 10, calloutY, "#ffd166", true, 1.15);
+              spawnParticleBurst(playheadX, calloutY + 14, 14, true);
+            } else if (frame.multiplier > progress.multiplier && frame.multiplier >= 2) {
+              spawnCallout(
+                `×${frame.multiplier} COMBO`,
+                playheadX + 10,
+                calloutY,
+                "#d6ff4b",
+                false,
+                1.12,
+              );
+              spawnParticleBurst(playheadX, calloutY + 14, 10, false);
+            } else if (frame.notesHit > progress.notesHit) {
+              const completedCov =
+                progress.lastActiveNoteIndex >= 0
+                  ? scorer.getNoteCoverage(progress.lastActiveNoteIndex)
+                  : 0.7;
+              if (completedCov >= 0.85) {
+                spawnCallout("PERFEKT!", playheadX + 8, calloutY, "#d6ff4b", false, 1.0);
+              } else {
+                spawnCallout("STARK!", playheadX + 8, calloutY, "#6fe0a8", false, 0.94);
+              }
+            }
+          }
+          progress.notesHit = frame.notesHit;
+          progress.goldenHits = frame.goldenHits;
+          progress.multiplier = frame.multiplier;
+          if (frame.activeNoteIndex >= 0) {
+            progress.lastActiveNoteIndex = frame.activeNoteIndex;
+          }
+
           ctx.save();
           ctx.scale(dpr, dpr);
           ctx.clearRect(0, 0, width, height);
@@ -248,7 +392,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           if (contour.length > 0) {
             const startIdx = Math.max(0, Math.floor(windowStart / hopSec));
             const endIdx = Math.min(contour.length - 1, Math.ceil(windowEnd / hopSec));
-            ctx.strokeStyle = "rgba(244, 240, 230, 0.13)";
+            ctx.strokeStyle = "rgba(244, 240, 230, 0.14)";
             ctx.lineWidth = 1.6;
             ctx.lineCap = "round";
             ctx.lineJoin = "round";
@@ -273,7 +417,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           }
 
           // 4. SingStar Note Bars + Golden Shimmer + Progressive Lime Hit Fill.
-          const barHeight = Math.max(10, Math.min(18, (usableH / spanMidi) * 0.92));
+          const barHeight = Math.max(10, Math.min(19, (usableH / spanMidi) * 0.96));
           const halfBar = barHeight * 0.5;
           let lastLabelRight = -Infinity;
           ctx.font = '600 11px system-ui, -apple-system, sans-serif';
@@ -292,14 +436,22 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             const isActive = i === frame.activeNoteIndex;
             const coverage = scorer.getNoteCoverage(i);
 
-            // Base pill body
+            // Base pill body with rich studio contrast
             drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
             if (note.golden) {
-              ctx.fillStyle = "rgba(255, 209, 102, 0.2)";
+              ctx.save();
+              if (isActive) {
+                ctx.shadowColor = "rgba(255, 209, 102, 0.5)";
+                ctx.shadowBlur = 12;
+              }
+              ctx.fillStyle = isActive
+                ? "rgba(255, 209, 102, 0.30)"
+                : "rgba(255, 209, 102, 0.22)";
               ctx.fill();
-              ctx.strokeStyle = isActive ? "#ffd166" : "rgba(255, 209, 102, 0.65)";
-              ctx.lineWidth = isActive ? 1.8 : 1.25;
+              ctx.strokeStyle = isActive ? "#ffe38e" : "rgba(255, 209, 102, 0.78)";
+              ctx.lineWidth = isActive ? 2 : 1.35;
               ctx.stroke();
+              ctx.restore();
 
               // Animated golden shimmer across upcoming golden bars
               const shimmerPhase = ((nowMs * 0.0014 + i * 0.37) % 1.4) - 0.2;
@@ -307,29 +459,41 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ctx.save();
               drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
               ctx.clip();
-              const grad = ctx.createLinearGradient(sx - 18, y, sx + 18, y + barHeight);
+              const grad = ctx.createLinearGradient(sx - 20, y, sx + 20, y + barHeight);
               grad.addColorStop(0, "rgba(255, 243, 176, 0)");
-              grad.addColorStop(0.5, "rgba(255, 243, 176, 0.42)");
+              grad.addColorStop(0.5, "rgba(255, 248, 204, 0.52)");
               grad.addColorStop(1, "rgba(255, 243, 176, 0)");
               ctx.fillStyle = grad;
               ctx.fillRect(x1, y, barW, barHeight);
               ctx.restore();
             } else {
+              ctx.save();
+              if (isActive) {
+                ctx.shadowColor = "rgba(244, 240, 230, 0.25)";
+                ctx.shadowBlur = 10;
+              }
               ctx.fillStyle = isActive
-                ? "rgba(244, 240, 230, 0.18)"
-                : "rgba(244, 240, 230, 0.09)";
+                ? "rgba(244, 240, 230, 0.24)"
+                : "rgba(244, 240, 230, 0.10)";
               ctx.fill();
               ctx.strokeStyle = isActive
-                ? "rgba(244, 240, 230, 0.62)"
-                : "rgba(244, 240, 230, 0.25)";
-              ctx.lineWidth = isActive ? 1.5 : 1;
+                ? "rgba(244, 240, 230, 0.78)"
+                : "rgba(244, 240, 230, 0.28)";
+              ctx.lineWidth = isActive ? 1.6 : 1;
               ctx.stroke();
+              ctx.restore();
             }
 
             // Progressive lime / gold hit fill
             if (coverage > 0.01) {
-              const playedFrac = Math.max(0, Math.min(1, (t - note.start) / Math.max(0.01, note.end - note.start)));
-              const fillRatio = Math.min(1, Math.max(coverage, isActive && frame.hitNow ? playedFrac * coverage : coverage));
+              const playedFrac = Math.max(
+                0,
+                Math.min(1, (t - note.start) / Math.max(0.01, note.end - note.start)),
+              );
+              const fillRatio = Math.min(
+                1,
+                Math.max(coverage, isActive && frame.hitNow ? playedFrac * coverage : coverage),
+              );
               const fillW = Math.max(barHeight * 0.5, barW * fillRatio);
               ctx.save();
               drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
@@ -337,22 +501,27 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               const fillGrad = ctx.createLinearGradient(x1, y, x1 + fillW, y);
               if (note.golden) {
                 fillGrad.addColorStop(0, "#ffd166");
-                fillGrad.addColorStop(1, "#fff1a8");
+                fillGrad.addColorStop(1, "#fff3b8");
               } else {
                 fillGrad.addColorStop(0, "#6fe0a8");
                 fillGrad.addColorStop(1, "#d6ff4b");
               }
               ctx.fillStyle = fillGrad;
               ctx.fillRect(x1, y, fillW, barHeight);
+              // Crisp specular top sheen inside filled bar
+              ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+              ctx.fillRect(x1, y + 1, fillW, Math.max(2, barHeight * 0.22));
               ctx.restore();
 
               if (isActive && frame.hitNow) {
                 ctx.save();
-                ctx.shadowColor = note.golden ? "rgba(255, 209, 102, 0.85)" : "rgba(214, 255, 75, 0.8)";
-                ctx.shadowBlur = 14;
+                ctx.shadowColor = note.golden
+                  ? "rgba(255, 209, 102, 0.9)"
+                  : "rgba(214, 255, 75, 0.88)";
+                ctx.shadowBlur = 16;
                 drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
-                ctx.strokeStyle = note.golden ? "#fff1a8" : "#d6ff4b";
-                ctx.lineWidth = 1.6;
+                ctx.strokeStyle = note.golden ? "#fff1a8" : "#e3ff7d";
+                ctx.lineWidth = 1.7;
                 ctx.stroke();
                 ctx.restore();
               }
@@ -363,25 +532,40 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               const label = note.golden ? `★ ${note.text}` : note.text;
               const textW = ctx.measureText(label).width;
               ctx.fillStyle = note.golden
-                ? "rgba(255, 209, 102, 0.82)"
+                ? "rgba(255, 209, 102, 0.88)"
                 : isActive
-                  ? "rgba(244, 240, 230, 0.92)"
-                  : "rgba(244, 240, 230, 0.45)";
+                  ? "rgba(244, 240, 230, 0.96)"
+                  : "rgba(244, 240, 230, 0.48)";
               ctx.fillText(label, x1 + 2, y + barHeight + 3);
               lastLabelRight = x1 + textW + 10;
             }
           }
 
-          // 5. Playhead glowing beam
-          const beamGrad = ctx.createLinearGradient(playheadX - 28, 0, playheadX + 28, 0);
-          beamGrad.addColorStop(0, "rgba(214, 255, 75, 0)");
-          beamGrad.addColorStop(0.5, frame.hitNow ? "rgba(214, 255, 75, 0.18)" : "rgba(214, 255, 75, 0.08)");
-          beamGrad.addColorStop(1, "rgba(214, 255, 75, 0)");
+          // 5. Playhead glowing beam + pulsing Combo Streak Aura (when combo >= 3)
+          const streakHot = frame.playing && frame.combo >= 3;
+          const streakPulse = streakHot ? 0.5 + 0.5 * Math.sin(nowMs * 0.008) : 0;
+          const beamHalfW = streakHot ? 36 + frame.multiplier * 4 : 28;
+          const beamGrad = ctx.createLinearGradient(
+            playheadX - beamHalfW,
+            0,
+            playheadX + beamHalfW,
+            0,
+          );
+          const auraRgb =
+            frame.hitNow && frame.goldenNow ? "255, 209, 102" : "214, 255, 75";
+          const centerAlpha = streakHot
+            ? (frame.hitNow ? 0.24 : 0.14) + streakPulse * 0.08
+            : frame.hitNow
+              ? 0.18
+              : 0.08;
+          beamGrad.addColorStop(0, `rgba(${auraRgb}, 0)`);
+          beamGrad.addColorStop(0.5, `rgba(${auraRgb}, ${centerAlpha.toFixed(3)})`);
+          beamGrad.addColorStop(1, `rgba(${auraRgb}, 0)`);
           ctx.fillStyle = beamGrad;
-          ctx.fillRect(playheadX - 28, 0, 56, height);
+          ctx.fillRect(playheadX - beamHalfW, 0, beamHalfW * 2, height);
 
           ctx.strokeStyle = frame.hitNow && frame.goldenNow ? "#ffd166" : "#d6ff4b";
-          ctx.lineWidth = 2;
+          ctx.lineWidth = streakHot ? 2.4 : 2;
           ctx.beginPath();
           ctx.moveTo(playheadX, 0);
           ctx.lineTo(playheadX, height);
@@ -396,6 +580,71 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           ctx.lineTo(playheadX - 5, 8);
           ctx.closePath();
           ctx.fill();
+
+          // 5b. Phrase Lead-in Countdown (`3 · 2 · 1`) before a vocal phrase after >= 2.5s gap
+          if (frame.playing && notes.length > 0 && frame.activeNoteIndex < 0) {
+            let nextIdx = -1;
+            for (let i = 0; i < notes.length; i += 1) {
+              if (notes[i].start > t) {
+                nextIdx = i;
+                break;
+              }
+            }
+            if (nextIdx >= 0) {
+              const nextNote = notes[nextIdx];
+              const prevEnd = nextIdx > 0 ? notes[nextIdx - 1].end : 0;
+              const gap = nextNote.start - prevEnd;
+              const remaining = nextNote.start - t;
+              if (
+                gap >= COUNTDOWN_MIN_GAP_SEC &&
+                remaining > 0.02 &&
+                remaining <= COUNTDOWN_WINDOW_SEC
+              ) {
+                const beatNum = Math.max(1, Math.min(3, Math.ceil(remaining)));
+                const beatProgress = 1 - (remaining - Math.floor(remaining)); // 0 -> 1 each second
+                const cx = Math.min(width - 42, playheadX + 36);
+                const cy = Math.max(
+                  padTop + 28,
+                  Math.min(height - padBottom - 28, midiToY(nextNote.midi)),
+                );
+
+                // Expanding lime pulse ring synced to the beat
+                const ringR = 17 + beatProgress * 18;
+                const ringAlpha = Math.max(0, 0.72 * (1 - beatProgress));
+                ctx.save();
+                ctx.strokeStyle = `rgba(214, 255, 75, ${ringAlpha.toFixed(3)})`;
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Dark studio disc with lime halo
+                ctx.shadowColor = "rgba(214, 255, 75, 0.55)";
+                ctx.shadowBlur = 14;
+                ctx.fillStyle = "rgba(15, 14, 17, 0.92)";
+                ctx.beginPath();
+                ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = "#d6ff4b";
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                // Crisp countdown digit
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = "#d6ff4b";
+                ctx.font = '800 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(String(beatNum), cx, cy + 0.5);
+
+                // Subtle label underneath
+                ctx.fillStyle = "rgba(244, 240, 230, 0.72)";
+                ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+                ctx.fillText("EINSATZ", cx, cy + 25);
+                ctx.restore();
+              }
+            }
+          }
 
           // 6. Live Sung Pitch Ribbon (octave-folded near reference melody when octaveTolerant is ON)
           const ribbon = ribbonRef.current;
@@ -416,7 +665,10 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               hit: frame.hitNow,
               golden: frame.goldenNow,
             });
-            while (ribbon.length > MAX_RIBBON_POINTS || (ribbon.length > 0 && ribbon[0].t < windowStart - 0.2)) {
+            while (
+              ribbon.length > MAX_RIBBON_POINTS ||
+              (ribbon.length > 0 && ribbon[0].t < windowStart - 0.2)
+            ) {
               ribbon.shift();
             }
           }
@@ -450,7 +702,10 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           // 7. Live singer cursor dot + sharp/flat directional cue
           if (displaySungMidi !== null) {
-            const cursorY = Math.max(padTop, Math.min(height - padBottom, midiToY(displaySungMidi)));
+            const cursorY = Math.max(
+              padTop,
+              Math.min(height - padBottom, midiToY(displaySungMidi)),
+            );
             const dotColor = frame.hitNow
               ? frame.goldenNow
                 ? "#ffd166"
@@ -474,7 +729,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             // Subtle directional arrow when slightly off-pitch on an active note
             if (frame.comparison && frame.comparison.absError > 0.65) {
               const tooHigh = frame.comparison.signedError > 0;
-              ctx.font = '700 11px ui-monospace, SFMono-Regular, monospace';
+              ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
               ctx.fillStyle = "#ff7a6b";
               ctx.textAlign = "left";
               ctx.textBaseline = "middle";
@@ -483,7 +738,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             }
 
             // Spawn crisp hit particles from playhead contact point
-            if (frame.playing && frame.hitNow && Math.random() < 0.55) {
+            if (frame.playing && frame.hitNow && Math.random() < 0.6) {
               const pool = particlesRef.current;
               const p = pool[particleCursorRef.current];
               particleCursorRef.current = (particleCursorRef.current + 1) % PARTICLE_POOL_SIZE;
@@ -495,7 +750,9 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               p.vy = Math.sin(angle) * speed * 0.7;
               p.maxLife = 0.28 + Math.random() * 0.34;
               p.life = p.maxLife;
-              p.size = frame.goldenNow ? 2.8 + Math.random() * 1.8 : 2 + Math.random() * 1.5;
+              p.size = frame.goldenNow
+                ? 2.8 + Math.random() * 1.8
+                : 2 + Math.random() * 1.5;
               p.gold = frame.goldenNow;
             }
           }
@@ -517,6 +774,34 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
             ctx.fill();
+          }
+
+          // 9. Update & draw floating hit / Golden-Note / Combo callouts
+          const callouts = calloutsRef.current;
+          for (let i = 0; i < callouts.length; i += 1) {
+            const c = callouts[i];
+            if (c.life <= 0) continue;
+            c.life -= dt;
+            if (c.life <= 0) continue;
+            c.y += c.vy * dt;
+            c.vy *= Math.exp(-dt * 2.2);
+            const norm = c.life / c.maxLife; // 1 -> 0
+            const alpha = norm > 0.75 ? (1 - norm) / 0.25 : Math.min(1, norm / 0.45);
+            const popScale = c.scale * (norm > 0.85 ? 0.85 + ((1 - norm) / 0.15) * 0.22 : 1);
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+            ctx.translate(c.x, c.y);
+            ctx.scale(popScale, popScale);
+            ctx.font = c.gold
+              ? '800 13px ui-monospace, SFMono-Regular, Menlo, monospace'
+              : '800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.shadowColor = c.gold ? "rgba(255, 209, 102, 0.7)" : "rgba(214, 255, 75, 0.55)";
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = c.color;
+            ctx.fillText(c.text, 0, 0);
+            ctx.restore();
           }
 
           ctx.restore();

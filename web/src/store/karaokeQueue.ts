@@ -57,6 +57,11 @@ export interface KaraokeQueueState {
   applyStatus: (status: KaraokeStatusResponse) => void;
   applySnapshot: (snapshot: KaraokeBatchStatusResponse) => void;
   enqueue: (track: Track, options?: { force?: boolean }) => Promise<KaraokeStatusResponse>;
+  /**
+   * Append already-prepared ready tracks to the personal Karaoke queue with
+   * ZERO backend `POST /prepare` compute calls (e.g. "Alle im Karaoke spielen").
+   */
+  enqueueReadyTracks: (tracks: readonly Track[]) => number;
   remove: (trackId: string, activeStageTrackId?: string | null) => Promise<void>;
   move: (fromIndex: number, toIndex: number) => Promise<void>;
   clear: (activeStageTrackId?: string | null) => Promise<void>;
@@ -227,6 +232,30 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           toast.error(message);
           throw new Error(message, { cause });
         }
+      },
+
+      enqueueReadyTracks: (tracks) => {
+        if (tracks.length === 0) return 0;
+        let addedCount = 0;
+        set((s) => {
+          const seen = new Set(s.items.map((item) => String(item.id)));
+          const nextItems = [...s.items];
+          const nextReady = { ...s.readyIds };
+          for (const track of tracks) {
+            const id = String(track.id);
+            nextReady[id] = true;
+            if (seen.has(id)) continue;
+            if (nextItems.length >= KARAOKE_QUEUE_MAX_ITEMS) break;
+            seen.add(id);
+            nextItems.push({ ...track, id });
+            addedCount += 1;
+          }
+          return {
+            items: nextItems,
+            readyIds: nextReady,
+          };
+        });
+        return addedCount;
       },
 
       remove: async (trackId, activeStageTrackId) => {

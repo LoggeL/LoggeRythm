@@ -31,7 +31,7 @@ from unittest import mock
 import numpy as np
 
 from app.services.compute_gate import LOCK_FILENAME, compute_gate
-from app.services.karaoke import pitch, separation, transcription, worker
+from app.services.karaoke import KARAOKE_VERSION, pitch, separation, transcription, worker
 
 
 def _synth_voice_note(
@@ -447,6 +447,513 @@ class TranscriptionAndVadTests(unittest.TestCase):
         self.assertFalse(res["ai_generated"])
         self.assertEqual(res["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
 
+    def test_vad_rejects_intro_bleed_blips_and_splits_reverb_breaks(self) -> None:
+        sr = transcription.ASR_SR
+        wav = np.zeros(20 * sr, dtype=np.float32)
+        # Main vocals at -9 dBFS in [8.6..11.0] and [16.0..18.5]
+        wav[int(8.6 * sr) : int(11.0 * sr)] = _synth_voice_note(330.0, 2.4, sr=sr, amp=0.5)
+        wav[int(16.0 * sr) : int(18.5 * sr)] = _synth_voice_note(392.0, 2.5, sr=sr, amp=0.5)
+
+        # Inject two 1-frame (20 ms) -44 dB separation bleed blips at 0.78s and 1.18s
+        # (under old -32 dB VAD these merged across the 0.40s gap into a fake intro region!)
+        bleed_44db = 10.0 ** (-44.0 / 20.0)
+        wav[int(0.78 * sr) : int(0.80 * sr)] = bleed_44db
+        wav[int(1.18 * sr) : int(1.20 * sr)] = bleed_44db
+
+        # Inject a 1-frame louder spike (-20 dB) at 2.0s (too short: 20 ms < 120 ms island min)
+        wav[int(2.00 * sr) : int(2.02 * sr)] = 0.10
+
+        # Inject steady low-level reverb bleed (-32 dBFS, 23 dB below -9 dBFS vocals) in [11.5..15.5]
+        reverb_amp = 10.0 ** (-32.0 / 20.0)
+        wav[int(11.5 * sr) : int(15.5 * sr)] = reverb_amp * np.sin(
+            2.0 * np.pi * 200.0 * np.arange(4 * sr, dtype=np.float32) / sr
+        )
+
+        frame_db, mask = transcription.compute_vad_mask(wav)
+        regions = transcription.find_voiced_regions(wav, mask, frame_db)
+        # Must find ONLY the two real vocal sections, zero intro bleed, split across the 5s break!
+        self.assertEqual(len(regions), 2, f"Unexpected regions: {regions}")
+        self.assertGreaterEqual(regions[0][0], 8.3)
+        self.assertLessEqual(regions[0][1], 11.3)
+        self.assertGreaterEqual(regions[1][0], 15.7)
+        self.assertLessEqual(regions[1][1], 18.8)
+
+    def test_star_voiced_penalty_prevents_one_frame_per_char_collapse(self) -> None:
+        # Simulate a 200-frame song with:
+        # - Frames 0..20: diffuse intro noise (blank=-1.5, every char=-2.2)
+        # - Frames 60..140: real singing of an 8-char line [1..8], where 6 chars match
+        #   strongly (-0.05) and 2 chars are pronounced sloppily (-4.5), while real speech
+        #   fires strongly on non-blank tokens (blank=-6.0) throughout frames 60..140.
+        T, C = 200, 12
+        logp = np.full((T, C), -9.0, dtype=np.float32)
+        logp[:, 0] = -0.01  # clean silence blank everywhere else
+        voiced = np.zeros(T, dtype=bool)
+
+        # Diffuse noise gap at frames 2..18 (gravity well for unpenalized STAR collapse!)
+        logp[2:18, :] = -2.2
+        logp[2:18, 0] = -1.5
+
+        # Active singing at frames 60..140 (each char ~10 frames)
+        voiced[60:140] = True
+        line_toks = [1, 2, 3, 4, 5, 6, 7, 8]
+        for idx, tok in enumerate(line_toks):
+            a = 60 + idx * 10
+            b = a + 10
+            # First 6 frames are active phoneme, last 4 frames are inter-phoneme blank
+            logp[a : a + 6, 0] = -6.0
+            if idx in (2, 5):
+                # Sloppy/accented pronunciation: another phoneme fires strongly (-0.05)
+                logp[a : a + 6, 10] = -0.05
+                logp[a : a + 6, tok] = -4.2
+            else:
+                logp[a : a + 6, tok] = -0.05
+            logp[a + 6 : b, 0] = -0.05
+
+        tokens = [transcription.STAR, *line_toks, transcription.STAR]
+
+        # With unpenalized STAR (old behavior), Viterbi collapses all 8 chars into frames 2..18!
+        unpenalized = transcription.banded_ctc_align(
+            logp, tokens, blank=0, voiced_frames=voiced, star_speech_penalty=0.0, star_voiced_penalty=0.0
+        )
+        assert unpenalized is not None
+        self.assertLess(unpenalized[1][0], 30, "Control case should demonstrate old collapse")
+
+        # With default STAR speech+voiced penalties, Viterbi locks onto the real singing at 60..140!
+        penalized = transcription.banded_ctc_align(logp, tokens, blank=0, voiced_frames=voiced)
+        assert penalized is not None
+        self.assertGreaterEqual(penalized[1][0], 58)
+        self.assertLessEqual(penalized[1][0], 64)
+        self.assertGreaterEqual(penalized[8][0], 125)
+
+    def test_parenthetical_adlibs_excluded_from_ctc_and_interpolated_tightly(self) -> None:
+        import contextlib
+        import types
+
+        self.assertEqual(
+            transcription._mark_parenthetical_words(["Wir", "sind", "Menschheit", "(Oh,", "shit)"]),
+            [False, False, False, True, True],
+        )
+        self.assertEqual(
+            transcription._mark_parenthetical_words(["Hello", "(yeah)", "world", "[adlib]"]),
+            [False, True, False, True],
+        )
+        # All-parenthetical line stays active so backing chorus lines still align.
+        self.assertEqual(
+            transcription._mark_parenthetical_words(["(Ooh,", "yeah)"]),
+            [False, False],
+        )
+
+        labels = {"-": 0, **{chr(ord("a") + i): i + 1 for i in range(26)}, "'": 27}
+
+        class _FakeTensor:
+            def __init__(self, arr: np.ndarray) -> None:
+                self._arr = np.asarray(arr, dtype=np.float32)
+                self.shape = self._arr.shape
+
+            def unsqueeze(self, dim: int) -> "_FakeTensor":
+                return _FakeTensor(np.expand_dims(self._arr, axis=dim))
+
+            def float(self) -> "_FakeTensor":
+                return self
+
+            def numpy(self) -> np.ndarray:
+                return self._arr
+
+            def __getitem__(self, idx):
+                return _FakeTensor(self._arr[idx])
+
+        def _fake_log_softmax(t: _FakeTensor, dim: int = -1) -> _FakeTensor:
+            a = t._arr
+            m = np.max(a, axis=dim, keepdims=True)
+            ex = np.exp(a - m)
+            return _FakeTensor(a - m - np.log(np.sum(ex, axis=dim, keepdims=True)))
+
+        fake_torch = types.ModuleType("torch")
+        fake_torch.bfloat16 = "bf16"
+        fake_torch.set_num_threads = lambda _n: None
+        fake_torch.inference_mode = contextlib.nullcontext
+        fake_torch.autocast = lambda *_a, **_kw: contextlib.nullcontext()
+        fake_torch.from_numpy = lambda arr: _FakeTensor(arr)
+        fake_torch.log_softmax = _fake_log_softmax
+
+        class _FakeFaModel:
+            def eval(self) -> None:
+                pass
+
+            def __call__(self, t_sub: _FakeTensor):
+                # 10s audio -> 500 frames. Emit ONLY "hi" at 1.0..1.4s (f 50..70) and
+                # "yo" at 8.0..8.4s (f 400..420) across a 6.6s instrumental break, with ZERO
+                # emissions for "(Oh, shit)"!
+                n_frames = max(10, int(round(t_sub.shape[-1] / 320)))
+                logits = np.full((1, n_frames, len(labels)), -12.0, dtype=np.float32)
+                logits[:, :, 0] = -0.02
+                if n_frames > 70:
+                    logits[:, 50:60, labels["h"]] = -0.02
+                    logits[:, 50:60, 0] = -8.0
+                    logits[:, 60:70, labels["i"]] = -0.02
+                    logits[:, 60:70, 0] = -8.0
+                if n_frames > 420:
+                    logits[:, 400:410, labels["y"]] = -0.02
+                    logits[:, 400:410, 0] = -8.0
+                    logits[:, 410:420, labels["o"]] = -0.02
+                    logits[:, 410:420, 0] = -8.0
+                return _fake_log_softmax(_FakeTensor(logits), dim=-1), None
+
+        class _FakeBundle:
+            @staticmethod
+            def get_model(*, with_star: bool = True):
+                return _FakeFaModel()
+
+            @staticmethod
+            def get_dict(*, star=None):
+                return labels
+
+        fake_ta = types.ModuleType("torchaudio")
+        fake_ta.pipelines = types.SimpleNamespace(MMS_FA=_FakeBundle)
+
+        wav = np.zeros(16000 * 10, dtype=np.float32)
+        mask = np.zeros(500, dtype=bool)
+        mask[50:70] = True
+        mask[400:420] = True
+        regions = [(0.0, 9.5)]
+        ref = transcription.ReferenceLyrics(
+            source="lrclib",
+            lines=["hi (Oh, shit)", "yo"],
+            line_times=[1.0, 8.0],
+            synced=True,
+        )
+
+        with mock.patch.dict(
+            sys.modules, {"turbo_lyrics": None, "torch": fake_torch, "torchaudio": fake_ta}
+        ):
+            res = transcription._try_ctc_reference_alignment(wav, mask, regions, ref, threads=2)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["lines"][0]["text"], "hi (Oh, shit)")
+        w0 = res["lines"][0]["words"]
+        self.assertEqual([w["text"] for w in w0], ["hi", "(Oh,", "shit)"])
+        # Parenthetical ad-lib must stay tight right after "hi" (~1.4s), NOT stretch across the 6.6s break!
+        self.assertLessEqual(w0[-1]["end"], 2.35)
+        self.assertAlmostEqual(res["lines"][1]["t"], 8.0, delta=0.15)
+
+    def test_mms_fa_30s_chunk_boundary_uses_1s_context_overlap(self) -> None:
+        import contextlib
+        import types
+
+        labels = {"-": 0, **{chr(ord("a") + i): i + 1 for i in range(26)}, "'": 27}
+        seen_slices: list[tuple[float, float]] = []
+
+        class _FakeTensor:
+            def __init__(self, arr: np.ndarray) -> None:
+                self._arr = np.asarray(arr, dtype=np.float32)
+                self.shape = self._arr.shape
+
+            def unsqueeze(self, dim: int) -> "_FakeTensor":
+                return _FakeTensor(np.expand_dims(self._arr, axis=dim))
+
+            def float(self) -> "_FakeTensor":
+                return self
+
+            def numpy(self) -> np.ndarray:
+                return self._arr
+
+            def __getitem__(self, idx):
+                return _FakeTensor(self._arr[idx])
+
+        def _fake_log_softmax(t: _FakeTensor, dim: int = -1) -> _FakeTensor:
+            a = t._arr
+            m = np.max(a, axis=dim, keepdims=True)
+            ex = np.exp(a - m)
+            return _FakeTensor(a - m - np.log(np.sum(ex, axis=dim, keepdims=True)))
+
+        fake_torch = types.ModuleType("torch")
+        fake_torch.bfloat16 = "bf16"
+        fake_torch.set_num_threads = lambda _n: None
+        fake_torch.inference_mode = contextlib.nullcontext
+        fake_torch.autocast = lambda *_a, **_kw: contextlib.nullcontext()
+        fake_torch.from_numpy = lambda arr: _FakeTensor(arr)
+        fake_torch.log_softmax = _fake_log_softmax
+
+        # Encode sample timestamp directly into the fake audio signal so the fake model
+        # can record exact [in_start_s, in_end_s] AND poison the first/last 0.4s edge frames!
+        sr = transcription.ASR_SR
+        wav = (np.arange(65 * sr, dtype=np.float32) / sr)
+
+        class _EdgePoisonFaModel:
+            def eval(self) -> None:
+                pass
+
+            def __call__(self, t_sub: _FakeTensor):
+                arr = t_sub._arr[0]
+                seen_slices.append((float(arr[0]), float(arr[-1])))
+                n_frames = max(1, int(round(len(arr) / 320)))
+                logits = np.full((1, n_frames, len(labels)), -12.0, dtype=np.float32)
+                # Clean interior emits 'a'; poisoned 20-frame (0.4s) boundary cliff emits 'z'!
+                logits[:, :, labels["a"]] = 0.0
+                edge = min(20, n_frames // 4)
+                logits[:, :edge, labels["a"]] = -12.0
+                logits[:, :edge, labels["z"]] = 0.0
+                logits[:, -edge:, labels["a"]] = -12.0
+                logits[:, -edge:, labels["z"]] = 0.0
+                return _fake_log_softmax(_FakeTensor(logits), dim=-1), None
+
+        class _FakeBundle:
+            @staticmethod
+            def get_model(*, with_star: bool = True):
+                return _EdgePoisonFaModel()
+
+            @staticmethod
+            def get_dict(*, star=None):
+                return labels
+
+        fake_ta = types.ModuleType("torchaudio")
+        fake_ta.pipelines = types.SimpleNamespace(MMS_FA=_FakeBundle)
+
+        with mock.patch.dict(sys.modules, {"torch": fake_torch, "torchaudio": fake_ta}):
+            res = transcription._compute_mms_fa_emissions(wav, [(0.0, 65.0)], threads=2)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        out_logp, _fs, _blank, _lbl = res
+        # 65s -> 3 chunks: [0..31s], [29..61s], [59..65s]
+        self.assertEqual(len(seen_slices), 3, f"Expected 3 overlapped chunks, got {seen_slices}")
+        self.assertGreaterEqual(seen_slices[0][1], 30.95)
+        self.assertLessEqual(seen_slices[1][0], 29.05)
+        self.assertGreaterEqual(seen_slices[1][1], 60.95)
+        self.assertLessEqual(seen_slices[2][0], 59.05)
+
+        # Around the 30.0s (frame 1500) and 60.0s (frame 3000) boundaries, every frame must
+        # have clean interior 'a' emission (ZERO poisoned 'z' edge frames!).
+        for boundary_f in (1500, 3000):
+            top_classes = np.argmax(out_logp[boundary_f - 10 : boundary_f + 10], axis=1)
+            self.assertTrue(
+                np.all(top_classes == labels["a"]),
+                f"Edge corruption leaked at frame {boundary_f}: {top_classes}",
+            )
+
+    def test_ctc_gate_rejects_per_line_collapse_low_run_and_lrc_drift(self) -> None:
+        def _make_good_lines(n_lines: int = 10) -> list[list[dict]]:
+            out = []
+            t = 2.0
+            for _i in range(n_lines):
+                ws = []
+                for w in ("Wir", "sind", "eine", "tolle", "Band"):
+                    ws.append({"text": w, "t": t, "end": t + 0.35, "score": 0.85, "parenthetical": False})
+                    t += 0.40
+                out.append(ws)
+                t += 0.50
+            return out
+
+        def _mask_for(lines_ws: list[list[dict]]) -> np.ndarray:
+            end_s = lines_ws[-1][-1]["end"] + 1.0
+            m = np.zeros(int(math.ceil(end_s / transcription.VAD_FRAME_S)), dtype=bool)
+            for ws in lines_ws:
+                a = int(ws[0]["t"] / transcription.VAD_FRAME_S)
+                b = int(math.ceil(ws[-1]["end"] / transcription.VAD_FRAME_S))
+                m[a:b] = True
+            return m
+
+        good = _make_good_lines(10)
+        mask = _mask_for(good)
+        ref_times = [ws[0]["t"] for ws in good]
+        passed, metrics_g = transcription._evaluate_ctc_gate(good, mask, ref_line_times=ref_times)
+        self.assertTrue(passed, f"Good alignment unexpectedly rejected: {metrics_g}")
+
+        # 1. Collapse line 0 (5 words, 22 chars) into 0.45s (0.09s/word, 0.020s/char)
+        #    while keeping song-average score high (~0.83)!
+        collapsed = _make_good_lines(10)
+        mask_c = _mask_for(collapsed)
+        base_t = 0.30
+        for idx, w in enumerate(collapsed[0]):
+            w["t"] = base_t + idx * 0.09
+            w["end"] = base_t + (idx + 1) * 0.09
+            w["score"] = 0.65
+        # Mark line 0's collapsed span voiced too so voiced_frac stays high and ONLY collapse triggers!
+        mask_c[int(0.30 / transcription.VAD_FRAME_S) : int(0.80 / transcription.VAD_FRAME_S)] = True
+        passed_c, metrics_c = transcription._evaluate_ctc_gate(collapsed, mask_c, ref_line_times=None)
+        self.assertFalse(passed_c, f"Gate failed to reject collapsed line: {metrics_c}")
+        self.assertGreaterEqual(metrics_c["collapsed_lines"], 1)
+
+        # 2. Three consecutive low-confidence outro lines despite high song mean (~0.68)
+        low_run = _make_good_lines(12)
+        mask_l = _mask_for(low_run)
+        for li in (9, 10, 11):
+            for w in low_run[li]:
+                w["score"] = 0.28
+        passed_l, metrics_l = transcription._evaluate_ctc_gate(low_run, mask_l, ref_line_times=None)
+        self.assertFalse(passed_l, f"Gate failed to reject consecutive low-score run: {metrics_l}")
+        self.assertGreaterEqual(metrics_l["max_consec_low"], 3)
+
+        # 3. Synced LRC drift on 2/10 lines (+4.5s off) -> p90 > 3.0s and wild_frac > 0.10
+        drifted = _make_good_lines(10)
+        drifted_ref = [ws[0]["t"] for ws in drifted]
+        drifted_ref[2] -= 4.5
+        drifted_ref[7] += 4.5
+        passed_d, metrics_d = transcription._evaluate_ctc_gate(drifted, mask, ref_line_times=drifted_ref)
+        self.assertFalse(passed_d, f"Gate failed to reject LRC drift: {metrics_d}")
+        self.assertGreater(metrics_d["lrc_p90_dev"], 3.0)
+
+    def test_trim_and_clamp_stops_outro_stretch_and_unvoiced_span(self) -> None:
+        # 260s song: final word "Hey" sung at [233.64..234.50], then 21.5s silence + stray blip at 256.10s!
+        duration = 260.0
+        n_frames = int(duration / transcription.VAD_FRAME_S)
+        mask = np.zeros(n_frames, dtype=bool)
+        a_voiced = int(233.64 / transcription.VAD_FRAME_S)
+        b_voiced = int(234.50 / transcription.VAD_FRAME_S)
+        mask[a_voiced:b_voiced] = True
+        # Stray single voiced blip 21s later at 256.10s
+        mask[int(256.10 / transcription.VAD_FRAME_S)] = True
+
+        words = [
+            {"text": "Hey", "t": 233.64, "end": 256.20},
+            {"text": "ghost", "t": 240.00, "end": 250.00},  # completely unvoiced 10s span
+        ]
+        transcription._trim_and_clamp_words(words, mask, duration)
+        self.assertAlmostEqual(words[0]["t"], 233.64, delta=0.05)
+        self.assertLessEqual(words[0]["end"], 234.65, f"Outro tail was not clamped: {words[0]}")
+        self.assertLessEqual(words[1]["end"] - words[1]["t"], 1.0, f"Unvoiced word stayed stretched: {words[1]}")
+
+    def test_sanitize_asr_words_repairs_spikes_and_drops_chunk_rewinds(self) -> None:
+        # Case 1: isolated forward spike (83.94 inside 76.5..77.5) repaired in spoken order
+        spike_words = [
+            {"text": "wir", "t": 76.20, "end": 76.45},
+            {"text": "komm", "t": 76.50, "end": 76.70},
+            {"text": "aus", "t": 83.94, "end": 84.20},  # glitch spike!
+            {"text": "Frankfurt", "t": 76.84, "end": 77.20},
+            {"text": "am", "t": 77.25, "end": 77.45},
+        ]
+        clean_spike = transcription._sanitize_asr_words(spike_words, max_dur=100.0)
+        self.assertEqual([w["text"] for w in clean_spike], ["wir", "komm", "aus", "Frankfurt", "am"])
+        ts = [w["t"] for w in clean_spike]
+        self.assertEqual(ts, sorted(ts))
+        self.assertGreaterEqual(clean_spike[2]["t"], 76.50)
+        self.assertLessEqual(clean_spike[2]["end"], 76.90)
+
+        # Case 2: multi-word backward chunk-overlap duplicate rewind dropped cleanly
+        rewind_words = [
+            {"text": "Schande", "t": 76.80, "end": 77.15},
+            {"text": "Menschheit", "t": 77.20, "end": 77.60},
+            {"text": "Frankfurt", "t": 83.40, "end": 83.85},
+            {"text": "Main", "t": 83.94, "end": 84.15},
+            # Chunk boundary rewinds 7s and repeats already-emitted words!
+            {"text": "Schande", "t": 76.84, "end": 77.12},
+            {"text": "Menschheit", "t": 77.22, "end": 77.58},
+            {"text": "dabei", "t": 84.30, "end": 84.70},
+        ]
+        clean_rewind = transcription._sanitize_asr_words(rewind_words, max_dur=100.0)
+        self.assertEqual([w["text"] for w in clean_rewind], ["Schande", "Menschheit", "Frankfurt", "Main", "dabei"])
+        ts2 = [w["t"] for w in clean_rewind]
+        self.assertEqual(ts2, sorted(ts2))
+
+    def test_plain_lrclib_anchored_with_groq_before_ctc_and_no_double_call(self) -> None:
+        sr = transcription.ASR_SR
+        wav = np.zeros(16 * sr, dtype=np.float32)
+        wav[8 * sr : 14 * sr] = _synth_voice_note(330.0, 6.0, sr=sr, amp=0.5)
+
+        plain_ref = transcription.ReferenceLyrics(
+            source="lrclib-plain",
+            lines=["Hello shining world", "Sing it loud tonight"],
+            line_times=None,
+            synced=False,
+        )
+        groq_words = [
+            {"text": "Hello", "t": 8.60, "end": 9.00},
+            {"text": "shining", "t": 9.05, "end": 9.55},
+            {"text": "world", "t": 9.60, "end": 10.10},
+            {"text": "Sing", "t": 11.20, "end": 11.55},
+            {"text": "it", "t": 11.60, "end": 11.80},
+            {"text": "loud", "t": 11.85, "end": 12.25},
+            {"text": "tonight", "t": 12.30, "end": 12.90},
+        ]
+        captured_ctc_kwargs: dict = {}
+
+        def _fake_ctc(_wav, _mask, _regions, _ref, **kwargs):
+            captured_ctc_kwargs.update(kwargs)
+            return None  # force fallback to verify Groq is NOT called a second time!
+
+        with (
+            mock.patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}, clear=False),
+            mock.patch("app.services.karaoke.transcription.fetch_lrclib_reference", return_value=plain_ref),
+            mock.patch(
+                "app.services.karaoke.transcription._transcribe_groq_packed", return_value=groq_words
+            ) as mock_groq,
+            mock.patch(
+                "app.services.karaoke.transcription._try_ctc_reference_alignment", side_effect=_fake_ctc
+            ),
+        ):
+            res = transcription.transcribe_vocals(wav, sr, artist="Test", title="Song")
+
+        # Groq called ONCE, anchor_times & anchor_ends forwarded to CTC, fallback reused alignment!
+        self.assertEqual(mock_groq.call_count, 1)
+        self.assertIsNotNone(captured_ctc_kwargs.get("anchor_times"))
+        self.assertIsNotNone(captured_ctc_kwargs.get("anchor_ends"))
+        self.assertAlmostEqual(captured_ctc_kwargs["anchor_times"][0], 8.60, delta=0.1)
+        self.assertAlmostEqual(captured_ctc_kwargs["anchor_times"][1], 11.20, delta=0.1)
+        self.assertEqual(res["source"], "karaoke-ref-groq")
+        self.assertEqual(len(res["lines"]), 2)
+
+    def test_sanitize_asr_words_caps_stretched_chorus_skip_and_unmatched_anchors_span_gap(self) -> None:
+        # Reproduces the exact 3668858292 Groq bug: Whisper skips a repeated hook
+        # (18..27.8s) and stretches the preceding word "dabei." across 10.42 seconds.
+        raw_asr = [
+            {"text": "Spaßgetränke", "t": 15.80, "end": 17.20},
+            {"text": "dabei.", "t": 17.35, "end": 27.77},  # 10.42s stretched tail!
+            {"text": "Okay,", "t": 27.83, "end": 28.33},
+            {"text": "weiter", "t": 28.40, "end": 29.10},
+        ]
+        sanitized = transcription._sanitize_asr_words(raw_asr, max_dur=40.0)
+        self.assertLessEqual(
+            sanitized[1]["end"] - sanitized[1]["t"],
+            1.5,
+            f"Stretched ASR word was not capped: {sanitized[1]}",
+        )
+        self.assertLessEqual(sanitized[1]["end"], 18.5)
+
+        # Align 4 reference lines where the middle 2 lines were skipped by Whisper.
+        ref = transcription.ReferenceLyrics(
+            source="lrclib-plain",
+            lines=[
+                "Spaßgetränke dabei",
+                "Erste übersprungene Hook Zeile",
+                "Zweite übersprungene Hook Zeile",
+                "Okay weiter",
+            ],
+            line_times=None,
+            synced=False,
+        )
+        mask = np.ones(2000, dtype=bool)
+        detailed = transcription._align_reference_to_asr_detailed(ref, sanitized, mask, duration=40.0)
+        self.assertIsNotNone(detailed)
+        assert detailed is not None
+        out_lines, _meta, matched_flags = detailed
+        self.assertEqual(matched_flags, [True, False, False, True])
+        # Skipped middle lines must spread across the ~9.5s gap instead of squeezing into 0.06s!
+        self.assertGreater(out_lines[2]["words"][-1]["end"] - out_lines[1]["t"], 5.0)
+
+        # Unmatched lines become None anchors and inherit the full [L0..L3] gap in _build_line_bands.
+        anchor_times = [float(ln["t"]) if m else None for ln, m in zip(out_lines, matched_flags)]
+        anchor_ends = [float(ln["words"][-1]["end"]) if m else None for ln, m in zip(out_lines, matched_flags)]
+        bands = transcription._build_line_bands(
+            [ln["text"].split() for ln in out_lines],
+            [4, 4, 4, 4],
+            anchor_times,
+            line_ends=anchor_ends,
+            lrc_offset=0.0,
+            frame_s=0.02,
+            total_frames=2000,
+            duration=40.0,
+            band_slack_s=2.5,
+        )
+        # Token layout: [STAR0, L0(4), STAR1, L1(4), STAR2, L2(4), STAR3, L3(4), STAR4]
+        l0_band = bands[1]
+        l1_band = bands[6]
+        l3_band = bands[16]
+        self.assertLess(l0_band[1] * 0.02, 22.0)  # L0 stays tightly banded around ~18s
+        self.assertLessEqual(l1_band[0] * 0.02, 16.0)  # L1 can start right after L0
+        self.assertGreaterEqual(l1_band[1] * 0.02, 30.0)  # L1 spans all the way to L3 + slack
+        self.assertGreaterEqual(l3_band[0] * 0.02, 25.0)  # L3 stays tightly banded around ~27.8s
+
 
 class EncodingAndWorkerTests(unittest.TestCase):
     def test_encode_stem_m4a_atomic_and_playable(self) -> None:
@@ -560,7 +1067,8 @@ class EncodingAndWorkerTests(unittest.TestCase):
                 self.assertTrue((out_dir / fname).is_file(), f"Missing {fname}")
 
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual(manifest["version"], 1)
+            self.assertEqual(KARAOKE_VERSION, 2)
+            self.assertEqual(manifest["version"], KARAOKE_VERSION)
             self.assertEqual(manifest["track_id"], "test-123")
             self.assertEqual(manifest["source_binding"]["size"], len(b"fake-input-bytes"))
             self.assertEqual(manifest["lyrics_source"], "karaoke-ref-aligned")

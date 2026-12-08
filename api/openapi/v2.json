@@ -7455,6 +7455,86 @@
         "title": "KaraokeBatchStatusResponse",
         "type": "object"
       },
+      "KaraokeLibraryEntry": {
+        "description": "Prepared Karaoke track enriched with canonical Track metadata for the Karaoke Hub.",
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "lyrics_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lyrics Source"
+          },
+          "pitch_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokePitchSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          },
+          "word_alignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeWordAlignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "track"
+        ],
+        "title": "KaraokeLibraryEntry",
+        "type": "object"
+      },
+      "KaraokeLibraryResponse": {
+        "description": "All prepared Karaoke tracks sorted newest prepared_at first.",
+        "properties": {
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/KaraokeLibraryEntry"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "title": "KaraokeLibraryResponse",
+        "type": "object"
+      },
       "KaraokeLyricsData": {
         "description": "Vocal-stem-aligned lyrics payload served to the karaoke stage.",
         "properties": {
@@ -18073,6 +18153,53 @@
           }
         ],
         "summary": "Karaoke Global Events",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/library": {
+      "get": {
+        "description": "Return all prepared Karaoke tracks enriched with canonical Track metadata, sorted newest prepared_at first.",
+        "operationId": "list_karaoke_library_api_karaoke_library_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeLibraryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "List Karaoke Library",
         "tags": [
           "karaoke"
         ]

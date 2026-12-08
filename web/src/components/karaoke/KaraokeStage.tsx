@@ -225,7 +225,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     const engine = engineRef.current;
     if (!engine) return;
     if (!payload) {
-      engine.pause();
+      engine.unload();
       scorerRef.current = null;
       return;
     }
@@ -299,6 +299,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
       }
 
       // 1. Canvas Pitch Highway (60fps)
+      const liveSnap = scorer.getSnapshot();
       highwayRef.current?.renderFrame(
         {
           timeSec: t,
@@ -311,6 +312,10 @@ export default function KaraokeStage({ track }: { track: Track }) {
           hitNow: evalResult.hitNow,
           goldenNow: evalResult.goldenNow,
           octaveTolerant: octaveTolerantRef.current,
+          combo: liveSnap.combo,
+          multiplier: liveSnap.multiplier,
+          notesHit: liveSnap.notesHit,
+          goldenHits: liveSnap.goldenHits,
         },
         scorer,
       );
@@ -1058,8 +1063,17 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
       {/* Main Stage: SingStar Pitch Highway + Word-Synced Lyrics */}
       <div className={styles.stageMain}>
-        <PitchHighway ref={highwayRef} pitch={payload.pitch} />
-        <KaraokeLyrics ref={lyricsRef} lyrics={payload.lyrics} onSeek={handleSeek} />
+        <PitchHighway
+          key={`${payload.track_id}:${payload.prepared_at ?? "live"}`}
+          ref={highwayRef}
+          pitch={payload.pitch}
+        />
+        <KaraokeLyrics
+          key={`${payload.track_id}:${payload.prepared_at ?? "live"}`}
+          ref={lyricsRef}
+          lyrics={payload.lyrics}
+          onSeek={handleSeek}
+        />
       </div>
 
       {/* Bottom Transport & Guide-Vocals Mixer */}

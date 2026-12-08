@@ -59,6 +59,7 @@ const iconStub = moduleUrl(`
   export const ShuffleIcon = Icon;
   export const QueueIcon = Icon;
   export const ChevronDownIcon = Icon;
+  export const MicrophoneIcon = Icon;
 `);
 
 const stubs = {

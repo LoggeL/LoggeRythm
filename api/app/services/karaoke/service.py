@@ -16,6 +16,7 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -24,20 +25,25 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from ...config import (
     KARAOKE_SEPARATION_OVERLAP,
     KARAOKE_THREADS,
     KARAOKE_TIMEOUT_SEC,
 )
-from ...db.models import StoredLyrics
+from ...db.models import Like, Play, PlaylistTrack, StoredLyrics, StoredTrack
 from ...db.session import SessionLocal
 from ...schemas.karaoke import (
     KaraokeBatchStatusResponse,
+    KaraokeLibraryEntry,
+    KaraokeLibraryResponse,
     KaraokeLyricsData,
     KaraokePayloadResponse,
     KaraokePitchData,
@@ -49,6 +55,7 @@ from ...schemas.karaoke import (
     KaraokeTimings,
     KaraokeWordAlignment,
 )
+from ...schemas.track import ArtistRef, Track, load_artists
 from .. import storage
 from . import KARAOKE_VERSION, bus
 
@@ -363,8 +370,16 @@ def get_batch_status(track_ids: list[str]) -> KaraokeBatchStatusResponse:
     )
 
 
-def list_ready_track_ids() -> list[str]:
-    """Scan ``{storage_dir}/karaoke/*/manifest.json`` and return sorted valid ready track IDs."""
+_DB_CHUNK_SIZE = 500
+
+
+def _scan_ready_manifests() -> list[tuple[str, dict[str, Any]]]:
+    """Scan ``{storage_dir}/karaoke/*/manifest.json`` for valid ready tracks.
+
+    Active (queued/preparing/failed) jobs are excluded; corrupt or incomplete
+    on-disk cache directories are logged loudly and skipped so one broken entry
+    cannot take down bulk library or badge queries.
+    """
     root = karaoke_root_dir()
     if not root.is_dir():
         return []
@@ -376,7 +391,7 @@ def list_ready_track_ids() -> list[str]:
             if not job.cancelled and job.status.status in ("queued", "preparing", "failed")
         }
 
-    ready: list[str] = []
+    ready: list[tuple[str, dict[str, Any]]] = []
     for entry in root.iterdir():
         if not entry.is_dir():
             continue
@@ -395,9 +410,332 @@ def list_ready_track_ids() -> list[str]:
             logger.error("Skipping corrupt karaoke cache entry %s during ready scan: %s", tid, exc)
             continue
         if manifest is not None:
-            ready.append(tid)
-    ready.sort()
+            ready.append((tid, manifest))
     return ready
+
+
+def list_ready_track_ids() -> list[str]:
+    """Scan ``{storage_dir}/karaoke/*/manifest.json`` and return sorted valid ready track IDs."""
+    return sorted(tid for tid, _ in _scan_ready_manifests())
+
+
+def _first_non_empty_str(*values: Any) -> str:
+    for value in values:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped:
+                return stripped
+        elif isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
+    return ""
+
+
+def _first_positive_int(*values: Any) -> int:
+    for value in values:
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(parsed):
+            continue
+        rounded = int(round(parsed))
+        if rounded > 0:
+            return rounded
+    return 0
+
+
+def _first_finite_float(*values: Any) -> float | None:
+    for value in values:
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(parsed):
+            return parsed
+    return None
+
+
+def _prepared_at_sort_key(entry: KaraokeLibraryEntry) -> tuple[int, float, str]:
+    raw = entry.prepared_at
+    if isinstance(raw, str) and raw.strip():
+        text = raw.strip()
+        iso = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
+        try:
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return (0, -dt.timestamp(), entry.track.id)
+        except ValueError:
+            return (1, 0.0, entry.track.id)
+    return (2, 0.0, entry.track.id)
+
+
+def _load_track_metadata_rows(
+    db: Session,
+    track_ids: list[str],
+) -> tuple[
+    dict[str, StoredTrack],
+    dict[str, Play],
+    dict[str, Like],
+    dict[str, PlaylistTrack],
+]:
+    stored_by_id: dict[str, StoredTrack] = {}
+    play_by_id: dict[str, Play] = {}
+    like_by_id: dict[str, Like] = {}
+    playlist_by_id: dict[str, PlaylistTrack] = {}
+
+    for start in range(0, len(track_ids), _DB_CHUNK_SIZE):
+        chunk = track_ids[start : start + _DB_CHUNK_SIZE]
+        for row in db.scalars(select(StoredTrack).where(StoredTrack.deezer_id.in_(chunk))):
+            stored_by_id[row.deezer_id] = row
+
+        latest_play_ids = (
+            select(func.max(Play.id))
+            .where(Play.deezer_id.in_(chunk))
+            .group_by(Play.deezer_id)
+        )
+        for row in db.scalars(select(Play).where(Play.id.in_(latest_play_ids))):
+            play_by_id[row.deezer_id] = row
+
+        latest_like_ids = (
+            select(func.max(Like.id))
+            .where(Like.deezer_id.in_(chunk))
+            .group_by(Like.deezer_id)
+        )
+        for row in db.scalars(select(Like).where(Like.id.in_(latest_like_ids))):
+            like_by_id[row.deezer_id] = row
+
+        latest_pl_ids = (
+            select(func.max(PlaylistTrack.id))
+            .where(PlaylistTrack.deezer_id.in_(chunk))
+            .group_by(PlaylistTrack.deezer_id)
+        )
+        for row in db.scalars(select(PlaylistTrack).where(PlaylistTrack.id.in_(latest_pl_ids))):
+            playlist_by_id[row.deezer_id] = row
+
+    return stored_by_id, play_by_id, like_by_id, playlist_by_id
+
+
+def _hydrate_library_track(
+    track_id: str,
+    *,
+    stored: StoredTrack | None,
+    sidecar: dict[str, Any] | None,
+    play: Play | None,
+    like: Like | None,
+    playlist_track: PlaylistTrack | None,
+    manifest_duration_s: float | None,
+) -> Track:
+    meta = sidecar if isinstance(sidecar, dict) else {}
+    title = _first_non_empty_str(
+        stored.title if stored is not None else None,
+        meta.get("title"),
+        play.title if play is not None else None,
+        like.title if like is not None else None,
+        playlist_track.title if playlist_track is not None else None,
+    )
+    artist = _first_non_empty_str(
+        stored.artist if stored is not None else None,
+        meta.get("artist"),
+        play.artist if play is not None else None,
+        like.artist if like is not None else None,
+        playlist_track.artist if playlist_track is not None else None,
+    )
+    artist_id = _first_non_empty_str(
+        meta.get("artist_id"),
+        play.artist_id if play is not None else None,
+    )
+
+    artists: list[ArtistRef] = []
+    fallback_artists: list[ArtistRef] = []
+    for raw_artists in (
+        play.artists_json if play is not None else None,
+        like.artists_json if like is not None else None,
+        playlist_track.artists_json if playlist_track is not None else None,
+    ):
+        parsed = load_artists(raw_artists)
+        if not parsed:
+            continue
+        if not fallback_artists:
+            fallback_artists = parsed
+        if any(str(ref.id or "").strip() for ref in parsed):
+            artists = parsed
+            break
+    if not artists:
+        artists = fallback_artists
+    if not artist_id and artists:
+        artist_id = _first_non_empty_str(artists[0].id)
+    if not artists and artist:
+        artists = load_artists(None, fallback_name=artist, fallback_id=artist_id)
+
+    album = _first_non_empty_str(
+        stored.album if stored is not None else None,
+        meta.get("album"),
+        play.album if play is not None else None,
+        like.album if like is not None else None,
+        playlist_track.album if playlist_track is not None else None,
+    )
+    album_id = _first_non_empty_str(
+        meta.get("album_id"),
+        play.album_id if play is not None else None,
+        like.album_id if like is not None else None,
+        playlist_track.album_id if playlist_track is not None else None,
+    )
+    cover = _first_non_empty_str(
+        stored.cover_url if stored is not None else None,
+        meta.get("cover"),
+        play.cover_url if play is not None else None,
+        like.cover_url if like is not None else None,
+        playlist_track.cover_url if playlist_track is not None else None,
+    )
+    duration_sec = _first_positive_int(
+        stored.duration_sec if stored is not None else None,
+        meta.get("duration_sec"),
+        play.duration_sec if play is not None else None,
+        like.duration_sec if like is not None else None,
+        playlist_track.duration_sec if playlist_track is not None else None,
+        manifest_duration_s,
+    )
+    isrc = _first_non_empty_str(
+        meta.get("isrc"),
+        like.isrc if like is not None else None,
+        playlist_track.isrc if playlist_track is not None else None,
+    )
+    loudness_gain_db = _first_finite_float(
+        stored.loudness_gain_db if stored is not None else None,
+        meta.get("loudness_gain_db"),
+        like.loudness_gain_db if like is not None else None,
+        playlist_track.loudness_gain_db if playlist_track is not None else None,
+    )
+    loudness_lufs = _first_finite_float(
+        stored.loudness_lufs if stored is not None else None,
+        meta.get("loudness_lufs"),
+    )
+    loudness_peak = _first_finite_float(
+        stored.loudness_peak if stored is not None else None,
+        meta.get("loudness_peak"),
+    )
+    bpm = _first_finite_float(
+        stored.bpm if stored is not None else None,
+        meta.get("bpm"),
+    )
+    return Track(
+        id=track_id,
+        title=title,
+        artist=artist,
+        artist_id=artist_id,
+        artists=artists,
+        album=album,
+        album_id=album_id,
+        cover=cover,
+        duration_sec=duration_sec,
+        isrc=isrc,
+        loudness_gain_db=loudness_gain_db,
+        loudness_lufs=loudness_lufs,
+        loudness_peak=loudness_peak,
+        bpm=bpm,
+    )
+
+
+def list_library(*, db: Session | None = None) -> KaraokeLibraryResponse:
+    """Return all prepared Karaoke tracks enriched with canonical ``Track`` metadata.
+
+    Sorted newest ``prepared_at`` first (deterministic tie-break by ``track.id``).
+    """
+    ready_manifests = _scan_ready_manifests()
+    if not ready_manifests:
+        return KaraokeLibraryResponse(tracks=[])
+
+    parsed_manifests: list[
+        tuple[
+            str,
+            str | None,
+            float | None,
+            str | None,
+            KaraokeWordAlignment | None,
+            KaraokePitchSummary | None,
+        ]
+    ] = []
+    for tid, manifest in ready_manifests:
+        try:
+            status_obj = _status_from_manifest(tid, manifest)
+        except KaraokeCorruptCacheError as exc:
+            logger.error(
+                "Skipping karaoke cache entry %s with invalid manifest schema during library scan: %s",
+                tid,
+                exc,
+            )
+            continue
+        parsed_manifests.append(
+            (
+                tid,
+                status_obj.prepared_at,
+                status_obj.duration_s,
+                status_obj.lyrics_source,
+                status_obj.word_alignment,
+                status_obj.pitch_summary,
+            )
+        )
+
+    if not parsed_manifests:
+        return KaraokeLibraryResponse(tracks=[])
+
+    track_ids = [item[0] for item in parsed_manifests]
+    if db is not None:
+        stored_by_id, play_by_id, like_by_id, playlist_by_id = _load_track_metadata_rows(
+            db, track_ids
+        )
+    else:
+        with SessionLocal() as session:
+            stored_by_id, play_by_id, like_by_id, playlist_by_id = _load_track_metadata_rows(
+                session, track_ids
+            )
+
+    entries: list[KaraokeLibraryEntry] = []
+    for (
+        tid,
+        prepared_at,
+        duration_s,
+        lyrics_source,
+        word_alignment,
+        pitch_summary,
+    ) in parsed_manifests:
+        sidecar: dict[str, Any] | None = None
+        try:
+            sidecar = storage.get_meta(tid)
+        except (ValueError, OSError) as exc:
+            logger.error(
+                "Failed to read sidecar metadata for karaoke track %s during library scan: %s",
+                tid,
+                exc,
+            )
+
+        track = _hydrate_library_track(
+            tid,
+            stored=stored_by_id.get(tid),
+            sidecar=sidecar,
+            play=play_by_id.get(tid),
+            like=like_by_id.get(tid),
+            playlist_track=playlist_by_id.get(tid),
+            manifest_duration_s=duration_s,
+        )
+        entries.append(
+            KaraokeLibraryEntry(
+                track=track,
+                prepared_at=prepared_at,
+                duration_s=duration_s,
+                lyrics_source=lyrics_source,
+                word_alignment=word_alignment,
+                pitch_summary=pitch_summary,
+            )
+        )
+
+    entries.sort(key=_prepared_at_sort_key)
+    return KaraokeLibraryResponse(tracks=entries)
 
 
 def get_active_snapshot() -> dict[str, Any]:

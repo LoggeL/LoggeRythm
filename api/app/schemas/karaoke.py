@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .track import Track
+
 KaraokeStatus = Literal["not_prepared", "queued", "preparing", "ready", "failed"]
 KaraokeStage = Literal[
     "idle",
@@ -109,6 +111,23 @@ class KaraokeReadyListResponse(BaseModel):
     """Sorted list of track IDs currently cached and ready for Karaoke playback."""
 
     track_ids: list[str] = Field(default_factory=list)
+
+
+class KaraokeLibraryEntry(BaseModel):
+    """Prepared Karaoke track enriched with canonical Track metadata for the Karaoke Hub."""
+
+    track: Track
+    prepared_at: str | None = None
+    duration_s: float | None = None
+    lyrics_source: str | None = None
+    word_alignment: KaraokeWordAlignment | None = None
+    pitch_summary: KaraokePitchSummary | None = None
+
+
+class KaraokeLibraryResponse(BaseModel):
+    """All prepared Karaoke tracks sorted newest prepared_at first."""
+
+    tracks: list[KaraokeLibraryEntry] = Field(default_factory=list)
 
 
 class KaraokeLyricsWord(BaseModel):

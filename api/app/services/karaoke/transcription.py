@@ -1,25 +1,28 @@
 """Vocal-stem karaoke transcription and LRC-banded forced lyrics alignment.
 
 Operates strictly on the isolated vocal stem (16 kHz mono float32) in memory:
-1. Energy/RMS VAD detects voiced intervals and packs them into contiguous
-   Whisper-friendly chunks with an exact timestamp remapping table (eliminating
-   instrumental hallucinations and shrinking upload/inference time).
+1. Hardened energy/RMS VAD detects voiced intervals (filtering short bleed
+   blips and low-energy noise windows before merging) and packs them into
+   contiguous Whisper-friendly chunks with an exact timestamp remapping table.
 2. Reference-first LRCLIB lookup supports BOTH ``syncedLyrics`` and
-   ``plainLyrics`` (fixing the plain-lyrics dead-end).
+   ``plainLyrics`` (fixing the plain-lyrics dead-end). When ``plainLyrics``
+   has no line timestamps and ``GROQ_API_KEY`` is configured, fast vocal-stem
+   ASR anchors per-line bands before CTC alignment.
 3. When a local CTC aligner is available (``turbo-lyrics`` wav2vec2 or
-   ``torchaudio.pipelines.MMS_FA``), runs **LRC-banded CTC Viterbi** (±6 s
-   search band around synced LRC line timestamps after global offset
-   estimation) so chorus jumps are mathematically prevented.
-4. Otherwise (or when the strict reference gate fails), runs fast ASR on ONLY
-   the VAD-packed isolated vocal stem (Groq Whisper -> local ``faster-whisper``
-   -> local ``openai-whisper``), remaps timestamps onto the original song
-   timeline, snaps word boundaries to vocal RMS energy, and aligns against
-   reference lyrics when available.
+   ``torchaudio.pipelines.MMS_FA`` with 1.0 s chunk context overlap), runs
+   **LRC-banded CTC Viterbi** (±2.75 s tight band, retrying ±5.0 s if needed)
+   with voiced-frame ``STAR`` penalties and parenthetical ad-lib exclusion so
+   chorus-jumping and 1-frame/char line collapses are prevented.
+4. Strict global + per-line quality gate catches any collapsed lines, low-score
+   sections, or LRC drift, falling back cleanly to VAD-packed vocal-stem ASR
+   (Groq Whisper -> local ``faster-whisper`` -> local ``openai-whisper``) with
+   non-monotonic timestamp sanitization and energy-boundary clamping.
 5. Fails loudly with ``KaraokeTranscriptionError`` if no backend is available
    or transcription produces broken output (no silent fallbacks).
 """
 from __future__ import annotations
 
+import bisect
 import logging
 import math
 import os
@@ -41,13 +44,28 @@ log = logging.getLogger(__name__)
 ASR_SR = 16000
 VAD_HOP = 320  # 20 ms frames at 16 kHz
 VAD_FRAME_S = VAD_HOP / ASR_SR
-VAD_THRESHOLD_DB = 32.0
-VAD_FLOOR_DBFS = -55.0
+VAD_THRESHOLD_DB = 25.0
+VAD_FLOOR_DBFS = -52.0
+VAD_MIN_ISLAND_S = 0.12  # minimum contiguous voiced run before bridging pauses (6 frames)
+VAD_MIN_ISLAND_FRAMES = max(1, int(round(VAD_MIN_ISLAND_S / VAD_FRAME_S)))
 VAD_MIN_SILENCE_S = 0.50
-VAD_MIN_REGION_S = 0.12
+VAD_MIN_REGION_S = 0.16
+VAD_REGION_PEAK_DB = 20.0  # post-merge window peak must sit within 20 dB of vocal p95
 VAD_PAD_S = 0.15
 VAD_MAX_CHUNK_S = 29.5
 VAD_GAP_S = 0.40
+
+MMS_CHUNK_S = 30.0
+MMS_CONTEXT_S = 1.0
+MMS_REGION_MARGIN_S = 0.25
+
+STAR_SPEECH_PENALTY = 2.0
+STAR_VOICED_PENALTY = 0.6
+LRC_BAND_SLACK_S = 2.75
+LRC_BAND_RETRY_SLACK_S = 5.0
+WORD_MAX_INTERNAL_SILENCE_S = 0.50
+WORD_MAX_INTERNAL_SILENCE_FRAMES = max(1, int(round(WORD_MAX_INTERNAL_SILENCE_S / VAD_FRAME_S)))
+ASR_MAX_WORD_DUR_S = 2.5
 
 _LRCLIB_UA = {"User-Agent": "LoggeRythm/1.0 (https://github.com/LoggeL/spotifrei)"}
 _LRC_TS_RE = re.compile(r"\[(\d+):(\d{1,2}(?:[.:]\d+)?)\]")
@@ -192,40 +210,92 @@ def to_mono_16k(vocals: np.ndarray, sr: int) -> np.ndarray:
         return np.ascontiguousarray(resample_poly(mono, ASR_SR // g, sr // g), dtype=np.float32)
 
 
-def compute_vad_mask(wav_16k: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(frame_db, voiced_mask)`` at 20 ms hop (320 samples)."""
+def _compute_frame_db(wav_16k: np.ndarray) -> np.ndarray:
+    """Compute per-frame RMS dBFS at 20 ms hop (320 samples)."""
     n_frames = len(wav_16k) // VAD_HOP
     if n_frames == 0:
-        return np.full(1, -120.0, dtype=np.float32), np.zeros(1, dtype=bool)
+        return np.full(1, -120.0, dtype=np.float32)
     frames = wav_16k[: n_frames * VAD_HOP].reshape(n_frames, VAD_HOP)
     rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
-    db = (20.0 * np.log10(rms + 1e-10)).astype(np.float32)
+    return (20.0 * np.log10(rms + 1e-10)).astype(np.float32)
+
+
+def _filter_short_runs(mask: np.ndarray, min_frames: int) -> np.ndarray:
+    """Drop contiguous ``True`` runs shorter than ``min_frames``."""
+    arr = np.asarray(mask, dtype=bool)
+    if arr.size == 0 or min_frames <= 1:
+        return arr.copy()
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], arr.astype(np.int8), [0]))))
+    cleaned = np.zeros_like(arr, dtype=bool)
+    for a, b in zip(edges[0::2], edges[1::2]):
+        if b - a >= min_frames:
+            cleaned[a:b] = True
+    return cleaned
+
+
+def compute_vad_mask(wav_16k: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(frame_db, voiced_mask)`` at 20 ms hop (320 samples).
+
+    Enforces a tight relative threshold (``VAD_THRESHOLD_DB`` below vocal p95)
+    and drops brief bleed blips shorter than ``VAD_MIN_ISLAND_S`` before any
+    pause bridging occurs.
+    """
+    db = _compute_frame_db(wav_16k)
+    if len(wav_16k) // VAD_HOP == 0:
+        return db, np.zeros(1, dtype=bool)
     loud = float(np.percentile(db, 95))
     if loud <= VAD_FLOOR_DBFS:
-        return db, np.zeros(n_frames, dtype=bool)
+        return db, np.zeros(len(db), dtype=bool)
     thresh = max(loud - VAD_THRESHOLD_DB, VAD_FLOOR_DBFS)
-    return db, db > thresh
+    raw_mask = db > thresh
+    return db, _filter_short_runs(raw_mask, VAD_MIN_ISLAND_FRAMES)
 
 
-def find_voiced_regions(wav_16k: np.ndarray, mask: np.ndarray | None = None) -> list[tuple[float, float]]:
-    """Detect voiced intervals ``[(start_s, end_s), ...]`` on a vocal stem."""
+def find_voiced_regions(
+    wav_16k: np.ndarray,
+    mask: np.ndarray | None = None,
+    frame_db: np.ndarray | None = None,
+) -> list[tuple[float, float]]:
+    """Detect voiced intervals ``[(start_s, end_s), ...]`` on a vocal stem.
+
+    Requires each raw voiced island to span at least ``VAD_MIN_ISLAND_S``
+    contiguously *before* bridging short pauses, and drops post-merge regions
+    whose peak RMS sits far below the vocal p95 level (noise/bleed guard).
+    """
     if len(wav_16k) == 0:
         return []
     if mask is None:
-        _, mask = compute_vad_mask(wav_16k)
+        frame_db, mask = compute_vad_mask(wav_16k)
+    else:
+        mask = _filter_short_runs(np.asarray(mask, dtype=bool), VAD_MIN_ISLAND_FRAMES)
+        if frame_db is None:
+            frame_db = _compute_frame_db(wav_16k)
+
     duration = len(wav_16k) / ASR_SR
     edges = np.flatnonzero(np.diff(np.concatenate(([0], mask.astype(np.int8), [0]))))
     raw: list[list[float]] = []
     for a, b in zip(edges[0::2], edges[1::2]):
+        if b - a < VAD_MIN_ISLAND_FRAMES:
+            continue
         s, e = float(a) * VAD_FRAME_S, float(b) * VAD_FRAME_S
         if raw and s - raw[-1][1] < VAD_MIN_SILENCE_S:
             raw[-1][1] = e
         else:
             raw.append([s, e])
+
+    loud = float(np.percentile(frame_db, 95)) if frame_db.size > 0 else -120.0
+    check_peak = loud > VAD_FLOOR_DBFS and frame_db.size > 0
+    min_region_peak_db = max(loud - VAD_REGION_PEAK_DB, VAD_FLOOR_DBFS)
+
     out: list[tuple[float, float]] = []
     for s, e in raw:
         if e - s < VAD_MIN_REGION_S:
             continue
+        if check_peak:
+            fa = max(0, min(len(frame_db) - 1, int(math.floor(s / VAD_FRAME_S))))
+            fb = max(fa + 1, min(len(frame_db), int(math.ceil(e / VAD_FRAME_S))))
+            if float(np.max(frame_db[fa:fb])) < min_region_peak_db:
+                continue
         ps, pe = max(0.0, s - VAD_PAD_S), min(duration, e + VAD_PAD_S)
         if out and ps <= out[-1][1]:
             out[-1] = (out[-1][0], max(out[-1][1], pe))
@@ -311,6 +381,49 @@ def _normalize_word(word: str) -> str:
     folded = word.translate(_MMS_CHAR_FOLDS)
     decomposed = unicodedata.normalize("NFKD", folded.casefold())
     return "".join(ch for ch in decomposed if ch.isalnum() and not unicodedata.combining(ch))
+
+
+def _mark_parenthetical_words(words: list[str]) -> list[bool]:
+    """Identify parenthetical ad-lib tokens inside ``(...)`` or ``[...]``.
+
+    When a line mixes sung core words with parenthetical backing ad-libs such
+    as ``"Wir sind 'ne Schande für die Menschheit (Oh, shit)"``, returns
+    ``True`` for ``"(Oh,"`` and ``"shit)"`` so CTC aligns only the sung core
+    and interpolates ad-lib timestamps smoothly. If an *entire* line consists
+    of parenthetical text (e.g. a backing chorus line ``"(Ooh, yeah)"``), keeps
+    all words active (returns all ``False``) so the line still aligns.
+    """
+    flags: list[bool] = []
+    paren_depth = 0
+    bracket_depth = 0
+    has_core_alnum = False
+    for w in words:
+        word_core_alnum = False
+        word_any_alnum = False
+        for ch in w:
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")":
+                paren_depth = max(0, paren_depth - 1)
+            elif ch == "[":
+                bracket_depth += 1
+            elif ch == "]":
+                bracket_depth = max(0, bracket_depth - 1)
+            elif ch.isalnum():
+                word_any_alnum = True
+                if paren_depth == 0 and bracket_depth == 0:
+                    word_core_alnum = True
+        if word_core_alnum:
+            has_core_alnum = True
+            flags.append(False)
+        elif word_any_alnum:
+            flags.append(True)
+        else:
+            # Pure punctuation token outside or inside parens
+            flags.append(paren_depth > 0 or bracket_depth > 0)
+    if not has_core_alnum:
+        return [False] * len(words)
+    return flags
 
 
 def _mms_tokens(
@@ -519,12 +632,20 @@ def banded_ctc_align(
     tokens: list[int],
     blank: int,
     token_bands: list[tuple[int, int]] | None = None,
+    *,
+    voiced_frames: np.ndarray | None = None,
+    star_speech_penalty: float = STAR_SPEECH_PENALTY,
+    star_voiced_penalty: float = STAR_VOICED_PENALTY,
 ) -> list[tuple[int, int, float]] | None:
     """Viterbi CTC alignment with optional per-token frame bands ``[(lo, hi), ...]``.
 
-    When ``token_bands`` is provided (derived from synced LRC line timestamps
-    ±6 s), each character token can ONLY be entered or held inside its band,
-    mathematically eliminating chorus-jumping on repetitive songs.
+    When ``token_bands`` is provided (derived from synced LRC or ASR-anchored
+    line timestamps), each character token can ONLY be entered or held inside
+    its band, mathematically eliminating chorus-jumping on repetitive songs.
+
+    ``STAR`` wildcard transitions are penalized on active speech / voiced frames
+    so Viterbi cannot skip entire sung lines for free and cram characters at
+    1 frame/char into a noise gap.
 
     Returns ``[(start_frame, end_frame_excl, mean_prob), ...]`` per token, or
     ``None`` when no valid path exists.
@@ -537,10 +658,17 @@ def banded_ctc_align(
         return None
 
     NEG = np.float32(-1e30)
-    star_row = logp.max(axis=1)
     is_star = toks == STAR
     safe = np.where(is_star, 0, toks)
     blank_lp = logp[:, blank]
+
+    p_blank = np.exp(np.clip(blank_lp, -20.0, 0.0))
+    p_speech = np.clip(1.0 - p_blank, 0.0, 1.0)
+    star_row = (logp.max(axis=1) - np.float32(star_speech_penalty) * p_speech).astype(np.float32)
+    if voiced_frames is not None and star_voiced_penalty > 0.0:
+        vf = np.asarray(voiced_frames, dtype=np.float32)
+        if vf.shape == (T,):
+            star_row = star_row - np.float32(star_voiced_penalty) * vf
 
     if token_bands is not None:
         band_lo = np.array([max(0, lo) for lo, _ in token_bands], dtype=np.int32)
@@ -567,7 +695,8 @@ def banded_ctc_align(
     for t in range(1, T):
         row = logp[t]
         emit = np.where(is_star, star_row[t], row[safe])
-        hold = dp + np.maximum(emit, blank_lp[t])
+        hold_emit = np.where(is_star, star_row[t], np.maximum(emit, blank_lp[t]))
+        hold = dp + hold_emit
         prev = np.empty_like(dp)
         prev[0] = pre
         prev[1:] = dp[:-1]
@@ -617,6 +746,322 @@ def banded_ctc_align(
     return spans
 
 
+def _compute_mms_fa_emissions(
+    wav_16k: np.ndarray,
+    regions: list[tuple[float, float]],
+    *,
+    threads: int = 8,
+    chunk_s: float = MMS_CHUNK_S,
+    context_s: float = MMS_CONTEXT_S,
+) -> tuple[np.ndarray, float, int, dict[str, int]] | None:
+    """Compute song-level ``MMS_FA`` log-probabilities over voiced regions.
+
+    Processes long voiced regions in ``chunk_s`` (30 s) core windows padded with
+    ``context_s`` (1.0 s) on both sides before invoking ``fa_model``, then drops
+    context frames before writing into the output matrix so words straddling
+    30 s / 60 s / 90 s chunk boundaries are never severed.
+    """
+    import torch
+    import torchaudio
+
+    if not hasattr(torchaudio.pipelines, "MMS_FA"):
+        return None
+
+    duration = len(wav_16k) / ASR_SR
+    bundle = torchaudio.pipelines.MMS_FA
+    torch.set_num_threads(int(threads))
+    # with_star=False returns 28-class log-probs matching get_dict(star=None);
+    # the default with_star=True appends a 29th 0.0 column that halves every
+    # probability after log_softmax!
+    fa_model = bundle.get_model(with_star=False)
+    fa_model.eval()
+    labels = bundle.get_dict(star=None)
+    blank_id = int(labels.get("-", 0))
+
+    total_frames = int(math.ceil(duration / 0.02)) + 1
+    merged: list[list[float]] = []
+    for s, e in regions:
+        ps = max(0.0, s - MMS_REGION_MARGIN_S)
+        pe = min(duration, e + MMS_REGION_MARGIN_S)
+        if merged and ps - merged[-1][1] < 2.0:
+            merged[-1][1] = max(merged[-1][1], pe)
+        else:
+            merged.append([ps, pe])
+
+    out_logp: np.ndarray | None = None
+    use_bf16 = _cpu_has_bf16()
+    core_win = max(1600, int(round(chunk_s * ASR_SR)))
+    ctx_samples = max(0, int(round(context_s * ASR_SR)))
+    min_tail = int(round(2.0 * ASR_SR))
+
+    with torch.inference_mode():
+        for s, e in merged:
+            a = max(0, min(len(wav_16k), int(round(s * ASR_SR))))
+            b = max(a, min(len(wav_16k), int(round(e * ASR_SR))))
+            if b - a < 400:
+                continue
+            core_start = a
+            while core_start < b:
+                core_end = min(b, core_start + core_win)
+                if 0 < b - core_end < min_tail:
+                    core_end = b
+                if core_end - core_start < 400:
+                    break
+                in_start = max(0, core_start - ctx_samples)
+                in_end = min(len(wav_16k), core_end + ctx_samples)
+                sub = wav_16k[in_start:in_end]
+                if len(sub) < 400:
+                    break
+                t_sub = torch.from_numpy(sub).unsqueeze(0)
+                if use_bf16:
+                    with torch.autocast("cpu", dtype=torch.bfloat16):
+                        em_t, _ = fa_model(t_sub)
+                else:
+                    em_t, _ = fa_model(t_sub)
+                if em_t.shape[-1] != len(labels):
+                    raise RuntimeError(
+                        f"MMS_FA emission class count {em_t.shape[-1]} != vocab size {len(labels)}"
+                    )
+                lp = torch.log_softmax(em_t.float(), dim=-1)[0].numpy()
+                if out_logp is None:
+                    out_logp = np.full((total_frames, lp.shape[1]), -1e4, dtype=np.float32)
+                    out_logp[:, blank_id] = 0.0
+
+                in_start_s = in_start / ASR_SR
+                in_dur_s = len(sub) / ASR_SR
+                sub_fs = in_dur_s / max(1, len(lp))
+                core_start_s = core_start / ASR_SR
+                core_end_s = core_end / ASR_SR
+                f0 = max(0, int(round(core_start_s / 0.02)))
+                f1 = min(total_frames, int(round(core_end_s / 0.02)))
+                if f1 > f0:
+                    idx = np.clip(
+                        np.round((np.arange(f0, f1) * 0.02 - in_start_s) / sub_fs).astype(int),
+                        0,
+                        len(lp) - 1,
+                    )
+                    out_logp[f0:f1] = lp[idx]
+                core_start = core_end
+
+    if out_logp is None:
+        return None
+    return out_logp, 0.02, blank_id, labels
+
+
+def _evaluate_ctc_gate(
+    lines_words: list[list[dict[str, Any]]],
+    mask: np.ndarray,
+    *,
+    ref_line_times: list[float | None] | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """Strict global + per-line sanity gate for CTC forced alignment.
+
+    Catches both song-level failures and localized catastrophes (1-frame/char
+    collapsed lines, runs of low-confidence lines, or synced LRC/anchor drift).
+    """
+    flat = [w for ws in lines_words for w in ws]
+    scores = [float(w["score"]) for w in flat if w.get("score") is not None]
+    if not flat or not scores:
+        return False, {"reason": "empty"}
+
+    arr_scores = np.asarray(scores, dtype=np.float64)
+    mean_score = float(arr_scores.mean())
+    low_frac = float((arr_scores < 0.25).mean())
+
+    voiced_time = word_time = 0.0
+    covered = np.zeros(len(mask), dtype=bool)
+    for w in flat:
+        if w.get("parenthetical"):
+            continue
+        a = max(0, int(w["t"] / VAD_FRAME_S))
+        b = min(len(mask), max(a + 1, int(math.ceil(w["end"] / VAD_FRAME_S))))
+        seg = mask[a:b]
+        voiced_time += float(seg.sum())
+        word_time += float(seg.size)
+    for ws in lines_words:
+        if ws:
+            a = max(0, int(ws[0]["t"] / VAD_FRAME_S))
+            b = min(len(mask), int(math.ceil(ws[-1]["end"] / VAD_FRAME_S)))
+            covered[a:b] = True
+
+    voiced_frac = voiced_time / word_time if word_time > 0 else 0.0
+    total_voiced = float(mask.sum()) or 1.0
+    unaligned_voiced = float((mask & ~covered).sum()) / total_voiced
+
+    # Per-line collapse & local confidence inspection.
+    multi_word_lines = 0
+    collapsed_lines = 0
+    severe_collapsed_lines = 0
+    line_scores: list[float] = []
+    consec_low = 0
+    max_consec_low = 0
+
+    for ws in lines_words:
+        core_ws = [w for w in ws if w.get("score") is not None]
+        if not core_ws:
+            continue
+        l_score = float(np.mean([float(w["score"]) for w in core_ws]))
+        line_scores.append(l_score)
+        if l_score < 0.35:
+            consec_low += 1
+            if consec_low > max_consec_low:
+                max_consec_low = consec_low
+        else:
+            consec_low = 0
+
+        if len(core_ws) >= 4:
+            multi_word_lines += 1
+            line_dur = max(0.0, float(core_ws[-1]["end"]) - float(core_ws[0]["t"]))
+            sec_per_word = line_dur / len(core_ws)
+            total_chars = sum(len(_normalize_word(str(w["text"]))) for w in core_ws)
+            sec_per_char = line_dur / max(1, total_chars)
+            is_collapsed = sec_per_word < 0.14 or (
+                total_chars >= 12
+                and sec_per_char < 0.045
+                and (sec_per_char < 0.038 or sec_per_word < 0.18 or l_score < 0.60)
+            )
+            is_severe = (total_chars >= 12 and sec_per_char < 0.032) or (
+                sec_per_word < 0.12 and l_score < 0.50
+            )
+            if is_collapsed:
+                collapsed_lines += 1
+            if is_severe:
+                severe_collapsed_lines += 1
+
+    bad_score_lines = sum(1 for sc in line_scores if sc < 0.30)
+    bad_score_frac = bad_score_lines / max(1, len(line_scores))
+    collapse_frac = collapsed_lines / max(1, multi_word_lines)
+
+    collapse_failed = (
+        severe_collapsed_lines >= 1
+        or collapsed_lines >= 2
+        or (0 < multi_word_lines <= 10 and collapsed_lines >= 1)
+        or (multi_word_lines > 0 and collapse_frac > 0.06)
+    )
+    local_score_failed = (
+        bad_score_frac > 0.08
+        or (len(line_scores) >= 10 and bad_score_lines >= 4)
+        or (len(line_scores) >= 4 and max_consec_low >= 3)
+    )
+
+    lrc_med_dev = 0.0
+    lrc_p90_dev = 0.0
+    lrc_within_2s = 1.0
+    lrc_wild_frac = 0.0
+    lrc_failed = False
+    if ref_line_times:
+        pairs = [
+            (ws[0]["t"], lt)
+            for ws, lt in zip(lines_words, ref_line_times)
+            if ws and lt is not None
+        ]
+        if len(pairs) >= 3:
+            diffs = np.array([a - b for a, b in pairs], dtype=np.float64)
+            med_off = float(np.median(diffs))
+            dev = np.abs(diffs - med_off)
+            lrc_med_dev = float(np.median(dev))
+            lrc_p90_dev = float(np.percentile(dev, 90))
+            lrc_within_2s = float((dev <= 2.0).mean())
+            lrc_wild_frac = float((dev > 3.0).mean())
+            if (
+                lrc_med_dev > 1.2
+                or lrc_within_2s < 0.80
+                or lrc_p90_dev > 3.0
+                or lrc_wild_frac > 0.10
+            ):
+                lrc_failed = True
+
+    passed = (
+        mean_score >= 0.55
+        and low_frac <= 0.18
+        and voiced_frac >= 0.70
+        and unaligned_voiced <= 0.42
+        and not collapse_failed
+        and not local_score_failed
+        and not lrc_failed
+    )
+    metrics = {
+        "mean_score": mean_score,
+        "low_frac": low_frac,
+        "voiced_frac": voiced_frac,
+        "unaligned_voiced": unaligned_voiced,
+        "collapsed_lines": collapsed_lines,
+        "severe_collapsed_lines": severe_collapsed_lines,
+        "bad_score_lines": bad_score_lines,
+        "max_consec_low": max_consec_low,
+        "lrc_med_dev": lrc_med_dev,
+        "lrc_p90_dev": lrc_p90_dev,
+        "lrc_wild_frac": lrc_wild_frac,
+    }
+    return passed, metrics
+
+
+def _build_line_bands(
+    line_words: list[list[str]],
+    line_tok_counts: list[int],
+    line_times: list[float | None],
+    *,
+    line_ends: list[float | None] | None,
+    lrc_offset: float,
+    frame_s: float,
+    total_frames: int,
+    duration: float,
+    band_slack_s: float,
+) -> list[tuple[int, int]]:
+    """Construct per-token frame bands ``[(lo, hi), ...]`` including ``STAR`` separators.
+
+    Entries in ``line_times`` may be ``None`` for lines that had no direct ASR
+    match (e.g. a skipped repeated chorus); those lines inherit the full gap
+    between their nearest surrounding matched anchors so CTC can align them
+    freely without bogus interpolated constraints.
+    """
+    bands: list[tuple[int, int]] = [(0, total_frames)]
+    n_lines = len(line_words)
+
+    def _prev_anchor_time(idx: int) -> float:
+        for k in range(idx - 1, -1, -1):
+            lt = line_times[k]
+            if lt is not None:
+                return lt + lrc_offset
+        return 0.0
+
+    def _next_anchor_time(idx: int) -> float:
+        for k in range(idx + 1, n_lines):
+            lt = line_times[k]
+            if lt is not None:
+                return lt + lrc_offset
+        return duration
+
+    for idx, (words, n_toks) in enumerate(zip(line_words, line_tok_counts)):
+        raw_lt = line_times[idx]
+        next_start = _next_anchor_time(idx)
+        if raw_lt is None:
+            lt_start = _prev_anchor_time(idx)
+            lt_end = max(next_start, lt_start + 1.5)
+        else:
+            lt_start = raw_lt + lrc_offset
+            raw_end = line_ends[idx] if (line_ends is not None and idx < len(line_ends)) else None
+            if raw_end is not None:
+                lt_end = max(raw_end + lrc_offset, lt_start + 1.5)
+            else:
+                # Cap a single line's token band so a 25 s instrumental break after a short line
+                # stays inside the trailing STAR token instead of bloating the line band.
+                max_line_span = max(10.0, 1.0 * max(1, len(words)))
+                lt_end = max(min(next_start, lt_start + max_line_span), lt_start + 1.8)
+        lo_f = max(0, int(math.floor((lt_start - band_slack_s) / frame_s)))
+        hi_f = min(total_frames, int(math.ceil((lt_end + band_slack_s) / frame_s)))
+        bands.extend([(lo_f, max(lo_f + 1, hi_f))] * n_toks)
+        # STAR between line idx and line idx+1 spans from this line's start to next matched line + slack.
+        next_hi = (
+            min(total_frames, int(math.ceil((next_start + band_slack_s) / frame_s)))
+            if idx + 1 < n_lines
+            else total_frames
+        )
+        bands.append((lo_f, max(lo_f + 1, next_hi)))
+    bands[-1] = (bands[-1][0], total_frames)
+    return bands
+
+
 def _try_ctc_reference_alignment(
     wav_16k: np.ndarray,
     mask: np.ndarray,
@@ -624,14 +1069,17 @@ def _try_ctc_reference_alignment(
     ref: ReferenceLyrics,
     *,
     threads: int = 8,
-    band_slack_s: float = 6.0,
+    band_slack_s: float = LRC_BAND_SLACK_S,
+    anchor_times: list[float | None] | None = None,
+    anchor_ends: list[float | None] | None = None,
 ) -> dict[str, Any] | None:
     """Attempt LRC-banded CTC forced alignment using ``turbo_lyrics`` or ``torchaudio.pipelines.MMS_FA``.
 
+    Supports synced LRCLIB timestamps (``ref.line_times``) AND ASR-derived
+    pseudo-LRC anchors (``anchor_times`` / ``anchor_ends`` for ``lrclib-plain``).
     Returns a finalized ``lyrics.json`` dict if a CTC aligner is installed AND
-    the aligned output passes the strict quality gate; returns ``None`` if no
-    CTC aligner is available or if the quality gate rejects the alignment (so
-    the caller proceeds to vocal-stem ASR).
+    the aligned output passes the strict global + per-line quality gate; returns
+    ``None`` otherwise so the caller proceeds to vocal-stem ASR.
     """
     duration = len(wav_16k) / ASR_SR
     emissions_logp: np.ndarray | None = None
@@ -660,75 +1108,10 @@ def _try_ctc_reference_alignment(
     # Option B: torchaudio.pipelines.MMS_FA (already ships inside LoggeRythm Docker!)
     if emissions_logp is None:
         try:
-            import torch
-            import torchaudio
-
-            if hasattr(torchaudio.pipelines, "MMS_FA"):
-                bundle = torchaudio.pipelines.MMS_FA
-                torch.set_num_threads(int(threads))
-                # with_star=False returns 28-class log-probs matching get_dict(star=None);
-                # the default with_star=True appends a 29th 0.0 column that halves every
-                # probability after log_softmax!
-                fa_model = bundle.get_model(with_star=False)
-                fa_model.eval()
-                labels = bundle.get_dict(star=None)
-                blank_id = int(labels.get("-", 0))
-
-                # Compute emissions inside voiced regions only (30 s windows).
-                total_frames = int(math.ceil(duration / 0.02)) + 1
-                merged: list[list[float]] = []
-                for s, e in regions:
-                    ps, pe = max(0.0, s - 0.5), min(duration, e + 0.5)
-                    if merged and ps - merged[-1][1] < 2.0:
-                        merged[-1][1] = max(merged[-1][1], pe)
-                    else:
-                        merged.append([ps, pe])
-
-                out_logp: np.ndarray | None = None
-                use_bf16 = _cpu_has_bf16()
-                with torch.inference_mode():
-                    for s, e in merged:
-                        a, b = int(s * ASR_SR), int(e * ASR_SR)
-                        seg = wav_16k[a:b]
-                        if len(seg) < 400:
-                            continue
-                        # Process in <= 30 s chunks to cap peak memory.
-                        win = 30 * ASR_SR
-                        for off in range(0, len(seg), win):
-                            sub = seg[off : min(len(seg), off + win)]
-                            if len(sub) < 400:
-                                continue
-                            t_sub = torch.from_numpy(sub).unsqueeze(0)
-                            if use_bf16:
-                                with torch.autocast("cpu", dtype=torch.bfloat16):
-                                    em_t, _ = fa_model(t_sub)
-                            else:
-                                em_t, _ = fa_model(t_sub)
-                            if em_t.shape[-1] != len(labels):
-                                raise RuntimeError(
-                                    f"MMS_FA emission class count {em_t.shape[-1]} != vocab size {len(labels)}"
-                                )
-                            lp = torch.log_softmax(em_t.float(), dim=-1)[0].numpy()
-                            if out_logp is None:
-                                out_logp = np.full((total_frames, lp.shape[1]), -1e4, dtype=np.float32)
-                                out_logp[:, blank_id] = 0.0
-                            seg_start = (a + off) / ASR_SR
-                            seg_dur = len(sub) / ASR_SR
-                            sub_fs = seg_dur / max(1, len(lp))
-                            f0 = max(0, int(math.ceil(seg_start / 0.02)))
-                            f1 = min(total_frames, int((seg_start + seg_dur) / 0.02))
-                            if f1 > f0:
-                                idx = np.clip(
-                                    np.round((np.arange(f0, f1) * 0.02 - seg_start) / sub_fs).astype(int),
-                                    0,
-                                    len(lp) - 1,
-                                )
-                                out_logp[f0:f1] = lp[idx]
-
-                if out_logp is not None:
-                    emissions_logp = out_logp
-                    frame_s = 0.02
-                    tokens_for_words = lambda ws, _lbl=labels: _mms_tokens(ws, _lbl)  # noqa: E731
+            mms_res = _compute_mms_fa_emissions(wav_16k, regions, threads=threads)
+            if mms_res is not None:
+                emissions_logp, frame_s, blank_id, labels = mms_res
+                tokens_for_words = lambda ws, _lbl=labels: _mms_tokens(ws, _lbl)  # noqa: E731
         except ImportError:
             pass
         except Exception as exc:
@@ -738,119 +1121,132 @@ def _try_ctc_reference_alignment(
         return None
 
     T = emissions_logp.shape[0]
+    if len(mask) > 0:
+        v_idx = np.clip(np.floor(np.arange(T) * frame_s / VAD_FRAME_S).astype(int), 0, len(mask) - 1)
+        voiced_frames = mask[v_idx]
+    else:
+        voiced_frames = np.zeros(T, dtype=bool)
+
     line_words = [[w for w in line.split() if w.strip()] for line in ref.lines]
+    line_paren_flags = [_mark_parenthetical_words(ws) for ws in line_words]
     tokens: list[int] = [STAR]
     ranges: list[list[tuple[int, int] | None]] = []
-    bands: list[tuple[int, int]] | None = [(0, T)] if ref.line_times else None
+    line_tok_counts: list[int] = []
 
-    lrc_offset = _estimate_lrc_offset(ref.line_times, regions) if ref.line_times else 0.0
-    for idx, words in enumerate(line_words):
-        toks, rng = tokens_for_words(words)
+    for words, pflags in zip(line_words, line_paren_flags):
+        core_indices = [i for i, is_p in enumerate(pflags) if not is_p]
+        core_words = [words[i] for i in core_indices]
+        toks, core_rng = tokens_for_words(core_words) if core_words else ([], [])
         base = len(tokens)
-        ranges.append([None if r is None else (r[0] + base, r[1] + base) for r in rng])
+        full_rng: list[tuple[int, int] | None] = [None] * len(words)
+        for orig_i, r in zip(core_indices, core_rng):
+            if r is not None:
+                full_rng[orig_i] = (r[0] + base, r[1] + base)
+        ranges.append(full_rng)
         tokens.extend(toks)
-        if bands is not None and ref.line_times is not None:
-            lt_start = ref.line_times[idx] + lrc_offset
-            lt_end = (
-                ref.line_times[idx + 1] + lrc_offset
-                if idx + 1 < len(ref.line_times)
-                else duration
-            )
-            lo_f = max(0, int(math.floor((lt_start - band_slack_s) / frame_s)))
-            hi_f = min(T, int(math.ceil((max(lt_end, lt_start + 2.0) + band_slack_s) / frame_s)))
-            bands.extend([(lo_f, max(lo_f + 1, hi_f))] * len(toks))
-            # STAR between line idx and line idx+1 spans from this line's start to next line's end.
-            next_hi = (
-                min(T, int(math.ceil((ref.line_times[idx + 1] + lrc_offset + band_slack_s) / frame_s)))
-                if idx + 1 < len(ref.line_times)
-                else T
-            )
-            bands.append((lo_f, max(lo_f + 1, next_hi)))
+        line_tok_counts.append(len(toks))
         tokens.append(STAR)
 
-    if bands is not None:
-        bands[-1] = (bands[-1][0], T)
+    # Determine banding reference: synced LRCLIB times or ASR pseudo-LRC anchors.
+    active_line_times: list[float | None] | None = None
+    active_line_ends: list[float | None] | None = None
+    lrc_offset = 0.0
+    if ref.line_times and len(ref.line_times) == len(line_words):
+        active_line_times = list(ref.line_times)
+        lrc_offset = _estimate_lrc_offset(ref.line_times, regions)
+    elif anchor_times and len(anchor_times) == len(line_words) and any(t is not None for t in anchor_times):
+        active_line_times = list(anchor_times)
+        active_line_ends = list(anchor_ends) if (anchor_ends and len(anchor_ends) == len(line_words)) else None
+        lrc_offset = 0.0
 
-    spans = banded_ctc_align(emissions_logp, tokens, blank_id, token_bands=bands)
-    if spans is None and bands is not None:
-        # Retry unconstrained once in case LRC timing offset was unusually large.
-        spans = banded_ctc_align(emissions_logp, tokens, blank_id, token_bands=None)
+    spans: list[tuple[int, int, float]] | None = None
+    if active_line_times is not None:
+        slacks = [band_slack_s]
+        if band_slack_s < LRC_BAND_RETRY_SLACK_S:
+            slacks.append(LRC_BAND_RETRY_SLACK_S)
+        for slack in slacks:
+            bands = _build_line_bands(
+                line_words,
+                line_tok_counts,
+                active_line_times,
+                line_ends=active_line_ends,
+                lrc_offset=lrc_offset,
+                frame_s=frame_s,
+                total_frames=T,
+                duration=duration,
+                band_slack_s=slack,
+            )
+            spans = banded_ctc_align(
+                emissions_logp,
+                tokens,
+                blank_id,
+                token_bands=bands,
+                voiced_frames=voiced_frames,
+            )
+            if spans is not None:
+                break
+        if spans is None:
+            # Final unconstrained attempt (still gated by strict per-line LRC deviation checks).
+            spans = banded_ctc_align(
+                emissions_logp,
+                tokens,
+                blank_id,
+                token_bands=None,
+                voiced_frames=voiced_frames,
+            )
+    else:
+        spans = banded_ctc_align(
+            emissions_logp,
+            tokens,
+            blank_id,
+            token_bands=None,
+            voiced_frames=voiced_frames,
+        )
+
     if spans is None:
         return None
 
     # Build aligned word structures + quality gate metrics.
     lines_words: list[list[dict[str, Any]]] = []
-    scores: list[float] = []
-    for words, rng in zip(line_words, ranges):
+    for li, (words, rng, pflags) in enumerate(zip(line_words, ranges, line_paren_flags)):
         ws: list[dict[str, Any]] = []
-        for w, r in zip(words, rng):
+        for w, r, is_p in zip(words, rng, pflags):
             if r is None:
-                ws.append({"text": w, "t": None, "end": None, "score": None})
+                ws.append({"text": w, "t": None, "end": None, "score": None, "parenthetical": is_p, "_line": li})
             else:
                 sp = spans[r[0] : r[1]]
                 s_t = sp[0][0] * frame_s
                 e_t = sp[-1][1] * frame_s
                 sc = float(np.mean([x[2] for x in sp]))
-                scores.append(sc)
-                ws.append({"text": w, "t": s_t, "end": e_t, "score": sc})
+                ws.append({"text": w, "t": s_t, "end": e_t, "score": sc, "parenthetical": False, "_line": li})
         lines_words.append(ws)
 
     flat = [w for ws in lines_words for w in ws]
-    if not flat or not scores:
+    if not flat or not any(w.get("score") is not None for w in flat):
         return None
 
-    _fill_missing_words(flat, 0.0, duration)
+    # First trim/clamp aligned core words so interpolated parentheticals sit cleanly
+    # against real vocal boundaries (not trailing blank tails).
+    aligned_only = [w for w in flat if w["t"] is not None]
+    _trim_and_clamp_words(aligned_only, mask, duration)
+    _fill_missing_words_structured(lines_words, 0.0, duration)
     _trim_and_clamp_words(flat, mask, duration)
 
-    # Quality gate (strict, mirrors turbo-lyrics calibration)
-    arr_scores = np.asarray(scores, dtype=np.float64)
-    mean_score = float(arr_scores.mean())
-    low_frac = float((arr_scores < 0.25).mean())
-
-    voiced_time = word_time = 0.0
-    covered = np.zeros(len(mask), dtype=bool)
-    for w in flat:
-        a = max(0, int(w["t"] / VAD_FRAME_S))
-        b = min(len(mask), max(a + 1, int(math.ceil(w["end"] / VAD_FRAME_S))))
-        seg = mask[a:b]
-        voiced_time += float(seg.sum())
-        word_time += float(seg.size)
-    for ws in lines_words:
-        if ws:
-            a = max(0, int(ws[0]["t"] / VAD_FRAME_S))
-            b = min(len(mask), int(math.ceil(ws[-1]["end"] / VAD_FRAME_S)))
-            covered[a:b] = True
-
-    voiced_frac = voiced_time / word_time if word_time > 0 else 0.0
-    total_voiced = float(mask.sum()) or 1.0
-    unaligned_voiced = float((mask & ~covered).sum()) / total_voiced
-
-    passed = (
-        mean_score >= 0.55
-        and low_frac <= 0.18
-        and voiced_frac >= 0.70
-        and unaligned_voiced <= 0.42
-    )
-    if passed and ref.line_times:
-        pairs = [
-            (ws[0]["t"], lt)
-            for ws, lt in zip(lines_words, ref.line_times)
-            if ws and lt is not None
-        ]
-        if len(pairs) >= 3:
-            diffs = np.array([a - b for a, b in pairs], dtype=np.float64)
-            med_off = float(np.median(diffs))
-            dev = np.abs(diffs - med_off)
-            if float(np.median(dev)) > 1.5 or float((dev <= 2.0).mean()) < 0.70:
-                passed = False
-
+    passed, metrics = _evaluate_ctc_gate(lines_words, mask, ref_line_times=active_line_times)
     if not passed:
         log.info(
-            "CTC reference gate rejected (mean=%.3f low=%.3f voiced=%.3f unaligned=%.3f)",
-            mean_score,
-            low_frac,
-            voiced_frac,
-            unaligned_voiced,
+            "CTC reference gate rejected (mean=%.3f low=%.3f voiced=%.3f unaligned=%.3f "
+            "collapsed=%d/%d bad_lines=%d consec_low=%d lrc_p90=%.2fs lrc_wild=%.2f)",
+            metrics.get("mean_score", 0.0),
+            metrics.get("low_frac", 1.0),
+            metrics.get("voiced_frac", 0.0),
+            metrics.get("unaligned_voiced", 1.0),
+            metrics.get("collapsed_lines", 0),
+            metrics.get("severe_collapsed_lines", 0),
+            metrics.get("bad_score_lines", 0),
+            metrics.get("max_consec_low", 0),
+            metrics.get("lrc_p90_dev", 0.0),
+            metrics.get("lrc_wild_frac", 0.0),
         )
         return None
 
@@ -912,6 +1308,145 @@ def _encode_packed_mp3_bytes(audio_16k: np.ndarray, bitrate: str = "64k") -> byt
     return proc.stdout
 
 
+def _sanitize_asr_words(
+    raw_words: list[dict[str, Any]],
+    *,
+    max_dur: float | None = None,
+) -> list[dict[str, Any]]:
+    """Sanitize non-monotonic chunk-boundary ASR timestamps without scrambling word order.
+
+    Groq/Whisper server-side chunking occasionally emits either:
+    - an isolated forward/backward timestamp spike (e.g. ``83.94 -> 76.84 -> 84.30``), or
+    - a multi-word backward chunk-overlap rewind repeating already-emitted words.
+
+    Uses O(N log N) Longest Non-Decreasing Subsequence (LNDS) to keep the monotonic
+    core intact, drops verified backward duplicate rewinds, and smoothly interpolates
+    glitched timestamps between their surrounding anchor words in spoken order.
+    """
+    words: list[dict[str, Any]] = []
+    for rw in raw_words:
+        text = str(rw.get("text") or rw.get("word") or "").strip()
+        if not text:
+            continue
+        t = float(rw.get("t", rw.get("start", 0.0)))
+        e = float(rw.get("end", t + 0.05))
+        if not math.isfinite(t):
+            t = 0.0
+        if not math.isfinite(e):
+            e = t + 0.05
+        t = max(0.0, t)
+        if max_dur is not None:
+            t = min(max_dur, t)
+        e = max(t + 0.02, e)
+        if e - t > ASR_MAX_WORD_DUR_S:
+            # Cap abnormally stretched single ASR words (e.g. Whisper swallowing a skipped
+            # repeated chorus into the previous word's tail).
+            cap = min(1.5, max(0.40, 0.14 * len(text)))
+            e = min(e, t + cap)
+        if max_dur is not None:
+            e = min(max_dur, e)
+        words.append({"text": text, "t": t, "end": max(t + 0.02, e) if max_dur is None else e})
+
+    n = len(words)
+    if n <= 1:
+        return words
+
+    # Smooth tiny <= 0.25 s micro-jitter between immediate neighbors.
+    for i in range(1, n):
+        diff = words[i - 1]["t"] - words[i]["t"]
+        if 0.0 < diff <= 0.25:
+            words[i]["t"] = words[i - 1]["t"]
+            if words[i]["end"] < words[i]["t"] + 0.02:
+                words[i]["end"] = words[i]["t"] + 0.02
+
+    # Fast path: already monotonically non-decreasing.
+    if all(words[i]["t"] >= words[i - 1]["t"] for i in range(1, n)):
+        return words
+
+    # Longest Non-Decreasing Subsequence (LNDS) in O(N log N).
+    tails_val: list[float] = []
+    tails_idx: list[int] = []
+    parent = [-1] * n
+    for i, w in enumerate(words):
+        tv = w["t"]
+        pos = bisect.bisect_right(tails_val, tv)
+        if pos > 0:
+            parent[i] = tails_idx[pos - 1]
+        if pos == len(tails_val):
+            tails_val.append(tv)
+            tails_idx.append(i)
+        else:
+            tails_val[pos] = tv
+            tails_idx[pos] = i
+
+    keep = [False] * n
+    cur = tails_idx[-1]
+    while cur != -1:
+        keep[cur] = True
+        cur = parent[cur]
+
+    drop = [False] * n
+    i = 0
+    while i < n:
+        if keep[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not keep[j]:
+            j += 1
+        prev_lis = i - 1 if i > 0 and keep[i - 1] else None
+        is_dup_rewind = False
+        if prev_lis is not None:
+            run_ts = [words[k]["t"] for k in range(i, j)]
+            mean_t = sum(run_ts) / len(run_ts)
+            if mean_t < words[prev_lis]["t"] - 1.5:
+                run_norms = [_normalize_word(words[k]["text"]) for k in range(i, j)]
+                run_norms = [rn for rn in run_norms if rn]
+                if len(run_norms) >= 2 or (len(run_norms) == 1 and len(run_norms[0]) >= 6):
+                    lo_t = min(run_ts) - 2.0
+                    hi_t = max(run_ts) + 2.0
+                    prior_norms = {
+                        _normalize_word(words[m]["text"])
+                        for m in range(i)
+                        if keep[m] and lo_t <= words[m]["t"] <= hi_t
+                    }
+                    hits = sum(1 for rn in run_norms if rn in prior_norms)
+                    if hits / len(run_norms) >= 0.50:
+                        is_dup_rewind = True
+        if is_dup_rewind:
+            for k in range(i, j):
+                drop[k] = True
+        else:
+            for k in range(i, j):
+                words[k]["t"] = None
+                words[k]["end"] = None
+        i = j
+
+    cleaned = [w for k, w in enumerate(words) if not drop[k]]
+    if not cleaned:
+        return []
+
+    end_bound = max_dur if max_dur is not None else max(
+        (w["end"] for w in cleaned if w["end"] is not None), default=1.0
+    )
+    _fill_missing_words(cleaned, 0.0, end_bound)
+
+    prev_t = 0.0
+    for w in cleaned:
+        t = max(prev_t, float(w["t"]))
+        e = max(t + 0.02, float(w["end"]))
+        if e - t > ASR_MAX_WORD_DUR_S:
+            cap = min(1.5, max(0.40, 0.14 * len(w["text"])))
+            e = min(e, t + cap)
+        if max_dur is not None:
+            t = min(max_dur, t)
+            e = min(max_dur, max(t + 0.02, e) if max_dur >= t + 0.02 else max_dur)
+        w["t"] = t
+        w["end"] = e
+        prev_t = t
+    return cleaned
+
+
 def _transcribe_groq_packed(packed: PackedAudio) -> list[dict[str, Any]]:
     """Transcribe VAD-packed isolated vocals via Groq Whisper API."""
     api_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -949,18 +1484,15 @@ def _transcribe_groq_packed(packed: PackedAudio) -> list[dict[str, Any]]:
     if not isinstance(raw_words, list):
         raise KaraokeTranscriptionError("Groq verbose_json response missing 'words' list.")
 
+    packed_words = _sanitize_asr_words(
+        [rw for rw in raw_words if isinstance(rw, dict)],
+        max_dur=packed.packed_duration_s,
+    )
     words: list[dict[str, Any]] = []
-    for rw in raw_words:
-        if not isinstance(rw, dict):
-            continue
-        text = str(rw.get("word") or "").strip()
-        if not text:
-            continue
-        ps = float(rw.get("start", 0.0))
-        pe = max(ps + 0.02, float(rw.get("end", ps + 0.05)))
-        orig_s, orig_e = packed.map_word(ps, pe)
-        words.append({"text": text, "t": orig_s, "end": orig_e})
-    return words
+    for pw in packed_words:
+        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
+        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
+    return _sanitize_asr_words(words, max_dur=packed.duration_s)
 
 
 def _transcribe_faster_whisper_packed(packed: PackedAudio, *, threads: int = 8) -> list[dict[str, Any]]:
@@ -978,7 +1510,7 @@ def _transcribe_faster_whisper_packed(packed: PackedAudio, *, threads: int = 8) 
         vad_filter=False,
         condition_on_previous_text=False,
     )
-    words: list[dict[str, Any]] = []
+    raw_packed: list[dict[str, Any]] = []
     for seg in segments:
         seg_text = (seg.text or "").strip().lower()
         if any(h in seg_text for h in _HALLUCINATION_SUBSTRINGS):
@@ -987,11 +1519,13 @@ def _transcribe_faster_whisper_packed(packed: PackedAudio, *, threads: int = 8) 
             text = (w.word or "").strip()
             if not text:
                 continue
-            ps = float(w.start)
-            pe = max(ps + 0.02, float(w.end))
-            orig_s, orig_e = packed.map_word(ps, pe)
-            words.append({"text": text, "t": orig_s, "end": orig_e})
-    return words
+            raw_packed.append({"text": text, "t": float(w.start), "end": float(w.end)})
+    packed_words = _sanitize_asr_words(raw_packed, max_dur=packed.packed_duration_s)
+    words: list[dict[str, Any]] = []
+    for pw in packed_words:
+        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
+        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
+    return _sanitize_asr_words(words, max_dur=packed.duration_s)
 
 
 def _transcribe_openai_whisper_packed(packed: PackedAudio) -> list[dict[str, Any]]:
@@ -1021,7 +1555,7 @@ def _transcribe_openai_whisper_packed(packed: PackedAudio) -> list[dict[str, Any
         fp16=False,
         verbose=False,
     )
-    words: list[dict[str, Any]] = []
+    raw_packed: list[dict[str, Any]] = []
     for seg in result.get("segments") or []:
         seg_text = str(seg.get("text") or "").strip().lower()
         if any(h in seg_text for h in _HALLUCINATION_SUBSTRINGS):
@@ -1032,11 +1566,19 @@ def _transcribe_openai_whisper_packed(packed: PackedAudio) -> list[dict[str, Any
             text = str(w.get("word") or "").strip()
             if not text:
                 continue
-            ps = float(w.get("start", 0.0))
-            pe = max(ps + 0.02, float(w.get("end", ps + 0.05)))
-            orig_s, orig_e = packed.map_word(ps, pe)
-            words.append({"text": text, "t": orig_s, "end": orig_e})
-    return words
+            raw_packed.append(
+                {
+                    "text": text,
+                    "t": float(w.get("start", 0.0)),
+                    "end": float(w.get("end", float(w.get("start", 0.0)) + 0.05)),
+                }
+            )
+    packed_words = _sanitize_asr_words(raw_packed, max_dur=packed.packed_duration_s)
+    words: list[dict[str, Any]] = []
+    for pw in packed_words:
+        orig_s, orig_e = packed.map_word(pw["t"], pw["end"])
+        words.append({"text": pw["text"], "t": orig_s, "end": orig_e})
+    return _sanitize_asr_words(words, max_dur=packed.duration_s)
 
 
 def _run_vocal_asr(
@@ -1121,34 +1663,146 @@ def _fill_missing_words(
         i = j
 
 
+def _fill_missing_words_structured(
+    lines_words: list[list[dict[str, Any]]],
+    start_bound: float,
+    end_bound: float,
+    *,
+    max_paren_per_word_s: float = 0.35,
+) -> None:
+    """Interpolate missing/parenthetical words while keeping ad-libs tight to their line.
+
+    Prevents trailing parenthetical ad-libs like ``(Oh, shit)`` from stretching
+    across an instrumental break to the start of the next line, and avoids
+    pushing the next line's start time later when adjacent lines abut tightly.
+    """
+    flat = [w for ws in lines_words for w in ws]
+    n = len(flat)
+    i = 0
+    while i < n:
+        if flat[i]["t"] is not None:
+            i += 1
+            continue
+        j = i
+        while j < n and flat[j]["t"] is None:
+            j += 1
+        count = j - i
+        is_paren_run = all(flat[k].get("parenthetical") for k in range(i, j))
+        run_lines = {flat[k].get("_line") for k in range(i, j)}
+        has_left = i > 0 and flat[i - 1]["end"] is not None
+        has_right = j < n and flat[j]["t"] is not None
+
+        if is_paren_run and len(run_lines) == 1:
+            line_id = next(iter(run_lines))
+            left_same_line = has_left and flat[i - 1].get("_line") == line_id
+            right_same_line = has_right and flat[j].get("_line") == line_id
+            max_span = max(max_paren_per_word_s * count, 0.25)
+
+            if left_same_line and not right_same_line:
+                # Trailing ad-lib at the end of a line, e.g. "... Menschheit (Oh, shit)"
+                left = float(flat[i - 1]["end"])
+                right_limit = float(flat[j]["t"]) if has_right else end_bound
+                right = min(right_limit, left + max_span)
+                min_needed = 0.05 * count
+                if right - left < min_needed:
+                    # Steal a small slice from the previous word tail instead of shifting next line!
+                    prev_t = float(flat[i - 1]["t"])
+                    steal = min(min_needed - max(0.0, right - left), max(0.0, (left - prev_t) * 0.35))
+                    if steal > 0.0:
+                        left -= steal
+                        flat[i - 1]["end"] = left
+                    right = max(right, min(end_bound, left + min_needed))
+                step = max(0.05, (right - left) / max(1, count))
+                for k in range(i, j):
+                    flat[k]["t"] = left + (k - i) * step
+                    flat[k]["end"] = left + (k - i + 1) * step
+                i = j
+                continue
+
+            if right_same_line and not left_same_line:
+                # Leading ad-lib at the start of a line, e.g. "(Yeah) Wir sind..."
+                right = float(flat[j]["t"])
+                left_limit = float(flat[i - 1]["end"]) if has_left else start_bound
+                left = max(left_limit, right - max_span)
+                if right - left < 0.05 * count:
+                    left = max(left_limit, right - 0.05 * count)
+                step = max(0.05, (right - left) / max(1, count))
+                for k in range(i, j):
+                    flat[k]["t"] = left + (k - i) * step
+                    flat[k]["end"] = left + (k - i + 1) * step
+                i = j
+                continue
+
+            if left_same_line and right_same_line:
+                # Mid-line ad-lib between two aligned core words of the same line.
+                left = float(flat[i - 1]["end"])
+                right = min(float(flat[j]["t"]), left + max(0.60 * count, 0.25))
+                if right < left + 0.05 * count:
+                    right = left + 0.05 * count
+                step = (right - left) / max(1, count)
+                for k in range(i, j):
+                    flat[k]["t"] = left + (k - i) * step
+                    flat[k]["end"] = left + (k - i + 1) * step
+                i = j
+                continue
+
+        i = j
+
+    # Fill any remaining non-parenthetical missing spans via standard bounded interpolation.
+    _fill_missing_words(flat, start_bound, end_bound)
+
+
 def _trim_and_clamp_words(
     words: list[dict[str, Any]],
     mask: np.ndarray,
     duration: float,
 ) -> None:
-    """Snap word ends/starts to vocal RMS energy and enforce strict monotonicity."""
+    """Snap word ends/starts to vocal RMS energy and enforce strict lyric-order monotonicity.
+
+    Stops any word stretched across an internal unvoiced silence gap
+    (``>= WORD_MAX_INTERNAL_SILENCE_S``) at the end of its first voiced run so
+    bridge/outro pauses (e.g. a 20 s silent outro with one stray bleed frame)
+    never leave a word frozen on screen.
+    """
     n_mask = len(mask)
     for w in words:
         t0 = max(0.0, min(duration, float(w["t"])))
         t1 = max(t0 + 0.05, min(duration, float(w["end"])))
-        # Trim trailing silence beyond last voiced frame (+80 ms release).
         if n_mask > 0:
             fa = max(0, min(n_mask - 1, int(t0 / VAD_FRAME_S)))
             fb = max(fa + 1, min(n_mask, int(math.ceil(t1 / VAD_FRAME_S))))
-            voiced_idx = np.flatnonzero(mask[fa:fb])
+            seg_mask = mask[fa:fb]
+            voiced_idx = np.flatnonzero(seg_mask)
             if voiced_idx.size > 0:
-                first_v = (fa + int(voiced_idx[0])) * VAD_FRAME_S
-                last_v = (fa + int(voiced_idx[-1]) + 1) * VAD_FRAME_S + 0.08
+                first_rel = int(voiced_idx[0])
+                first_v = (fa + first_rel) * VAD_FRAME_S
+                # Scan forward from first voiced frame; stop before any unvoiced gap >= 0.50 s.
+                tail_mask = seg_mask[first_rel:]
+                last_rel = first_rel + int(voiced_idx[-1] - first_rel)
+                if len(tail_mask) > WORD_MAX_INTERNAL_SILENCE_FRAMES:
+                    # Find first contiguous run of False with length >= WORD_MAX_INTERNAL_SILENCE_FRAMES.
+                    inv = (~tail_mask).astype(np.int8)
+                    gap_edges = np.flatnonzero(np.diff(np.concatenate(([0], inv, [0]))))
+                    for ga, gb in zip(gap_edges[0::2], gap_edges[1::2]):
+                        if gb - ga >= WORD_MAX_INTERNAL_SILENCE_FRAMES:
+                            # Last voiced frame strictly before this silence gap.
+                            last_rel = first_rel + max(0, int(ga) - 1)
+                            break
+                last_v = (fa + last_rel + 1) * VAD_FRAME_S + 0.08
                 # Only pull start forward if leading silence is substantial (> 120 ms).
                 if first_v - t0 > 0.12 and first_v < t1 - 0.05:
                     t0 = first_v
                 if last_v < t1:
                     t1 = max(t0 + 0.05, last_v)
+            else:
+                # Word sits completely outside VAD activity; cap duration so it cannot span silence.
+                max_unvoiced = max(0.35, min(1.5, 0.08 * max(1, len(str(w.get("text") or "")))))
+                if t1 - t0 > max_unvoiced:
+                    t1 = min(duration, t0 + max_unvoiced)
         w["t"] = t0
         w["end"] = t1
 
-    # Enforce strict monotonic non-overlapping order.
-    words.sort(key=lambda w: w["t"])
+    # Enforce strict monotonic non-overlapping order while preserving word sequence order.
     prev_end = 0.0
     for w in words:
         t0 = max(prev_end, w["t"])
@@ -1161,17 +1815,19 @@ def _trim_and_clamp_words(
         prev_end = w["end"]
 
 
-def _align_reference_to_asr(
+def _align_reference_to_asr_detailed(
     ref: ReferenceLyrics,
     asr_words: list[dict[str, Any]],
     mask: np.ndarray,
     duration: float,
-) -> tuple[list[dict[str, Any]], dict[str, int]] | None:
+) -> tuple[list[dict[str, Any]], dict[str, int], list[bool]] | None:
     """Align LRCLIB reference lines (synced OR plain) onto vocal-stem ASR words.
 
     Uses Needleman-Wunsch (with soft LRC window bonus when synced times exist)
     so reference text and line breaks win over ASR typos while keeping accurate
-    vocal-stem word timestamps.
+    vocal-stem word timestamps. Also returns per-line ``matched_line_flags`` so
+    callers building CTC anchor bands can leave unmatched lines (e.g. skipped
+    repeated choruses) unconstrained across their enclosing gap.
     """
     if not ref.lines or not asr_words:
         return None
@@ -1276,9 +1932,15 @@ def _align_reference_to_asr(
         return None
 
     # Map matched timestamps onto reference lines and interpolate unmatched words.
-    per_line_words: list[list[dict[str, Any]]] = [
-        [{"text": w, "t": None, "end": None} for w in ws] for ws in line_word_lists
-    ]
+    per_line_words: list[list[dict[str, Any]]] = []
+    for li, ws in enumerate(line_word_lists):
+        pflags = _mark_parenthetical_words(ws)
+        per_line_words.append(
+            [
+                {"text": w, "t": None, "end": None, "parenthetical": is_p, "_line": li}
+                for w, is_p in zip(ws, pflags)
+            ]
+        )
     for ref_idx, (asr_idx, _sim) in matched.items():
         _, _, li, wi = ref_tokens[ref_idx]
         per_line_words[li][wi]["t"] = asr_words[asr_idx]["t"]
@@ -1286,20 +1948,38 @@ def _align_reference_to_asr(
 
     flat = [w for ws in per_line_words for w in ws]
     start_bound = ref.line_times[0] if ref.line_times else asr_words[0]["t"]
-    _fill_missing_words(flat, start_bound, min(duration, asr_words[-1]["end"]))
+    _fill_missing_words_structured(per_line_words, start_bound, min(duration, asr_words[-1]["end"]))
     _trim_and_clamp_words(flat, mask, duration)
 
     out_lines: list[dict[str, Any]] = []
+    matched_line_flags: list[bool] = []
     aligned_lines = 0
+    matched_line_ids = {ref_tokens[k][2] for k in matched}
     for li, (raw_line, ws) in enumerate(zip(ref.lines, per_line_words)):
         if not ws:
             continue
         clean_words = [{"t": w["t"], "end": w["end"], "text": w["text"]} for w in ws]
         out_lines.append({"t": clean_words[0]["t"], "text": raw_line, "words": clean_words})
-        if any(ref_tokens[k][2] == li for k in matched):
+        line_matched = li in matched_line_ids
+        matched_line_flags.append(line_matched)
+        if line_matched:
             aligned_lines += 1
 
-    return out_lines, {"aligned_lines": aligned_lines, "text_lines": len(out_lines)}
+    return out_lines, {"aligned_lines": aligned_lines, "text_lines": len(out_lines)}, matched_line_flags
+
+
+def _align_reference_to_asr(
+    ref: ReferenceLyrics,
+    asr_words: list[dict[str, Any]],
+    mask: np.ndarray,
+    duration: float,
+) -> tuple[list[dict[str, Any]], dict[str, int]] | None:
+    """Align LRCLIB reference lines (synced OR plain) onto vocal-stem ASR words."""
+    res = _align_reference_to_asr_detailed(ref, asr_words, mask, duration)
+    if res is None:
+        return None
+    out_lines, meta, _matched_flags = res
+    return out_lines, meta
 
 
 def _join_tokens(words: list[dict[str, Any]]) -> str:
@@ -1399,8 +2079,8 @@ def transcribe_vocals(
     if duration <= 0.0:
         raise KaraokeTranscriptionError("Isolated vocal stem is empty.")
 
-    _db, mask = compute_vad_mask(wav_16k)
-    regions = find_voiced_regions(wav_16k, mask)
+    frame_db, mask = compute_vad_mask(wav_16k)
+    regions = find_voiced_regions(wav_16k, mask, frame_db)
     voiced_total_s = sum(e - s for s, e in regions)
     if voiced_total_s < 0.4:
         _report(1.0, "Instrumental-Track (kein Gesang erkannt)")
@@ -1420,28 +2100,91 @@ def transcribe_vocals(
         duration_sec=duration_sec if duration_sec else duration,
     )
 
-    # Path 1: Reference-first LRC-banded CTC forced alignment (fastest + zero hallucinations).
+    # Pre-computed vocal-stem ASR state (used when anchoring plain LRCLIB lyrics so we never
+    # call Groq twice on the same song).
+    pre_asr_words: list[dict[str, Any]] | None = None
+    pre_asr_backend: str | None = None
+    pre_aligned: tuple[list[dict[str, Any]], dict[str, int]] | None = None
+    pre_asr_error: KaraokeTranscriptionError | None = None
+
+    # Path 1: Reference-first LRC-banded CTC forced alignment.
+    # For plain (unsynced) LRCLIB lyrics when GROQ_API_KEY is configured, anchor per-line
+    # bands using fast VAD-packed vocal-stem ASR (~2-3 s) before running tightly-banded CTC.
     if ref is not None:
-        _report(0.30, "Referenztext wird wortgenau ausgerichtet...")
-        ctc_result = _try_ctc_reference_alignment(wav_16k, mask, regions, ref, threads=threads)
+        anchor_times: list[float | None] | None = None
+        anchor_ends: list[float | None] | None = None
+        if not ref.synced and os.getenv("GROQ_API_KEY", "").strip():
+            _report(0.22, "Gesangsspur wird als Zeitanker analysiert...")
+            packed = pack_voiced_audio(wav_16k, regions)
+            try:
+                pre_asr_words = _transcribe_groq_packed(packed)
+                pre_asr_backend = "groq"
+            except KaraokeTranscriptionError as exc:
+                log.warning("Groq plain-LRC anchoring failed (%s); trying hardened CTC", exc)
+                pre_asr_error = exc
+            if pre_asr_words:
+                _trim_and_clamp_words(pre_asr_words, mask, duration)
+                detailed = _align_reference_to_asr_detailed(ref, pre_asr_words, mask, duration)
+                if detailed is not None:
+                    det_lines, det_meta, matched_flags = detailed
+                    pre_aligned = (det_lines, det_meta)
+                    if len(det_lines) == len(ref.lines) and sum(matched_flags) >= min(3, len(ref.lines)):
+                        anchor_times = [
+                            float(ln["t"]) if matched else None
+                            for ln, matched in zip(det_lines, matched_flags)
+                        ]
+                        anchor_ends = [
+                            float(ln["words"][-1]["end"]) if matched else None
+                            for ln, matched in zip(det_lines, matched_flags)
+                        ]
+
+        _report(0.35, "Referenztext wird wortgenau ausgerichtet...")
+        ctc_result = _try_ctc_reference_alignment(
+            wav_16k,
+            mask,
+            regions,
+            ref,
+            threads=threads,
+            anchor_times=anchor_times,
+            anchor_ends=anchor_ends,
+        )
         if ctc_result is not None:
             _report(1.0, "Referenztext ausgerichtet")
             return ctc_result
 
+        # If Groq already produced a valid reference alignment during plain-LRC anchoring,
+        # return it directly without calling Groq a second time.
+        if pre_aligned is not None and pre_asr_backend is not None:
+            out_lines, alignment_meta = pre_aligned
+            _report(1.0, "Songtext ausgerichtet")
+            return {
+                "lines": out_lines,
+                "synced": True,
+                "source": f"karaoke-ref-{pre_asr_backend}",
+                "ai_generated": False,
+                "word_alignment": alignment_meta,
+            }
+
     # Path 2: VAD-packed vocal-stem ASR (+ reference alignment if LRCLIB matched).
-    _report(0.45, "Gesangsabschnitte werden gepackt...")
-    packed = pack_voiced_audio(wav_16k, regions)
-    _report(0.55, "Gesangsspur wird transkribiert...")
-    asr_words, backend_kind = _run_vocal_asr(packed, threads=threads)
+    if pre_asr_words is not None and pre_asr_backend is not None:
+        asr_words, backend_kind = pre_asr_words, pre_asr_backend
+    elif pre_asr_error is not None:
+        raise pre_asr_error
+    else:
+        _report(0.45, "Gesangsabschnitte werden gepackt...")
+        packed = pack_voiced_audio(wav_16k, regions)
+        _report(0.55, "Gesangsspur wird transkribiert...")
+        asr_words, backend_kind = _run_vocal_asr(packed, threads=threads)
+        if asr_words:
+            _trim_and_clamp_words(asr_words, mask, duration)
+
     if not asr_words:
         raise KaraokeTranscriptionError(
             f"Vocal-stem ASR ({backend_kind}) returned zero words for a track with "
             f"{voiced_total_s:.1f}s of voiced vocals."
         )
 
-    _trim_and_clamp_words(asr_words, mask, duration)
-
-    if ref is not None:
+    if ref is not None and pre_aligned is None:
         _report(0.85, "Referenztext wird mit Gesangsspur abgeglichen...")
         aligned = _align_reference_to_asr(ref, asr_words, mask, duration)
         if aligned is not None:

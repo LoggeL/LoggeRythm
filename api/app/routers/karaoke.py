@@ -7,14 +7,17 @@ from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.responses import Response, StreamingResponse
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
 from ..auth import get_current_user
 from ..db.models import User
+from ..db.session import get_db
 from ..schemas.karaoke import (
     KaraokeBatchStatusRequest,
     KaraokeBatchStatusResponse,
+    KaraokeLibraryResponse,
     KaraokePayloadResponse,
     KaraokePrepareRequest,
     KaraokeQueueReorderRequest,
@@ -100,6 +103,21 @@ async def list_ready_karaoke_tracks(
 ) -> KaraokeReadyListResponse:
     track_ids = await run_in_threadpool(karaoke_service.list_ready_track_ids)
     return KaraokeReadyListResponse(track_ids=track_ids)
+
+
+@router.get(
+    "/library",
+    response_model=KaraokeLibraryResponse,
+    description=(
+        "Return all prepared Karaoke tracks enriched with canonical Track metadata, "
+        "sorted newest prepared_at first."
+    ),
+)
+def list_karaoke_library(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> KaraokeLibraryResponse:
+    return karaoke_service.list_library(db=db)
 
 
 @router.get(

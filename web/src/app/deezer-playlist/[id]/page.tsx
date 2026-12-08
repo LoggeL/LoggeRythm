@@ -1,6 +1,6 @@
 "use client";
 
-import { use } from "react";
+import { use, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -8,6 +8,8 @@ import { usePlayerStore } from "@/store/player";
 import TrackRow from "@/components/TrackRow";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
+import ListFilter, { NoFilterMatch } from "@/app/library/_tabs/ListFilter";
+import { matchesTrackFilter } from "@/app/library/_tabs/filter";
 import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionPageState from "@/app/playlist/_components/CollectionPageState";
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
@@ -34,6 +36,14 @@ export default function DeezerPlaylistPage({ params }: { params: Promise<{ id: s
 function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
   const playQueue = usePlayerStore((state) => state.playQueue);
   const tracks = playlist.tracks;
+  const [filterTerm, setFilterTerm] = useState("");
+  const displayedTracks = useMemo(
+    () =>
+      filterTerm.trim()
+        ? tracks.filter((track) => matchesTrackFilter(filterTerm, track))
+        : tracks,
+    [tracks, filterTerm],
+  );
   const queueAll = useQueueAllItem(tracks);
   const savePlaylist = useSaveAsPlaylistItem(playlist.name, tracks, "Von Deezer übernommen");
 
@@ -53,7 +63,18 @@ function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
           </>
         }
       />
-      <CollectionTracks key={playlist.id} count={tracks.length}>
+      {tracks.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <ListFilter
+            label="In dieser Playlist suchen"
+            placeholder="Nach Titel oder Interpret suchen…"
+            value={filterTerm}
+            onChange={setFilterTerm}
+            className="flex-1 sm:max-w-72"
+          />
+        </div>
+      )}
+      <CollectionTracks key={playlist.id} count={displayedTracks.length}>
         {(visible) => tracks.length === 0 ? (
           <EmptyState
             title="Diese Playlist enthält keine Titel"
@@ -63,8 +84,10 @@ function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
               </Link>
             }
           />
+        ) : displayedTracks.length === 0 ? (
+          <NoFilterMatch term={filterTerm} onReset={() => setFilterTerm("")} />
         ) : (
-          tracks.slice(0, visible).map((track, index) => <TrackRow key={`${track.id}:${index}`} track={track} index={index} onPlay={() => playQueue(tracks, index, playlist.name)} />)
+          displayedTracks.slice(0, visible).map((track, index) => <TrackRow key={`${track.id}:${index}`} track={track} index={index} onPlay={() => playQueue(displayedTracks, index, playlist.name)} />)
         )}
       </CollectionTracks>
     </>

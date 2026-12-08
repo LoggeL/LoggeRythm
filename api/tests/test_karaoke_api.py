@@ -20,7 +20,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import config as app_config
 from app.auth import create_token
-from app.db.models import StoredLyrics, User
+from app.db.models import Like, Play, Playlist, PlaylistTrack, StoredLyrics, StoredTrack, User
 from app.db.session import Base, get_db
 from app.main import app
 from app.schemas.admin_usage import AdminRecentTrackRequest, AdminRequestSourceStat
@@ -101,6 +101,8 @@ def _write_karaoke_artifacts(
     *,
     source: str = "karaoke-ref-aligned",
     ai_generated: bool = False,
+    prepared_at: str = "2026-12-08T00:00:00Z",
+    duration_s: float = 182.5,
 ) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "instrumental.m4a").write_bytes(_FAKE_M4A_BYTES)
@@ -114,8 +116,8 @@ def _write_karaoke_artifacts(
         "version": KARAOKE_VERSION,
         "track_id": track_id,
         "source_binding": {"size": st.st_size, "mtime_ns": st.st_mtime_ns},
-        "prepared_at": "2026-12-08T00:00:00Z",
-        "duration_s": 182.5,
+        "prepared_at": prepared_at,
+        "duration_s": duration_s,
         "lyrics_source": source,
         "word_alignment": {"aligned_lines": 2, "text_lines": 2},
         "pitch_summary": {
@@ -1190,6 +1192,252 @@ class KaraokeApiTests(unittest.TestCase):
         # Direct status read on corrupt track still fails loudly with 500.
         corrupt_res = self.client.get("/api/karaoke/9003", cookies={"sf_session": self.auth_cookie})
         self.assertEqual(corrupt_res.status_code, 500)
+
+    def test_library_endpoint_enriches_tracks_sorts_newest_first_and_skips_corrupt(self) -> None:
+        # Auth is required.
+        unauth = self.client.get("/api/karaoke/library")
+        self.assertEqual(unauth.status_code, 401)
+        pending = self.client.get("/api/karaoke/library", cookies={"sf_session": self.pending_cookie})
+        self.assertEqual(pending.status_code, 403)
+
+        # Empty library returns empty list.
+        empty = self.client.get("/api/karaoke/library", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(empty.status_code, 200, empty.text)
+        self.assertEqual(empty.json(), {"tracks": []})
+
+        # Track 8001 (oldest): StoredTrack + Play (artist_id, album_id, multi-artist JSON, loudness, bpm).
+        a1 = self._seed_local_track("8001")
+        _write_karaoke_artifacts(
+            karaoke_service.track_dir("8001", create=True),
+            "8001",
+            a1,
+            source="karaoke-ref-aligned",
+            prepared_at="2026-12-07T10:00:00Z",
+            duration_s=210.4,
+        )
+
+        # Track 8002 (newest): Sidecar JSON + Like (no StoredTrack row).
+        a2 = self._seed_local_track("8002")
+        (self.storage_dir / "8002.json").write_text(
+            json.dumps(
+                {
+                    "deezer_id": "8002",
+                    "title": "Sidecar Anthem",
+                    "artist": "Sidecar Star",
+                    "album": "Sidecar LP",
+                    "cover": "https://cdn.example.test/8002.jpg",
+                    "duration_sec": 195,
+                    "loudness_gain_db": -5.2,
+                    "loudness_lufs": -8.8,
+                    "loudness_peak": 0.96,
+                    "bpm": 124.0,
+                }
+            ),
+            encoding="utf-8",
+        )
+        _write_karaoke_artifacts(
+            karaoke_service.track_dir("8002", create=True),
+            "8002",
+            a2,
+            source="karaoke-vocal-asr",
+            prepared_at="2026-12-08T15:30:00+00:00",
+            duration_s=195.0,
+        )
+
+        # Track 8003 (middle timestamp): PlaylistTrack only (no StoredTrack, no sidecar), duration fallback to manifest.
+        a3 = self.storage_dir / "8003.mp3"
+        a3.write_bytes(b"ID3" + b"\x00" * 2048)
+        _write_karaoke_artifacts(
+            karaoke_service.track_dir("8003", create=True),
+            "8003",
+            a3,
+            prepared_at="2026-12-08T12:00:00Z",
+            duration_s=143.7,
+        )
+
+        # Track 8004 (same timestamp as 8003 -> deterministic tie-break 8003 before 8004).
+        a4 = self._seed_local_track("8004")
+        _write_karaoke_artifacts(
+            karaoke_service.track_dir("8004", create=True),
+            "8004",
+            a4,
+            prepared_at="2026-12-08T12:00:00Z",
+            duration_s=182.5,
+        )
+
+        # Corrupt JSON manifest (8005) & schema-invalid manifest (8006) are logged and skipped.
+        corrupt_dir = karaoke_service.track_dir("8005", create=True)
+        (corrupt_dir / "manifest.json").write_text("{corrupt", encoding="utf-8")
+
+        a6 = self._seed_local_track("8006")
+        bad_schema_manifest = _write_karaoke_artifacts(
+            karaoke_service.track_dir("8006", create=True),
+            "8006",
+            a6,
+        )
+        raw_bad = json.loads(bad_schema_manifest.read_text(encoding="utf-8"))
+        raw_bad["pitch_summary"] = {"note_count": -5}
+        bad_schema_manifest.write_text(json.dumps(raw_bad), encoding="utf-8")
+
+        with self.SessionTesting() as db:
+            db.add(
+                StoredTrack(
+                    deezer_id="8001",
+                    file_path=str(a1),
+                    title="DB Song One",
+                    artist="Primary Singer",
+                    album="DB Album One",
+                    cover_url="https://cdn.example.test/8001.jpg",
+                    duration_sec=210,
+                    size_bytes=2051,
+                    loudness_gain_db=-4.1,
+                    loudness_lufs=-9.9,
+                    loudness_peak=0.98,
+                    bpm=118.5,
+                )
+            )
+            db.add(
+                Play(
+                    user_id=self.approved_user_id,
+                    deezer_id="8001",
+                    title="DB Song One",
+                    artist="Primary Singer",
+                    artist_id="501",
+                    artists_json=json.dumps(
+                        [
+                            {"id": "501", "name": "Primary Singer"},
+                            {"id": "599", "name": "Guest Rapper"},
+                        ]
+                    ),
+                    album="DB Album One",
+                    album_id="601",
+                    cover_url="https://cdn.example.test/8001.jpg",
+                    duration_sec=210,
+                )
+            )
+            db.add(
+                Like(
+                    user_id=self.approved_user_id,
+                    deezer_id="8002",
+                    isrc="DEABC2600002",
+                    title="Sidecar Anthem",
+                    artist="Sidecar Star",
+                    artists_json=json.dumps([{"id": "502", "name": "Sidecar Star"}]),
+                    album="Sidecar LP",
+                    album_id="602",
+                    cover_url="https://cdn.example.test/8002.jpg",
+                    duration_sec=195,
+                    loudness_gain_db=-5.2,
+                )
+            )
+            pl = Playlist(user_id=self.approved_user_id, name="Karaoke Faves")
+            db.add(pl)
+            db.flush()
+            db.add(
+                PlaylistTrack(
+                    playlist_id=pl.id,
+                    deezer_id="8003",
+                    isrc="DEABC2600003",
+                    title="Playlist Ballad",
+                    artist="Ballad Artist",
+                    artists_json=json.dumps([{"id": "503", "name": "Ballad Artist"}]),
+                    album="Ballad EP",
+                    album_id="603",
+                    cover_url="https://cdn.example.test/8003.jpg",
+                    duration_sec=0,
+                    loudness_gain_db=-3.5,
+                )
+            )
+            db.commit()
+
+        # Also start an active preparing job for 8007 (even with prior artifacts on disk) -> excluded.
+        a7 = self._seed_local_track("8007")
+        _write_karaoke_artifacts(
+            karaoke_service.track_dir("8007", create=True),
+            "8007",
+            a7,
+            prepared_at="2026-12-09T00:00:00Z",
+        )
+        started = threading.Event()
+        release = threading.Event()
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            def line_gen():
+                started.set()
+                release.wait(timeout=5.0)
+                mpath = _write_karaoke_artifacts(
+                    karaoke_service.track_dir("8007", create=True), "8007", a7
+                )
+                yield json.dumps({"event": "complete", "manifest_path": str(mpath)}) + "\n"
+
+            return _FakePopen(line_gen())
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            prep = self.client.post(
+                "/api/karaoke/8007/prepare",
+                json={"force": True},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(prep.status_code, 200)
+            self.assertTrue(started.wait(timeout=3.0))
+
+            with self.assertLogs("app.services.karaoke.service", level="ERROR") as logs:
+                res = self.client.get(
+                    "/api/karaoke/library",
+                    cookies={"sf_session": self.auth_cookie},
+                )
+            self.assertEqual(res.status_code, 200, res.text)
+            payload = res.json()
+            self.assertTrue(any("8005" in msg for msg in logs.output))
+            self.assertTrue(any("8006" in msg for msg in logs.output))
+
+            release.set()
+            self._wait_for_status("8007", {"ready"})
+
+        tracks = payload["tracks"]
+        self.assertEqual([item["track"]["id"] for item in tracks], ["8002", "8003", "8004", "8001"])
+
+        # Verify 8002 (sidecar + Like).
+        e2 = tracks[0]
+        self.assertEqual(e2["track"]["title"], "Sidecar Anthem")
+        self.assertEqual(e2["track"]["artist"], "Sidecar Star")
+        self.assertEqual(e2["track"]["artist_id"], "502")
+        self.assertEqual(e2["track"]["album"], "Sidecar LP")
+        self.assertEqual(e2["track"]["album_id"], "602")
+        self.assertEqual(e2["track"]["cover"], "https://cdn.example.test/8002.jpg")
+        self.assertEqual(e2["track"]["duration_sec"], 195)
+        self.assertEqual(e2["track"]["isrc"], "DEABC2600002")
+        self.assertAlmostEqual(e2["track"]["loudness_gain_db"], -5.2)
+        self.assertAlmostEqual(e2["track"]["loudness_lufs"], -8.8)
+        self.assertAlmostEqual(e2["track"]["loudness_peak"], 0.96)
+        self.assertAlmostEqual(e2["track"]["bpm"], 124.0)
+        self.assertEqual(e2["lyrics_source"], "karaoke-vocal-asr")
+        self.assertEqual(e2["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
+        self.assertEqual(e2["pitch_summary"]["note_count"], 2)
+        self.assertEqual(e2["pitch_summary"]["golden_count"], 1)
+
+        # Verify 8003 (PlaylistTrack only, duration_sec falls back to rounded manifest duration_s).
+        e3 = tracks[1]
+        self.assertEqual(e3["track"]["title"], "Playlist Ballad")
+        self.assertEqual(e3["track"]["artist_id"], "503")
+        self.assertEqual(e3["track"]["album_id"], "603")
+        self.assertEqual(e3["track"]["duration_sec"], 144)
+        self.assertAlmostEqual(e3["duration_s"], 143.7)
+
+        # Verify 8001 (StoredTrack + Play multi-artist list).
+        e1 = tracks[3]
+        self.assertEqual(e1["track"]["title"], "DB Song One")
+        self.assertEqual(e1["track"]["artist_id"], "501")
+        self.assertEqual(e1["track"]["album_id"], "601")
+        self.assertEqual(
+            e1["track"]["artists"],
+            [
+                {"id": "501", "name": "Primary Singer"},
+                {"id": "599", "name": "Guest Rapper"},
+            ],
+        )
+        self.assertAlmostEqual(e1["track"]["bpm"], 118.5)
+        self.assertEqual(e1["prepared_at"], "2026-12-07T10:00:00Z")
 
 
 if __name__ == "__main__":

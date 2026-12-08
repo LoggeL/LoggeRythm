@@ -2,8 +2,20 @@
 
 import { SearchIcon } from "@/components/icons";
 
-/** Compact "filter this list" field. `label` is both placeholder and accessible name. */
-export default function ListFilter({ label, value, onChange, className = "" }: { label: string; value: string; onChange: (value: string) => void; className?: string }) {
+/** Compact "filter this list" field. `label` is the accessible name (and default placeholder). */
+export default function ListFilter({
+  label,
+  placeholder,
+  value,
+  onChange,
+  className = "",
+}: {
+  label: string;
+  placeholder?: string;
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+}) {
   return (
     <label className={`relative block min-w-0 ${className}`}>
       <SearchIcon aria-hidden="true" width={15} height={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-subtle" />
@@ -11,7 +23,7 @@ export default function ListFilter({ label, value, onChange, className = "" }: {
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={label}
+        placeholder={placeholder ?? label}
         aria-label={label}
         className="field-input rounded-full py-2 pl-10 pr-4 text-sm sm:min-h-10"
       />
