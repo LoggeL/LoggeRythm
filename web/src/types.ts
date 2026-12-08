@@ -1164,8 +1164,6 @@ export interface AdminUserUsageDetailResponse {
   recent_requests: AdminRecentTrackRequest[];
 }
 
-export type NowPlayingViewKey = "poster" | "lyrics" | "queue" | "similar" | "karaoke";
-
 export type KaraokeJobStatus =
   | "not_prepared"
   | "queued"
@@ -1257,6 +1255,7 @@ export interface KaraokeLibraryEntry {
   lyrics_source: string | null;
   word_alignment: KaraokeWordAlignment | null;
   pitch_summary: KaraokePitchSummary | null;
+  storage_bytes?: number | null;
 }
 
 export interface KaraokeLibraryResponse {

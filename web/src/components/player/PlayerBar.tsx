@@ -49,7 +49,6 @@ import {
   RepeatOneIcon,
   QueueIcon,
   LyricsIcon,
-  MicrophoneIcon,
   SpinnerIcon,
   ExpandIcon,
   AudioQualityIcon,
@@ -218,28 +217,12 @@ function PanelToggles({ offlineOnly = false }: { offlineOnly?: boolean }) {
   const toggleQueue = usePlayerStore((s) => s.toggleQueue);
   const lyricsOpen = usePlayerStore((s) => s.lyricsOpen);
   const toggleLyrics = usePlayerStore((s) => s.toggleLyrics);
-  const openNowPlayingOnView = usePlayerStore((s) => s.openNowPlayingOnView);
   return (
     <>
       <button type="button" onClick={toggleLyrics} aria-label="Songtext" aria-pressed={lyricsOpen} title="Songtext (T)" className="action-icon relative h-9 w-9">
         <LyricsIcon width={18} height={18} />
         {lyricsOpen && <ActiveDot />}
       </button>
-      {!offlineOnly && (
-        <button
-          type="button"
-          onClick={() => {
-            openNowPlayingOnView?.("karaoke");
-            setNowPlayingOpen(true);
-          }}
-          disabled={!hasTrack}
-          aria-label="Karaoke"
-          title="Karaoke (K)"
-          className="action-icon relative h-9 w-9"
-        >
-          <MicrophoneIcon width={18} height={18} />
-        </button>
-      )}
       <button type="button" onClick={toggleQueue} aria-label="Warteschlange" aria-pressed={queueOpen} title="Warteschlange (Q)" className="action-icon relative h-9 w-9">
         <QueueIcon width={18} height={18} />
         {queueOpen && <ActiveDot />}

@@ -7,7 +7,6 @@ import { usePlayerStore } from "@/store/player";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { toast } from "@/store/toast";
 import { useKaraoke } from "@/hooks/useKaraoke";
-import { openTrackInKaraoke } from "@/hooks/useKaraokeQueueSync";
 import { KaraokeStemEngine, type StemEngineState } from "@/lib/karaoke/stemEngine";
 import {
   MicPitchTracker,
@@ -119,6 +118,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const drawerOpen = useKaraokeQueueStore((s) => s.drawerOpen);
   const setDrawerOpen = useKaraokeQueueStore((s) => s.setDrawerOpen);
   const toggleDrawer = useKaraokeQueueStore((s) => s.toggleDrawer);
+  const openStage = useKaraokeQueueStore((s) => s.openStage);
   const takeTrack = useKaraokeQueueStore((s) => s.takeTrack);
 
   const engineRef = useRef<KaraokeStemEngine | null>(null);
@@ -502,9 +502,9 @@ export default function KaraokeStage({ track }: { track: Track }) {
           });
       }
 
-      openTrackInKaraoke(nextTrack, { openDrawer: false });
+      openStage(nextTrack, { openDrawer: false });
     },
-    [setDrawerOpen, takeTrack],
+    [openStage, setDrawerOpen, takeTrack],
   );
 
   // Allow Space to toggle Karaoke playback while KaraokeStage is ready.

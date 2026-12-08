@@ -1,10 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { ArtistSummary, KaraokeStatusResponse, Track } from "@/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type {
+  ArtistSummary,
+  KaraokeStatusResponse,
+  PlaylistSummary,
+  Track,
+} from "@/types";
 import { api } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { trackArtistLabel } from "@/lib/trackArtists";
+import { matchesFilter, matchesTrackFilter } from "@/app/library/_tabs/filter";
+import { useLikes, usePlaylist, usePlaylists } from "@/hooks/useLibrary";
 import {
   KARAOKE_QUEUE_MAX_ITEMS,
   useKaraokeQueueStore,
@@ -17,6 +24,8 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   CloseIcon,
+  HeartIcon,
+  LibraryIcon,
   MicrophoneIcon,
   PlayIcon,
   PlusIcon,
@@ -32,11 +41,14 @@ const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_TRACK_LIMIT = 6;
 const SEARCH_ARTIST_LIMIT = 6;
 const ARTIST_TOP_TRACK_LIMIT = 10;
+const SOURCE_TRACK_PAGE_SIZE = 30;
+
+type ComposerSourceTab = "search" | "liked" | "playlists";
 
 export interface KaraokeQueueManagerProps {
   /** Active stage track ID so removing it from queue never cancels live stage compute. */
   activeStageTrackId?: string | null;
-  /** Called when the user clicks "Jetzt singen" on a queued track. */
+  /** Called when the user clicks "Jetzt singen" / "Singen" on a track. */
   onSelectTrack: (track: Track) => void;
   /** Optional close handler (shown in slide-over drawer mode; omitted when embedded on /karaoke). */
   onClose?: () => void;
@@ -71,13 +83,11 @@ function errorMessage(cause: unknown, fallback: string): string {
 }
 
 /**
- * Shared personal On-Demand Karaoke Queue manager used in BOTH:
- * - `KaraokeQueueDrawer` (slide-over inside `KaraokeStage`)
- * - `/karaoke` dedicated Karaoke Hub page
+ * Shared personal On-Demand Karaoke Queue & 3-Source Composer used in BOTH:
+ * - `/karaoke` dedicated Karaoke Studio (with Suche / Favoriten / Playlists tabs)
+ * - `KaraokeQueueDrawer` (slide-over inside the standalone Karaoke Stage)
  *
- * Includes parallel Song + Artist search with inline artist top-tracks drill-down
- * so users can search an artist (e.g. "Peter Fox", "Linkin Park") and queue
- * multiple songs on demand in 1 click each.
+ * Strictly on-demand: never auto-prepares full playlists or liked libraries.
  */
 export default function KaraokeQueueManager({
   activeStageTrackId = null,
@@ -92,6 +102,7 @@ export default function KaraokeQueueManager({
   const queuedTrackIds = useKaraokeQueueStore((s) => s.queuedTrackIds);
   const streamError = useKaraokeQueueStore((s) => s.streamError);
   const enqueue = useKaraokeQueueStore((s) => s.enqueue);
+  const enqueueReadyTracks = useKaraokeQueueStore((s) => s.enqueueReadyTracks);
   const remove = useKaraokeQueueStore((s) => s.remove);
   const move = useKaraokeQueueStore((s) => s.move);
   const clear = useKaraokeQueueStore((s) => s.clear);
@@ -99,10 +110,20 @@ export default function KaraokeQueueManager({
   const syncStatuses = useKaraokeQueueStore((s) => s.syncStatuses);
   const reconnectStream = useKaraokeQueueStore((s) => s.reconnectStream);
 
+  const [sourceTab, setSourceTab] = useState<ComposerSourceTab>("search");
   const [query, setQuery] = useState("");
   const [searchState, setSearchState] = useState<CombinedSearchState | null>(null);
   const [selectedArtist, setSelectedArtist] = useState<ArtistSummary | null>(null);
   const [artistTopState, setArtistTopState] = useState<ArtistTopState | null>(null);
+
+  const [likedFilter, setLikedFilter] = useState("");
+  const [likedLimit, setLikedLimit] = useState(SOURCE_TRACK_PAGE_SIZE);
+
+  const [playlistListFilter, setPlaylistListFilter] = useState("");
+  const [selectedPlaylist, setSelectedPlaylist] = useState<PlaylistSummary | null>(null);
+  const [playlistTrackFilter, setPlaylistTrackFilter] = useState("");
+  const [playlistTrackLimit, setPlaylistTrackLimit] = useState(SOURCE_TRACK_PAGE_SIZE);
+
   const [enqueuingId, setEnqueuingId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -110,11 +131,22 @@ export default function KaraokeQueueManager({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const showSourceTabs = embedded;
+  const activeTab: ComposerSourceTab = showSourceTabs ? sourceTab : "search";
   const trimmed = query.trim();
+
+  // Lazy-loaded library sources for Favoriten & Playlists tabs (strictly read-only).
+  const likesQuery = useLikes(active && activeTab === "liked");
+  const playlistsQuery = usePlaylists(active && activeTab === "playlists");
+  const selectedPlaylistId =
+    active && activeTab === "playlists" && selectedPlaylist
+      ? String(selectedPlaylist.id)
+      : "";
+  const playlistDetailQuery = usePlaylist(selectedPlaylistId);
 
   // Debounced parallel track + artist search.
   useEffect(() => {
-    if (!active || trimmed.length < 2) return;
+    if (!active || activeTab !== "search" || trimmed.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       Promise.allSettled([
@@ -150,12 +182,12 @@ export default function KaraokeQueueManager({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [active, trimmed]);
+  }, [active, activeTab, trimmed]);
 
   // Fetch inline top tracks whenever the user clicks an artist chip.
   const selectedArtistId = selectedArtist ? String(selectedArtist.id) : null;
   useEffect(() => {
-    if (!active || !selectedArtistId) return;
+    if (!active || activeTab !== "search" || !selectedArtistId) return;
     const controller = new AbortController();
     api
       .artistTop(selectedArtistId, controller.signal)
@@ -179,7 +211,7 @@ export default function KaraokeQueueManager({
     return () => {
       controller.abort();
     };
-  }, [active, selectedArtistId]);
+  }, [active, activeTab, selectedArtistId]);
 
   const isSearching =
     trimmed.length >= 2 &&
@@ -204,10 +236,43 @@ export default function KaraokeQueueManager({
       ? artistTopState.error
       : null;
 
+  const filteredLikes = useMemo(
+    () =>
+      (likesQuery.data ?? []).filter((track) =>
+        matchesTrackFilter(likedFilter, track),
+      ),
+    [likesQuery.data, likedFilter],
+  );
+
+  const filteredPlaylists = useMemo(
+    () =>
+      (playlistsQuery.data ?? []).filter((pl) =>
+        matchesFilter(playlistListFilter, pl.name, pl.description),
+      ),
+    [playlistsQuery.data, playlistListFilter],
+  );
+
+  const filteredPlaylistTracks = useMemo(
+    () =>
+      (playlistDetailQuery.data?.tracks ?? []).filter((track) =>
+        matchesTrackFilter(playlistTrackFilter, track),
+      ),
+    [playlistDetailQuery.data, playlistTrackFilter],
+  );
+
   const queuedIdSet = new Set(items.map((item) => String(item.id)));
 
   const handleEnqueueTrack = async (track: Track, force = false) => {
     const id = String(track.id);
+    // If already ready and not forcing a re-prepare, queue locally with ZERO compute calls.
+    if (!force && Boolean(readyIds[id])) {
+      const added = enqueueReadyTracks([track]);
+      if (added > 0) {
+        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Queue.`);
+      }
+      return;
+    }
+
     setEnqueuingId(id);
     try {
       const status = await enqueue(track, { force });
@@ -260,13 +325,18 @@ export default function KaraokeQueueManager({
     }
   };
 
-  const renderSearchTrackRow = (result: Track) => {
+  const renderPickerTrackRow = (result: Track, rowKey?: string) => {
     const id = String(result.id);
     const alreadyQueued = queuedIdSet.has(id);
-    const isReady = Boolean(readyIds[id]);
+    const statusKind = statuses[id]?.status;
+    const isReady =
+      statusKind !== "preparing" &&
+      statusKind !== "queued" &&
+      (Boolean(readyIds[id]) || statusKind === "ready");
     const busy = enqueuingId === id;
+
     return (
-      <li key={id} className={styles.searchResultRow}>
+      <li key={rowKey ?? id} className={styles.searchResultRow}>
         <Cover src={result.cover} className="h-9 w-9 shrink-0 rounded-md" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -283,29 +353,49 @@ export default function KaraokeQueueManager({
             )}
           </div>
           <p className="truncate text-[11px] text-muted">
-            {trackArtistLabel(result)} · {formatTime(result.duration_sec)}
+            {trackArtistLabel(result)}
+            {result.duration_sec > 0 ? ` · ${formatTime(result.duration_sec)}` : ""}
           </p>
         </div>
-        {alreadyQueued ? (
-          <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
-            <CheckIcon width={11} height={11} />
-            Eingereiht
-          </span>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleEnqueueTrack(result, false)}
-            className={styles.enqueueBtn}
-          >
-            {busy ? (
-              <SpinnerIcon width={12} height={12} className="animate-spin" />
-            ) : (
-              <PlusIcon width={12} height={12} />
-            )}
-            Einreihen
-          </button>
-        )}
+
+        <div className="flex shrink-0 items-center gap-1">
+          {isReady && (
+            <button
+              type="button"
+              onClick={() => onSelectTrack(result)}
+              className={styles.singNowBtnReady}
+              title={`„${result.title}“ direkt im Karaoke singen`}
+            >
+              <MicrophoneIcon width={12} height={12} />
+              Singen
+            </button>
+          )}
+          {alreadyQueued ? (
+            <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
+              <CheckIcon width={11} height={11} />
+              Eingereiht
+            </span>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleEnqueueTrack(result, false)}
+              className={styles.enqueueBtn}
+              title={
+                isReady
+                  ? `„${result.title}“ zur Karaoke-Queue hinzufügen`
+                  : `„${result.title}“ für Karaoke vorbereiten & einreihen`
+              }
+            >
+              {busy ? (
+                <SpinnerIcon width={12} height={12} className="animate-spin" />
+              ) : (
+                <PlusIcon width={12} height={12} />
+              )}
+              {isReady ? "Queue" : "Einreihen"}
+            </button>
+          )}
+        </div>
       </li>
     );
   };
@@ -419,7 +509,7 @@ export default function KaraokeQueueManager({
         <div className="flex min-w-0 items-center gap-2">
           <QueueIcon width={17} height={17} className="shrink-0 text-accent" />
           <h2 className="font-display truncate text-base font-bold">
-            {embedded ? "Hintergrund-Queue & Vorbereitung" : "Karaoke-Warteschlange"}
+            {embedded ? "Queue & Vorbereitung" : "Karaoke-Warteschlange"}
           </h2>
           <span className={styles.queueCountPill}>
             {items.length}/{KARAOKE_QUEUE_MAX_ITEMS}
@@ -472,139 +562,456 @@ export default function KaraokeQueueManager({
         </div>
       )}
 
-      {/* Inline Song & Artist Quick-Search to enqueue on demand */}
+      {/* 3-Source On-Demand Queue Composer (Suche / Favoriten / Playlists on /karaoke) */}
       <div className={styles.drawerSearchSection}>
-        <div className={styles.drawerSearchBox}>
-          <SearchIcon width={15} height={15} className="shrink-0 text-muted" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              if (selectedArtist !== null) setSelectedArtist(null);
-            }}
-            placeholder="Song oder Interpret suchen & einreihen…"
-            aria-label="Song oder Interpret für Karaoke suchen und einreihen"
-            className={styles.drawerSearchInput}
-          />
-          {query && (
+        {showSourceTabs && (
+          <div
+            role="tablist"
+            aria-label="Song-Quelle für Karaoke-Queue"
+            className={styles.composerTabs}
+          >
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setSelectedArtist(null);
-                searchInputRef.current?.focus();
-              }}
-              aria-label="Suche leeren"
-              className="text-muted hover:text-foreground"
+              role="tab"
+              aria-selected={activeTab === "search"}
+              onClick={() => setSourceTab("search")}
+              className={styles.composerTab}
             >
-              <CloseIcon width={14} height={14} />
+              <SearchIcon width={13} height={13} aria-hidden="true" />
+              Suche
             </button>
-          )}
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "liked"}
+              onClick={() => setSourceTab("liked")}
+              className={styles.composerTab}
+            >
+              <HeartIcon width={13} height={13} aria-hidden="true" />
+              Favoriten
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "playlists"}
+              onClick={() => setSourceTab("playlists")}
+              className={styles.composerTab}
+            >
+              <LibraryIcon width={13} height={13} aria-hidden="true" />
+              Playlists
+            </button>
+          </div>
+        )}
 
-        {(trimmed.length >= 2 || selectedArtist !== null) && (
-          <div className={styles.drawerSearchResults}>
-            {selectedArtist ? (
-              <div className="flex flex-col gap-1.5">
-                <div className={styles.artistDrillHeader}>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedArtist(null)}
-                    className={styles.artistBackBtn}
-                  >
-                    <ChevronLeftIcon width={13} height={13} />
-                    Alle Ergebnisse
-                  </button>
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Avatar
-                      src={selectedArtist.picture}
-                      name={selectedArtist.name}
-                      size={20}
-                    />
-                    <span className="truncate text-xs font-semibold text-foreground">
-                      {selectedArtist.name}
-                    </span>
-                  </div>
-                </div>
+        {/* Source Tab 1: Global Song & Artist Search */}
+        {activeTab === "search" && (
+          <>
+            <div className={styles.drawerSearchBox}>
+              <SearchIcon width={15} height={15} className="shrink-0 text-muted" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  if (selectedArtist !== null) setSelectedArtist(null);
+                }}
+                placeholder="Song oder Interpret suchen & einreihen…"
+                aria-label="Song oder Interpret für Karaoke suchen und einreihen"
+                className={styles.drawerSearchInput}
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setSelectedArtist(null);
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Suche leeren"
+                  className="text-muted hover:text-foreground"
+                >
+                  <CloseIcon width={14} height={14} />
+                </button>
+              )}
+            </div>
 
-                {isLoadingArtistTop && (
-                  <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
-                    <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                    Top-Songs von {selectedArtist.name} werden geladen…
+            {(trimmed.length >= 2 || selectedArtist !== null) && (
+              <div className={styles.drawerSearchResults}>
+                {selectedArtist ? (
+                  <div className="flex flex-col gap-1.5">
+                    <div className={styles.artistDrillHeader}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedArtist(null)}
+                        className={styles.artistBackBtn}
+                      >
+                        <ChevronLeftIcon width={13} height={13} />
+                        Alle Ergebnisse
+                      </button>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Avatar
+                          src={selectedArtist.picture}
+                          name={selectedArtist.name}
+                          size={20}
+                        />
+                        <span className="truncate text-xs font-semibold text-foreground">
+                          {selectedArtist.name}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isLoadingArtistTop && (
+                      <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
+                        <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
+                        Top-Songs von {selectedArtist.name} werden geladen…
+                      </div>
+                    )}
+                    {artistTopError && (
+                      <p role="alert" className="px-2.5 py-2 text-xs text-danger">
+                        {artistTopError}
+                      </p>
+                    )}
+                    {!isLoadingArtistTop && !artistTopError && artistTopTracks.length === 0 && (
+                      <p className="px-2.5 py-2 text-xs text-muted">
+                        Keine Top-Songs für {selectedArtist.name} gefunden.
+                      </p>
+                    )}
+                    {!isLoadingArtistTop && !artistTopError && artistTopTracks.length > 0 && (
+                      <ul className="flex flex-col gap-1">
+                        {artistTopTracks.map((t) => renderPickerTrackRow(t))}
+                      </ul>
+                    )}
                   </div>
-                )}
-                {artistTopError && (
-                  <p role="alert" className="px-2.5 py-2 text-xs text-danger">
-                    {artistTopError}
-                  </p>
-                )}
-                {!isLoadingArtistTop && !artistTopError && artistTopTracks.length === 0 && (
-                  <p className="px-2.5 py-2 text-xs text-muted">
-                    Keine Top-Songs für {selectedArtist.name} gefunden.
-                  </p>
-                )}
-                {!isLoadingArtistTop && !artistTopError && artistTopTracks.length > 0 && (
-                  <ul className="flex flex-col gap-1">
-                    {artistTopTracks.map(renderSearchTrackRow)}
-                  </ul>
+                ) : (
+                  <>
+                    {isSearching && (
+                      <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
+                        <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
+                        Suche nach „{trimmed}“…
+                      </div>
+                    )}
+                    {searchError && (
+                      <p role="alert" className="px-2.5 py-2 text-xs text-danger">
+                        {searchError}
+                      </p>
+                    )}
+                    {!isSearching &&
+                      !searchError &&
+                      searchArtists.length === 0 &&
+                      searchTracks.length === 0 && (
+                        <p className="px-2.5 py-2 text-xs text-muted">
+                          Keine passenden Songs oder Interpreten für „{trimmed}“ gefunden.
+                        </p>
+                      )}
+
+                    {!isSearching && searchArtists.length > 0 && (
+                      <div className={styles.artistChipSection}>
+                        <p className={styles.artistChipLabel}>Interpreten</p>
+                        <div className={styles.artistChipRow}>
+                          {searchArtists.map((artist) => (
+                            <button
+                              key={String(artist.id)}
+                              type="button"
+                              onClick={() => setSelectedArtist(artist)}
+                              className={styles.artistChip}
+                              title={`Top-Songs von ${artist.name} anzeigen`}
+                            >
+                              <Avatar
+                                src={artist.picture}
+                                name={artist.name}
+                                size={20}
+                              />
+                              <span className="max-w-[9rem] truncate">{artist.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {!isSearching && searchTracks.length > 0 && (
+                      <ul className="flex flex-col gap-1">
+                        {searchTracks.map((t) => renderPickerTrackRow(t))}
+                      </ul>
+                    )}
+                  </>
                 )}
               </div>
+            )}
+          </>
+        )}
+
+        {/* Source Tab 2: Liked Songs (Favoriten) */}
+        {activeTab === "liked" && (
+          <>
+            <div className={styles.drawerSearchBox}>
+              <SearchIcon width={15} height={15} className="shrink-0 text-muted" />
+              <input
+                type="search"
+                value={likedFilter}
+                onChange={(event) => {
+                  setLikedFilter(event.target.value);
+                  setLikedLimit(SOURCE_TRACK_PAGE_SIZE);
+                }}
+                placeholder="Favoriten nach Titel oder Interpret filtern…"
+                aria-label="Favoriten nach Titel oder Interpret filtern"
+                className={styles.drawerSearchInput}
+              />
+              {likedFilter && (
+                <button
+                  type="button"
+                  onClick={() => setLikedFilter("")}
+                  aria-label="Filter leeren"
+                  className="text-muted hover:text-foreground"
+                >
+                  <CloseIcon width={14} height={14} />
+                </button>
+              )}
+            </div>
+
+            <div className={styles.drawerSearchResults}>
+              {likesQuery.isLoading ? (
+                <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
+                  <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
+                  Gelikte Titel werden geladen…
+                </div>
+              ) : likesQuery.isError ? (
+                <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {errorMessage(likesQuery.error, "Gelikte Titel konnten nicht geladen werden.")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void likesQuery.refetch()}
+                    className={styles.queueInlineRetry}
+                  >
+                    Erneut
+                  </button>
+                </div>
+              ) : (likesQuery.data?.length ?? 0) === 0 ? (
+                <p className="px-2.5 py-2 text-xs text-muted">
+                  Du hast noch keine Favoriten gespeichert.
+                </p>
+              ) : filteredLikes.length === 0 ? (
+                <p className="px-2.5 py-2 text-xs text-muted">
+                  Keine Favoriten passend zu „{likedFilter.trim()}“.
+                </p>
+              ) : (
+                <>
+                  <ul className="flex flex-col gap-1">
+                    {filteredLikes
+                      .slice(0, likedLimit)
+                      .map((track, idx) =>
+                        renderPickerTrackRow(track, `liked-${track.id}-${idx}`),
+                      )}
+                  </ul>
+                  {filteredLikes.length > likedLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setLikedLimit((n) => n + SOURCE_TRACK_PAGE_SIZE)}
+                      className="mt-1.5 w-full rounded-md border border-hairline py-1.5 text-[11px] font-semibold text-muted hover:bg-white/[0.05] hover:text-foreground"
+                    >
+                      Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredLikes.length - likedLimit)} Favoriten anzeigen
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Source Tab 3: Playlists (browse playlist -> pick individual tracks on demand) */}
+        {activeTab === "playlists" && (
+          <>
+            {selectedPlaylist === null ? (
+              <>
+                {(playlistsQuery.data?.length ?? 0) > 5 && (
+                  <div className={styles.drawerSearchBox}>
+                    <SearchIcon width={15} height={15} className="shrink-0 text-muted" />
+                    <input
+                      type="search"
+                      value={playlistListFilter}
+                      onChange={(event) => setPlaylistListFilter(event.target.value)}
+                      placeholder="Playlists filtern…"
+                      aria-label="Playlists filtern"
+                      className={styles.drawerSearchInput}
+                    />
+                    {playlistListFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistListFilter("")}
+                        aria-label="Filter leeren"
+                        className="text-muted hover:text-foreground"
+                      >
+                        <CloseIcon width={14} height={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className={styles.drawerSearchResults}>
+                  {playlistsQuery.isLoading ? (
+                    <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
+                      <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
+                      Playlists werden geladen…
+                    </div>
+                  ) : playlistsQuery.isError ? (
+                    <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {errorMessage(playlistsQuery.error, "Playlists konnten nicht geladen werden.")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void playlistsQuery.refetch()}
+                        className={styles.queueInlineRetry}
+                      >
+                        Erneut
+                      </button>
+                    </div>
+                  ) : (playlistsQuery.data?.length ?? 0) === 0 ? (
+                    <p className="px-2.5 py-2 text-xs text-muted">
+                      Noch keine Playlists vorhanden.
+                    </p>
+                  ) : filteredPlaylists.length === 0 ? (
+                    <p className="px-2.5 py-2 text-xs text-muted">
+                      Keine Playlist passt zu „{playlistListFilter.trim()}“.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {filteredPlaylists.map((playlist) => (
+                        <li key={String(playlist.id)}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPlaylist(playlist);
+                              setPlaylistTrackFilter("");
+                              setPlaylistTrackLimit(SOURCE_TRACK_PAGE_SIZE);
+                            }}
+                            className={`${styles.searchResultRow} w-full text-left`}
+                          >
+                            <Cover
+                              src={playlist.cover_url ?? ""}
+                              className="h-9 w-9 shrink-0 rounded-md"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold text-foreground">
+                                {playlist.name}
+                              </p>
+                              <p className="truncate text-[11px] text-muted">
+                                {playlist.track_count}{" "}
+                                {playlist.track_count === 1 ? "Titel" : "Titel"}
+                              </p>
+                            </div>
+                            <span className="font-mono text-[10.5px] font-semibold text-accent">
+                              Öffnen →
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
             ) : (
               <>
-                {isSearching && (
-                  <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
-                    <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                    Suche nach „{trimmed}“…
-                  </div>
-                )}
-                {searchError && (
-                  <p role="alert" className="px-2.5 py-2 text-xs text-danger">
-                    {searchError}
-                  </p>
-                )}
-                {!isSearching &&
-                  !searchError &&
-                  searchArtists.length === 0 &&
-                  searchTracks.length === 0 && (
-                    <p className="px-2.5 py-2 text-xs text-muted">
-                      Keine passenden Songs oder Interpreten für „{trimmed}“ gefunden.
-                    </p>
+                <div className={styles.drawerSearchBox}>
+                  <SearchIcon width={15} height={15} className="shrink-0 text-muted" />
+                  <input
+                    type="search"
+                    value={playlistTrackFilter}
+                    onChange={(event) => {
+                      setPlaylistTrackFilter(event.target.value);
+                      setPlaylistTrackLimit(SOURCE_TRACK_PAGE_SIZE);
+                    }}
+                    placeholder="In Playlist nach Titel oder Interpret filtern…"
+                    aria-label="In Playlist nach Titel oder Interpret filtern"
+                    className={styles.drawerSearchInput}
+                  />
+                  {playlistTrackFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setPlaylistTrackFilter("")}
+                      aria-label="Filter leeren"
+                      className="text-muted hover:text-foreground"
+                    >
+                      <CloseIcon width={14} height={14} />
+                    </button>
                   )}
+                </div>
 
-                {!isSearching && searchArtists.length > 0 && (
-                  <div className={styles.artistChipSection}>
-                    <p className={styles.artistChipLabel}>Interpreten</p>
-                    <div className={styles.artistChipRow}>
-                      {searchArtists.map((artist) => (
-                        <button
-                          key={String(artist.id)}
-                          type="button"
-                          onClick={() => setSelectedArtist(artist)}
-                          className={styles.artistChip}
-                          title={`Top-Songs von ${artist.name} anzeigen`}
-                        >
-                          <Avatar
-                            src={artist.picture}
-                            name={artist.name}
-                            size={20}
-                          />
-                          <span className="max-w-[9rem] truncate">{artist.name}</span>
-                        </button>
-                      ))}
-                    </div>
+                <div className={styles.drawerSearchResults}>
+                  <div className={styles.artistDrillHeader}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlaylist(null)}
+                      className={styles.artistBackBtn}
+                    >
+                      <ChevronLeftIcon width={13} height={13} />
+                      Playlists
+                    </button>
+                    <span className="truncate text-xs font-semibold text-foreground">
+                      {selectedPlaylist.name}
+                    </span>
                   </div>
-                )}
 
-                {!isSearching && searchTracks.length > 0 && (
-                  <ul className="flex flex-col gap-1">
-                    {searchTracks.map(renderSearchTrackRow)}
-                  </ul>
-                )}
+                  {playlistDetailQuery.isLoading ? (
+                    <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
+                      <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
+                      Titel werden geladen…
+                    </div>
+                  ) : playlistDetailQuery.isError ? (
+                    <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {errorMessage(
+                          playlistDetailQuery.error,
+                          "Playlist-Titel konnten nicht geladen werden.",
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void playlistDetailQuery.refetch()}
+                        className={styles.queueInlineRetry}
+                      >
+                        Erneut
+                      </button>
+                    </div>
+                  ) : (playlistDetailQuery.data?.tracks.length ?? 0) === 0 ? (
+                    <p className="px-2.5 py-2 text-xs text-muted">
+                      Diese Playlist enthält noch keine Titel.
+                    </p>
+                  ) : filteredPlaylistTracks.length === 0 ? (
+                    <p className="px-2.5 py-2 text-xs text-muted">
+                      Kein Titel passt zu „{playlistTrackFilter.trim()}“.
+                    </p>
+                  ) : (
+                    <>
+                      <ul className="mt-1 flex flex-col gap-1">
+                        {filteredPlaylistTracks
+                          .slice(0, playlistTrackLimit)
+                          .map((track, idx) =>
+                            renderPickerTrackRow(
+                              track,
+                              `pl-${selectedPlaylist.id}-${track.id}-${idx}`,
+                            ),
+                          )}
+                      </ul>
+                      {filteredPlaylistTracks.length > playlistTrackLimit && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlaylistTrackLimit((n) => n + SOURCE_TRACK_PAGE_SIZE)
+                          }
+                          className="mt-1.5 w-full rounded-md border border-hairline py-1.5 text-[11px] font-semibold text-muted hover:bg-white/[0.05] hover:text-foreground"
+                        >
+                          Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredPlaylistTracks.length - playlistTrackLimit)} Titel anzeigen
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
               </>
             )}
-          </div>
+          </>
         )}
       </div>
 
@@ -620,8 +1027,7 @@ export default function KaraokeQueueManager({
             </p>
             <p className="max-w-[20rem] text-xs leading-relaxed text-muted">
               Songs werden erst auf Anfrage vorbereitet, um Rechenleistung zu sparen.
-              Suche oben nach einem Song oder Interpreten oder nutze „Für Karaoke
-              vorbereiten“ im Song-Menü.
+              Wähle oben über Suche, Favoriten oder Playlists einzelne Songs zum Einreihen.
             </p>
           </div>
         ) : (

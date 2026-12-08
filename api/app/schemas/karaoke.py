@@ -122,6 +122,7 @@ class KaraokeLibraryEntry(BaseModel):
     lyrics_source: str | None = None
     word_alignment: KaraokeWordAlignment | None = None
     pitch_summary: KaraokePitchSummary | None = None
+    storage_bytes: int | None = Field(default=None, ge=0)
 
 
 class KaraokeLibraryResponse(BaseModel):

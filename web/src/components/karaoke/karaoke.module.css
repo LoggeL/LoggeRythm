@@ -1418,13 +1418,47 @@
 
   display: flex;
   flex-direction: column;
-  max-height: min(44rem, calc(100dvh - 8rem));
+  max-height: min(48rem, calc(100dvh - 7rem));
   border-radius: var(--radius-panel);
   border: 1px solid var(--k-border);
   background:
     radial-gradient(90% 45% at 85% 0%, rgb(214 255 75 / 0.07), transparent 65%),
     rgb(21 20 24 / 0.88);
   overflow: hidden;
+}
+
+.composerTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--k-hairline);
+  background: rgb(15 14 17 / 0.72);
+}
+
+.composerTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.42rem;
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--k-muted);
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.composerTab:hover {
+  color: var(--k-fg);
+  background: rgb(244 240 230 / 0.06);
+}
+
+.composerTab[aria-selected="true"] {
+  background: var(--k-accent);
+  color: var(--k-on-accent);
 }
 
 .artistChipSection {

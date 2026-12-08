@@ -1415,6 +1415,11 @@ class KaraokeApiTests(unittest.TestCase):
         self.assertEqual(e2["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
         self.assertEqual(e2["pitch_summary"]["note_count"], 2)
         self.assertEqual(e2["pitch_summary"]["golden_count"], 1)
+        expected_8002_bytes = sum(
+            p.stat().st_size for p in karaoke_service.track_dir("8002").iterdir() if p.is_file()
+        )
+        self.assertEqual(e2["storage_bytes"], expected_8002_bytes)
+        self.assertGreater(e2["storage_bytes"], len(_FAKE_M4A_BYTES) * 2)
 
         # Verify 8003 (PlaylistTrack only, duration_sec falls back to rounded manifest duration_s).
         e3 = tracks[1]
@@ -1438,6 +1443,137 @@ class KaraokeApiTests(unittest.TestCase):
         )
         self.assertAlmostEqual(e1["track"]["bpm"], 118.5)
         self.assertEqual(e1["prepared_at"], "2026-12-07T10:00:00Z")
+
+    def test_delete_prepared_removes_cache_cancels_active_publishes_sse_and_fails_loud(self) -> None:
+        # Auth enforcement.
+        self.assertEqual(self.client.delete("/api/karaoke/9101").status_code, 401)
+        self.assertEqual(
+            self.client.delete("/api/karaoke/9101", cookies={"sf_session": self.pending_cookie}).status_code,
+            403,
+        )
+
+        # Invalid / path-traversal IDs rejected cleanly.
+        self.assertEqual(
+            self.client.delete("/api/karaoke/bad.id", cookies={"sf_session": self.auth_cookie}).status_code,
+            400,
+        )
+        self.assertIn(
+            self.client.delete("/api/karaoke/..%2Fsecret", cookies={"sf_session": self.auth_cookie}).status_code,
+            (400, 404),
+        )
+
+        # Idempotent 200 when track has never been prepared.
+        absent = self.client.delete("/api/karaoke/9199", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(absent.status_code, 200, absent.text)
+        self.assertEqual(absent.json()["status"], "not_prepared")
+
+        # Deleting a ready track removes its karaoke dir, leaves source MP3 intact,
+        # clears /ready + /library, and emits not_prepared on global SSE /api/karaoke/events.
+        audio_ready = self._seed_local_track("9101")
+        ready_dir = karaoke_service.track_dir("9101", create=True)
+        _write_karaoke_artifacts(ready_dir, "9101", audio_ready)
+        self.assertTrue(ready_dir.is_dir())
+
+        async def delete_while_watching_sse():
+            sse_task = asyncio.create_task(
+                _collect_sse_events(
+                    "/api/karaoke/events",
+                    headers=[(b"cookie", f"sf_session={self.auth_cookie}".encode())],
+                    max_events=2,
+                )
+            )
+            await asyncio.sleep(0.05)
+            del_res = await asyncio.to_thread(
+                self.client.delete,
+                "/api/karaoke/9101",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            events = await sse_task
+            return del_res, events
+
+        del_res, sse_events = asyncio.run(delete_while_watching_sse())
+        self.assertEqual(del_res.status_code, 200, del_res.text)
+        self.assertEqual(del_res.json()["status"], "not_prepared")
+        self.assertFalse(ready_dir.exists())
+        self.assertTrue(audio_ready.is_file())
+
+        self.assertEqual(len(sse_events), 2)
+        self.assertEqual(sse_events[0]["event"], "snapshot")
+        self.assertIn("9101", sse_events[0]["data"]["ready_track_ids"])
+        self.assertEqual(sse_events[1]["event"], "status")
+        self.assertEqual(sse_events[1]["data"]["track_id"], "9101")
+        self.assertEqual(sse_events[1]["data"]["status"], "not_prepared")
+
+        self.assertEqual(
+            self.client.get("/api/karaoke/ready", cookies={"sf_session": self.auth_cookie}).json(),
+            {"track_ids": []},
+        )
+        self.assertEqual(
+            self.client.get("/api/karaoke/library", cookies={"sf_session": self.auth_cookie}).json(),
+            {"tracks": []},
+        )
+        self.assertEqual(
+            self.client.get("/api/karaoke/9101", cookies={"sf_session": self.auth_cookie}).json()["status"],
+            "not_prepared",
+        )
+
+        # Deleting a track with an active worker terminates it and deletes all files.
+        audio_active = self._seed_local_track("9102")
+        active_dir = karaoke_service.track_dir("9102", create=True)
+        _write_karaoke_artifacts(active_dir, "9102", audio_active)
+        worker_started = threading.Event()
+        block = threading.Event()
+        procs: list[_FakePopen] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+
+            def line_gen():
+                (out_dir / "instrumental.m4a.part").write_bytes(b"partial")
+                worker_started.set()
+                yield json.dumps(
+                    {
+                        "event": "progress",
+                        "stage": "separating",
+                        "progress": 0.2,
+                        "stage_progress": 0.2,
+                    }
+                ) + "\n"
+                block.wait(timeout=5.0)
+
+            proc = _FakePopen(line_gen(), block_event=block)
+            procs.append(proc)
+            return proc
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            self.client.post(
+                "/api/karaoke/9102/prepare",
+                json={"force": True},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertTrue(worker_started.wait(timeout=3.0))
+            time.sleep(0.05)
+
+            res_del_active = self.client.delete(
+                "/api/karaoke/9102",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res_del_active.status_code, 200, res_del_active.text)
+            self.assertEqual(res_del_active.json()["status"], "not_prepared")
+
+        self.assertEqual(len(procs), 1)
+        self.assertTrue(procs[0].terminated)
+        self.assertFalse(active_dir.exists())
+
+        # Unexpected OSError during deletion fails loudly with HTTP 500.
+        audio_err = self._seed_local_track("9103")
+        _write_karaoke_artifacts(karaoke_service.track_dir("9103", create=True), "9103", audio_err)
+        with mock.patch.object(
+            karaoke_service.shutil, "rmtree", side_effect=PermissionError("disk read-only")
+        ):
+            err_res = self.client.delete("/api/karaoke/9103", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(err_res.status_code, 500)
+        self.assertIn("disk read-only", err_res.json()["detail"])
 
 
 if __name__ == "__main__":

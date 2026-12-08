@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "c724646dc97a8f6f5907efc3ea8bea5e413b9cae28463e5f8d706ed6cc12f212" as const;
+export const GENERATED_OPENAPI_SHA256 = "b158989d86a535793d5a0d60158427643fc6bd64e5d24cf5a755b50290e45e7f" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1214,6 +1214,7 @@ export interface KaraokeLibraryEntryWire {
   lyrics_source?: string | null;
   pitch_summary?: KaraokePitchSummaryWire | null;
   prepared_at?: string | null;
+  storage_bytes?: number | null;
   track: TrackWire;
   word_alignment?: KaraokeWordAlignmentWire | null;
 }
@@ -3121,6 +3122,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: undefined;
+  };
+  "delete_karaoke_track_api_karaoke__track_id__delete": {
+    request: {
+      path: {
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": KaraokeStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeStatusResponseWire;
   };
   "delete_me_api_me_delete": {
     request: Record<never, never>;
@@ -5805,6 +5820,13 @@ export const GENERATED_API_OPERATIONS = {
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [204],
+  },
+  "delete_karaoke_track_api_karaoke__track_id__delete": {
+    method: "DELETE",
+    path: "/api/karaoke/{track_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
   },
   "delete_me_api_me_delete": {
     method: "DELETE",

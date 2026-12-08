@@ -242,6 +242,28 @@ async def get_karaoke_status(
         ) from exc
 
 
+@router.delete(
+    "/{track_id}",
+    response_model=KaraokeStatusResponse,
+    description=(
+        "Cancel any active or queued Karaoke preparation for a track, delete all prepared "
+        "Karaoke cache artifacts from disk, and broadcast a not_prepared status update."
+    ),
+)
+async def delete_karaoke_track(
+    track_id: str,
+    _user: User = Depends(get_current_user),
+) -> KaraokeStatusResponse:
+    safe_id = _validate_track_id_or_400(track_id)
+    try:
+        return await run_in_threadpool(karaoke_service.delete_prepared, safe_id)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Karaoke-Cache für Track {safe_id} konnte nicht gelöscht werden: {exc}",
+        ) from exc
+
+
 @router.post(
     "/{track_id}/prepare",
     response_model=KaraokeStatusResponse,

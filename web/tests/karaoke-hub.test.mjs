@@ -34,7 +34,9 @@ globalThis.window = {
   clearTimeout: () => {},
 };
 
-const { decodeKaraokeLibrary } = await import("../src/lib/karaoke/library.ts");
+const { decodeKaraokeLibrary, formatKaraokeStorageBytes } = await import(
+  "../src/lib/karaoke/library.ts"
+);
 const { matchesTrackFilter } = await import("../src/app/library/_tabs/filter.ts");
 const { KARAOKE_QUEUE_MAX_ITEMS, useKaraokeQueueStore } = await import(
   "../src/store/karaokeQueue.ts"
@@ -70,6 +72,7 @@ test("decodeKaraokeLibrary decodes valid payloads, normalizes duration fields, a
           max_midi: 80,
           median_midi: 62.4,
         },
+        storage_bytes: 11_953_766,
       },
     ],
   });
@@ -81,6 +84,21 @@ test("decodeKaraokeLibrary decodes valid payloads, normalizes duration fields, a
   assert.equal(entry.track.artists?.length, 2);
   assert.equal(entry.word_alignment?.aligned_lines, 34);
   assert.equal(entry.pitch_summary?.golden_count, 6);
+  assert.equal(entry.storage_bytes, 11_953_766);
+  assert.equal(formatKaraokeStorageBytes(11_953_766), "11,4 MB");
+  assert.equal(formatKaraokeStorageBytes(840_000), "820 KB");
+  assert.throws(
+    () =>
+      decodeKaraokeLibrary({
+        tracks: [
+          {
+            track: { id: "1", title: "X", artist: "Y" },
+            storage_bytes: -10,
+          },
+        ],
+      }),
+    /storage_bytes/,
+  );
 
   // Fallback to duration_s when track lacks duration_sec/duration.
   const fallback = decodeKaraokeLibrary({
@@ -207,7 +225,9 @@ test("useKaraokeQueueSync streams on /karaoke with empty queue and detects snaps
       "src/hooks/useKaraokeQueueSync.ts",
       {
         react: reactUrl,
-        "next/navigation": moduleUrl("export const usePathname = () => '/karaoke';"),
+        "next/navigation": moduleUrl(
+          "export const usePathname = () => '/karaoke'; export const useRouter = () => ({ push() {} });",
+        ),
         "@tanstack/react-query": moduleUrl("export const useQueryClient = () => ({ invalidateQueries() {} });"),
         "@/lib/api": moduleUrl("export const karaokeGlobalEventsUrl = () => '/api/karaoke/events';"),
         "@/lib/karaoke/library": moduleUrl("export const KARAOKE_LIBRARY_QUERY_KEY = ['karaoke-library'];"),
@@ -230,6 +250,20 @@ test("useKaraokeQueueSync streams on /karaoke with empty queue and detects snaps
       karaokeAudioOwned: false,
       activeTrackId: null,
       queuedCount: 0,
+    }),
+    true,
+  );
+  // Standalone stage open keeps SSE active even outside `/karaoke` with empty queue.
+  assert.equal(
+    shouldOpenKaraokeEventStream({
+      enabled: true,
+      pathname: "/",
+      itemsCount: 0,
+      drawerOpen: false,
+      karaokeAudioOwned: false,
+      activeTrackId: null,
+      queuedCount: 0,
+      hasStageTrack: true,
     }),
     true,
   );

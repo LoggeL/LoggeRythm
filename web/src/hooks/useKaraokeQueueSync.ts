@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { karaokeGlobalEventsUrl } from "@/lib/api";
 import { KARAOKE_LIBRARY_QUERY_KEY } from "@/lib/karaoke/library";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
-import { usePlayerStore, currentTrack } from "@/store/player";
+import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import { setNowPlayingOpen } from "@/components/player/usePlayerSideEffects";
 import type {
@@ -16,6 +16,22 @@ import type {
 } from "@/types";
 
 const MAX_CONSECUTIVE_SSE_ERRORS = 3;
+
+let navigateToKaraokeHubFn: (() => void) | null = null;
+
+function navigateToKaraokeHub(): void {
+  if (typeof window !== "undefined") {
+    const cur = window.location.pathname;
+    if (cur === "/karaoke" || cur.startsWith("/karaoke/")) {
+      return;
+    }
+  }
+  if (!navigateToKaraokeHubFn) {
+    toast.error("Navigation zum Karaoke-Studio ist derzeit nicht verfügbar.");
+    return;
+  }
+  navigateToKaraokeHubFn();
+}
 
 function errorText(cause: unknown, fallback: string): string {
   if (cause instanceof Error && cause.message.trim()) return cause.message;
@@ -59,6 +75,7 @@ export function shouldOpenKaraokeEventStream(params: {
   karaokeAudioOwned: boolean;
   activeTrackId: string | null;
   queuedCount: number;
+  hasStageTrack?: boolean;
 }): boolean {
   if (!params.enabled) return false;
   const onKaraokeHub =
@@ -66,6 +83,7 @@ export function shouldOpenKaraokeEventStream(params: {
     Boolean(params.pathname?.startsWith("/karaoke/"));
   return (
     onKaraokeHub ||
+    Boolean(params.hasStageTrack) ||
     params.itemsCount > 0 ||
     params.drawerOpen ||
     params.karaokeAudioOwned ||
@@ -103,70 +121,61 @@ export function snapshotChangedReadyIds(
 }
 
 /**
- * Open a specific track directly in the Karaoke view inside `NowPlaying`.
- * Claims `karaokeAudioOwned` synchronously before `playTrack` so the normal
- * `<audio>` decks in `PlaybackEngine` never start playing underneath Karaoke.
+ * Open a specific track inside the standalone fullscreen Karaoke Stage on
+ * `/karaoke`. Completely decoupled from the normal music player: NEVER mutates
+ * or overwrites `usePlayerStore`'s music queue or playhead!
  */
 export function openTrackInKaraoke(
   track: Track,
   options: { openDrawer?: boolean } = {},
 ): void {
   const player = usePlayerStore.getState();
-  const current = currentTrack(player);
-  const sameTrack = current !== null && String(current.id) === String(track.id);
-
-  player.setKaraokeAudioOwned(true);
-  if (!sameTrack) {
-    player.playTrack(track);
-    player.pause();
+  if (player.nowPlayingOpen) {
+    setNowPlayingOpen(false);
   }
-  player.openNowPlayingOnView("karaoke");
-  setNowPlayingOpen(true);
-
-  if (options.openDrawer !== undefined) {
-    useKaraokeQueueStore.getState().setDrawerOpen(options.openDrawer);
-  }
+  useKaraokeQueueStore.getState().openStage(track, {
+    openDrawer: options.openDrawer ?? false,
+  });
+  navigateToKaraokeHub();
 }
 
 /**
- * Open Karaoke with the personal Karaoke Queue Drawer expanded. Keeps the
- * currently loaded track on stage if one exists; otherwise loads `fallbackTrack`
- * so `NowPlaying` can mount.
+ * Navigate to the `/karaoke` Queue Studio (or expand the Queue Drawer if the
+ * standalone fullscreen stage is already open). Never alters the music player.
  */
-export function openKaraokeQueueDrawer(fallbackTrack?: Track): void {
+export function openKaraokeQueueDrawer(): void {
   const player = usePlayerStore.getState();
-  const current = currentTrack(player);
-  if (!current && fallbackTrack) {
-    openTrackInKaraoke(fallbackTrack, { openDrawer: true });
-    return;
+  if (player.nowPlayingOpen) {
+    setNowPlayingOpen(false);
   }
-  if (!current) {
-    useKaraokeQueueStore.getState().setDrawerOpen(true);
-    return;
+  const store = useKaraokeQueueStore.getState();
+  if (store.stageTrack !== null) {
+    store.setDrawerOpen(true);
   }
-  player.setKaraokeAudioOwned(true);
-  player.openNowPlayingOnView("karaoke");
-  setNowPlayingOpen(true);
-  useKaraokeQueueStore.getState().setDrawerOpen(true);
+  navigateToKaraokeHub();
 }
 
 /**
  * Global Karaoke synchronization hook (mounted once inside the signed-in shell):
- * 1. Fetches `GET /api/karaoke/ready` once on mount (O(1) Karaoke-ready badge
+ * 1. Registers client-side navigation to `/karaoke` for global triggers
+ *    (`KaraokeMarker`, `TrackMenu`).
+ * 2. Fetches `GET /api/karaoke/ready` once on mount (O(1) Karaoke-ready badge
  *    lookups across all track lists with zero N+1 requests) and syncs any
  *    persisted personal queue items via `POST /api/karaoke/status/batch`.
- * 2. Opens ONE shared `EventSource("/api/karaoke/events")` only while needed
- *    (personal queue non-empty, Queue Drawer open, Karaoke Stage active, or a
- *    backend preparation job is active/queued).
- * 3. Surfaces real stream/API errors loudly into `streamError` and announces
+ * 3. Opens ONE shared `EventSource("/api/karaoke/events")` only while needed
+ *    (on `/karaoke`, standalone stage open, personal queue non-empty, Queue
+ *    Drawer open, or backend preparation jobs active/queued).
+ * 4. Surfaces real stream/API errors loudly into `streamError` and announces
  *    completed/failed background queue preparations with toasts.
  */
 export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
   const enabled = options.enabled ?? true;
+  const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const itemsCount = useKaraokeQueueStore((s) => s.items.length);
   const drawerOpen = useKaraokeQueueStore((s) => s.drawerOpen);
+  const hasStageTrack = useKaraokeQueueStore((s) => s.stageTrack !== null);
   const activeTrackId = useKaraokeQueueStore((s) => s.activeTrackId);
   const queuedCount = useKaraokeQueueStore((s) => s.queuedTrackIds.length);
   const reconnectNonce = useKaraokeQueueStore((s) => s.reconnectNonce);
@@ -174,6 +183,18 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
 
   const initialSyncedRef = useRef(false);
   const syncedPersistedQueueRef = useRef(false);
+
+  // Register client router navigation to `/karaoke` while mounted in the shell.
+  useEffect(() => {
+    if (!enabled) return;
+    const go = () => router.push("/karaoke");
+    navigateToKaraokeHubFn = go;
+    return () => {
+      if (navigateToKaraokeHubFn === go) {
+        navigateToKaraokeHubFn = null;
+      }
+    };
+  }, [enabled, router]);
 
   // Initial O(1) ready-list fetch + persisted queue hydration once per approved session.
   useEffect(() => {
@@ -215,6 +236,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
     karaokeAudioOwned,
     activeTrackId,
     queuedCount,
+    hasStageTrack,
   });
 
   useEffect(() => {
@@ -300,11 +322,8 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
 
       // Announce background completions/failures for songs in the user's queue.
       if (queuedTrack && wasActive) {
-        const activeStageTrack = currentTrack(usePlayerStore.getState());
         const viewingThisOnStage =
-          usePlayerStore.getState().karaokeAudioOwned &&
-          activeStageTrack !== null &&
-          String(activeStageTrack.id) === id;
+          store.stageTrack !== null && String(store.stageTrack.id) === id;
         if (!viewingThisOnStage) {
           if (parsed.status === "ready") {
             toast.success(`Karaoke bereit: „${queuedTrack.title}“`);

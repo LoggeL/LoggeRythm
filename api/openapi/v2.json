@@ -7501,6 +7501,18 @@
             ],
             "title": "Prepared At"
           },
+          "storage_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storage Bytes"
+          },
           "track": {
             "$ref": "#/components/schemas/Track"
           },
@@ -18385,6 +18397,72 @@
       }
     },
     "/api/karaoke/{track_id}": {
+      "delete": {
+        "description": "Cancel any active or queued Karaoke preparation for a track, delete all prepared Karaoke cache artifacts from disk, and broadcast a not_prepared status update.",
+        "operationId": "delete_karaoke_track_api_karaoke__track_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Delete Karaoke Track",
+        "tags": [
+          "karaoke"
+        ]
+      },
       "get": {
         "description": "Return current Karaoke preparation status for a track.",
         "operationId": "get_karaoke_status_api_karaoke__track_id__get",

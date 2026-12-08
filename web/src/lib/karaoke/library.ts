@@ -171,6 +171,10 @@ export function decodeKaraokeLibrary(value: unknown): KaraokeLibraryResponse {
     const path = `KaraokeLibrary.tracks[${idx}]`;
     const obj = asObject(item, path);
     const durationS = asOptionalNumber(obj.duration_s, `${path}.duration_s`);
+    const storageBytes = asOptionalNumber(obj.storage_bytes, `${path}.storage_bytes`);
+    if (storageBytes !== null && storageBytes < 0) {
+      throw new Error(`${path}.storage_bytes darf nicht negativ sein`);
+    }
     return {
       track: decodeLibraryTrack(obj.track, `${path}.track`, durationS),
       prepared_at: asOptionalString(obj.prepared_at, `${path}.prepared_at`),
@@ -184,6 +188,7 @@ export function decodeKaraokeLibrary(value: unknown): KaraokeLibraryResponse {
         obj.pitch_summary,
         `${path}.pitch_summary`,
       ),
+      storage_bytes: storageBytes,
     };
   });
   return { tracks };
@@ -194,4 +199,27 @@ export async function fetchKaraokeLibrary(
 ): Promise<KaraokeLibraryResponse> {
   const raw = await api.getKaraokeLibrary(signal);
   return decodeKaraokeLibrary(raw);
+}
+
+/** Format Karaoke artifact disk usage in German locale (e.g. `11,4 MB`, `820 KB`). */
+export function formatKaraokeStorageBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) {
+    throw new RangeError(`Ungültige Dateigröße: ${bytes}`);
+  }
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toLocaleString("de-DE", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} GB`;
+  }
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toLocaleString("de-DE", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${Math.round(bytes / 1024).toLocaleString("de-DE")} KB`;
+  }
+  return `${Math.round(bytes)} B`;
 }

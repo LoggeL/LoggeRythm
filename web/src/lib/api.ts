@@ -918,6 +918,10 @@ export const api = {
     req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}/prepare`, {
       method: "DELETE",
     }),
+  deleteKaraokeTrack: (trackId: string) =>
+    req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}`, {
+      method: "DELETE",
+    }),
   getKaraokeData: (trackId: string) =>
     req<KaraokePayloadResponse>(`/karaoke/${encodeURIComponent(trackId)}/data`, {
       timeoutMs: 60_000,

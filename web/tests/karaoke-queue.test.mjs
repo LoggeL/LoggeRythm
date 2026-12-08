@@ -123,6 +123,7 @@ beforeEach(() => {
       readyLoaded: false,
       activeTrackId: null,
       queuedTrackIds: [],
+      stageTrack: null,
       drawerOpen: false,
       streamError: null,
       reconnectNonce: 0,
@@ -432,4 +433,59 @@ test("applyStatus, applySnapshot, syncStatuses, popNext and takeTrack keep ready
   useKaraokeQueueStore.getState().reconnectStream();
   assert.equal(useKaraokeQueueStore.getState().streamError, null);
   assert.equal(useKaraokeQueueStore.getState().reconnectNonce, prevNonce + 1);
+});
+
+test("openStage, closeStage, deletePrepared, and reprepareTrack manage standalone Karaoke studio state", async () => {
+  const track = makeTrack("77", "Stadtaffe");
+  useKaraokeQueueStore.setState({
+    items: [track],
+    readyIds: { "77": true },
+    statuses: { "77": makeStatus("77", "ready") },
+  });
+
+  useKaraokeQueueStore.getState().openStage(track, { openDrawer: true });
+  assert.equal(useKaraokeQueueStore.getState().stageTrack?.id, "77");
+  assert.equal(useKaraokeQueueStore.getState().drawerOpen, true);
+
+  // `stageTrack` must NOT be persisted to localStorage (only `items`).
+  const persisted = JSON.parse(saved.get(KARAOKE_QUEUE_STORAGE_KEY));
+  assert.deepEqual(Object.keys(persisted.state), ["items"]);
+
+  // reprepareTrack calls POST /api/karaoke/77/prepare with force=true & priority=0.
+  fetchHandler = async (url, method, body) => {
+    assert.equal(url, "/api/karaoke/77/prepare");
+    assert.equal(method, "POST");
+    assert.equal(body.force, true);
+    assert.equal(body.priority, 0);
+    return jsonResponse(makeStatus("77", "preparing"));
+  };
+  await useKaraokeQueueStore.getState().reprepareTrack(track);
+  assert.equal(useKaraokeQueueStore.getState().activeTrackId, "77");
+
+  // deletePrepared calls DELETE /api/karaoke/77, clears readyIds/items/stageTrack.
+  fetchCalls.length = 0;
+  fetchHandler = async (url, method) => {
+    assert.equal(url, "/api/karaoke/77");
+    assert.equal(method, "DELETE");
+    return jsonResponse(makeStatus("77", "not_prepared"));
+  };
+  await useKaraokeQueueStore.getState().deletePrepared("77", track.title);
+  assert.equal(fetchCalls[0].method, "DELETE");
+  assert.equal(fetchCalls[0].url, "/api/karaoke/77");
+  assert.equal(useKaraokeQueueStore.getState().readyIds["77"], undefined);
+  assert.equal(useKaraokeQueueStore.getState().items.length, 0);
+  assert.equal(useKaraokeQueueStore.getState().stageTrack, null);
+
+  // deletePrepared fails loudly on HTTP 500.
+  fetchHandler = async () => jsonResponse({ detail: "Dateisystem gesperrt" }, 500);
+  await assert.rejects(
+    () => useKaraokeQueueStore.getState().deletePrepared("77", track.title),
+    /Dateisystem gesperrt/,
+  );
+  assert.match(useKaraokeQueueStore.getState().streamError ?? "", /Dateisystem gesperrt/);
+
+  useKaraokeQueueStore.getState().openStage(track);
+  useKaraokeQueueStore.getState().closeStage();
+  assert.equal(useKaraokeQueueStore.getState().stageTrack, null);
+  assert.equal(useKaraokeQueueStore.getState().drawerOpen, false);
 });

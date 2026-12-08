@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type {
   ConnectPlaybackState,
-  NowPlayingViewKey,
   PartyStart,
   Track,
   TrackTransition,
@@ -283,9 +282,7 @@ interface PlayerState {
   lyricsOpen: boolean;
   /** Fullscreen "now playing" surface. */
   nowPlayingOpen: boolean;
-  /** Optional target view when opening NowPlaying directly (e.g. "karaoke"). */
-  nowPlayingInitialView: NowPlayingViewKey | null;
-  /** True while the dedicated Web Audio Karaoke stem engine owns local playback. */
+  /** True while the standalone Web Audio Karaoke stem engine owns local playback. */
   karaokeAudioOwned: boolean;
   /** Next-track preload failure for the current queue pair, if any. */
   preloadError: string | null;
@@ -373,8 +370,6 @@ interface PlayerState {
   toggleLyrics: () => void;
   setLyricsOpen: (v: boolean) => void;
   setNowPlayingOpen: (v: boolean) => void;
-  openNowPlayingOnView: (view: NowPlayingViewKey) => void;
-  clearNowPlayingInitialView: () => void;
   setKaraokeAudioOwned: (owned: boolean) => void;
   _setPreloadError: (msg: string | null) => void;
   playTrack: (track: Track) => void;
@@ -454,7 +449,6 @@ export const usePlayerStore = create<PlayerState>()(
       queueOpen: false,
       lyricsOpen: false,
       nowPlayingOpen: false,
-      nowPlayingInitialView: null,
       karaokeAudioOwned: false,
       preloadError: null,
       transition: null,
@@ -840,15 +834,8 @@ export const usePlayerStore = create<PlayerState>()(
       setNowPlayingOpen: (v) =>
         set((s) => ({
           nowPlayingOpen: v,
-          ...(!v ? { nowPlayingInitialView: null, karaokeAudioOwned: false } : {}),
           ...(v ? {} : { ...reconcileTransitionPatch(s, {}) }),
         })),
-      openNowPlayingOnView: (view) =>
-        set({
-          nowPlayingOpen: true,
-          nowPlayingInitialView: view,
-        }),
-      clearNowPlayingInitialView: () => set({ nowPlayingInitialView: null }),
       setKaraokeAudioOwned: (owned) =>
         set((s) => ({
           karaokeAudioOwned: owned,

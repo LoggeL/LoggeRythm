@@ -84,7 +84,7 @@ export default function KaraokeMarker({
     if (isPreparing) {
       openTrackInKaraoke(track, { openDrawer: false });
     } else {
-      openKaraokeQueueDrawer(track);
+      openKaraokeQueueDrawer();
     }
   };
 

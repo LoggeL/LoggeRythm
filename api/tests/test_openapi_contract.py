@@ -246,7 +246,7 @@ class OpenApiContractTests(unittest.TestCase):
         }
         self.assertEqual(len(schemas), 301)
         self.assertEqual(len(schema["paths"]), 196)
-        self.assertEqual(len(operation_ids), 223)
+        self.assertEqual(len(operation_ids), 224)
         for karaoke_path in (
             "/api/karaoke/ready",
             "/api/karaoke/library",
@@ -261,8 +261,12 @@ class OpenApiContractTests(unittest.TestCase):
         ):
             self.assertIn(karaoke_path, schema["paths"])
         self.assertEqual(
+            set(schema["paths"]["/api/karaoke/{track_id}"]), {"get", "delete"}
+        )
+        self.assertEqual(
             set(schema["paths"]["/api/karaoke/{track_id}/prepare"]), {"post", "delete"}
         )
+        self.assertIn("storage_bytes", schemas["KaraokeLibraryEntry"]["properties"])
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}

@@ -19,6 +19,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -641,6 +642,23 @@ def _hydrate_library_track(
     )
 
 
+def _track_storage_bytes(track_id: str) -> int:
+    """Return total size in bytes of regular files inside ``{storage_dir}/karaoke/{track_id}/``."""
+    base_dir = track_dir(track_id)
+    try:
+        entries = list(base_dir.iterdir())
+    except FileNotFoundError:
+        return 0
+    total = 0
+    for entry in entries:
+        try:
+            if entry.is_file():
+                total += entry.stat().st_size
+        except FileNotFoundError:
+            continue
+    return total
+
+
 def list_library(*, db: Session | None = None) -> KaraokeLibraryResponse:
     """Return all prepared Karaoke tracks enriched with canonical ``Track`` metadata.
 
@@ -731,6 +749,7 @@ def list_library(*, db: Session | None = None) -> KaraokeLibraryResponse:
                 lyrics_source=lyrics_source,
                 word_alignment=word_alignment,
                 pitch_summary=pitch_summary,
+                storage_bytes=_track_storage_bytes(tid),
             )
         )
 
@@ -1469,9 +1488,9 @@ def reorder_queue(ordered_track_ids: list[str]) -> KaraokeBatchStatusResponse:
     return get_batch_status(deduped)
 
 
-def cancel(track_id: str) -> KaraokeStatusResponse:
+def _cancel_job(safe_id: str) -> None:
+    """Remove any queued/active/failed job state for ``safe_id`` and terminate its worker."""
     global _active_track_id
-    safe_id = validate_track_id(track_id)
     proc: subprocess.Popen[str] | None = None
 
     with _wake:
@@ -1488,7 +1507,30 @@ def cancel(track_id: str) -> KaraokeStatusResponse:
     if proc is not None:
         _terminate_process(proc)
 
+
+def cancel(track_id: str) -> KaraokeStatusResponse:
+    safe_id = validate_track_id(track_id)
+    _cancel_job(safe_id)
     _cleanup_partial_files(safe_id)
+    status = _not_prepared_status(safe_id)
+    bus.publish(safe_id, status.model_dump(mode="json"))
+    return status
+
+
+def delete_prepared(track_id: str) -> KaraokeStatusResponse:
+    """Cancel any active/queued job and delete the entire prepared cache directory for ``track_id``."""
+    safe_id = validate_track_id(track_id)
+    _cancel_job(safe_id)
+
+    with storage.lock_for(safe_id):
+        # Re-cancel in case a new job was submitted while waiting for the lock.
+        _cancel_job(safe_id)
+        base_dir = track_dir(safe_id)
+        try:
+            shutil.rmtree(base_dir)
+        except FileNotFoundError:
+            pass
+
     status = _not_prepared_status(safe_id)
     bus.publish(safe_id, status.model_dump(mode="json"))
     return status

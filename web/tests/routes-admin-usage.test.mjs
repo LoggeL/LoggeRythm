@@ -132,6 +132,9 @@ const stubs = {
   "@/lib/trackDrag": moduleUrl("export const TRACK_DRAG_MIME = 'application/x-loggerythm-track'; export const parseDraggedTrack = () => null;"),
   "@/hooks/useSearchNavigation": moduleUrl("export const useSearchNavigation = () => ({ input: '', setInput() {}, submit() {}, clear() {}, setComposing() {} });"),
   "@/store/player": moduleUrl("export const usePlayerStore = (sel) => sel({ isPlaying: false, queueContext: null });"),
+  "@/store/karaokeQueue": moduleUrl(
+    "export const useKaraokeQueueStore = (sel) => sel(globalThis.__adminUsageRouteFixture.karaokeState ?? { activeTrackId: null, queuedTrackIds: [] });",
+  ),
   "@/store/toast": moduleUrl("export const toast = { success() {}, error() {} };"),
   "@/components/icons": iconStub,
   "@/components/feedbackIcons": moduleUrl(
@@ -809,6 +812,28 @@ test("TopBar segmented Profile & Account pill highlights the active route and st
   const onAccountHtml = renderToStaticMarkup(createElement(TopBar));
   assert.match(onAccountHtml, /aria-label="Konto"[^>]*aria-current="page"[^>]*href="\/account"/);
   assert.doesNotMatch(onAccountHtml, /aria-label="Mein Profil"[^>]*aria-current="page"/);
+});
+
+test("Sidebar Karaoke nav item shows Beta when idle and live job badge while preparing or queued", () => {
+  fixture.meQuery = null;
+  fixture.me = { id: 1, display_name: "Admin", is_admin: true, is_approved: true };
+  fixture.pathname = "/";
+
+  try {
+    fixture.karaokeState = { activeTrackId: null, queuedTrackIds: [] };
+    const idleHtml = renderToStaticMarkup(createElement(Sidebar));
+    assert.match(idleHtml, /href="\/karaoke"[^>]*>[\s\S]*?Beta/);
+
+    fixture.karaokeState = { activeTrackId: "101", queuedTrackIds: [] };
+    const runningHtml = renderToStaticMarkup(createElement(Sidebar));
+    assert.match(runningHtml, /href="\/karaoke"[^>]*>[\s\S]*?1 läuft/);
+
+    fixture.karaokeState = { activeTrackId: "101", queuedTrackIds: ["202"] };
+    const queuedHtml = renderToStaticMarkup(createElement(Sidebar));
+    assert.match(queuedHtml, /href="\/karaoke"[^>]*>[\s\S]*?2 Queue/);
+  } finally {
+    fixture.karaokeState = undefined;
+  }
 });
 
 test("legacy /admin/usage and /status routes redirect cleanly into /account?tab=admin preserving query params", async () => {

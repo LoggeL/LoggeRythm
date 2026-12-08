@@ -28,6 +28,7 @@ import EqualizerBars from "@/components/EqualizerBars";
 import CreatePlaylistDialog from "@/app/library/CreatePlaylistDialog";
 import LeavePlaylistDialog from "@/app/playlist/_components/LeavePlaylistDialog";
 import { NAV_ITEMS, isNavItemActive } from "@/components/shell/navigation";
+import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import { canEditPlaylistTracks, isOwnedLibraryPlaylist, sidebarPlaylistMeta } from "@/lib/playlistPermissions";
@@ -51,6 +52,17 @@ function ActiveMarker({ travels = false }: { travels?: boolean }) {
 
 function PrimaryNav() {
   const pathname = usePathname();
+  const karaokeActiveCount = useKaraokeQueueStore((s) =>
+    s.activeTrackId !== null ? 1 : 0,
+  );
+  const karaokeQueuedCount = useKaraokeQueueStore((s) => s.queuedTrackIds.length);
+  const karaokeLiveLabel =
+    karaokeQueuedCount > 0
+      ? `${karaokeActiveCount + karaokeQueuedCount} Queue`
+      : karaokeActiveCount > 0
+        ? "1 läuft"
+        : null;
+
   return (
     <nav aria-label="Hauptnavigation" className="flex flex-col px-3">
       <Link href="/" transitionTypes={NAV_LATERAL} className="mb-5 flex items-center gap-2.5 px-2 pt-5 transition-opacity hover:opacity-80">
@@ -60,6 +72,8 @@ function PrimaryNav() {
       {NAV_ITEMS.filter((item) => !item.mobileOnly).map((item) => {
         const active = isNavItemActive(item, pathname);
         const Icon = item.icon;
+        const liveKaraoke = item.href === "/karaoke" && karaokeLiveLabel !== null;
+        const badgeText = liveKaraoke ? karaokeLiveLabel : item.badge;
         return (
           <Link
             key={item.href}
@@ -71,9 +85,21 @@ function PrimaryNav() {
             {active && <ActiveMarker travels />}
             <Icon width={21} height={21} className={active ? "text-accent" : ""} />
             <span className="truncate">{item.label}</span>
-            {item.badge && (
-              <span className="ml-auto shrink-0 rounded-full border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-accent">
-                {item.badge}
+            {badgeText && (
+              <span
+                className={
+                  liveKaraoke
+                    ? "ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-accent/55 bg-accent/18 px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-[0.06em] text-accent"
+                    : "ml-auto shrink-0 rounded-full border border-accent/35 bg-accent/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-accent"
+                }
+              >
+                {liveKaraoke && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
+                  />
+                )}
+                {badgeText}
               </span>
             )}
           </Link>

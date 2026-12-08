@@ -16,10 +16,17 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(223);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(224);
     expect(GENERATED_API_OPERATIONS.list_karaoke_library_api_karaoke_library_get).toEqual({
       method: 'GET',
       path: '/api/karaoke/library',
+      auth: 'required',
+      requestMediaTypes: [],
+      successStatuses: [200],
+    });
+    expect(GENERATED_API_OPERATIONS.delete_karaoke_track_api_karaoke__track_id__delete).toEqual({
+      method: 'DELETE',
+      path: '/api/karaoke/{track_id}',
       auth: 'required',
       requestMediaTypes: [],
       successStatuses: [200],

@@ -42,6 +42,8 @@ export interface KaraokeQueueState {
   activeTrackId: string | null;
   /** Backend queued execution order (track IDs). */
   queuedTrackIds: string[];
+  /** Currently open track inside the standalone fullscreen Karaoke Stage on `/karaoke`. */
+  stageTrack: Track | null;
   /** Whether the Karaoke Queue Drawer is open inside KaraokeStage. */
   drawerOpen: boolean;
   /** Latest unrecovered queue/SSE error, surfaced loudly in UI. */
@@ -49,6 +51,8 @@ export interface KaraokeQueueState {
   /** Bumped when the user explicitly requests reconnecting the global SSE stream. */
   reconnectNonce: number;
 
+  openStage: (track: Track, options?: { openDrawer?: boolean }) => void;
+  closeStage: () => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawer: () => void;
   setStreamError: (error: string | null) => void;
@@ -62,6 +66,10 @@ export interface KaraokeQueueState {
    * ZERO backend `POST /prepare` compute calls (e.g. "Alle im Karaoke spielen").
    */
   enqueueReadyTracks: (tracks: readonly Track[]) => number;
+  /** Delete cached Karaoke stems/data on the server (`DELETE /api/karaoke/{id}`). */
+  deletePrepared: (trackId: string, title?: string) => Promise<KaraokeStatusResponse>;
+  /** Force re-preparation of a track at priority 0 (`POST /api/karaoke/{id}/prepare`). */
+  reprepareTrack: (track: Track) => Promise<KaraokeStatusResponse>;
   remove: (trackId: string, activeStageTrackId?: string | null) => Promise<void>;
   move: (fromIndex: number, toIndex: number) => Promise<void>;
   clear: (activeStageTrackId?: string | null) => Promise<void>;
@@ -79,10 +87,17 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       readyLoaded: false,
       activeTrackId: null,
       queuedTrackIds: [],
+      stageTrack: null,
       drawerOpen: false,
       streamError: null,
       reconnectNonce: 0,
 
+      openStage: (track, options = {}) =>
+        set((s) => ({
+          stageTrack: { ...track, id: String(track.id) },
+          drawerOpen: options.openDrawer ?? s.drawerOpen,
+        })),
+      closeStage: () => set({ stageTrack: null, drawerOpen: false }),
       setDrawerOpen: (open) => set({ drawerOpen: open }),
       toggleDrawer: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
       setStreamError: (error) => set({ streamError: error }),
@@ -256,6 +271,65 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           };
         });
         return addedCount;
+      },
+
+      deletePrepared: async (trackId, title) => {
+        const id = String(trackId);
+        set({ streamError: null });
+        try {
+          const response = await api.deleteKaraokeTrack(id);
+          get().applyStatus(response);
+          set((s) => ({
+            items: s.items.filter((item) => String(item.id) !== id),
+            stageTrack:
+              s.stageTrack && String(s.stageTrack.id) === id ? null : s.stageTrack,
+          }));
+          toast.success(
+            title
+              ? `Karaoke-Daten für „${title}“ wurden gelöscht.`
+              : "Karaoke-Daten wurden gelöscht.",
+          );
+          return response;
+        } catch (cause) {
+          const message = errorText(
+            cause,
+            title
+              ? `Karaoke-Daten für „${title}“ konnten nicht gelöscht werden.`
+              : "Karaoke-Daten konnten nicht gelöscht werden.",
+          );
+          set({ streamError: message });
+          toast.error(message);
+          throw new Error(message, { cause });
+        }
+      },
+
+      reprepareTrack: async (track) => {
+        const id = String(track.id);
+        set({ streamError: null });
+        try {
+          const response = await api.prepareKaraoke(id, {
+            force: true,
+            priority: 0,
+            artist: track.artist,
+            title: track.title,
+            album: track.album || undefined,
+            duration_sec:
+              typeof track.duration_sec === "number" && track.duration_sec > 0
+                ? Math.round(track.duration_sec)
+                : undefined,
+          });
+          get().applyStatus(response);
+          toast.info(`„${track.title}“ wird für Karaoke neu berechnet…`);
+          return response;
+        } catch (cause) {
+          const message = errorText(
+            cause,
+            `„${track.title}“ konnte nicht neu berechnet werden.`,
+          );
+          set({ streamError: message });
+          toast.error(message);
+          throw new Error(message, { cause });
+        }
       },
 
       remove: async (trackId, activeStageTrackId) => {

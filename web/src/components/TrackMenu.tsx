@@ -99,7 +99,7 @@ export function useTrackMenuItems(
         label: pos !== null ? `In Karaoke-Queue (#${pos})` : "In Karaoke-Queue",
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
-        onClick: () => openKaraokeQueueDrawer(track),
+        onClick: () => openKaraokeQueueDrawer(),
       });
     } else if (karaokeReadyInSet || karaokeStatusKind === "ready") {
       items.push({
