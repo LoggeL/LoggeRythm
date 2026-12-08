@@ -1027,3 +1027,46 @@ export function AudioQualityIcon({
       return <QualitySaverIcon {...props} />;
   }
 }
+
+export function MicrophoneIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={18}
+      height={18}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <rect x={9} y={3} width={6} height={11} rx={3} />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <path d="M12 18v3M8.5 21h7" />
+    </svg>
+  );
+}
+
+export function MicrophoneOffIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={18}
+      height={18}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+    >
+      <path d="M9 9v2a3 3 0 0 0 5.12 2.12" />
+      <path d="M15 9.34V6a3 3 0 0 0-5.94-.6" />
+      <path d="M5 11a7 7 0 0 0 11.95 4.95" />
+      <path d="M19 11a7 7 0 0 1-.48 2.55" />
+      <path d="M12 18v3M8.5 21h7" />
+      <path d="M3 3l18 18" />
+    </svg>
+  );
+}

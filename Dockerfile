@@ -33,7 +33,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_URL=sqlite:////data/spotifrei.db \
     COOKIE_SECURE=true \
     COOKIE_SAMESITE=lax \
-    TORCH_HOME=/opt/torch
+    TORCH_HOME=/opt/torch \
+    TURBO_ROFORMER_HOME=/opt/turbo-roformer
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs npm curl ca-certificates tini ffmpeg \
@@ -47,6 +48,21 @@ RUN pip install --no-cache-dir -r /app/api/requirements.txt
 COPY api/requirements-dj.txt /app/api/requirements-dj.txt
 RUN pip install --no-cache-dir -r /app/api/requirements-dj.txt \
     && python -c "from beat_this.inference import Audio2Frames; Audio2Frames(checkpoint_path='final0', device='cpu')"
+
+# Karaoke Mode: BS-RoFormer separation & vocal-stem forced alignment.
+# Baked in by default so Dokploy deploys ship Karaoke ready out of the box;
+# pass --build-arg INSTALL_KARAOKE=0 for slim local builds without ML weights.
+ARG INSTALL_KARAOKE=1
+COPY api/requirements-karaoke.txt /app/api/requirements-karaoke.txt
+RUN if [ "$INSTALL_KARAOKE" = "1" ]; then \
+        set -eu; \
+        apt-get update \
+        && apt-get install -y --no-install-recommends git g++ \
+        && rm -rf /var/lib/apt/lists/* \
+        && pip install --no-cache-dir -r /app/api/requirements-karaoke.txt \
+        && python -c "from turbo_roformer import Separator; s = Separator(model='resurrection', precision='bf16', backend='auto', progress=False); print('turbo-roformer:', s.backend, s.precision)" \
+        && python -c "import torchaudio; torchaudio.pipelines.MMS_FA.get_model(); print('MMS_FA ready')"; \
+    fi
 
 COPY api/ /app/api/
 COPY --from=dj-native /build/native/libstretch.so /app/api/app/services/dj/native/libstretch.so

@@ -1,0 +1,1106 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { KaraokeStage as KaraokePipelineStage, Track } from "@/types";
+import { usePlayerStore } from "@/store/player";
+import { useKaraoke } from "@/hooks/useKaraoke";
+import { KaraokeStemEngine, type StemEngineState } from "@/lib/karaoke/stemEngine";
+import {
+  MicPitchTracker,
+  type CalibrationSelfCheckResult,
+} from "@/lib/karaoke/micPitch";
+import {
+  KaraokeScorer,
+  formatPitchNotePill,
+  type KaraokeScoreSnapshot,
+} from "@/lib/karaoke/scoring";
+import { formatTime } from "@/lib/format";
+import { trackArtistLabel } from "@/lib/trackArtists";
+import Cover from "@/components/ui/Cover";
+import {
+  CheckIcon,
+  CloseIcon,
+  MicrophoneIcon,
+  MicrophoneOffIcon,
+  PauseIcon,
+  PlayIcon,
+  RefreshIcon,
+  SlidersIcon,
+  SparklesIcon,
+  SpinnerIcon,
+  VolumeIcon,
+} from "@/components/icons";
+import PitchHighway, { type PitchHighwayHandle } from "./PitchHighway";
+import KaraokeLyrics, { type KaraokeLyricsHandle } from "./KaraokeLyrics";
+import styles from "./karaoke.module.css";
+
+const PIPELINE_STEPS = [
+  { key: "downloading", label: "Audio laden" },
+  { key: "separating", label: "Stems trennen" },
+  { key: "transcribing", label: "Lyrics ausrichten" },
+  { key: "encoding", label: "Tonhöhen & Encoding" },
+] as const;
+
+const VOCAL_PRESETS = [
+  { label: "Rein 0%", value: 0 },
+  { label: "Hilfe 25%", value: 0.25 },
+  { label: "Original 100%", value: 1 },
+] as const;
+
+function stepIndexForStage(stage: KaraokePipelineStage): number {
+  switch (stage) {
+    case "downloading":
+      return 0;
+    case "separating":
+      return 1;
+    case "transcribing":
+      return 2;
+    case "extracting_pitch":
+    case "encoding":
+      return 3;
+    case "ready":
+      return 4;
+    default:
+      return -1;
+  }
+}
+
+function formatEta(etaSec: number | null): string | null {
+  if (etaSec === null || !Number.isFinite(etaSec) || etaSec < 0) return null;
+  if (etaSec < 1) return "gleich fertig";
+  return `ca. ${formatTime(Math.ceil(etaSec))} verbleibend`;
+}
+
+function lyricsQualityLabel(
+  source: string | null,
+  wordAlignment?: { aligned_lines: number; text_lines: number } | null,
+): string {
+  const base =
+    source === "karaoke-ref-aligned" || source?.includes("ref")
+      ? "Vocal-Alignment"
+      : source
+        ? "Vocal-ASR"
+        : "Songtext";
+  if (wordAlignment && wordAlignment.text_lines > 0) {
+    return `${base} · ${wordAlignment.aligned_lines}/${wordAlignment.text_lines} Zeilen`;
+  }
+  return base;
+}
+
+const INITIAL_ENGINE_STATE: StemEngineState = {
+  status: "idle",
+  playing: false,
+  duration: 0,
+  vocalsGain: 0.25,
+  instrumentalGain: 1,
+  masterVolume: 0.85,
+  error: null,
+};
+
+const MIC_STALE_MS = 180;
+const INTERACTIVE_SELECTOR =
+  'input, textarea, select, button, a[href], [role="button"], [role="slider"]';
+
+export default function KaraokeStage({ track }: { track: Track }) {
+  const karaoke = useKaraoke(track);
+  const setKaraokeAudioOwned = usePlayerStore((s) => s.setKaraokeAudioOwned);
+  const initialMasterVol = usePlayerStore.getState().volume;
+
+  const engineRef = useRef<KaraokeStemEngine | null>(null);
+  const micRef = useRef<MicPitchTracker | null>(null);
+  const scorerRef = useRef<KaraokeScorer | null>(null);
+  const highwayRef = useRef<PitchHighwayHandle>(null);
+  const lyricsRef = useRef<KaraokeLyricsHandle>(null);
+
+  // Imperative DOM refs updated inside the 60fps loop (zero React re-renders!)
+  const scoreValueRef = useRef<HTMLSpanElement>(null);
+  const accuracyValueRef = useRef<HTMLSpanElement>(null);
+  const comboPillRef = useRef<HTMLSpanElement>(null);
+  const notePillRef = useRef<HTMLDivElement>(null);
+  const noteLabelRef = useRef<HTMLSpanElement>(null);
+  const rmsFillRef = useRef<HTMLDivElement>(null);
+  const elapsedRef = useRef<HTMLSpanElement>(null);
+  const scrubberFillRef = useRef<HTMLDivElement>(null);
+  const scrubberInputRef = useRef<HTMLInputElement>(null);
+
+  const [engineState, setEngineState] = useState<StemEngineState>({
+    ...INITIAL_ENGINE_STATE,
+    masterVolume: initialMasterVol,
+  });
+  const [stemLoadAttempt, setStemLoadAttempt] = useState(0);
+  const [micActive, setMicActive] = useState(false);
+  const [micStarting, setMicStarting] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [latencyOffsetMs, setLatencyOffsetMs] = useState(40);
+  const [octaveTolerant, setOctaveTolerant] = useState(true);
+  const [testingTone, setTestingTone] = useState(false);
+  const [toneCheck, setToneCheck] = useState<CalibrationSelfCheckResult | null>(null);
+  const [toneError, setToneError] = useState<string | null>(null);
+  const [resultsState, setResultsState] = useState<{
+    trackId: string;
+    snapshot: KaraokeScoreSnapshot;
+  } | null>(null);
+  const trackIdStr = String(track.id);
+  const trackIdRef = useRef(trackIdStr);
+  useEffect(() => {
+    trackIdRef.current = trackIdStr;
+  }, [trackIdStr]);
+  const results = resultsState?.trackId === trackIdStr ? resultsState.snapshot : null;
+
+  // Mirror settings into refs so the 60fps loop reads them with zero re-binds.
+  const micActiveRef = useRef(micActive);
+  const latencyOffsetMsRef = useRef(latencyOffsetMs);
+  const octaveTolerantRef = useRef(octaveTolerant);
+  useEffect(() => {
+    micActiveRef.current = micActive;
+  }, [micActive]);
+  useEffect(() => {
+    latencyOffsetMsRef.current = latencyOffsetMs;
+  }, [latencyOffsetMs]);
+  useEffect(() => {
+    octaveTolerantRef.current = octaveTolerant;
+    scorerRef.current?.setOctaveTolerant(octaveTolerant);
+  }, [octaveTolerant]);
+
+  // Claim local audio ownership while KaraokeStage is active (pauses PlaybackEngine cleanly).
+  useEffect(() => {
+    setKaraokeAudioOwned(true);
+    return () => {
+      setKaraokeAudioOwned(false);
+    };
+  }, [setKaraokeAudioOwned]);
+
+  // Instantiate dedicated Web Audio stem engine & mic tracker for component lifetime.
+  useEffect(() => {
+    const engine = new KaraokeStemEngine();
+    engine.setMasterVolume(usePlayerStore.getState().volume);
+    engineRef.current = engine;
+
+    const mic = new MicPitchTracker();
+    micRef.current = mic;
+
+    const unsubState = engine.subscribe((next) => {
+      setEngineState(next);
+    });
+    const unsubEnded = engine.onEnded(() => {
+      const scorer = scorerRef.current;
+      if (scorer) {
+        scorer.finalizeSong();
+        setResultsState({
+          trackId: trackIdRef.current,
+          snapshot: scorer.getSnapshot(),
+        });
+      }
+    });
+
+    return () => {
+      unsubState();
+      unsubEnded();
+      mic.stop();
+      engine.dispose();
+      engineRef.current = null;
+      micRef.current = null;
+    };
+  }, []);
+
+  // Load stems & initialize scorer whenever Karaoke payload is ready for this track.
+  const payload = karaoke.payload;
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (!payload) {
+      engine.pause();
+      scorerRef.current = null;
+      return;
+    }
+
+    const scorer = new KaraokeScorer(payload.pitch.notes, {
+      octaveTolerant: octaveTolerantRef.current,
+    });
+    scorerRef.current = scorer;
+    highwayRef.current?.resetVisualHistory();
+
+    let cancelled = false;
+    engine
+      .load(payload.stems.instrumental_url, payload.stems.vocals_url)
+      .catch(() => {
+        // Engine records the explicit German error in engineState.error; surfaced loudly in UI.
+        if (cancelled) return;
+      });
+
+    return () => {
+      cancelled = true;
+      engine.pause();
+    };
+  }, [payload, stemLoadAttempt]);
+
+  // Unified 60fps requestAnimationFrame loop driving Canvas, Lyrics `--p`, Scrubber & Score HUD.
+  useEffect(() => {
+    if (!payload) return;
+
+    let rafId = 0;
+    let lastHudUpdateMs = 0;
+    let lastTimeText = "";
+    let lastScoreText = "";
+    let lastAccText = "";
+    let lastComboText = "";
+    let lastNoteText = "";
+
+    const tick = (nowMs: number) => {
+      const engine = engineRef.current;
+      const mic = micRef.current;
+      const scorer = scorerRef.current;
+      if (!engine || !scorer) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const state = engine.getState();
+      const t = engine.getCurrentTime();
+      const dur = state.duration > 0 ? state.duration : payload.duration_s;
+
+      const sample = mic?.getLatestSample();
+      const freshMic =
+        micActiveRef.current &&
+        sample !== undefined &&
+        sample.timestampMs > 0 &&
+        nowMs - sample.timestampMs <= MIC_STALE_MS;
+      const sungMidi = freshMic ? sample.midi : null;
+      const sungRms = freshMic ? sample.rms : 0;
+
+      const compensatedTime = Math.max(0, t - latencyOffsetMsRef.current / 1000);
+      let evalResult;
+      if (state.playing && micActiveRef.current) {
+        evalResult = scorer.evaluateFrame(compensatedTime, sungMidi);
+      } else {
+        const activeNoteIndex = scorer.findActiveNoteIndex(t);
+        evalResult = {
+          activeNoteIndex,
+          comparison: null,
+          hitNow: false,
+          goldenNow: activeNoteIndex >= 0 && Boolean(payload.pitch.notes[activeNoteIndex]?.golden),
+        };
+      }
+
+      // 1. Canvas Pitch Highway (60fps)
+      highwayRef.current?.renderFrame(
+        {
+          timeSec: t,
+          compensatedTimeSec: compensatedTime,
+          playing: state.playing,
+          micActive: micActiveRef.current,
+          sungMidi,
+          activeNoteIndex: evalResult.activeNoteIndex,
+          comparison: evalResult.comparison,
+          hitNow: evalResult.hitNow,
+          goldenNow: evalResult.goldenNow,
+          octaveTolerant: octaveTolerantRef.current,
+        },
+        scorer,
+      );
+
+      // 2. Word-synced Lyrics `--p` sweep + 3-dot count-in (60fps DOM mutation, ~0.3Hz line state)
+      lyricsRef.current?.syncTime(t);
+
+      // 3. Scrubber bar + live mic RMS bar (60fps GPU transform)
+      const ratio = dur > 0 ? Math.max(0, Math.min(1, t / dur)) : 0;
+      if (scrubberFillRef.current) {
+        scrubberFillRef.current.style.transform = `scaleX(${ratio.toFixed(5)})`;
+      }
+      if (scrubberInputRef.current && document.activeElement !== scrubberInputRef.current) {
+        scrubberInputRef.current.value = String(t);
+      }
+      if (rmsFillRef.current) {
+        const rmsScaled = Math.max(0, Math.min(1, Math.sqrt(sungRms * 10)));
+        rmsFillRef.current.style.transform = `scaleX(${rmsScaled.toFixed(3)})`;
+      }
+
+      // 4. Discrete text readouts throttled to ~12 Hz to keep DOM text crisp and readable.
+      if (nowMs - lastHudUpdateMs >= 80) {
+        lastHudUpdateMs = nowMs;
+
+        const timeText = formatTime(t);
+        if (timeText !== lastTimeText && elapsedRef.current) {
+          elapsedRef.current.textContent = timeText;
+          lastTimeText = timeText;
+        }
+
+        const snap = scorer.getSnapshot();
+        const scoreText = snap.score.toLocaleString("de-DE");
+        if (scoreText !== lastScoreText && scoreValueRef.current) {
+          scoreValueRef.current.textContent = scoreText;
+          lastScoreText = scoreText;
+        }
+        const accText = `${Math.round(snap.accuracy * 100)}%`;
+        if (accText !== lastAccText && accuracyValueRef.current) {
+          accuracyValueRef.current.textContent = accText;
+          lastAccText = accText;
+        }
+        const comboText = `×${snap.multiplier}`;
+        if (comboPillRef.current) {
+          if (comboText !== lastComboText) {
+            comboPillRef.current.textContent = comboText;
+            lastComboText = comboText;
+          }
+          comboPillRef.current.dataset.hot = snap.multiplier >= 2 ? "true" : "false";
+        }
+
+        if (notePillRef.current && noteLabelRef.current) {
+          let label: string;
+          let voiced = false;
+          if (!micActiveRef.current) {
+            label = "Mikrofon aus";
+          } else if (sungMidi !== null) {
+            label = formatPitchNotePill(sungMidi).label;
+            voiced = true;
+          } else {
+            label = "Hört zu…";
+          }
+          notePillRef.current.dataset.voiced = voiced ? "true" : "false";
+          if (label !== lastNoteText) {
+            noteLabelRef.current.textContent = label;
+            lastNoteText = label;
+          }
+        }
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [payload]);
+
+  const handleTogglePlay = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine || engine.getState().status !== "ready") return;
+    setResultsState(null);
+    try {
+      await engine.toggle();
+    } catch (cause) {
+      setMicError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  const handleSeek = useCallback((seconds: number) => {
+    const engine = engineRef.current;
+    if (!engine || engine.getState().status !== "ready") return;
+    setResultsState(null);
+    scorerRef.current?.handleSeek(seconds);
+    highwayRef.current?.resetVisualHistory();
+    engine.seek(seconds);
+  }, []);
+
+  const handleRestart = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine || engine.getState().status !== "ready") return;
+    setResultsState(null);
+    scorerRef.current?.reset();
+    highwayRef.current?.resetVisualHistory();
+    engine.seek(0);
+    try {
+      await engine.play();
+    } catch (cause) {
+      setMicError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, []);
+
+  const handleToggleMic = useCallback(async () => {
+    const mic = micRef.current;
+    if (!mic) return;
+    setMicError(null);
+    if (mic.isActive()) {
+      mic.stop();
+      setMicActive(false);
+      return;
+    }
+    setMicStarting(true);
+    try {
+      await mic.start();
+      setMicActive(true);
+    } catch (cause) {
+      setMicActive(false);
+      setMicError(
+        cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.",
+      );
+    } finally {
+      setMicStarting(false);
+    }
+  }, []);
+
+  const handleCalibrationTone = useCallback(async () => {
+    const mic = micRef.current;
+    if (!mic || testingTone) return;
+    setTestingTone(true);
+    setToneError(null);
+    try {
+      const check = await mic.playCalibrationTone(1100);
+      setToneCheck(check);
+    } catch (cause) {
+      setToneError(
+        cause instanceof Error ? cause.message : "Testton konnte nicht abgespielt werden.",
+      );
+    } finally {
+      setTestingTone(false);
+    }
+  }, [testingTone]);
+
+  // Allow Space to toggle Karaoke playback while KaraokeStage is ready.
+  useEffect(() => {
+    if (!payload) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || target?.closest(INTERACTIVE_SELECTOR)) {
+        return;
+      }
+      if (e.key === " ") {
+        e.preventDefault();
+        void handleTogglePlay();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [payload, handleTogglePlay]);
+
+  const status = karaoke.status;
+  const activeStepIdx = status ? stepIndexForStage(status.stage) : -1;
+  const durationSec = engineState.duration > 0 ? engineState.duration : payload?.duration_s ?? track.duration_sec;
+
+  // ---- State 1: Initial Status Probe --------------------------------------
+  if (karaoke.isCheckingStatus && !status && !karaoke.error) {
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard} role="status" aria-label="Karaoke-Status wird geprüft">
+            <span className={styles.betaBadge}>Karaoke · Beta</span>
+            <SpinnerIcon width={28} height={28} className="animate-spin text-accent" />
+            <p className="text-sm text-muted">Karaoke-Status für „{track.title}“ wird geprüft…</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 2: Queued / Preparing (Live SSE 4-Step Pipeline) -------------
+  if (status && (status.status === "queued" || status.status === "preparing")) {
+    const pct = Math.max(0, Math.min(100, Math.round((status.progress || 0) * 100)));
+    const etaText = formatEta(status.eta_s);
+
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard}>
+            <span className={styles.betaBadge}>
+              <SpinnerIcon width={12} height={12} className="animate-spin" />
+              Karaoke wird vorbereitet
+            </span>
+
+            <div className={styles.heroTrackRow}>
+              <Cover src={track.cover} className={styles.heroCover} eager />
+              <div className="min-w-0 flex-1">
+                <p className="font-display truncate text-base font-bold">{track.title}</p>
+                <p className="truncate text-xs text-muted">{trackArtistLabel(track)}</p>
+              </div>
+              <span className="font-mono text-sm font-bold text-accent tabular-nums">{pct}%</span>
+            </div>
+
+            <div className={styles.stepList} aria-label="Fortschrittsschritte">
+              {PIPELINE_STEPS.map((step, idx) => {
+                const state =
+                  activeStepIdx > idx
+                    ? "done"
+                    : activeStepIdx === idx
+                      ? "active"
+                      : "pending";
+                return (
+                  <div key={step.key} className={styles.stepItem} data-state={state}>
+                    <span className={styles.stepNum}>
+                      {state === "done" ? <CheckIcon width={13} height={13} /> : `0${idx + 1}`}
+                    </span>
+                    <span className="font-semibold">{step.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={styles.progressTrack} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+              <div className={styles.progressBar} style={{ width: `${Math.max(4, pct)}%` }} />
+            </div>
+
+            <div className={styles.progressMeta}>
+              <span className="truncate">
+                {status.detail || (status.status === "queued" ? "In der Warteschlange…" : "Verarbeitung läuft…")}
+              </span>
+              <span className="shrink-0">
+                {etaText ?? (status.status === "queued" ? "Wartet auf Worker…" : "Berechnung…")}
+              </span>
+            </div>
+
+            {karaoke.error && (
+              <div role="alert" className="error-panel w-full text-left">
+                {karaoke.error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void karaoke.cancel()}
+              disabled={karaoke.isCancelling}
+              className="action-secondary min-h-10 px-5 text-xs"
+            >
+              {karaoke.isCancelling ? "Wird abgebrochen…" : "Abbrechen"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 3: Failed (Loud Error + Retry with force=true) ---------------
+  if (status?.status === "failed" || (!status && karaoke.error)) {
+    const failureText = status?.error || karaoke.error || "Unbekannter Fehler bei der Karaoke-Vorbereitung.";
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard}>
+            <span className={styles.betaBadge}>Karaoke · Beta</span>
+            <h2 className={styles.heroTitle}>Vorbereitung fehlgeschlagen</h2>
+            <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
+              {failureText}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void karaoke.prepare(true)}
+                disabled={karaoke.isSubmitting}
+                className={styles.ctaPrimary}
+              >
+                {karaoke.isSubmitting ? (
+                  <SpinnerIcon width={16} height={16} className="animate-spin" />
+                ) : (
+                  <RefreshIcon width={16} height={16} />
+                )}
+                Erneut versuchen
+              </button>
+              <button
+                type="button"
+                onClick={() => void karaoke.refresh()}
+                className="action-secondary min-h-11 px-4 text-xs"
+              >
+                Status prüfen
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 4: Not Prepared Yet (On-Demand Hero CTA) ---------------------
+  if (!status || status.status === "not_prepared") {
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard}>
+            <span className={styles.betaBadge}>
+              <SparklesIcon width={12} height={12} />
+              Karaoke · Web Beta
+            </span>
+
+            <div className={styles.heroTrackRow}>
+              <Cover src={track.cover} className={styles.heroCover} eager />
+              <div className="min-w-0 flex-1">
+                <p className="font-display truncate text-lg font-bold">{track.title}</p>
+                <p className="truncate text-sm text-muted">{trackArtistLabel(track)}</p>
+              </div>
+            </div>
+
+            <p className={styles.heroDesc}>
+              Trennt Instrumental und Gesang in Studio-Qualität, synchronisiert jedes einzelne Wort
+              direkt auf der isolierten Gesangsspur und analysiert die Melodie für Live-Tonhöhen-Feedback.
+            </p>
+
+            <div className={styles.featureRow}>
+              <span className={styles.featurePill}>BS-RoFormer Stems</span>
+              <span className={styles.featurePill}>Vocal-Wort-Sync</span>
+              <span className={styles.featurePill}>SingStar-Tonhöhe</span>
+            </div>
+
+            {karaoke.error && (
+              <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
+                {karaoke.error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void karaoke.prepare(false)}
+              disabled={karaoke.isSubmitting}
+              className={styles.ctaPrimary}
+            >
+              {karaoke.isSubmitting ? (
+                <SpinnerIcon width={18} height={18} className="animate-spin" />
+              ) : (
+                <MicrophoneIcon width={18} height={18} />
+              )}
+              {karaoke.isSubmitting
+                ? "Vorbereitung wird gestartet…"
+                : "Song für Karaoke vorbereiten"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 5: Ready -> Loading Payload or Decoding Stems ----------------
+  if (!payload || karaoke.isLoadingPayload || engineState.status === "loading" || engineState.status === "idle") {
+    const loadError = karaoke.error || engineState.error;
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard}>
+            <span className={styles.betaBadge}>Karaoke · Beta</span>
+            {loadError ? (
+              <>
+                <h2 className={styles.heroTitle}>Stems konnten nicht geladen werden</h2>
+                <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
+                  {loadError}
+                </div>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!payload) void karaoke.refresh();
+                      else setStemLoadAttempt((n) => n + 1);
+                    }}
+                    className={styles.ctaPrimary}
+                  >
+                    <RefreshIcon width={16} height={16} />
+                    Erneut laden
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void karaoke.prepare(true)}
+                    className="action-secondary min-h-11 px-4 text-xs"
+                  >
+                    Neu berechnen
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <SpinnerIcon width={28} height={28} className="animate-spin text-accent" />
+                <p className="text-sm text-muted">
+                  {!payload
+                    ? "Karaoke-Daten und Tonhöhen werden geladen…"
+                    : "Instrumental- & Gesangs-Stems werden in Web Audio dekodiert…"}
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 6: Stem Engine Decode Failure --------------------------------
+  if (engineState.status === "error") {
+    return (
+      <div className={styles.shell}>
+        <div className={styles.centerState}>
+          <div className={styles.heroCard}>
+            <span className={styles.betaBadge}>Karaoke · Beta</span>
+            <h2 className={styles.heroTitle}>Audio-Wiedergabe fehlgeschlagen</h2>
+            <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
+              {engineState.error || "Karaoke-Stems konnten nicht dekodiert werden."}
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setStemLoadAttempt((n) => n + 1)}
+                className={styles.ctaPrimary}
+              >
+                <RefreshIcon width={16} height={16} />
+                Stems neu laden
+              </button>
+              <button
+                type="button"
+                onClick={() => void karaoke.prepare(true)}
+                className="action-secondary min-h-11 px-4 text-xs"
+              >
+                Neu berechnen
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- State 7: Full Interactive SingStar Karaoke Stage -------------------
+  return (
+    <div className={styles.shell}>
+      {/* Top Studio HUD */}
+      <div className={styles.hudBar}>
+        <div className={styles.hudLeft}>
+          <span className={styles.betaBadge}>Karaoke · Beta</span>
+          <span className={`${styles.metaPill} ${styles.metaPillAccent}`}>
+            {lyricsQualityLabel(payload.lyrics.source, payload.lyrics.word_alignment)}
+          </span>
+        </div>
+
+        <div className={styles.hudCenter}>
+          <div className={styles.scoreCluster} aria-label="Karaoke-Punktestand">
+            <div className={styles.scoreMetric}>
+              <span className={styles.scoreLabel}>Punkte</span>
+              <span ref={scoreValueRef} className={`${styles.scoreValue} ${styles.scoreValueAccent}`}>
+                0
+              </span>
+            </div>
+            <span ref={comboPillRef} data-hot="false" className={styles.comboPill} title="Combo-Multiplikator">
+              ×1
+            </span>
+            <div className={styles.scoreMetric}>
+              <span className={styles.scoreLabel}>Treffer</span>
+              <span ref={accuracyValueRef} className={styles.scoreValue}>
+                0%
+              </span>
+            </div>
+          </div>
+
+          <div
+            ref={notePillRef}
+            data-voiced="false"
+            className={styles.notePill}
+            title="Live erkannte Tonhöhe & Eingangspegel"
+          >
+            <span ref={noteLabelRef}>Mikrofon aus</span>
+            <span className={styles.rmsTrack} aria-hidden="true">
+              <span ref={rmsFillRef} className={styles.rmsFill} />
+            </span>
+          </div>
+        </div>
+
+        <div className={styles.hudRight}>
+          <button
+            type="button"
+            onClick={() => void handleToggleMic()}
+            disabled={micStarting}
+            aria-pressed={micActive}
+            className={styles.micBtn}
+          >
+            {micStarting ? (
+              <SpinnerIcon width={15} height={15} className="animate-spin" />
+            ) : micActive ? (
+              <MicrophoneIcon width={15} height={15} />
+            ) : (
+              <MicrophoneOffIcon width={15} height={15} />
+            )}
+            {micStarting ? "Startet…" : micActive ? "Mikrofon aktiv" : "Mikrofon an"}
+          </button>
+
+          <div className={styles.popoverAnchor}>
+            <button
+              type="button"
+              onClick={() => setCalibrationOpen((open) => !open)}
+              aria-expanded={calibrationOpen}
+              aria-haspopup="dialog"
+              className={styles.toolBtn}
+              title="Mikrofon-Kalibrierung & Einstellungen"
+            >
+              <SlidersIcon width={15} height={15} />
+              Kalibrierung
+            </button>
+
+            {calibrationOpen && (
+              <div role="dialog" aria-label="Mikrofon-Kalibrierung" className={styles.popover}>
+                <div className={styles.popoverRowInline}>
+                  <span className={styles.popoverTitle}>Mikrofon & Bewertung</span>
+                  <button
+                    type="button"
+                    onClick={() => setCalibrationOpen(false)}
+                    aria-label="Kalibrierung schließen"
+                    className="text-muted hover:text-foreground"
+                  >
+                    <CloseIcon width={15} height={15} />
+                  </button>
+                </div>
+
+                <div className={styles.popoverRow}>
+                  <div className={styles.popoverRowInline}>
+                    <label htmlFor="karaoke-latency" className="text-xs font-semibold text-foreground">
+                      Latenz-Offset
+                    </label>
+                    <span className="font-mono text-xs text-accent tabular-nums">
+                      {latencyOffsetMs > 0 ? `+${latencyOffsetMs}` : latencyOffsetMs} ms
+                    </span>
+                  </div>
+                  <input
+                    id="karaoke-latency"
+                    type="range"
+                    min={-150}
+                    max={150}
+                    step={5}
+                    value={latencyOffsetMs}
+                    onChange={(e) => setLatencyOffsetMs(Number(e.target.value))}
+                    className="w-full"
+                  />
+                  <p className={styles.popoverHint}>
+                    Erhöhe den Wert, wenn deine Stimme auf der Spur leicht verzögert ankommt.
+                  </p>
+                </div>
+
+                <div className={styles.popoverRowInline}>
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Oktav-Toleranz</p>
+                    <p className={styles.popoverHint}>
+                      Bariton & Sopran treffen dieselbe Melodie oktavunabhängig.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={octaveTolerant}
+                    onClick={() => setOctaveTolerant((v) => !v)}
+                    className={styles.toggleSwitch}
+                  >
+                    <span className={styles.toggleThumb} />
+                  </button>
+                </div>
+
+                <div className={styles.popoverRow}>
+                  <button
+                    type="button"
+                    onClick={() => void handleCalibrationTone()}
+                    disabled={testingTone}
+                    className="action-secondary min-h-9 w-full justify-center text-xs"
+                  >
+                    {testingTone ? (
+                      <SpinnerIcon width={14} height={14} className="animate-spin" />
+                    ) : (
+                      <VolumeIcon width={14} height={14} />
+                    )}
+                    {testingTone ? "Testton (440 Hz / A4) läuft…" : "Kalibrierungs-Testton (440 Hz / A4)"}
+                  </button>
+                  {toneCheck && (
+                    <p className="font-mono text-[11px] text-success">
+                      Detektor-Check: {toneCheck.detectedHz.toFixed(2)} Hz (A4 ·{" "}
+                      {toneCheck.centsError >= 0 ? "+" : ""}
+                      {toneCheck.centsError.toFixed(1)}¢ · Klarheit {Math.round(toneCheck.clarity * 100)}%)
+                    </p>
+                  )}
+                  {toneError && (
+                    <p role="alert" className="text-xs text-danger">
+                      {toneError}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void karaoke.prepare(true)}
+            disabled={karaoke.isSubmitting}
+            className={styles.toolBtn}
+            title="Stems, Wort-Sync und Tonhöhen neu berechnen"
+          >
+            <RefreshIcon width={14} height={14} />
+            Neu berechnen
+          </button>
+        </div>
+      </div>
+
+      {/* Loud Mic / Runtime Error Banner */}
+      {micError && (
+        <div role="alert" className={styles.inlineAlert}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{micError}</span>
+          <button
+            type="button"
+            onClick={() => setMicError(null)}
+            aria-label="Fehlermeldung schließen"
+            className="shrink-0 text-danger hover:text-foreground"
+          >
+            <CloseIcon width={15} height={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Main Stage: SingStar Pitch Highway + Word-Synced Lyrics */}
+      <div className={styles.stageMain}>
+        <PitchHighway ref={highwayRef} pitch={payload.pitch} />
+        <KaraokeLyrics ref={lyricsRef} lyrics={payload.lyrics} onSeek={handleSeek} />
+      </div>
+
+      {/* Bottom Transport & Guide-Vocals Mixer */}
+      <div className={styles.console}>
+        <div className={styles.timelineRow}>
+          <span ref={elapsedRef} className={styles.timeReadout}>
+            0:00
+          </span>
+          <div className={styles.scrubberWrap}>
+            <div className={styles.scrubberTrack}>
+              <div ref={scrubberFillRef} className={styles.scrubberFill} />
+            </div>
+            <input
+              ref={scrubberInputRef}
+              type="range"
+              min={0}
+              max={durationSec > 0 ? durationSec : 1}
+              step={0.05}
+              defaultValue={0}
+              aria-label="Karaoke-Position"
+              onChange={(e) => handleSeek(Number(e.target.value))}
+              className={styles.scrubberInput}
+            />
+          </div>
+          <span className={`${styles.timeReadout} ${styles.timeReadoutRight}`}>
+            {formatTime(durationSec)}
+          </span>
+        </div>
+
+        <div className={styles.controlsRow}>
+          <div className={styles.transportGroup}>
+            <button
+              type="button"
+              onClick={() => void handleTogglePlay()}
+              aria-label={engineState.playing ? "Karaoke pausieren" : "Karaoke abspielen"}
+              title={engineState.playing ? "Pause (Leertaste)" : "Abspielen (Leertaste)"}
+              className={styles.playBtn}
+            >
+              {engineState.playing ? <PauseIcon width={20} height={20} /> : <PlayIcon width={20} height={20} />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRestart()}
+              className={styles.toolBtn}
+              title="Song von vorn starten"
+            >
+              <RefreshIcon width={14} height={14} />
+              Von vorn
+            </button>
+          </div>
+
+          <div className={styles.mixerGroup}>
+            <div className={styles.sliderBlock}>
+              <label htmlFor="karaoke-guide-vocals" className={styles.sliderLabel}>
+                Guide-Gesang
+              </label>
+              <input
+                id="karaoke-guide-vocals"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={engineState.vocalsGain}
+                onChange={(e) => engineRef.current?.setVocalsGain(Number(e.target.value))}
+                className="w-24 sm:w-28"
+              />
+              <span className={styles.sliderPct}>
+                {Math.round(engineState.vocalsGain * 100)}%
+              </span>
+            </div>
+
+            <div className={styles.presetGroup} role="group" aria-label="Guide-Gesang Voreinstellungen">
+              {VOCAL_PRESETS.map((preset) => {
+                const active = Math.abs(engineState.vocalsGain - preset.value) < 0.03;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => engineRef.current?.setVocalsGain(preset.value)}
+                    className={styles.presetBtn}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={styles.sliderBlock}>
+              <VolumeIcon width={15} height={15} className="text-muted" aria-hidden="true" />
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                aria-label="Karaoke-Lautstärke"
+                value={engineState.masterVolume}
+                onChange={(e) => engineRef.current?.setMasterVolume(Number(e.target.value))}
+                className="w-20"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* End-of-Song SingStar Results Overlay */}
+      {results && (
+        <div role="dialog" aria-modal="true" aria-label="Karaoke-Auswertung" className={styles.resultsOverlay}>
+          <div className={styles.resultsCard}>
+            <span className={styles.betaBadge}>Auswertung</span>
+            <div className={styles.gradeBadge} data-grade={results.rating} aria-label={`Bewertung ${results.rating}`}>
+              {results.rating}
+            </div>
+            <div>
+              <p className="font-mono text-3xl font-extrabold text-accent tabular-nums">
+                {results.score.toLocaleString("de-DE")}{" "}
+                <span className="text-sm font-normal text-muted">/ 10.000</span>
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                {track.title} · {trackArtistLabel(track)}
+              </p>
+            </div>
+
+            <div className={styles.statsGrid}>
+              <div className={styles.statTile}>
+                <span className={styles.scoreLabel}>Treffergenauigkeit</span>
+                <span className={styles.statTileValue}>{Math.round(results.accuracy * 100)}%</span>
+              </div>
+              <div className={styles.statTile}>
+                <span className={styles.scoreLabel}>Beste Combo</span>
+                <span className={styles.statTileValue}>{results.maxCombo} Noten</span>
+              </div>
+              <div className={styles.statTile}>
+                <span className={styles.scoreLabel}>Noten getroffen</span>
+                <span className={styles.statTileValue}>
+                  {results.notesHit} / {results.totalNotes}
+                </span>
+              </div>
+              <div className={styles.statTile}>
+                <span className={styles.scoreLabel}>Gold-Noten</span>
+                <span className={styles.statTileValue} style={{ color: "#ffd166" }}>
+                  {results.goldenHits} / {results.totalGolden}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleRestart()}
+                className={styles.ctaPrimary}
+              >
+                <RefreshIcon width={16} height={16} />
+                Nochmal singen
+              </button>
+              <button
+                type="button"
+                onClick={() => setResultsState(null)}
+                className="action-secondary min-h-11 px-5 text-sm"
+              >
+                Schließen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

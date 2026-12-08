@@ -1,0 +1,15 @@
+# Karaoke ML/DSP worker dependencies (imported only by python -m app.services.karaoke.worker).
+# Base CPU PyTorch + torchaudio (including torchaudio.pipelines.MMS_FA) + soxr are already
+# installed by api/requirements-dj.txt.
+#
+# Vocal separation: BS-RoFormer Instrumental Resurrection with AVX512-BF16 kernels on Linux x86_64
+# and MPS fp16 acceleration on Apple Silicon.
+turbo-roformer @ git+https://github.com/LoggeL/turbo-roformer@v0.1.0
+soundfile>=0.12
+pyyaml>=6.0
+tqdm>=4.66
+ninja>=1.11; platform_system == 'Linux' and platform_machine == 'x86_64'
+
+# Optional local transcription / wav2vec2 CTC alignment (when GROQ_API_KEY is not used or
+# higher-accuracy language-specific wav2vec2 aligners are preferred over torchaudio MMS_FA):
+# turbo-lyrics @ git+https://github.com/LoggeL/turbo-lyrics@v0.1.0

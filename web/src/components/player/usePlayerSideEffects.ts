@@ -553,6 +553,13 @@ function usePlayerShortcuts() {
 
       if (s.index < 0) return;
 
+      // While Karaoke owns local audio, let KaraokeStage handle Space & seek directly
+      // so the underlying <audio> deck never unpauses behind Karaoke stems.
+      if (s.karaokeAudioOwned) {
+        if (key === " " || key === "ArrowLeft" || key === "ArrowRight") return;
+        if (!e.shiftKey && rawKey.length === 1 && rawKey >= "0" && rawKey <= "9") return;
+      }
+
       // 0–9 jump to 0%–90% of the current track duration.
       if (!e.shiftKey && rawKey.length === 1 && rawKey >= "0" && rawKey <= "9") {
         if (s.duration > 0) {
@@ -577,6 +584,10 @@ function usePlayerShortcuts() {
           if (cur) openAddToPlaylist(cur);
         },
         t: s.toggleLyrics,
+        k: () => {
+          s.openNowPlayingOnView("karaoke");
+          setNowPlayingOpen(true);
+        },
         f: () => setNowPlayingOpen(!s.nowPlayingOpen),
         v: () => {
           useUiModalsStore.getState().cycleVisualizer();

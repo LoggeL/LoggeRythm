@@ -412,7 +412,8 @@
               "playlist_export",
               "party_preload",
               "radar_preload",
-              "lyrics_ai"
+              "lyrics_ai",
+              "karaoke"
             ],
             "title": "Source",
             "type": "string"
@@ -457,7 +458,8 @@
               "playlist_export",
               "party_preload",
               "radar_preload",
-              "lyrics_ai"
+              "lyrics_ai",
+              "karaoke"
             ],
             "title": "Source",
             "type": "string"
@@ -7404,6 +7406,614 @@
           "created_at"
         ],
         "title": "InviteInfo",
+        "type": "object"
+      },
+      "KaraokeLyricsData": {
+        "description": "Vocal-stem-aligned lyrics payload served to the karaoke stage.",
+        "properties": {
+          "ai_generated": {
+            "title": "Ai Generated",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/KaraokeLyricsLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "synced": {
+            "title": "Synced",
+            "type": "boolean"
+          },
+          "word_alignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeWordAlignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lines",
+          "synced",
+          "ai_generated"
+        ],
+        "title": "KaraokeLyricsData",
+        "type": "object"
+      },
+      "KaraokeLyricsLine": {
+        "description": "One timed karaoke lyric line with optional per-word timestamps.",
+        "properties": {
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KaraokeLyricsWord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "required": [
+          "t",
+          "text"
+        ],
+        "title": "KaraokeLyricsLine",
+        "type": "object"
+      },
+      "KaraokeLyricsWord": {
+        "description": "Single word timing inside a karaoke lyric line.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "t": {
+            "title": "T",
+            "type": "number"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "end",
+          "text"
+        ],
+        "title": "KaraokeLyricsWord",
+        "type": "object"
+      },
+      "KaraokePayloadResponse": {
+        "description": "Complete prepared karaoke bundle (lyrics, pitch track, stems, timings).",
+        "properties": {
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "lyrics": {
+            "$ref": "#/components/schemas/KaraokeLyricsData"
+          },
+          "pitch": {
+            "$ref": "#/components/schemas/KaraokePitchData"
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "stems": {
+            "$ref": "#/components/schemas/KaraokeStems"
+          },
+          "timings": {
+            "$ref": "#/components/schemas/KaraokeTimings"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "duration_s",
+          "prepared_at",
+          "lyrics",
+          "pitch",
+          "stems",
+          "timings"
+        ],
+        "title": "KaraokePayloadResponse",
+        "type": "object"
+      },
+      "KaraokePitchData": {
+        "description": "Reference vocal F0 contour and SingStar note bars.",
+        "properties": {
+          "contour_midi": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Contour Midi",
+            "type": "array"
+          },
+          "hop_ms": {
+            "title": "Hop Ms",
+            "type": "integer"
+          },
+          "max_midi": {
+            "title": "Max Midi",
+            "type": "integer"
+          },
+          "median_midi": {
+            "title": "Median Midi",
+            "type": "number"
+          },
+          "min_midi": {
+            "title": "Min Midi",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/KaraokePitchNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "hop_ms",
+          "min_midi",
+          "max_midi",
+          "median_midi",
+          "notes",
+          "contour_midi"
+        ],
+        "title": "KaraokePitchData",
+        "type": "object"
+      },
+      "KaraokePitchNote": {
+        "description": "One quantized SingStar target note bar.",
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "end": {
+            "title": "End",
+            "type": "number"
+          },
+          "golden": {
+            "title": "Golden",
+            "type": "boolean"
+          },
+          "midi": {
+            "title": "Midi",
+            "type": "integer"
+          },
+          "midi_float": {
+            "title": "Midi Float",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "midi",
+          "midi_float",
+          "confidence",
+          "golden"
+        ],
+        "title": "KaraokePitchNote",
+        "type": "object"
+      },
+      "KaraokePitchSummary": {
+        "description": "Compact summary of extracted SingStar reference vocal notes.",
+        "properties": {
+          "golden_count": {
+            "minimum": 0.0,
+            "title": "Golden Count",
+            "type": "integer"
+          },
+          "max_midi": {
+            "title": "Max Midi",
+            "type": "integer"
+          },
+          "median_midi": {
+            "title": "Median Midi",
+            "type": "number"
+          },
+          "min_midi": {
+            "title": "Min Midi",
+            "type": "integer"
+          },
+          "note_count": {
+            "minimum": 0.0,
+            "title": "Note Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_count",
+          "golden_count",
+          "min_midi",
+          "max_midi",
+          "median_midi"
+        ],
+        "title": "KaraokePitchSummary",
+        "type": "object"
+      },
+      "KaraokePrepareRequest": {
+        "description": "Optional metadata hints & force flag for POST /api/karaoke/{track_id}/prepare.",
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album"
+          },
+          "artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artist"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "KaraokePrepareRequest",
+        "type": "object"
+      },
+      "KaraokeStatusResponse": {
+        "description": "Current preparation state for one track (REST + SSE `status` event).",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "eta_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta S"
+          },
+          "lyrics_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lyrics Source"
+          },
+          "pitch_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokePitchSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prepared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared At"
+          },
+          "progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "stage": {
+            "enum": [
+              "idle",
+              "downloading",
+              "separating",
+              "transcribing",
+              "extracting_pitch",
+              "encoding",
+              "ready",
+              "failed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Stage Progress",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "not_prepared",
+              "queued",
+              "preparing",
+              "ready",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stems": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeStems"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeTimings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "word_alignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KaraokeWordAlignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "track_id",
+          "status",
+          "stage",
+          "progress",
+          "stage_progress"
+        ],
+        "title": "KaraokeStatusResponse",
+        "type": "object"
+      },
+      "KaraokeStems": {
+        "description": "Authenticated stream URLs for the separated audio stems.",
+        "properties": {
+          "instrumental_url": {
+            "title": "Instrumental Url",
+            "type": "string"
+          },
+          "vocals_url": {
+            "title": "Vocals Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instrumental_url",
+          "vocals_url"
+        ],
+        "title": "KaraokeStems",
+        "type": "object"
+      },
+      "KaraokeTimings": {
+        "description": "Wall-clock seconds spent in each preparation phase.",
+        "properties": {
+          "encode_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Encode S"
+          },
+          "pitch_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pitch S"
+          },
+          "separation_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separation S"
+          },
+          "total_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total S"
+          },
+          "transcription_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcription S"
+          }
+        },
+        "title": "KaraokeTimings",
+        "type": "object"
+      },
+      "KaraokeWordAlignment": {
+        "description": "How many lyric lines carry word-level timings.",
+        "properties": {
+          "aligned_lines": {
+            "minimum": 0.0,
+            "title": "Aligned Lines",
+            "type": "integer"
+          },
+          "text_lines": {
+            "minimum": 0.0,
+            "title": "Text Lines",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aligned_lines",
+          "text_lines"
+        ],
+        "title": "KaraokeWordAlignment",
         "type": "object"
       },
       "LibraryPinOrder": {
@@ -17312,6 +17922,514 @@
         "summary": "Inbox Unread Count",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/api/karaoke/{track_id}": {
+      "get": {
+        "description": "Return current Karaoke preparation status for a track.",
+        "operationId": "get_karaoke_status_api_karaoke__track_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Karaoke Status",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/{track_id}/data": {
+      "get": {
+        "description": "Return the complete Karaoke payload (lyrics, SingStar pitch data, stems, timings).",
+        "operationId": "get_karaoke_data_api_karaoke__track_id__data_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokePayloadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "409": {
+            "description": "Track has not finished Karaoke preparation yet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Karaoke Data",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/{track_id}/events": {
+      "get": {
+        "description": "Server-Sent Events stream of live Karaoke preparation status frames.",
+        "operationId": "karaoke_events_api_karaoke__track_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events (`event: status`) with JSON KaraokeStatusResponse frames.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Accel-Buffering": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Karaoke Events",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/{track_id}/prepare": {
+      "delete": {
+        "description": "Cancel a queued or running Karaoke preparation and clean partial artifacts.",
+        "operationId": "cancel_karaoke_preparation_api_karaoke__track_id__prepare_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Cancel Karaoke Preparation",
+        "tags": [
+          "karaoke"
+        ]
+      },
+      "post": {
+        "description": "Start on-demand Karaoke preparation (stem separation, vocal-stem lyrics alignment, SingStar pitch extraction) or return ready immediately when cached.",
+        "operationId": "prepare_karaoke_api_karaoke__track_id__prepare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaraokePrepareRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Prepare Karaoke",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/{track_id}/stems/{stem}": {
+      "get": {
+        "description": "Stream a prepared Karaoke audio stem (audio/mp4) with HTTP Range and ETag support.",
+        "operationId": "get_karaoke_stem_api_karaoke__track_id__stems__stem__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "stem",
+            "required": true,
+            "schema": {
+              "enum": [
+                "instrumental",
+                "vocals"
+              ],
+              "title": "Stem",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Complete audio stem (AAC-LC in MP4 container).",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "content": {
+              "audio/mp4": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Requested audio stem byte range.",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Stem unchanged (ETag matched)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "404": {
+            "description": "Prepared stem does not exist."
+          },
+          "416": {
+            "description": "Invalid or unsatisfiable Range header."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Karaoke Stem",
+        "tags": [
+          "karaoke"
         ]
       }
     },

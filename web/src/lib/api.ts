@@ -50,6 +50,9 @@ import type {
   LyricsResponse,
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
+  KaraokePayloadResponse,
+  KaraokePrepareRequest,
+  KaraokeStatusResponse,
   PartyReaction,
   PartyVoteSkipResult,
   RadarTrack,
@@ -906,6 +909,23 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ is_public: isPublic }),
     }),
+
+  // Karaoke Web Beta: on-demand separation, vocal alignment, and SingStar pitch data
+  getKaraokeStatus: (trackId: string) =>
+    req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}`),
+  prepareKaraoke: (trackId: string, body: KaraokePrepareRequest = {}) =>
+    req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}/prepare`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  cancelKaraoke: (trackId: string) =>
+    req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}/prepare`, {
+      method: "DELETE",
+    }),
+  getKaraokeData: (trackId: string) =>
+    req<KaraokePayloadResponse>(`/karaoke/${encodeURIComponent(trackId)}/data`, {
+      timeoutMs: 60_000,
+    }),
 };
 
 export { ApiError };
@@ -935,4 +955,12 @@ export function playlistEventsUrl(playlistId: string): string {
 
 export function socialActivityEventsUrl(): string {
   return `${BASE}/social/activity/events`;
+}
+
+export function karaokeEventsUrl(trackId: string): string {
+  return `${BASE}/karaoke/${encodeURIComponent(trackId)}/events`;
+}
+
+export function karaokeStemUrl(trackId: string, stem: "instrumental" | "vocals"): string {
+  return `${BASE}/karaoke/${encodeURIComponent(trackId)}/stems/${stem}`;
 }

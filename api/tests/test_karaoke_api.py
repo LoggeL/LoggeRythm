@@ -1,0 +1,958 @@
+"""Comprehensive tests for the Karaoke API, SSE bus, stem streaming, lyrics upgrade & compute_gate."""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import config as app_config
+from app.auth import create_token
+from app.db.models import StoredLyrics, User
+from app.db.session import Base, get_db
+from app.main import app
+from app.schemas.admin_usage import AdminRecentTrackRequest, AdminRequestSourceStat
+from app.services import groq, storage
+from app.services.dj import service as dj_service
+from app.services.karaoke import KARAOKE_VERSION
+from app.services.karaoke import service as karaoke_service
+
+
+# Minimal valid ISO-BMFF ftyp box header so storage.media_type_for_path detects audio/mp4.
+_FAKE_M4A_BYTES = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42isom" + b"\xab" * 2048
+
+
+def _sample_lyrics_payload(*, source: str = "karaoke-ref-aligned", ai_generated: bool = False) -> dict:
+    return {
+        "lines": [
+            {
+                "t": 1.2,
+                "text": "Hello karaoke world",
+                "words": [
+                    {"t": 1.2, "end": 1.6, "text": "Hello"},
+                    {"t": 1.6, "end": 2.1, "text": "karaoke"},
+                    {"t": 2.1, "end": 2.6, "text": "world"},
+                ],
+            },
+            {
+                "t": 3.0,
+                "text": "Sing along tonight",
+                "words": [
+                    {"t": 3.0, "end": 3.4, "text": "Sing"},
+                    {"t": 3.4, "end": 3.8, "text": "along"},
+                    {"t": 3.8, "end": 4.5, "text": "tonight"},
+                ],
+            },
+        ],
+        "synced": True,
+        "source": source,
+        "ai_generated": ai_generated,
+        "word_alignment": {"aligned_lines": 2, "text_lines": 2},
+    }
+
+
+def _sample_pitch_payload() -> dict:
+    return {
+        "version": 1,
+        "hop_ms": 40,
+        "min_midi": 55,
+        "max_midi": 69,
+        "median_midi": 62.0,
+        "notes": [
+            {
+                "start": 1.2,
+                "end": 2.1,
+                "midi": 62,
+                "midi_float": 62.1,
+                "confidence": 0.92,
+                "golden": True,
+                "text": "Hello karaoke",
+            },
+            {
+                "start": 3.0,
+                "end": 3.8,
+                "midi": 64,
+                "midi_float": 63.9,
+                "confidence": 0.85,
+                "golden": False,
+                "text": "Sing along",
+            },
+        ],
+        "contour_midi": [None, 62.1, 62.0, None, 64.0],
+    }
+
+
+def _write_karaoke_artifacts(
+    out_dir: Path,
+    track_id: str,
+    audio_path: Path,
+    *,
+    source: str = "karaoke-ref-aligned",
+    ai_generated: bool = False,
+) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "instrumental.m4a").write_bytes(_FAKE_M4A_BYTES)
+    (out_dir / "vocals.m4a").write_bytes(_FAKE_M4A_BYTES)
+    lyrics = _sample_lyrics_payload(source=source, ai_generated=ai_generated)
+    pitch = _sample_pitch_payload()
+    (out_dir / "lyrics.json").write_text(json.dumps(lyrics), encoding="utf-8")
+    (out_dir / "pitch.json").write_text(json.dumps(pitch), encoding="utf-8")
+    st = os.stat(audio_path)
+    manifest = {
+        "version": KARAOKE_VERSION,
+        "track_id": track_id,
+        "source_binding": {"size": st.st_size, "mtime_ns": st.st_mtime_ns},
+        "prepared_at": "2026-12-08T00:00:00Z",
+        "duration_s": 182.5,
+        "lyrics_source": source,
+        "word_alignment": {"aligned_lines": 2, "text_lines": 2},
+        "pitch_summary": {
+            "note_count": 2,
+            "golden_count": 1,
+            "min_midi": 55,
+            "max_midi": 69,
+            "median_midi": 62.0,
+        },
+        "timings": {
+            "separation_s": 12.4,
+            "transcription_s": 2.1,
+            "pitch_s": 0.8,
+            "encode_s": 1.3,
+            "total_s": 16.6,
+        },
+        "stems": {
+            "instrumental": "instrumental.m4a",
+            "vocals": "vocals.m4a",
+        },
+    }
+    manifest_path = out_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path
+
+
+class _FakePipe:
+    """Line-oriented pipe backed by an iterator so stdout streams in real time."""
+
+    def __init__(self, line_iter) -> None:
+        self._iter = iter(line_iter)
+        self.closed = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self) -> str:
+        return next(self._iter)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakePopen:
+    """Controllable stand-in for subprocess.Popen in Karaoke worker tests."""
+
+    def __init__(
+        self,
+        stdout_lines,
+        *,
+        stderr_text: str = "",
+        returncode: int = 0,
+        block_event: threading.Event | None = None,
+        ignore_terminate: bool = False,
+    ) -> None:
+        self.pid = 424242
+        self._returncode: int | None = None
+        self._final_returncode = returncode
+        self._block_event = block_event
+        self._ignore_terminate = ignore_terminate
+        self.terminated = False
+        self.killed = False
+        self.stdout = _FakePipe(stdout_lines)
+        self.stderr = io.StringIO(stderr_text)
+
+    def poll(self) -> int | None:
+        return self._returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        if not self._ignore_terminate:
+            self._returncode = -15
+            if self._block_event is not None:
+                self._block_event.set()
+
+    def kill(self) -> None:
+        self.killed = True
+        self._returncode = -9
+        if self._block_event is not None:
+            self._block_event.set()
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self._block_event is not None and not self._block_event.is_set():
+            finished = self._block_event.wait(timeout=timeout)
+            if not finished:
+                raise subprocess.TimeoutExpired(cmd="fake-worker", timeout=timeout or 0)
+        if self._returncode is None:
+            self._returncode = self._final_returncode
+        return self._returncode
+
+
+async def _collect_sse_events(path: str, headers: list[tuple[bytes, bytes]], *, max_events: int = 20) -> list[dict]:
+    """Read `event: status` SSE payloads directly through the ASGI app."""
+    events: list[dict] = []
+    buffer = ""
+    done = asyncio.Event()
+
+    async def receive() -> dict[str, object]:
+        await done.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, object]) -> None:
+        nonlocal buffer
+        if message["type"] == "http.response.body":
+            chunk = message.get("body", b"")
+            if chunk:
+                buffer += chunk.decode("utf-8", errors="replace")
+                while "\n\n" in buffer:
+                    block, buffer = buffer.split("\n\n", 1)
+                    event_name = None
+                    data_lines: list[str] = []
+                    for line in block.splitlines():
+                        if line.startswith("event:"):
+                            event_name = line.split(":", 1)[1].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line.split(":", 1)[1].strip())
+                    if data_lines:
+                        events.append({"event": event_name, "data": json.loads("\n".join(data_lines))})
+                        if len(events) >= max_events:
+                            done.set()
+            if not message.get("more_body", False):
+                done.set()
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": headers,
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+    await asyncio.wait_for(app(scope, receive, send), timeout=10.0)
+    return events
+
+
+class KaraokeApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.storage_dir = Path(self.tmp.name)
+        self.env_patch = mock.patch.dict(os.environ, {"STORAGE_DIR": str(self.storage_dir)})
+        self.env_patch.start()
+
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.SessionTesting = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
+
+        with self.SessionTesting() as db:
+            approved = User(
+                email="singer@example.test",
+                password_hash="unused",
+                display_name="Singer",
+                is_approved=True,
+            )
+            pending = User(
+                email="pending@example.test",
+                password_hash="unused",
+                display_name="Pending",
+                is_approved=False,
+            )
+            db.add_all([approved, pending])
+            db.commit()
+            db.refresh(approved)
+            db.refresh(pending)
+            self.approved_user_id = approved.id
+            self.pending_user_id = pending.id
+
+        def override_db():
+            with self.SessionTesting() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = override_db
+        self.session_local_patch = mock.patch.object(karaoke_service, "SessionLocal", self.SessionTesting)
+        self.session_local_patch.start()
+        karaoke_service.reset_state_for_tests()
+
+        self.client = TestClient(app)
+        self.auth_cookie = create_token(self.approved_user_id)
+        self.pending_cookie = create_token(self.pending_user_id)
+
+    def tearDown(self) -> None:
+        karaoke_service.reset_state_for_tests()
+        self.session_local_patch.stop()
+        app.dependency_overrides.clear()
+        self.engine.dispose()
+        self.env_patch.stop()
+        self.tmp.cleanup()
+
+    def _seed_local_track(self, track_id: str = "12345") -> Path:
+        audio_path = self.storage_dir / f"{track_id}.mp3"
+        audio_path.write_bytes(b"ID3" + b"\x00" * 2048)
+        meta_path = self.storage_dir / f"{track_id}.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "deezer_id": track_id,
+                    "title": "Test Song",
+                    "artist": "Test Artist",
+                    "album": "Test Album",
+                    "duration_sec": 182,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return audio_path
+
+    def _wait_for_status(self, track_id: str, wanted: set[str], timeout: float = 5.0) -> dict:
+        deadline = time.monotonic() + timeout
+        last = {}
+        while time.monotonic() < deadline:
+            res = self.client.get(
+                f"/api/karaoke/{track_id}",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+            last = res.json()
+            if last["status"] in wanted:
+                return last
+            time.sleep(0.02)
+        self.fail(f"Timed out waiting for status in {wanted}; last={last}")
+
+    def test_auth_is_required_and_enforces_approval(self) -> None:
+        unauth = self.client.get("/api/karaoke/12345")
+        self.assertEqual(unauth.status_code, 401)
+
+        pending = self.client.get(
+            "/api/karaoke/12345",
+            cookies={"sf_session": self.pending_cookie},
+        )
+        self.assertEqual(pending.status_code, 403)
+
+    def test_path_traversal_and_invalid_ids_rejected(self) -> None:
+        for bad_id in ("bad.id", "track with space", "../etc", "a/b", "", "x" * 65):
+            with self.assertRaises(karaoke_service.KaraokeInvalidTrackIdError):
+                karaoke_service.validate_track_id(bad_id)
+
+        for method, path in (
+            ("GET", "/api/karaoke/bad.id"),
+            ("POST", "/api/karaoke/bad.id/prepare"),
+            ("DELETE", "/api/karaoke/bad.id/prepare"),
+            ("GET", "/api/karaoke/bad.id/data"),
+            ("GET", "/api/karaoke/bad.id/stems/vocals"),
+            ("GET", "/api/karaoke/bad.id/events"),
+        ):
+            res = self.client.request(
+                method, path, cookies={"sf_session": self.auth_cookie}
+            )
+            self.assertEqual(res.status_code, 400, f"{method} {path} -> {res.status_code}")
+
+        bad_stem = self.client.get(
+            "/api/karaoke/12345/stems/drums",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(bad_stem.status_code, 422)
+
+    def test_initial_not_prepared_and_409_404(self) -> None:
+        status_res = self.client.get(
+            "/api/karaoke/12345", cookies={"sf_session": self.auth_cookie}
+        )
+        self.assertEqual(status_res.status_code, 200)
+        body = status_res.json()
+        self.assertEqual(body["status"], "not_prepared")
+        self.assertEqual(body["stage"], "idle")
+        self.assertEqual(body["progress"], 0.0)
+
+        data_res = self.client.get(
+            "/api/karaoke/12345/data", cookies={"sf_session": self.auth_cookie}
+        )
+        self.assertEqual(data_res.status_code, 409)
+
+        stem_res = self.client.get(
+            "/api/karaoke/12345/stems/instrumental",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(stem_res.status_code, 404)
+
+    def test_full_lifecycle_sse_data_range_stems_and_lyrics_upgrade(self) -> None:
+        track_id = "12345"
+        audio_path = self._seed_local_track(track_id)
+        release_worker = threading.Event()
+        spawned_cmds: list[list[str]] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            spawned_cmds.append(cmd)
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+
+            def line_gen():
+                release_worker.wait(timeout=5.0)
+                yield json.dumps(
+                    {
+                        "event": "progress",
+                        "stage": "separating",
+                        "progress": 0.35,
+                        "stage_progress": 0.5,
+                        "detail": "Stems trennen (Chunk 11/22)",
+                        "eta_s": 14.2,
+                    }
+                ) + "\n"
+                time.sleep(0.03)
+                yield json.dumps(
+                    {
+                        "event": "progress",
+                        "stage": "transcribing",
+                        "progress": 0.72,
+                        "stage_progress": 0.8,
+                        "detail": "Vocal-Lyrics ausrichten…",
+                        "eta_s": 4.0,
+                    }
+                ) + "\n"
+                manifest_path = _write_karaoke_artifacts(out_dir, track_id, audio_path)
+                yield json.dumps({"event": "complete", "manifest_path": str(manifest_path)}) + "\n"
+
+            return _FakePopen(line_gen())
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            prep = self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(prep.status_code, 200, prep.text)
+            self.assertIn(prep.json()["status"], ("queued", "preparing"))
+
+            # Connect SSE while worker is held at gate, then release worker and collect frames.
+            async def run_sse():
+                task = asyncio.create_task(
+                    _collect_sse_events(
+                        f"/api/karaoke/{track_id}/events",
+                        headers=[(b"cookie", f"sf_session={self.auth_cookie}".encode())],
+                    )
+                )
+                await asyncio.sleep(0.05)
+                release_worker.set()
+                return await task
+
+            sse_events = asyncio.run(run_sse())
+
+            self.assertGreaterEqual(len(sse_events), 2)
+            self.assertTrue(all(ev["event"] == "status" for ev in sse_events))
+            self.assertEqual(sse_events[-1]["data"]["status"], "ready")
+            self.assertEqual(sse_events[-1]["data"]["stage"], "ready")
+            self.assertEqual(sse_events[-1]["data"]["progress"], 1.0)
+
+            # Verify worker received enriched metadata from sidecar JSON.
+            self.assertEqual(len(spawned_cmds), 1)
+            cmd = spawned_cmds[0]
+            self.assertIn("--artist", cmd)
+            self.assertEqual(cmd[cmd.index("--artist") + 1], "Test Artist")
+            self.assertEqual(cmd[cmd.index("--title") + 1], "Test Song")
+            self.assertEqual(cmd[cmd.index("--album") + 1], "Test Album")
+            self.assertEqual(cmd[cmd.index("--duration-sec") + 1], "182")
+
+            # Second prepare without force returns ready immediately without spawning worker.
+            again = self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={"force": False},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(again.status_code, 200)
+            self.assertEqual(again.json()["status"], "ready")
+            self.assertEqual(len(spawned_cmds), 1)
+
+        # GET /data returns validated full payload.
+        data_res = self.client.get(
+            f"/api/karaoke/{track_id}/data",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(data_res.status_code, 200, data_res.text)
+        payload = data_res.json()
+        self.assertEqual(payload["track_id"], track_id)
+        self.assertEqual(payload["duration_s"], 182.5)
+        self.assertEqual(len(payload["lyrics"]["lines"]), 2)
+        self.assertEqual(payload["pitch"]["notes"][0]["golden"], True)
+        self.assertEqual(
+            payload["stems"]["instrumental_url"],
+            f"/api/karaoke/{track_id}/stems/instrumental",
+        )
+        self.assertEqual(
+            payload["stems"]["vocals_url"],
+            f"/api/karaoke/{track_id}/stems/vocals",
+        )
+
+        # GET /stems/{stem}: full 200, ETag 304, Range 206, unsatisfiable 416.
+        stem_full = self.client.get(
+            f"/api/karaoke/{track_id}/stems/instrumental",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(stem_full.status_code, 200)
+        self.assertEqual(stem_full.headers["content-type"], "audio/mp4")
+        self.assertEqual(stem_full.headers["accept-ranges"], "bytes")
+        self.assertEqual(stem_full.content, _FAKE_M4A_BYTES)
+        etag = stem_full.headers["etag"]
+
+        stem_304 = self.client.get(
+            f"/api/karaoke/{track_id}/stems/instrumental",
+            headers={"If-None-Match": etag},
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(stem_304.status_code, 304)
+
+        stem_206 = self.client.get(
+            f"/api/karaoke/{track_id}/stems/vocals",
+            headers={"Range": "bytes=0-15"},
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(stem_206.status_code, 206)
+        self.assertEqual(stem_206.headers["content-type"], "audio/mp4")
+        self.assertEqual(stem_206.headers["content-range"], f"bytes 0-15/{len(_FAKE_M4A_BYTES)}")
+        self.assertEqual(stem_206.content, _FAKE_M4A_BYTES[:16])
+
+        stem_416 = self.client.get(
+            f"/api/karaoke/{track_id}/stems/vocals",
+            headers={"Range": "bytes=999999-"},
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(stem_416.status_code, 416)
+
+        # StoredLyrics in SQLite was upgraded and GET /api/lyrics serves it cleanly without Groq.
+        with self.SessionTesting() as db:
+            row = db.get(StoredLyrics, track_id)
+            self.assertIsNotNone(row)
+            assert row is not None
+            self.assertEqual(row.source, "karaoke-ref-aligned")
+            self.assertTrue(row.synced)
+            self.assertFalse(row.ai_generated)
+
+        with mock.patch.object(groq, "transcribe_file", side_effect=AssertionError("Groq should not run")):
+            lyr = self.client.get(
+                f"/api/lyrics?artist=Test+Artist&title=Test+Song&deezer_id={track_id}",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(lyr.status_code, 200, lyr.text)
+            lyr_json = lyr.json()
+            self.assertEqual(lyr_json["source"], "karaoke-ref-aligned")
+            self.assertEqual(lyr_json["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
+            self.assertEqual(len(lyr_json["lines"][0]["words"]), 3)
+
+            words_res = self.client.get(
+                f"/api/lyrics?artist=Test+Artist&title=Test+Song&deezer_id={track_id}&variant=words",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(words_res.status_code, 200, words_res.text)
+            self.assertEqual(words_res.json()["source"], "karaoke-ref-aligned")
+            self.assertEqual(words_res.json()["word_alignment"], {"aligned_lines": 2, "text_lines": 2})
+
+    def test_lyrics_router_prefers_karaoke_vocal_stem_for_groq(self) -> None:
+        track_id = "55555"
+        out_dir = karaoke_service.track_dir(track_id, create=True)
+        vocals_path = out_dir / "vocals.m4a"
+        vocals_path.write_bytes(_FAKE_M4A_BYTES)
+
+        with self.SessionTesting() as db:
+            db.add(
+                StoredLyrics(
+                    deezer_id=track_id,
+                    lines_json=json.dumps([{"t": 1.0, "text": "Hello world"}]),
+                    synced=True,
+                    source="lrclib",
+                    ai_generated=False,
+                    instrumental=False,
+                )
+            )
+            db.commit()
+
+        seen_paths: list[str] = []
+
+        def fake_transcribe(path: str) -> list[dict]:
+            seen_paths.append(path)
+            return [
+                {
+                    "t": 1.0,
+                    "text": "Hello world",
+                    "words": [
+                        {"t": 1.0, "end": 1.4, "text": "Hello"},
+                        {"t": 1.4, "end": 1.9, "text": "world"},
+                    ],
+                }
+            ]
+
+        with (
+            mock.patch.object(groq, "configured", return_value=True),
+            mock.patch.object(groq, "transcribe_file", side_effect=fake_transcribe),
+            mock.patch.object(storage, "materialize", side_effect=AssertionError("Should not materialize full mix")),
+        ):
+            res = self.client.get(
+                f"/api/lyrics?artist=A&title=B&deezer_id={track_id}&variant=words",
+                cookies={"sf_session": self.auth_cookie},
+            )
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(seen_paths, [str(vocals_path)])
+        self.assertEqual(res.json()["word_alignment"], {"aligned_lines": 1, "text_lines": 1})
+
+    def test_cancel_terminates_worker_and_cleans_partial_files(self) -> None:
+        track_id = "77777"
+        self._seed_local_track(track_id)
+        worker_started = threading.Event()
+        block = threading.Event()
+        procs: list[_FakePopen] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+            (out_dir / "instrumental.m4a.part").write_bytes(b"partial")
+
+            def line_gen():
+                worker_started.set()
+                yield json.dumps(
+                    {
+                        "event": "progress",
+                        "stage": "separating",
+                        "progress": 0.1,
+                        "stage_progress": 0.1,
+                        "detail": "Running…",
+                    }
+                ) + "\n"
+                block.wait(timeout=5.0)
+
+            proc = _FakePopen(line_gen(), block_event=block)
+            procs.append(proc)
+            return proc
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertTrue(worker_started.wait(timeout=3.0))
+            time.sleep(0.05)
+
+            res = self.client.delete(
+                f"/api/karaoke/{track_id}/prepare",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["status"], "not_prepared")
+
+        self.assertEqual(len(procs), 1)
+        self.assertTrue(procs[0].terminated)
+        self.assertFalse((karaoke_service.track_dir(track_id) / "instrumental.m4a.part").exists())
+
+    def test_worker_failure_surfaces_loudly_and_blocks_data(self) -> None:
+        track_id = "88888"
+        self._seed_local_track(track_id)
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            lines = [
+                json.dumps(
+                    {
+                        "event": "error",
+                        "stage": "separating",
+                        "message": "BS-RoFormer weights missing",
+                    }
+                )
+                + "\n"
+            ]
+            return _FakePopen(lines, stderr_text="Traceback: KaraDepError\n", returncode=1)
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            failed = self._wait_for_status(track_id, {"failed"})
+
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["stage"], "failed")
+        self.assertIn("BS-RoFormer weights missing", failed["error"])
+        self.assertIn("KaraDepError", failed["error"])
+
+        data_res = self.client.get(
+            f"/api/karaoke/{track_id}/data",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(data_res.status_code, 409)
+        self.assertIn("BS-RoFormer weights missing", data_res.json()["detail"])
+
+    def test_corrupt_cache_fails_loudly_and_stale_binding_reprepares(self) -> None:
+        track_id = "99999"
+        audio_path = self._seed_local_track(track_id)
+        out_dir = karaoke_service.track_dir(track_id, create=True)
+
+        # Corrupt JSON fails loudly with 500 (never silently falls back to not_prepared).
+        (out_dir / "manifest.json").write_text("{not-json", encoding="utf-8")
+        res = self.client.get(
+            f"/api/karaoke/{track_id}",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res.status_code, 500)
+
+        # Valid manifest missing companion stem fails loudly with 500.
+        _write_karaoke_artifacts(out_dir, track_id, audio_path)
+        (out_dir / "vocals.m4a").unlink()
+        res_missing = self.client.get(
+            f"/api/karaoke/{track_id}",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res_missing.status_code, 500)
+
+        # Restore artifacts, then change source audio size -> stale binding -> not_prepared.
+        _write_karaoke_artifacts(out_dir, track_id, audio_path)
+        res_ok = self.client.get(
+            f"/api/karaoke/{track_id}",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertEqual(res_ok.json()["status"], "ready")
+
+        audio_path.write_bytes(b"ID3" + b"\x01" * 4096)
+        res_stale = self.client.get(
+            f"/api/karaoke/{track_id}",
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(res_stale.status_code, 200)
+        self.assertEqual(res_stale.json()["status"], "not_prepared")
+
+    def test_storage_eviction_cleans_karaoke_cache_dir(self) -> None:
+        track_id = "66666"
+        audio_path = self._seed_local_track(track_id)
+        out_dir = karaoke_service.track_dir(track_id, create=True)
+        _write_karaoke_artifacts(out_dir, track_id, audio_path)
+        self.assertTrue(out_dir.is_dir())
+
+        freed = storage._remove_files(track_id)
+        self.assertGreater(freed, len(_FAKE_M4A_BYTES) * 2)
+        self.assertFalse(out_dir.exists())
+
+    def test_cancel_falls_back_to_kill_when_terminate_times_out(self) -> None:
+        track_id = "77778"
+        self._seed_local_track(track_id)
+        worker_started = threading.Event()
+        block = threading.Event()
+        procs: list[_FakePopen] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            def line_gen():
+                worker_started.set()
+                yield json.dumps(
+                    {
+                        "event": "progress",
+                        "stage": "separating",
+                        "progress": 0.2,
+                        "stage_progress": 0.2,
+                        "detail": "Stuck…",
+                    }
+                ) + "\n"
+                block.wait(timeout=5.0)
+
+            proc = _FakePopen(line_gen(), block_event=block, ignore_terminate=True)
+            procs.append(proc)
+            return proc
+
+        with (
+            mock.patch.object(karaoke_service, "_CANCEL_WAIT_SEC", 0.05),
+            mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn),
+        ):
+            self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertTrue(worker_started.wait(timeout=3.0))
+            time.sleep(0.05)
+
+            res = self.client.delete(
+                f"/api/karaoke/{track_id}/prepare",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["status"], "not_prepared")
+
+        self.assertEqual(len(procs), 1)
+        self.assertTrue(procs[0].terminated)
+        self.assertTrue(procs[0].killed)
+
+    def test_ai_generated_lyrics_upgrade_preserves_synced_provider_and_upgrades_missing(self) -> None:
+        # Case 1: Track with NO prior lyrics gets primary StoredLyrics row with ai_generated=True.
+        t1 = "44441"
+        audio1 = self._seed_local_track(t1)
+
+        def fake_spawn_ai(cmd: list[str], env: dict[str, str]):
+            tid = cmd[cmd.index("--track-id") + 1]
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+            audio_p = Path(cmd[cmd.index("--input") + 1])
+            manifest_path = _write_karaoke_artifacts(
+                out_dir, tid, audio_p, source="karaoke-vocal-asr", ai_generated=True
+            )
+            return _FakePopen([json.dumps({"event": "complete", "manifest_path": str(manifest_path)}) + "\n"])
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn_ai):
+            self.client.post(f"/api/karaoke/{t1}/prepare", json={}, cookies={"sf_session": self.auth_cookie})
+            self._wait_for_status(t1, {"ready"})
+
+        with self.SessionTesting() as db:
+            row1 = db.get(StoredLyrics, t1)
+            self.assertIsNotNone(row1)
+            assert row1 is not None
+            self.assertEqual(row1.source, "karaoke-vocal-asr")
+            self.assertTrue(row1.ai_generated)
+            self.assertTrue(row1.synced)
+
+        # Case 2: Track WITH existing synced LRCLIB lyrics keeps primary row and stores vocal ASR in whisper_*.
+        t2 = "44442"
+        self._seed_local_track(t2)
+        with self.SessionTesting() as db:
+            db.add(
+                StoredLyrics(
+                    deezer_id=t2,
+                    lines_json=json.dumps([{"t": 1.2, "text": "Hello karaoke world"}]),
+                    synced=True,
+                    source="lrclib",
+                    ai_generated=False,
+                    instrumental=False,
+                )
+            )
+            db.commit()
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn_ai):
+            self.client.post(f"/api/karaoke/{t2}/prepare", json={}, cookies={"sf_session": self.auth_cookie})
+            self._wait_for_status(t2, {"ready"})
+
+        with self.SessionTesting() as db:
+            row2 = db.get(StoredLyrics, t2)
+            self.assertIsNotNone(row2)
+            assert row2 is not None
+            self.assertEqual(row2.source, "lrclib")
+            self.assertFalse(row2.ai_generated)
+            self.assertEqual(row2.whisper_source, "karaoke-vocal-asr")
+            self.assertIsNotNone(row2.whisper_lines_json)
+
+        # GET /api/lyrics now aligns the lrclib line against the vocal-stem whisper cache without calling Groq!
+        with mock.patch.object(groq, "transcribe_file", side_effect=AssertionError("Groq should not run")):
+            res = self.client.get(
+                f"/api/lyrics?artist=A&title=B&deezer_id={t2}",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["source"], "lrclib")
+            self.assertEqual(res.json()["word_alignment"], {"aligned_lines": 1, "text_lines": 1})
+
+        # Verify SSE immediately emits ready and terminates when track is already ready.
+        events = asyncio.run(
+            _collect_sse_events(
+                f"/api/karaoke/{t1}/events",
+                headers=[(b"cookie", f"sf_session={self.auth_cookie}".encode())],
+            )
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event"], "status")
+        self.assertEqual(events[0]["data"]["status"], "ready")
+        self.assertIsNone(events[0]["data"]["eta_s"])
+
+    def test_force_prepare_rebuilds_existing_ready_track(self) -> None:
+        track_id = "33333"
+        audio_path = self._seed_local_track(track_id)
+        out_dir = karaoke_service.track_dir(track_id, create=True)
+        _write_karaoke_artifacts(out_dir, track_id, audio_path)
+
+        runs = 0
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            nonlocal runs
+            runs += 1
+            mpath = _write_karaoke_artifacts(out_dir, track_id, audio_path)
+            return _FakePopen([json.dumps({"event": "complete", "manifest_path": str(mpath)}) + "\n"])
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            res = self.client.post(
+                f"/api/karaoke/{track_id}/prepare",
+                json={"force": True},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertIn(res.json()["status"], ("queued", "preparing"))
+            self._wait_for_status(track_id, {"ready"})
+
+        self.assertEqual(runs, 1)
+
+    def test_dj_worker_acquires_shared_compute_gate(self) -> None:
+        gate_calls: list[tuple[str | None, str, int]] = []
+
+        class _GateCtx:
+            def __init__(self, lock_dir, *, label="ml", nice_delta=10):
+                gate_calls.append((str(lock_dir) if lock_dir is not None else None, label, nice_delta))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        fake_completed = mock.Mock(returncode=0, stderr=b"")
+        with (
+            mock.patch.object(dj_service, "compute_gate", side_effect=_GateCtx),
+            mock.patch.object(dj_service.subprocess, "run", return_value=fake_completed),
+        ):
+            dj_service._run_worker(["analyze", "/tmp/a.mp3", "/tmp/out.json"], timeout=30)
+
+        self.assertEqual(len(gate_calls), 1)
+        self.assertEqual(gate_calls[0][1], "dj-analyze")
+        self.assertEqual(gate_calls[0][2], 0)
+
+    def test_admin_usage_schemas_accept_karaoke_request_source(self) -> None:
+        stat = AdminRequestSourceStat(
+            source="karaoke",
+            requests=3,
+            materialized=2,
+            materialized_bytes=4096,
+        )
+        self.assertEqual(stat.source, "karaoke")
+        recent = AdminRecentTrackRequest(
+            deezer_id="12345",
+            title="Test Song",
+            artist="Test Artist",
+            cover="",
+            source="karaoke",
+            materialized=True,
+            size_bytes=2048,
+            requested_at="2026-12-08T00:00:00Z",
+            is_currently_stored=True,
+        )
+        self.assertEqual(recent.source, "karaoke")
+
+    def test_validate_runtime_config_rejects_overlap_below_one(self) -> None:
+        with mock.patch.object(app_config, "KARAOKE_SEPARATION_OVERLAP", 0.5):
+            with self.assertRaises(RuntimeError) as ctx:
+                app_config.validate_runtime_config()
+        self.assertIn("KARAOKE_SEPARATION_OVERLAP", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

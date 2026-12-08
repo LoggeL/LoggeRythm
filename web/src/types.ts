@@ -1012,7 +1012,8 @@ export type TrackRequestSource =
   | "playlist_export"
   | "party_preload"
   | "radar_preload"
-  | "lyrics_ai";
+  | "lyrics_ai"
+  | "karaoke";
 
 export interface AdminOverviewStorage {
   cached_tracks: number;
@@ -1161,4 +1162,113 @@ export interface AdminUserUsageDetailResponse {
   top_artists: StatEntry[];
   recent_plays: AdminRecentPlay[];
   recent_requests: AdminRecentTrackRequest[];
+}
+
+export type NowPlayingViewKey = "poster" | "lyrics" | "queue" | "similar" | "karaoke";
+
+export type KaraokeJobStatus =
+  | "not_prepared"
+  | "queued"
+  | "preparing"
+  | "ready"
+  | "failed";
+
+export type KaraokeStage =
+  | "idle"
+  | "downloading"
+  | "separating"
+  | "transcribing"
+  | "extracting_pitch"
+  | "encoding"
+  | "ready"
+  | "failed";
+
+export interface KaraokeWordAlignment {
+  aligned_lines: number;
+  text_lines: number;
+}
+
+export interface KaraokePitchSummary {
+  note_count: number;
+  golden_count: number;
+  min_midi: number;
+  max_midi: number;
+  median_midi: number;
+}
+
+export interface KaraokeTimings {
+  separation_s?: number;
+  transcription_s?: number;
+  pitch_s?: number;
+  encode_s?: number;
+  total_s?: number;
+}
+
+export interface KaraokeStems {
+  instrumental_url: string;
+  vocals_url: string;
+}
+
+export interface KaraokeStatusResponse {
+  track_id: string;
+  status: KaraokeJobStatus;
+  stage: KaraokeStage;
+  progress: number;
+  stage_progress: number;
+  detail: string | null;
+  eta_s: number | null;
+  error: string | null;
+  prepared_at: string | null;
+  duration_s: number | null;
+  lyrics_source: string | null;
+  word_alignment: KaraokeWordAlignment | null;
+  pitch_summary: KaraokePitchSummary | null;
+  timings: KaraokeTimings | null;
+  stems: KaraokeStems | null;
+}
+
+export interface KaraokePrepareRequest {
+  force?: boolean;
+  artist?: string;
+  title?: string;
+  album?: string;
+  duration_sec?: number;
+}
+
+export interface KaraokePitchNote {
+  start: number;
+  end: number;
+  midi: number;
+  midi_float: number;
+  confidence: number;
+  golden: boolean;
+  text: string | null;
+}
+
+export interface KaraokePitchData {
+  version: number;
+  hop_ms: number;
+  min_midi: number;
+  max_midi: number;
+  median_midi: number;
+  notes: KaraokePitchNote[];
+  contour_midi: (number | null)[];
+}
+
+export interface KaraokeLyricsData {
+  lines: LyricsLine[];
+  synced: boolean;
+  source: string | null;
+  ai_generated: boolean;
+  word_alignment?: KaraokeWordAlignment | null;
+}
+
+export interface KaraokePayloadResponse {
+  track_id: string;
+  duration_s: number;
+  prepared_at: string;
+  lyrics: KaraokeLyricsData;
+  pitch: KaraokePitchData;
+  stems: KaraokeStems;
+  timings: KaraokeTimings | null;
 }

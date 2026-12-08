@@ -244,9 +244,20 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 283)
-        self.assertEqual(len(schema["paths"]), 186)
-        self.assertEqual(len(operation_ids), 212)
+        self.assertEqual(len(schemas), 295)
+        self.assertEqual(len(schema["paths"]), 191)
+        self.assertEqual(len(operation_ids), 218)
+        for karaoke_path in (
+            "/api/karaoke/{track_id}",
+            "/api/karaoke/{track_id}/prepare",
+            "/api/karaoke/{track_id}/events",
+            "/api/karaoke/{track_id}/data",
+            "/api/karaoke/{track_id}/stems/{stem}",
+        ):
+            self.assertIn(karaoke_path, schema["paths"])
+        self.assertEqual(
+            set(schema["paths"]["/api/karaoke/{track_id}/prepare"]), {"post", "delete"}
+        )
         self.assertIn("/api/diagnostics/events", schema["paths"])
         self.assertEqual(
             set(schema["paths"]["/api/diagnostics/events"]), {"post", "delete"}

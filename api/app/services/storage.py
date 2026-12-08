@@ -66,6 +66,7 @@ VALID_REQUEST_SOURCES = frozenset(
         "party_preload",
         "radar_preload",
         "lyrics_ai",
+        "karaoke",
     }
 )
 # Browsers often issue a byte-0 probe (e.g. bytes=0-1) immediately followed by
@@ -199,12 +200,19 @@ def media_type_for_path(path: str) -> str:
     """Return authoritative audio MIME type by inspecting file header bytes."""
     try:
         with open(path, "rb") as fh:
-            head = fh.read(4)
-        if head == b"fLaC":
+            head = fh.read(12)
+        if head[:4] == b"fLaC":
             return "audio/flac"
+        if len(head) >= 8 and head[4:8] == b"ftyp":
+            return "audio/mp4"
     except OSError:
         pass
-    return "audio/flac" if path.lower().endswith(".flac") else "audio/mpeg"
+    lower = path.lower()
+    if lower.endswith(".flac"):
+        return "audio/flac"
+    if lower.endswith((".m4a", ".mp4")):
+        return "audio/mp4"
+    return "audio/mpeg"
 
 
 def validate_quality(quality: str) -> str:
@@ -1099,11 +1107,18 @@ def _remove_paths(deezer_id: str, paths: tuple[str, ...]) -> int:
 
 
 def _remove_files(deezer_id: str) -> int:
-    """Delete a track's audio variants, sidecar and DJ analyses. Returns bytes freed."""
+    """Delete a track's audio variants, sidecar, DJ analyses and karaoke cache. Returns bytes freed."""
     dj_analyses = glob.glob(
         os.path.join(_storage_dir(), "dj", "analysis", f"{glob.escape(deezer_id)}.*.json")
     )
-    return _remove_paths(
+    karaoke_dir = os.path.join(_storage_dir(), "karaoke", deezer_id)
+    karaoke_files: list[str] = []
+    if os.path.isdir(karaoke_dir):
+        for entry in os.listdir(karaoke_dir):
+            full = os.path.join(karaoke_dir, entry)
+            if os.path.isfile(full):
+                karaoke_files.append(full)
+    freed = _remove_paths(
         deezer_id,
         (
             path_for(deezer_id),
@@ -1111,8 +1126,17 @@ def _remove_files(deezer_id: str) -> int:
             path_for_quality(deezer_id, "saver"),
             meta_path_for(deezer_id),
             *dj_analyses,
+            *karaoke_files,
         ),
     )
+    if os.path.isdir(karaoke_dir):
+        try:
+            os.rmdir(karaoke_dir)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Could not remove karaoke directory for stored track {deezer_id}: {exc}"
+            ) from exc
+    return freed
 
 
 def _evictable(cutoff: datetime) -> tuple:

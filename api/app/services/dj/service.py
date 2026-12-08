@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .. import storage
+from ..compute_gate import compute_gate
 from . import analysis, planner, render
 
 logger = logging.getLogger(__name__)
@@ -87,11 +88,13 @@ def _binding(audio_path: str) -> dict[str, int]:
 def _run_worker(args: list[str], timeout: int) -> None:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(_API_ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    label = f"dj-{args[0]}" if args else "dj"
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "app.services.dj.worker", *args],
-            cwd=str(_API_ROOT), env=env, capture_output=True, timeout=timeout,
-        )
+        with compute_gate(storage.storage_dir(), label=label, nice_delta=0):
+            proc = subprocess.run(
+                [sys.executable, "-m", "app.services.dj.worker", *args],
+                cwd=str(_API_ROOT), env=env, capture_output=True, timeout=timeout,
+            )
     except subprocess.TimeoutExpired as exc:
         raise DjWorkerError(f"DJ worker {args[0]} timed out after {timeout}s") from exc
     if proc.returncode != 0:

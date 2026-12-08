@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   AdminUsageContractError,
+  TRACK_REQUEST_SOURCE_LABELS,
   computeStorageShares,
   computeUserStorageShares,
   decodeAdminUsageOverview,
@@ -407,4 +408,29 @@ test("parseUsageRange, storage share math and filterAndSortUsers behave predicta
   const activeAsc = filterAndSortUsers(overview.users, "", "last_active_at", "asc");
   assert.deepEqual(activeDesc.map((u) => u.id), ["1", "2"]);
   assert.deepEqual(activeAsc.map((u) => u.id), ["1", "2"]);
+});
+
+test("decodeAdminUserUsageDetail accepts karaoke track request source", () => {
+  assert.equal(TRACK_REQUEST_SOURCE_LABELS.karaoke, "Karaoke");
+  const payload = makeDetailResponse();
+  payload.requests_by_source.push({
+    source: "karaoke",
+    requests: 2,
+    materialized: 1,
+    materialized_bytes: 5_000_000,
+  });
+  payload.recent_requests.push({
+    deezer_id: "900001",
+    title: "Outside / Are You With Me",
+    artist: "Calvin Harris",
+    cover: "",
+    source: "karaoke",
+    materialized: true,
+    size_bytes: 5_000_000,
+    requested_at: "2026-12-07T23:30:00Z",
+    is_currently_stored: true,
+  });
+  const decoded = decodeAdminUserUsageDetail(payload);
+  assert.ok(decoded.requests_by_source.some((entry) => entry.source === "karaoke"));
+  assert.ok(decoded.recent_requests.some((entry) => entry.source === "karaoke"));
 });

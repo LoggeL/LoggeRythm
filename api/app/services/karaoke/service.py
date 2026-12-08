@@ -1,0 +1,997 @@
+"""On-demand Karaoke preparation service: job queue, worker subprocess, cache & DB sync.
+
+The API process never imports heavy ML libraries (torch/roformer/whisper): all
+DSP/ML work runs inside a dedicated subprocess (``python -m app.services.karaoke.worker``)
+serialized by a single queue thread and the shared ``compute_gate`` lock.
+
+Disk cache layout under ``{STORAGE_DIR}/karaoke/{track_id}/``:
+- ``instrumental.m4a`` (192 kbps AAC-LC, ``+faststart``)
+- ``vocals.m4a`` (192 kbps AAC-LC, ``+faststart``)
+- ``lyrics.json`` (vocal-stem word-timed lyrics)
+- ``pitch.json`` (SingStar reference F0 contour + quantized note bars)
+- ``manifest.json`` (version, source_binding, timings, summaries, stems)
+"""
+from __future__ import annotations
+
+import errno
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from ...config import (
+    KARAOKE_SEPARATION_OVERLAP,
+    KARAOKE_THREADS,
+    KARAOKE_TIMEOUT_SEC,
+)
+from ...db.models import StoredLyrics
+from ...db.session import SessionLocal
+from ...schemas.karaoke import (
+    KaraokeLyricsData,
+    KaraokePayloadResponse,
+    KaraokePitchData,
+    KaraokePitchSummary,
+    KaraokeStage,
+    KaraokeStatusResponse,
+    KaraokeStemName,
+    KaraokeStems,
+    KaraokeTimings,
+    KaraokeWordAlignment,
+)
+from .. import storage
+from . import KARAOKE_VERSION, bus
+
+logger = logging.getLogger(__name__)
+
+_API_ROOT = Path(__file__).resolve().parents[3]  # .../api
+_TRACK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_PROGRESS_STAGES: frozenset[str] = frozenset(
+    {"downloading", "separating", "transcribing", "extracting_pitch", "encoding"}
+)
+_STEM_FILENAMES: dict[KaraokeStemName, str] = {
+    "instrumental": "instrumental.m4a",
+    "vocals": "vocals.m4a",
+}
+_STDERR_TAIL_LINES = 40
+_CANCEL_WAIT_SEC = 5.0
+_MAX_STORED_SOURCE_LEN = 40
+
+
+class KaraokeError(RuntimeError):
+    """Base error for Karaoke preparation and cache access."""
+
+
+class KaraokeInvalidTrackIdError(ValueError):
+    """Raised when a track_id is empty or fails path-safe validation."""
+
+
+class KaraokeNotReadyError(KaraokeError):
+    """Raised when karaoke data is requested before preparation completes."""
+
+    def __init__(self, message: str, *, status: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class KaraokeStemNotFoundError(KaraokeError):
+    """Raised when a requested stem audio file does not exist."""
+
+
+class KaraokeCorruptCacheError(KaraokeError):
+    """Raised when cached karaoke files on disk are missing or malformed."""
+
+
+class KaraokePreparationError(KaraokeError):
+    """Raised when downloading, running the worker, or persisting output fails."""
+
+
+@dataclass
+class _JobState:
+    track_id: str
+    user_id: int | None
+    force: bool
+    artist: str | None
+    title: str | None
+    album: str | None
+    duration_sec: int | None
+    status: KaraokeStatusResponse
+    cancelled: bool = False
+    proc: subprocess.Popen[str] | None = None
+    created_at: float = field(default_factory=time.monotonic)
+
+
+_lock = threading.Lock()
+_wake = threading.Condition(_lock)
+_jobs: dict[str, _JobState] = {}
+_queue: deque[str] = deque()
+_worker_thread: threading.Thread | None = None
+_shutdown_requested = False
+
+
+# --------------------------------------------------------------------------- paths & validation
+
+
+def validate_track_id(track_id: str) -> str:
+    """Validate that ``track_id`` is strictly safe for filenames and URLs."""
+    if not isinstance(track_id, str) or not _TRACK_ID_RE.fullmatch(track_id):
+        raise KaraokeInvalidTrackIdError(
+            f"Ungültige track_id {track_id!r}: erwartet werden 1–64 Zeichen [A-Za-z0-9_-]."
+        )
+    return track_id
+
+
+def karaoke_root_dir() -> Path:
+    return (Path(storage.storage_dir()) / "karaoke").resolve()
+
+
+def track_dir(track_id: str, *, create: bool = False) -> Path:
+    safe_id = validate_track_id(track_id)
+    root = karaoke_root_dir()
+    target = (root / safe_id).resolve()
+    if target.parent != root:
+        raise KaraokeInvalidTrackIdError(f"Ungültiger Karaoke-Pfad für track_id {track_id!r}.")
+    if create:
+        target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def stems_for_track(track_id: str) -> KaraokeStems:
+    safe_id = validate_track_id(track_id)
+    return KaraokeStems(
+        instrumental_url=f"/api/karaoke/{safe_id}/stems/instrumental",
+        vocals_url=f"/api/karaoke/{safe_id}/stems/vocals",
+    )
+
+
+def vocal_stem_path(track_id: str) -> str | None:
+    """Return the prepared isolated vocal stem path on disk if present and non-empty."""
+    try:
+        path = track_dir(track_id) / _STEM_FILENAMES["vocals"]
+    except KaraokeInvalidTrackIdError:
+        return None
+    if path.is_file() and path.stat().st_size > 0:
+        return str(path)
+    return None
+
+
+def _binding(audio_path: str) -> dict[str, int]:
+    st = os.stat(audio_path)
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def _read_json(path: Path, label: str) -> dict[str, Any]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise KaraokeCorruptCacheError(f"Karaoke {label} konnte nicht gelesen werden ({path.name}): {exc}") from exc
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise KaraokeCorruptCacheError(f"Karaoke {label} enthält ungültiges JSON ({path.name}): {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise KaraokeCorruptCacheError(f"Karaoke {label} ({path.name}) muss ein JSON-Objekt sein.")
+    return parsed
+
+
+def _resolve_manifest_stem(base_dir: Path, manifest: dict[str, Any], stem: KaraokeStemName) -> Path:
+    stems_map = manifest.get("stems")
+    filename = _STEM_FILENAMES[stem]
+    if isinstance(stems_map, dict) and isinstance(stems_map.get(stem), str) and stems_map[stem].strip():
+        filename = stems_map[stem].strip()
+    resolved = (base_dir / filename).resolve()
+    if resolved.parent != base_dir.resolve():
+        raise KaraokeCorruptCacheError(
+            f"Karaoke manifest.json enthält ungültigen Stem-Pfad für {stem!r}: {filename!r}"
+        )
+    return resolved
+
+
+def _load_ready_manifest(track_id: str) -> dict[str, Any] | None:
+    """Load and validate a cached ``manifest.json``, or return None if absent/stale."""
+    base_dir = track_dir(track_id)
+    manifest_path = base_dir / "manifest.json"
+    if not manifest_path.is_file():
+        return None
+
+    manifest = _read_json(manifest_path, "manifest")
+    if manifest.get("version") != KARAOKE_VERSION:
+        return None
+
+    audio_path = storage.existing_audio_path(track_id)
+    stored_binding = manifest.get("source_binding")
+    if audio_path is not None and isinstance(stored_binding, dict):
+        if stored_binding != _binding(audio_path):
+            return None
+
+    # A valid manifest must have every companion artifact present and non-empty.
+    required_files = (
+        ("lyrics.json", base_dir / "lyrics.json"),
+        ("pitch.json", base_dir / "pitch.json"),
+        ("instrumental", _resolve_manifest_stem(base_dir, manifest, "instrumental")),
+        ("vocals", _resolve_manifest_stem(base_dir, manifest, "vocals")),
+    )
+    missing: list[str] = []
+    for label, path in required_files:
+        if not path.is_file() or path.stat().st_size <= 0:
+            missing.append(label)
+    if missing:
+        raise KaraokeCorruptCacheError(
+            f"Karaoke-Cache für Track {track_id} ist unvollständig (fehlend oder leer: {', '.join(missing)})."
+        )
+
+    return manifest
+
+
+def _status_from_manifest(track_id: str, manifest: dict[str, Any]) -> KaraokeStatusResponse:
+    try:
+        word_alignment = (
+            KaraokeWordAlignment.model_validate(manifest["word_alignment"])
+            if manifest.get("word_alignment") is not None
+            else None
+        )
+        pitch_summary = (
+            KaraokePitchSummary.model_validate(manifest["pitch_summary"])
+            if manifest.get("pitch_summary") is not None
+            else None
+        )
+        timings = (
+            KaraokeTimings.model_validate(manifest["timings"])
+            if manifest.get("timings") is not None
+            else None
+        )
+        return KaraokeStatusResponse(
+            track_id=track_id,
+            status="ready",
+            stage="ready",
+            progress=1.0,
+            stage_progress=1.0,
+            detail=None,
+            eta_s=None,
+            error=None,
+            prepared_at=manifest.get("prepared_at"),
+            duration_s=manifest.get("duration_s"),
+            lyrics_source=manifest.get("lyrics_source"),
+            word_alignment=word_alignment,
+            pitch_summary=pitch_summary,
+            timings=timings,
+            stems=stems_for_track(track_id),
+        )
+    except ValidationError as exc:
+        raise KaraokeCorruptCacheError(
+            f"Karaoke manifest.json für Track {track_id} ist ungültig: {exc}"
+        ) from exc
+
+
+def _not_prepared_status(track_id: str) -> KaraokeStatusResponse:
+    return KaraokeStatusResponse(
+        track_id=track_id,
+        status="not_prepared",
+        stage="idle",
+        progress=0.0,
+        stage_progress=0.0,
+    )
+
+
+def _clamp_unit(value: Any, *, field_name: str) -> float:
+    if isinstance(value, bool):
+        raise KaraokePreparationError(f"Worker lieferte ungültigen Wert für {field_name}: {value!r}")
+    try:
+        num = float(value)
+    except (TypeError, ValueError) as exc:
+        raise KaraokePreparationError(f"Worker lieferte ungültigen Wert für {field_name}: {value!r}") from exc
+    if num != num:  # NaN
+        raise KaraokePreparationError(f"Worker lieferte NaN für {field_name}.")
+    return max(0.0, min(1.0, num))
+
+
+# --------------------------------------------------------------------------- public reads
+
+
+def get_status(track_id: str) -> KaraokeStatusResponse:
+    safe_id = validate_track_id(track_id)
+    with _lock:
+        job = _jobs.get(safe_id)
+        if job is not None:
+            if job.status.status in ("queued", "preparing", "failed"):
+                return job.status
+            # If the in-memory state says ready, confirm disk cache wasn't evicted.
+            try:
+                manifest = _load_ready_manifest(safe_id)
+            except KaraokeCorruptCacheError:
+                _jobs.pop(safe_id, None)
+                raise
+            if manifest is not None:
+                return _status_from_manifest(safe_id, manifest)
+            _jobs.pop(safe_id, None)
+
+    manifest = _load_ready_manifest(safe_id)
+    if manifest is not None:
+        return _status_from_manifest(safe_id, manifest)
+    return _not_prepared_status(safe_id)
+
+
+def get_data(track_id: str) -> KaraokePayloadResponse:
+    safe_id = validate_track_id(track_id)
+    with _lock:
+        job = _jobs.get(safe_id)
+        if job is not None and job.status.status in ("queued", "preparing"):
+            raise KaraokeNotReadyError(
+                f"Karaoke-Daten für Track {safe_id} werden noch vorbereitet ({job.status.stage}).",
+                status=job.status.status,
+            )
+        failed_error = job.status.error if job is not None and job.status.status == "failed" else None
+
+    manifest = _load_ready_manifest(safe_id)
+    if manifest is None:
+        if failed_error is not None:
+            raise KaraokeNotReadyError(
+                f"Karaoke-Vorbereitung für Track {safe_id} ist fehlgeschlagen: {failed_error}",
+                status="failed",
+            )
+        raise KaraokeNotReadyError(
+            f"Track {safe_id} ist noch nicht für Karaoke vorbereitet.",
+            status="not_prepared",
+        )
+
+    base_dir = track_dir(safe_id)
+    raw_lyrics = _read_json(base_dir / "lyrics.json", "lyrics")
+    raw_pitch = _read_json(base_dir / "pitch.json", "pitch")
+
+    try:
+        lyrics = KaraokeLyricsData.model_validate(raw_lyrics)
+        pitch = KaraokePitchData.model_validate(raw_pitch)
+        timings = KaraokeTimings.model_validate(manifest.get("timings") or {})
+        duration_s = manifest.get("duration_s")
+        prepared_at = manifest.get("prepared_at")
+        if duration_s is None or not isinstance(prepared_at, str) or not prepared_at.strip():
+            raise KaraokeCorruptCacheError(
+                f"Karaoke manifest.json für Track {safe_id} fehlen Pflichtfelder duration_s/prepared_at."
+            )
+        return KaraokePayloadResponse(
+            track_id=safe_id,
+            duration_s=float(duration_s),
+            prepared_at=prepared_at,
+            lyrics=lyrics,
+            pitch=pitch,
+            stems=stems_for_track(safe_id),
+            timings=timings,
+        )
+    except ValidationError as exc:
+        raise KaraokeCorruptCacheError(
+            f"Karaoke-Artefakte für Track {safe_id} entsprechen nicht dem Schema: {exc}"
+        ) from exc
+
+
+def get_stem_path(track_id: str, stem: KaraokeStemName) -> str:
+    safe_id = validate_track_id(track_id)
+    if stem not in _STEM_FILENAMES:
+        raise ValueError(f"Unbekannter Karaoke-Stem {stem!r}; erwartet 'instrumental' oder 'vocals'.")
+    base_dir = track_dir(safe_id)
+    manifest_path = base_dir / "manifest.json"
+    if manifest_path.is_file():
+        manifest = _read_json(manifest_path, "manifest")
+        path = _resolve_manifest_stem(base_dir, manifest, stem)
+    else:
+        path = base_dir / _STEM_FILENAMES[stem]
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise KaraokeStemNotFoundError(
+            f"Karaoke-Stem {stem!r} für Track {safe_id} ist nicht vorhanden."
+        )
+    return str(path)
+
+
+# --------------------------------------------------------------------------- DB lyrics upgrade
+
+
+def _serialize_lyrics_lines(lyrics: KaraokeLyricsData) -> list[dict[str, Any]]:
+    serialized: list[dict[str, Any]] = []
+    for line in lyrics.lines:
+        entry: dict[str, Any] = {"t": round(float(line.t), 3), "text": line.text}
+        if line.words is not None:
+            entry["words"] = [
+                {
+                    "t": round(float(word.t), 3),
+                    "end": round(float(word.end), 3),
+                    "text": word.text,
+                }
+                for word in line.words
+            ]
+        serialized.append(entry)
+    return serialized
+
+
+def _normalize_lyrics_source(raw_source: str | None, *, ai_generated: bool) -> str:
+    source = (raw_source or "").strip()
+    if not source:
+        source = "karaoke-vocal-asr" if ai_generated else "karaoke-ref-aligned"
+    if not source.startswith("karaoke"):
+        source = f"karaoke-{source}"
+    return source[:_MAX_STORED_SOURCE_LEN]
+
+
+def _upgrade_stored_lyrics(track_id: str, lyrics: KaraokeLyricsData) -> None:
+    """Persist Karaoke's vocal-stem word-timed lyrics into ``StoredLyrics``."""
+    serialized = _serialize_lyrics_lines(lyrics)
+    if not lyrics.synced or not serialized:
+        return
+
+    lines_json = json.dumps(serialized, ensure_ascii=False)
+    source = _normalize_lyrics_source(lyrics.source, ai_generated=lyrics.ai_generated)
+
+    with SessionLocal() as db:
+        row = db.get(StoredLyrics, track_id)
+        if not lyrics.ai_generated:
+            if row is None:
+                db.add(
+                    StoredLyrics(
+                        deezer_id=track_id,
+                        lines_json=lines_json,
+                        synced=True,
+                        source=source,
+                        ai_generated=False,
+                        instrumental=False,
+                    )
+                )
+            else:
+                row.lines_json = lines_json
+                row.synced = True
+                row.source = source
+                row.ai_generated = False
+                row.instrumental = False
+        else:
+            existing_has_synced_provider = False
+            if row is not None and not row.ai_generated and row.synced and not row.instrumental:
+                existing_lines = json.loads(row.lines_json)
+                existing_has_synced_provider = isinstance(existing_lines, list) and len(existing_lines) > 0
+
+            if existing_has_synced_provider and row is not None:
+                row.whisper_lines_json = lines_json
+                row.whisper_source = source
+            elif row is None:
+                db.add(
+                    StoredLyrics(
+                        deezer_id=track_id,
+                        lines_json=lines_json,
+                        synced=True,
+                        source=source,
+                        ai_generated=True,
+                        instrumental=False,
+                    )
+                )
+            else:
+                row.lines_json = lines_json
+                row.synced = True
+                row.source = source
+                row.ai_generated = True
+                row.instrumental = False
+        db.commit()
+
+
+# --------------------------------------------------------------------------- subprocess execution
+
+
+def _spawn_worker(cmd: list[str], env: dict[str, str]) -> subprocess.Popen[str]:
+    return subprocess.Popen(
+        cmd,
+        cwd=str(_API_ROOT),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+
+
+def _terminate_process(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=_CANCEL_WAIT_SEC)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            return
+        try:
+            proc.wait(timeout=_CANCEL_WAIT_SEC)
+        except subprocess.TimeoutExpired:
+            logger.error("Karaoke worker pid=%s did not exit after SIGKILL", proc.pid)
+
+
+def _cleanup_partial_files(
+    track_id: str,
+    *,
+    owner_job: _JobState | None = None,
+) -> None:
+    """Remove ``.part`` files (and orphan incomplete artifacts if no manifest exists).
+
+    Serialized with ``storage.lock_for(track_id)`` so concurrent ``cancel()``,
+    exiting worker cleanup, and storage eviction cannot race on directory removal.
+    """
+    with storage.lock_for(track_id):
+        with _lock:
+            active = _jobs.get(track_id)
+            if (
+                active is not None
+                and active is not owner_job
+                and not active.cancelled
+                and active.status.status in ("queued", "preparing")
+            ):
+                return
+        base_dir = track_dir(track_id)
+        try:
+            entries = list(base_dir.iterdir())
+        except FileNotFoundError:
+            return
+        has_manifest = (base_dir / "manifest.json").is_file()
+        for entry in entries:
+            if not entry.is_file():
+                continue
+            if entry.name.endswith(".part") or ".part." in entry.name or not has_manifest:
+                try:
+                    entry.unlink()
+                except FileNotFoundError:
+                    continue
+        if not has_manifest:
+            try:
+                base_dir.rmdir()
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                if exc.errno != errno.ENOTEMPTY:
+                    raise
+
+
+def _publish_status_locked(job: _JobState, status: KaraokeStatusResponse) -> None:
+    """Update ``job.status`` and publish under ``_lock`` so frame order is monotonic."""
+    job.status = status
+    bus.publish(job.track_id, status.model_dump(mode="json"))
+
+
+def _resolve_audio_and_meta(job: _JobState) -> tuple[str, str | None, str | None, str | None, int | None]:
+    track_id = job.track_id
+    audio_path = storage.existing_audio_path(track_id)
+    if audio_path is None:
+        if not track_id.isdigit():
+            raise KaraokePreparationError(
+                f"Audiodatei für Track {track_id!r} ist nicht im lokalen Speicher vorhanden."
+            )
+        audio_path = storage.materialize(
+            track_id,
+            requested_by_user_id=job.user_id,
+            source="karaoke",
+        )
+
+    artist = job.artist
+    title = job.title
+    album = job.album
+    duration_sec = job.duration_sec
+
+    meta = storage.get_meta(track_id)
+    if isinstance(meta, dict):
+        if not artist and isinstance(meta.get("artist"), str) and meta["artist"].strip():
+            artist = meta["artist"].strip()
+        if not title and isinstance(meta.get("title"), str) and meta["title"].strip():
+            title = meta["title"].strip()
+        if not album and isinstance(meta.get("album"), str) and meta["album"].strip():
+            album = meta["album"].strip()
+        if (duration_sec is None or duration_sec <= 0) and meta.get("duration_sec"):
+            try:
+                parsed_dur = int(meta["duration_sec"])
+                if parsed_dur > 0:
+                    duration_sec = parsed_dur
+            except (TypeError, ValueError):
+                pass
+
+    return audio_path, artist, title, album, duration_sec
+
+
+def _run_job(job: _JobState) -> None:
+    track_id = job.track_id
+
+    def _is_cancelled() -> bool:
+        with _lock:
+            return job.cancelled or _shutdown_requested
+
+    try:
+        with _lock:
+            if job.cancelled or _shutdown_requested:
+                return
+            _publish_status_locked(
+                job,
+                KaraokeStatusResponse(
+                    track_id=track_id,
+                    status="preparing",
+                    stage="downloading",
+                    progress=0.02,
+                    stage_progress=0.0,
+                    detail="Audiodatei wird bereitgestellt…",
+                ),
+            )
+
+        audio_path, artist, title, album, duration_sec = _resolve_audio_and_meta(job)
+        if _is_cancelled():
+            _cleanup_partial_files(track_id)
+            return
+
+        out_dir = track_dir(track_id, create=True)
+        if job.force:
+            manifest_path = out_dir / "manifest.json"
+            if manifest_path.is_file():
+                manifest_path.unlink()
+
+        cmd: list[str] = [
+            sys.executable,
+            "-m",
+            "app.services.karaoke.worker",
+            "--input",
+            audio_path,
+            "--out-dir",
+            str(out_dir),
+            "--track-id",
+            track_id,
+            "--overlap",
+            str(KARAOKE_SEPARATION_OVERLAP),
+            "--threads",
+            str(KARAOKE_THREADS),
+            "--storage-dir",
+            storage.storage_dir(),
+        ]
+        if artist:
+            cmd.extend(["--artist", artist])
+        if title:
+            cmd.extend(["--title", title])
+        if album:
+            cmd.extend(["--album", album])
+        if duration_sec is not None and duration_sec > 0:
+            cmd.extend(["--duration-sec", str(duration_sec)])
+
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(_API_ROOT) + (
+            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+        )
+        env["PYTHONUNBUFFERED"] = "1"
+
+        proc = _spawn_worker(cmd, env)
+        with _lock:
+            if job.cancelled or _shutdown_requested:
+                job.proc = None
+                should_kill = True
+            else:
+                job.proc = proc
+                should_kill = False
+        if should_kill:
+            _terminate_process(proc)
+            _cleanup_partial_files(track_id)
+            return
+
+        stderr_tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
+
+        def _drain_stderr() -> None:
+            assert proc.stderr is not None
+            try:
+                for line in proc.stderr:
+                    stripped = line.rstrip()
+                    if stripped:
+                        stderr_tail.append(stripped)
+            finally:
+                proc.stderr.close()
+
+        stderr_thread = threading.Thread(
+            target=_drain_stderr, name=f"karaoke-stderr-{track_id}", daemon=True
+        )
+        stderr_thread.start()
+
+        timed_out = threading.Event()
+
+        def _on_timeout() -> None:
+            timed_out.set()
+            _terminate_process(proc)
+
+        watchdog = threading.Timer(float(KARAOKE_TIMEOUT_SEC), _on_timeout)
+        watchdog.daemon = True
+        watchdog.start()
+
+        worker_error: str | None = None
+        completed_manifest: str | None = None
+
+        try:
+            assert proc.stdout is not None
+            try:
+                for raw_line in proc.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        logger.warning("Karaoke worker emitted non-JSON stdout for %s: %s", track_id, line[:200])
+                        continue
+                    if not isinstance(event, dict):
+                        logger.warning("Karaoke worker emitted non-object JSON for %s: %r", track_id, event)
+                        continue
+
+                    kind = event.get("event")
+                    if kind == "progress":
+                        raw_stage = event.get("stage")
+                        if raw_stage not in _PROGRESS_STAGES:
+                            raise KaraokePreparationError(
+                                f"Karaoke-Worker meldete unbekannte Phase: {raw_stage!r}"
+                            )
+                        stage: KaraokeStage = raw_stage  # type: ignore[assignment]
+                        progress = _clamp_unit(event.get("progress", 0.0), field_name="progress")
+                        stage_progress = _clamp_unit(
+                            event.get("stage_progress", 0.0), field_name="stage_progress"
+                        )
+                        raw_eta = event.get("eta_s")
+                        eta_s: float | None = None
+                        if raw_eta is not None and not isinstance(raw_eta, bool):
+                            parsed_eta = float(raw_eta)
+                            if parsed_eta == parsed_eta and parsed_eta >= 0:
+                                eta_s = round(parsed_eta, 1)
+                        detail = event.get("detail")
+                        with _lock:
+                            if not job.cancelled and not _shutdown_requested:
+                                _publish_status_locked(
+                                    job,
+                                    KaraokeStatusResponse(
+                                        track_id=track_id,
+                                        status="preparing",
+                                        stage=stage,
+                                        progress=progress,
+                                        stage_progress=stage_progress,
+                                        detail=str(detail) if detail is not None else None,
+                                        eta_s=eta_s,
+                                    ),
+                                )
+                    elif kind == "error":
+                        msg = event.get("message")
+                        worker_error = str(msg).strip() if msg else "Unbekannter Worker-Fehler"
+                    elif kind == "complete":
+                        mpath = event.get("manifest_path")
+                        completed_manifest = str(mpath) if mpath else str(out_dir / "manifest.json")
+            finally:
+                proc.stdout.close()
+
+            returncode = proc.wait()
+        finally:
+            watchdog.cancel()
+            stderr_thread.join(timeout=5.0)
+            with _lock:
+                if job.proc is proc:
+                    job.proc = None
+
+        if _is_cancelled():
+            _cleanup_partial_files(track_id, owner_job=job)
+            return
+
+        if timed_out.is_set():
+            _cleanup_partial_files(track_id, owner_job=job)
+            raise KaraokePreparationError(
+                f"Karaoke-Vorbereitung für Track {track_id} nach {KARAOKE_TIMEOUT_SEC}s abgebrochen (Zeitüberschreitung)."
+            )
+
+        if returncode != 0:
+            _cleanup_partial_files(track_id, owner_job=job)
+            parts: list[str] = []
+            if worker_error:
+                parts.append(worker_error)
+            if stderr_tail:
+                parts.append(" | ".join(list(stderr_tail)[-12:]))
+            detail = " — ".join(parts) if parts else f"Exit-Code {returncode}"
+            raise KaraokePreparationError(f"Karaoke-Worker fehlgeschlagen (Exit {returncode}): {detail}")
+
+        if completed_manifest is None:
+            _cleanup_partial_files(track_id, owner_job=job)
+            raise KaraokePreparationError(
+                f"Karaoke-Worker für Track {track_id} beendete ohne Abschluss-Event."
+            )
+
+        # Validate every generated file before marking ready and upgrading StoredLyrics.
+        manifest = _load_ready_manifest(track_id)
+        if manifest is None:
+            raise KaraokePreparationError(
+                f"Karaoke-Worker meldete Fertigstellung, aber manifest.json für Track {track_id} fehlt oder ist veraltet."
+            )
+        payload = _validate_artifacts_for_ready(track_id, manifest)
+        _upgrade_stored_lyrics(track_id, payload.lyrics)
+
+        ready_status = _status_from_manifest(track_id, manifest)
+        with _lock:
+            if job.cancelled or _shutdown_requested:
+                return
+            _publish_status_locked(job, ready_status)
+        logger.info("Karaoke preparation complete for track %s (source=%s)", track_id, ready_status.lyrics_source)
+
+    except Exception as exc:  # noqa: BLE001 — surfaced loudly via status + SSE + logs
+        if _is_cancelled():
+            _cleanup_partial_files(track_id)
+            return
+        logger.exception("Karaoke preparation failed for track %s", track_id)
+        error_text = str(exc) or type(exc).__name__
+        failed_status = KaraokeStatusResponse(
+            track_id=track_id,
+            status="failed",
+            stage="failed",
+            progress=0.0,
+            stage_progress=0.0,
+            detail="Vorbereitung fehlgeschlagen",
+            error=error_text,
+        )
+        with _lock:
+            if not job.cancelled and not _shutdown_requested and _jobs.get(track_id) is job:
+                _publish_status_locked(job, failed_status)
+
+
+def _validate_artifacts_for_ready(track_id: str, manifest: dict[str, Any]) -> KaraokePayloadResponse:
+    base_dir = track_dir(track_id)
+    raw_lyrics = _read_json(base_dir / "lyrics.json", "lyrics")
+    raw_pitch = _read_json(base_dir / "pitch.json", "pitch")
+    try:
+        lyrics = KaraokeLyricsData.model_validate(raw_lyrics)
+        pitch = KaraokePitchData.model_validate(raw_pitch)
+        timings = KaraokeTimings.model_validate(manifest.get("timings") or {})
+        duration_s = manifest.get("duration_s")
+        prepared_at = manifest.get("prepared_at")
+        if duration_s is None or not isinstance(prepared_at, str) or not prepared_at.strip():
+            raise KaraokeCorruptCacheError(
+                f"Karaoke manifest.json für Track {track_id} fehlen Pflichtfelder duration_s/prepared_at."
+            )
+        return KaraokePayloadResponse(
+            track_id=track_id,
+            duration_s=float(duration_s),
+            prepared_at=prepared_at,
+            lyrics=lyrics,
+            pitch=pitch,
+            stems=stems_for_track(track_id),
+            timings=timings,
+        )
+    except ValidationError as exc:
+        raise KaraokeCorruptCacheError(
+            f"Karaoke-Artefakte für Track {track_id} entsprechen nicht dem Schema: {exc}"
+        ) from exc
+
+
+def _worker_loop() -> None:
+    while True:
+        with _wake:
+            while not _queue and not _shutdown_requested:
+                _wake.wait()
+            if _shutdown_requested:
+                return
+            track_id = _queue.popleft()
+            job = _jobs.get(track_id)
+            if job is None or job.cancelled:
+                continue
+        _run_job(job)
+
+
+# --------------------------------------------------------------------------- public mutations
+
+
+def prepare(
+    track_id: str,
+    *,
+    user_id: int | None = None,
+    force: bool = False,
+    artist: str | None = None,
+    title: str | None = None,
+    album: str | None = None,
+    duration_sec: int | None = None,
+) -> KaraokeStatusResponse:
+    global _worker_thread
+    safe_id = validate_track_id(track_id)
+
+    with _wake:
+        existing = _jobs.get(safe_id)
+        if existing is not None and not existing.cancelled and existing.status.status in ("queued", "preparing"):
+            return existing.status
+
+        if not force:
+            manifest = _load_ready_manifest(safe_id)
+            if manifest is not None:
+                _jobs.pop(safe_id, None)
+                return _status_from_manifest(safe_id, manifest)
+
+        queued_status = KaraokeStatusResponse(
+            track_id=safe_id,
+            status="queued",
+            stage="idle",
+            progress=0.0,
+            stage_progress=0.0,
+            detail="In der Warteschlange…",
+        )
+        job = _JobState(
+            track_id=safe_id,
+            user_id=user_id,
+            force=force,
+            artist=artist.strip() if isinstance(artist, str) and artist.strip() else None,
+            title=title.strip() if isinstance(title, str) and title.strip() else None,
+            album=album.strip() if isinstance(album, str) and album.strip() else None,
+            duration_sec=duration_sec,
+            status=queued_status,
+        )
+        _jobs[safe_id] = job
+        if safe_id not in _queue:
+            _queue.append(safe_id)
+        bus.publish(safe_id, queued_status.model_dump(mode="json"))
+
+        if _worker_thread is None or not _worker_thread.is_alive():
+            _worker_thread = threading.Thread(
+                target=_worker_loop, name="karaoke-worker", daemon=True
+            )
+            _worker_thread.start()
+        _wake.notify()
+        return queued_status
+
+
+def cancel(track_id: str) -> KaraokeStatusResponse:
+    safe_id = validate_track_id(track_id)
+    proc: subprocess.Popen[str] | None = None
+
+    with _wake:
+        try:
+            _queue.remove(safe_id)
+        except ValueError:
+            pass
+        job = _jobs.pop(safe_id, None)
+        if job is not None:
+            job.cancelled = True
+            proc = job.proc
+            job.proc = None
+
+    if proc is not None:
+        _terminate_process(proc)
+
+    _cleanup_partial_files(safe_id)
+    status = _not_prepared_status(safe_id)
+    bus.publish(safe_id, status.model_dump(mode="json"))
+    return status
+
+
+def shutdown() -> None:
+    """Stop the queue worker and terminate any in-flight karaoke subprocesses."""
+    global _shutdown_requested, _worker_thread
+    procs: list[subprocess.Popen[str]] = []
+    with _wake:
+        _shutdown_requested = True
+        _queue.clear()
+        for job in _jobs.values():
+            job.cancelled = True
+            if job.proc is not None:
+                procs.append(job.proc)
+                job.proc = None
+        _jobs.clear()
+        worker = _worker_thread
+        _wake.notify_all()
+
+    for proc in procs:
+        _terminate_process(proc)
+    if worker is not None and worker.is_alive():
+        worker.join(timeout=5.0)
+    with _wake:
+        _worker_thread = None
+
+
+def reset_state_for_tests() -> None:
+    """Reset in-memory scheduler state cleanly between test cases."""
+    global _shutdown_requested
+    shutdown()
+    with _wake:
+        _shutdown_requested = False

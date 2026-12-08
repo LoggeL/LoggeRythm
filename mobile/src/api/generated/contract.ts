@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "19770b2f6827a70af2e81d21e1f6d9e68141149b52ab2f40b135adb10ce0d4b5" as const;
+export const GENERATED_OPENAPI_SHA256 = "9b6cd72e095236234dbf0d3ffe34e876618d2dd1a299ee3059cea2ea6a93c0fb" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -77,14 +77,14 @@ export interface AdminRecentTrackRequestWire {
   materialized: boolean;
   requested_at: string;
   size_bytes: number;
-  source: "stream" | "preload" | "playlist_export" | "party_preload" | "radar_preload" | "lyrics_ai";
+  source: "stream" | "preload" | "playlist_export" | "party_preload" | "radar_preload" | "lyrics_ai" | "karaoke";
   title: string;
 }
 export interface AdminRequestSourceStatWire {
   materialized: number;
   materialized_bytes: number;
   requests: number;
-  source: "stream" | "preload" | "playlist_export" | "party_preload" | "radar_preload" | "lyrics_ai";
+  source: "stream" | "preload" | "playlist_export" | "party_preload" | "radar_preload" | "lyrics_ai" | "karaoke";
 }
 export interface AdminUsageOverviewWire {
   active_parties: number;
@@ -1201,6 +1201,96 @@ export interface InviteInfoWire {
   url: string;
   used_by_name?: string | null;
 }
+export interface KaraokeLyricsDataWire {
+  ai_generated: boolean;
+  lines: KaraokeLyricsLineWire[];
+  source?: string | null;
+  synced: boolean;
+  word_alignment?: KaraokeWordAlignmentWire | null;
+}
+export interface KaraokeLyricsLineWire {
+  t: number;
+  text: string;
+  words?: KaraokeLyricsWordWire[] | null;
+}
+export interface KaraokeLyricsWordWire {
+  end: number;
+  t: number;
+  text: string;
+}
+export interface KaraokePayloadResponseWire {
+  duration_s: number;
+  lyrics: KaraokeLyricsDataWire;
+  pitch: KaraokePitchDataWire;
+  prepared_at: string;
+  stems: KaraokeStemsWire;
+  timings: KaraokeTimingsWire;
+  track_id: string;
+}
+export interface KaraokePitchDataWire {
+  contour_midi: (number | null)[];
+  hop_ms: number;
+  max_midi: number;
+  median_midi: number;
+  min_midi: number;
+  notes: KaraokePitchNoteWire[];
+  version: number;
+}
+export interface KaraokePitchNoteWire {
+  confidence: number;
+  end: number;
+  golden: boolean;
+  midi: number;
+  midi_float: number;
+  start: number;
+  text?: string | null;
+}
+export interface KaraokePitchSummaryWire {
+  golden_count: number;
+  max_midi: number;
+  median_midi: number;
+  min_midi: number;
+  note_count: number;
+}
+export interface KaraokePrepareRequestWire {
+  album?: string | null;
+  artist?: string | null;
+  duration_sec?: number | null;
+  force?: boolean;
+  title?: string | null;
+}
+export interface KaraokeStatusResponseWire {
+  detail?: string | null;
+  duration_s?: number | null;
+  error?: string | null;
+  eta_s?: number | null;
+  lyrics_source?: string | null;
+  pitch_summary?: KaraokePitchSummaryWire | null;
+  prepared_at?: string | null;
+  progress: number;
+  stage: "idle" | "downloading" | "separating" | "transcribing" | "extracting_pitch" | "encoding" | "ready" | "failed";
+  stage_progress: number;
+  status: "not_prepared" | "queued" | "preparing" | "ready" | "failed";
+  stems?: KaraokeStemsWire | null;
+  timings?: KaraokeTimingsWire | null;
+  track_id: string;
+  word_alignment?: KaraokeWordAlignmentWire | null;
+}
+export interface KaraokeStemsWire {
+  instrumental_url: string;
+  vocals_url: string;
+}
+export interface KaraokeTimingsWire {
+  encode_s?: number | null;
+  pitch_s?: number | null;
+  separation_s?: number | null;
+  total_s?: number | null;
+  transcription_s?: number | null;
+}
+export interface KaraokeWordAlignmentWire {
+  aligned_lines: number;
+  text_lines: number;
+}
 export interface LibraryPinOrderWire {
   pins: LibraryPinRefWire[];
 }
@@ -2288,6 +2378,18 @@ export interface GeneratedApiSchemas {
   "InboxUnreadCount": InboxUnreadCountWire;
   "IntegrationsStatus": IntegrationsStatusWire;
   "InviteInfo": InviteInfoWire;
+  "KaraokeLyricsData": KaraokeLyricsDataWire;
+  "KaraokeLyricsLine": KaraokeLyricsLineWire;
+  "KaraokeLyricsWord": KaraokeLyricsWordWire;
+  "KaraokePayloadResponse": KaraokePayloadResponseWire;
+  "KaraokePitchData": KaraokePitchDataWire;
+  "KaraokePitchNote": KaraokePitchNoteWire;
+  "KaraokePitchSummary": KaraokePitchSummaryWire;
+  "KaraokePrepareRequest": KaraokePrepareRequestWire;
+  "KaraokeStatusResponse": KaraokeStatusResponseWire;
+  "KaraokeStems": KaraokeStemsWire;
+  "KaraokeTimings": KaraokeTimingsWire;
+  "KaraokeWordAlignment": KaraokeWordAlignmentWire;
   "LibraryPinOrder": LibraryPinOrderWire;
   "LibraryPinOut": LibraryPinOutWire;
   "LibraryPinRef": LibraryPinRefWire;
@@ -2702,6 +2804,20 @@ export interface GeneratedApiOperations {
       "403": AuthErrorWire;
     };
     response: Record<string, string[]>;
+  };
+  "cancel_karaoke_preparation_api_karaoke__track_id__prepare_delete": {
+    request: {
+      path: {
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": KaraokeStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeStatusResponseWire;
   };
   "charts_api_charts_get": {
     request: Record<never, never>;
@@ -3306,6 +3422,54 @@ export interface GeneratedApiOperations {
     };
     response: ImportJobDetailWire;
   };
+  "get_karaoke_data_api_karaoke__track_id__data_get": {
+    request: {
+      path: {
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": KaraokePayloadResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "409": undefined;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokePayloadResponseWire;
+  };
+  "get_karaoke_status_api_karaoke__track_id__get": {
+    request: {
+      path: {
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": KaraokeStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeStatusResponseWire;
+  };
+  "get_karaoke_stem_api_karaoke__track_id__stems__stem__get": {
+    request: {
+      path: {
+        stem: "instrumental" | "vocals";
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": Blob;
+      "206": Blob;
+      "304": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "404": undefined;
+      "416": undefined;
+      "422": HTTPValidationErrorWire;
+    };
+    response: Blob;
+  };
   "get_party_api_party__code__get": {
     request: {
       path: {
@@ -3661,6 +3825,20 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PartyStateWire;
+  };
+  "karaoke_events_api_karaoke__track_id__events_get": {
+    request: {
+      path: {
+        track_id: string;
+      };
+    };
+    responses: {
+      "200": string;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: string;
   };
   "kick_member_api_party__code__members__member_key__delete": {
     request: {
@@ -4152,6 +4330,21 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: BatchPreloadResponseWire;
+  };
+  "prepare_karaoke_api_karaoke__track_id__prepare_post": {
+    request: {
+      path: {
+        track_id: string;
+      };
+      body?: KaraokePrepareRequestWire;
+    };
+    responses: {
+      "200": KaraokeStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeStatusResponseWire;
   };
   "public_playlists_api_playlists_public_get": {
     request: {
@@ -5368,6 +5561,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "cancel_karaoke_preparation_api_karaoke__track_id__prepare_delete": {
+    method: "DELETE",
+    path: "/api/karaoke/{track_id}/prepare",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "charts_api_charts_get": {
     method: "GET",
     path: "/api/charts",
@@ -5704,6 +5904,27 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "get_karaoke_data_api_karaoke__track_id__data_get": {
+    method: "GET",
+    path: "/api/karaoke/{track_id}/data",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_karaoke_status_api_karaoke__track_id__get": {
+    method: "GET",
+    path: "/api/karaoke/{track_id}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "get_karaoke_stem_api_karaoke__track_id__stems__stem__get": {
+    method: "GET",
+    path: "/api/karaoke/{track_id}/stems/{stem}",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200, 206],
+  },
   "get_party_api_party__code__get": {
     method: "GET",
     path: "/api/party/{code}",
@@ -5889,6 +6110,13 @@ export const GENERATED_API_OPERATIONS = {
   "join_party_api_party__code__join_post": {
     method: "POST",
     path: "/api/party/{code}/join",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "karaoke_events_api_karaoke__track_id__events_get": {
+    method: "GET",
+    path: "/api/karaoke/{track_id}/events",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -6176,6 +6404,13 @@ export const GENERATED_API_OPERATIONS = {
   "preload_tracks_batch_api_tracks_preload_post": {
     method: "POST",
     path: "/api/tracks/preload",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "prepare_karaoke_api_karaoke__track_id__prepare_post": {
+    method: "POST",
+    path: "/api/karaoke/{track_id}/prepare",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],

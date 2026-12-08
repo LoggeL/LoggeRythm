@@ -31,16 +31,19 @@ import { NightToggle, PosterScene, usePosterPrint } from "./posterPrint";
 import QueuePanel from "./QueuePanel";
 import SimilarPanel from "./SimilarPanel";
 import LyricsPanel from "./LyricsPanel";
+import KaraokeStage from "@/components/karaoke/KaraokeStage";
+import type { NowPlayingViewKey } from "@/types";
 import { TransportRow, VolumeRow } from "./Controls";
 import { useSwipeToClose } from "./useSwipeToClose";
 import styles from "./fullscreen.module.css";
 
 /** The poster itself, or one of the sheets laid over it. */
-type ViewKey = "poster" | "lyrics" | "queue" | "similar";
+type ViewKey = NowPlayingViewKey;
 
-const VIEWS: { key: ViewKey; label: string }[] = [
+const VIEWS: { key: ViewKey; label: string; beta?: boolean }[] = [
   { key: "poster", label: "Plakat" },
   { key: "lyrics", label: "Text" },
+  { key: "karaoke", label: "Karaoke", beta: true },
   { key: "queue", label: "Folgt" },
   { key: "similar", label: "Ähnlich" },
 ];
@@ -78,7 +81,14 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const jam = useJamLink();
   const latestReaction = usePartyStore((s) => (s.active ? s.party?.latest_reaction ?? null : null));
 
-  const [view, setView] = useState<ViewKey>("poster");
+  const initialView = usePlayerStore((s) => s.nowPlayingInitialView);
+  const clearInitialView = usePlayerStore((s) => s.clearNowPlayingInitialView);
+  const [selectedView, setSelectedView] = useState<ViewKey>("poster");
+  const view: ViewKey = initialView ?? selectedView;
+  const setView = (nextView: ViewKey) => {
+    setSelectedView(nextView);
+    if (initialView !== null) clearInitialView();
+  };
   const [signalStatus, setSignalStatus] = useState<VisualizerStatus>("waiting");
   const print = usePosterPrint(track?.cover);
   const { preferences, scene, night } = print;
@@ -151,7 +161,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           {queueContext && <strong>{queueContext}</strong>}
         </p>
         <div role="tablist" aria-label="Playeransicht" data-np-scroll className={`${styles.tabs} no-scrollbar`}>
-          {VIEWS.map(({ key, label }) => (
+          {VIEWS.map(({ key, label, beta }) => (
             <button
               key={key}
               type="button"
@@ -163,7 +173,12 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
               onClick={() => setView(key)}
               onKeyDown={moveTab}
             >
-              {label}
+              <span>{label}</span>
+              {beta && (
+                <span className="ml-1.5 inline-block rounded-full border border-current/40 px-1.5 py-0.5 align-middle font-mono text-[0.52em] font-bold uppercase tracking-wider opacity-85">
+                  Beta
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -218,63 +233,80 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           className={styles.sheet}
         >
           {view === "lyrics" && <LyricsPanel track={track} />}
+          {view === "karaoke" &&
+            (offlineOnly ? (
+              <div className={`${styles.dark} flex flex-1 items-center justify-center p-6 text-center`}>
+                <div className="surface-card max-w-md p-6">
+                  <p className="label-mono text-accent">Karaoke · Beta</p>
+                  <p className="mt-2 text-sm text-muted">
+                    Der Karaoke-Modus benötigt eine Verbindung zum Server, um Stems und Tonhöhen vorzubereiten.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <KaraokeStage track={track} />
+            ))}
           {view === "queue" && <QueuePanel onClose={onClose} offlineOnly={offlineOnly} />}
           {view === "similar" && <SimilarPanel seedId={track.id} onClose={onClose} />}
         </div>
       </div>
 
-      <section className={`${styles.meta} like-celebration-surface`} aria-label="Laufender Titel">
-        <LikeButton key={track.id} track={track} />
-        <div className={styles.name}>
-          <TrackTitle track={track} onNavigate={onClose} className={styles.title} />
-          <p>
-            <ArtistLinks track={track} onNavigate={onClose} linkClassName="hover:underline" />
-            {addedBy && <span> · gewünscht von {addedBy}</span>}
-          </p>
-        </div>
-        <TrackMenu track={track} />
-        {upNext && (
-          <button type="button" className={styles.upNext} onClick={next} disabled={!canControl} title={canControl ? "Jetzt abspielen" : undefined}>
-            <Cover src={upNext.cover} className={styles.upNextCover} eager />
-            <span>
-              <small>Danach</small>
-              <b>{upNext.title}</b>
-              <i>{trackArtistLabel(upNext)}</i>
-            </span>
-          </button>
-        )}
-        {partyMode && <Clock />}
-      </section>
+      {view !== "karaoke" && (
+        <section className={`${styles.meta} like-celebration-surface`} aria-label="Laufender Titel">
+          <LikeButton key={track.id} track={track} />
+          <div className={styles.name}>
+            <TrackTitle track={track} onNavigate={onClose} className={styles.title} />
+            <p>
+              <ArtistLinks track={track} onNavigate={onClose} linkClassName="hover:underline" />
+              {addedBy && <span> · gewünscht von {addedBy}</span>}
+            </p>
+          </div>
+          <TrackMenu track={track} />
+          {upNext && (
+            <button type="button" className={styles.upNext} onClick={next} disabled={!canControl} title={canControl ? "Jetzt abspielen" : undefined}>
+              <Cover src={upNext.cover} className={styles.upNextCover} eager />
+              <span>
+                <small>Danach</small>
+                <b>{upNext.title}</b>
+                <i>{trackArtistLabel(upNext)}</i>
+              </span>
+            </button>
+          )}
+          {partyMode && <Clock />}
+        </section>
+      )}
 
-      <footer className={styles.deck}>
-        {error && (
-          <p role="alert" className={styles.alert}>
-            {error}
-          </p>
-        )}
-        {awakeProblem && (
-          <p role="status" className={styles.alert}>
-            {awakeProblem}
-          </p>
-        )}
-        <div className={styles.dark}>
-          <ActiveOutputBanner onNavigate={onClose} />
-        </div>
-        <WaveformScrubber />
-        <div className={styles.controls}>
-          <div className={styles.side}>
-            <VisualizerControls preferences={preferences} signalStatus={signalStatus} onChange={print.setPreferences} />
+      {view !== "karaoke" && (
+        <footer className={styles.deck}>
+          {error && (
+            <p role="alert" className={styles.alert}>
+              {error}
+            </p>
+          )}
+          {awakeProblem && (
+            <p role="status" className={styles.alert}>
+              {awakeProblem}
+            </p>
+          )}
+          <div className={styles.dark}>
+            <ActiveOutputBanner onNavigate={onClose} />
           </div>
-          <TransportRow />
-          <div className={styles.side}>
-            <AudioEffectsTrigger />
-            <SleepTimerTrigger />
-            <PictureInPictureButton />
-            <DeviceSelectorTrigger forceVisible />
-            <VolumeRow />
+          <WaveformScrubber />
+          <div className={styles.controls}>
+            <div className={styles.side}>
+              <VisualizerControls preferences={preferences} signalStatus={signalStatus} onChange={print.setPreferences} />
+            </div>
+            <TransportRow />
+            <div className={styles.side}>
+              <AudioEffectsTrigger />
+              <SleepTimerTrigger />
+              <PictureInPictureButton />
+              <DeviceSelectorTrigger forceVisible />
+              <VolumeRow />
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }

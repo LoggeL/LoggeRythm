@@ -66,6 +66,11 @@ GROQ_TRANSLATION_MODEL: str = os.getenv(
 # („Mix beschreiben", POST /api/me/prompt-mix).
 GROQ_MIX_MODEL: str = os.getenv("GROQ_MIX_MODEL", "openai/gpt-oss-120b").strip()
 
+# --- Karaoke (on-demand vocal separation, vocal-stem alignment, SingStar pitch) ---
+KARAOKE_SEPARATION_OVERLAP: float = float(os.getenv("KARAOKE_SEPARATION_OVERLAP", "1.5"))
+KARAOKE_THREADS: int = int(os.getenv("KARAOKE_THREADS", "8"))
+KARAOKE_TIMEOUT_SEC: int = int(os.getenv("KARAOKE_TIMEOUT_SEC", "900"))
+
 # --- Resend (optional transactional mail: password reset, admin notices) ---
 # Without RESEND_API_KEY mail features are off: password reset answers 503 and
 # the admin status page reports mail as not configured.
@@ -136,4 +141,16 @@ def validate_runtime_config() -> None:
     ):
         raise RuntimeError(
             f"PUBLIC_APP_URL must be an absolute http(s) URL, got {PUBLIC_APP_URL!r}."
+        )
+    if KARAOKE_SEPARATION_OVERLAP < 1.0:
+        raise RuntimeError(
+            f"KARAOKE_SEPARATION_OVERLAP must be >= 1.0, got {KARAOKE_SEPARATION_OVERLAP!r}."
+        )
+    if KARAOKE_THREADS < 1:
+        raise RuntimeError(
+            f"KARAOKE_THREADS must be >= 1, got {KARAOKE_THREADS!r}."
+        )
+    if KARAOKE_TIMEOUT_SEC < 30:
+        raise RuntimeError(
+            f"KARAOKE_TIMEOUT_SEC must be >= 30, got {KARAOKE_TIMEOUT_SEC!r}."
         )

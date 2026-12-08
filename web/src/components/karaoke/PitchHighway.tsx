@@ -1,0 +1,546 @@
+"use client";
+
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import type { KaraokePitchData } from "@/types";
+import { midiToNoteName, type KaraokeScorer, type PitchComparison } from "@/lib/karaoke/scoring";
+import styles from "./karaoke.module.css";
+
+export interface PitchHighwayFrame {
+  timeSec: number;
+  compensatedTimeSec: number;
+  playing: boolean;
+  micActive: boolean;
+  sungMidi: number | null;
+  activeNoteIndex: number;
+  comparison: PitchComparison | null;
+  hitNow: boolean;
+  goldenNow: boolean;
+  octaveTolerant: boolean;
+}
+
+export interface PitchHighwayHandle {
+  renderFrame: (frame: PitchHighwayFrame, scorer: KaraokeScorer) => void;
+  resetVisualHistory: () => void;
+}
+
+interface RibbonPoint {
+  t: number;
+  midi: number | null;
+  hit: boolean;
+  golden: boolean;
+}
+
+interface HitParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  gold: boolean;
+}
+
+const LOOKBEHIND_SEC = 1.6;
+const LOOKAHEAD_SEC = 4.6;
+const TOTAL_WINDOW_SEC = LOOKBEHIND_SEC + LOOKAHEAD_SEC;
+const PLAYHEAD_RATIO = LOOKBEHIND_SEC / TOTAL_WINDOW_SEC; // ~25.8%
+const MAX_RIBBON_POINTS = 220;
+const PARTICLE_POOL_SIZE = 64;
+
+function foldMidiNearTarget(midi: number, anchorMidi: number): number {
+  const diff = ((((midi - anchorMidi + 6) % 12) + 12) % 12) - 6;
+  return anchorMidi + diff;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+/**
+ * 60fps SingStar-style Canvas Pitch Highway driven imperatively via `ref.renderFrame`.
+ * Never triggers React re-renders during playback.
+ */
+const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>(
+  function PitchHighway({ pitch }, ref) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const pitchRef = useRef(pitch);
+
+    const sizeRef = useRef({ width: 800, height: 220, dpr: 1 });
+    const viewRangeRef = useRef({
+      minMidi: Math.min(pitch.min_midi - 2, pitch.median_midi - 7),
+      maxMidi: Math.max(pitch.max_midi + 2, pitch.median_midi + 7),
+    });
+    const lastDrawMsRef = useRef(0);
+    const ribbonRef = useRef<RibbonPoint[]>([]);
+    const particlesRef = useRef<HitParticle[]>(
+      Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 1,
+        size: 2,
+        gold: false,
+      })),
+    );
+    const particleCursorRef = useRef(0);
+
+    useEffect(() => {
+      pitchRef.current = pitch;
+      viewRangeRef.current = {
+        minMidi: Math.min(pitch.min_midi - 2, pitch.median_midi - 7),
+        maxMidi: Math.max(pitch.max_midi + 2, pitch.median_midi + 7),
+      };
+      ribbonRef.current = [];
+    }, [pitch]);
+
+    // Track canvas size cleanly with DPR scaling via ResizeObserver.
+    useEffect(() => {
+      const container = containerRef.current;
+      const canvas = canvasRef.current;
+      if (!container || !canvas) return;
+
+      const updateSize = () => {
+        const rect = container.getBoundingClientRect();
+        const width = Math.max(1, Math.floor(rect.width));
+        const height = Math.max(1, Math.floor(rect.height));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        sizeRef.current = { width, height, dpr };
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      };
+
+      updateSize();
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }, []);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        resetVisualHistory() {
+          ribbonRef.current = [];
+          for (const p of particlesRef.current) p.life = 0;
+        },
+        renderFrame(frame: PitchHighwayFrame, scorer: KaraokeScorer) {
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+
+          const { width, height, dpr } = sizeRef.current;
+          const nowMs = performance.now();
+          const dt = lastDrawMsRef.current > 0
+            ? Math.min(0.05, Math.max(0.001, (nowMs - lastDrawMsRef.current) / 1000))
+            : 1 / 60;
+          lastDrawMsRef.current = nowMs;
+
+          const data = pitchRef.current;
+          const notes = data.notes;
+          const t = frame.timeSec;
+          const windowStart = t - LOOKBEHIND_SEC;
+          const windowEnd = t + LOOKAHEAD_SEC;
+          const playheadX = width * PLAYHEAD_RATIO;
+
+          // 1. Dynamically smooth visible MIDI pitch range around upcoming notes.
+          let localMin = Infinity;
+          let localMax = -Infinity;
+          let nearestAnchorMidi = data.median_midi || 60;
+          let nearestDist = Infinity;
+
+          for (let i = 0; i < notes.length; i += 1) {
+            const note = notes[i];
+            if (note.end < t - 1.5) continue;
+            if (note.start > t + 6.5) break;
+            if (note.midi < localMin) localMin = note.midi;
+            if (note.midi > localMax) localMax = note.midi;
+
+            const dist =
+              t >= note.start && t <= note.end
+                ? 0
+                : Math.min(Math.abs(t - note.start), Math.abs(t - note.end));
+            if (dist < nearestDist) {
+              nearestDist = dist;
+              nearestAnchorMidi = note.midi;
+            }
+          }
+
+          let targetMin = Number.isFinite(localMin) ? localMin - 3 : data.min_midi - 2;
+          let targetMax = Number.isFinite(localMax) ? localMax + 3 : data.max_midi + 2;
+          const minSpan = 14;
+          if (targetMax - targetMin < minSpan) {
+            const mid = 0.5 * (targetMin + targetMax);
+            targetMin = mid - minSpan * 0.5;
+            targetMax = mid + minSpan * 0.5;
+          }
+
+          const smooth = 1 - Math.exp(-dt * 4.5);
+          viewRangeRef.current.minMidi += (targetMin - viewRangeRef.current.minMidi) * smooth;
+          viewRangeRef.current.maxMidi += (targetMax - viewRangeRef.current.maxMidi) * smooth;
+
+          const minMidi = viewRangeRef.current.minMidi;
+          const maxMidi = viewRangeRef.current.maxMidi;
+          const padTop = 22;
+          const padBottom = 26;
+          const usableH = Math.max(40, height - padTop - padBottom);
+          const spanMidi = Math.max(8, maxMidi - minMidi);
+
+          const midiToY = (midi: number) =>
+            padTop + (1 - (midi - minMidi) / spanMidi) * usableH;
+          const timeToX = (sec: number) =>
+            playheadX + ((sec - t) / TOTAL_WINDOW_SEC) * width;
+
+          ctx.save();
+          ctx.scale(dpr, dpr);
+          ctx.clearRect(0, 0, width, height);
+
+          // 2. Musical staff grid + note labels on left margin.
+          const firstMidi = Math.ceil(minMidi);
+          const lastMidi = Math.floor(maxMidi);
+          ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textBaseline = "middle";
+          ctx.textAlign = "left";
+
+          for (let m = firstMidi; m <= lastMidi; m += 1) {
+            const pc = ((m % 12) + 12) % 12;
+            const isC = pc === 0;
+            const isGuide = pc === 0 || pc === 4 || pc === 7; // C, E, G triad grid
+            if (!isGuide) continue;
+            const y = midiToY(m);
+            ctx.strokeStyle = isC ? "rgba(244, 240, 230, 0.11)" : "rgba(244, 240, 230, 0.045)";
+            ctx.lineWidth = isC ? 1.2 : 1;
+            ctx.beginPath();
+            ctx.moveTo(34, y);
+            ctx.lineTo(width, y);
+            ctx.stroke();
+
+            if (isC || pc === 7) {
+              ctx.fillStyle = isC ? "rgba(244, 240, 230, 0.45)" : "rgba(244, 240, 230, 0.24)";
+              ctx.fillText(midiToNoteName(m), 6, y);
+            }
+          }
+
+          // 3. Subtle reference vocal pitch contour trace behind bars.
+          const hopSec = Math.max(0.01, (data.hop_ms || 40) / 1000);
+          const contour = data.contour_midi;
+          if (contour.length > 0) {
+            const startIdx = Math.max(0, Math.floor(windowStart / hopSec));
+            const endIdx = Math.min(contour.length - 1, Math.ceil(windowEnd / hopSec));
+            ctx.strokeStyle = "rgba(244, 240, 230, 0.13)";
+            ctx.lineWidth = 1.6;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.beginPath();
+            let inSegment = false;
+            for (let i = startIdx; i <= endIdx; i += 1) {
+              const val = contour[i];
+              if (val === null || !Number.isFinite(val)) {
+                inSegment = false;
+                continue;
+              }
+              const x = timeToX(i * hopSec);
+              const y = midiToY(val);
+              if (!inSegment) {
+                ctx.moveTo(x, y);
+                inSegment = true;
+              } else {
+                ctx.lineTo(x, y);
+              }
+            }
+            ctx.stroke();
+          }
+
+          // 4. SingStar Note Bars + Golden Shimmer + Progressive Lime Hit Fill.
+          const barHeight = Math.max(10, Math.min(18, (usableH / spanMidi) * 0.92));
+          const halfBar = barHeight * 0.5;
+          let lastLabelRight = -Infinity;
+          ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+          ctx.textBaseline = "top";
+          ctx.textAlign = "left";
+
+          for (let i = 0; i < notes.length; i += 1) {
+            const note = notes[i];
+            if (note.end < windowStart) continue;
+            if (note.start > windowEnd) break;
+
+            const x1 = timeToX(note.start);
+            const x2 = timeToX(note.end);
+            const barW = Math.max(6, x2 - x1);
+            const y = midiToY(note.midi) - halfBar;
+            const isActive = i === frame.activeNoteIndex;
+            const coverage = scorer.getNoteCoverage(i);
+
+            // Base pill body
+            drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
+            if (note.golden) {
+              ctx.fillStyle = "rgba(255, 209, 102, 0.2)";
+              ctx.fill();
+              ctx.strokeStyle = isActive ? "#ffd166" : "rgba(255, 209, 102, 0.65)";
+              ctx.lineWidth = isActive ? 1.8 : 1.25;
+              ctx.stroke();
+
+              // Animated golden shimmer across upcoming golden bars
+              const shimmerPhase = ((nowMs * 0.0014 + i * 0.37) % 1.4) - 0.2;
+              const sx = x1 + shimmerPhase * barW;
+              ctx.save();
+              drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
+              ctx.clip();
+              const grad = ctx.createLinearGradient(sx - 18, y, sx + 18, y + barHeight);
+              grad.addColorStop(0, "rgba(255, 243, 176, 0)");
+              grad.addColorStop(0.5, "rgba(255, 243, 176, 0.42)");
+              grad.addColorStop(1, "rgba(255, 243, 176, 0)");
+              ctx.fillStyle = grad;
+              ctx.fillRect(x1, y, barW, barHeight);
+              ctx.restore();
+            } else {
+              ctx.fillStyle = isActive
+                ? "rgba(244, 240, 230, 0.18)"
+                : "rgba(244, 240, 230, 0.09)";
+              ctx.fill();
+              ctx.strokeStyle = isActive
+                ? "rgba(244, 240, 230, 0.62)"
+                : "rgba(244, 240, 230, 0.25)";
+              ctx.lineWidth = isActive ? 1.5 : 1;
+              ctx.stroke();
+            }
+
+            // Progressive lime / gold hit fill
+            if (coverage > 0.01) {
+              const playedFrac = Math.max(0, Math.min(1, (t - note.start) / Math.max(0.01, note.end - note.start)));
+              const fillRatio = Math.min(1, Math.max(coverage, isActive && frame.hitNow ? playedFrac * coverage : coverage));
+              const fillW = Math.max(barHeight * 0.5, barW * fillRatio);
+              ctx.save();
+              drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
+              ctx.clip();
+              const fillGrad = ctx.createLinearGradient(x1, y, x1 + fillW, y);
+              if (note.golden) {
+                fillGrad.addColorStop(0, "#ffd166");
+                fillGrad.addColorStop(1, "#fff1a8");
+              } else {
+                fillGrad.addColorStop(0, "#6fe0a8");
+                fillGrad.addColorStop(1, "#d6ff4b");
+              }
+              ctx.fillStyle = fillGrad;
+              ctx.fillRect(x1, y, fillW, barHeight);
+              ctx.restore();
+
+              if (isActive && frame.hitNow) {
+                ctx.save();
+                ctx.shadowColor = note.golden ? "rgba(255, 209, 102, 0.85)" : "rgba(214, 255, 75, 0.8)";
+                ctx.shadowBlur = 14;
+                drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
+                ctx.strokeStyle = note.golden ? "#fff1a8" : "#d6ff4b";
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
+
+            // Subtle syllable/word text under bar
+            if (note.text && x1 + 4 > lastLabelRight && x1 > 30 && x1 < width - 20) {
+              const label = note.golden ? `★ ${note.text}` : note.text;
+              const textW = ctx.measureText(label).width;
+              ctx.fillStyle = note.golden
+                ? "rgba(255, 209, 102, 0.82)"
+                : isActive
+                  ? "rgba(244, 240, 230, 0.92)"
+                  : "rgba(244, 240, 230, 0.45)";
+              ctx.fillText(label, x1 + 2, y + barHeight + 3);
+              lastLabelRight = x1 + textW + 10;
+            }
+          }
+
+          // 5. Playhead glowing beam
+          const beamGrad = ctx.createLinearGradient(playheadX - 28, 0, playheadX + 28, 0);
+          beamGrad.addColorStop(0, "rgba(214, 255, 75, 0)");
+          beamGrad.addColorStop(0.5, frame.hitNow ? "rgba(214, 255, 75, 0.18)" : "rgba(214, 255, 75, 0.08)");
+          beamGrad.addColorStop(1, "rgba(214, 255, 75, 0)");
+          ctx.fillStyle = beamGrad;
+          ctx.fillRect(playheadX - 28, 0, 56, height);
+
+          ctx.strokeStyle = frame.hitNow && frame.goldenNow ? "#ffd166" : "#d6ff4b";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(playheadX, 0);
+          ctx.lineTo(playheadX, height);
+          ctx.stroke();
+
+          // Top playhead diamond marker
+          ctx.fillStyle = frame.hitNow && frame.goldenNow ? "#ffd166" : "#d6ff4b";
+          ctx.beginPath();
+          ctx.moveTo(playheadX, 2);
+          ctx.lineTo(playheadX + 5, 8);
+          ctx.lineTo(playheadX, 14);
+          ctx.lineTo(playheadX - 5, 8);
+          ctx.closePath();
+          ctx.fill();
+
+          // 6. Live Sung Pitch Ribbon (octave-folded near reference melody when octaveTolerant is ON)
+          const ribbon = ribbonRef.current;
+          const activeTargetMidi =
+            frame.activeNoteIndex >= 0 ? notes[frame.activeNoteIndex].midi : nearestAnchorMidi;
+
+          const displaySungMidi =
+            frame.micActive && frame.sungMidi !== null
+              ? frame.octaveTolerant
+                ? foldMidiNearTarget(frame.sungMidi, activeTargetMidi)
+                : frame.sungMidi
+              : null;
+
+          if (frame.playing) {
+            ribbon.push({
+              t,
+              midi: displaySungMidi,
+              hit: frame.hitNow,
+              golden: frame.goldenNow,
+            });
+            while (ribbon.length > MAX_RIBBON_POINTS || (ribbon.length > 0 && ribbon[0].t < windowStart - 0.2)) {
+              ribbon.shift();
+            }
+          }
+
+          if (ribbon.length > 1) {
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            for (let i = 1; i < ribbon.length; i += 1) {
+              const prev = ribbon[i - 1];
+              const cur = ribbon[i];
+              if (prev.midi === null || cur.midi === null) continue;
+              if (cur.t - prev.t > 0.14 || Math.abs(cur.midi - prev.midi) > 7) continue;
+              const x0 = timeToX(prev.t);
+              const x1 = timeToX(cur.t);
+              const y0 = midiToY(prev.midi);
+              const y1 = midiToY(cur.midi);
+              const age = Math.max(0, Math.min(1, (cur.t - windowStart) / LOOKBEHIND_SEC));
+
+              ctx.strokeStyle = cur.hit
+                ? cur.golden
+                  ? `rgba(255, 209, 102, ${0.28 + age * 0.72})`
+                  : `rgba(214, 255, 75, ${0.28 + age * 0.72})`
+                : `rgba(244, 240, 230, ${0.18 + age * 0.55})`;
+              ctx.lineWidth = cur.hit ? 4.2 : 2.8;
+              ctx.beginPath();
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x1, y1);
+              ctx.stroke();
+            }
+          }
+
+          // 7. Live singer cursor dot + sharp/flat directional cue
+          if (displaySungMidi !== null) {
+            const cursorY = Math.max(padTop, Math.min(height - padBottom, midiToY(displaySungMidi)));
+            const dotColor = frame.hitNow
+              ? frame.goldenNow
+                ? "#ffd166"
+                : "#d6ff4b"
+              : frame.comparison && frame.comparison.quality === "miss"
+                ? "#ff7a6b"
+                : "#f4f0e6";
+
+            ctx.save();
+            ctx.shadowColor = dotColor;
+            ctx.shadowBlur = frame.hitNow ? 18 : 10;
+            ctx.fillStyle = dotColor;
+            ctx.beginPath();
+            ctx.arc(playheadX, cursorY, frame.hitNow ? 6.5 : 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#0f0e11";
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+            ctx.restore();
+
+            // Subtle directional arrow when slightly off-pitch on an active note
+            if (frame.comparison && frame.comparison.absError > 0.65) {
+              const tooHigh = frame.comparison.signedError > 0;
+              ctx.font = '700 11px ui-monospace, SFMono-Regular, monospace';
+              ctx.fillStyle = "#ff7a6b";
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              // If singer is too sharp (positive), guide them DOWN (▼); if flat, guide UP (▲).
+              ctx.fillText(tooHigh ? "▼" : "▲", playheadX + 12, cursorY);
+            }
+
+            // Spawn crisp hit particles from playhead contact point
+            if (frame.playing && frame.hitNow && Math.random() < 0.55) {
+              const pool = particlesRef.current;
+              const p = pool[particleCursorRef.current];
+              particleCursorRef.current = (particleCursorRef.current + 1) % PARTICLE_POOL_SIZE;
+              const angle = (Math.random() - 0.5) * Math.PI * 1.1;
+              const speed = 35 + Math.random() * 85;
+              p.x = playheadX;
+              p.y = cursorY + (Math.random() - 0.5) * 6;
+              p.vx = -Math.abs(Math.cos(angle) * speed) * 0.85;
+              p.vy = Math.sin(angle) * speed * 0.7;
+              p.maxLife = 0.28 + Math.random() * 0.34;
+              p.life = p.maxLife;
+              p.size = frame.goldenNow ? 2.8 + Math.random() * 1.8 : 2 + Math.random() * 1.5;
+              p.gold = frame.goldenNow;
+            }
+          }
+
+          // 8. Update & draw hit spark particles
+          const particles = particlesRef.current;
+          for (let i = 0; i < particles.length; i += 1) {
+            const p = particles[i];
+            if (p.life <= 0) continue;
+            p.life -= dt;
+            if (p.life <= 0) continue;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vy += 40 * dt;
+            const alpha = Math.max(0, p.life / p.maxLife);
+            ctx.fillStyle = p.gold
+              ? `rgba(255, 209, 102, ${alpha})`
+              : `rgba(214, 255, 75, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        },
+      }),
+      [],
+    );
+
+    return (
+      <div ref={containerRef} className={styles.highwayCard} aria-label="SingStar-Tonhöhenspur">
+        <canvas ref={canvasRef} className={styles.highwayCanvas} />
+        <div className={styles.highwayLegend} aria-hidden="true">
+          <span>
+            <span className={styles.legendDot} style={{ background: "#d6ff4b" }} />
+            Treffer
+          </span>
+          <span>
+            <span className={styles.legendDot} style={{ background: "#ffd166" }} />
+            Gold-Note ×2
+          </span>
+        </div>
+      </div>
+    );
+  },
+);
+
+export default PitchHighway;

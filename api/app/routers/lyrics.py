@@ -21,6 +21,7 @@ from ..schemas.lyrics_translation import (
     TranslationLanguage,
 )
 from ..services import groq, lyrics_alignment, lyrics_translation, storage
+from ..services.karaoke import service as karaoke_service
 from ..http_failure import UPSTREAM_FAILURE_STATUS
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
@@ -174,11 +175,33 @@ def _fetch(
     }
 
 
+def _is_karaoke_source(source: str | None) -> bool:
+    return bool(source and source.startswith("karaoke"))
+
+
+def _embedded_word_alignment(lines: list[dict]) -> dict[str, int] | None:
+    text_lines = 0
+    aligned_lines = 0
+    for line in lines:
+        if not str(line.get("text") or "").strip():
+            continue
+        text_lines += 1
+        words = line.get("words")
+        if isinstance(words, list) and len(words) > 0:
+            aligned_lines += 1
+    if aligned_lines == 0:
+        return None
+    return {"aligned_lines": aligned_lines, "text_lines": text_lines}
+
+
 def _groq_transcription(
     deezer_id: str,
     *,
     user_id: int | None = None,
 ) -> list[dict]:
+    vocal_path = karaoke_service.vocal_stem_path(deezer_id)
+    if vocal_path is not None:
+        return groq.transcribe_file(vocal_path)
     try:
         path = storage.materialize(
             deezer_id,
@@ -217,7 +240,7 @@ def _has_current_transcription(row: StoredLyrics) -> bool:
         raise RuntimeError(
             f"Stored AI lyrics of track {row.deezer_id} have no source version."
         )
-    return row.whisper_source == groq.LYRICS_SOURCE
+    return row.whisper_source == groq.LYRICS_SOURCE or _is_karaoke_source(row.whisper_source)
 
 
 def _with_word_timings(row: StoredLyrics, transcription: list[dict]) -> dict:
@@ -248,6 +271,19 @@ def _words_variant(
             status_code=404,
             detail=f"No lyrics stored for track {deezer_id}; load /api/lyrics first.",
         )
+    if _is_karaoke_source(row.source) and row.synced and not row.instrumental:
+        stored_lines = json.loads(row.lines_json)
+        alignment = _embedded_word_alignment(stored_lines)
+        if alignment is not None:
+            return {
+                "lines": stored_lines,
+                "synced": row.synced,
+                "instrumental": False,
+                "source": row.source,
+                "ai_generated": row.ai_generated,
+                "word_alignment": alignment,
+                "cached": True,
+            }
     if not _takes_word_timings(row):
         raise HTTPException(
             status_code=409,
@@ -394,13 +430,27 @@ def lyrics(
     if deezer_id:
         row = db.get(StoredLyrics, deezer_id)
         if row is not None and not _cached_lyrics_need_word_refresh(row):
+            stored_lines = json.loads(row.lines_json)
+            if _is_karaoke_source(row.source):
+                response: dict = {
+                    "lines": stored_lines,
+                    "synced": row.synced,
+                    "instrumental": bool(row.instrumental),
+                    "source": row.source,
+                    "ai_generated": row.ai_generated,
+                    "cached": True,
+                }
+                alignment = _embedded_word_alignment(stored_lines)
+                if alignment is not None:
+                    response["word_alignment"] = alignment
+                return response
             if _takes_word_timings(row) and _has_current_transcription(row):
                 return {
                     **_with_word_timings(row, json.loads(row.whisper_lines_json)),
                     "cached": True,
                 }
             return {
-                "lines": json.loads(row.lines_json),
+                "lines": stored_lines,
                 "synced": row.synced,
                 "instrumental": bool(row.instrumental),
                 "source": row.source,

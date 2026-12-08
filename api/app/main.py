@@ -47,6 +47,7 @@ from .routers import (
     follows,
     hidden,
     home,
+    karaoke,
     library_pins,
     inbox,
     likes,
@@ -73,6 +74,7 @@ from .services import (
     storage,
 )
 from .services import diagnostics as diagnostics_service
+from .services.karaoke import service as karaoke_service
 
 app = FastAPI(title="LoggeRythm API", version=API_VERSION)
 
@@ -511,6 +513,7 @@ def _shutdown() -> None:
     radar_preload.stop()
     likes_dedup.stop()
     cover_repair.stop()
+    karaoke_service.shutdown()
 
 
 @app.get("/")
@@ -546,6 +549,7 @@ app.include_router(inbox.router)
 app.include_router(stats.router)
 app.include_router(home.router)
 app.include_router(dj.router)
+app.include_router(karaoke.router)
 app.include_router(diagnostics.router)
 
 # Install after every router so the dependency walk sees the complete API.

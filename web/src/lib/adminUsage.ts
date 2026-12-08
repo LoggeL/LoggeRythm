@@ -32,6 +32,7 @@ export const TRACK_REQUEST_SOURCES: readonly TrackRequestSource[] = [
   "party_preload",
   "radar_preload",
   "lyrics_ai",
+  "karaoke",
 ];
 
 const TRACK_REQUEST_SOURCE_SET = new Set<string>(TRACK_REQUEST_SOURCES);
@@ -43,6 +44,7 @@ export const TRACK_REQUEST_SOURCE_LABELS: Record<TrackRequestSource, string> = {
   party_preload: "Jam-Preload",
   radar_preload: "Release-Radar",
   lyrics_ai: "KI-Songtext",
+  karaoke: "Karaoke",
 };
 
 const DEVICE_TYPES = new Set<string>([

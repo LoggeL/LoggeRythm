@@ -17,6 +17,7 @@ TrackRequestSource = Literal[
     "party_preload",
     "radar_preload",
     "lyrics_ai",
+    "karaoke",
 ]
 
 

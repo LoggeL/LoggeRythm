@@ -267,6 +267,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   const seekTo = usePlayerStore((s) => s.seekTo);
   const repeat = usePlayerStore((s) => s.repeat);
   const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
+  const karaokeAudioOwned = usePlayerStore((s) => s.karaokeAudioOwned);
   const awaitingAutoRadio = usePlayerStore((s) => s.awaitingAutoRadio);
 
   const eqEnabled = useAudioEffectsStore((s) => s.eqEnabled);
@@ -505,7 +506,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   useEffect(() => {
     const el = (activeIdx === 0 ? deckA : deckB).current;
     if (!el) return;
-    if (suppressLocalAudio || awaitingAutoRadio) {
+    if (suppressLocalAudio || awaitingAutoRadio || karaokeAudioOwned) {
       cancelCrossfade();
       el.pause();
       return;
@@ -532,6 +533,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     }
   }, [
     suppressLocalAudio,
+    karaokeAudioOwned,
     awaitingAutoRadio,
     isPlaying,
     trackId,
@@ -572,7 +574,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
 
   // Gentle 10-second fade-out before the sleep timer pauses playback.
   useEffect(() => {
-    if (sleepAt == null || suppressLocalAudio || !isPlaying) return;
+    if (sleepAt == null || suppressLocalAudio || karaokeAudioOwned || !isPlaying) return;
     const FADE_WINDOW_MS = 10_000;
     const restoreIfStillPlaying = () => {
       const el = (activeIdxRef.current === 0 ? deckA : deckB).current;
@@ -607,7 +609,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       window.clearTimeout(timer);
       restoreIfStillPlaying();
     };
-  }, [sleepAt, suppressLocalAudio, isPlaying, activeIdx, trackId]);
+  }, [sleepAt, suppressLocalAudio, karaokeAudioOwned, isPlaying, activeIdx, trackId]);
 
   // True dual-deck pre-buffering: warm the idle <audio> element ~12 wall-seconds
   // before the handoff point (track end for gapless, or cue trigger for crossfade)
@@ -636,6 +638,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     const prebufferWindowMediaSec = 12;
     const shouldPrebuffer =
       !suppressLocalAudio &&
+      !karaokeAudioOwned &&
       prebufferMode !== "" &&
       isPlaying &&
       !!nextTrackId &&
@@ -677,6 +680,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     idle.load();
   }, [
     suppressLocalAudio,
+    karaokeAudioOwned,
     settings?.crossfade_enabled,
     settings?.crossfade_duration_sec,
     currentAudioMeta.data?.outro_start_sec,
@@ -710,6 +714,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         : null;
     const eligible =
       !suppressLocalAudio &&
+      !karaokeAudioOwned &&
       cuePlan !== null &&
       !!track &&
       isPlaying &&
@@ -1008,6 +1013,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     currentAudioMeta.data?.outro_start_sec,
     nextAudioMeta.data?.intro_end_sec,
     suppressLocalAudio,
+    karaokeAudioOwned,
     track,
     trackLoudnessGain,
     activeIdx,
@@ -1034,7 +1040,11 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       const expectedId = el.dataset.trackId ?? "";
       // A same-ID replay can leave isPlaying unchanged, so it must also recover
       // here instead of waiting for metadata from an already failed source.
-      if (el.error && usePlayerStore.getState().isPlaying) {
+      if (
+        el.error &&
+        usePlayerStore.getState().isPlaying &&
+        !usePlayerStore.getState().karaokeAudioOwned
+      ) {
         playWithMediaRecovery(el, () => prepareFailedDeckReload(expectedId)).catch((reason) => {
           reportPlayFailure(el, activeIdx, expectedId, reason);
         });
@@ -1050,7 +1060,8 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
           el.currentTime = target;
           // Consecutive queue entries may use the same audio source. An ended
           // deck stays paused even though the next entry is marked playing.
-          if (usePlayerStore.getState().isPlaying && el.paused) {
+          const latest = usePlayerStore.getState();
+          if (latest.isPlaying && !latest.karaokeAudioOwned && el.paused) {
             el.play().catch((reason) => {
               reportPlayFailure(el, activeIdx, expectedId, reason);
             });
