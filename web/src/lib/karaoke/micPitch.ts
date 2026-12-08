@@ -1,10 +1,14 @@
 /**
  * Real-time vocal microphone pitch tracker using the McLeod Pitch Method (MPM)
- * inside an inline AudioWorkletProcessor (2048-sample ring buffer, 512-sample hop
- * -> ~10.7 ms latency at 48 kHz).
+ * inside an inline AudioWorkletProcessor with sample-rate-aware windowing,
+ * 4th-order 85 Hz high-pass + 3.8 kHz anti-alias low-pass pre-filtering,
+ * unvoiced-only adaptive noise gating, and a causal median+EMA pitch smoother.
  *
- * Also exports the pure `detectPitchMpm` function for deterministic unit tests
- * and calibration self-checks.
+ * Keeps a separate bright raw microphone branch (`loggerythm-raw-tap`) for
+ * natural-sounding client-side session recording and acoustic diagnostics.
+ *
+ * Also exports pure `detectPitchMpm`, `CausalPitchSmoother`, and
+ * `runPitchDetectorSelfCheck` for deterministic unit tests and calibration.
  */
 
 export interface MicPitchSample {
@@ -28,6 +32,28 @@ export interface MpmOptions {
   cutoffRatio?: number;
 }
 
+export interface CausalPitchSmootherOptions {
+  /** Consecutive voiced frames required on onset before emitting MIDI. Default: 2 (~22 ms). */
+  onsetFrames?: number;
+  /** Rolling median buffer size over recent voiced frames. Default: 5. */
+  medianWindow?: number;
+  /** EMA weight toward rolling median when within `leapSnapSemitones`. Default: 0.60. */
+  emaAlpha?: number;
+  /** Semitone jump threshold above which EMA snaps straight to median. Default: 3.5. */
+  leapSnapSemitones?: number;
+  /** Unvoiced frames to hold previous pitch over brief plosive dips. Default: 2 (~22 ms). */
+  hangFrames?: number;
+}
+
+export type AudioChunkListener = (samples: Float32Array, sampleRate: number) => void;
+
+export interface MicStartOptions {
+  /** Enable browser WebRTC AEC (default: true). Set false in Kopfhörer-Modus. */
+  echoCancellation?: boolean;
+  /** Optional listener receiving bright raw mono PCM chunks directly from the mic source. */
+  onAudioChunk?: AudioChunkListener;
+}
+
 export interface CalibrationSelfCheckResult {
   targetHz: number;
   detectedHz: number;
@@ -36,18 +62,41 @@ export interface CalibrationSelfCheckResult {
   clarity: number;
 }
 
-const DEFAULT_MIN_HZ = 65;
-const DEFAULT_MAX_HZ = 1050;
-const DEFAULT_MIN_RMS = 0.008;
-const DEFAULT_MIN_CLARITY = 0.55;
-const DEFAULT_CUTOFF_RATIO = 0.88;
+export const DEFAULT_MIN_HZ = 75;
+export const DEFAULT_MAX_HZ = 1050;
+export const DEFAULT_MIN_RMS = 0.012;
+export const DEFAULT_MIN_CLARITY = 0.62;
+export const DEFAULT_CUTOFF_RATIO = 0.80;
+
+const HPF_CUTOFF_HZ = 85;
+const LPF_CUTOFF_HZ = 3800;
+const BUTTERWORTH_Q = Math.SQRT1_2; // 0.7071
+const ADAPTIVE_NOISE_CAP = 0.035;
+const ADAPTIVE_NOISE_MULT = 1.6;
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
+function midiFromHz(hz: number): number {
+  return 69 + 12 * Math.log2(hz / 440);
+}
+
+function hzFromMidi(midi: number): number {
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+function computeMedian(values: readonly number[]): number {
+  const len = values.length;
+  if (len === 0) return 0;
+  if (len === 1) return values[0];
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = len >> 1;
+  return len % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+}
+
 /**
  * Pure McLeod Pitch Method (NSDF + key maxima + parabolic peak interpolation).
- * Decimates 2x when sampleRate >= 40 kHz so 2048-sample buffers run in < 0.3 ms
- * inside the audio render thread while gently suppressing high-frequency sibilance.
+ * Uses sample-rate-aware decimation (`>=80 kHz -> 4x`, `>=40 kHz -> 2x`,
+ * `<40 kHz -> 1x`) and `cutoffRatio = 0.80` to avoid subharmonic long-lag lock-on.
  */
 export function detectPitchMpm(
   samples: Float32Array,
@@ -81,10 +130,20 @@ export function detectPitchMpm(
     return { hz: null, midi: null, clarity: 0, rms, timestampMs };
   }
 
-  // Optional 2x decimation for >= 40 kHz streams keeps lag search tight and fast.
+  // Sample-rate-aware decimation keeps effective sample rate around 16–24 kHz
+  // and lag search tight across 16 kHz HFP, 44.1/48 kHz standard, and 96 kHz studio interfaces.
   let buf: Float32Array;
   let sr: number;
-  if (sampleRate >= 40_000 && samples.length >= 1024) {
+  if (sampleRate >= 80_000 && samples.length >= 2048) {
+    const quarter = samples.length >> 2;
+    buf = new Float32Array(quarter);
+    for (let i = 0; i < quarter; i += 1) {
+      const base = i * 4;
+      buf[i] =
+        0.25 * (samples[base] + samples[base + 1] + samples[base + 2] + samples[base + 3]) - mean;
+    }
+    sr = sampleRate * 0.25;
+  } else if (sampleRate >= 40_000 && samples.length >= 1024) {
     const half = samples.length >> 1;
     buf = new Float32Array(half);
     for (let i = 0; i < half; i += 1) {
@@ -183,7 +242,8 @@ export function detectPitchMpm(
   const y1 = nsdf[chosenTau];
   const y2 = nsdf[chosenTau + 1];
   const denom = y0 - 2 * y1 + y2;
-  const shift = Math.abs(denom) > 1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom)) : 0;
+  const shift =
+    Math.abs(denom) > 1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom)) : 0;
   const refinedTau = chosenTau + shift;
   const hz = sr / refinedTau;
 
@@ -191,7 +251,7 @@ export function detectPitchMpm(
     return { hz: null, midi: null, clarity: chosenVal, rms, timestampMs };
   }
 
-  const midi = 69 + 12 * Math.log2(hz / 440);
+  const midi = midiFromHz(hz);
   return {
     hz,
     midi,
@@ -202,13 +262,107 @@ export function detectPitchMpm(
 }
 
 /**
+ * Stateful causal pitch smoother without sticky octave-lock penalty:
+ *  - Onset debounce: requires `onsetFrames` (default 2) consecutive voiced frames.
+ *  - 5-frame rolling median over recent voiced frames (rejects 1–2 frame spikes).
+ *  - EMA (`0.60 * med + 0.40 * prev`) within 3.5 semitones, snapping cleanly to
+ *    `med` on true melodic leaps `> 3.5` semitones.
+ *  - Plosive hang (`hangFrames = 2`): holds previous pitch across brief consonant
+ *    dips before resetting cleanly to unvoiced.
+ */
+export class CausalPitchSmoother {
+  private readonly onsetFrames: number;
+  private readonly medianWindow: number;
+  private readonly emaAlpha: number;
+  private readonly leapSnapSemitones: number;
+  private readonly hangFrames: number;
+
+  private readonly recentMidis: number[] = [];
+  private voicedStreak = 0;
+  private unvoicedStreak = 0;
+  private prevSmoothed: number | null = null;
+
+  constructor(options: CausalPitchSmootherOptions = {}) {
+    this.onsetFrames = Math.max(1, options.onsetFrames ?? 2);
+    this.medianWindow = Math.max(1, options.medianWindow ?? 5);
+    this.emaAlpha = Math.max(0.05, Math.min(1, options.emaAlpha ?? 0.6));
+    this.leapSnapSemitones = Math.max(0.5, options.leapSnapSemitones ?? 3.5);
+    this.hangFrames = Math.max(0, options.hangFrames ?? 2);
+  }
+
+  reset(): void {
+    this.recentMidis.length = 0;
+    this.voicedStreak = 0;
+    this.unvoicedStreak = 0;
+    this.prevSmoothed = null;
+  }
+
+  push(sample: MicPitchSample): MicPitchSample {
+    if (sample.midi !== null && Number.isFinite(sample.midi)) {
+      this.unvoicedStreak = 0;
+      this.voicedStreak += 1;
+      this.recentMidis.push(sample.midi);
+      if (this.recentMidis.length > this.medianWindow) {
+        this.recentMidis.shift();
+      }
+
+      if (this.prevSmoothed === null && this.voicedStreak < this.onsetFrames) {
+        return {
+          ...sample,
+          hz: null,
+          midi: null,
+        };
+      }
+
+      const med = computeMedian(this.recentMidis);
+      let smoothed: number;
+      if (
+        this.prevSmoothed === null ||
+        Math.abs(med - this.prevSmoothed) > this.leapSnapSemitones
+      ) {
+        smoothed = med;
+      } else {
+        smoothed = this.emaAlpha * med + (1 - this.emaAlpha) * this.prevSmoothed;
+      }
+      this.prevSmoothed = smoothed;
+
+      return {
+        ...sample,
+        midi: smoothed,
+        hz: hzFromMidi(smoothed),
+      };
+    }
+
+    // Unvoiced frame: hang briefly over plosive/consonant dips when already voiced.
+    if (this.prevSmoothed !== null) {
+      this.unvoicedStreak += 1;
+      if (this.unvoicedStreak <= this.hangFrames) {
+        return {
+          ...sample,
+          midi: this.prevSmoothed,
+          hz: hzFromMidi(this.prevSmoothed),
+        };
+      }
+    }
+
+    this.reset();
+    return {
+      ...sample,
+      hz: null,
+      midi: null,
+    };
+  }
+}
+
+/**
  * Deterministic 440 Hz A4 self-test of the MPM detector (verifies accuracy in cents).
  */
 export function runPitchDetectorSelfCheck(
   targetHz = 440,
   sampleRate = 48_000,
 ): CalibrationSelfCheckResult {
-  const frame = new Float32Array(2048);
+  const frameLen = sampleRate >= 80_000 ? 4096 : sampleRate >= 40_000 ? 2048 : 1024;
+  const frame = new Float32Array(frameLen);
   for (let i = 0; i < frame.length; i += 1) {
     frame[i] = 0.5 * Math.sin((2 * Math.PI * targetHz * i) / sampleRate);
   }
@@ -226,24 +380,57 @@ export function runPitchDetectorSelfCheck(
   };
 }
 
-const WORKLET_PROCESSOR_NAME = "loggerythm-mpm-pitch";
+const PITCH_WORKLET_NAME = "loggerythm-mpm-pitch";
+const RAW_TAP_WORKLET_NAME = "loggerythm-raw-tap";
 
 const WORKLET_SOURCE = `
 class MpmPitchProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.windowSize = 2048;
-    this.hopSize = 512;
+    if (sampleRate >= 80000) {
+      this.windowSize = 4096;
+      this.hopSize = 1024;
+      this.decimate = 4;
+    } else if (sampleRate >= 40000) {
+      this.windowSize = 2048;
+      this.hopSize = 512;
+      this.decimate = 2;
+    } else {
+      this.windowSize = 1024;
+      this.hopSize = 256;
+      this.decimate = 1;
+    }
     this.ring = new Float32Array(this.windowSize);
     this.linear = new Float32Array(this.windowSize);
+    this.buf = new Float32Array(this.windowSize / this.decimate);
     this.writeIndex = 0;
     this.filled = 0;
     this.sinceEmit = 0;
-    this.minHz = 65;
-    this.maxHz = 1050;
-    this.minRms = 0.008;
-    this.minClarity = 0.55;
-    this.cutoffRatio = 0.88;
+
+    this.minHz = ${DEFAULT_MIN_HZ};
+    this.maxHz = ${DEFAULT_MAX_HZ};
+    this.minRms = ${DEFAULT_MIN_RMS};
+    this.minClarity = ${DEFAULT_MIN_CLARITY};
+    this.cutoffRatio = ${DEFAULT_CUTOFF_RATIO};
+    this.noiseRms = 0;
+    this.noiseCap = ${ADAPTIVE_NOISE_CAP};
+    this.noiseMult = ${ADAPTIVE_NOISE_MULT};
+
+    const effectiveSr = sampleRate / this.decimate;
+    const maxPossibleLag = Math.min(Math.floor(this.buf.length * 0.5), Math.ceil(effectiveSr / this.minHz));
+    this.nsdf = new Float32Array(Math.max(8, maxPossibleLag + 4));
+  }
+
+  updateNoiseFloor(rms) {
+    const clamped = Math.min(this.noiseCap, rms);
+    if (this.noiseRms === 0) {
+      this.noiseRms = clamped;
+    } else if (clamped < this.noiseRms) {
+      this.noiseRms = this.noiseRms * 0.92 + clamped * 0.08;
+    } else {
+      this.noiseRms = this.noiseRms * 0.97 + clamped * 0.03;
+    }
+    if (this.noiseRms > this.noiseCap) this.noiseRms = this.noiseCap;
   }
 
   detect(samples, srIn) {
@@ -258,35 +445,41 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
       energy += v * v;
     }
     const rms = Math.sqrt(energy / len);
-    if (rms < this.minRms) {
+    const gateRms = Math.max(this.minRms, this.noiseRms * this.noiseMult);
+    if (rms < gateRms) {
+      this.updateNoiseFloor(rms);
       return { hz: null, midi: null, clarity: 0, rms };
     }
 
-    let buf;
-    let sr;
-    if (srIn >= 40000 && len >= 1024) {
-      const half = len >> 1;
-      buf = new Float32Array(half);
-      for (let i = 0; i < half; i += 1) {
+    const buf = this.buf;
+    const dec = this.decimate;
+    const n = buf.length;
+    if (dec === 4) {
+      for (let i = 0; i < n; i += 1) {
+        const b = i * 4;
+        buf[i] = 0.25 * (samples[b] + samples[b + 1] + samples[b + 2] + samples[b + 3]) - mean;
+      }
+    } else if (dec === 2) {
+      for (let i = 0; i < n; i += 1) {
         buf[i] = 0.5 * (samples[i * 2] + samples[i * 2 + 1]) - mean;
       }
-      sr = srIn * 0.5;
     } else {
-      buf = new Float32Array(len);
-      for (let i = 0; i < len; i += 1) buf[i] = samples[i] - mean;
-      sr = srIn;
+      for (let i = 0; i < n; i += 1) buf[i] = samples[i] - mean;
     }
+    const sr = srIn / dec;
 
-    const n = buf.length;
     const minLag = Math.max(2, Math.floor(sr / this.maxHz));
     const maxLag = Math.min(Math.floor(n * 0.5), Math.ceil(sr / this.minHz));
     const limitLag = Math.min(maxLag + 1, n - 2);
-    if (maxLag <= minLag + 2) return { hz: null, midi: null, clarity: 0, rms };
+    if (maxLag <= minLag + 2) {
+      this.updateNoiseFloor(rms);
+      return { hz: null, midi: null, clarity: 0, rms };
+    }
 
     let totalSq = 0;
     for (let i = 0; i < n; i += 1) totalSq += buf[i] * buf[i];
 
-    const nsdf = new Float32Array(maxLag + 2);
+    const nsdf = this.nsdf;
     let m = 2 * totalSq;
     for (let tau = 1; tau <= limitLag; tau += 1) {
       const dr = buf[n - tau];
@@ -326,6 +519,7 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
     }
 
     if (keyLags.length === 0 || nMax < this.minClarity) {
+      this.updateNoiseFloor(rms);
       return { hz: null, midi: null, clarity: Math.max(0, nMax), rms };
     }
 
@@ -340,6 +534,7 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
       }
     }
     if (chosenTau < minLag || chosenVal < this.minClarity) {
+      this.updateNoiseFloor(rms);
       return { hz: null, midi: null, clarity: chosenVal, rms };
     }
 
@@ -347,9 +542,11 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
     const y1 = nsdf[chosenTau];
     const y2 = nsdf[chosenTau + 1];
     const denom = y0 - 2 * y1 + y2;
-    const shift = Math.abs(denom) > 1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom)) : 0;
+    const shift =
+      Math.abs(denom) > 1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / denom)) : 0;
     const hz = sr / (chosenTau + shift);
     if (!Number.isFinite(hz) || hz < this.minHz || hz > this.maxHz) {
+      this.updateNoiseFloor(rms);
       return { hz: null, midi: null, clarity: chosenVal, rms };
     }
     const midi = 69 + 12 * Math.log2(hz / 440);
@@ -380,7 +577,38 @@ class MpmPitchProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("${WORKLET_PROCESSOR_NAME}", MpmPitchProcessor);
+class RawMicTapProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.chunkSize = 1024;
+    this.buffer = new Float32Array(this.chunkSize);
+    this.offset = 0;
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || input.length === 0 || !input[0]) return true;
+    const channel = input[0];
+    let i = 0;
+    while (i < channel.length) {
+      const space = this.chunkSize - this.offset;
+      const take = Math.min(space, channel.length - i);
+      this.buffer.set(channel.subarray(i, i + take), this.offset);
+      this.offset += take;
+      i += take;
+      if (this.offset >= this.chunkSize) {
+        const out = this.buffer;
+        this.buffer = new Float32Array(this.chunkSize);
+        this.offset = 0;
+        this.port.postMessage({ samples: out, sampleRate }, [out.buffer]);
+      }
+    }
+    return true;
+  }
+}
+
+registerProcessor("${PITCH_WORKLET_NAME}", MpmPitchProcessor);
+registerProcessor("${RAW_TAP_WORKLET_NAME}", RawMicTapProcessor);
 `;
 
 function describeMicError(error: unknown): string {
@@ -413,9 +641,16 @@ export class MicPitchTracker {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
+  private hpf1: BiquadFilterNode | null = null;
+  private hpf2: BiquadFilterNode | null = null;
+  private lpf: BiquadFilterNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
+  private rawTapNode: AudioWorkletNode | null = null;
   private silentSink: GainNode | null = null;
   private active = false;
+  private echoCancellation = true;
+  private audioChunkListener: AudioChunkListener | null = null;
+  private readonly smoother = new CausalPitchSmoother();
   private latest: MicPitchSample = {
     hz: null,
     midi: null,
@@ -429,8 +664,20 @@ export class MicPitchTracker {
     return this.active;
   }
 
+  getEchoCancellation(): boolean {
+    return this.echoCancellation;
+  }
+
+  getSampleRate(): number | null {
+    return this.ctx?.sampleRate ?? null;
+  }
+
   getLatestSample(): MicPitchSample {
     return this.latest;
+  }
+
+  setAudioChunkListener(listener: AudioChunkListener | null): void {
+    this.audioChunkListener = listener;
   }
 
   subscribe(listener: SampleListener): () => void {
@@ -440,8 +687,18 @@ export class MicPitchTracker {
     };
   }
 
-  async start(): Promise<void> {
-    if (this.active) return;
+  async start(options: MicStartOptions = {}): Promise<void> {
+    const desiredEchoCancellation = options.echoCancellation ?? true;
+    if (options.onAudioChunk !== undefined) {
+      this.audioChunkListener = options.onAudioChunk;
+    }
+
+    if (this.active) {
+      if (this.echoCancellation === desiredEchoCancellation) {
+        return;
+      }
+      this.stop();
+    }
 
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       throw new Error(
@@ -457,7 +714,7 @@ export class MicPitchTracker {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
+          echoCancellation: desiredEchoCancellation,
           noiseSuppression: false,
           autoGainControl: false,
           channelCount: 1,
@@ -484,40 +741,94 @@ export class MicPitchTracker {
       await ctx.audioWorklet.addModule(blobUrl);
 
       const sourceNode = ctx.createMediaStreamSource(stream);
-      const workletNode = new AudioWorkletNode(ctx, WORKLET_PROCESSOR_NAME, {
+
+      // Pitch branch: 4th-order Butterworth 85 Hz HPF + 2nd-order 3.8 kHz anti-alias LPF
+      // removes 50 Hz mains hum, desk/breath rumble, and >4 kHz sibilance aliasing.
+      const hpf1 = ctx.createBiquadFilter();
+      hpf1.type = "highpass";
+      hpf1.frequency.value = HPF_CUTOFF_HZ;
+      hpf1.Q.value = BUTTERWORTH_Q;
+
+      const hpf2 = ctx.createBiquadFilter();
+      hpf2.type = "highpass";
+      hpf2.frequency.value = HPF_CUTOFF_HZ;
+      hpf2.Q.value = BUTTERWORTH_Q;
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = "lowpass";
+      lpf.frequency.value = LPF_CUTOFF_HZ;
+      lpf.Q.value = BUTTERWORTH_Q;
+
+      const workletNode = new AudioWorkletNode(ctx, PITCH_WORKLET_NAME, {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
       });
-      // Keep the graph pulling audio without ever playing mic audio to speakers (prevents feedback).
+
+      // Raw recording branch: taps bright unfiltered mic audio directly from sourceNode.
+      const rawTapNode = new AudioWorkletNode(ctx, RAW_TAP_WORKLET_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+      });
+
+      // Keep both branches pulling audio without ever playing mic audio to speakers (prevents feedback).
       const silentSink = ctx.createGain();
       silentSink.gain.value = 0;
 
-      sourceNode.connect(workletNode);
+      sourceNode.connect(hpf1);
+      hpf1.connect(hpf2);
+      hpf2.connect(lpf);
+      lpf.connect(workletNode);
       workletNode.connect(silentSink);
+
+      sourceNode.connect(rawTapNode);
+      rawTapNode.connect(silentSink);
+
       silentSink.connect(ctx.destination);
 
-      workletNode.port.onmessage = (event: MessageEvent<{ hz: number | null; midi: number | null; clarity: number; rms: number }>) => {
+      this.smoother.reset();
+
+      workletNode.port.onmessage = (
+        event: MessageEvent<{ hz: number | null; midi: number | null; clarity: number; rms: number }>,
+      ) => {
         const data = event.data;
         if (!data || typeof data !== "object") return;
-        const sample: MicPitchSample = {
+        const rawSample: MicPitchSample = {
           hz: typeof data.hz === "number" && Number.isFinite(data.hz) ? data.hz : null,
           midi: typeof data.midi === "number" && Number.isFinite(data.midi) ? data.midi : null,
-          clarity: typeof data.clarity === "number" && Number.isFinite(data.clarity) ? data.clarity : 0,
+          clarity:
+            typeof data.clarity === "number" && Number.isFinite(data.clarity) ? data.clarity : 0,
           rms: typeof data.rms === "number" && Number.isFinite(data.rms) ? data.rms : 0,
           timestampMs: performance.now(),
         };
-        this.latest = sample;
+        const smoothed = this.smoother.push(rawSample);
+        this.latest = smoothed;
         for (const listener of this.listeners) {
-          listener(sample);
+          listener(smoothed);
         }
+      };
+
+      rawTapNode.port.onmessage = (
+        event: MessageEvent<{ samples: Float32Array; sampleRate: number }>,
+      ) => {
+        const listener = this.audioChunkListener;
+        if (!listener) return;
+        const data = event.data;
+        if (!data || !(data.samples instanceof Float32Array)) return;
+        listener(data.samples, typeof data.sampleRate === "number" ? data.sampleRate : ctx.sampleRate);
       };
 
       this.ctx = ctx;
       this.stream = stream;
       this.sourceNode = sourceNode;
+      this.hpf1 = hpf1;
+      this.hpf2 = hpf2;
+      this.lpf = lpf;
       this.workletNode = workletNode;
+      this.rawTapNode = rawTapNode;
       this.silentSink = silentSink;
+      this.echoCancellation = desiredEchoCancellation;
       this.active = true;
     } catch (cause) {
       for (const track of stream.getTracks()) track.stop();
@@ -578,6 +889,7 @@ export class MicPitchTracker {
 
   stop(): void {
     this.active = false;
+    this.smoother.reset();
     if (this.workletNode) {
       this.workletNode.port.onmessage = null;
       try {
@@ -587,22 +899,29 @@ export class MicPitchTracker {
       }
       this.workletNode = null;
     }
-    if (this.sourceNode) {
+    if (this.rawTapNode) {
+      this.rawTapNode.port.onmessage = null;
       try {
-        this.sourceNode.disconnect();
+        this.rawTapNode.disconnect();
       } catch {
         // Ignore teardown errors.
       }
-      this.sourceNode = null;
+      this.rawTapNode = null;
     }
-    if (this.silentSink) {
+    for (const node of [this.hpf1, this.hpf2, this.lpf, this.sourceNode, this.silentSink]) {
+      if (!node) continue;
       try {
-        this.silentSink.disconnect();
+        node.disconnect();
       } catch {
         // Ignore teardown errors.
       }
-      this.silentSink = null;
     }
+    this.hpf1 = null;
+    this.hpf2 = null;
+    this.lpf = null;
+    this.sourceNode = null;
+    this.silentSink = null;
+
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
         track.stop();

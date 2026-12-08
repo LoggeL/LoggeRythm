@@ -6,14 +6,25 @@ import {
   MAX_SINGSTAR_SCORE,
   classifyPitchHit,
   comboMultiplier,
+  createOctaveDisplayState,
   formatPitchNotePill,
   hzToMidi,
   midiToHz,
   midiToNoteName,
   ratingForScore,
+  resolveDisplayOctaveMidi,
   semitoneError,
 } from "../scoring";
-import { detectPitchMpm, runPitchDetectorSelfCheck } from "../micPitch";
+import {
+  CausalPitchSmoother,
+  DEFAULT_CUTOFF_RATIO,
+  DEFAULT_MIN_CLARITY,
+  DEFAULT_MIN_HZ,
+  DEFAULT_MIN_RMS,
+  detectPitchMpm,
+  runPitchDetectorSelfCheck,
+  type MicPitchSample,
+} from "../micPitch";
 
 function synthSine(hz: number, sampleRate: number, length = 2048, amplitude = 0.5): Float32Array {
   const buf = new Float32Array(length);
@@ -223,4 +234,137 @@ test("detectPitchMpm rejects silence and uncorrelated noise, and 440 Hz self-che
   const check = runPitchDetectorSelfCheck(440, 48_000);
   assert.ok(Math.abs(check.centsError) < 10, `Self-check cents error too high: ${check.centsError}`);
   assert.ok(check.clarity > 0.95);
+});
+
+test("detectPitchMpm uses cutoffRatio=0.80 to avoid subharmonic -12/-19 st snaps on harmonic-rich vocals", () => {
+  assert.equal(DEFAULT_CUTOFF_RATIO, 0.8);
+  assert.equal(DEFAULT_MIN_HZ, 75);
+  assert.equal(DEFAULT_MIN_CLARITY, 0.62);
+  assert.equal(DEFAULT_MIN_RMS, 0.012);
+
+  // Realistic singing G4 (392 Hz, MIDI 67) with strong 2nd/3rd harmonics plus
+  // subtle subharmonic/octave modulation that caused cutoffRatio=0.88 to snap -12/-19 st down.
+  const sampleRate = 48_000;
+  const f0 = 392.0; // G4 (MIDI 67)
+  const buf = new Float32Array(2048);
+  for (let i = 0; i < buf.length; i += 1) {
+    const t = i / sampleRate;
+    // Period-2 amplitude flutter (~18%) makes the 2*T subharmonic NSDF peak slightly
+    // taller than the 1*T fundamental peak (reproducing real human vocal jitter).
+    const ampMod = 1 + 0.22 * Math.sin(2 * Math.PI * (f0 * 0.5) * t);
+    buf[i] =
+      ampMod *
+      (0.28 * Math.sin(2 * Math.PI * f0 * t) +
+        0.34 * Math.sin(2 * Math.PI * 2 * f0 * t + 0.4) +
+        0.2 * Math.sin(2 * Math.PI * 3 * f0 * t + 1.1) +
+        0.08 * Math.sin(2 * Math.PI * 4 * f0 * t + 0.2));
+  }
+
+  const detected = detectPitchMpm(buf, sampleRate);
+  assert.notEqual(detected.midi, null, "Expected voiced detection on harmonic-rich G4 vocal");
+  assert.ok(
+    Math.abs((detected.midi as number) - 67) < 0.35,
+    `Expected G4 (~67.0), got MIDI ${detected.midi?.toFixed(2)} (subharmonic snap!)`,
+  );
+
+  // Also verify 96 kHz studio interface 4x decimation reaches baritone E2 (82.41 Hz / MIDI 40)
+  // and 16 kHz HFP Bluetooth reaches C4 (261.63 Hz / MIDI 60).
+  const e2At96k = synthSine(82.41, 96_000, 4096, 0.35);
+  const res96k = detectPitchMpm(e2At96k, 96_000);
+  assert.notEqual(res96k.midi, null);
+  assert.ok(
+    Math.abs((res96k.midi as number) - 40) < 0.35,
+    `Expected E2 (~40.0) at 96 kHz, got ${res96k.midi?.toFixed(2)}`,
+  );
+
+  const c4At16k = synthSine(261.6256, 16_000, 1024, 0.35);
+  const res16k = detectPitchMpm(c4At16k, 16_000);
+  assert.notEqual(res16k.midi, null);
+  assert.ok(
+    Math.abs((res16k.midi as number) - 60) < 0.35,
+    `Expected C4 (~60.0) at 16 kHz, got ${res16k.midi?.toFixed(2)}`,
+  );
+});
+
+test("CausalPitchSmoother enforces 2-frame onset, 5-frame median outlier rejection, clean leap snap, and plosive hang", () => {
+  const smoother = new CausalPitchSmoother();
+  let ts = 0;
+  const feed = (midi: number | null): MicPitchSample => {
+    ts += 11;
+    return smoother.push({
+      hz: midi === null ? null : midiToHz(midi),
+      midi,
+      clarity: midi === null ? 0.1 : 0.9,
+      rms: midi === null ? 0.004 : 0.12,
+      timestampMs: ts,
+    });
+  };
+
+  // Single isolated consonant click is completely rejected by 2-frame onset debounce.
+  assert.equal(feed(65).midi, null);
+  assert.equal(feed(null).midi, null);
+
+  // 2 consecutive voiced frames open the voiced run cleanly.
+  assert.equal(feed(60.0).midi, null);
+  const onset = feed(60.0);
+  assert.notEqual(onset.midi, null);
+  assert.ok(Math.abs((onset.midi as number) - 60.0) < 0.05);
+
+  // Inject an extreme single-frame +12 st octave spike -> 5-frame median completely rejects it.
+  const spiked = feed(72.0);
+  assert.notEqual(spiked.midi, null);
+  assert.ok(
+    Math.abs((spiked.midi as number) - 60.0) < 0.25,
+    `Expected outlier rejection near 60, got ${spiked.midi}`,
+  );
+  assert.ok(Math.abs((feed(60.0).midi as number) - 60.0) < 0.25);
+  assert.ok(Math.abs((feed(60.0).midi as number) - 60.0) < 0.25);
+
+  // Real melodic leap of +7 semitones (> 3.5 st) snaps cleanly once median shifts (3 frames = ~32 ms).
+  feed(67.0);
+  feed(67.0);
+  const leaped = feed(67.0);
+  assert.notEqual(leaped.midi, null);
+  assert.ok(
+    Math.abs((leaped.midi as number) - 67.0) < 0.05,
+    `Expected clean leap snap to 67.0, got ${leaped.midi}`,
+  );
+
+  // Brief 2-frame plosive dip holds pitch, 3rd unvoiced frame resets cleanly to null.
+  assert.ok(Math.abs((feed(null).midi as number) - 67.0) < 0.05);
+  assert.ok(Math.abs((feed(null).midi as number) - 67.0) < 0.05);
+  assert.equal(feed(null).midi, null);
+});
+
+test("resolveDisplayOctaveMidi eliminates +/-12 and +/-24 st teleporting while stepping smoothly on sustained shifts", () => {
+  const state = createOctaveDisplayState();
+  // Exact Alligatoah octave-doubled note sequence from prod audit (#114/#115) with median 59.
+  const rapidTargets = [58, 71, 54, 68, 56];
+  let wall = 10.0;
+  for (const target of rapidTargets) {
+    // 6 frames (~100 ms) per note while singer holds steady C4 (60.0).
+    for (let f = 0; f < 6; f += 1) {
+      wall += 0.016;
+      const displayed = resolveDisplayOctaveMidi(state, 60.0, target, 59, wall, true);
+      assert.equal(
+        displayed,
+        60.0,
+        `Steady C4 must not teleport on target ${target}; got ${displayed}`,
+      );
+    }
+  }
+
+  // Sustained singing 12 semitones above target (> 8.5 st outside band for >= 12 frames)
+  // smoothly steps shift by -12 once hysteresis threshold is reached.
+  let stepped: number | null = null;
+  for (let f = 0; f < 12; f += 1) {
+    wall += 0.016;
+    stepped = resolveDisplayOctaveMidi(state, 72.0, 60, 59, wall, true);
+  }
+  assert.equal(stepped, 60.0, "Expected smooth -12 st step after 12 consecutive out-of-band frames");
+
+  // After > 2.0s silence, octave shift re-initializes cleanly against song median.
+  wall += 2.5;
+  const reanchored = resolveDisplayOctaveMidi(state, 48.0, 60, 59, wall, true);
+  assert.equal(reanchored, 60.0, "Expected baritone C3 (48) to re-anchor +12 st to C4 (60) after silence");
 });

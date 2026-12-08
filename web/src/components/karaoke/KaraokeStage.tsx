@@ -17,6 +17,13 @@ import {
   formatPitchNotePill,
   type KaraokeScoreSnapshot,
 } from "@/lib/karaoke/scoring";
+import {
+  KaraokeSessionRecorder,
+  analyzeSessionRecording,
+  type SessionAudioRecording,
+  type SessionDiagnostics,
+  type SessionTelemetryFrame,
+} from "@/lib/karaoke/sessionRecorder";
 import { formatTime } from "@/lib/format";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
@@ -28,16 +35,19 @@ import {
   NextIcon,
   PauseIcon,
   PlayIcon,
+  QualityHighIcon,
   QueueIcon,
   RefreshIcon,
   SlidersIcon,
   SparklesIcon,
   SpinnerIcon,
+  StatusIcon,
   VolumeIcon,
 } from "@/components/icons";
 import PitchHighway, { type PitchHighwayHandle } from "./PitchHighway";
 import KaraokeLyrics, { type KaraokeLyricsHandle } from "./KaraokeLyrics";
 import KaraokeQueueDrawer from "./KaraokeQueueDrawer";
+import SessionReviewModal from "./SessionReviewModal";
 import styles from "./karaoke.module.css";
 
 const PIPELINE_STEPS = [
@@ -48,10 +58,63 @@ const PIPELINE_STEPS = [
 ] as const;
 
 const VOCAL_PRESETS = [
-  { label: "Rein 0%", value: 0 },
-  { label: "Hilfe 25%", value: 0.25 },
-  { label: "Original 100%", value: 1 },
+  { label: "Rein 0%", vocals: 0, instrumental: 1, solo: false },
+  { label: "Hilfe 25%", vocals: 0.25, instrumental: 1, solo: false },
+  { label: "Original 100%", vocals: 1, instrumental: 1, solo: false },
+  { label: "Nur Vocals", vocals: 1, instrumental: 0, solo: true },
 ] as const;
+
+const STORAGE_HEADPHONE_MODE = "loggerythm:karaoke:headphoneMode";
+const STORAGE_LATENCY_OFFSET = "loggerythm:karaoke:latencyOffsetMs";
+const STORAGE_OCTAVE_TOLERANT = "loggerythm:karaoke:octaveTolerant";
+const MIN_RECORDING_FOR_REVIEW_SEC = 1.5;
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage read restrictions.
+  }
+  return fallback;
+}
+
+function readStoredLatency(fallback: number): number {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_LATENCY_OFFSET);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) {
+        return Math.max(-300, Math.min(300, Math.round(parsed)));
+      }
+    }
+  } catch {
+    // Ignore storage read restrictions.
+  }
+  return fallback;
+}
+
+function writeStoredValue(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage write restrictions.
+  }
+}
+
+interface ReviewModalState {
+  trackId: string;
+  recording: SessionAudioRecording;
+  telemetry: readonly SessionTelemetryFrame[];
+  exportSamples: { samples: Float32Array; sampleRate: number } | null;
+  buffers: { instrumental: AudioBuffer; vocals: AudioBuffer } | null;
+  diagnostics: SessionDiagnostics;
+  scoreSnapshot: KaraokeScoreSnapshot;
+}
 
 function stepIndexForStage(stage: KaraokePipelineStage): number {
   switch (stage) {
@@ -124,8 +187,15 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const engineRef = useRef<KaraokeStemEngine | null>(null);
   const micRef = useRef<MicPitchTracker | null>(null);
   const scorerRef = useRef<KaraokeScorer | null>(null);
+  const recorderRef = useRef<KaraokeSessionRecorder | null>(null);
   const highwayRef = useRef<PitchHighwayHandle>(null);
   const lyricsRef = useRef<KaraokeLyricsHandle>(null);
+
+  // Mic auto-start session refs (default ON unless explicitly turned off by user)
+  const micUserDisabledRef = useRef(false);
+  const micStartingRef = useRef(false);
+  const micRetryOnPlayRef = useRef(false);
+  const autoMicAttemptedTrackRef = useRef<string | null>(null);
 
   // Imperative DOM refs updated inside the 60fps loop (zero React re-renders!)
   const scoreValueRef = useRef<HTMLSpanElement>(null);
@@ -147,11 +217,18 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const [micStarting, setMicStarting] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
-  const [latencyOffsetMs, setLatencyOffsetMs] = useState(40);
-  const [octaveTolerant, setOctaveTolerant] = useState(true);
+  const [latencyOffsetMs, setLatencyOffsetMs] = useState<number>(() => readStoredLatency(40));
+  const [octaveTolerant, setOctaveTolerant] = useState<boolean>(() =>
+    readStoredBool(STORAGE_OCTAVE_TOLERANT, true),
+  );
+  const [headphoneMode, setHeadphoneMode] = useState<boolean>(() =>
+    readStoredBool(STORAGE_HEADPHONE_MODE, false),
+  );
   const [testingTone, setTestingTone] = useState(false);
   const [toneCheck, setToneCheck] = useState<CalibrationSelfCheckResult | null>(null);
   const [toneError, setToneError] = useState<string | null>(null);
+  const [recordedTrackId, setRecordedTrackId] = useState<string | null>(null);
+  const [reviewModalState, setReviewModalState] = useState<ReviewModalState | null>(null);
   const [resultsState, setResultsState] = useState<{
     trackId: string;
     snapshot: KaraokeScoreSnapshot;
@@ -162,21 +239,78 @@ export default function KaraokeStage({ track }: { track: Track }) {
     trackIdRef.current = trackIdStr;
   }, [trackIdStr]);
   const results = resultsState?.trackId === trackIdStr ? resultsState.snapshot : null;
+  const hasRecording = recordedTrackId === trackIdStr;
+  const reviewModal = reviewModalState?.trackId === trackIdStr ? reviewModalState : null;
 
-  // Mirror settings into refs so the 60fps loop reads them with zero re-binds.
+  // Mirror settings into refs so the 60fps loop & mic callbacks read them with zero re-binds.
   const micActiveRef = useRef(micActive);
   const latencyOffsetMsRef = useRef(latencyOffsetMs);
   const octaveTolerantRef = useRef(octaveTolerant);
+  const headphoneModeRef = useRef(headphoneMode);
   useEffect(() => {
     micActiveRef.current = micActive;
   }, [micActive]);
   useEffect(() => {
     latencyOffsetMsRef.current = latencyOffsetMs;
+    writeStoredValue(STORAGE_LATENCY_OFFSET, String(latencyOffsetMs));
   }, [latencyOffsetMs]);
   useEffect(() => {
     octaveTolerantRef.current = octaveTolerant;
     scorerRef.current?.setOctaveTolerant(octaveTolerant);
+    writeStoredValue(STORAGE_OCTAVE_TOLERANT, String(octaveTolerant));
   }, [octaveTolerant]);
+  useEffect(() => {
+    headphoneModeRef.current = headphoneMode;
+    writeStoredValue(STORAGE_HEADPHONE_MODE, String(headphoneMode));
+  }, [headphoneMode]);
+
+  const handleAudioChunk = useCallback((samples: Float32Array, sampleRate: number) => {
+    const engine = engineRef.current;
+    const recorder = recorderRef.current;
+    if (!engine || !recorder) return;
+    if (!engine.getState().playing) return;
+    recorder.appendAudioChunk(samples, sampleRate, engine.getCurrentTime());
+  }, []);
+
+  const startMic = useCallback(
+    async (opts?: { echoCancellation?: boolean; automatic?: boolean }): Promise<boolean> => {
+      const mic = micRef.current;
+      if (!mic || micStartingRef.current) return mic?.isActive() ?? false;
+      const echoCancellation = opts?.echoCancellation ?? !headphoneModeRef.current;
+      micStartingRef.current = true;
+      if (!opts?.automatic) {
+        setMicError(null);
+        setMicStarting(true);
+      }
+      try {
+        await mic.start({
+          echoCancellation,
+          onAudioChunk: handleAudioChunk,
+        });
+        micRetryOnPlayRef.current = false;
+        setMicActive(true);
+        setMicError(null);
+        return true;
+      } catch (cause) {
+        const message =
+          cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.";
+        setMicActive(false);
+        if (opts?.automatic) {
+          micRetryOnPlayRef.current = true;
+          setMicError(
+            `${message} Klicke auf „Mikrofon an“ oder starte die Wiedergabe zum erneuten Versuch.`,
+          );
+        } else {
+          setMicError(message);
+        }
+        return false;
+      } finally {
+        micStartingRef.current = false;
+        setMicStarting(false);
+      }
+    },
+    [handleAudioChunk],
+  );
 
   // Claim local audio ownership while KaraokeStage is active (pauses PlaybackEngine cleanly).
   useEffect(() => {
@@ -193,12 +327,17 @@ export default function KaraokeStage({ track }: { track: Track }) {
     engineRef.current = engine;
 
     const mic = new MicPitchTracker();
+    mic.setAudioChunkListener(handleAudioChunk);
     micRef.current = mic;
 
     const unsubState = engine.subscribe((next) => {
+      if (!next.playing) {
+        recorderRef.current?.notifyPauseOrSeek();
+      }
       setEngineState(next);
     });
     const unsubEnded = engine.onEnded(() => {
+      recorderRef.current?.notifyPauseOrSeek();
       const scorer = scorerRef.current;
       if (scorer) {
         scorer.finalizeSong();
@@ -214,12 +353,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
       unsubEnded();
       mic.stop();
       engine.dispose();
+      recorderRef.current?.clear();
+      recorderRef.current = null;
       engineRef.current = null;
       micRef.current = null;
     };
-  }, []);
+  }, [handleAudioChunk]);
 
-  // Load stems & initialize scorer whenever Karaoke payload is ready for this track.
+  // Load stems, initialize scorer & fresh session recorder whenever Karaoke payload is ready.
   const payload = karaoke.payload;
   useEffect(() => {
     const engine = engineRef.current;
@@ -227,6 +368,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
     if (!payload) {
       engine.unload();
       scorerRef.current = null;
+      recorderRef.current?.clear();
+      recorderRef.current = null;
       return;
     }
 
@@ -234,6 +377,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
       octaveTolerant: octaveTolerantRef.current,
     });
     scorerRef.current = scorer;
+    recorderRef.current?.clear();
+    recorderRef.current = new KaraokeSessionRecorder(payload.duration_s || track.duration_sec || 240);
     highwayRef.current?.resetVisualHistory();
 
     let cancelled = false;
@@ -247,8 +392,22 @@ export default function KaraokeStage({ track }: { track: Track }) {
     return () => {
       cancelled = true;
       engine.pause();
+      recorderRef.current?.clear();
+      recorderRef.current = null;
     };
-  }, [payload, stemLoadAttempt]);
+  }, [payload, stemLoadAttempt, track.duration_sec]);
+
+  // Default-on microphone: auto-activate as soon as a ready song finishes loading stems,
+  // unless the user explicitly turned the microphone off in this session.
+  useEffect(() => {
+    if (!payload || engineState.status !== "ready") return;
+    if (micUserDisabledRef.current) return;
+    if (micRef.current?.isActive()) return;
+    const attemptKey = `${payload.track_id}:${payload.prepared_at ?? "live"}`;
+    if (autoMicAttemptedTrackRef.current === attemptKey) return;
+    autoMicAttemptedTrackRef.current = attemptKey;
+    void startMic({ automatic: true });
+  }, [payload, engineState.status, startMic]);
 
   // Unified 60fps requestAnimationFrame loop driving Canvas, Lyrics `--p`, Scrubber & Score HUD.
   useEffect(() => {
@@ -288,6 +447,19 @@ export default function KaraokeStage({ track }: { track: Track }) {
       let evalResult;
       if (state.playing && micActiveRef.current) {
         evalResult = scorer.evaluateFrame(compensatedTime, sungMidi);
+        const activeNote =
+          evalResult.activeNoteIndex >= 0
+            ? payload.pitch.notes[evalResult.activeNoteIndex]
+            : null;
+        recorderRef.current?.recordTelemetryFrame({
+          t: compensatedTime,
+          sungMidi,
+          targetMidi: activeNote ? activeNote.midi : null,
+          clarity: freshMic ? sample.clarity : 0,
+          rms: sungRms,
+          hit: evalResult.hitNow,
+          delta: evalResult.comparison ? evalResult.comparison.signedError : null,
+        });
       } else {
         const activeNoteIndex = scorer.findActiveNoteIndex(t);
         evalResult = {
@@ -383,6 +555,13 @@ export default function KaraokeStage({ track }: { track: Track }) {
             lastNoteText = label;
           }
         }
+
+        const recordedSec = recorderRef.current?.getRecordedDurationSec() ?? 0;
+        if (recordedSec >= MIN_RECORDING_FOR_REVIEW_SEC) {
+          setRecordedTrackId((prev) =>
+            prev === trackIdRef.current ? prev : trackIdRef.current,
+          );
+        }
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -398,18 +577,33 @@ export default function KaraokeStage({ track }: { track: Track }) {
     const engine = engineRef.current;
     if (!engine || engine.getState().status !== "ready") return;
     setResultsState(null);
+    const willPlay = !engine.getState().playing;
+    if (
+      willPlay &&
+      !micUserDisabledRef.current &&
+      micRetryOnPlayRef.current &&
+      !micRef.current?.isActive()
+    ) {
+      micRetryOnPlayRef.current = false;
+      void startMic({ automatic: false });
+    }
     try {
       await engine.toggle();
     } catch (cause) {
       setMicError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, []);
+  }, [startMic]);
 
   const handleSeek = useCallback((seconds: number) => {
     const engine = engineRef.current;
     if (!engine || engine.getState().status !== "ready") return;
     setResultsState(null);
     scorerRef.current?.handleSeek(seconds);
+    recorderRef.current?.notifyPauseOrSeek();
+    if (seconds <= 0.15) {
+      recorderRef.current?.clear();
+      setRecordedTrackId(null);
+    }
     highwayRef.current?.resetVisualHistory();
     engine.seek(seconds);
   }, []);
@@ -419,36 +613,106 @@ export default function KaraokeStage({ track }: { track: Track }) {
     if (!engine || engine.getState().status !== "ready") return;
     setResultsState(null);
     scorerRef.current?.reset();
+    recorderRef.current?.clear();
+    setRecordedTrackId(null);
     highwayRef.current?.resetVisualHistory();
     engine.seek(0);
+    if (
+      !micUserDisabledRef.current &&
+      micRetryOnPlayRef.current &&
+      !micRef.current?.isActive()
+    ) {
+      micRetryOnPlayRef.current = false;
+      void startMic({ automatic: false });
+    }
     try {
       await engine.play();
     } catch (cause) {
       setMicError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, []);
+  }, [startMic]);
 
   const handleToggleMic = useCallback(async () => {
     const mic = micRef.current;
     if (!mic) return;
     setMicError(null);
     if (mic.isActive()) {
+      micUserDisabledRef.current = true;
+      micRetryOnPlayRef.current = false;
       mic.stop();
       setMicActive(false);
       return;
     }
-    setMicStarting(true);
-    try {
-      await mic.start();
-      setMicActive(true);
-    } catch (cause) {
-      setMicActive(false);
-      setMicError(
-        cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.",
-      );
-    } finally {
-      setMicStarting(false);
+    micUserDisabledRef.current = false;
+    await startMic({ automatic: false });
+  }, [startMic]);
+
+  const handleToggleHeadphoneMode = useCallback(async () => {
+    const next = !headphoneModeRef.current;
+    headphoneModeRef.current = next;
+    setHeadphoneMode(next);
+    if (micRef.current?.isActive()) {
+      await startMic({ echoCancellation: !next, automatic: false });
     }
+  }, [startMic]);
+
+  const handleOpenReview = useCallback(() => {
+    const engine = engineRef.current;
+    const recorder = recorderRef.current;
+    if (!payload || !recorder) return;
+    engine?.pause();
+    const recording = recorder.getAudioData();
+    if (!recording || recording.recordedSec < MIN_RECORDING_FOR_REVIEW_SEC) {
+      setMicError("Bitte singe mindestens 1,5 Sekunden mit aktivem Mikrofon für Aufnahme & Diagnose.");
+      return;
+    }
+    const telemetry = recorder.getTelemetry().slice();
+    const diagnostics = analyzeSessionRecording(
+      recording.samples,
+      recording.sampleRate,
+      telemetry,
+      payload.pitch,
+      latencyOffsetMsRef.current,
+    );
+    const scoreSnapshot = scorerRef.current?.getSnapshot() ?? {
+      score: 0,
+      accuracy: 0,
+      combo: 0,
+      multiplier: 1,
+      maxCombo: 0,
+      notesHit: 0,
+      notesPassed: 0,
+      totalNotes: payload.pitch.notes.length,
+      goldenHits: 0,
+      totalGolden: payload.pitch.notes.filter((n) => n.golden).length,
+      rating: "C",
+    };
+    setReviewModalState({
+      trackId: trackIdRef.current,
+      recording,
+      telemetry,
+      exportSamples: recorder.getExportSamples(),
+      buffers: engine?.getBuffers() ?? null,
+      diagnostics,
+      scoreSnapshot,
+    });
+  }, [payload]);
+
+  const handleApplyLatencyOffset = useCallback((offsetMs: number) => {
+    const clamped = Math.max(-300, Math.min(300, Math.round(offsetMs)));
+    setLatencyOffsetMs(clamped);
+    setReviewModalState((prev) =>
+      prev
+        ? {
+            ...prev,
+            diagnostics: {
+              ...prev.diagnostics,
+              currentLatencyMs: clamped,
+            },
+          }
+        : null,
+    );
+    toast.success(`Latenz-Offset auf ${clamped > 0 ? `+${clamped}` : clamped} ms gesetzt.`);
   }, []);
 
   const handleCalibrationTone = useCallback(async () => {
@@ -509,7 +773,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
   // Allow Space to toggle Karaoke playback while KaraokeStage is ready.
   useEffect(() => {
-    if (!payload || drawerOpen) return;
+    if (!payload || drawerOpen || reviewModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || target?.closest(INTERACTIVE_SELECTOR)) {
@@ -522,7 +786,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [payload, drawerOpen, handleTogglePlay]);
+  }, [payload, drawerOpen, reviewModal, handleTogglePlay]);
 
   const status = karaoke.status;
   const activeStepIdx = status ? stepIndexForStage(status.stage) : -1;
@@ -914,6 +1178,18 @@ export default function KaraokeStage({ track }: { track: Track }) {
         </div>
 
         <div className={styles.hudRight}>
+          {hasRecording && (
+            <button
+              type="button"
+              onClick={handleOpenReview}
+              className={styles.reviewBtn}
+              title="Aufnahme anhören, A/B-Vergleich & Mikrofon-Diagnose öffnen"
+            >
+              <StatusIcon width={14} height={14} />
+              Aufnahme &amp; Diagnose
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleToggleMic()}
@@ -958,6 +1234,29 @@ export default function KaraokeStage({ track }: { track: Track }) {
                   </button>
                 </div>
 
+                <div className={styles.popoverRowInline}>
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <QualityHighIcon width={13} height={13} className="text-accent" aria-hidden="true" />
+                      Kopfhörer-Modus
+                    </p>
+                    <p className={styles.popoverHint}>
+                      Deaktiviert Browser-Echo-Unterdrückung (AEC) – deutlich stabilere Tonhöhe &amp; sauberere Aufnahme mit Kopfhörern.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={headphoneMode}
+                    aria-label="Kopfhörer-Modus"
+                    onClick={() => void handleToggleHeadphoneMode()}
+                    disabled={micStarting}
+                    className={styles.toggleSwitch}
+                  >
+                    <span className={styles.toggleThumb} />
+                  </button>
+                </div>
+
                 <div className={styles.popoverRow}>
                   <div className={styles.popoverRowInline}>
                     <label htmlFor="karaoke-latency" className="text-xs font-semibold text-foreground">
@@ -970,8 +1269,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
                   <input
                     id="karaoke-latency"
                     type="range"
-                    min={-150}
-                    max={150}
+                    min={-300}
+                    max={300}
                     step={5}
                     value={latencyOffsetMs}
                     onChange={(e) => setLatencyOffsetMs(Number(e.target.value))}
@@ -993,6 +1292,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
                     type="button"
                     role="switch"
                     aria-checked={octaveTolerant}
+                    aria-label="Oktav-Toleranz"
                     onClick={() => setOctaveTolerant((v) => !v)}
                     className={styles.toggleSwitch}
                   >
@@ -1128,7 +1428,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
           <div className={styles.mixerGroup}>
             <div className={styles.sliderBlock}>
               <label htmlFor="karaoke-guide-vocals" className={styles.sliderLabel}>
-                Guide-Gesang
+                Guide-Gesang{engineState.instrumentalGain < 0.05 ? " (Solo)" : ""}
               </label>
               <input
                 id="karaoke-guide-vocals"
@@ -1147,14 +1447,26 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
             <div className={styles.presetGroup} role="group" aria-label="Guide-Gesang Voreinstellungen">
               {VOCAL_PRESETS.map((preset) => {
-                const active = Math.abs(engineState.vocalsGain - preset.value) < 0.03;
+                const active =
+                  Math.abs(engineState.vocalsGain - preset.vocals) < 0.03 &&
+                  Math.abs(engineState.instrumentalGain - preset.instrumental) < 0.05;
                 return (
                   <button
                     key={preset.label}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => engineRef.current?.setVocalsGain(preset.value)}
-                    className={styles.presetBtn}
+                    onClick={() => {
+                      engineRef.current?.setInstrumentalVolume(preset.instrumental);
+                      engineRef.current?.setVocalsGain(preset.vocals);
+                    }}
+                    title={
+                      preset.solo
+                        ? "Instrumental stummschalten und nur die isolierte BS-RoFormer-Gesangsspur anhören"
+                        : undefined
+                    }
+                    className={
+                      preset.solo ? `${styles.presetBtn} ${styles.presetBtnSolo}` : styles.presetBtn
+                    }
                   >
                     {preset.label}
                   </button>
@@ -1259,6 +1571,19 @@ export default function KaraokeStage({ track }: { track: Track }) {
             )}
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              {hasRecording && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultsState(null);
+                    handleOpenReview();
+                  }}
+                  className={styles.reviewBtn}
+                >
+                  <StatusIcon width={15} height={15} />
+                  Aufnahme &amp; Diagnose
+                </button>
+              )}
               {nextQueuedTrack ? (
                 <>
                   <button
@@ -1311,6 +1636,22 @@ export default function KaraokeStage({ track }: { track: Track }) {
             </div>
           </div>
         </div>
+      )}
+
+      {reviewModal && (
+        <SessionReviewModal
+          track={track}
+          recording={reviewModal.recording}
+          telemetry={reviewModal.telemetry}
+          exportSamples={reviewModal.exportSamples}
+          buffers={reviewModal.buffers}
+          diagnostics={reviewModal.diagnostics}
+          scoreSnapshot={reviewModal.scoreSnapshot}
+          latencyOffsetMs={latencyOffsetMs}
+          headphoneMode={headphoneMode}
+          onApplyLatencyOffset={handleApplyLatencyOffset}
+          onClose={() => setReviewModalState(null)}
+        />
       )}
 
       {queueDrawer}

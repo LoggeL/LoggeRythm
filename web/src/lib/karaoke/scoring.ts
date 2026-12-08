@@ -106,6 +106,111 @@ export function semitoneError(
   return { signed, abs: Math.abs(signed) };
 }
 
+export const OCTAVE_SILENCE_RESET_SEC = 2.0;
+export const OCTAVE_HYSTERESIS_BAND_ST = 8.5;
+export const OCTAVE_HYSTERESIS_FRAMES = 12;
+
+export interface OctaveDisplayState {
+  shift: number | null;
+  outOfRangeFrames: number;
+  outOfRangeDir: -1 | 0 | 1;
+  lastVoicedWallSec: number | null;
+}
+
+export function createOctaveDisplayState(): OctaveDisplayState {
+  return {
+    shift: null,
+    outOfRangeFrames: 0,
+    outOfRangeDir: 0,
+    lastVoicedWallSec: null,
+  };
+}
+
+/**
+ * Persistent hysteresis octave shift for PitchHighway display.
+ *
+ * Unlike per-frame `foldMidiNearTarget`, this initializes `shift` once against
+ * the song's `medianMidi` (or after > 2.0s silence) and keeps `sungMidi + shift`
+ * fixed across note changes. It only steps by ±12 semitones if the displayed
+ * note stays outside `[activeTargetMidi - 8.5, activeTargetMidi + 8.5]` for at
+ * least 12 consecutive frames (~200 ms), completely eliminating ±12/±24 st
+ * visual teleporting.
+ */
+export function resolveDisplayOctaveMidi(
+  state: OctaveDisplayState,
+  sungMidi: number | null,
+  activeTargetMidi: number,
+  songMedianMidi: number,
+  wallSec: number,
+  octaveTolerant: boolean,
+): number | null {
+  if (sungMidi === null || !Number.isFinite(sungMidi)) {
+    state.outOfRangeFrames = 0;
+    state.outOfRangeDir = 0;
+    return null;
+  }
+
+  if (!octaveTolerant) {
+    state.shift = null;
+    state.outOfRangeFrames = 0;
+    state.outOfRangeDir = 0;
+    state.lastVoicedWallSec = wallSec;
+    return sungMidi;
+  }
+
+  const silenceReset =
+    state.lastVoicedWallSec !== null &&
+    (wallSec - state.lastVoicedWallSec > OCTAVE_SILENCE_RESET_SEC ||
+      wallSec < state.lastVoicedWallSec - 0.5);
+
+  if (state.shift === null || silenceReset) {
+    const anchor =
+      Number.isFinite(songMedianMidi) && songMedianMidi > 0 ? songMedianMidi : activeTargetMidi;
+    state.shift = Number.isFinite(anchor) ? Math.round((anchor - sungMidi) / 12) * 12 : 0;
+    state.outOfRangeFrames = 0;
+    state.outOfRangeDir = 0;
+  }
+
+  state.lastVoicedWallSec = wallSec;
+
+  let displayMidi = sungMidi + state.shift;
+
+  if (Number.isFinite(activeTargetMidi)) {
+    if (displayMidi > activeTargetMidi + OCTAVE_HYSTERESIS_BAND_ST) {
+      if (state.outOfRangeDir === -1) {
+        state.outOfRangeFrames += 1;
+      } else {
+        state.outOfRangeDir = -1;
+        state.outOfRangeFrames = 1;
+      }
+      if (state.outOfRangeFrames >= OCTAVE_HYSTERESIS_FRAMES) {
+        state.shift -= 12;
+        state.outOfRangeFrames = 0;
+        state.outOfRangeDir = 0;
+        displayMidi = sungMidi + state.shift;
+      }
+    } else if (displayMidi < activeTargetMidi - OCTAVE_HYSTERESIS_BAND_ST) {
+      if (state.outOfRangeDir === 1) {
+        state.outOfRangeFrames += 1;
+      } else {
+        state.outOfRangeDir = 1;
+        state.outOfRangeFrames = 1;
+      }
+      if (state.outOfRangeFrames >= OCTAVE_HYSTERESIS_FRAMES) {
+        state.shift += 12;
+        state.outOfRangeFrames = 0;
+        state.outOfRangeDir = 0;
+        displayMidi = sungMidi + state.shift;
+      }
+    } else {
+      state.outOfRangeFrames = 0;
+      state.outOfRangeDir = 0;
+    }
+  }
+
+  return displayMidi;
+}
+
 export function classifyPitchHit(
   sungMidi: number,
   targetMidi: number,

@@ -1,0 +1,622 @@
+/**
+ * Pure, unit-testable client-side Karaoke session recorder, WAV encoder, and
+ * acoustic/pitch/latency diagnostics engine.
+ *
+ * Captures bright raw mono microphone PCM chunks onto a song-aligned Float32
+ * timeline (phase-locked across continuous playback and cleanly re-anchored on
+ * pauses/seeks), plus compact per-frame pitch telemetry.
+ */
+
+import type { KaraokePitchData } from "@/types";
+
+export interface SessionTelemetryFrame {
+  t: number;
+  sungMidi: number | null;
+  targetMidi: number | null;
+  clarity: number;
+  rms: number;
+  hit: boolean;
+  delta: number | null;
+}
+
+export interface SessionAudioRecording {
+  samples: Float32Array;
+  sampleRate: number;
+  durationSec: number;
+  recordedSec: number;
+  firstRecordedSec: number;
+  lastRecordedSec: number;
+}
+
+export type MicHealthStatus = "gut" | "leise" | "verrauscht" | "uebersteuert";
+
+export interface SessionDiagnostics {
+  peakDbfs: number;
+  rmsDbfs: number;
+  noiseFloorDbfs: number;
+  snrDb: number;
+  clippingPercent: number;
+  micHealth: MicHealthStatus;
+  micSummary: string;
+  voicedFrames: number;
+  medianJumpSt: number;
+  largeJumpCount: number;
+  meanSignedErrorSt: number;
+  octaveSpread: number;
+  estimatedOffsetMs: number;
+  offsetConfidence: number;
+  currentLatencyMs: number;
+  recommendations: string[];
+}
+
+const MAX_TIMELINE_SEC = 900; // 15 min hard cap
+const MAX_TELEMETRY_FRAMES = 45_000; // ~12.5 min at 60fps
+const BUCKET_SEC = 0.1; // 100 ms buckets for unique recorded-duration tracking
+const CONTINUOUS_DRIFT_TOLERANCE_SEC = 0.08;
+const ANALYSIS_BIN_SEC = 0.02; // 20 ms envelope bins
+const MAX_LAG_MS = 300;
+const MAX_LAG_BINS = Math.round(MAX_LAG_MS / (ANALYSIS_BIN_SEC * 1000)); // 15 bins
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function toDbfs(amplitude: number): number {
+  if (!Number.isFinite(amplitude) || amplitude <= 1e-5) return -100;
+  return 20 * Math.log10(amplitude);
+}
+
+function percentileSorted(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0];
+  const idx = clamp(p, 0, 1) * (sorted.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sorted[lo];
+  const frac = idx - lo;
+  return sorted[lo] * (1 - frac) + sorted[hi] * frac;
+}
+
+function linearResample(
+  input: Float32Array,
+  fromRate: number,
+  toRate: number,
+  targetLength: number,
+): Float32Array {
+  const out = new Float32Array(targetLength);
+  const ratio = fromRate / toRate;
+  const maxSrc = input.length - 1;
+  if (maxSrc <= 0) return out;
+  for (let i = 0; i < targetLength; i += 1) {
+    const srcPos = i * ratio;
+    const idx0 = Math.floor(srcPos);
+    if (idx0 >= maxSrc) break;
+    const frac = srcPos - idx0;
+    out[i] = input[idx0] * (1 - frac) + input[idx0 + 1] * frac;
+  }
+  return out;
+}
+
+export class KaraokeSessionRecorder {
+  private readonly durationSec: number;
+  private sampleRate = 0;
+  private timeline: Float32Array | null = null;
+  private recordedBuckets: Uint8Array;
+  private recordedBucketCount = 0;
+  private firstBucket = -1;
+  private lastBucket = -1;
+  private cursorSample: number | null = null;
+  private telemetry: SessionTelemetryFrame[] = [];
+
+  constructor(durationSec: number) {
+    const safeDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 60;
+    this.durationSec = clamp(Math.ceil(safeDur + 2), 10, MAX_TIMELINE_SEC);
+    this.recordedBuckets = new Uint8Array(Math.ceil(this.durationSec / BUCKET_SEC) + 1);
+  }
+
+  private ensureTimeline(sampleRate: number): Float32Array {
+    const targetLen = Math.max(1, Math.round(this.durationSec * sampleRate));
+    if (!this.timeline) {
+      this.sampleRate = sampleRate;
+      this.timeline = new Float32Array(targetLen);
+      return this.timeline;
+    }
+    if (this.sampleRate !== sampleRate) {
+      const oldRate = this.sampleRate;
+      this.timeline = linearResample(this.timeline, oldRate, sampleRate, targetLen);
+      this.sampleRate = sampleRate;
+      this.cursorSample = null;
+    }
+    return this.timeline;
+  }
+
+  /**
+   * Append a raw mono PCM chunk ending at `songTimeSec` on the song timeline.
+   * Continuous uninterrupted playback stays phase-locked sample-for-sample
+   * (zero clicks); pauses or seeks > 80 ms re-anchor cleanly.
+   */
+  appendAudioChunk(samples: Float32Array, sampleRate: number, songTimeSec: number): void {
+    if (
+      samples.length === 0 ||
+      !Number.isFinite(sampleRate) ||
+      sampleRate <= 0 ||
+      !Number.isFinite(songTimeSec)
+    ) {
+      return;
+    }
+
+    const timeline = this.ensureTimeline(sampleRate);
+    const chunkDurSec = samples.length / sampleRate;
+    const nominalStartSample = Math.round((songTimeSec - chunkDurSec) * sampleRate);
+    const driftSamples = Math.round(CONTINUOUS_DRIFT_TOLERANCE_SEC * sampleRate);
+
+    let startIdx: number;
+    if (
+      this.cursorSample !== null &&
+      Math.abs(nominalStartSample - this.cursorSample) <= driftSamples
+    ) {
+      startIdx = this.cursorSample;
+    } else {
+      startIdx = nominalStartSample;
+    }
+
+    const writeStart = Math.max(0, startIdx);
+    const writeEnd = Math.min(timeline.length, startIdx + samples.length);
+    if (writeEnd > writeStart) {
+      const srcOffset = writeStart - startIdx;
+      const copyLen = writeEnd - writeStart;
+      timeline.set(samples.subarray(srcOffset, srcOffset + copyLen), writeStart);
+
+      const bStart = clamp(
+        Math.floor(writeStart / sampleRate / BUCKET_SEC),
+        0,
+        this.recordedBuckets.length - 1,
+      );
+      const bEnd = clamp(
+        Math.floor((writeEnd - 1) / sampleRate / BUCKET_SEC),
+        0,
+        this.recordedBuckets.length - 1,
+      );
+      for (let b = bStart; b <= bEnd; b += 1) {
+        if (this.recordedBuckets[b] === 0) {
+          this.recordedBuckets[b] = 1;
+          this.recordedBucketCount += 1;
+        }
+      }
+      if (this.firstBucket < 0 || bStart < this.firstBucket) this.firstBucket = bStart;
+      if (bEnd > this.lastBucket) this.lastBucket = bEnd;
+    }
+
+    this.cursorSample = startIdx + samples.length;
+  }
+
+  /** Call on playback pause or seek so the next chunk re-anchors cleanly. */
+  notifyPauseOrSeek(): void {
+    this.cursorSample = null;
+  }
+
+  recordTelemetryFrame(frame: SessionTelemetryFrame): void {
+    if (this.telemetry.length >= MAX_TELEMETRY_FRAMES) return;
+    this.telemetry.push(frame);
+  }
+
+  getRecordedDurationSec(): number {
+    return this.recordedBucketCount * BUCKET_SEC;
+  }
+
+  getTelemetry(): readonly SessionTelemetryFrame[] {
+    return this.telemetry;
+  }
+
+  getAudioData(): SessionAudioRecording | null {
+    if (!this.timeline || this.sampleRate <= 0 || this.recordedBucketCount === 0) {
+      return null;
+    }
+    const firstRecordedSec = Math.max(0, this.firstBucket * BUCKET_SEC);
+    const lastRecordedSec = Math.min(this.durationSec, (this.lastBucket + 1) * BUCKET_SEC);
+    return {
+      samples: this.timeline,
+      sampleRate: this.sampleRate,
+      durationSec: this.durationSec,
+      recordedSec: this.getRecordedDurationSec(),
+      firstRecordedSec,
+      lastRecordedSec,
+    };
+  }
+
+  /** Return a slice from t=0 through `lastRecordedSec + 0.5s` for compact aligned WAV exports. */
+  getExportSamples(): { samples: Float32Array; sampleRate: number } | null {
+    const audio = this.getAudioData();
+    if (!audio) return null;
+    const endSample = Math.min(
+      audio.samples.length,
+      Math.max(1, Math.ceil((audio.lastRecordedSec + 0.5) * audio.sampleRate)),
+    );
+    return {
+      samples: audio.samples.subarray(0, endSample),
+      sampleRate: audio.sampleRate,
+    };
+  }
+
+  clear(): void {
+    this.timeline = null;
+    this.sampleRate = 0;
+    this.recordedBuckets.fill(0);
+    this.recordedBucketCount = 0;
+    this.firstBucket = -1;
+    this.lastBucket = -1;
+    this.cursorSample = null;
+    this.telemetry = [];
+  }
+}
+
+/**
+ * Encode mono Float32 PCM samples into canonical 16-bit PCM RIFF/WAVE bytes.
+ */
+export function encodeMonoWavBytes(
+  samples: Float32Array,
+  sampleRate: number,
+): Uint8Array<ArrayBuffer> {
+  const safeRate = Math.max(8000, Math.round(Number.isFinite(sampleRate) ? sampleRate : 48_000));
+  const numSamples = samples.length;
+  const dataBytes = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM fmt chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, 1, true); // NumChannels = 1 (mono)
+  view.setUint32(24, safeRate, true); // SampleRate
+  view.setUint32(28, safeRate * 2, true); // ByteRate = SampleRate * NumChannels * Bits/8
+  view.setUint16(32, 2, true); // BlockAlign = NumChannels * Bits/8
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i += 1) {
+    const raw = samples[i];
+    const s = Number.isFinite(raw) ? clamp(raw, -1, 1) : 0;
+    const pcm = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
+    view.setInt16(offset, pcm, true);
+    offset += 2;
+  }
+
+  return new Uint8Array(buffer);
+}
+
+/**
+ * Encode mono Float32 PCM samples into a downloadable 16-bit PCM WAV Blob.
+ */
+export function encodeMonoWav(samples: Float32Array, sampleRate: number): Blob {
+  const bytes = encodeMonoWavBytes(samples, sampleRate);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
+/**
+ * Analyze a recorded Karaoke session for microphone acoustic health (peak, RMS,
+ * noise floor, SNR, clipping), pitch stability (median jump, large jumps, signed
+ * pitch bias, octave spread), and estimated round-trip timing/latency offset via
+ * 20 ms envelope cross-correlation against `pitchData.notes` over `[-300, +300] ms`.
+ */
+export function analyzeSessionRecording(
+  samples: Float32Array,
+  sampleRate: number,
+  telemetry: readonly SessionTelemetryFrame[],
+  pitchData: KaraokePitchData,
+  currentLatencyMs: number,
+): SessionDiagnostics {
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48_000;
+  const binSamples = Math.max(1, Math.round(safeRate * ANALYSIS_BIN_SEC));
+  const numBins = Math.floor(samples.length / binSamples);
+
+  const binRms = new Float32Array(numBins);
+  const activeBinRms: number[] = [];
+  let firstActiveBin = -1;
+  let lastActiveBin = -1;
+  let peakAbs = 0;
+  let clippedSamples = 0;
+  let activeSampleCount = 0;
+
+  for (let b = 0; b < numBins; b += 1) {
+    const start = b * binSamples;
+    const end = start + binSamples;
+    let sumSq = 0;
+    let binMax = 0;
+    let binClip = 0;
+    for (let i = start; i < end; i += 1) {
+      const s = samples[i];
+      const abs = Math.abs(s);
+      if (abs > binMax) binMax = abs;
+      if (abs >= 0.99) binClip += 1;
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / binSamples);
+    binRms[b] = rms;
+    if (binMax > 0) {
+      if (firstActiveBin < 0) firstActiveBin = b;
+      lastActiveBin = b;
+      activeBinRms.push(rms);
+      if (binMax > peakAbs) peakAbs = binMax;
+      clippedSamples += binClip;
+      activeSampleCount += binSamples;
+    }
+  }
+
+  // ---- Pitch stability telemetry -----------------------------------------
+  let voicedFrames = 0;
+  const voicedMidis: number[] = [];
+  const jumps: number[] = [];
+  const signedDeltas: number[] = [];
+  const unvoicedTelemetryRms: number[] = [];
+
+  for (let i = 0; i < telemetry.length; i += 1) {
+    const cur = telemetry[i];
+    if (cur.sungMidi !== null && Number.isFinite(cur.sungMidi)) {
+      voicedFrames += 1;
+      voicedMidis.push(cur.sungMidi);
+      if (cur.targetMidi !== null && cur.delta !== null && Number.isFinite(cur.delta)) {
+        signedDeltas.push(cur.delta);
+      }
+      if (i > 0) {
+        const prev = telemetry[i - 1];
+        if (
+          prev.sungMidi !== null &&
+          Number.isFinite(prev.sungMidi) &&
+          cur.t >= prev.t &&
+          cur.t - prev.t <= 0.15
+        ) {
+          jumps.push(Math.abs(cur.sungMidi - prev.sungMidi));
+        }
+      }
+    } else if (cur.rms > 0 && Number.isFinite(cur.rms)) {
+      unvoicedTelemetryRms.push(cur.rms);
+    }
+  }
+
+  const sortedJumps = jumps.slice().sort((a, b) => a - b);
+  const medianJumpSt = percentileSorted(sortedJumps, 0.5);
+  let largeJumpCount = 0;
+  for (let i = 0; i < jumps.length; i += 1) {
+    if (jumps[i] > 7) largeJumpCount += 1;
+  }
+
+  let meanSignedErrorSt = 0;
+  if (signedDeltas.length > 0) {
+    let sum = 0;
+    for (let i = 0; i < signedDeltas.length; i += 1) sum += signedDeltas[i];
+    meanSignedErrorSt = sum / signedDeltas.length;
+  }
+
+  const sortedMidis = voicedMidis.slice().sort((a, b) => a - b);
+  const octaveSpread =
+    sortedMidis.length >= 2
+      ? (percentileSorted(sortedMidis, 0.95) - percentileSorted(sortedMidis, 0.05)) / 12
+      : 0;
+
+  // ---- Microphone acoustic health ----------------------------------------
+  let peakDbfs = -100;
+  let rmsDbfs = -100;
+  let noiseFloorDbfs = -100;
+  let snrDb = 0;
+  let clippingPercent = 0;
+  let micHealth: MicHealthStatus = "leise";
+  let p15Rms = 0;
+  let p85Rms = 0;
+
+  if (activeBinRms.length > 0 && activeSampleCount > 0) {
+    const sortedRms = activeBinRms.slice().sort((a, b) => a - b);
+    p15Rms = percentileSorted(sortedRms, 0.15);
+    p85Rms = percentileSorted(sortedRms, 0.85);
+
+    // Top 30% loudest frames represent active vocal signal energy.
+    const topStart = Math.floor(sortedRms.length * 0.7);
+    let topSqSum = 0;
+    const topCount = Math.max(1, sortedRms.length - topStart);
+    for (let i = topStart; i < sortedRms.length; i += 1) {
+      topSqSum += sortedRms[i] * sortedRms[i];
+    }
+    const signalRms = Math.sqrt(topSqSum / topCount);
+
+    let noiseRms = p15Rms;
+    const continuousWithoutPauses =
+      voicedFrames > 0 && p85Rms > 0 && p15Rms / p85Rms > 0.82 && unvoicedTelemetryRms.length === 0;
+    if (p85Rms > 0 && p15Rms / p85Rms > 0.72 && unvoicedTelemetryRms.length >= 5) {
+      const sortedUnvoiced = unvoicedTelemetryRms.slice().sort((a, b) => a - b);
+      noiseRms = Math.min(noiseRms, percentileSorted(sortedUnvoiced, 0.5));
+    }
+
+    peakDbfs = toDbfs(peakAbs);
+    rmsDbfs = toDbfs(signalRms);
+    noiseFloorDbfs = continuousWithoutPauses ? Math.min(-48, rmsDbfs - 24) : toDbfs(noiseRms);
+    snrDb = Math.max(0, rmsDbfs - noiseFloorDbfs);
+    clippingPercent = (clippedSamples / activeSampleCount) * 100;
+
+    if (clippingPercent >= 0.25 || (peakDbfs >= -0.15 && clippingPercent >= 0.05)) {
+      micHealth = "uebersteuert";
+    } else if (peakDbfs < -26 || rmsDbfs < -36) {
+      micHealth = "leise";
+    } else if (
+      !continuousWithoutPauses &&
+      ((snrDb < 11 && noiseFloorDbfs > -42) || noiseFloorDbfs > -26)
+    ) {
+      micHealth = "verrauscht";
+    } else {
+      micHealth = "gut";
+    }
+  }
+
+  // ---- Latency / Timing Cross-Correlation over [-300 ms, +300 ms] --------
+  let estimatedOffsetMs = 0;
+  let offsetConfidence = 0;
+
+  if (firstActiveBin >= 0 && lastActiveBin > firstActiveBin + 10 && pitchData.notes.length > 0) {
+    const evalStart = Math.max(0, firstActiveBin - MAX_LAG_BINS);
+    const evalEnd = Math.min(numBins - 1, lastActiveBin + MAX_LAG_BINS);
+    const evalLen = evalEnd - evalStart + 1;
+
+    if (evalLen > MAX_LAG_BINS * 2) {
+      // Build 20 ms binary reference voiced mask from pitchData.notes.
+      const refMask = new Float32Array(numBins);
+      for (let n = 0; n < pitchData.notes.length; n += 1) {
+        const note = pitchData.notes[n];
+        const b0 = clamp(Math.floor(note.start / ANALYSIS_BIN_SEC), 0, numBins - 1);
+        const b1 = clamp(Math.ceil(note.end / ANALYSIS_BIN_SEC) - 1, 0, numBins - 1);
+        for (let b = b0; b <= b1; b += 1) {
+          refMask[b] = 1;
+        }
+      }
+
+      // Soft-threshold recorded RMS envelope into [0, 1] voice activity.
+      const envNorm = new Float32Array(numBins);
+      const floor = Math.max(0.004, p15Rms * 1.35);
+      const span = Math.max(0.01, p85Rms - floor);
+      for (let b = 0; b < numBins; b += 1) {
+        envNorm[b] = clamp((binRms[b] - floor) / span, 0, 1);
+      }
+
+      let refSum = 0;
+      let refActiveBins = 0;
+      for (let b = evalStart; b <= evalEnd; b += 1) {
+        refSum += refMask[b];
+        if (refMask[b] > 0.5) refActiveBins += 1;
+      }
+      const refMean = refSum / evalLen;
+      let refVar = 0;
+      for (let b = evalStart; b <= evalEnd; b += 1) {
+        const d = refMask[b] - refMean;
+        refVar += d * d;
+      }
+
+      if (refActiveBins >= 15 && refVar > 1e-6) {
+        const lagCount = MAX_LAG_BINS * 2 + 1;
+        const corrs = new Float64Array(lagCount);
+        let bestIdx = MAX_LAG_BINS;
+        let bestR = -Infinity;
+
+        for (let lagIdx = 0; lagIdx < lagCount; lagIdx += 1) {
+          const lag = lagIdx - MAX_LAG_BINS;
+          let envSum = 0;
+          for (let b = evalStart; b <= evalEnd; b += 1) {
+            const j = b + lag;
+            envSum += j >= 0 && j < numBins ? envNorm[j] : 0;
+          }
+          const envMean = envSum / evalLen;
+
+          let cov = 0;
+          let envVar = 0;
+          for (let b = evalStart; b <= evalEnd; b += 1) {
+            const j = b + lag;
+            const e = (j >= 0 && j < numBins ? envNorm[j] : 0) - envMean;
+            const r = refMask[b] - refMean;
+            cov += r * e;
+            envVar += e * e;
+          }
+          const denom = Math.sqrt(refVar * envVar);
+          const corr = denom > 1e-9 ? cov / denom : 0;
+          corrs[lagIdx] = corr;
+          if (corr > bestR) {
+            bestR = corr;
+            bestIdx = lagIdx;
+          }
+        }
+
+        const sortedCorrs = Array.from(corrs).sort((a, b) => a - b);
+        const medianR = percentileSorted(sortedCorrs, 0.5);
+
+        if (bestR > 0.18) {
+          let subShift = 0;
+          if (bestIdx > 0 && bestIdx < lagCount - 1) {
+            const y0 = corrs[bestIdx - 1];
+            const y1 = corrs[bestIdx];
+            const y2 = corrs[bestIdx + 1];
+            const denom = y0 - 2 * y1 + y2;
+            if (denom < -1e-9) {
+              subShift = clamp((0.5 * (y0 - y2)) / denom, -0.5, 0.5);
+            }
+          }
+          const refinedLagBins = bestIdx - MAX_LAG_BINS + subShift;
+          estimatedOffsetMs = clamp(Math.round(refinedLagBins * ANALYSIS_BIN_SEC * 1000), -MAX_LAG_MS, MAX_LAG_MS);
+          const prominence = Math.max(0, bestR - Math.max(0, medianR));
+          offsetConfidence = clamp(bestR * 0.65 + Math.min(1, prominence * 2.2) * 0.35, 0, 1);
+        }
+      }
+    }
+  }
+
+  // ---- German human-readable summary & actionable recommendations --------
+  let micSummary: string;
+  const recommendations: string[] = [];
+
+  switch (micHealth) {
+    case "uebersteuert":
+      micSummary = "Mikrofon übersteuert (Clipping erkannt).";
+      recommendations.push(
+        "Senke den Mikrofon-Eingangspegel im System oder singe etwas weiter vom Mikrofon entfernt.",
+      );
+      break;
+    case "leise":
+      micSummary = "Eingangssignal ist sehr leise.";
+      recommendations.push(
+        "Erhöhe den Mikrofon-Pegel im Betriebssystem oder gehe näher ans Mikrofon.",
+      );
+      break;
+    case "verrauscht":
+      micSummary = "Starke Hintergrundgeräusche oder Lautsprecher-Übersprechen erkannt.";
+      recommendations.push(
+        "Nutze Kopfhörer und aktiviere den Kopfhörer-Modus in der Kalibrierung für deutlich sauberere Tonhöhen.",
+      );
+      break;
+    default:
+      micSummary = "Sauberer Mikrofon-Pegel mit gutem Rauschabstand.";
+      break;
+  }
+
+  if (largeJumpCount >= 8) {
+    recommendations.push(
+      `Es gab ${largeJumpCount} größere Tonhöhensprünge (>7 Halbtöne) – mit Kopfhörern & aktiviertem Kopfhörer-Modus stabilisiert sich die Erkennung spürbar.`,
+    );
+  }
+  if (offsetConfidence >= 0.35 && Math.abs(estimatedOffsetMs - currentLatencyMs) >= 25) {
+    const sign = estimatedOffsetMs > 0 ? "+" : "";
+    recommendations.push(
+      `Geschätzter Latenz-Offset liegt bei ${sign}${estimatedOffsetMs} ms (aktuell ${currentLatencyMs > 0 ? "+" : ""}${currentLatencyMs} ms) – direkt per Klick übernehmbar.`,
+    );
+  }
+  if (Math.abs(meanSignedErrorSt) >= 0.7 && signedDeltas.length >= 20) {
+    recommendations.push(
+      meanSignedErrorSt > 0
+        ? `Deine Stimme lag im Schnitt ${meanSignedErrorSt.toFixed(1)} Halbtöne über der Referenz.`
+        : `Deine Stimme lag im Schnitt ${Math.abs(meanSignedErrorSt).toFixed(1)} Halbtöne unter der Referenz.`,
+    );
+  }
+
+  return {
+    peakDbfs: Math.round(peakDbfs * 10) / 10,
+    rmsDbfs: Math.round(rmsDbfs * 10) / 10,
+    noiseFloorDbfs: Math.round(noiseFloorDbfs * 10) / 10,
+    snrDb: Math.round(snrDb * 10) / 10,
+    clippingPercent: Math.round(clippingPercent * 100) / 100,
+    micHealth,
+    micSummary,
+    voicedFrames,
+    medianJumpSt: Math.round(medianJumpSt * 100) / 100,
+    largeJumpCount,
+    meanSignedErrorSt: Math.round(meanSignedErrorSt * 100) / 100,
+    octaveSpread: Math.round(octaveSpread * 100) / 100,
+    estimatedOffsetMs,
+    offsetConfidence: Math.round(offsetConfidence * 100) / 100,
+    currentLatencyMs,
+    recommendations,
+  };
+}

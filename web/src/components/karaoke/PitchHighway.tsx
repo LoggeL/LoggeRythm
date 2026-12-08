@@ -2,7 +2,14 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { KaraokePitchData } from "@/types";
-import { midiToNoteName, type KaraokeScorer, type PitchComparison } from "@/lib/karaoke/scoring";
+import {
+  createOctaveDisplayState,
+  midiToNoteName,
+  resolveDisplayOctaveMidi,
+  type KaraokeScorer,
+  type OctaveDisplayState,
+  type PitchComparison,
+} from "@/lib/karaoke/scoring";
 import styles from "./karaoke.module.css";
 
 export interface PitchHighwayFrame {
@@ -67,11 +74,6 @@ const CALLOUT_POOL_SIZE = 10;
 const COUNTDOWN_MIN_GAP_SEC = 2.5;
 const COUNTDOWN_WINDOW_SEC = 3.0;
 
-function foldMidiNearTarget(midi: number, anchorMidi: number): number {
-  const diff = ((((midi - anchorMidi + 6) % 12) + 12) % 12) - 6;
-  return anchorMidi + diff;
-}
-
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -111,6 +113,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
     });
     const lastDrawMsRef = useRef(0);
     const ribbonRef = useRef<RibbonPoint[]>([]);
+    const displayOctaveShiftRef = useRef<OctaveDisplayState>(createOctaveDisplayState());
     const particlesRef = useRef<HitParticle[]>(
       Array.from({ length: PARTICLE_POOL_SIZE }, () => ({
         x: 0,
@@ -152,6 +155,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         maxMidi: Math.max(pitch.max_midi + 2, pitch.median_midi + 7),
       };
       ribbonRef.current = [];
+      displayOctaveShiftRef.current = createOctaveDisplayState();
       for (const p of particlesRef.current) p.life = 0;
       for (const c of calloutsRef.current) c.life = 0;
       lastProgressRef.current = {
@@ -189,6 +193,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
       () => ({
         resetVisualHistory() {
           ribbonRef.current = [];
+          displayOctaveShiftRef.current = createOctaveDisplayState();
           for (const p of particlesRef.current) p.life = 0;
           for (const c of calloutsRef.current) c.life = 0;
           lastProgressRef.current = {
@@ -646,17 +651,19 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             }
           }
 
-          // 6. Live Sung Pitch Ribbon (octave-folded near reference melody when octaveTolerant is ON)
+          // 6. Live Sung Pitch Ribbon (persistent hysteresis octave shift when octaveTolerant is ON)
           const ribbon = ribbonRef.current;
           const activeTargetMidi =
             frame.activeNoteIndex >= 0 ? notes[frame.activeNoteIndex].midi : nearestAnchorMidi;
 
-          const displaySungMidi =
-            frame.micActive && frame.sungMidi !== null
-              ? frame.octaveTolerant
-                ? foldMidiNearTarget(frame.sungMidi, activeTargetMidi)
-                : frame.sungMidi
-              : null;
+          const displaySungMidi = resolveDisplayOctaveMidi(
+            displayOctaveShiftRef.current,
+            frame.micActive ? frame.sungMidi : null,
+            activeTargetMidi,
+            data.median_midi || nearestAnchorMidi,
+            nowMs / 1000,
+            frame.octaveTolerant,
+          );
 
           if (frame.playing) {
             ribbon.push({

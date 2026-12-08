@@ -194,6 +194,18 @@ export class KaraokeStemEngine {
   }
 
   /**
+   * Expose decoded Web Audio buffers once stems are loaded (used by the
+   * synchronized SessionReviewModal A/B player without re-fetching stems).
+   */
+  getBuffers(): { instrumental: AudioBuffer; vocals: AudioBuffer } | null {
+    if (!this.instBuffer || !this.vocalsBuffer) return null;
+    return {
+      instrumental: this.instBuffer,
+      vocals: this.vocalsBuffer,
+    };
+  }
+
+  /**
    * Zero-allocation hardware-accurate playhead read for 60fps requestAnimationFrame loops.
    * Compensates for `AudioContext.outputLatency` when exposed by the browser.
    */
@@ -420,6 +432,11 @@ export class KaraokeStemEngine {
       this.instGain.gain.setTargetAtTime(clamped, this.ctx.currentTime, GAIN_TIME_CONSTANT_SEC);
     }
     this.emitState();
+  }
+
+  /** Alias for `setInstrumentalGain` with click-free `setTargetAtTime` ramping. */
+  setInstrumentalVolume(level: number): void {
+    this.setInstrumentalGain(level);
   }
 
   setMasterVolume(level: number): void {
