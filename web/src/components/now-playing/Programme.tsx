@@ -6,6 +6,7 @@ import { formatTime } from "@/lib/format";
 import { hiResCover } from "@/lib/cover";
 import ArtistLinks from "@/components/ArtistLinks";
 import CacheMarker from "@/components/CacheMarker";
+import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import TrackContext from "@/components/TrackContext";
 import TrackTitle from "@/components/TrackTitle";
 import Cover from "@/components/ui/Cover";
@@ -115,6 +116,7 @@ function Byline({ track, onNavigate }: { track: Track; onNavigate: () => void })
         </span>
       )}
       <CacheMarker trackId={track.id} />
+      <KaraokeMarker track={track} />
       <ArtistLinks track={track} onNavigate={onNavigate} className={styles.actArtist} linkClassName="hover:underline" />
     </>
   );

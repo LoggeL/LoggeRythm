@@ -17,7 +17,6 @@ import PwaBanner from "@/components/PwaBanner";
 import QueueSidebar from "@/components/QueueSidebar";
 import CommandPalette from "@/components/CommandPalette";
 import AddToPlaylistModal from "@/components/AddToPlaylistModal";
-import SendToFriendModal from "@/components/social/SendToFriendModal";
 import SaveAsPlaylistModal from "@/components/SaveAsPlaylistModal";
 import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
 import Lyrics from "@/components/Lyrics";
@@ -30,6 +29,7 @@ import { ApiError } from "@/lib/api";
 import { hasOfflineDownloadsSnapshot } from "@/lib/offlineDownloads";
 import { useMe } from "@/hooks/useAuth";
 import { ImportJobWatcher } from "@/hooks/useImportJobs";
+import { KaraokeQueueWatcher } from "@/hooks/useKaraokeQueueSync";
 import { useAmbientColor } from "@/hooks/useAmbientColor";
 import { SearchProvider } from "@/hooks/useSearchNavigation";
 import { PageTransition, usePageMotion, useTraversalMorph } from "@/components/motion/Morph";
@@ -207,7 +207,6 @@ function Workspace({ children }: { children: React.ReactNode }) {
           <MobileNav />
           <CommandPalette />
           <AddToPlaylistModal />
-          <SendToFriendModal />
           <SaveAsPlaylistModal />
           <DeviceSelectorHost />
           <SleepTimerHost />
@@ -215,6 +214,7 @@ function Workspace({ children }: { children: React.ReactNode }) {
           <KeyboardShortcutsModal />
           <Toaster />
           <ImportJobWatcher />
+          <KaraokeQueueWatcher />
         </div>
       </SearchProvider>
     </Suspense>

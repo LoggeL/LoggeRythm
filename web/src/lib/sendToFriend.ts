@@ -1,16 +1,8 @@
-import type { Track } from "@/types";
-
 /**
- * "An Freund:in senden" and the "Gesendet an dich" inbox: wire decoders and
- * request building. Same API as the Android app (`/api/me/friends`,
- * `/api/users/{id}/follow`, `/api/inbox`). Decoders throw on any unexpected
- * shape so a contract drift surfaces instead of rendering placeholder rows.
+ * Account follows / friends wire decoders (`/api/me/friends`,
+ * `/api/users/{id}/follow`). Decoders throw on any unexpected shape so a
+ * contract drift surfaces loudly instead of rendering placeholder rows.
  */
-
-/** What can be sent now; playlists can no longer be sent to friends. */
-export type SendableItemType = "track" | "album";
-/** What the inbox lists: playlist items received before sending them was removed still show. */
-export type InboxItemType = SendableItemType | "playlist";
 
 export interface SocialUser {
   id: number;
@@ -23,65 +15,16 @@ export interface Friend extends SocialUser {
   follows_you: boolean;
 }
 
-export interface InboxEntry {
-  id: number;
-  sender: SocialUser;
-  item_type: InboxItemType;
-  item_id: string;
-  title: string;
-  subtitle: string;
-  cover_url: string | null;
-  track: Track | null;
-  message: string | null;
-  created_at: string;
-  read: boolean;
-}
-
-export interface Inbox {
-  items: InboxEntry[];
-  unread_count: number;
-}
-
-export interface SendItemRequest {
-  recipient_ids: number[];
-  item_type: SendableItemType;
-  item_id: string;
-  title: string;
-  subtitle: string;
-  cover_url: string | null;
-  track: Track | null;
-  message: string | null;
-}
-
-/** What the send dialog sends: one track or album (playlists can no longer be sent). */
-export type ShareTarget =
-  | { kind: "track"; track: Track }
-  | { kind: "album"; albumId: string | number; title: string; artist: string; cover: string | null };
-
-/** Same limit as the server (`MESSAGE_MAX_LENGTH`). */
 /**
- * React Query root of friends, inbox and unread count. Not persisted (always fetched fresh) and
- * account-private: lib/queryPersistence removes it on logout and account change.
+ * React Query root for account friends/follows. Not persisted (always fetched
+ * fresh) and account-private: `lib/queryPersistence` removes it on logout and
+ * account change.
  */
 export const SOCIAL_QUERY_ROOT = "social-friends-inbox";
 export const socialKeys = {
   root: [SOCIAL_QUERY_ROOT] as const,
   friends: [SOCIAL_QUERY_ROOT, "friends"] as const,
-  inbox: [SOCIAL_QUERY_ROOT, "inbox"] as const,
-  unread: [SOCIAL_QUERY_ROOT, "inbox-unread"] as const,
 };
-
-/**
- * Newest listed inbox id for "Alle als gelesen markieren": the server marks every unread item up
- * to it read, also those older than the listed page. Null when nothing is listed.
- */
-export function newestInboxId(items: readonly Pick<InboxEntry, "id">[]): number | null {
-  return items.reduce<number | null>((max, entry) => (max === null || entry.id > max ? entry.id : max), null);
-}
-
-export const MESSAGE_MAX_LENGTH = 280;
-/** Same limit as the server (`MAX_RECIPIENTS`). */
-export const MAX_RECIPIENTS = 20;
 
 type JsonObject = Record<string, unknown>;
 
@@ -106,13 +49,6 @@ function boolean(value: unknown, path: string): boolean {
   return value;
 }
 
-function count(value: unknown, path: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new Error(`${path} muss eine nicht-negative Ganzzahl sein`);
-  }
-  return value;
-}
-
 function positiveId(value: unknown, path: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`${path} muss eine positive Konto-ID sein`);
@@ -123,24 +59,6 @@ function positiveId(value: unknown, path: string): number {
 function array<T>(value: unknown, path: string, decode: (item: unknown, path: string) => T): T[] {
   if (!Array.isArray(value)) throw new Error(`${path} muss eine Liste sein`);
   return value.map((item, index) => decode(item, `${path}[${index}]`));
-}
-
-const INBOX_ITEM_TYPES: readonly InboxItemType[] = ["track", "album", "playlist"];
-
-function itemType(value: unknown, path: string): InboxItemType {
-  const parsed = string(value, path);
-  if (!INBOX_ITEM_TYPES.includes(parsed as InboxItemType)) {
-    throw new Error(`${path} muss einer von ${INBOX_ITEM_TYPES.join(", ")} sein, war „${parsed}“`);
-  }
-  return parsed as InboxItemType;
-}
-
-function decodeSentTrack(value: unknown, path: string): Track {
-  const source = object(value, path);
-  string(source.id, `${path}.id`);
-  string(source.title, `${path}.title`);
-  string(source.artist, `${path}.artist`);
-  return source as unknown as Track;
 }
 
 export function decodeSocialUser(value: unknown, path = "SocialUser"): SocialUser {
@@ -161,133 +79,4 @@ export function decodeFriends(value: unknown): Friend[] {
       follows_you: boolean(source.follows_you, `${path}.follows_you`),
     };
   });
-}
-
-export function decodeInboxEntry(value: unknown, path = "InboxEntry"): InboxEntry {
-  const source = object(value, path);
-  const type = itemType(source.item_type, `${path}.item_type`);
-  const track =
-    source.track === undefined || source.track === null ? null : decodeSentTrack(source.track, `${path}.track`);
-  if (type === "track" && track === null) {
-    throw new Error(`${path}.track fehlt für einen gesendeten Titel`);
-  }
-  return {
-    id: positiveId(source.id, `${path}.id`),
-    sender: decodeSocialUser(source.sender, `${path}.sender`),
-    item_type: type,
-    item_id: string(source.item_id, `${path}.item_id`),
-    title: string(source.title, `${path}.title`),
-    subtitle: string(source.subtitle, `${path}.subtitle`),
-    cover_url: optionalString(source.cover_url, `${path}.cover_url`),
-    track,
-    message: optionalString(source.message, `${path}.message`),
-    created_at: string(source.created_at, `${path}.created_at`),
-    read: boolean(source.read, `${path}.read`),
-  };
-}
-
-export function decodeInbox(value: unknown): Inbox {
-  const source = object(value, "Inbox");
-  return {
-    items: array(source.items, "Inbox.items", decodeInboxEntry),
-    unread_count: count(source.unread_count, "Inbox.unread_count"),
-  };
-}
-
-export function decodeUnreadCount(value: unknown): number {
-  return count(object(value, "InboxUnreadCount").unread_count, "InboxUnreadCount.unread_count");
-}
-
-export function decodeSendResult(value: unknown): number {
-  return count(object(value, "SendItemResult").sent, "SendItemResult.sent");
-}
-
-/** Display name of another account; never an empty string. */
-export function friendName(user: SocialUser): string {
-  const name = user.display_name?.trim();
-  return name ? name : `Konto #${user.id}`;
-}
-
-export function friendRelation(friend: Pick<Friend, "following" | "follows_you">): string {
-  if (friend.following && friend.follows_you) return "Ihr folgt euch";
-  return friend.following ? "Du folgst" : "Folgt dir";
-}
-
-export function shareTargetSummary(target: ShareTarget): { title: string; subtitle: string; cover: string | null } {
-  switch (target.kind) {
-    case "track": {
-      const credits = target.track.artists?.map((artist) => artist.name).filter(Boolean) ?? [];
-      return {
-        title: target.track.title,
-        subtitle: credits.length > 0 ? credits.join(", ") : target.track.artist,
-        cover: target.track.cover ? target.track.cover : null,
-      };
-    }
-    case "album":
-      return { title: target.title, subtitle: target.artist, cover: target.cover || null };
-  }
-}
-
-function numericId(value: string | number, kind: string): string {
-  const id = String(value).trim();
-  if (!/^\d+$/u.test(id)) throw new Error(`${kind} mit ungültiger ID „${id}“ kann nicht gesendet werden`);
-  return id;
-}
-
-/** Build the inbox send request; the message is trimmed and dropped when empty. */
-export function buildSendRequest(
-  target: ShareTarget,
-  recipientIds: readonly number[],
-  message: string,
-): SendItemRequest {
-  if (recipientIds.length === 0) throw new Error("Zum Senden fehlt mindestens ein:e Empfänger:in");
-  if (recipientIds.length > MAX_RECIPIENTS) {
-    throw new Error(`Höchstens ${MAX_RECIPIENTS} Empfänger:innen auf einmal`);
-  }
-  const summary = shareTargetSummary(target);
-  const trimmed = message.trim();
-  if (trimmed.length > MESSAGE_MAX_LENGTH) {
-    throw new Error(`Die Nachricht ist länger als ${MESSAGE_MAX_LENGTH} Zeichen`);
-  }
-  const base = {
-    recipient_ids: [...recipientIds],
-    title: summary.title,
-    subtitle: summary.subtitle,
-    cover_url: summary.cover,
-    message: trimmed.length > 0 ? trimmed : null,
-  };
-  switch (target.kind) {
-    case "track":
-      return { ...base, item_type: "track", item_id: String(target.track.id), track: target.track };
-    case "album":
-      return { ...base, item_type: "album", item_id: numericId(target.albumId, "Album"), track: null };
-  }
-}
-
-export function inboxKindLabel(type: InboxItemType): string {
-  return type === "track" ? "Titel" : type === "album" ? "Album" : "Playlist";
-}
-
-/** Route of a sent album or playlist; tracks play in place and have none. */
-export function inboxEntryHref(entry: Pick<InboxEntry, "id" | "item_type" | "item_id">): string | null {
-  switch (entry.item_type) {
-    case "track":
-      return null;
-    case "album":
-      return `/album/${encodeURIComponent(numericId(entry.item_id, "Album"))}`;
-    case "playlist":
-      return `/playlist/${encodeURIComponent(numericId(entry.item_id, "Playlist"))}`;
-  }
-}
-
-export function sendSubmitLabel(selected: number): string {
-  return selected <= 1 ? "Senden" : `An ${selected} senden`;
-}
-
-export function sentToast(sent: number): string {
-  return sent === 1 ? "Gesendet." : `An ${sent} Personen gesendet.`;
-}
-
-export function unreadLabel(unread: number): string {
-  return unread === 1 ? "1 neue Empfehlung" : `${unread} neue Empfehlungen`;
 }

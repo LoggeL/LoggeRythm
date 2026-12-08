@@ -5,6 +5,7 @@ import { usePlayerStore, currentTrack } from "@/store/player";
 import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
 import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon, RadioIcon } from "@/components/icons";
 import CacheMarker from "@/components/CacheMarker";
+import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import TrackTitle from "@/components/TrackTitle";
 import ArtistLinks from "@/components/ArtistLinks";
 import EqualizerBars from "@/components/EqualizerBars";
@@ -49,6 +50,7 @@ function NowPlayingCard({ track, onNavigate }: { track: Track; onNavigate?: () =
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
             <EqualizerBars height={12} isPlaying={isPlaying} />
             <CacheMarker trackId={track.id} />
+            <KaraokeMarker track={track} />
             <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
         </div>

@@ -64,6 +64,7 @@ class KaraokeStatusResponse(BaseModel):
     detail: str | None = None
     eta_s: float | None = None
     error: str | None = None
+    queue_position: int | None = None
     prepared_at: str | None = None
     duration_s: float | None = None
     lyrics_source: str | None = None
@@ -74,13 +75,40 @@ class KaraokeStatusResponse(BaseModel):
 
 
 class KaraokePrepareRequest(BaseModel):
-    """Optional metadata hints & force flag for POST /api/karaoke/{track_id}/prepare."""
+    """Optional metadata hints, priority & force flag for POST /api/karaoke/{track_id}/prepare."""
 
     force: bool = False
+    priority: int = Field(default=0, ge=0, le=1000)
     artist: str | None = None
     title: str | None = None
     album: str | None = None
     duration_sec: int | None = Field(default=None, ge=0)
+
+
+class KaraokeBatchStatusRequest(BaseModel):
+    """Track IDs to inspect via POST /api/karaoke/status/batch."""
+
+    track_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class KaraokeQueueReorderRequest(BaseModel):
+    """Desired pending Karaoke queue order for POST /api/karaoke/queue/reorder."""
+
+    track_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class KaraokeBatchStatusResponse(BaseModel):
+    """Batch Karaoke status lookup / queue snapshot payload."""
+
+    items: dict[str, KaraokeStatusResponse] = Field(default_factory=dict)
+    active_track_id: str | None = None
+    queued_track_ids: list[str] = Field(default_factory=list)
+
+
+class KaraokeReadyListResponse(BaseModel):
+    """Sorted list of track IDs currently cached and ready for Karaoke playback."""
+
+    track_ids: list[str] = Field(default_factory=list)
 
 
 class KaraokeLyricsWord(BaseModel):

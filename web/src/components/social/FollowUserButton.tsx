@@ -8,9 +8,8 @@ import { SpinnerIcon, UserCheckIcon, UserPlusIcon } from "@/components/icons";
 import { socialErrorMessage } from "./socialErrors";
 
 /**
- * Folgen / Gefolgt on someone else's profile. Following makes them a friend
- * you can send tracks and albums to (and vice versa). The state
- * comes from `/api/me/friends`, like on Android.
+ * Folgen / Gefolgt on someone else's profile. The follow state comes from
+ * `/api/me/friends`, like on Android.
  */
 export default function FollowUserButton({ userId, name }: { userId: number; name: string }) {
   const qc = useQueryClient();

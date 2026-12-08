@@ -953,6 +953,244 @@ class KaraokeApiTests(unittest.TestCase):
                 app_config.validate_runtime_config()
         self.assertIn("KARAOKE_SEPARATION_OVERLAP", str(ctx.exception))
 
+    def test_priority_queue_ordering_promotion_and_batch_status(self) -> None:
+        for tid in ("1001", "1002", "1003", "1004"):
+            self._seed_local_track(tid)
+
+        first_started = threading.Event()
+        release_first = threading.Event()
+        executed: list[str] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            tid = cmd[cmd.index("--track-id") + 1]
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+            audio_p = Path(cmd[cmd.index("--input") + 1])
+            executed.append(tid)
+
+            def line_gen():
+                if tid == "1001":
+                    first_started.set()
+                    release_first.wait(timeout=5.0)
+                mpath = _write_karaoke_artifacts(out_dir, tid, audio_p)
+                yield json.dumps({"event": "complete", "manifest_path": str(mpath)}) + "\n"
+
+            return _FakePopen(line_gen())
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            r1 = self.client.post(
+                "/api/karaoke/1001/prepare",
+                json={"priority": 0},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(r1.status_code, 200)
+            self.assertTrue(first_started.wait(timeout=3.0))
+
+            r2 = self.client.post(
+                "/api/karaoke/1002/prepare",
+                json={"priority": 2},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            r3 = self.client.post(
+                "/api/karaoke/1003/prepare",
+                json={"priority": 1},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            r4 = self.client.post(
+                "/api/karaoke/1004/prepare",
+                json={"priority": 3},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(r4.status_code, 200)
+
+            batch = self.client.post(
+                "/api/karaoke/status/batch",
+                json={"track_ids": ["1001", "1002", "1003", "1004", "1099"]},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(batch.status_code, 200, batch.text)
+            b = batch.json()
+            self.assertEqual(b["active_track_id"], "1001")
+            self.assertEqual(b["queued_track_ids"], ["1003", "1002", "1004"])
+            self.assertEqual(b["items"]["1001"]["status"], "preparing")
+            self.assertIsNone(b["items"]["1001"]["queue_position"])
+            self.assertEqual(b["items"]["1003"]["queue_position"], 1)
+            self.assertEqual(b["items"]["1002"]["queue_position"], 2)
+            self.assertEqual(b["items"]["1004"]["queue_position"], 3)
+            self.assertEqual(b["items"]["1099"]["status"], "not_prepared")
+
+            # Promote 1004 to interactive priority=0 -> jumps to queue_position 1.
+            promoted = self.client.post(
+                "/api/karaoke/1004/prepare",
+                json={"priority": 0},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(promoted.status_code, 200)
+            self.assertEqual(promoted.json()["queue_position"], 1)
+
+            release_first.set()
+            for tid in ("1001", "1004", "1003", "1002"):
+                self._wait_for_status(tid, {"ready"})
+
+        self.assertEqual(executed, ["1001", "1004", "1003", "1002"])
+
+        bad_batch = self.client.post(
+            "/api/karaoke/status/batch",
+            json={"track_ids": ["1001", "bad.id"]},
+            cookies={"sf_session": self.auth_cookie},
+        )
+        self.assertEqual(bad_batch.status_code, 400)
+
+    def test_queue_reorder_and_cancel_queued_track(self) -> None:
+        for tid in ("2001", "2002", "2003", "2004", "2005"):
+            self._seed_local_track(tid)
+
+        first_started = threading.Event()
+        release_first = threading.Event()
+        executed: list[str] = []
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            tid = cmd[cmd.index("--track-id") + 1]
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+            audio_p = Path(cmd[cmd.index("--input") + 1])
+            executed.append(tid)
+
+            def line_gen():
+                if tid == "2001":
+                    first_started.set()
+                    release_first.wait(timeout=5.0)
+                mpath = _write_karaoke_artifacts(out_dir, tid, audio_p)
+                yield json.dumps({"event": "complete", "manifest_path": str(mpath)}) + "\n"
+
+            return _FakePopen(line_gen())
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            self.client.post("/api/karaoke/2001/prepare", json={"priority": 0}, cookies={"sf_session": self.auth_cookie})
+            self.assertTrue(first_started.wait(timeout=3.0))
+
+            # Queue 2002(p=1), 2003(p=2), 2004(p=3) plus interactive 2005(p=0).
+            self.client.post("/api/karaoke/2002/prepare", json={"priority": 1}, cookies={"sf_session": self.auth_cookie})
+            self.client.post("/api/karaoke/2003/prepare", json={"priority": 2}, cookies={"sf_session": self.auth_cookie})
+            self.client.post("/api/karaoke/2004/prepare", json={"priority": 3}, cookies={"sf_session": self.auth_cookie})
+            self.client.post("/api/karaoke/2005/prepare", json={"priority": 0}, cookies={"sf_session": self.auth_cookie})
+
+            # Reorder queued items [2004, 2002]: interactive 2005 stays first, then 2004, 2002, unlisted 2003.
+            reordered = self.client.post(
+                "/api/karaoke/queue/reorder",
+                json={"track_ids": ["2004", "2002"]},
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(reordered.status_code, 200, reordered.text)
+            rb = reordered.json()
+            self.assertEqual(rb["queued_track_ids"], ["2005", "2004", "2002", "2003"])
+            self.assertEqual(rb["items"]["2004"]["queue_position"], 2)
+            self.assertEqual(rb["items"]["2002"]["queue_position"], 3)
+
+            # Cancel queued 2002 before it starts -> never runs; 2003 shifts up.
+            cancelled = self.client.delete(
+                "/api/karaoke/2002/prepare",
+                cookies={"sf_session": self.auth_cookie},
+            )
+            self.assertEqual(cancelled.status_code, 200)
+            self.assertEqual(cancelled.json()["status"], "not_prepared")
+
+            check_after = self.client.post(
+                "/api/karaoke/status/batch",
+                json={"track_ids": ["2005", "2004", "2003"]},
+                cookies={"sf_session": self.auth_cookie},
+            ).json()
+            self.assertEqual(check_after["queued_track_ids"], ["2005", "2004", "2003"])
+            self.assertEqual(check_after["items"]["2003"]["queue_position"], 3)
+
+            release_first.set()
+            for tid in ("2001", "2005", "2004", "2003"):
+                self._wait_for_status(tid, {"ready"})
+
+        self.assertEqual(executed, ["2001", "2005", "2004", "2003"])
+
+    def test_global_events_sse_snapshot_and_live_updates(self) -> None:
+        audio1 = self._seed_local_track("3001")
+        audio2 = self._seed_local_track("3002")
+        # Pre-seed 3009 as already ready on disk so snapshot ready_track_ids includes it.
+        audio_ready = self._seed_local_track("3009")
+        _write_karaoke_artifacts(karaoke_service.track_dir("3009", create=True), "3009", audio_ready)
+
+        first_started = threading.Event()
+        release_first = threading.Event()
+
+        def fake_spawn(cmd: list[str], env: dict[str, str]):
+            tid = cmd[cmd.index("--track-id") + 1]
+            out_dir = Path(cmd[cmd.index("--out-dir") + 1])
+            audio_p = audio1 if tid == "3001" else audio2
+
+            def line_gen():
+                if tid == "3001":
+                    first_started.set()
+                    release_first.wait(timeout=5.0)
+                mpath = _write_karaoke_artifacts(out_dir, tid, audio_p)
+                yield json.dumps({"event": "complete", "manifest_path": str(mpath)}) + "\n"
+
+            return _FakePopen(line_gen())
+
+        with mock.patch.object(karaoke_service, "_spawn_worker", side_effect=fake_spawn):
+            self.client.post("/api/karaoke/3001/prepare", json={"priority": 0}, cookies={"sf_session": self.auth_cookie})
+            self.assertTrue(first_started.wait(timeout=3.0))
+            self.client.post("/api/karaoke/3002/prepare", json={"priority": 1}, cookies={"sf_session": self.auth_cookie})
+
+            async def run_global_sse():
+                task = asyncio.create_task(
+                    _collect_sse_events(
+                        "/api/karaoke/events",
+                        headers=[(b"cookie", f"sf_session={self.auth_cookie}".encode())],
+                        max_events=4,
+                    )
+                )
+                await asyncio.sleep(0.05)
+                release_first.set()
+                return await task
+
+            events = asyncio.run(run_global_sse())
+
+        self.assertGreaterEqual(len(events), 3)
+        self.assertEqual(events[0]["event"], "snapshot")
+        snap = events[0]["data"]
+        self.assertEqual(snap["active_track_id"], "3001")
+        self.assertEqual(snap["queued_track_ids"], ["3002"])
+        self.assertIn("3009", snap["ready_track_ids"])
+        self.assertIn("3001", snap["items"])
+        self.assertIn("3002", snap["items"])
+
+        status_events = [ev["data"] for ev in events[1:] if ev["event"] == "status"]
+        seen_ids = {ev["track_id"] for ev in status_events}
+        self.assertTrue(seen_ids & {"3001", "3002"})
+
+    def test_ready_endpoint_lists_sorted_valid_tracks_and_skips_corrupt(self) -> None:
+        empty = self.client.get("/api/karaoke/ready", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.json(), {"track_ids": []})
+
+        a1 = self._seed_local_track("9002")
+        a2 = self._seed_local_track("9001")
+        _write_karaoke_artifacts(karaoke_service.track_dir("9002", create=True), "9002", a1)
+        _write_karaoke_artifacts(karaoke_service.track_dir("9001", create=True), "9001", a2)
+
+        # Corrupt directory should be logged and skipped by /ready (while direct GET still fails 500).
+        corrupt_dir = karaoke_service.track_dir("9003", create=True)
+        (corrupt_dir / "manifest.json").write_text("{broken", encoding="utf-8")
+
+        # Incomplete directory without manifest.json should be skipped cleanly.
+        partial_dir = karaoke_service.track_dir("9004", create=True)
+        (partial_dir / "instrumental.m4a.part").write_bytes(b"wip")
+
+        ready = self.client.get("/api/karaoke/ready", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(ready.status_code, 200, ready.text)
+        self.assertEqual(ready.json(), {"track_ids": ["9001", "9002"]})
+
+        # Direct status read on corrupt track still fails loudly with 500.
+        corrupt_res = self.client.get("/api/karaoke/9003", cookies={"sf_session": self.auth_cookie})
+        self.assertEqual(corrupt_res.status_code, 500)
+
 
 if __name__ == "__main__":
     unittest.main()

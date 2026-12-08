@@ -131,7 +131,7 @@ const SHELL = {
   "/api/resolve/jobs": [],
   "/api/party/active": null,
   "/api/cached-tracks": { ids: [] },
-  "/api/inbox/unread-count": { unread_count: 0 },
+  "/api/karaoke/ready": { track_ids: [] },
   "/api/me/settings": {
     crossfade_enabled: false,
     crossfade_duration_sec: 0,

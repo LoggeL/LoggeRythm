@@ -84,6 +84,7 @@ class ComputeGateTests(unittest.TestCase):
                 child_code = (
                     "import time\n"
                     "from app.services.compute_gate import compute_gate\n"
+                    "print('READY', flush=True)\n"
                     "t0 = time.monotonic()\n"
                     f"with compute_gate({str(lock_dir)!r}, label='child', nice_delta=0):\n"
                     "    print(f'{time.monotonic() - t0:.4f}', flush=True)\n"
@@ -96,6 +97,11 @@ class ComputeGateTests(unittest.TestCase):
                     text=True,
                     env=env,
                 )
+                assert proc.stdout is not None
+                ready_line = proc.stdout.readline()
+                if ready_line.strip() != "READY":
+                    err_out = proc.stderr.read() if proc.stderr else ""
+                    self.fail(f"Child failed before READY (rc={proc.poll()}): {err_out}")
                 time.sleep(0.35)
                 # Child must still be waiting while parent holds the lock.
                 self.assertIsNone(proc.poll(), "Child acquired lock while parent still held it!")

@@ -1,4 +1,4 @@
-"""On-demand Karaoke preparation, SSE progress stream, payload & stem streaming."""
+"""On-demand Karaoke preparation, queue priority & SSE progress, payload & stem streaming."""
 from __future__ import annotations
 
 import asyncio
@@ -13,8 +13,12 @@ from starlette.types import Receive, Scope, Send
 from ..auth import get_current_user
 from ..db.models import User
 from ..schemas.karaoke import (
+    KaraokeBatchStatusRequest,
+    KaraokeBatchStatusResponse,
     KaraokePayloadResponse,
     KaraokePrepareRequest,
+    KaraokeQueueReorderRequest,
+    KaraokeReadyListResponse,
     KaraokeStatusResponse,
     KaraokeStemName,
 )
@@ -60,6 +64,147 @@ class _KaraokeEventResponse(StreamingResponse):
             karaoke_bus.unsubscribe(self._track_id, self._subscription)
 
 
+class _KaraokeGlobalEventResponse(StreamingResponse):
+    def __init__(
+        self,
+        content: AsyncIterator[str],
+        subscription: karaoke_bus.GlobalSubscription,
+    ) -> None:
+        super().__init__(
+            content,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
+        self._subscription = subscription
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            karaoke_bus.unsubscribe_all(self._subscription)
+
+
+# --------------------------------------------------------------------------- static routes (MUST precede /{track_id})
+
+
+@router.get(
+    "/ready",
+    response_model=KaraokeReadyListResponse,
+    description="Return sorted track IDs that are currently prepared and ready for Karaoke playback.",
+)
+async def list_ready_karaoke_tracks(
+    _user: User = Depends(get_current_user),
+) -> KaraokeReadyListResponse:
+    track_ids = await run_in_threadpool(karaoke_service.list_ready_track_ids)
+    return KaraokeReadyListResponse(track_ids=track_ids)
+
+
+@router.get(
+    "/events",
+    response_class=Response,
+    description=(
+        "Global Server-Sent Events stream for the Karaoke preparation queue: "
+        "emits an initial `snapshot` event followed by live `status` updates."
+    ),
+    responses={
+        200: {
+            "description": (
+                "Server-Sent Events (`event: snapshot` followed by `event: status` frames)."
+            ),
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            "headers": {
+                "Cache-Control": {"schema": {"type": "string"}},
+                "X-Accel-Buffering": {"schema": {"type": "string"}},
+            },
+        },
+    },
+)
+async def karaoke_global_events(
+    _user: User = Depends(get_current_user),
+) -> StreamingResponse:
+    subscription = karaoke_bus.subscribe_all()
+    try:
+        seq_before = karaoke_bus.current_seq()
+        snapshot_payload = await run_in_threadpool(karaoke_service.get_active_snapshot)
+    except BaseException:
+        karaoke_bus.unsubscribe_all(subscription)
+        raise
+
+    async def event_stream() -> AsyncIterator[str]:
+        last_seq = seq_before
+        try:
+            yield f"event: snapshot\ndata: {json.dumps(snapshot_payload, ensure_ascii=False)}\n\n"
+            while True:
+                try:
+                    batch = await subscription.next_batch(
+                        _HEARTBEAT_SEC, after_seq=last_seq
+                    )
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if not batch:
+                    # Closed during shutdown.
+                    return
+                for frame in batch:
+                    if frame.seq <= last_seq:
+                        continue
+                    last_seq = frame.seq
+                    yield f"event: status\ndata: {json.dumps(frame.payload, ensure_ascii=False)}\n\n"
+        finally:
+            karaoke_bus.unsubscribe_all(subscription)
+
+    return _KaraokeGlobalEventResponse(event_stream(), subscription)
+
+
+@router.post(
+    "/status/batch",
+    response_model=KaraokeBatchStatusResponse,
+    description="Return current Karaoke preparation status for up to 100 track IDs plus active/queued queue state.",
+)
+async def get_karaoke_status_batch(
+    body: KaraokeBatchStatusRequest = Body(default_factory=KaraokeBatchStatusRequest),
+    _user: User = Depends(get_current_user),
+) -> KaraokeBatchStatusResponse:
+    try:
+        return await run_in_threadpool(karaoke_service.get_batch_status, body.track_ids)
+    except karaoke_service.KaraokeInvalidTrackIdError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except karaoke_service.KaraokeCorruptCacheError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/queue/reorder",
+    response_model=KaraokeBatchStatusResponse,
+    description=(
+        "Update execution priority of currently queued Karaoke jobs to match the user's "
+        "queue order (keeping priority=0 interactive jobs ahead)."
+    ),
+)
+async def reorder_karaoke_queue(
+    body: KaraokeQueueReorderRequest = Body(default_factory=KaraokeQueueReorderRequest),
+    _user: User = Depends(get_current_user),
+) -> KaraokeBatchStatusResponse:
+    try:
+        return await run_in_threadpool(karaoke_service.reorder_queue, body.track_ids)
+    except karaoke_service.KaraokeInvalidTrackIdError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except karaoke_service.KaraokeCorruptCacheError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+
+
+# --------------------------------------------------------------------------- per-track routes
+
+
 @router.get(
     "/{track_id}",
     response_model=KaraokeStatusResponse,
@@ -99,6 +244,7 @@ async def prepare_karaoke(
             safe_id,
             user_id=user.id,
             force=body.force,
+            priority=body.priority,
             artist=body.artist,
             title=body.title,
             album=body.album,

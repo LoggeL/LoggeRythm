@@ -1225,14 +1225,29 @@ export interface KaraokeStatusResponse {
   pitch_summary: KaraokePitchSummary | null;
   timings: KaraokeTimings | null;
   stems: KaraokeStems | null;
+  /** 1-based position among queued-but-not-yet-running jobs, or null. */
+  queue_position?: number | null;
 }
 
 export interface KaraokePrepareRequest {
   force?: boolean;
+  /** 0 = active interactive stage (highest priority); 1+ = personal Karaoke queue order. */
+  priority?: number;
   artist?: string;
   title?: string;
   album?: string;
   duration_sec?: number;
+}
+
+export interface KaraokeBatchStatusResponse {
+  items: Record<string, KaraokeStatusResponse>;
+  active_track_id: string | null;
+  queued_track_ids: string[];
+  ready_track_ids?: string[];
+}
+
+export interface KaraokeReadyListResponse {
+  track_ids: string[];
 }
 
 export interface KaraokePitchNote {

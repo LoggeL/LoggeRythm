@@ -42,7 +42,6 @@ const iconStub = moduleUrl(`
   export const SpeakerIcon = Icon;
   export const StatusIcon = Icon;
   export const UserIcon = Icon;
-  export const InboxIcon = Icon;
   export const SlidersIcon = Icon;
   export const VisualizerIcon = Icon;
   export const HeartIcon = Icon;
@@ -128,12 +127,6 @@ const stubs = {
       return f.meQuery ?? { data: f.me, isLoading: false, isFetching: false, error: null, refetch: async () => {} };
     };
   `),
-  "@/hooks/useSendToFriend": moduleUrl(
-    "export const useCanUseSocial = () => true; export const useInboxUnreadCount = () => ({ data: globalThis.__adminUsageRouteFixture.inboxUnread ?? 0, isError: false, error: null });",
-  ),
-  "@/lib/sendToFriend": moduleUrl(
-    "export const unreadLabel = (n) => n === 1 ? '1 neue Empfehlung' : `${n} neue Empfehlungen`;",
-  ),
   "@/hooks/useLibrary": moduleUrl("export const usePlaylists = () => ({ data: [], isSuccess: true, isPending: false, isError: false }); export const useDeletePlaylist = () => ({ mutate() {} }); export const useAddToPlaylist = () => ({ mutate() {} });"),
   "@/lib/trackDrag": moduleUrl("export const TRACK_DRAG_MIME = 'application/x-loggerythm-track'; export const parseDraggedTrack = () => null;"),
   "@/hooks/useSearchNavigation": moduleUrl("export const useSearchNavigation = () => ({ input: '', setInput() {}, submit() {}, clear() {}, setComposing() {} });"),
@@ -786,6 +779,7 @@ test("null display_name and created_at render cleanly and combined headers refle
 test("Sidebar and TopBar keep primary navigation free of admin shortcuts even for admins", () => {
   fixture.meQuery = null;
   fixture.me = { id: 1, display_name: "Admin", is_admin: true, is_approved: true };
+  fixture.pathname = "/";
   const sidebarHtml = renderToStaticMarkup(createElement(Sidebar));
   const topBarHtml = renderToStaticMarkup(createElement(TopBar));
 
@@ -793,20 +787,27 @@ test("Sidebar and TopBar keep primary navigation free of admin shortcuts even fo
   assert.doesNotMatch(sidebarHtml, /href="\/status"/);
   assert.doesNotMatch(topBarHtml, /href="\/admin\/usage"/);
   assert.doesNotMatch(topBarHtml, /href="\/status"/);
-  assert.match(topBarHtml, /aria-label="Profilmenü"[^>]*aria-haspopup="menu"/);
+  assert.doesNotMatch(topBarHtml, /href="\/inbox"/);
+  assert.doesNotMatch(topBarHtml, /aria-haspopup="menu"/);
+  assert.match(topBarHtml, /aria-label="Profil und Konto"/);
+  assert.match(topBarHtml, /aria-label="Mein Profil"[^>]*href="\/users\/1"/);
+  assert.match(topBarHtml, /aria-label="Konto"[^>]*href="\/account"/);
 });
 
-test("TopBar profile menu badges unread items sent to the account", () => {
+test("TopBar segmented Profile & Account pill highlights the active route and stays clean without inbox", () => {
   fixture.meQuery = null;
-  fixture.me = { id: 1, display_name: "Jo", is_approved: true };
-  fixture.inboxUnread = 3;
-  try {
-    const topBarHtml = renderToStaticMarkup(createElement(TopBar));
-    assert.match(topBarHtml, /aria-label="Profilmenü, 3 neue Empfehlungen"/);
-    assert.match(topBarHtml, />3<\/span>/);
-  } finally {
-    fixture.inboxUnread = 0;
-  }
+  fixture.me = { id: 7, display_name: "Jo", is_approved: true };
+
+  fixture.pathname = "/users/7";
+  const onProfileHtml = renderToStaticMarkup(createElement(TopBar));
+  assert.match(onProfileHtml, /aria-label="Mein Profil"[^>]*aria-current="page"[^>]*href="\/users\/7"/);
+  assert.doesNotMatch(onProfileHtml, /aria-label="Konto"[^>]*aria-current="page"/);
+  assert.doesNotMatch(onProfileHtml, /Gesendet an dich|\/inbox/);
+
+  fixture.pathname = "/account";
+  const onAccountHtml = renderToStaticMarkup(createElement(TopBar));
+  assert.match(onAccountHtml, /aria-label="Konto"[^>]*aria-current="page"[^>]*href="\/account"/);
+  assert.doesNotMatch(onAccountHtml, /aria-label="Mein Profil"[^>]*aria-current="page"/);
 });
 
 test("legacy /admin/usage and /status routes redirect cleanly into /account?tab=admin preserving query params", async () => {

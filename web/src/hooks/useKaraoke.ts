@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, karaokeEventsUrl } from "@/lib/api";
+import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import type { KaraokePayloadResponse, KaraokeStatusResponse, Track } from "@/types";
 
 export interface UseKaraokeResult {
@@ -102,6 +103,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         if (aborted) return;
         setStatusEntry({ trackId, value: nextStatus });
         setErrorEntry({ trackId, value: null });
+        useKaraokeQueueStore.getState().applyStatus(nextStatus);
       })
       .catch((cause) => {
         if (aborted) return;
@@ -116,6 +118,18 @@ export function useKaraoke(track: Track): UseKaraokeResult {
       aborted = true;
     };
   }, [trackId, refreshNonce]);
+
+  // Mirror live global queue/SSE updates for this track into local stage state.
+  useEffect(() => {
+    return useKaraokeQueueStore.subscribe((state, prev) => {
+      const next = state.statuses[trackId];
+      if (!next || next === prev.statuses[trackId]) return;
+      setStatusEntry((current) => {
+        if (current?.trackId === trackId && current.value === next) return current;
+        return { trackId, value: next };
+      });
+    });
+  }, [trackId]);
 
   // Open SSE progress stream whenever the backend job is queued or preparing.
   useEffect(() => {
@@ -150,6 +164,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
       }
       setStatusEntry({ trackId, value: parsed });
       setErrorEntry({ trackId, value: null });
+      useKaraokeQueueStore.getState().applyStatus(parsed);
       if (
         parsed.status === "ready" ||
         parsed.status === "failed" ||
@@ -177,6 +192,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
         .then((latest) => {
           if (closedIntentionally) return;
           setStatusEntry({ trackId, value: latest });
+          useKaraokeQueueStore.getState().applyStatus(latest);
           if (!isActiveJob(latest)) {
             closedIntentionally = true;
             es.close();
@@ -247,6 +263,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
     try {
       const nextStatus = await api.prepareKaraoke(id, {
         force,
+        priority: 0,
         artist: current.artist,
         title: current.title,
         album: current.album || undefined,
@@ -256,6 +273,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
             : undefined,
       });
       setStatusEntry({ trackId: id, value: nextStatus });
+      useKaraokeQueueStore.getState().applyStatus(nextStatus);
     } catch (cause) {
       setErrorEntry({
         trackId: id,
@@ -273,6 +291,7 @@ export function useKaraoke(track: Track): UseKaraokeResult {
     try {
       const nextStatus = await api.cancelKaraoke(id);
       setStatusEntry({ trackId: id, value: nextStatus });
+      useKaraokeQueueStore.getState().applyStatus(nextStatus);
       setPayloadEntry(null);
     } catch (cause) {
       setErrorEntry({

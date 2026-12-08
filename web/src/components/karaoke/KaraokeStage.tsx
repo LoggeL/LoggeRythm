@@ -2,8 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KaraokeStage as KaraokePipelineStage, Track } from "@/types";
+import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
+import { useKaraokeQueueStore } from "@/store/karaokeQueue";
+import { toast } from "@/store/toast";
 import { useKaraoke } from "@/hooks/useKaraoke";
+import { openTrackInKaraoke } from "@/hooks/useKaraokeQueueSync";
 import { KaraokeStemEngine, type StemEngineState } from "@/lib/karaoke/stemEngine";
 import {
   MicPitchTracker,
@@ -22,8 +26,10 @@ import {
   CloseIcon,
   MicrophoneIcon,
   MicrophoneOffIcon,
+  NextIcon,
   PauseIcon,
   PlayIcon,
+  QueueIcon,
   RefreshIcon,
   SlidersIcon,
   SparklesIcon,
@@ -32,6 +38,7 @@ import {
 } from "@/components/icons";
 import PitchHighway, { type PitchHighwayHandle } from "./PitchHighway";
 import KaraokeLyrics, { type KaraokeLyricsHandle } from "./KaraokeLyrics";
+import KaraokeQueueDrawer from "./KaraokeQueueDrawer";
 import styles from "./karaoke.module.css";
 
 const PIPELINE_STEPS = [
@@ -105,6 +112,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const karaoke = useKaraoke(track);
   const setKaraokeAudioOwned = usePlayerStore((s) => s.setKaraokeAudioOwned);
   const initialMasterVol = usePlayerStore.getState().volume;
+
+  const queueItems = useKaraokeQueueStore((s) => s.items);
+  const queueStatuses = useKaraokeQueueStore((s) => s.statuses);
+  const readyIds = useKaraokeQueueStore((s) => s.readyIds);
+  const drawerOpen = useKaraokeQueueStore((s) => s.drawerOpen);
+  const setDrawerOpen = useKaraokeQueueStore((s) => s.setDrawerOpen);
+  const toggleDrawer = useKaraokeQueueStore((s) => s.toggleDrawer);
+  const takeTrack = useKaraokeQueueStore((s) => s.takeTrack);
 
   const engineRef = useRef<KaraokeStemEngine | null>(null);
   const micRef = useRef<MicPitchTracker | null>(null);
@@ -448,9 +463,48 @@ export default function KaraokeStage({ track }: { track: Track }) {
     }
   }, [testingTone]);
 
+  const handleSwitchToQueuedTrack = useCallback(
+    (nextTrack: Track) => {
+      const nextId = String(nextTrack.id);
+      engineRef.current?.pause();
+      setResultsState(null);
+      setDrawerOpen(false);
+      takeTrack(nextId);
+
+      // Promote an already-queued song to top priority when the user picks it now.
+      const store = useKaraokeQueueStore.getState();
+      if (store.statuses[nextId]?.status === "queued") {
+        void api
+          .prepareKaraoke(nextId, {
+            priority: 0,
+            artist: nextTrack.artist,
+            title: nextTrack.title,
+            album: nextTrack.album || undefined,
+            duration_sec:
+              typeof nextTrack.duration_sec === "number" && nextTrack.duration_sec > 0
+                ? Math.round(nextTrack.duration_sec)
+                : undefined,
+          })
+          .then((updated) => {
+            useKaraokeQueueStore.getState().applyStatus(updated);
+          })
+          .catch((cause: unknown) => {
+            toast.error(
+              cause instanceof Error
+                ? cause.message
+                : `Priorität für „${nextTrack.title}“ konnte nicht aktualisiert werden.`,
+            );
+          });
+      }
+
+      openTrackInKaraoke(nextTrack, { openDrawer: false });
+    },
+    [setDrawerOpen, takeTrack],
+  );
+
   // Allow Space to toggle Karaoke playback while KaraokeStage is ready.
   useEffect(() => {
-    if (!payload) return;
+    if (!payload || drawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || target?.closest(INTERACTIVE_SELECTOR)) {
@@ -463,16 +517,64 @@ export default function KaraokeStage({ track }: { track: Track }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [payload, handleTogglePlay]);
+  }, [payload, drawerOpen, handleTogglePlay]);
 
   const status = karaoke.status;
   const activeStepIdx = status ? stepIndexForStage(status.stage) : -1;
   const durationSec = engineState.duration > 0 ? engineState.duration : payload?.duration_s ?? track.duration_sec;
 
+  const hasPreparingInQueue = queueItems.some((item) => {
+    const st = queueStatuses[String(item.id)]?.status;
+    return st === "preparing" || st === "queued";
+  });
+  const hasReadyInQueue = queueItems.some((item) => {
+    const id = String(item.id);
+    const st = queueStatuses[id]?.status;
+    return st === "ready" || (!st && Boolean(readyIds[id]));
+  });
+
+  const queueButton = (
+    <button
+      type="button"
+      onClick={toggleDrawer}
+      aria-expanded={drawerOpen}
+      aria-haspopup="dialog"
+      className={styles.queueBtn}
+      title="Persönliche Karaoke-Warteschlange öffnen"
+    >
+      <QueueIcon width={15} height={15} />
+      <span>Queue{queueItems.length > 0 ? ` (${queueItems.length})` : ""}</span>
+      {(hasPreparingInQueue || hasReadyInQueue) && (
+        <span
+          className={styles.queueBtnDot}
+          data-pulse={hasPreparingInQueue ? "true" : undefined}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+
+  const stateHeader = (
+    <div className={styles.stateTopBar}>
+      <span className={styles.betaBadge}>Karaoke · Beta</span>
+      {queueButton}
+    </div>
+  );
+
+  const queueDrawer = (
+    <KaraokeQueueDrawer
+      open={drawerOpen}
+      activeStageTrackId={trackIdStr}
+      onClose={() => setDrawerOpen(false)}
+      onSelectTrack={handleSwitchToQueuedTrack}
+    />
+  );
+
   // ---- State 1: Initial Status Probe --------------------------------------
   if (karaoke.isCheckingStatus && !status && !karaoke.error) {
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard} role="status" aria-label="Karaoke-Status wird geprüft">
             <span className={styles.betaBadge}>Karaoke · Beta</span>
@@ -480,6 +582,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
             <p className="text-sm text-muted">Karaoke-Status für „{track.title}“ wird geprüft…</p>
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
@@ -491,6 +594,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard}>
             <span className={styles.betaBadge}>
@@ -555,6 +659,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
             </button>
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
@@ -564,6 +669,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     const failureText = status?.error || karaoke.error || "Unbekannter Fehler bei der Karaoke-Vorbereitung.";
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard}>
             <span className={styles.betaBadge}>Karaoke · Beta</span>
@@ -595,6 +701,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
             </div>
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
@@ -603,6 +710,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
   if (!status || status.status === "not_prepared") {
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard}>
             <span className={styles.betaBadge}>
@@ -652,6 +760,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
             </button>
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
@@ -661,6 +770,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     const loadError = karaoke.error || engineState.error;
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard}>
             <span className={styles.betaBadge}>Karaoke · Beta</span>
@@ -703,6 +813,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
             )}
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
@@ -711,6 +822,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
   if (engineState.status === "error") {
     return (
       <div className={styles.shell}>
+        {stateHeader}
         <div className={styles.centerState}>
           <div className={styles.heroCard}>
             <span className={styles.betaBadge}>Karaoke · Beta</span>
@@ -737,11 +849,22 @@ export default function KaraokeStage({ track }: { track: Track }) {
             </div>
           </div>
         </div>
+        {queueDrawer}
       </div>
     );
   }
 
   // ---- State 7: Full Interactive SingStar Karaoke Stage -------------------
+  const nextQueuedTrack =
+    queueItems.find((item) => String(item.id) !== trackIdStr) ??
+    queueItems[0] ??
+    null;
+  const nextQueuedId = nextQueuedTrack ? String(nextQueuedTrack.id) : null;
+  const nextQueuedStatus = nextQueuedId ? queueStatuses[nextQueuedId] : undefined;
+  const nextQueuedReady =
+    nextQueuedId !== null &&
+    (nextQueuedStatus?.status === "ready" ||
+      (!nextQueuedStatus && Boolean(readyIds[nextQueuedId])));
   return (
     <div className={styles.shell}>
       {/* Top Studio HUD */}
@@ -902,6 +1025,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
               </div>
             )}
           </div>
+
+          {queueButton}
 
           <button
             type="button"
@@ -1081,15 +1206,87 @@ export default function KaraokeStage({ track }: { track: Track }) {
               </div>
             </div>
 
+            {nextQueuedTrack && (
+              <div className={styles.resultsNextCard}>
+                <Cover
+                  src={nextQueuedTrack.cover}
+                  className="h-11 w-11 shrink-0 rounded-md"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+                    Als Nächstes
+                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {nextQueuedTrack.title}
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {trackArtistLabel(nextQueuedTrack)}
+                  </p>
+                </div>
+                {nextQueuedReady ? (
+                  <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
+                    <CheckIcon width={11} height={11} />
+                    Bereit
+                  </span>
+                ) : nextQueuedStatus?.status === "preparing" ? (
+                  <span className={`${styles.queuePill} ${styles.queuePillPreparing}`}>
+                    {Math.max(
+                      0,
+                      Math.min(100, Math.round((nextQueuedStatus.progress || 0) * 100)),
+                    )}{" "}
+                    %
+                  </span>
+                ) : nextQueuedStatus?.status === "queued" ? (
+                  <span className={`${styles.queuePill} ${styles.queuePillQueued}`}>
+                    Wartet
+                  </span>
+                ) : null}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleRestart()}
-                className={styles.ctaPrimary}
-              >
-                <RefreshIcon width={16} height={16} />
-                Nochmal singen
-              </button>
+              {nextQueuedTrack ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchToQueuedTrack(nextQueuedTrack)}
+                    className={styles.ctaPrimary}
+                  >
+                    <NextIcon width={16} height={16} />
+                    Nächsten Song singen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRestart()}
+                    className="action-secondary min-h-11 px-4 text-sm"
+                  >
+                    <RefreshIcon width={15} height={15} />
+                    Nochmal singen
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleRestart()}
+                    className={styles.ctaPrimary}
+                  >
+                    <RefreshIcon width={16} height={16} />
+                    Nochmal singen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResultsState(null);
+                      setDrawerOpen(true);
+                    }}
+                    className="action-secondary min-h-11 px-4 text-sm"
+                  >
+                    <QueueIcon width={15} height={15} />
+                    Queue öffnen
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setResultsState(null)}
@@ -1101,6 +1298,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
           </div>
         </div>
       )}
+
+      {queueDrawer}
     </div>
   );
 }

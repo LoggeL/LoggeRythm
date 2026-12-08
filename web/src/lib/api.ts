@@ -50,8 +50,10 @@ import type {
   LyricsResponse,
   LyricsTranslationLanguage,
   LyricsTranslationResponse,
+  KaraokeBatchStatusResponse,
   KaraokePayloadResponse,
   KaraokePrepareRequest,
+  KaraokeReadyListResponse,
   KaraokeStatusResponse,
   PartyReaction,
   PartyVoteSkipResult,
@@ -66,13 +68,7 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
-import {
-  decodeFriends,
-  decodeInbox,
-  decodeSendResult,
-  decodeUnreadCount,
-  type SendItemRequest,
-} from "@/lib/sendToFriend";
+import { decodeFriends } from "@/lib/sendToFriend";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
 import {
   decodeWrappedExhibition,
@@ -703,28 +699,12 @@ export const api = {
   publicProfile: (id: string) => req<PublicProfile>(`/users/${encodeURIComponent(id)}`),
   socialActivity: () => req<SocialActivityResponse>(`/social/activity`),
 
-  // Friends (account follows) and "An Freund:in senden" / "Gesendet an dich"
+  // Friends (account follows)
   friends: async (signal?: AbortSignal) => decodeFriends(await req<unknown>(`/me/friends`, { signal })),
   followUser: (userId: number) =>
     req<void>(`/users/${encodeURIComponent(String(userId))}/follow`, { method: "PUT" }),
   unfollowUser: (userId: number) =>
     req<void>(`/users/${encodeURIComponent(String(userId))}/follow`, { method: "DELETE" }),
-  sendToFriends: async (body: SendItemRequest) =>
-    decodeSendResult(await req<unknown>(`/inbox`, { method: "POST", body: JSON.stringify(body) })),
-  inbox: async (signal?: AbortSignal) => decodeInbox(await req<unknown>(`/inbox?limit=50`, { signal })),
-  inboxUnreadCount: async (signal?: AbortSignal) =>
-    decodeUnreadCount(await req<unknown>(`/inbox/unread-count`, { signal })),
-  markInboxRead: async (ids: number[]) => {
-    if (ids.length === 0) throw new Error("markInboxRead braucht mindestens eine Eintrags-ID");
-    return decodeUnreadCount(
-      await req<unknown>(`/inbox/read`, { method: "POST", body: JSON.stringify({ ids }) }),
-    );
-  },
-  /** Marks every unread item up to `upToId` read, also those older than the listed page. */
-  markInboxReadAll: async (upToId: number) =>
-    decodeUnreadCount(
-      await req<unknown>(`/inbox/read-all`, { method: "POST", body: JSON.stringify({ up_to_id: upToId }) }),
-    ),
 
   // Play tracking + stats
   recordPlay: (track: Track, idempotencyKey?: string) => {
@@ -913,6 +893,18 @@ export const api = {
   // Karaoke Web Beta: on-demand separation, vocal alignment, and SingStar pitch data
   getKaraokeStatus: (trackId: string) =>
     req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}`),
+  getKaraokeStatusBatch: (trackIds: string[]) =>
+    req<KaraokeBatchStatusResponse>(`/karaoke/status/batch`, {
+      method: "POST",
+      body: JSON.stringify({ track_ids: trackIds }),
+    }),
+  reorderKaraokeQueue: (trackIds: string[]) =>
+    req<KaraokeBatchStatusResponse>(`/karaoke/queue/reorder`, {
+      method: "POST",
+      body: JSON.stringify({ track_ids: trackIds }),
+    }),
+  getKaraokeReadyTrackIds: () =>
+    req<KaraokeReadyListResponse>(`/karaoke/ready`),
   prepareKaraoke: (trackId: string, body: KaraokePrepareRequest = {}) =>
     req<KaraokeStatusResponse>(`/karaoke/${encodeURIComponent(trackId)}/prepare`, {
       method: "POST",
@@ -959,6 +951,10 @@ export function socialActivityEventsUrl(): string {
 
 export function karaokeEventsUrl(trackId: string): string {
   return `${BASE}/karaoke/${encodeURIComponent(trackId)}/events`;
+}
+
+export function karaokeGlobalEventsUrl(): string {
+  return `${BASE}/karaoke/events`;
 }
 
 export function karaokeStemUrl(trackId: string, stem: "instrumental" | "vocals"): string {

@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import type { Track } from "@/types";
 import { usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
+import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { toast } from "@/store/toast";
 import { trackDownloadUrl } from "@/lib/api";
 import { startTrackRadio } from "@/lib/radio";
 import { useMe } from "@/hooks/useAuth";
+import { openKaraokeQueueDrawer, openTrackInKaraoke } from "@/hooks/useKaraokeQueueSync";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
-import { DownloadIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, SendIcon, TrashIcon, UserIcon } from "@/components/icons";
-import { openSendToFriend } from "@/store/sendToFriend";
+import { DownloadIcon, MicrophoneIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 
@@ -32,6 +33,15 @@ export function useTrackMenuItems(
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const partyActive = usePartyStore((s) => s.active && !s.detached);
   const { data: me } = useMe();
+  const trackId = String(track.id);
+  const karaokeReadyInSet = useKaraokeQueueStore((s) => Boolean(s.readyIds[trackId]));
+  const karaokeStatusKind = useKaraokeQueueStore((s) => s.statuses[trackId]?.status ?? null);
+  const karaokeProgress = useKaraokeQueueStore((s) => s.statuses[trackId]?.progress ?? 0);
+  const karaokeServerPos = useKaraokeQueueStore((s) => s.statuses[trackId]?.queue_position ?? null);
+  const karaokeLocalPos = useKaraokeQueueStore((s) => {
+    const idx = s.items.findIndex((item) => String(item.id) === trackId);
+    return idx >= 0 ? idx + 1 : null;
+  });
   const downloadItems = useDownloadMenuItems(
     "Als MP3 herunterladen",
     (templateId) => trackDownloadUrl(track.id, templateId),
@@ -74,12 +84,66 @@ export function useTrackMenuItems(
       icon: <PlusIcon {...ICON} />,
       onClick: () => openAddToPlaylist(track),
     });
-  if (me?.is_approved || me?.is_admin)
-    items.push({
-      label: "An Freund:in senden…",
-      icon: <SendIcon {...ICON} />,
-      onClick: () => openSendToFriend({ kind: "track", track }),
-    });
+  if (me?.is_approved || me?.is_admin) {
+    if (karaokeStatusKind === "preparing") {
+      const pct = Math.max(0, Math.min(100, Math.round(karaokeProgress * 100)));
+      items.push({
+        label: `Karaoke wird vorbereitet (${pct} %)`,
+        icon: <MicrophoneIcon {...ICON} />,
+        separated: true,
+        onClick: () => openTrackInKaraoke(track, { openDrawer: false }),
+      });
+    } else if (karaokeStatusKind === "queued") {
+      const pos = karaokeServerPos ?? karaokeLocalPos;
+      items.push({
+        label: pos !== null ? `In Karaoke-Queue (#${pos})` : "In Karaoke-Queue",
+        icon: <MicrophoneIcon {...ICON} />,
+        separated: true,
+        onClick: () => openKaraokeQueueDrawer(track),
+      });
+    } else if (karaokeReadyInSet || karaokeStatusKind === "ready") {
+      items.push({
+        label: "Im Karaoke singen",
+        icon: <MicrophoneIcon {...ICON} />,
+        separated: true,
+        onClick: () => openTrackInKaraoke(track, { openDrawer: false }),
+      });
+      if (karaokeLocalPos === null) {
+        items.push({
+          label: "In Karaoke-Queue einreihen",
+          icon: <QueueIcon {...ICON} />,
+          onClick: () => {
+            void useKaraokeQueueStore
+              .getState()
+              .enqueue(track)
+              .then(() => {
+                toast.success(`„${track.title}“ zur Karaoke-Warteschlange hinzugefügt.`);
+              })
+              .catch(() => {});
+          },
+        });
+      }
+    } else {
+      items.push({
+        label: "Für Karaoke vorbereiten",
+        icon: <MicrophoneIcon {...ICON} />,
+        separated: true,
+        onClick: () => {
+          void useKaraokeQueueStore
+            .getState()
+            .enqueue(track, { force: karaokeStatusKind === "failed" })
+            .then((nextStatus) => {
+              if (nextStatus.status === "ready") {
+                toast.success(`„${track.title}“ ist für Karaoke bereit und eingereiht.`);
+              } else {
+                toast.info(`„${track.title}“ wird für Karaoke vorbereitet…`);
+              }
+            })
+            .catch(() => {});
+        },
+      });
+    }
+  }
   if (track.album_id)
     items.push({
       label: "Zum Album",

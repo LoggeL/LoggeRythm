@@ -9,6 +9,7 @@ import { serializeDraggedTrack, TRACK_DRAG_MIME } from "@/lib/trackDrag";
 import type { TrackPlays } from "@/hooks/usePlays";
 import { PlayIcon, PauseIcon } from "@/components/icons";
 import CacheMarker from "@/components/CacheMarker";
+import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import ArtistLinks from "@/components/ArtistLinks";
 import LikeButton from "@/components/LikeButton";
 import EqualizerBars from "@/components/EqualizerBars";
@@ -166,6 +167,7 @@ export default function TrackRow({
           )}
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-snug text-muted">
             <CacheMarker trackId={track.id} className={styles.above} />
+            <KaraokeMarker track={track} className={styles.above} />
             <ArtistLinks track={track} className="truncate" linkClassName={`${styles.above} hover:text-foreground hover:underline`} />
             {/* Release recency — only radar tracks carry release_date, so this
                 stays invisible in playlists/search without a special prop. */}

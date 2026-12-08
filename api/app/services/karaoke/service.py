@@ -37,6 +37,7 @@ from ...config import (
 from ...db.models import StoredLyrics
 from ...db.session import SessionLocal
 from ...schemas.karaoke import (
+    KaraokeBatchStatusResponse,
     KaraokeLyricsData,
     KaraokePayloadResponse,
     KaraokePitchData,
@@ -105,6 +106,8 @@ class _JobState:
     album: str | None
     duration_sec: int | None
     status: KaraokeStatusResponse
+    priority: int = 0
+    queue_seq: int = 0
     cancelled: bool = False
     proc: subprocess.Popen[str] | None = None
     created_at: float = field(default_factory=time.monotonic)
@@ -113,9 +116,32 @@ class _JobState:
 _lock = threading.Lock()
 _wake = threading.Condition(_lock)
 _jobs: dict[str, _JobState] = {}
-_queue: deque[str] = deque()
+_queued_ids: set[str] = set()
+_active_track_id: str | None = None
+_queue_seq_counter: int = 0
 _worker_thread: threading.Thread | None = None
 _shutdown_requested = False
+
+
+def _ordered_queued_ids_locked() -> list[str]:
+    """Return pending track IDs sorted by ``(priority, queue_seq)``."""
+    return sorted(
+        (tid for tid in _queued_ids if tid in _jobs and not _jobs[tid].cancelled),
+        key=lambda tid: (_jobs[tid].priority, _jobs[tid].queue_seq),
+    )
+
+
+def _sync_queue_positions_locked(*, publish_changes: bool = True) -> list[str]:
+    """Recompute 1-based ``queue_position`` for all queued jobs and optionally publish deltas."""
+    ordered = _ordered_queued_ids_locked()
+    for pos, tid in enumerate(ordered, start=1):
+        job = _jobs[tid]
+        if job.status.status == "queued" and job.status.queue_position != pos:
+            updated = job.status.model_copy(update={"queue_position": pos})
+            job.status = updated
+            if publish_changes:
+                bus.publish(tid, updated.model_dump(mode="json"))
+    return ordered
 
 
 # --------------------------------------------------------------------------- paths & validation
@@ -318,6 +344,83 @@ def get_status(track_id: str) -> KaraokeStatusResponse:
     if manifest is not None:
         return _status_from_manifest(safe_id, manifest)
     return _not_prepared_status(safe_id)
+
+
+def get_batch_status(track_ids: list[str]) -> KaraokeBatchStatusResponse:
+    """Return status per requested track ID plus active and ordered queued IDs."""
+    validated = [validate_track_id(tid) for tid in track_ids]
+    deduped = list(dict.fromkeys(validated))
+    items: dict[str, KaraokeStatusResponse] = {}
+    for tid in deduped:
+        items[tid] = get_status(tid)
+    with _lock:
+        active_id = _active_track_id
+        queued_ids = _ordered_queued_ids_locked()
+    return KaraokeBatchStatusResponse(
+        items=items,
+        active_track_id=active_id,
+        queued_track_ids=queued_ids,
+    )
+
+
+def list_ready_track_ids() -> list[str]:
+    """Scan ``{storage_dir}/karaoke/*/manifest.json`` and return sorted valid ready track IDs."""
+    root = karaoke_root_dir()
+    if not root.is_dir():
+        return []
+
+    with _lock:
+        non_ready_active = {
+            tid
+            for tid, job in _jobs.items()
+            if not job.cancelled and job.status.status in ("queued", "preparing", "failed")
+        }
+
+    ready: list[str] = []
+    for entry in root.iterdir():
+        if not entry.is_dir():
+            continue
+        tid = entry.name
+        try:
+            validate_track_id(tid)
+        except KaraokeInvalidTrackIdError:
+            continue
+        if tid in non_ready_active:
+            continue
+        if not (entry / "manifest.json").is_file():
+            continue
+        try:
+            manifest = _load_ready_manifest(tid)
+        except KaraokeCorruptCacheError as exc:
+            logger.error("Skipping corrupt karaoke cache entry %s during ready scan: %s", tid, exc)
+            continue
+        if manifest is not None:
+            ready.append(tid)
+    ready.sort()
+    return ready
+
+
+def get_active_snapshot() -> dict[str, Any]:
+    """Snapshot of currently preparing + queued jobs and ready IDs for global SSE ``snapshot``."""
+    with _lock:
+        active_id = _active_track_id
+        queued_ids = _ordered_queued_ids_locked()
+        items: dict[str, KaraokeStatusResponse] = {}
+        if active_id is not None:
+            active_job = _jobs.get(active_id)
+            if active_job is not None and not active_job.cancelled:
+                items[active_id] = active_job.status
+        for tid in queued_ids:
+            job = _jobs.get(tid)
+            if job is not None and not job.cancelled:
+                items[tid] = job.status
+    base = KaraokeBatchStatusResponse(
+        items=items,
+        active_track_id=active_id,
+        queued_track_ids=queued_ids,
+    ).model_dump(mode="json")
+    base["ready_track_ids"] = list_ready_track_ids()
+    return base
 
 
 def get_data(track_id: str) -> KaraokePayloadResponse:
@@ -613,17 +716,19 @@ def _run_job(job: _JobState) -> None:
         with _lock:
             if job.cancelled or _shutdown_requested:
                 return
-            _publish_status_locked(
-                job,
-                KaraokeStatusResponse(
-                    track_id=track_id,
-                    status="preparing",
-                    stage="downloading",
-                    progress=0.02,
-                    stage_progress=0.0,
-                    detail="Audiodatei wird bereitgestellt…",
-                ),
-            )
+            if job.status.status != "preparing":
+                _publish_status_locked(
+                    job,
+                    KaraokeStatusResponse(
+                        track_id=track_id,
+                        status="preparing",
+                        stage="downloading",
+                        progress=0.02,
+                        stage_progress=0.0,
+                        detail="Audiodatei wird bereitgestellt…",
+                        queue_position=None,
+                    ),
+                )
 
         audio_path, artist, title, album, duration_sec = _resolve_audio_and_meta(job)
         if _is_cancelled():
@@ -869,17 +974,43 @@ def _validate_artifacts_for_ready(track_id: str, manifest: dict[str, Any]) -> Ka
 
 
 def _worker_loop() -> None:
+    global _active_track_id
     while True:
         with _wake:
-            while not _queue and not _shutdown_requested:
+            while not _queued_ids and not _shutdown_requested:
                 _wake.wait()
             if _shutdown_requested:
                 return
-            track_id = _queue.popleft()
+            ordered = _ordered_queued_ids_locked()
+            if not ordered:
+                _queued_ids.clear()
+                continue
+            track_id = ordered[0]
+            _queued_ids.discard(track_id)
             job = _jobs.get(track_id)
             if job is None or job.cancelled:
+                _sync_queue_positions_locked(publish_changes=True)
                 continue
-        _run_job(job)
+            _active_track_id = track_id
+            _publish_status_locked(
+                job,
+                KaraokeStatusResponse(
+                    track_id=track_id,
+                    status="preparing",
+                    stage="downloading",
+                    progress=0.02,
+                    stage_progress=0.0,
+                    detail="Audiodatei wird bereitgestellt…",
+                    queue_position=None,
+                ),
+            )
+            _sync_queue_positions_locked(publish_changes=True)
+        try:
+            _run_job(job)
+        finally:
+            with _lock:
+                if _active_track_id == track_id:
+                    _active_track_id = None
 
 
 # --------------------------------------------------------------------------- public mutations
@@ -890,17 +1021,37 @@ def prepare(
     *,
     user_id: int | None = None,
     force: bool = False,
+    priority: int = 0,
     artist: str | None = None,
     title: str | None = None,
     album: str | None = None,
     duration_sec: int | None = None,
 ) -> KaraokeStatusResponse:
-    global _worker_thread
+    global _worker_thread, _queue_seq_counter
     safe_id = validate_track_id(track_id)
+    if priority < 0 or priority > 1000:
+        raise ValueError(f"Ungültige Priorität {priority!r}; erwartet 0..1000.")
+
+    clean_artist = artist.strip() if isinstance(artist, str) and artist.strip() else None
+    clean_title = title.strip() if isinstance(title, str) and title.strip() else None
+    clean_album = album.strip() if isinstance(album, str) and album.strip() else None
 
     with _wake:
         existing = _jobs.get(safe_id)
         if existing is not None and not existing.cancelled and existing.status.status in ("queued", "preparing"):
+            if existing.status.status == "queued":
+                if clean_artist and not existing.artist:
+                    existing.artist = clean_artist
+                if clean_title and not existing.title:
+                    existing.title = clean_title
+                if clean_album and not existing.album:
+                    existing.album = clean_album
+                if duration_sec is not None and duration_sec > 0 and not existing.duration_sec:
+                    existing.duration_sec = duration_sec
+                promoted = min(existing.priority, priority)
+                if promoted != existing.priority:
+                    existing.priority = promoted
+                    _sync_queue_positions_locked(publish_changes=True)
             return existing.status
 
         if not force:
@@ -909,6 +1060,8 @@ def prepare(
                 _jobs.pop(safe_id, None)
                 return _status_from_manifest(safe_id, manifest)
 
+        _queue_seq_counter += 1
+        seq_no = _queue_seq_counter
         queued_status = KaraokeStatusResponse(
             track_id=safe_id,
             status="queued",
@@ -916,21 +1069,27 @@ def prepare(
             progress=0.0,
             stage_progress=0.0,
             detail="In der Warteschlange…",
+            queue_position=None,
         )
         job = _JobState(
             track_id=safe_id,
             user_id=user_id,
             force=force,
-            artist=artist.strip() if isinstance(artist, str) and artist.strip() else None,
-            title=title.strip() if isinstance(title, str) and title.strip() else None,
-            album=album.strip() if isinstance(album, str) and album.strip() else None,
+            artist=clean_artist,
+            title=clean_title,
+            album=clean_album,
             duration_sec=duration_sec,
             status=queued_status,
+            priority=priority,
+            queue_seq=seq_no,
         )
         _jobs[safe_id] = job
-        if safe_id not in _queue:
-            _queue.append(safe_id)
-        bus.publish(safe_id, queued_status.model_dump(mode="json"))
+        _queued_ids.add(safe_id)
+        ordered = _ordered_queued_ids_locked()
+        pos = ordered.index(safe_id) + 1
+        job.status = queued_status.model_copy(update={"queue_position": pos})
+        bus.publish(safe_id, job.status.model_dump(mode="json"))
+        _sync_queue_positions_locked(publish_changes=True)
 
         if _worker_thread is None or not _worker_thread.is_alive():
             _worker_thread = threading.Thread(
@@ -938,23 +1097,55 @@ def prepare(
             )
             _worker_thread.start()
         _wake.notify()
-        return queued_status
+        return job.status
+
+
+def reorder_queue(ordered_track_ids: list[str]) -> KaraokeBatchStatusResponse:
+    """Re-prioritize currently queued jobs to match ``ordered_track_ids``.
+
+    Interactive jobs (``priority == 0``) remain ahead of queued items; matching
+    queued jobs get priorities ``1..N`` in the given order, and any unlisted
+    queued jobs follow in their previous relative order.
+    """
+    validated = [validate_track_id(tid) for tid in ordered_track_ids]
+    deduped = list(dict.fromkeys(validated))
+
+    with _wake:
+        current_ordered = _ordered_queued_ids_locked()
+        in_requested = set(deduped)
+        next_priority = 1
+        for tid in deduped:
+            job = _jobs.get(tid)
+            if job is not None and tid in _queued_ids and not job.cancelled and job.priority > 0:
+                job.priority = next_priority
+                next_priority += 1
+        for tid in current_ordered:
+            if tid in in_requested:
+                continue
+            job = _jobs.get(tid)
+            if job is not None and tid in _queued_ids and not job.cancelled and job.priority > 0:
+                job.priority = next_priority
+                next_priority += 1
+        _sync_queue_positions_locked(publish_changes=True)
+
+    return get_batch_status(deduped)
 
 
 def cancel(track_id: str) -> KaraokeStatusResponse:
+    global _active_track_id
     safe_id = validate_track_id(track_id)
     proc: subprocess.Popen[str] | None = None
 
     with _wake:
-        try:
-            _queue.remove(safe_id)
-        except ValueError:
-            pass
+        _queued_ids.discard(safe_id)
+        if _active_track_id == safe_id:
+            _active_track_id = None
         job = _jobs.pop(safe_id, None)
         if job is not None:
             job.cancelled = True
             proc = job.proc
             job.proc = None
+        _sync_queue_positions_locked(publish_changes=True)
 
     if proc is not None:
         _terminate_process(proc)
@@ -967,11 +1158,12 @@ def cancel(track_id: str) -> KaraokeStatusResponse:
 
 def shutdown() -> None:
     """Stop the queue worker and terminate any in-flight karaoke subprocesses."""
-    global _shutdown_requested, _worker_thread
+    global _shutdown_requested, _worker_thread, _active_track_id
     procs: list[subprocess.Popen[str]] = []
     with _wake:
         _shutdown_requested = True
-        _queue.clear()
+        _queued_ids.clear()
+        _active_track_id = None
         for job in _jobs.values():
             job.cancelled = True
             if job.proc is not None:
@@ -991,7 +1183,8 @@ def shutdown() -> None:
 
 def reset_state_for_tests() -> None:
     """Reset in-memory scheduler state cleanly between test cases."""
-    global _shutdown_requested
+    global _shutdown_requested, _queue_seq_counter
     shutdown()
     with _wake:
         _shutdown_requested = False
+        _queue_seq_counter = 0

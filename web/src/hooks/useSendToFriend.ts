@@ -3,12 +3,9 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
-
 import { socialKeys } from "@/lib/sendToFriend";
 
 export { SOCIAL_QUERY_ROOT, socialKeys } from "@/lib/sendToFriend";
-
-const UNREAD_POLL_MS = 60_000;
 
 /** Signed in and allowed to use social features (same gate as Blend/activity). */
 export function useCanUseSocial(): boolean {
@@ -22,26 +19,6 @@ export function useFriends(enabled: boolean) {
     queryKey: socialKeys.friends,
     queryFn: ({ signal }) => api.friends(signal),
     enabled: enabled && allowed,
-  });
-}
-
-export function useInbox(enabled = true) {
-  const allowed = useCanUseSocial();
-  return useQuery({
-    queryKey: socialKeys.inbox,
-    queryFn: ({ signal }) => api.inbox(signal),
-    enabled: enabled && allowed,
-  });
-}
-
-/** Unread "Gesendet an dich" count for the avatar badge; polls while mounted. */
-export function useInboxUnreadCount() {
-  const allowed = useCanUseSocial();
-  return useQuery({
-    queryKey: socialKeys.unread,
-    queryFn: ({ signal }) => api.inboxUnreadCount(signal),
-    enabled: allowed,
-    refetchInterval: UNREAD_POLL_MS,
   });
 }
 

@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "9b6cd72e095236234dbf0d3ffe34e876618d2dd1a299ee3059cea2ea6a93c0fb" as const;
+export const GENERATED_OPENAPI_SHA256 = "a0433b395284c89dd1fb4ef29fa1808182f705802dd11010c66863c13ccc8ad9" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1201,6 +1201,14 @@ export interface InviteInfoWire {
   url: string;
   used_by_name?: string | null;
 }
+export interface KaraokeBatchStatusRequestWire {
+  track_ids?: string[];
+}
+export interface KaraokeBatchStatusResponseWire {
+  active_track_id?: string | null;
+  items?: Record<string, KaraokeStatusResponseWire>;
+  queued_track_ids?: string[];
+}
 export interface KaraokeLyricsDataWire {
   ai_generated: boolean;
   lines: KaraokeLyricsLineWire[];
@@ -1257,7 +1265,14 @@ export interface KaraokePrepareRequestWire {
   artist?: string | null;
   duration_sec?: number | null;
   force?: boolean;
+  priority?: number;
   title?: string | null;
+}
+export interface KaraokeQueueReorderRequestWire {
+  track_ids?: string[];
+}
+export interface KaraokeReadyListResponseWire {
+  track_ids?: string[];
 }
 export interface KaraokeStatusResponseWire {
   detail?: string | null;
@@ -1268,6 +1283,7 @@ export interface KaraokeStatusResponseWire {
   pitch_summary?: KaraokePitchSummaryWire | null;
   prepared_at?: string | null;
   progress: number;
+  queue_position?: number | null;
   stage: "idle" | "downloading" | "separating" | "transcribing" | "extracting_pitch" | "encoding" | "ready" | "failed";
   stage_progress: number;
   status: "not_prepared" | "queued" | "preparing" | "ready" | "failed";
@@ -2378,6 +2394,8 @@ export interface GeneratedApiSchemas {
   "InboxUnreadCount": InboxUnreadCountWire;
   "IntegrationsStatus": IntegrationsStatusWire;
   "InviteInfo": InviteInfoWire;
+  "KaraokeBatchStatusRequest": KaraokeBatchStatusRequestWire;
+  "KaraokeBatchStatusResponse": KaraokeBatchStatusResponseWire;
   "KaraokeLyricsData": KaraokeLyricsDataWire;
   "KaraokeLyricsLine": KaraokeLyricsLineWire;
   "KaraokeLyricsWord": KaraokeLyricsWordWire;
@@ -2386,6 +2404,8 @@ export interface GeneratedApiSchemas {
   "KaraokePitchNote": KaraokePitchNoteWire;
   "KaraokePitchSummary": KaraokePitchSummaryWire;
   "KaraokePrepareRequest": KaraokePrepareRequestWire;
+  "KaraokeQueueReorderRequest": KaraokeQueueReorderRequestWire;
+  "KaraokeReadyListResponse": KaraokeReadyListResponseWire;
   "KaraokeStatusResponse": KaraokeStatusResponseWire;
   "KaraokeStems": KaraokeStemsWire;
   "KaraokeTimings": KaraokeTimingsWire;
@@ -3451,6 +3471,18 @@ export interface GeneratedApiOperations {
     };
     response: KaraokeStatusResponseWire;
   };
+  "get_karaoke_status_batch_api_karaoke_status_batch_post": {
+    request: {
+      body?: KaraokeBatchStatusRequestWire;
+    };
+    responses: {
+      "200": KaraokeBatchStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeBatchStatusResponseWire;
+  };
   "get_karaoke_stem_api_karaoke__track_id__stems__stem__get": {
     request: {
       path: {
@@ -3840,6 +3872,15 @@ export interface GeneratedApiOperations {
     };
     response: string;
   };
+  "karaoke_global_events_api_karaoke_events_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": string;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: string;
+  };
   "kick_member_api_party__code__members__member_key__delete": {
     request: {
       path: {
@@ -4036,6 +4077,15 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistSummaryWire[];
+  };
+  "list_ready_karaoke_tracks_api_karaoke_ready_get": {
+    request: Record<never, never>;
+    responses: {
+      "200": KaraokeReadyListResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: KaraokeReadyListResponseWire;
   };
   "list_saved_albums_api_me_albums_get": {
     request: {
@@ -4678,6 +4728,18 @@ export interface GeneratedApiOperations {
       "422": HTTPValidationErrorWire;
     };
     response: PlaylistFolderOutWire[];
+  };
+  "reorder_karaoke_queue_api_karaoke_queue_reorder_post": {
+    request: {
+      body?: KaraokeQueueReorderRequestWire;
+    };
+    responses: {
+      "200": KaraokeBatchStatusResponseWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
+    };
+    response: KaraokeBatchStatusResponseWire;
   };
   "reorder_pins_api_me_library_pins_order_put": {
     request: {
@@ -5918,6 +5980,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "get_karaoke_status_batch_api_karaoke_status_batch_post": {
+    method: "POST",
+    path: "/api/karaoke/status/batch",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
   "get_karaoke_stem_api_karaoke__track_id__stems__stem__get": {
     method: "GET",
     path: "/api/karaoke/{track_id}/stems/{stem}",
@@ -6121,6 +6190,13 @@ export const GENERATED_API_OPERATIONS = {
     requestMediaTypes: [],
     successStatuses: [200],
   },
+  "karaoke_global_events_api_karaoke_events_get": {
+    method: "GET",
+    path: "/api/karaoke/events",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
   "kick_member_api_party__code__members__member_key__delete": {
     method: "DELETE",
     path: "/api/party/{code}/members/{member_key}",
@@ -6243,6 +6319,13 @@ export const GENERATED_API_OPERATIONS = {
   "list_playlists_api_playlists_get": {
     method: "GET",
     path: "/api/playlists",
+    auth: "required",
+    requestMediaTypes: [],
+    successStatuses: [200],
+  },
+  "list_ready_karaoke_tracks_api_karaoke_ready_get": {
+    method: "GET",
+    path: "/api/karaoke/ready",
     auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
@@ -6579,6 +6662,13 @@ export const GENERATED_API_OPERATIONS = {
   "reorder_folders_api_playlist_folders_order_put": {
     method: "PUT",
     path: "/api/playlist-folders/order",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
+    successStatuses: [200],
+  },
+  "reorder_karaoke_queue_api_karaoke_queue_reorder_post": {
+    method: "POST",
+    path: "/api/karaoke/queue/reorder",
     auth: "required",
     requestMediaTypes: ["application/json"],
     successStatuses: [200],

@@ -953,3 +953,449 @@
     grid-template-rows: minmax(145px, 1fr) minmax(120px, 0.9fr);
   }
 }
+
+/* ---- Stage Header Bar for Non-Ready States ------------------------------ */
+.stateTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--k-hairline);
+}
+
+.queueBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.05);
+  color: var(--k-fg);
+  font-size: 0.78rem;
+  font-weight: 650;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.queueBtn:hover {
+  background: rgb(244 240 230 / 0.11);
+  border-color: rgb(244 240 230 / 0.28);
+}
+
+.queueBtn[aria-expanded="true"] {
+  border-color: rgb(214 255 75 / 0.5);
+  background: rgb(214 255 75 / 0.12);
+  color: var(--k-accent);
+}
+
+.queueBtnDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--k-accent);
+  box-shadow: 0 0 10px rgb(214 255 75 / 0.75);
+}
+
+.queueBtnDot[data-pulse="true"] {
+  animation: kQueuePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes kQueuePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+/* ---- Karaoke Queue Drawer Overlay --------------------------------------- */
+.drawerBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  background: rgb(9 9 11 / 0.62);
+  backdrop-filter: blur(8px);
+}
+
+.drawerPanel {
+  width: min(29rem, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid rgb(244 240 230 / 0.15);
+  background:
+    radial-gradient(90% 45% at 85% 0%, rgb(214 255 75 / 0.08), transparent 65%),
+    rgb(18 17 22 / 0.98);
+  box-shadow: -20px 0 60px rgb(0 0 0 / 0.65);
+  overflow: hidden;
+}
+
+.drawerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 1rem;
+  border-bottom: 1px solid var(--k-hairline);
+}
+
+.queueCountPill {
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.05);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--k-muted);
+}
+
+.drawerGhostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 30px;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--k-border);
+  background: transparent;
+  color: var(--k-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.drawerGhostBtn:hover:not(:disabled) {
+  color: var(--k-danger);
+  border-color: rgb(255 122 107 / 0.4);
+  background: rgb(255 122 107 / 0.08);
+}
+
+.drawerGhostBtn:disabled {
+  opacity: 0.45;
+}
+
+.drawerIconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+  color: var(--k-muted);
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.drawerIconBtn:hover:not(:disabled) {
+  color: var(--k-fg);
+  background: rgb(244 240 230 / 0.08);
+  border-color: var(--k-hairline);
+}
+
+.drawerIconBtn:disabled {
+  opacity: 0.3;
+}
+
+.drawerError {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0.75rem 1rem 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(255 122 107 / 0.4);
+  background: rgb(255 122 107 / 0.11);
+  color: #ffb4a8;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.drawerSearchSection {
+  padding: 0.85rem 1rem 0.75rem;
+  border-bottom: 1px solid var(--k-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.drawerSearchBox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--k-border);
+  background: rgb(15 14 17 / 0.85);
+  transition: border-color 140ms ease;
+}
+
+.drawerSearchBox:focus-within {
+  border-color: rgb(214 255 75 / 0.55);
+}
+
+.drawerSearchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--k-fg);
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.drawerSearchInput::placeholder {
+  color: var(--k-subtle);
+}
+
+.drawerSearchResults {
+  max-height: 14.5rem;
+  overflow-y: auto;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--k-hairline);
+  background: rgb(15 14 17 / 0.88);
+  padding: 0.35rem;
+}
+
+.searchResultRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 0.5rem;
+  transition: background 120ms ease;
+}
+
+.searchResultRow:hover {
+  background: rgb(244 240 230 / 0.05);
+}
+
+.enqueueBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(214 255 75 / 0.42);
+  background: rgb(214 255 75 / 0.12);
+  color: var(--k-accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.enqueueBtn:hover:not(:disabled) {
+  background: var(--k-accent);
+  color: var(--k-on-accent);
+}
+
+.enqueueBtn:disabled {
+  opacity: 0.55;
+}
+
+.drawerBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.85rem 1rem 1.25rem;
+}
+
+.drawerEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  text-align: center;
+  padding: 2.5rem 1rem;
+  border-radius: var(--radius-card);
+  border: 1px dashed var(--k-border);
+  background: rgb(244 240 230 / 0.02);
+}
+
+.drawerEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgb(214 255 75 / 0.1);
+  color: var(--k-accent);
+}
+
+.queueRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.65rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--k-hairline);
+  background: rgb(244 240 230 / 0.03);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.queueRow:hover {
+  border-color: var(--k-border);
+  background: rgb(244 240 230 / 0.055);
+}
+
+.queueRow[data-current="true"] {
+  border-color: rgb(214 255 75 / 0.35);
+  background: rgb(214 255 75 / 0.055);
+}
+
+.queuePos {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--k-subtle);
+  padding-top: 0.2rem;
+  min-width: 1.55rem;
+}
+
+.queueRowActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.singNowBtn,
+.singNowBtnReady {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-control);
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.singNowBtn {
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.06);
+  color: var(--k-fg);
+}
+
+.singNowBtn:hover {
+  background: rgb(244 240 230 / 0.14);
+}
+
+.singNowBtnReady {
+  border: 1px solid var(--k-accent);
+  background: var(--k-accent);
+  color: var(--k-on-accent);
+}
+
+.singNowBtnReady:hover {
+  background: var(--accent-hover);
+}
+
+.queuePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.05);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--k-muted);
+}
+
+.queuePillReady {
+  border-color: rgb(111 224 168 / 0.42);
+  background: rgb(111 224 168 / 0.12);
+  color: var(--k-success);
+}
+
+.queuePillPreparing {
+  border-color: rgb(214 255 75 / 0.45);
+  background: rgb(214 255 75 / 0.12);
+  color: var(--k-accent);
+}
+
+.queuePillQueued {
+  border-color: rgb(244 240 230 / 0.16);
+  background: rgb(244 240 230 / 0.06);
+  color: var(--k-fg);
+}
+
+.queuePillFailed {
+  border-color: rgb(255 122 107 / 0.45);
+  background: rgb(255 122 107 / 0.12);
+  color: var(--k-danger);
+}
+
+.queueInlineRetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--k-border);
+  background: rgb(244 240 230 / 0.06);
+  color: var(--k-fg);
+  font-size: 0.68rem;
+  font-weight: 650;
+}
+
+.queueInlineRetry:hover:not(:disabled) {
+  border-color: rgb(214 255 75 / 0.45);
+  color: var(--k-accent);
+}
+
+.queueProgressBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.queueProgressMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.queueMiniTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(244 240 230 / 0.12);
+  overflow: hidden;
+}
+
+.queueMiniBar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--k-success), var(--k-accent));
+  transition: width 240ms ease;
+}
+
+/* ---- Results Modal Next-Up Card ----------------------------------------- */
+.resultsNextCard {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-card);
+  border: 1px solid rgb(214 255 75 / 0.25);
+  background: rgb(214 255 75 / 0.06);
+  text-align: left;
+}

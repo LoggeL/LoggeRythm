@@ -7,6 +7,7 @@ import { PlayIcon, CloseIcon, MoreIcon, ChevronDownIcon, SparklesIcon } from "@/
 import { GripIcon } from "@/components/feedbackIcons";
 import TrackContext from "@/components/TrackContext";
 import CacheMarker from "@/components/CacheMarker";
+import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import TrackTitle from "@/components/TrackTitle";
 import ArtistLinks from "@/components/ArtistLinks";
 import Cover from "@/components/ui/Cover";
@@ -82,6 +83,7 @@ export default function QueueItem({
               </span>
             )}
             <CacheMarker trackId={track.id} />
+            <KaraokeMarker track={track} />
             <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
         </div>

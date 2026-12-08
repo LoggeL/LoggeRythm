@@ -7408,6 +7408,53 @@
         "title": "InviteInfo",
         "type": "object"
       },
+      "KaraokeBatchStatusRequest": {
+        "description": "Track IDs to inspect via POST /api/karaoke/status/batch.",
+        "properties": {
+          "track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "title": "KaraokeBatchStatusRequest",
+        "type": "object"
+      },
+      "KaraokeBatchStatusResponse": {
+        "description": "Batch Karaoke status lookup / queue snapshot payload.",
+        "properties": {
+          "active_track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Track Id"
+          },
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/KaraokeStatusResponse"
+            },
+            "title": "Items",
+            "type": "object"
+          },
+          "queued_track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queued Track Ids",
+            "type": "array"
+          }
+        },
+        "title": "KaraokeBatchStatusResponse",
+        "type": "object"
+      },
       "KaraokeLyricsData": {
         "description": "Vocal-stem-aligned lyrics payload served to the karaoke stage.",
         "properties": {
@@ -7697,7 +7744,7 @@
         "type": "object"
       },
       "KaraokePrepareRequest": {
-        "description": "Optional metadata hints & force flag for POST /api/karaoke/{track_id}/prepare.",
+        "description": "Optional metadata hints, priority & force flag for POST /api/karaoke/{track_id}/prepare.",
         "properties": {
           "album": {
             "anyOf": [
@@ -7738,6 +7785,13 @@
             "title": "Force",
             "type": "boolean"
           },
+          "priority": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "type": "integer"
+          },
           "title": {
             "anyOf": [
               {
@@ -7751,6 +7805,35 @@
           }
         },
         "title": "KaraokePrepareRequest",
+        "type": "object"
+      },
+      "KaraokeQueueReorderRequest": {
+        "description": "Desired pending Karaoke queue order for POST /api/karaoke/queue/reorder.",
+        "properties": {
+          "track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "title": "KaraokeQueueReorderRequest",
+        "type": "object"
+      },
+      "KaraokeReadyListResponse": {
+        "description": "Sorted list of track IDs currently cached and ready for Karaoke playback.",
+        "properties": {
+          "track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "title": "KaraokeReadyListResponse",
         "type": "object"
       },
       "KaraokeStatusResponse": {
@@ -7837,6 +7920,17 @@
             "minimum": 0.0,
             "title": "Progress",
             "type": "number"
+          },
+          "queue_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Position"
           },
           "stage": {
             "enum": [
@@ -17922,6 +18016,244 @@
         "summary": "Inbox Unread Count",
         "tags": [
           "inbox"
+        ]
+      }
+    },
+    "/api/karaoke/events": {
+      "get": {
+        "description": "Global Server-Sent Events stream for the Karaoke preparation queue: emits an initial `snapshot` event followed by live `status` updates.",
+        "operationId": "karaoke_global_events_api_karaoke_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events (`event: snapshot` followed by `event: status` frames).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Accel-Buffering": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Karaoke Global Events",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/queue/reorder": {
+      "post": {
+        "description": "Update execution priority of currently queued Karaoke jobs to match the user's queue order (keeping priority=0 interactive jobs ahead).",
+        "operationId": "reorder_karaoke_queue_api_karaoke_queue_reorder_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaraokeQueueReorderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeBatchStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Reorder Karaoke Queue",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/ready": {
+      "get": {
+        "description": "Return sorted track IDs that are currently prepared and ready for Karaoke playback.",
+        "operationId": "list_ready_karaoke_tracks_api_karaoke_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeReadyListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "List Ready Karaoke Tracks",
+        "tags": [
+          "karaoke"
+        ]
+      }
+    },
+    "/api/karaoke/status/batch": {
+      "post": {
+        "description": "Return current Karaoke preparation status for up to 100 track IDs plus active/queued queue state.",
+        "operationId": "get_karaoke_status_batch_api_karaoke_status_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaraokeBatchStatusRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaraokeBatchStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
+        "summary": "Get Karaoke Status Batch",
+        "tags": [
+          "karaoke"
         ]
       }
     },
