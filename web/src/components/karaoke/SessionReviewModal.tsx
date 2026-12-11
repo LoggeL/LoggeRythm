@@ -44,6 +44,7 @@ export interface SessionReviewModalProps {
   octaveTolerant: boolean;
   onApplyLatencyOffset: (offsetMs: number) => void;
   onEnableHeadphoneMode?: () => Promise<void> | void;
+  onAudioExport: () => void;
   onClose: () => void;
 }
 
@@ -149,6 +150,7 @@ export default function SessionReviewModal({
   octaveTolerant,
   onApplyLatencyOffset,
   onEnableHeadphoneMode,
+  onAudioExport,
   onClose,
 }: SessionReviewModalProps) {
   const cardRef = useRef<HTMLDivElement>(null);
@@ -449,7 +451,8 @@ export default function SessionReviewModal({
     };
     const wav = encodeMonoWav(source.samples, source.sampleRate);
     triggerDownload(wav, `karaoke-${slugifyFilename(track.title)}-mikrofon.wav`);
-  }, [exportSamples, recording, track.title]);
+    onAudioExport();
+  }, [exportSamples, recording, track.title, onAudioExport]);
 
   const handleDownloadMixWav = useCallback(() => {
     const endSec = Math.min(totalDuration, recording.lastRecordedSec + 0.5);
@@ -463,7 +466,8 @@ export default function SessionReviewModal({
       wav,
       `karaoke-${slugifyFilename(track.title)}-mix-${modeFileSuffix(mode)}.wav`,
     );
-  }, [buffers, latencyOffsetMs, mode, recording, totalDuration, track.title, vocalVol]);
+    if (mode !== "orig_only") onAudioExport();
+  }, [buffers, latencyOffsetMs, mode, recording, totalDuration, track.title, vocalVol, onAudioExport]);
 
   const handleDownloadJson = useCallback(() => {
     const report = buildSessionDiagnosticsExport({

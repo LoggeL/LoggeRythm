@@ -297,6 +297,103 @@ test("exitPartySession leaves cleanly without allowing route re-bind or stale ac
   assert.equal(usePartyStore.getState().code, "YBA7W0");
 });
 
+async function mountControlOnlySession(t) {
+  const { compileSource, moduleUrl } = await import("./support/compile.mjs");
+  const source = (name) => new URL(`../src/${name}.ts`, import.meta.url).href;
+  const hooks = moduleUrl(`
+    import { usePartyStore as party } from "${source("store/party")}";
+    export const usePartyStore = Object.assign(selector => selector(party.getState()), party);
+    export const useConnectStore = selector => selector({ status: "disabled" });
+    export const useMe = () => ({ data: { id: 2, is_approved: true } });
+    export const useRef = current => ({current});
+    export const cleanups = [];
+    export function useEffect(cb) { const dispose = cb(); if (dispose) cleanups.push(dispose); }
+    export const useMutation = () => ({ mutate() { throw new Error("unexpected Auto-DJ"); } });
+    export const toast = { info() {}, error() {} };
+    export const mergeServerCachedTrackIds = () => {};
+    export const partyFailureMessage = (message) => message;
+    export let receive;
+    export function openPartyStream(_code, handler) { receive = handler; return () => {}; }
+  `);
+  const handler = await import(hooks);
+  const managerUrl = await compileSource("src/components/party/PartySessionManager.tsx", {
+    react: hooks,
+    "@tanstack/react-query": hooks,
+    "@/lib/api": source("lib/api"),
+    "@/lib/partyExit": source("lib/partyExit"),
+    "@/lib/partySocket": hooks,
+    "@/lib/partySync": source("lib/partySync"),
+    "@/hooks/useAuth": hooks,
+    "@/store/downloads": hooks,
+    "@/store/party": hooks,
+    "@/store/player": source("store/player"),
+    "@/store/connect": hooks,
+    "@/store/toast": hooks,
+    "@/app/party/requests": hooks,
+  }, "party-manager");
+  const { default: PartySessionManager } = await import(managerUrl);
+  const party = makeParty({
+    is_host: false, viewer_key: "u:2", viewer_name: "Guest", playback_updated_at: null,
+    members: [...makeParty().members, { key: "u:2", name: "Guest", is_guest: false, is_host: false }],
+  });
+  usePartyStore.getState().applyPartyState(party);
+  usePartyStore.getState().setListenLocally(false);
+  t.mock.method(api, "activeParty", async () => null);
+  const patch = t.mock.method(api, "partyPatchPlayback", async () => {});
+  const timers = new Map(), localStarts = [];
+  window.setInterval = (fn, delay) => { timers.set(delay, fn); return delay; };
+  window.clearInterval = (id) => timers.delete(id);
+  const unsub = usePlayerStore.subscribe((player) => {
+    if (player.isPlaying && !player.suppressLocalAudio) localStarts.push(player.queue[player.index].id);
+  });
+  t.after(() => {
+    unsub();
+    for (const cleanup of handler.cleanups.splice(0).reverse()) cleanup();
+    delete window.setInterval;
+    delete window.clearInterval;
+  });
+  PartySessionManager();
+  assert.equal(usePlayerStore.getState().suppressLocalAudio, true);
+  assert.equal(usePlayerStore.getState().isPlaying, true);
+  return { receive: handler.receive, party, reconcile: timers.get(1000), localStarts, patch };
+}
+
+for (const exit of ["ended", "kicked", "leave"]) {
+  test(`control-only Jam remains silent after ${exit}, even before React disposes the stream`, async (t) => {
+    const { receive, party, reconcile, localStarts, patch } = await mountControlOnlySession(t);
+    if (exit === "leave") {
+      t.mock.method(api, "leaveParty", async () => {});
+      await exitPartySession(party.code, "leave");
+    } else {
+      receive(exit === "ended"
+        ? { ...party, ended: true, is_playing: false }
+        : { ...party, members: makeParty().members });
+    }
+    receive(party);
+    reconcile();
+    assert.equal(usePartyStore.getState().active, false);
+    assert.equal(usePlayerStore.getState().partyBridge, null);
+    assert.equal(usePlayerStore.getState().suppressLocalAudio, false);
+    assert.equal(usePlayerStore.getState().isPlaying, false);
+    assert.equal(usePlayerStore.getState().seekTo, 12);
+    assert.equal(patch.mock.callCount(), 0);
+    assert.deepEqual(localStarts, []);
+  });
+}
+
+test("ending a Jam preserves detached music and cannot move its playhead", async (t) => {
+  const { receive, party, reconcile } = await mountControlOnlySession(t);
+  usePlayerStore.getState().playQueue([makeTrack(777)], 0, "My music");
+  assert.equal(usePartyStore.getState().detached, true);
+  receive({ ...party, ended: true, is_playing: false });
+  reconcile();
+  const player = usePlayerStore.getState();
+  assert.equal(player.queue[player.index].id, "777");
+  assert.equal(player.isPlaying, true);
+  assert.equal(player.suppressLocalAudio, false);
+  assert.equal(player.currentTime, 0);
+});
+
 test("a failed exitPartySession clears exitingCode, preserves Jam state, and rethrows loudly", async (t) => {
   const party = makeParty();
   usePartyStore.getState().setActiveCode(party.code);

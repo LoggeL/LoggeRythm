@@ -35,20 +35,13 @@ export default function TrackCollection({ tracks, context, filterLabel, sortable
   );
   const long = tracks.length > FILTER_THRESHOLD;
 
-  function playShuffled() {
-    playQueue(listed, Math.floor(Math.random() * listed.length), context);
-    // playQueue keeps the player's shuffle setting; switch it on if it was off.
-    const player = usePlayerStore.getState();
-    if (!player.shuffle) player.toggleShuffle();
-  }
-
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <button type="button" className="play-fab h-12 w-12" aria-label={`${context} abspielen`} disabled={listed.length === 0} onClick={() => playQueue(listed, 0, context)}>
           <PlayIcon width={20} height={20} />
         </button>
-        <button type="button" className="action-icon" aria-label={`${context} zufällig abspielen`} title="Zufällig abspielen" disabled={listed.length === 0} onClick={playShuffled}>
+        <button type="button" className="action-icon" aria-label={`${context} zufällig abspielen`} title="Zufällig abspielen" disabled={listed.length === 0} onClick={() => playQueue(listed, "shuffle", context)}>
           <ShuffleIcon width={20} height={20} />
         </button>
         {long && (

@@ -183,6 +183,8 @@ export interface PlaybackSettings {
   crossfade_duration_sec: number;
   preferred_quality?: AudioQuality;
   share_listening_activity?: boolean;
+  /** Older servers without this field share with every approved account. */
+  listening_activity_audience?: "mutual_follows";
   /** Beat-matched DJ transitions; only the Android player implements them. */
   dj_transitions_enabled?: boolean;
   /** Automatic radio continuation at the end of a queue (opt-out; default on). */
@@ -193,7 +195,7 @@ export interface PlaybackSettings {
 }
 
 /** PATCH /me/settings body: omitted fields stay unchanged. */
-export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy" | "private_session_until">> & {
+export type PlaybackSettingsUpdate = Partial<Omit<PlaybackSettings, "privacy" | "private_session_until" | "listening_activity_audience">> & {
   privacy?: Partial<PrivacySettings>;
   /** `true` (re)starts a 6-hour private listening session, `false` ends it. */
   private_session?: boolean;
@@ -431,6 +433,7 @@ export interface PlaylistDuplicateGroup {
 
 export interface PlaylistDuplicatesResponse {
   playlist_id: number;
+  revision: number;
   total_duplicates: number;
   groups: PlaylistDuplicateGroup[];
 }
@@ -658,12 +661,12 @@ export interface Playlist {
   can_edit_tracks?: boolean;
   collaborators?: PlaylistCollaborator[];
   collaborator_count?: number;
-  revision?: number;
+  revision: number;
   /** See PlaylistSummary.is_blend. */
   is_blend?: boolean;
   /** See PlaylistSummary.blend_members. */
   blend_members?: PlaylistCollaboratorUser[];
-  tracks: PlaylistTrack[];
+  tracks: (PlaylistTrack & { playlist_entry_id: number })[];
 }
 
 export interface Genre {

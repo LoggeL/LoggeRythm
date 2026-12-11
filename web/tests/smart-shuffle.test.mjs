@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { compileSource, moduleUrl } from "./support/compile.mjs";
 import {
   SmartShuffleUnavailableError,
   buildSmartShuffleQueue,
@@ -15,6 +16,43 @@ const track = (id, extra = {}) => ({ id: String(id), title: `Track ${id}`, artis
 const playlist = Array.from({ length: 7 }, (_, i) => track(i + 1));
 const suggestions = [track(101), track(102), track(103)];
 const identity = () => 0.999999; // Fisher–Yates with r→1 keeps the order
+
+test("a failed or stale Smart Shuffle request reports the reason without replacing the queue", async (t) => {
+  const dependencies = moduleUrl(`
+    export const state = { accountId: "1", index: -1, queue: [], remoteBridge: null, partyBridge: null };
+    export const usePlayerStore = Object.assign(selector => selector(state), { getState: () => state });
+    export const api = {};
+    export const errors = [];
+    export const toast = { error: message => errors.push(message) };
+    export const useState = initial => [initial, () => {}];
+  `);
+  const { state, api, errors } = await import(dependencies);
+  const { useSmartShuffle } = await import(await compileSource("src/app/playlist/_components/useSmartShuffle.ts", {
+    react: dependencies,
+    "@/lib/api": dependencies,
+    "@/lib/smartShuffle": new URL("../src/lib/smartShuffle.ts", import.meta.url).href,
+    "@/store/player": dependencies,
+    "@/store/toast": dependencies,
+    "./collectionPlayback": new URL("../src/app/playlist/_components/collectionPlayback.ts", import.meta.url).href,
+  }));
+  t.mock.method(console, "error", () => {});
+  const play = t.mock.fn();
+  state.playQueue = play;
+  state.playSmartShuffle = play;
+  api.playlistRecommendations = async () => { throw new Error("Provider offline"); };
+  useSmartShuffle("1", playlist, "Sommer").start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(errors[0], /Provider offline/);
+  api.playlistRecommendations = async () => suggestions;
+  useSmartShuffle("1", playlist, "Sommer").start();
+  state.accountId = "2";
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(errors[1], /Konto oder Warteschlange/);
+  assert.equal(play.mock.callCount(), 0);
+  useSmartShuffle("1", playlist, "Sommer").start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(play.mock.calls[0].arguments, [playlist, suggestions, "Sommer"]);
+});
 
 test("a suggestion follows every third playlist song while suggestions last", () => {
   const slots = smartShuffleOrder(7, 3, identity);
@@ -74,6 +112,8 @@ test("a Smart Shuffle queue still counts as the playlist playing", () => {
   const player = { index: 0, queue, origins: queue.map(() => "context"), queueContext: "Sommer" };
   assert.equal(isCollectionQueue(player, "Sommer", playlist), true);
   assert.equal(isSmartShuffleQueue(player, "Sommer", playlist), true);
+  assert.equal(isSmartShuffleQueue({ ...player, index: 7 }, "Sommer", playlist), true);
+  assert.equal(isSmartShuffleQueue({ ...player, index: 8 }, "Sommer", playlist), false);
   const plain = { ...player, queue: playlist, origins: playlist.map(() => "context") };
   assert.equal(isSmartShuffleQueue(plain, "Sommer", playlist), false);
   // A suggestion marked for another playlist is a foreign track.

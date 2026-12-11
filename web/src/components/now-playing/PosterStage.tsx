@@ -1,7 +1,7 @@
 "use client";
 
 import { usePlayerStore } from "@/store/player";
-import { useLyrics } from "@/hooks/useLyrics";
+import { useLyrics, type LyricsData } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import { countInDots, posterWords, sungUntil } from "@/lib/poster";
 import { trackArtistLabel } from "@/lib/trackArtists";
@@ -12,6 +12,17 @@ import styles from "./fullscreen.module.css";
 
 function titleWords(title: string): string[] {
   return title.split(/\s+/).filter(Boolean);
+}
+
+function posterNote(lyrics: LyricsData): string | null {
+  if (lyrics.isError) return null; // The alert below shows the actual failure.
+  if (lyrics.isPaused) return "Songtext wartet auf Verbindung.";
+  if (lyrics.isLoading) return "Songtext wird geladen…";
+  if (lyrics.instrumental) return "Instrumental";
+  if (!lyrics.lines.length) {
+    return lyrics.offlineMode ? "Kein Songtext auf diesem Gerät gespeichert" : "Kein Songtext zu diesem Titel";
+  }
+  return lyrics.hasTimedLines ? null : "Songtext ohne Zeitmarken, ganz zu lesen unter „Text“";
 }
 
 /**
@@ -42,19 +53,7 @@ export default function PosterStage({
   const words = current ? posterWords(current) : null;
   const dots = countInDots(time, next?.t ?? null, sungUntil(current));
 
-  const note = unsynced
-    ? unsynced
-    : lyrics.isError
-    ? null
-    : lyrics.isLoading
-      ? "Songtext wird geladen…"
-      : instrumental
-        ? "Instrumental"
-        : !lines.length
-          ? "Kein Songtext zu diesem Titel"
-          : !hasTimedLines
-            ? "Songtext ohne Zeitmarken, ganz zu lesen unter „Text“"
-            : null;
+  const note = unsynced || posterNote(lyrics);
 
   return (
     <div className={styles.copy}>

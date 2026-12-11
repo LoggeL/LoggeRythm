@@ -56,6 +56,8 @@ const imports = {
   "@/hooks/useHomeShelves": moduleUrl("export const useHomeShelves = () => globalThis.__stationsFixture.results['home-collections'];"),
   "@/hooks/useCatalogSnapshot": moduleUrl("export const useCatalogSnapshot = () => globalThis.__stationsFixture.results['new-releases'];"),
   "@/hooks/useLibrary": moduleUrl("export const usePlaylists = () => globalThis.__stationsFixture.results.playlists;"),
+  "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
+  "@/hooks/useAuth": moduleUrl("export const useMe = () => ({data:{id:1,is_approved:true}});"),
   "@/hooks/useLocalJson": moduleUrl("export const useLocalJson = () => [globalThis.__stationsFixture.recent];"),
   "@/lib/api": moduleUrl(`export const api = {
     homeMood: (tag) => globalThis.__stationsFixture.api.homeMood(tag),

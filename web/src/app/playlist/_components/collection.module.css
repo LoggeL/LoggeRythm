@@ -2,6 +2,7 @@
 .hero {
   position: relative;
   isolation: isolate;
+  container-type: inline-size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-areas:
@@ -54,7 +55,8 @@
 .artwork {
   position: relative;
   grid-area: artwork;
-  width: clamp(11rem, 22vw, 17rem);
+  /* The queue and library can both be open on a wide viewport. */
+  width: clamp(10rem, 32cqi, 17rem);
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: var(--radius-card);
@@ -130,7 +132,7 @@
   margin: 0;
   overflow: hidden;
   padding-bottom: 0.08em; /* keep descenders inside the clamp */
-  font-size: clamp(2.75rem, 7vw, 6.5rem);
+  font-size: clamp(2.75rem, 9cqi, 6.5rem);
   font-weight: 800;
   line-height: 0.96;
   letter-spacing: -0.05em;
@@ -142,16 +144,16 @@
 }
 
 .title[data-size="md"] {
-  font-size: clamp(2.125rem, 4.6vw, 4rem);
+  font-size: clamp(2.125rem, 6cqi, 4rem);
 }
 
 .title[data-size="sm"] {
-  font-size: clamp(1.75rem, 3.3vw, 2.75rem);
+  font-size: clamp(1.75rem, 4cqi, 2.75rem);
   letter-spacing: -0.03em;
 }
 
 .title[data-size="xs"] {
-  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  font-size: clamp(1.5rem, 3cqi, 2rem);
   line-height: 1.12;
   letter-spacing: -0.02em;
 }
@@ -293,6 +295,98 @@
 
   .actions {
     margin-top: 0.25rem;
+  }
+
+  .hero[data-compact="true"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "artwork info"
+      "actions actions";
+    align-items: center;
+    gap: 1.125rem 1rem;
+  }
+
+  .hero[data-compact="true"] .artwork {
+    width: clamp(5.375rem, 26.67vw, 6.5rem);
+  }
+
+  .hero[data-compact="true"] .info {
+    padding-bottom: 0;
+  }
+
+  .hero[data-compact="true"] .info > :global(.page-eyebrow) {
+    margin-bottom: 0.5rem;
+    font-size: 0.625rem;
+    letter-spacing: 0.1em;
+    overflow-wrap: anywhere;
+  }
+
+  .hero[data-compact="true"] .title {
+    font-size: clamp(1.25rem, 7vw, 2rem);
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+
+  .hero[data-compact="true"] .title:is([data-size="sm"], [data-size="xs"]) {
+    font-size: 1.25rem;
+    line-height: 1.12;
+  }
+
+  .hero[data-compact="true"] .metadata {
+    margin-top: 0.4375rem;
+  }
+
+  .hero[data-compact="true"] .actions {
+    margin-top: 0;
+    gap: 0.25rem;
+    justify-content: space-between;
+  }
+
+  .collaborators {
+    padding-inline: 0.75rem;
+    min-width: 2.75rem;
+  }
+
+  .collaborators > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Playlist radio remains available in the More menu. */
+@container (max-width: 32rem) {
+  .radio {
+    display: none;
+  }
+}
+
+@container (max-width: 24rem) {
+  .collaborators[data-shared="true"] {
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .collaborators[data-shared="true"] > span {
+    display: none;
+  }
+}
+
+@container (max-width: 21rem) {
+  .collaborators {
+    width: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .collaborators > span {
+    display: none;
+  }
+}
+
+/* Preserve the touch target while making room for the enlarged play button. */
+@container (max-width: 16rem) {
+  .hero[data-compact="true"] .actions > :is(:global(.action-icon), .collaborators) {
+    width: 44px;
+    min-width: 44px;
   }
 }
 

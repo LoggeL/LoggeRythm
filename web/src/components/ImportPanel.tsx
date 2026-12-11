@@ -455,14 +455,17 @@ export default function ImportPanel() {
   });
 
   const remove = useMutation({
-    mutationFn: (job: ImportJobStatus) => api.deleteImportJob(job.id),
+    mutationFn: (job: ImportJobStatus) => api.deleteImportJob(job.id, isActiveImport(job)),
     onSuccess: (_data, job) => {
       queryClient.setQueryData<ImportJobStatus[]>(IMPORT_JOBS_KEY, (current) =>
         (current ?? []).filter((entry) => entry.id !== job.id));
       queryClient.removeQueries({ queryKey: ["import-job", job.id] });
       setSelectedId((current) => (current === job.id ? null : current));
     },
-    onError: (error) => toast.error(`Import konnte nicht entfernt werden: ${errorDetail(error)}`),
+    onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: IMPORT_JOBS_KEY });
+      toast.error(`Import konnte nicht entfernt werden: ${errorDetail(error)}`);
+    },
   });
 
   function submit(e: React.FormEvent) {

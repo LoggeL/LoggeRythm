@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import Modal from "@/components/Modal";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { practiceSelection, timedPhrases, type PracticeRange } from "@/lib/karaoke/practice";
+import { PracticeSession, type PracticeView } from "@/lib/karaoke/practiceSession";
+import { PracticePicker, PracticeStrip, PracticeCountdown } from "./PracticeTools";
+import PhraseFeedback from "./PhraseFeedback";
 import type { KaraokeStage as KaraokePipelineStage, Track } from "@/types";
 import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
@@ -30,6 +36,8 @@ import Cover from "@/components/ui/Cover";
 import {
   CheckIcon,
   CloseIcon,
+  LyricsIcon,
+  RepeatIcon,
   MicrophoneIcon,
   MicrophoneOffIcon,
   NextIcon,
@@ -70,41 +78,27 @@ const STORAGE_OCTAVE_TOLERANT = "loggerythm:karaoke:octaveTolerant";
 const STORAGE_RECORDING_ENABLED = "loggerythm:karaoke:recordingEnabled";
 const MIN_RECORDING_FOR_REVIEW_SEC = 1.0;
 
-function readStoredBool(key: string, fallback: boolean): boolean {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-  } catch {
-    // Ignore storage read restrictions.
-  }
-  return fallback;
+function readStoredBool(key: string, initial: boolean): boolean {
+  if (typeof window === "undefined") return initial;
+  const raw = window.localStorage.getItem(key);
+  if (raw === null) return initial;
+  if (raw === "true" || raw === "false") return raw === "true";
+  throw new Error(`Ungültiger Wert für Karaoke-Einstellung ${key}.`);
 }
 
-function readStoredLatency(fallback: number): number {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_LATENCY_OFFSET);
-    if (raw !== null) {
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed)) {
-        return Math.max(-300, Math.min(300, Math.round(parsed)));
-      }
-    }
-  } catch {
-    // Ignore storage read restrictions.
+function readStoredLatency(initial: number): number {
+  if (typeof window === "undefined") return initial;
+  const raw = window.localStorage.getItem(STORAGE_LATENCY_OFFSET);
+  if (raw === null) return initial;
+  const value = Number(raw);
+  if (!raw.trim() || !Number.isFinite(value) || Math.abs(value) > 300) {
+    throw new Error("Ungültige gespeicherte Mikrofonlatenz.");
   }
-  return fallback;
+  return Math.round(value);
 }
 
 function writeStoredValue(key: string, value: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Ignore storage write restrictions.
-  }
+  window.localStorage.setItem(key, value);
 }
 
 interface ReviewModalState {
@@ -171,7 +165,11 @@ const MIC_STALE_MS = 180;
 const INTERACTIVE_SELECTOR =
   'input, textarea, select, button, a[href], [role="button"], [role="slider"]';
 
-export default function KaraokeStage({ track }: { track: Track }) {
+export interface KaraokeStageHandle {
+  requestClose: () => void;
+}
+
+export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<KaraokeStageHandle> }) {
   const karaoke = useKaraoke(track);
   const setKaraokeAudioOwned = usePlayerStore((s) => s.setKaraokeAudioOwned);
   const initialMasterVol = usePlayerStore.getState().volume;
@@ -194,7 +192,15 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
   // Mic auto-start session refs (default ON unless explicitly turned off by user)
   const micUserDisabledRef = useRef(false);
-  const micStartingRef = useRef(false);
+  const micAttempt = useRef<symbol | null>(null);
+  const practiceRef = useRef<PracticeSession | null>(null);
+  const [practice, setPractice] = useState<PracticeView | null>(null);
+  const [picker, setPicker] = useState<{ from: number; to: number } | null>(null);
+  const [lyricsOnly, setLyricsOnly] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{ run: () => void } | null>(null);
+  const unsavedTake = useRef(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
   const micRetryOnPlayRef = useRef(false);
   const autoMicAttemptedTrackRef = useRef<string | null>(null);
 
@@ -237,6 +243,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const [resultsState, setResultsState] = useState<{
     trackId: string;
     snapshot: KaraokeScoreSnapshot;
+    scorer: KaraokeScorer;
+    evaluated: boolean;
   } | null>(null);
   const trackIdStr = String(track.id);
   const trackIdRef = useRef(trackIdStr);
@@ -244,6 +252,31 @@ export default function KaraokeStage({ track }: { track: Track }) {
     trackIdRef.current = trackIdStr;
   }, [trackIdStr]);
   const results = resultsState?.trackId === trackIdStr ? resultsState.snapshot : null;
+  useDialogFocus(!!results && !practice && picker === null, resultsRef, () => setResultsState(null));
+  useDialogFocus(calibrationOpen, settingsRef, () => setCalibrationOpen(false));
+
+  const confirmDiscard = useCallback((run: () => void) => {
+    if (!unsavedTake.current) {
+      run();
+      return;
+    }
+    if (practiceRef.current) practiceRef.current.pause();
+    else engineRef.current?.pause();
+    setPendingAction({ run });
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    requestClose: () => confirmDiscard(() => useKaraokeQueueStore.getState().closeStage()),
+  }), [confirmDiscard]);
+  useEffect(() => {
+    const protectTake = (event: BeforeUnloadEvent) => {
+      if (!unsavedTake.current) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", protectTake);
+    return () => window.removeEventListener("beforeunload", protectTake);
+  }, []);
   const hasRecording = recordedTrackId === trackIdStr;
   const reviewModal = reviewModalState?.trackId === trackIdStr ? reviewModalState : null;
 
@@ -263,6 +296,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
   useEffect(() => {
     octaveTolerantRef.current = octaveTolerant;
     scorerRef.current?.setOctaveTolerant(octaveTolerant);
+    practiceRef.current?.scorer.setOctaveTolerant(octaveTolerant);
     writeStoredValue(STORAGE_OCTAVE_TOLERANT, String(octaveTolerant));
   }, [octaveTolerant]);
   useEffect(() => {
@@ -275,34 +309,37 @@ export default function KaraokeStage({ track }: { track: Track }) {
   }, [recordingEnabled]);
 
   const handleAudioChunk = useCallback((samples: Float32Array, sampleRate: number) => {
-    if (!recordingEnabledRef.current) return;
+    if (!recordingEnabledRef.current || practiceRef.current) return;
     const engine = engineRef.current;
     const recorder = recorderRef.current;
     if (!engine || !recorder) return;
     if (!engine.getState().playing) return;
     recorder.appendAudioChunk(samples, sampleRate, engine.getCurrentTime());
+    unsavedTake.current = true;
   }, []);
 
   const startMic = useCallback(
     async (opts?: { echoCancellation?: boolean; automatic?: boolean }): Promise<boolean> => {
       const mic = micRef.current;
-      if (!mic || micStartingRef.current) return mic?.isActive() ?? false;
+      if (!mic || micAttempt.current) return false;
+      const attempt = Symbol("mic");
+      micAttempt.current = attempt;
+      const current = () => mic === micRef.current && micAttempt.current === attempt;
       const echoCancellation = opts?.echoCancellation ?? !headphoneModeRef.current;
-      micStartingRef.current = true;
-      if (!opts?.automatic) {
-        setMicError(null);
-        setMicStarting(true);
-      }
+      setMicError(null);
+      setMicStarting(true);
       try {
         await mic.start({
           echoCancellation,
           onAudioChunk: handleAudioChunk,
         });
+        if (!current()) return false;
         micRetryOnPlayRef.current = false;
         setMicActive(true);
         setMicError(null);
         return true;
       } catch (cause) {
+        if (!current()) return false;
         const message =
           cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.";
         setMicActive(false);
@@ -316,8 +353,10 @@ export default function KaraokeStage({ track }: { track: Track }) {
         }
         return false;
       } finally {
-        micStartingRef.current = false;
-        setMicStarting(false);
+        if (current()) {
+          micAttempt.current = null;
+          setMicStarting(false);
+        }
       }
     },
     [handleAudioChunk],
@@ -348,13 +387,22 @@ export default function KaraokeStage({ track }: { track: Track }) {
       setEngineState(next);
     });
     const unsubEnded = engine.onEnded(() => {
+      if (practiceRef.current) {
+        highwayRef.current?.resetVisualHistory();
+        practiceRef.current.completePass();
+        return;
+      }
       recorderRef.current?.notifyPauseOrSeek();
       const scorer = scorerRef.current;
       if (scorer) {
+        setCalibrationOpen(false);
+        setDrawerOpen(false);
         scorer.finalizeSong();
         setResultsState({
           trackId: trackIdRef.current,
           snapshot: scorer.getSnapshot(),
+          scorer,
+          evaluated: scorer.hasEvaluation(),
         });
       }
     });
@@ -362,17 +410,25 @@ export default function KaraokeStage({ track }: { track: Track }) {
     return () => {
       unsubState();
       unsubEnded();
-      mic.stop();
+      micAttempt.current = null;
+      practiceRef.current?.dispose();
+      practiceRef.current = null;
+      void mic.stop().catch((cause: unknown) => toast.error(`Mikrofon konnte nicht beendet werden. ${String(cause)}`));
       engine.dispose();
       recorderRef.current?.clear();
       recorderRef.current = null;
       engineRef.current = null;
       micRef.current = null;
     };
-  }, [handleAudioChunk]);
+  }, [handleAudioChunk, setDrawerOpen]);
 
   // Load stems, initialize scorer & fresh session recorder whenever Karaoke payload is ready.
   const payload = karaoke.payload;
+  const phrases = useMemo(() => {
+    if (!payload || !engineState.duration) return [];
+    if (!payload.lyrics.synced && !payload.lyrics.lines.some(line => line.words?.length)) return [];
+    return timedPhrases(payload.lyrics.lines, engineState.duration);
+  }, [payload, engineState.duration]);
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -389,7 +445,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
     });
     scorerRef.current = scorer;
     recorderRef.current?.clear();
-    recorderRef.current = new KaraokeSessionRecorder(payload.duration_s || track.duration_sec || 240);
+    unsavedTake.current = false;
+    recorderRef.current = new KaraokeSessionRecorder(payload.duration_s);
     highwayRef.current?.resetVisualHistory();
 
     let cancelled = false;
@@ -402,6 +459,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
     return () => {
       cancelled = true;
+      practiceRef.current?.dispose();
+      practiceRef.current = null;
       engine.pause();
       recorderRef.current?.clear();
       recorderRef.current = null;
@@ -435,7 +494,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
     const tick = (nowMs: number) => {
       const engine = engineRef.current;
       const mic = micRef.current;
-      const scorer = scorerRef.current;
+      const loop = practiceRef.current;
+      const scorer = loop?.scorer ?? scorerRef.current;
       if (!engine || !scorer) {
         rafId = window.requestAnimationFrame(tick);
         return;
@@ -457,9 +517,9 @@ export default function KaraokeStage({ track }: { track: Track }) {
 
       const compensatedTime = Math.max(0, t - latencyOffsetMsRef.current / 1000);
       let evalResult;
-      if (state.playing && micActiveRef.current) {
+      if (state.playing && freshMic && !loop?.demonstrating && (!loop || loop.includes(compensatedTime))) {
         evalResult = scorer.evaluateFrame(compensatedTime, sungMidi, undefined, sungRms, noiseRms);
-        if (recordingEnabledRef.current) {
+        if (!loop && recordingEnabledRef.current) {
           const activeNote =
             evalResult.activeNoteIndex >= 0
               ? payload.pitch.notes[evalResult.activeNoteIndex]
@@ -538,12 +598,12 @@ export default function KaraokeStage({ track }: { track: Track }) {
         }
 
         const snap = scorer.getSnapshot();
-        const scoreText = snap.score.toLocaleString("de-DE");
+        const scoreText = loop ? String(snap.notesHit) : snap.score.toLocaleString("de-DE");
         if (scoreText !== lastScoreText && scoreValueRef.current) {
           scoreValueRef.current.textContent = scoreText;
           lastScoreText = scoreText;
         }
-        const accText = `${Math.round(snap.accuracy * 100)}%`;
+        const accText = !micActiveRef.current || loop?.demonstrating ? "–" : `${Math.round(snap.accuracy * 100)}%`;
         if (accText !== lastAccText && accuracyValueRef.current) {
           accuracyValueRef.current.textContent = accText;
           lastAccText = accText;
@@ -578,7 +638,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
         const recordedSec = recorderRef.current?.getRecordedDurationSec() ?? 0;
         if (recTimeRef.current) {
           const recText =
-            recordingEnabledRef.current && recordedSec >= 0.5
+            loop ? "REC pausiert" : recordingEnabledRef.current && recordedSec >= 0.5
               ? `REC · ${Math.floor(recordedSec)}s`
               : recordingEnabledRef.current
                 ? "REC"
@@ -603,47 +663,46 @@ export default function KaraokeStage({ track }: { track: Track }) {
     };
   }, [payload]);
 
-  const handleTogglePlay = useCallback(async () => {
+  const choosePractice = useCallback((lineIndex?: number) => {
     const engine = engineRef.current;
-    if (!engine || engine.getState().status !== "ready") return;
-    setResultsState(null);
-    const willPlay = !engine.getState().playing;
-    if (
-      willPlay &&
-      !micUserDisabledRef.current &&
-      micRetryOnPlayRef.current &&
-      !micRef.current?.isActive()
-    ) {
-      micRetryOnPlayRef.current = false;
-      void startMic({ automatic: false });
+    if (!engine || !phrases.length) {
+      setMicError("Für diesen Song gibt es keine zeitlich zugeordneten Zeilen.");
+      return;
     }
-    try {
-      await engine.toggle();
-    } catch (cause) {
-      setMicError(cause instanceof Error ? cause.message : String(cause));
-    }
-  }, [startMic]);
+    if (practiceRef.current) practiceRef.current.pause();
+    else engine.pause();
+    setCalibrationOpen(false);
+    setPicker(practiceSelection(phrases, engine.getCurrentTime(), practice?.range, lineIndex));
+  }, [phrases, practice]);
 
-  const handleSeek = useCallback((seconds: number) => {
-    const engine = engineRef.current;
-    if (!engine || engine.getState().status !== "ready") return;
-    setResultsState(null);
-    scorerRef.current?.handleSeek(seconds);
-    recorderRef.current?.notifyPauseOrSeek();
-    if (seconds <= 0.15) {
-      recorderRef.current?.clear();
-      setRecordedTrackId(null);
-    }
+  const exitPractice = useCallback(() => {
+    practiceRef.current?.exit();
+    practiceRef.current = null;
+    setPractice(null);
     highwayRef.current?.resetVisualHistory();
-    engine.seek(seconds);
   }, []);
 
-  const handleRestart = useCallback(async () => {
+  const beginPractice = useCallback((range: PracticeRange, demonstrate: boolean) => {
+    const engine = engineRef.current;
+    if (!payload || !engine || engine.getState().status !== "ready") {
+      throw new Error("Die Übung benötigt zwei geladene Tonspuren.");
+    }
+    if (practiceRef.current) exitPractice();
+    const session = new PracticeSession(engine, payload.pitch.notes, octaveTolerantRef.current,
+      range, demonstrate, setPractice, setMicError);
+    practiceRef.current = session;
+    setPicker(null);
+    highwayRef.current?.resetVisualHistory();
+    session.restart();
+  }, [exitPractice, payload]);
+
+  const restartSong = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine || engine.getState().status !== "ready") return;
     setResultsState(null);
     scorerRef.current?.reset();
     recorderRef.current?.clear();
+    unsavedTake.current = false;
     setRecordedTrackId(null);
     highwayRef.current?.resetVisualHistory();
     engine.seek(0);
@@ -662,15 +721,79 @@ export default function KaraokeStage({ track }: { track: Track }) {
     }
   }, [startMic]);
 
+  const handleRestart = useCallback(() => {
+    if (practiceRef.current) {
+      highwayRef.current?.resetVisualHistory();
+      practiceRef.current.restart();
+    } else {
+      confirmDiscard(() => void restartSong());
+    }
+  }, [confirmDiscard, restartSong]);
+
+  const handleTogglePlay = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine || engine.getState().status !== "ready") return;
+    if (practiceRef.current) {
+      practiceRef.current.toggle();
+      return;
+    }
+    if (!engine.getState().playing && engine.getCurrentTime() >= engine.getState().duration - 0.05) {
+      handleRestart();
+      return;
+    }
+    setResultsState(null);
+    const willPlay = !engine.getState().playing;
+    if (
+      willPlay &&
+      !micUserDisabledRef.current &&
+      micRetryOnPlayRef.current &&
+      !micRef.current?.isActive()
+    ) {
+      micRetryOnPlayRef.current = false;
+      void startMic({ automatic: false });
+    }
+    try {
+      await engine.toggle();
+    } catch (cause) {
+      setMicError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [startMic, handleRestart]);
+
+  const handleSeek = useCallback((seconds: number) => {
+    const engine = engineRef.current;
+    if (!engine || engine.getState().status !== "ready") return;
+    if (practiceRef.current) return;
+    const seek = () => {
+      setResultsState(null);
+      scorerRef.current?.handleSeek(seconds);
+      recorderRef.current?.notifyPauseOrSeek();
+      if (seconds <= 0.15) {
+        recorderRef.current?.clear();
+        unsavedTake.current = false;
+        setRecordedTrackId(null);
+      }
+      highwayRef.current?.resetVisualHistory();
+      engine.seek(seconds);
+    };
+    if (seconds <= 0.15) confirmDiscard(seek);
+    else seek();
+  }, [confirmDiscard]);
+
   const handleToggleMic = useCallback(async () => {
     const mic = micRef.current;
     if (!mic) return;
     setMicError(null);
-    if (mic.isActive()) {
+    if (mic.isActive() || micAttempt.current) {
       micUserDisabledRef.current = true;
       micRetryOnPlayRef.current = false;
-      mic.stop();
+      micAttempt.current = null;
+      setMicStarting(false);
       setMicActive(false);
+      try {
+        await mic.stop();
+      } catch (cause) {
+        setMicError(`Mikrofon konnte nicht beendet werden. ${String(cause)}`);
+      }
       return;
     }
     micUserDisabledRef.current = false;
@@ -682,13 +805,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
     headphoneModeRef.current = next;
     setHeadphoneMode(next);
     if (micRef.current?.isActive()) {
-      await startMic({ echoCancellation: !next, automatic: false });
+      return await startMic({ echoCancellation: !next, automatic: false });
     }
+    return true;
   }, [startMic]);
 
   const handleEnableHeadphoneMode = useCallback(async () => {
     if (headphoneModeRef.current) return;
-    await handleToggleHeadphoneMode();
+    if (!await handleToggleHeadphoneMode()) return;
     toast.success("Kopfhörer-Modus aktiviert (Browser-AEC deaktiviert).");
   }, [handleToggleHeadphoneMode]);
 
@@ -717,27 +841,8 @@ export default function KaraokeStage({ track }: { track: Track }) {
       payload.pitch,
       latencyOffsetMsRef.current,
     );
-    const scoreSnapshot = scorerRef.current?.getSnapshot() ?? {
-      score: 0,
-      accuracy: 0,
-      combo: 0,
-      multiplier: 1,
-      maxCombo: 0,
-      notesHit: 0,
-      notesPassed: 0,
-      totalNotes: payload.pitch.notes.length,
-      goldenHits: 0,
-      totalGolden: payload.pitch.notes.filter((n) => n.golden).length,
-      rapNotesHit: 0,
-      rapNotesPassed: 0,
-      totalRapNotes: 0,
-      melodicNotesHit: 0,
-      melodicNotesPassed: 0,
-      totalMelodicNotes: payload.pitch.notes.length,
-      rapAccuracy: 0,
-      melodicAccuracy: 0,
-      rating: "C",
-    };
+    const scoreSnapshot = scorerRef.current?.getSnapshot();
+    if (!scoreSnapshot) throw new Error("Die Bewertung der Aufnahme fehlt.");
     setReviewModalState({
       trackId: trackIdRef.current,
       recording,
@@ -783,7 +888,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     }
   }, [testingTone]);
 
-  const handleSwitchToQueuedTrack = useCallback(
+  const switchToQueuedTrack = useCallback(
     (nextTrack: Track) => {
       const nextId = String(nextTrack.id);
       engineRef.current?.pause();
@@ -822,9 +927,21 @@ export default function KaraokeStage({ track }: { track: Track }) {
     [openStage, setDrawerOpen, takeTrack],
   );
 
-  // Allow Space to toggle Karaoke playback while KaraokeStage is ready.
+  const handleSwitchToQueuedTrack = useCallback((next: Track) => {
+    confirmDiscard(() => switchToQueuedTrack(next));
+  }, [confirmDiscard, switchToQueuedTrack]);
+
   useEffect(() => {
-    if (!payload || drawerOpen || reviewModal) return;
+    const onVisibilityChange = () => {
+      if (document.hidden) practiceRef.current?.pause();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+
+  // Prevent a shortcut from operating the song behind a dialog.
+  useEffect(() => {
+    if (!payload || drawerOpen || reviewModal || pendingAction || calibrationOpen || picker !== null || (results && !practice)) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || target?.closest(INTERACTIVE_SELECTOR)) {
@@ -837,7 +954,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [payload, drawerOpen, reviewModal, handleTogglePlay]);
+  }, [payload, drawerOpen, reviewModal, handleTogglePlay, pendingAction, calibrationOpen, picker, results, practice]);
 
   const status = karaoke.status;
   const activeStepIdx = status ? stepIndexForStage(status.stage) : -1;
@@ -856,9 +973,13 @@ export default function KaraokeStage({ track }: { track: Track }) {
   const queueButton = (
     <button
       type="button"
-      onClick={toggleDrawer}
+      onClick={() => {
+        practiceRef.current?.pause();
+        toggleDrawer();
+      }}
       aria-expanded={drawerOpen}
       aria-haspopup="dialog"
+      aria-label="Karaoke-Warteschlange"
       className={styles.queueBtn}
       title="Persönliche Karaoke-Warteschlange öffnen"
     >
@@ -1186,20 +1307,25 @@ export default function KaraokeStage({ track }: { track: Track }) {
     (nextQueuedStatus?.status === "ready" ||
       (!nextQueuedStatus && Boolean(readyIds[nextQueuedId])));
   return (
-    <div className={styles.shell}>
+    <div className={`${styles.shell} ${styles.studio}`} data-lyrics-only={lyricsOnly} data-practicing={!!practice}>
       {/* Top Studio HUD */}
       <div className={styles.hudBar}>
         <div className={styles.hudLeft}>
-          <span className={styles.betaBadge}>Karaoke · Beta</span>
-          <span className={`${styles.metaPill} ${styles.metaPillAccent}`}>
-            {lyricsQualityLabel(payload.lyrics.source, payload.lyrics.word_alignment)}
-          </span>
+          <button type="button" className={styles.toolBtn} onClick={() => setLyricsOnly(value => !value)}
+            aria-pressed={lyricsOnly} aria-label="Nur Songtext" title="Großen Songtext ohne Tonspur anzeigen">
+            <LyricsIcon width={16} height={16} /><span>Nur Text</span>
+          </button>
+          <button type="button" className={styles.practiceBtn} onClick={() => choosePractice()}
+            disabled={!phrases.length} aria-haspopup="dialog" aria-label="Abschnitt üben"
+            title={phrases.length ? "Eine oder mehrere Zeilen wiederholen" : "Dieser Song hat keine synchronisierten Textzeilen"}>
+            <RepeatIcon width={16} height={16} /> Üben
+          </button>
         </div>
 
         <div className={styles.hudCenter}>
           <div className={styles.scoreCluster} aria-label="Karaoke-Punktestand">
             <div className={styles.scoreMetric}>
-              <span className={styles.scoreLabel}>Punkte</span>
+              <span className={styles.scoreLabel}>{practice ? "Noten" : "Punkte"}</span>
               <span ref={scoreValueRef} className={`${styles.scoreValue} ${styles.scoreValueAccent}`}>
                 0
               </span>
@@ -1229,22 +1355,23 @@ export default function KaraokeStage({ track }: { track: Track }) {
         </div>
 
         <div className={styles.hudRight}>
-          {hasRecording && (
+          {hasRecording && !practice && (
             <button
               type="button"
               onClick={handleOpenReview}
               className={styles.reviewBtn}
-              title="Aufnahme anhören, A/B-Vergleich & Mikrofon-Diagnose öffnen"
+              title="Aufnahme anhören, A/B-Vergleich & Mikrofon-Diagnose öffnen" aria-label="Aufnahme & Diagnose"
             >
               <StatusIcon width={14} height={14} />
-              Aufnahme &amp; Diagnose
+              <span>Aufnahme</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => void handleToggleMic()}
-            disabled={micStarting}
+            aria-label={micStarting ? "Mikrofonstart abbrechen" : micActive ? "Mikrofon ausschalten" : "Mikrofon einschalten"}
+            title={micStarting ? "Start abbrechen" : micActive ? "Mikrofon ausschalten" : "Mikrofon einschalten"}
             aria-pressed={micActive}
             className={styles.micBtn}
           >
@@ -1255,33 +1382,19 @@ export default function KaraokeStage({ track }: { track: Track }) {
             ) : (
               <MicrophoneOffIcon width={15} height={15} />
             )}
-            {micStarting ? "Startet…" : micActive ? "Mikrofon aktiv" : "Mikrofon an"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleToggleHeadphoneMode()}
-            disabled={micStarting}
-            aria-pressed={headphoneMode}
-            className={styles.headphoneQuickBtn}
-            title={
-              headphoneMode
-                ? "Kopfhörer-Modus aktiv (WebRTC AEC aus – saubere rohe Stimme ohne Gate-Aussetzer). Klicken für Lautsprecher-Modus."
-                : "Browser-Echo-Unterdrückung (AEC) aktiv – kann gehaltene Töne abschneiden! Mit Kopfhörern 1-Klick aktivieren."
-            }
-          >
-            <QualityHighIcon width={14} height={14} aria-hidden="true" />
-            <span>{headphoneMode ? "Kopfhörer: AN" : "Lautsprecher (AEC)"}</span>
+            <span>{micStarting ? "Abbrechen" : micActive ? "Mikro an" : "Mikro aus"}</span>
           </button>
 
           <button
             type="button"
             onClick={handleToggleRecordingEnabled}
-            aria-pressed={recordingEnabled}
-            data-recording={recordingEnabled && micActive && engineState.playing ? "true" : "false"}
+            aria-label="Aufnahme"
+            aria-pressed={recordingEnabled && !practice}
+            disabled={!!practice}
+            data-recording={!practice && recordingEnabled && micActive && engineState.playing ? "true" : "false"}
             className={styles.recToggleBtn}
             title={
-              recordingEnabled
+              practice ? "Die Aufnahme pausiert während der Übung" : recordingEnabled
                 ? "Session-Aufnahme ist aktiv – klicken zum Pausieren"
                 : "Session-Aufnahme ist aus – klicken zum Aufnehmen"
             }
@@ -1299,14 +1412,14 @@ export default function KaraokeStage({ track }: { track: Track }) {
               aria-expanded={calibrationOpen}
               aria-haspopup="dialog"
               className={styles.toolBtn}
-              title="Mikrofon-Kalibrierung & Einstellungen"
+              title="Mikrofon-Kalibrierung & Einstellungen" aria-label="Karaoke-Einstellungen"
             >
               <SlidersIcon width={15} height={15} />
-              Kalibrierung
+              <span>Einstellungen</span>
             </button>
 
             {calibrationOpen && (
-              <div role="dialog" aria-label="Mikrofon-Kalibrierung" className={styles.popover}>
+              <div ref={settingsRef} role="dialog" aria-label="Mikrofon-Kalibrierung" className={styles.popover}>
                 <div className={styles.popoverRowInline}>
                   <span className={styles.popoverTitle}>Mikrofon & Bewertung</span>
                   <button
@@ -1322,16 +1435,17 @@ export default function KaraokeStage({ track }: { track: Track }) {
                 <div className={styles.popoverRowInline}>
                   <div>
                     <p className="text-xs font-semibold text-foreground">
-                      Session aufnehmen (Debug &amp; Export)
+                      Aufnahme und Export
                     </p>
                     <p className={styles.popoverHint}>
-                      Zeichnet Mikrofon &amp; Tonhöhen lokal im Browser auf – für A/B-Hörvergleich, Latenz-Diagnose und WAV/JSON-Export.
+                      {practice ? "Während der Übung pausiert die Aufnahme." : "Speichert Stimme und Tonhöhen nur für diese Sitzung im Browser. Export als WAV oder JSON."}
                     </p>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={recordingEnabled}
+                    disabled={!!practice}
+                    aria-checked={recordingEnabled && !practice}
                     aria-label="Session aufnehmen (Debug & Export)"
                     onClick={handleToggleRecordingEnabled}
                     className={styles.toggleSwitch}
@@ -1347,7 +1461,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
                       Kopfhörer-Modus
                     </p>
                     <p className={styles.popoverHint}>
-                      Deaktiviert Browser-Echo-Unterdrückung (AEC) – deutlich stabilere Tonhöhe &amp; sauberere Aufnahme mit Kopfhörern.
+                      Schaltet die Echo-Unterdrückung für Kopfhörer aus. Bei Lautsprechern bitte deaktivieren.
                     </p>
                   </div>
                   <button
@@ -1433,22 +1547,27 @@ export default function KaraokeStage({ track }: { track: Track }) {
                     </p>
                   )}
                 </div>
+                <div className={styles.popoverRowInline}>
+                  <span className={styles.popoverHint}>{lyricsQualityLabel(payload.lyrics.source, payload.lyrics.word_alignment)}</span>
+                  <button type="button"
+                    onClick={() => {
+                      setCalibrationOpen(false);
+                      confirmDiscard(() => {
+                        if (practiceRef.current) exitPractice();
+                        void karaoke.prepare(true);
+                      });
+                    }}
+                    disabled={karaoke.isSubmitting}
+                    className={styles.toolBtn}
+                    title="Begleitung, Gesang und Tonhöhen neu berechnen">
+                    <RefreshIcon width={14} height={14} /> Neu berechnen
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
           {queueButton}
-
-          <button
-            type="button"
-            onClick={() => void karaoke.prepare(true)}
-            disabled={karaoke.isSubmitting}
-            className={styles.toolBtn}
-            title="Stems, Wort-Sync und Tonhöhen neu berechnen"
-          >
-            <RefreshIcon width={14} height={14} />
-            Neu berechnen
-          </button>
         </div>
       </div>
 
@@ -1467,19 +1586,25 @@ export default function KaraokeStage({ track }: { track: Track }) {
         </div>
       )}
 
-      {/* Main Stage: SingStar Pitch Highway + Word-Synced Lyrics */}
+      {practice && (
+        <PracticeStrip view={practice} onChange={() => choosePractice()} onExit={exitPractice} />
+      )}
+
+      {/* Main Stage: pitch and word-synced lyrics */}
       <div className={styles.stageMain}>
-        <PitchHighway
-          key={`${payload.track_id}:${payload.prepared_at ?? "live"}`}
+        {!lyricsOnly && <PitchHighway
+          key={`pitch:${payload.track_id}:${payload.prepared_at ?? "live"}`}
           ref={highwayRef}
           pitch={payload.pitch}
-        />
+        />}
         <KaraokeLyrics
-          key={`${payload.track_id}:${payload.prepared_at ?? "live"}`}
+          key={`lyrics:${payload.track_id}:${payload.prepared_at ?? "live"}`}
           ref={lyricsRef}
           lyrics={payload.lyrics}
           onSeek={handleSeek}
+          seekEnabled={!practice}
         />
+        {practice && <PracticeCountdown view={practice} />}
       </div>
 
       {/* Bottom Transport & Guide-Vocals Mixer */}
@@ -1499,6 +1624,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
               max={durationSec > 0 ? durationSec : 1}
               step={0.05}
               defaultValue={0}
+              disabled={!!practice}
               aria-label="Karaoke-Position"
               onChange={(e) => handleSeek(Number(e.target.value))}
               className={styles.scrubberInput}
@@ -1514,20 +1640,20 @@ export default function KaraokeStage({ track }: { track: Track }) {
             <button
               type="button"
               onClick={() => void handleTogglePlay()}
-              aria-label={engineState.playing ? "Karaoke pausieren" : "Karaoke abspielen"}
-              title={engineState.playing ? "Pause (Leertaste)" : "Abspielen (Leertaste)"}
+              aria-label={(practice ? !practice.paused : engineState.playing) ? "Karaoke pausieren" : "Karaoke abspielen"}
+              title={(practice ? !practice.paused : engineState.playing) ? "Pause (Leertaste)" : "Abspielen (Leertaste)"}
               className={styles.playBtn}
             >
-              {engineState.playing ? <PauseIcon width={20} height={20} /> : <PlayIcon width={20} height={20} />}
+              {(practice ? !practice.paused : engineState.playing) ? <PauseIcon width={20} height={20} /> : <PlayIcon width={20} height={20} />}
             </button>
             <button
               type="button"
               onClick={() => void handleRestart()}
               className={styles.toolBtn}
-              title="Song von vorn starten"
+              title={practice ? "Abschnitt wiederholen" : "Song von vorn starten"}
             >
               <RefreshIcon width={14} height={14} />
-              Von vorn
+              {practice ? "Wiederholen" : "Von vorn"}
             </button>
           </div>
 
@@ -1538,6 +1664,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
               </label>
               <input
                 id="karaoke-guide-vocals"
+                disabled={practice?.demonstration}
                 type="range"
                 min={0}
                 max={1}
@@ -1559,6 +1686,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
                 return (
                   <button
                     key={preset.label}
+                    disabled={practice?.demonstration}
                     type="button"
                     aria-pressed={active}
                     onClick={() => {
@@ -1598,10 +1726,11 @@ export default function KaraokeStage({ track }: { track: Track }) {
       </div>
 
       {/* End-of-Song SingStar Results Overlay */}
-      {results && (
-        <div role="dialog" aria-modal="true" aria-label="Karaoke-Auswertung" className={styles.resultsOverlay}>
+      {results && resultsState && !practice && picker === null && (
+        <div ref={resultsRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Karaoke-Auswertung" className={styles.resultsOverlay}>
           <div className={styles.resultsCard}>
             <span className={styles.betaBadge}>Auswertung</span>
+            {resultsState.evaluated ? <>
             <div className={styles.gradeBadge} data-grade={results.rating} aria-label={`Bewertung ${results.rating}`}>
               {results.rating}
             </div>
@@ -1637,6 +1766,17 @@ export default function KaraokeStage({ track }: { track: Track }) {
                 </span>
               </div>
             </div>
+
+            {phrases.length > 0 && (
+              <PhraseFeedback lyrics={payload.lyrics} pitch={payload.pitch} duration={engineState.duration}
+                scorer={resultsState.scorer} onPractice={choosePractice} />
+            )}
+            </> : (
+              <div>
+                <h2 className="text-xl font-semibold">{track.title}</h2>
+                <p className="mt-2 text-sm text-muted">Ohne Wertung. Während der Gesangspassagen lagen keine Mikrofonwerte vor.</p>
+              </div>
+            )}
 
             {nextQueuedTrack && (
               <div className={styles.resultsNextCard}>
@@ -1734,6 +1874,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
               )}
               <button
                 type="button"
+                data-dialog-autofocus
                 onClick={() => setResultsState(null)}
                 className="action-secondary min-h-11 px-5 text-sm"
               >
@@ -1743,6 +1884,29 @@ export default function KaraokeStage({ track }: { track: Track }) {
           </div>
         </div>
       )}
+
+      {picker !== null && (
+        <PracticePicker phrases={phrases} initial={picker} onStart={beginPractice} onClose={() => setPicker(null)} />
+      )}
+
+      <Modal open={pendingAction !== null} onClose={() => setPendingAction(null)}
+        title="Aufnahme verwerfen?"
+        description="Die Aufnahme ist nur in dieser Sitzung verfügbar. Beim Fortfahren geht sie verloren."
+        footer={<>
+          <button type="button" className="action-secondary min-h-11 px-4" data-dialog-autofocus onClick={() => setPendingAction(null)}>Zurück</button>
+          {hasRecording && !practice && <button type="button" className="action-primary min-h-11 px-4" onClick={() => {
+            setPendingAction(null);
+            setResultsState(null);
+            setDrawerOpen(false);
+            handleOpenReview();
+          }}>Aufnahme anhören</button>}
+          <button type="button" className="action-secondary min-h-11 px-4 text-danger" onClick={() => {
+            if (!pendingAction) throw new Error("Die vorgemerkte Karaoke-Aktion fehlt.");
+            setPendingAction(null);
+            pendingAction.run();
+          }}>Verwerfen</button>
+        </>}
+      />
 
       {reviewModal && (
         <SessionReviewModal
@@ -1758,6 +1922,7 @@ export default function KaraokeStage({ track }: { track: Track }) {
           octaveTolerant={octaveTolerant}
           onApplyLatencyOffset={handleApplyLatencyOffset}
           onEnableHeadphoneMode={handleEnableHeadphoneMode}
+          onAudioExport={() => { unsavedTake.current = false; }}
           onClose={() => setReviewModalState(null)}
         />
       )}

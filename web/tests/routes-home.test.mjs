@@ -28,6 +28,7 @@ const stubs = {
   "@/store/player": moduleUrl(
     "export const usePlayerStore = (selector) => selector({playQueue() {}});",
   ),
+  "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
   "@/hooks/useLocalJson": moduleUrl(
     "export const useLocalJson = () => [globalThis.__homeScreenFixture.recent];",
   ),

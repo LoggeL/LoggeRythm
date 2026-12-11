@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { pruneDownloadCovers } from "@/lib/offlineDownloads";
+import { registerOfflineWorker } from "@/lib/offlineShell";
 import { toast } from "@/store/toast";
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -35,7 +36,7 @@ export default function ServiceWorkerRegister() {
       return;
     }
 
-    navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+    registerOfflineWorker().catch((error: unknown) => {
       console.error("Service worker registration failed", error);
       toast.error(`Offline-Modus konnte nicht aktiviert werden: ${describe(error)}`);
     });

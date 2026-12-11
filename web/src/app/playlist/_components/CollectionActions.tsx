@@ -37,17 +37,6 @@ export function PlayCollectionButton({ tracks, context }: { tracks: Track[]; con
   );
 }
 
-/** Starts the collection at a random track with shuffle switched on. */
-export function useShufflePlay(tracks: Track[], context: string): () => void {
-  const playQueue = usePlayerStore((state) => state.playQueue);
-  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
-  const shuffle = usePlayerStore((state) => state.shuffle);
-  return () => {
-    if (!shuffle) toggleShuffle();
-    playQueue(tracks, Math.floor(Math.random() * tracks.length), context);
-  };
-}
-
 /** Second state of the shuffle control: Smart Shuffle (playlists only). */
 export interface SmartShuffleControl {
   start: () => void;
@@ -58,8 +47,8 @@ export interface SmartShuffleControl {
 }
 
 /**
- * Shuffle-play the collection. With `smart`, a right-click (or long-press on
- * touch) offers Smart Shuffle, and the control shows when it is running.
+ * A tap starts ordinary shuffle. Playlists also offer a Smart Shuffle action,
+ * available in the compact layout via the shuffle menu or playlist menu.
  */
 export function ShuffleCollectionButton({
   tracks,
@@ -70,7 +59,8 @@ export function ShuffleCollectionButton({
   context: string;
   smart?: SmartShuffleControl;
 }) {
-  const shufflePlay = useShufflePlay(tracks, context);
+  const playQueue = usePlayerStore((state) => state.playQueue);
+  const shufflePlay = () => playQueue(tracks, "shuffle", context);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const smartActive = smart?.active === true;
   const label = smart?.pending
@@ -78,7 +68,12 @@ export function ShuffleCollectionButton({
     : smartActive
       ? "Zufällig abspielen (Smart Shuffle läuft)"
       : "Zufällig abspielen";
-  const title = smart ? `${label} · Rechtsklick oder gedrückt halten: Smart Shuffle` : label;
+  const title = smart ? `${label} · Smart Shuffle mit Rechtsklick, langem Drücken oder Pfeil nach unten` : label;
+  const smartLabel = smart?.pending
+    ? "Smart Shuffle startet…"
+    : smartActive
+      ? "Smart Shuffle neu starten"
+      : "Smart Shuffle mit passenden Titeln starten";
 
   function openMenu(event: MouseEvent<HTMLButtonElement>) {
     if (!smart) return;
@@ -92,9 +87,17 @@ export function ShuffleCollectionButton({
         type="button"
         onClick={shufflePlay}
         onContextMenu={openMenu}
+        onKeyDown={(event) => {
+          if (!smart || event.key !== "ArrowDown") return;
+          event.preventDefault();
+          const rect = event.currentTarget.getBoundingClientRect();
+          setMenu({ x: rect.left, y: rect.bottom + 6 });
+        }}
         disabled={tracks.length === 0 || smart?.pending === true}
         aria-label={label}
         aria-haspopup={smart ? "menu" : undefined}
+        aria-expanded={smart ? menu !== null : undefined}
+        aria-keyshortcuts={smart ? "ArrowDown" : undefined}
         aria-busy={smart?.pending === true}
         title={title}
         className={`action-icon relative h-11 w-11 ${smartActive ? "text-accent" : ""}`}
@@ -104,10 +107,24 @@ export function ShuffleCollectionButton({
         ) : (
           <ShuffleIcon width={22} height={22} />
         )}
-        {smartActive && !smart?.pending && (
-          <SparklesIcon aria-hidden="true" width={12} height={12} className="absolute right-1 top-1 text-accent" />
+        {smart && !smart.pending && (
+          <SparklesIcon aria-hidden="true" width={12} height={12} className={`absolute right-0.5 top-0.5 sm:hidden ${smartActive ? "text-accent" : "text-muted"}`} />
         )}
       </button>
+      {smart && (
+        <button
+          type="button"
+          onClick={smart.start}
+          disabled={tracks.length === 0 || smart.pending}
+          title={smartLabel}
+          aria-label={smartLabel}
+          aria-busy={smart.pending}
+          className={`hidden h-11 min-w-11 items-center justify-center gap-2 rounded-full border text-sm font-semibold hover:bg-white/10 disabled:opacity-50 sm:inline-flex 2xl:px-3 ${smartActive ? "border-accent/40 bg-accent/10 text-accent-soft" : "border-hairline text-foreground"}`}
+        >
+          <SparklesIcon width={19} height={19} aria-hidden="true" />
+          <span className="hidden 2xl:inline">Smart Shuffle</span>
+        </button>
+      )}
       {menu && smart && (
         <ContextMenu
           x={menu.x}
@@ -116,7 +133,7 @@ export function ShuffleCollectionButton({
           items={[
             { label: "Zufällig abspielen", icon: <ShuffleIcon width={18} height={18} />, onClick: shufflePlay },
             {
-              label: "Smart Shuffle – mit passenden Titeln",
+              label: smartLabel,
               icon: <SparklesIcon width={18} height={18} />,
               onClick: smart.start,
             },

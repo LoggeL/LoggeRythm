@@ -34,14 +34,122 @@ globalThis.window = {
   clearTimeout: () => {},
 };
 
-const { decodeKaraokeLibrary, formatKaraokeStorageBytes } = await import(
+const { decodeKaraokeLibrary, formatKaraokeStorageBytes, selectKaraokeSongs, planKaraokeSet, vocalRange } = await import(
   "../src/lib/karaoke/library.ts"
 );
 const { matchesTrackFilter } = await import("../src/app/library/_tabs/filter.ts");
+const { playReferenceTone } = await import("../src/lib/karaoke/referenceTone.ts");
 const { KARAOKE_QUEUE_MAX_ITEMS, useKaraokeQueueStore } = await import(
   "../src/store/karaokeQueue.ts"
 );
 resolver.deregister();
+
+test("range preview plays a quiet A4 and releases the graph on completion and cancellation", async (t) => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, "AudioContext", saved);
+    else delete globalThis.AudioContext;
+  });
+  const contexts = [];
+  globalThis.AudioContext = class {
+    constructor() { contexts.push(this); }
+    state = "running";
+    currentTime = 3;
+    disconnects = 0;
+    closed = 0;
+    gainChanges = [];
+    createOscillator() {
+      this.oscillator = {
+        frequency: {}, connect() {}, disconnect: () => { this.disconnects++; },
+        start: (t) => { this.startTime = t; }, stop: (t) => { this.stopTime = t; },
+      };
+      return this.oscillator;
+    }
+    createGain() {
+      return {
+        connect() {}, disconnect: () => { this.disconnects++; },
+        gain: {
+          setValueAtTime: (level) => this.gainChanges.push(level),
+          linearRampToValueAtTime: (level) => this.gainChanges.push(level),
+        },
+      };
+    }
+    async close() { this.closed++; }
+  };
+  const abort = new AbortController();
+  const a4 = playReferenceTone(69, 0.5, abort.signal);
+  const [context] = contexts;
+  assert.equal(context.oscillator.frequency.value, 440);
+  assert.equal(context.startTime, 3);
+  assert.equal(context.stopTime, 3.92);
+  assert.deepEqual(context.gainChanges, [0, 0.0325, 0.0325, 0]);
+  context.oscillator.onended();
+  await a4;
+  const second = playReferenceTone(57, 0.5, abort.signal);
+  abort.abort();
+  await assert.rejects(second, { name: "AbortError" });
+  for (const ctx of contexts) {
+    assert.equal(ctx.closed, 1);
+    assert.equal(ctx.disconnects, 2);
+    assert.equal(ctx.oscillator.onended, null);
+  }
+  const fresh = new AbortController();
+  await assert.rejects(playReferenceTone(57, 0, fresh.signal), /Lautstärke/);
+  await assert.rejects(playReferenceTone(-2, 1, fresh.signal), /Referenzton/);
+  assert.equal(contexts.length, 2);
+});
+
+const prepared = (id, title, low, high, duration = 180, noteCount = 20) => ({
+  track: { id, title, artist: "Ada", album: "Abend", artists: [{ id: "guest", name: "Özlem" }], duration_sec: duration },
+  pitch_summary: low === null ? null : {
+    note_count: noteCount, golden_count: 2, min_midi: low, max_midi: high, median_midi: (low + high) / 2,
+  },
+});
+const songbook = [
+  prepared("1", "Song 10", 50, 65),
+  prepared("2", "Song 2", 53, 65, 145),
+  prepared("3", "Song 3", null, null, 0),
+  prepared("4", "Song 4", 60, 60, 90, 0),
+  prepared("5", "Song 5", 54, 66, 100),
+];
+const positions = new Map([["5", 1], ["1", 2], ["2", 3]]);
+const filterSongs = (criteria) => selectKaraokeSongs(songbook, positions, {
+  term: "", order: "newest", lowest: null, highest: null, queuedOnly: false, ...criteria,
+}).map((entry) => entry.track.id);
+
+test("karaoke songbook matches partial voice limits, combining credits, queue and inclusive note bounds", () => {
+  assert.deepEqual(filterSongs({ highest: 65 }), ["1", "2"]);
+  assert.deepEqual(filterSongs({ lowest: 53 }), ["2", "5"]);
+  assert.deepEqual(filterSongs({ lowest: 53, highest: 65, term: "Özlem Abend", queuedOnly: true }), ["2"]);
+  assert.deepEqual(filterSongs({ lowest: 60, highest: 60 }), []);
+  assert.equal(vocalRange(songbook[2]), null);
+  assert.equal(vocalRange(songbook[3]), null);
+  assert.throws(() => decodeKaraokeLibrary({ tracks: [prepared("x", "Bad", 65, 53)] }), /ungültigen Tonumfang/);
+});
+
+test("karaoke order is stable, puts missing information last and never mutates the library", () => {
+  assert.deepEqual(filterSongs({ order: "title" }), ["2", "3", "4", "5", "1"]);
+  assert.deepEqual(filterSongs({ order: "range" }), ["2", "5", "1", "3", "4"]);
+  assert.deepEqual(filterSongs({ order: "duration" }), ["4", "5", "2", "1", "3"]);
+  assert.deepEqual(filterSongs({ order: "queue" }), ["5", "1", "2", "3", "4"]);
+  assert.deepEqual(filterSongs({ order: "queue", queuedOnly: true }), ["5", "1", "2"]);
+  assert.deepEqual(filterSongs({}), ["1", "2", "3", "4", "5"]);
+});
+
+test("a karaoke set accounts for the opening song and existing queue slots before offering a batch", () => {
+  const plan = planKaraokeSet(songbook, positions, 3);
+  assert.equal(plan.first.id, "1");
+  assert.equal(plan.count, 3);
+  assert.deepEqual(plan.append.map((track) => track.id), ["3"]);
+  const full = planKaraokeSet(songbook.slice(2), positions, 3);
+  assert.equal(full.first.id, "3");
+  assert.equal(full.count, 1);
+  assert.deepEqual(full.append, []);
+  const partial = planKaraokeSet(songbook, positions, 4);
+  assert.equal(partial.count, 5);
+  assert.deepEqual(partial.append.map((track) => track.id), ["3", "4"]);
+  assert.equal(planKaraokeSet([], positions, 3), null);
+});
 
 test("decodeKaraokeLibrary decodes valid payloads, normalizes duration fields, and fails loudly on drift", () => {
   const decoded = decodeKaraokeLibrary({
@@ -218,6 +326,32 @@ test("findActiveLineIndex in KaraokeLyrics never stalls on a non-monotonic outli
   assert.equal(findActiveLineIndex(lines, 91.0), 1);
 });
 
+test("a fresh preparation retires a ready song until it completes, even across a disconnect", (t) => {
+  const { getState, setState } = useKaraokeQueueStore;
+  const prior = getState();
+  t.after(() => setState(prior));
+  setState({ statuses: {}, readyIds: { "77": true } });
+  getState().applyStatus({ track_id: "77", status: "queued" });
+  assert.equal(getState().readyIds["77"], undefined);
+
+  const snapshot = { items: {}, active_track_id: null, queued_track_ids: [], ready_track_ids: ["77"] };
+  getState().applySnapshot({
+    ...snapshot,
+    items: { "77": { track_id: "77", status: "preparing" } },
+    active_track_id: "77",
+  });
+  assert.equal(getState().readyIds["77"], undefined);
+  assert.equal(getState().statuses["77"].status, "preparing");
+
+  getState().applySnapshot(snapshot);
+  assert.equal(getState().readyIds["77"], true);
+  assert.equal(getState().statuses["77"], undefined);
+  getState().applyStatus({ track_id: "77", status: "ready" });
+  getState().applySnapshot({ ...snapshot, ready_track_ids: [] });
+  assert.equal(getState().statuses["77"], undefined);
+  assert.equal(getState().readyIds["77"], undefined);
+});
+
 test("useKaraokeQueueSync streams on /karaoke with empty queue and detects snapshot readiness drift", async () => {
   const reactUrl = import.meta.resolve("react");
   const { shouldOpenKaraokeEventStream, snapshotChangedReadyIds } = await import(
@@ -294,6 +428,13 @@ test("useKaraokeQueueSync streams on /karaoke with empty queue and detects snaps
   );
 
   // Snapshot readiness drift detection for `KARAOKE_LIBRARY_QUERY_KEY` invalidation.
+  assert.equal(
+    snapshotChangedReadyIds(
+      { "1": true },
+      { items: { "1": { track_id: "1", status: "preparing" } }, active_track_id: "1", queued_track_ids: [] },
+    ),
+    true,
+  );
   assert.equal(
     snapshotChangedReadyIds(
       { "1": true },

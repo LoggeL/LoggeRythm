@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { playbackSettingsWriter } from "@/lib/playbackSettings";
 import { usePlayerStore } from "@/store/player";
 import { useConnectStore } from "@/store/connect";
 import { api } from "@/lib/api";
@@ -16,7 +17,7 @@ const SLEEP_PRESETS = [15, 30, 45, 60];
 const MAX_CROSSFADE_SEC = 12;
 
 function CrossfadeSettings() {
-  const qc = useQueryClient();
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   const [draftDuration, setDraftDuration] = useState<number | null>(null);
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
@@ -26,7 +27,7 @@ function CrossfadeSettings() {
   const updateSettings = useMutation({
     mutationFn: (patch: Partial<PlaybackSettings>) => api.updateSettings(patch),
     onSuccess: (next, patch) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       if (patch.crossfade_duration_sec !== undefined) setDraftDuration(null);
       toast.success("Wiedergabe aktualisiert.");
     },
@@ -285,7 +286,7 @@ function ConnectSettings() {
 }
 
 function AudioQualitySettings() {
-  const qc = useQueryClient();
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
     queryFn: api.settings,
@@ -294,7 +295,7 @@ function AudioQualitySettings() {
   const updateQuality = useMutation({
     mutationFn: (preferred_quality: AudioQuality) => api.updateSettings({ preferred_quality }),
     onSuccess: (next) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       toast.success(`Audioqualität auf ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label} umgestellt.`);
     },
     onError: (err) => toast.error(`Audioqualität konnte nicht geändert werden: ${errorMessage(err)}`),

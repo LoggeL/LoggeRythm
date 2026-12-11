@@ -1,14 +1,14 @@
 "use client";
 
 import { useLayoutEffect, type RefObject } from "react";
-import { fittedFontSize, headingWords } from "@/lib/fitWords";
+import { headingWords, measuredHeadingSize } from "@/lib/fitWords";
 
 /** Width of each word when set in `heading`'s own font, at its current size. */
 function widestWordWidth(heading: HTMLElement, words: readonly string[]): number {
   const style = getComputedStyle(heading);
   const probe = document.createElement("span");
   probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;left:-99999px;top:0";
+  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre;width:max-content;left:-99999px;top:0";
   // The `font` shorthand reads back empty when longhands like font-optical-sizing
   // are set, so copy every longhand that changes glyph widths.
   probe.style.fontFamily = style.fontFamily;
@@ -22,22 +22,19 @@ function widestWordWidth(heading: HTMLElement, words: readonly string[]): number
   probe.style.fontFeatureSettings = style.fontFeatureSettings;
   probe.style.fontVariationSettings = style.fontVariationSettings;
   probe.style.textTransform = style.textTransform;
+  // One line per word gives the maximum advance in a single layout read.
+  probe.textContent = words.join("\n");
   document.body.appendChild(probe);
   try {
-    let widest = 0;
-    for (const word of words) {
-      probe.textContent = word;
-      widest = Math.max(widest, probe.getBoundingClientRect().width);
-    }
-    return widest;
+    return probe.getBoundingClientRect().width;
   } finally {
     probe.remove();
   }
 }
 
 /**
- * Shrinks a display heading just enough that its widest word fits on one
- * line, so long single-word names are never broken mid-word. The stylesheet
+ * Shrinks a display heading until its widest word fits on one line or the
+ * text reaches the minimum readable size of 1.125rem. The stylesheet
  * keeps owning the natural size; this only ever sets a smaller inline size,
  * and re-fits when the heading's width or the loaded fonts change.
  */
@@ -53,7 +50,11 @@ export function useFitWords(ref: RefObject<HTMLElement | null>, text: string): v
       const style = getComputedStyle(heading);
       const natural = parseFloat(style.fontSize);
       const available = heading.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const size = fittedFontSize(natural, available, widestWordWidth(heading, words));
+      const minimum = 1.125 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const size = measuredHeadingSize(natural, available, minimum, (candidate) => {
+        if (candidate !== natural) heading.style.fontSize = `${candidate}px`;
+        return widestWordWidth(heading, words);
+      });
       if (size !== natural) heading.style.fontSize = `${size}px`;
     };
 

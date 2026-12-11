@@ -4,6 +4,7 @@ import test, { beforeEach } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compileInto, compileSource, moduleUrl } from "./support/compile.mjs";
+import { duplicatePreview } from "../src/app/playlist/_components/duplicatePreview.ts";
 import {
   canEditPlaylistTracks,
   canInviteToPlaylist,
@@ -531,6 +532,146 @@ test("AddToPlaylistModal includes active collaborative playlists and excludes re
   assert.match(html, /Gemeinsam · von Jule/);
   assert.doesNotMatch(html, /Pausiert/);
   assert.doesNotMatch(html, /Ohne Rechteflags/);
+});
+
+// Exercise the real chooser callbacks across renders, including a delayed check.
+// The component only needs useState and useRef. Keep their slots per test.
+async function addChooser(check) {
+  const modal = fixture.addModal;
+  modal.track = baseTrack("101", "Winter Window");
+  modal.playlists = success([
+    { id: 1, name: "Winterabend", can_edit_tracks: true },
+    { id: 2, name: "Team-Mix", can_edit_tracks: true, is_collaborative: true },
+    { id: 3, name: "Radio", can_edit_tracks: true },
+  ]);
+  modal.slots = [];
+  modal.posts = [];
+  modal.check = check;
+  const { default: Chooser } = await import(await compileSource("src/components/AddToPlaylistModal.tsx", {
+    ...commonStubs,
+    react: moduleUrl(`
+      export function useState(initial) {
+        const m = globalThis.__collabFixture.addModal;
+        const i = m.cursor++;
+        if (!(i in m.slots)) m.slots[i] = initial;
+        return [m.slots[i], value => { m.slots[i] = typeof value === "function" ? value(m.slots[i]) : value; }];
+      }
+      export const useRef = value => useState({current: value})[0];
+    `),
+    "@/store/addToPlaylist": moduleUrl(`
+      export const useAddToPlaylistStore = select => select(globalThis.__collabFixture.addModal);
+      useAddToPlaylistStore.getState = () => globalThis.__collabFixture.addModal;
+    `),
+    "@/hooks/useLibrary": moduleUrl(`
+      export const usePlaylists = () => globalThis.__collabFixture.addModal.playlists;
+      export const useCreatePlaylist = () => ({isPending: false});
+      const post = input => { globalThis.__collabFixture.addModal.posts.push([input.id, input.allowDuplicates]) };
+      export const useAddToPlaylist = () => ({isPending: false, mutate: post, mutateAsync: post});
+    `),
+    "@/lib/api": moduleUrl(`
+      export const api = {checkPlaylistAddDuplicates: id => globalThis.__collabFixture.addModal.check(id)};
+    `),
+  }));
+  function controls() {
+    modal.cursor = 0;
+    const result = {};
+    function visit(element) {
+      if (Array.isArray(element)) return element.forEach(visit);
+      if (!element?.props) return;
+      const props = element.props;
+      if (props.type === "checkbox") result[props["aria-label"]] = props.onChange;
+      if (element.type === "button" && !props.disabled) result[props.children] = props.onClick;
+      visit(props.children);
+      visit(props.footer);
+    }
+    visit(Chooser());
+    return result;
+  }
+  const toggle = name => controls()[`„${name}“ für Mehrfachauswahl markieren`]();
+  return { controls, toggle, posts: modal.posts };
+}
+
+test("editing a multi-add warning requires a fresh check and writes only to the remaining target", async () => {
+  const { controls, toggle, posts } = await addChooser(id => ({
+    playlist_id: Number(id), checked: 1, duplicate_count: Number(id === "1"),
+  }));
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  toggle("Winterabend");
+  toggle("Team-Mix");
+  controls()["Zu 2 Playlists hinzufügen"]();
+  await flush();
+  assert.ok(controls()["Trotzdem hinzufügen"]);
+  toggle("Team-Mix");
+  assert.equal(controls()["Trotzdem hinzufügen"], undefined);
+  controls()["Zu 1 Playlist hinzufügen"]();
+  await flush();
+  controls()["Trotzdem hinzufügen"]();
+  assert.deepEqual(posts, [["1", true]]);
+});
+
+test("in-flight checks cannot add to an edited or cleared selection", async () => {
+  const gate = Promise.withResolvers();
+  const { controls, toggle, posts } = await addChooser(async id => {
+    await gate.promise;
+    return { playlist_id: Number(id), checked: 1, duplicate_count: 0 };
+  });
+  toggle("Winterabend");
+  toggle("Team-Mix");
+  controls()["Zu 2 Playlists hinzufügen"]();
+  toggle("Radio");
+  controls()["Auswahl aufheben"]();
+  gate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(controls()["Trotzdem hinzufügen"], undefined);
+  assert.deepEqual(posts, []);
+});
+
+test("cleanup shows the later album edition and only submits the single that the preview removes", async (t) => {
+  const playlist = { id: 9, revision: 3, tracks: [
+    { ...baseTrack("1001", "Song"), album: "Single" },
+    { ...baseTrack("1002", "Song"), album: "Full album" },
+  ] };
+  const response = {
+    playlist_id: 9, revision: 3, total_duplicates: 1,
+    groups: [{ keep_entry_id: 10020, duplicate_entry_ids: [10010] }],
+  };
+  const preview = duplicatePreview(playlist, response);
+  assert.equal(preview.groups[0].keep.position, 2);
+  assert.equal(preview.groups[0].keep.track.album, "Full album");
+  assert.equal(preview.groups[0].remove[0].track.album, "Single");
+  const { default: Dialog } = await import(await compileSource("src/app/playlist/_components/DeduplicatePlaylistDialog.tsx", {
+    ...commonStubs,
+    "./duplicatePreview": new URL("../src/app/playlist/_components/duplicatePreview.ts", import.meta.url).href,
+    "@tanstack/react-query": moduleUrl(`
+      export const useQueryClient = () => ({});
+      export const useQuery = () => ({ isSuccess: true, isFetching: false, data: ${JSON.stringify(preview)} });
+      export const useMutation = () => ({ isPending: false, isError: false });
+    `),
+  }));
+  const html = renderToStaticMarkup(createElement(Dialog, { id: "9", playlist, onClose() {} }));
+  const entries = Array.from(html.matchAll(/<li\b[^>]*>(.*?)<\/li>/g), match => match[1].replace(/<[^>]*>/g, " "));
+  assert.equal(entries.length, 2);
+  assert.match(entries[0], /Bleibt.*Position 2 · Full album · ID 1002/);
+  assert.match(entries[1], /Wird entfernt.*Position 1 · Single · ID 1001/);
+  assert.throws(() => duplicatePreview(playlist, { ...response, revision: 2 }), /geändert/);
+  assert.throws(() => duplicatePreview(playlist, {
+    ...response, groups: [{ keep_entry_id: 10020, duplicate_entry_ids: [10020] }],
+  }), /mehrfach/);
+
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([options.method, url, options.body ? JSON.parse(options.body) : null]);
+    return new Response(null, { status: 204 });
+  });
+  await api.deduplicatePlaylist("9", preview.revision, preview.removedIds);
+  await api.removePlaylistEntry("9", 10010, 0);
+  await api.reorderPlaylistEntries("9", [10020, 10010], 3);
+  assert.throws(() => api.removePlaylistEntry("9", 10010, undefined), /Playlist-Version/);
+  assert.deepEqual(calls, [
+    ["POST", "/api/playlists/9/deduplicate", { expected_revision: 3, expected_removed_entry_ids: [10010] }],
+    ["DELETE", "/api/playlists/9/tracks/entries/10010?expected_revision=0", null],
+    ["PATCH", "/api/playlists/9/tracks/entries/order?expected_revision=3", { entry_ids: [10020, 10010] }],
+  ]);
 });
 
 test("invitation helpers gate inviting on ownership plus collaboration and map candidate status to actions", () => {

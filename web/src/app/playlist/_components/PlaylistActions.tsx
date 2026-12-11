@@ -4,6 +4,7 @@ import { useState } from "react";
 import { playlistExportUrl } from "@/lib/api";
 import { canEditPlaylistTracks, playlistMemberCount } from "@/lib/playlistPermissions";
 import { startSeededRadio } from "@/lib/radio";
+import { usePlayerStore } from "@/store/player";
 import type { ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 import {
@@ -17,6 +18,7 @@ import {
   ImportIcon,
   LockIcon,
   LogOutIcon,
+  PlayIcon,
   RadioIcon,
   SparklesIcon,
   SpinnerIcon,
@@ -28,6 +30,7 @@ import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueue
 import { usePlaylistOffline } from "./usePlaylistOffline";
 import { useSmartShuffle } from "./useSmartShuffle";
 import { usePlaylistVisibility } from "./usePlaylistSettings";
+import styles from "./collection.module.css";
 
 function formatPreviewMb(bytes: number | null): string | null {
   if (!bytes || bytes <= 0) return null;
@@ -40,45 +43,48 @@ function formatPreviewMb(bytes: number | null): string | null {
  * lives in the label/tooltip only, so the button keeps a fixed width and the action
  * row does not shift when the preview arrives or a download starts.
  */
-function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffline> }) {
+function OfflineButton({ offline, filtered }: { offline: ReturnType<typeof usePlaylistOffline>; filtered: boolean }) {
   const { downloaded, pending, progress, sizePreviewBytes } = offline;
   const sizeHint = !downloaded ? formatPreviewMb(sizePreviewBytes) : null;
-  const label =
+  const action =
     pending === "remove"
       ? "Offline-Download wird entfernt…"
       : pending === "download"
-        ? "Wird heruntergeladen…"
+        ? progress ? `${progress.done} von ${progress.total} Titeln gespeichert` : "Wird heruntergeladen…"
         : downloaded
           ? "Offline-Download entfernen"
           : sizeHint
             ? `Offline verfügbar machen (${sizeHint})`
             : "Offline verfügbar machen";
+  const label = filtered ? `Gesamte Playlist · ${action}` : action;
+  const percent = progress && Math.round((progress.done / progress.total) * 100);
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => void offline.toggle()}
-        disabled={pending !== null}
-        aria-pressed={downloaded}
-        aria-busy={pending !== null}
-        aria-label={label}
-        title={label}
-        className="action-icon h-11 w-11"
-      >
-        {pending ? (
-          <SpinnerIcon width={22} height={22} className="animate-spin" />
-        ) : downloaded ? (
-          <DownloadedIcon width={22} height={22} className="text-success" />
-        ) : (
-          <DownloadIcon width={24} height={24} />
-        )}
-      </button>
-      {progress && (
-        <span role="status" className="text-sm tabular-nums text-muted">
-          {progress.done}/{progress.total} gespeichert
+    <button
+      type="button"
+      onClick={() => void offline.toggle()}
+      disabled={pending !== null}
+      aria-pressed={downloaded}
+      aria-busy={pending !== null}
+      aria-label={label}
+      title={label}
+      className="action-icon h-11 w-11"
+    >
+      {percent !== null ? (
+        <span className="relative grid h-10 w-10 place-items-center text-[11px] font-semibold tabular-nums text-foreground">
+          <svg aria-hidden="true" className="absolute inset-0 -rotate-90" viewBox="0 0 40 40" fill="none" strokeWidth={2}>
+            <circle cx={20} cy={20} r={18} stroke="var(--border)" />
+            <circle cx={20} cy={20} r={18} stroke="var(--accent)" pathLength={100} strokeDasharray={`${percent} 100`} />
+          </svg>
+          {percent}%
         </span>
+      ) : pending ? (
+        <SpinnerIcon width={22} height={22} className="animate-spin" />
+      ) : downloaded ? (
+        <DownloadedIcon width={22} height={22} className="text-success" />
+      ) : (
+        <DownloadIcon width={24} height={24} />
       )}
-    </>
+    </button>
   );
 }
 
@@ -91,6 +97,9 @@ function OfflineButton({ offline }: { offline: ReturnType<typeof usePlaylistOffl
 export default function PlaylistActions({
   id,
   playlist,
+  displayedTracks,
+  playbackContext,
+  filtered,
   coverUploading,
   onEdit,
   onPickCover,
@@ -102,6 +111,9 @@ export default function PlaylistActions({
 }: {
   id: string;
   playlist: Playlist;
+  displayedTracks: Playlist["tracks"];
+  playbackContext: string;
+  filtered: boolean;
   coverUploading: boolean;
   onEdit: () => void;
   onPickCover: () => void;
@@ -112,6 +124,7 @@ export default function PlaylistActions({
   onMoveToFolder: () => void;
 }) {
   const [startingRadio, setStartingRadio] = useState(false);
+  const playQueue = usePlayerStore((state) => state.playQueue);
   const tracks = playlist.tracks;
   const isOwner = Boolean(playlist.is_owner);
   const isCollaborator = Boolean(playlist.is_collaborator);
@@ -123,8 +136,8 @@ export default function PlaylistActions({
     cover: playlist.cover_url,
   });
   const visibility = usePlaylistVisibility(id, !!playlist.is_public);
-  const queueAll = useQueueAllItem(tracks);
-  const smartShuffle = useSmartShuffle(id, tracks, playlist.name);
+  const queueAll = useQueueAllItem(displayedTracks);
+  const smartShuffle = useSmartShuffle(id, displayedTracks, playbackContext);
   const exportItems = useDownloadMenuItems(
     "Als MP3-ZIP exportieren",
     (templateId) => playlistExportUrl(id, templateId),
@@ -145,14 +158,23 @@ export default function PlaylistActions({
   }
 
   const items: ContextMenuItem[] = [];
-  if (tracks.length > 0) {
-    items.push(queueAll);
+  if (filtered) {
+    items.push({
+      label: tracks.length === 1 ? "Ganze Playlist abspielen" : `Alle ${tracks.length} Titel abspielen`,
+      icon: <PlayIcon width={18} height={18} />,
+      onClick: () => playQueue(tracks, 0, playlist.name),
+    });
+  }
+  if (displayedTracks.length > 0) {
+    items.push(filtered ? { ...queueAll, label: "Treffer zur Warteschlange hinzufügen" } : queueAll);
     items.push({
       label: smartShuffle.pending ? "Smart Shuffle startet…" : "Smart Shuffle – mit passenden Titeln",
       icon: <SparklesIcon width={18} height={18} />,
       disabled: smartShuffle.pending,
       onClick: smartShuffle.start,
     });
+  }
+  if (tracks.length > 0) {
     items.push({
       label: startingRadio ? "Playlist-Radio startet…" : "Playlist-Radio starten",
       icon: <RadioIcon width={18} height={18} />,
@@ -204,8 +226,8 @@ export default function PlaylistActions({
 
   return (
     <>
-      <PlayCollectionButton tracks={tracks} context={playlist.name} />
-      <ShuffleCollectionButton tracks={tracks} context={playlist.name} smart={smartShuffle} />
+      <PlayCollectionButton tracks={displayedTracks} context={playbackContext} />
+      <ShuffleCollectionButton tracks={displayedTracks} context={playbackContext} smart={smartShuffle} />
       {tracks.length > 0 && (
         <button
           type="button"
@@ -213,19 +235,20 @@ export default function PlaylistActions({
           disabled={startingRadio}
           aria-label="Playlist-Radio starten"
           title="Playlist-Radio starten"
-          className="action-icon h-11 w-11"
+          className={`action-icon h-11 w-11 ${styles.radio}`}
         >
           {startingRadio ? <SpinnerIcon width={20} height={20} className="animate-spin" /> : <RadioIcon width={20} height={20} />}
         </button>
       )}
-      {offline.supported && tracks.length > 0 && <OfflineButton offline={offline} />}
+      {offline.supported && tracks.length > 0 && <OfflineButton offline={offline} filtered={filtered} />}
       {(isOwner || isCollaborator) && (
         <button
           type="button"
           onClick={onManageCollaborators}
-          aria-label={isOwner ? "Mitwirkende verwalten" : "Mitwirkende anzeigen"}
+          data-shared={isCollaborative || isCollaborator}
+          aria-label={isOwner ? (isCollaborative ? "Mitwirkende verwalten" : "Mitwirkende einladen") : "Mitwirkende anzeigen"}
           title={isOwner ? "Mitwirkende & Einladungen" : "Mitwirkende"}
-          className={`action-secondary h-11 min-h-0 px-3.5 text-sm ${
+          className={`action-secondary h-11 min-h-0 px-3.5 text-sm ${styles.collaborators} ${
             isCollaborative
               ? "border-accent/45 text-foreground hover:border-accent"
               : ""
@@ -241,7 +264,7 @@ export default function PlaylistActions({
             {isCollaborative
               ? `Gemeinsam (${memberCount})`
               : isOwner
-                ? "Teilen"
+                ? "Einladen"
                 : "Mitwirkende"}
           </span>
         </button>

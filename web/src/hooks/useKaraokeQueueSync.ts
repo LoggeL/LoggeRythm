@@ -108,7 +108,7 @@ export function snapshotChangedReadyIds(
     const id = String(status.track_id || rawId);
     if (status.status === "ready") {
       nextReady.add(id);
-    } else if (status.status === "not_prepared" || status.status === "failed") {
+    } else {
       nextReady.delete(id);
     }
   }
@@ -313,10 +313,7 @@ export function useKaraokeQueueSync(options: { enabled?: boolean } = {}): void {
       store.setStreamError(null);
 
       // Refresh the dedicated `/karaoke` Ready-Songs Playlist whenever readiness changes.
-      if (
-        (parsed.status === "ready" && !wasReady) ||
-        (wasReady && (parsed.status === "not_prepared" || parsed.status === "failed"))
-      ) {
+      if ((parsed.status === "ready") !== wasReady) {
         void queryClient.invalidateQueries({ queryKey: KARAOKE_LIBRARY_QUERY_KEY });
       }
 

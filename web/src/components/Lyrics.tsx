@@ -104,6 +104,8 @@ export default function Lyrics() {
                 </p>
               ) : !track ? (
                 <p className="truncate text-sm text-muted">Starte einen Titel, um den Songtext zu sehen.</p>
+              ) : lyrics.isPaused ? (
+                <p role="status" className="text-sm text-muted">Songtext wartet auf Verbindung.</p>
               ) : isLoading ? (
                 <span role="status" aria-label="Songtext wird geladen" className="flex w-full max-w-sm flex-col items-center gap-2.5">
                   <span className="skeleton h-3.5 w-3/5 rounded" />
@@ -113,7 +115,9 @@ export default function Lyrics() {
               ) : instrumental ? (
                 <p className="truncate text-sm font-medium text-accent">Instrumental</p>
               ) : (
-                <p className="truncate text-sm text-muted">Für diesen Titel gibt es keinen Songtext.</p>
+                <p className="text-sm text-muted">
+                  {lyrics.offlineMode ? "Für diesen Titel ist kein Songtext gespeichert." : "Für diesen Titel gibt es keinen Songtext."}
+                </p>
               )}
             </div>
           )}

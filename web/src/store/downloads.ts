@@ -158,7 +158,16 @@ export function useTrackCacheState(trackId: string | number, enabled = true): Tr
     // The store records a failed attempt, preventing render-driven retry loops.
     // Every marker can expose that state and trigger an explicit retry.
     if (!loaded && !error) void refresh().catch(reportTrackCacheFailure);
-    if (!serverLoaded && !serverError) void refreshServer().catch(reportTrackCacheFailure);
+    if (serverLoaded || serverError) return;
+    const fetchServer = () => { void refreshServer().catch(reportTrackCacheFailure); };
+    if (navigator.onLine) {
+      fetchServer();
+      return;
+    }
+    // Local downloads remain authoritative in airplane mode. Start the server
+    // lookup when it can run, instead of producing an error per offline launch.
+    window.addEventListener("online", fetchServer, { once: true });
+    return () => window.removeEventListener("online", fetchServer);
   }, [enabled, loaded, serverLoaded, error, serverError, refresh, refreshServer]);
   if (!enabled) return null;
   return local ? "local" : onServer ? "server" : null;

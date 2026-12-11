@@ -1,0 +1,127 @@
+.pick {
+  min-width: 0;
+  padding: 0;
+}
+.choices, .tabs, .strip, .progress, .recent, .exit, .change {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.choices {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: .2rem 0 .85rem;
+  background: var(--panel);
+}
+.tabs {
+  gap: .15rem;
+  border-radius: 2rem;
+  padding: .22rem;
+  background: rgb(255 255 255 / .07);
+}
+.tabs button, .exit, .change {
+  border-radius: 2rem;
+  padding: .5rem .85rem;
+  font-size: .82rem;
+  font-weight: 650;
+  min-height: 36px;
+  cursor: pointer;
+}
+.tabs button[aria-pressed=true] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.line {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 2.8rem 1fr 2.8rem;
+  align-items: center;
+  text-align: left;
+  min-height: 46px;
+  font-size: .94rem;
+  line-height: 1.4;
+  padding: .6rem .65rem;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  scroll-margin-top: 6rem;
+}
+.line strong {
+  overflow-wrap: anywhere;
+  font-weight: 560;
+}
+.line span {
+  color: var(--muted);
+  font-size: .73rem;
+  font-variant-numeric: tabular-nums;
+}
+.line span:last-child {
+  text-align: right;
+}
+.line:hover, .exit:hover {
+  background: rgb(255 255 255 / .07);
+}
+.line[aria-pressed=true] {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.line[aria-pressed=true] span {
+  color: var(--accent);
+}
+.line[data-start=true] { border-radius: .65rem .65rem 0 0 }
+.line[data-end=true] { border-bottom-left-radius: .65rem; border-bottom-right-radius: .65rem }
+.strip {
+  justify-content: space-between;
+  font-size: .8rem;
+  flex-wrap: wrap;
+  row-gap: .3rem;
+}
+.change {
+  color: var(--k-accent);
+  background: rgb(214 255 75 / .09);
+  font-variant-numeric: tabular-nums;
+}
+.progress {
+  color: var(--k-muted);
+  font-variant-numeric: tabular-nums;
+}
+.progress strong { color: var(--k-fg) }
+.progress b { color: var(--k-accent) }
+.recent span { white-space: nowrap }
+.recent span + span::before { content: "/"; padding-right: .55rem; opacity: .6 }
+.exit { border: 1px solid var(--k-border) }
+.countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: clamp(.3rem, 1.5vh, 1.3rem);
+  border-radius: var(--radius-card);
+  background: rgb(12 11 15 / .93);
+  pointer-events: none;
+  padding: 1rem;
+}
+.countdown span { font-size: .82rem; color: var(--k-muted); letter-spacing: .12em; text-transform: uppercase }
+.countdown b { font-size: clamp(2.5rem, 13dvh, 8rem); color: var(--k-accent); line-height: 1 }
+.countdown p { font-size: clamp(1.2rem, min(3vw, 5dvh), 2.75rem); line-height: 1.15; font-weight: 720; text-wrap: balance; overflow-wrap: anywhere }
+@media (prefers-reduced-motion: no-preference) {
+  .countdown b { animation: pop .3s ease-out }
+}
+@keyframes pop { from { transform: scale(.85); opacity: .3 } }
+@media (max-width: 740px) {
+  .progress { order: 2; width: 100%; justify-content: center; gap: .5rem; font-size: .72rem; flex-wrap: wrap }
+  .recent span:not(:last-child), .recent span::before { display: none }
+  .exit, .change { padding: .4rem .55rem; gap: .3rem; font-size: .75rem }
+}
+@media (max-height: 520px) {
+  .strip { flex-wrap: nowrap }
+  .recent span:not(:last-child), .recent span::before { display: none }
+  .progress { order: 0; flex: 1; width: auto }
+  .countdown { gap: .12rem }
+}

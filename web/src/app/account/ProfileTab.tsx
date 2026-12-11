@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { playbackSettingsWriter } from "@/lib/playbackSettings";
 import { useAuthProviders, useLogout } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
@@ -232,7 +233,7 @@ const DIAGNOSTICS_PRIVACY_TOASTS: Record<DiagnosticsPrivacyField, [string, strin
 };
 
 function PrivacyCard() {
-  const qc = useQueryClient();
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
@@ -242,10 +243,10 @@ function PrivacyCard() {
   const updateShare = useMutation({
     mutationFn: (share: boolean) => api.updateSettings({ share_listening_activity: share }),
     onSuccess: (next) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       toast.success(
         next.share_listening_activity
-          ? "Höraktivität wird jetzt live mit Freunden geteilt."
+          ? "Teilen der Höraktivität ist aktiviert."
           : "Höraktivität ist jetzt privat.",
       );
     },
@@ -256,7 +257,7 @@ function PrivacyCard() {
     mutationFn: ({ field, value }: { field: DiagnosticsPrivacyField; value: boolean }) =>
       api.updateSettings({ privacy: { [field]: value } }),
     onSuccess: (next, { field }) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       toast.success(DIAGNOSTICS_PRIVACY_TOASTS[field][next.privacy[field] ? 0 : 1]);
     },
     onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${errorMessage(err)}`),
@@ -276,6 +277,11 @@ function PrivacyCard() {
   });
 
   const busy = updateShare.isPending || updateDiagnostics.isPending;
+  const audience = data?.listening_activity_audience;
+  if (audience !== undefined && audience !== "mutual_follows") {
+    throw new Error("Unbekannte Einstellung für die Sichtbarkeit der Höraktivität (listening_activity_audience).");
+  }
+  const mutualOnly = audience === "mutual_follows";
 
   return (
     <SettingsCard
@@ -308,10 +314,12 @@ function PrivacyCard() {
         <>
           <SettingsRow
             label="Höraktivität teilen"
-            description="Zeigt Freunden deinen aktuellen Titel und ermöglicht den Direktbeitritt zu deiner aktiven Jam."
+            description={mutualOnly
+              ? "Freunde sehen deinen aktuellen Titel und Gerätenamen und können deiner Jam beitreten. Dafür müsst ihr euch gegenseitig folgen."
+              : "Auf diesem Server können alle freigeschalteten Konten deinen aktuellen Titel und Gerätenamen sehen und deiner Jam beitreten."}
           >
             <Switch
-              label="Höraktivität mit Freunden teilen"
+              label={mutualOnly ? "Höraktivität mit Freunden teilen" : "Höraktivität mit allen freigeschalteten Konten teilen"}
               checked={data.privacy.share_listening_activity}
               disabled={busy}
               onChange={(checked) => updateShare.mutate(checked)}

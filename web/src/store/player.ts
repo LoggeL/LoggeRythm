@@ -8,8 +8,8 @@ import type {
   TrackTransitionEnd,
   TrackTransitionKind,
 } from "@/types";
-import { readLocalJsonSnapshot, writeLocalJsonValue } from "@/hooks/useLocalJson";
 import {
+  chooseShuffleStart,
   clearUpcomingItems,
   demoteOvertakenManualItems,
   insertManualItem,
@@ -60,6 +60,7 @@ export interface PartyBridge {
 export interface RemotePlaybackBridge {
   playTrack: (track: Track) => void;
   playQueue: (tracks: Track[], startIndex?: number, context?: string) => void;
+  playShuffledQueue: (tracks: Track[], context?: string) => void;
   addToQueue: (track: Track) => void;
   playNext: (track: Track) => void;
   removeFromQueue: (i: number) => void;
@@ -77,10 +78,6 @@ export interface RemotePlaybackBridge {
   toggleShuffle: () => void;
   cycleRepeat: () => void;
 }
-
-const RECENT_KEY = "sf_recent_tracks";
-const RECENT_MAX = 30;
-const EMPTY_RECENT: Track[] = [];
 
 /** Validates a track list read back from localStorage; `source` names the stored value in the error. */
 export function assertStoredTracks(source: string, value: unknown, expected: string): asserts value is Track[] {
@@ -114,24 +111,6 @@ function reportQueueFailure(edit: () => void): void {
     toast.error(`Warteschlange nicht geändert: ${cause instanceof Error ? cause.message : String(cause)}`);
     throw cause;
   }
-}
-
-export function assertRecentTracks(value: unknown): asserts value is Track[] {
-  assertStoredTracks(RECENT_KEY, value, "Eine Liste zuletzt gehörter Titel");
-}
-
-function pushRecent(track: Track) {
-  if (typeof window === "undefined") return;
-  assertRecentTracks([track]);
-  const list = getRecentTracks();
-  const next = [track, ...list.filter((t) => String(t.id) !== String(track.id))].slice(0, RECENT_MAX);
-  writeLocalJsonValue(RECENT_KEY, next);
-}
-
-export function getRecentTracks(): Track[] {
-  const list = readLocalJsonSnapshot(RECENT_KEY, EMPTY_RECENT);
-  assertRecentTracks(list);
-  return list;
 }
 
 // Two-level queue: every queue entry carries an origin. "manual" tracks were
@@ -247,6 +226,26 @@ function reconcileTransitionPatch(
   return valid ? {} : cancelledTransitionPatch(prev.transition);
 }
 
+/** Remove matching upcoming suggestions from both orders, keeping manual copies of the song. */
+function pruneUpcomingSuggestions(state: PlayerState, matches: (track: Track) => boolean): Partial<PlayerState> {
+  const removed = new Set(state.queue.filter((track, i) =>
+    i > state.index && state.origins[i] === "context" && matches(track),
+  ));
+  if (removed.size === 0) return {};
+  const queue = state.queue.filter(track => !removed.has(track));
+  const originalQueue = state.originalQueue.filter(track => !removed.has(track));
+  if (queue.length !== originalQueue.length) {
+    throw new Error("Original queue does not contain every suggestion being removed");
+  }
+  return {
+    queue,
+    origins: state.origins.filter((_, i) => !removed.has(state.queue[i])),
+    originalQueue,
+    originalOrigins: state.originalOrigins.filter((_, i) => !removed.has(state.originalQueue[i])),
+    ...reconcileTransitionPatch(state, { queue }),
+  };
+}
+
 function startTrack(queue: Track[], index: number, isPlaying = true) {
   return {
     index,
@@ -262,6 +261,8 @@ function startTrack(queue: Track[], index: number, isPlaying = true) {
 }
 
 interface PlayerState {
+  /** Owner of this in-memory player. Null for explicitly local offline playback. */
+  accountId: string | null;
   queue: Track[];
   origins: QueueOrigin[]; // parallel to queue: "manual" (primary) | "context" (secondary)
   originalQueue: Track[]; // pre-shuffle order, for restoring
@@ -358,6 +359,8 @@ interface PlayerState {
   retryAutoRadio: () => void;
   /** Remove upcoming Auto-Radio suggestions without touching manual or collection tracks. */
   pruneUpcomingAutoRadio: () => void;
+  /** Keep the active track, manual picks and Auto-Radio when removing Smart Shuffle suggestions. */
+  pruneUpcomingSmartShuffle: () => void;
   /**
    * Start a new radio request without touching `radioActive`: pending station
    * work of the previous session is superseded, while the station that is on
@@ -373,7 +376,8 @@ interface PlayerState {
   setKaraokeAudioOwned: (owned: boolean) => void;
   _setPreloadError: (msg: string | null) => void;
   playTrack: (track: Track) => void;
-  playQueue: (tracks: Track[], startIndex?: number, context?: string) => void;
+  /** A numeric start keeps earlier entries in history. "shuffle" starts with the entire collection available. */
+  playQueue: (tracks: Track[], startIndex?: number | "shuffle", context?: string) => void;
   /**
    * Smart Shuffle: play the playlist shuffled with the given suggestions
    * interleaved (marked `recommended_for: context`). Local playback only:
@@ -430,6 +434,7 @@ interface PlayerState {
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
+      accountId: null,
       queue: [],
       origins: [],
       originalQueue: [],
@@ -689,45 +694,15 @@ export const usePlayerStore = create<PlayerState>()(
             autoRadioError: null,
           };
           if (enabled) return base;
-          const removed = new Set<Track>();
-          const nextQueue: Track[] = [];
-          const nextOrigins: QueueOrigin[] = [];
-          s.queue.forEach((item, idx) => {
-            if (idx > s.index && s.origins[idx] === "context" && isAutoRadioTrack(item)) {
-              removed.add(item);
-            } else {
-              nextQueue.push(item);
-              nextOrigins.push(s.origins[idx]);
-            }
-          });
-          const nextOriginalQueue: Track[] = [];
-          const nextOriginalOrigins: QueueOrigin[] = [];
-          s.originalQueue.forEach((item, idx) => {
-            if (!removed.has(item)) {
-              nextOriginalQueue.push(item);
-              nextOriginalOrigins.push(s.originalOrigins[idx]);
-            }
-          });
           const stopWaiting =
             s.awaitingAutoRadio && !s.radioActive
               ? { awaitingAutoRadio: false, isPlaying: false, isBuffering: false }
               : {};
-          if (removed.size === 0) {
-            return {
-              ...base,
-              ...stopWaiting,
-              autoRadioLoading: s.radioActive ? s.autoRadioLoading : false,
-            };
-          }
           return {
             ...base,
             ...stopWaiting,
             autoRadioLoading: s.radioActive ? s.autoRadioLoading : false,
-            queue: nextQueue,
-            origins: nextOrigins,
-            originalQueue: nextOriginalQueue,
-            originalOrigins: nextOriginalOrigins,
-            ...reconcileTransitionPatch(s, { queue: nextQueue }),
+            ...pruneUpcomingSuggestions(s, isAutoRadioTrack),
           };
         }),
       _setAutoRadioOffline: (offline) =>
@@ -762,35 +737,13 @@ export const usePlayerStore = create<PlayerState>()(
           autoRadioError: null,
           autoRadioRetryNonce: s.autoRadioRetryNonce + 1,
         })),
-      pruneUpcomingAutoRadio: () =>
+      pruneUpcomingAutoRadio: () => set((s) => pruneUpcomingSuggestions(s, isAutoRadioTrack)),
+      pruneUpcomingSmartShuffle: () =>
         set((s) => {
-          const removed = new Set<Track>();
-          const nextQueue: Track[] = [];
-          const nextOrigins: QueueOrigin[] = [];
-          s.queue.forEach((item, idx) => {
-            if (idx > s.index && s.origins[idx] === "context" && isAutoRadioTrack(item)) {
-              removed.add(item);
-            } else {
-              nextQueue.push(item);
-              nextOrigins.push(s.origins[idx]);
-            }
-          });
-          if (removed.size === 0) return {};
-          const nextOriginalQueue: Track[] = [];
-          const nextOriginalOrigins: QueueOrigin[] = [];
-          s.originalQueue.forEach((item, idx) => {
-            if (!removed.has(item)) {
-              nextOriginalQueue.push(item);
-              nextOriginalOrigins.push(s.originalOrigins[idx]);
-            }
-          });
-          return {
-            queue: nextQueue,
-            origins: nextOrigins,
-            originalQueue: nextOriginalQueue,
-            originalOrigins: nextOriginalOrigins,
-            ...reconcileTransitionPatch(s, { queue: nextQueue }),
-          };
+          if (s.remoteBridge || s.partyBridge) {
+            throw new Error("Smart-Shuffle-Empfehlungen lassen sich nur in der lokalen Warteschlange entfernen.");
+          }
+          return pruneUpcomingSuggestions(s, (track) => s.queueContext !== null && track.recommended_for === s.queueContext);
         }),
       claimRadioSession: () => {
         set((s) => ({ radioSession: s.radioSession + 1 }));
@@ -798,7 +751,6 @@ export const usePlayerStore = create<PlayerState>()(
       },
       appendToQueue: (tracks) => {
         if (!tracks.length) return;
-        let promotedTrack: Track | null = null;
         set((s) => {
           const appended = tracks.map((track) => ({ ...track }));
           const ctx = fillOrigins(appended.length, "context");
@@ -806,9 +758,6 @@ export const usePlayerStore = create<PlayerState>()(
           const nextQueue = [...s.queue, ...appended];
           const promoteAwaiting =
             s.awaitingAutoRadio && s.index >= 0 && s.index === prevLength - 1;
-          if (promoteAwaiting) {
-            promotedTrack = nextQueue[prevLength];
-          }
           return {
             queue: nextQueue,
             origins: [...s.origins, ...ctx],
@@ -824,7 +773,6 @@ export const usePlayerStore = create<PlayerState>()(
               : reconcileTransitionPatch(s, { queue: nextQueue })),
           };
         });
-        if (promotedTrack) pushRecent(promotedTrack);
       },
 
       toggleQueue: () => set({ queueOpen: !get().queueOpen }),
@@ -852,7 +800,6 @@ export const usePlayerStore = create<PlayerState>()(
           return;
         }
         const queueTrack = { ...track };
-        pushRecent(queueTrack);
         set((s) => ({
           queue: [queueTrack],
           origins: ["context"],
@@ -873,24 +820,25 @@ export const usePlayerStore = create<PlayerState>()(
         if (!tracks.length) return;
         const remote = !get().partyBridge ? get().remoteBridge : null;
         if (remote) {
-          remote.playQueue(tracks, startIndex, context);
+          if (startIndex === "shuffle") remote.playShuffledQueue(chooseShuffleStart(tracks), context);
+          else remote.playQueue(tracks, startIndex, context);
           return;
         }
-        const idx = Math.max(0, Math.min(startIndex, tracks.length - 1));
+        const freshShuffle = startIndex === "shuffle";
+        const idx = freshShuffle ? 0 : Math.max(0, Math.min(startIndex, tracks.length - 1));
         const queue = tracks.map((track) => ({ ...track }));
         const origins = fillOrigins(queue.length, "context");
         const baseQueue = {
-          queue,
+          queue: freshShuffle ? chooseShuffleStart(queue) : queue,
           origins,
           originalQueue: [...queue],
           originalOrigins: [...origins],
           index: idx,
           shuffle: false,
         };
-        const productQueue = get().shuffle
+        const productQueue = freshShuffle || get().shuffle
           ? toggleQueueShuffle(baseQueue)
           : baseQueue;
-        pushRecent(productQueue.queue[productQueue.index]);
         set((s) => ({
           ...productQueue,
           queueContext: context ?? null,
@@ -909,7 +857,6 @@ export const usePlayerStore = create<PlayerState>()(
           throw new SmartShuffleUnavailableError("remote-device");
         }
         const { queue, originalQueue } = buildSmartShuffleQueue(playlistTracks, recommendations, context);
-        pushRecent(queue[0]);
         set((s) => ({
           queue,
           origins: fillOrigins(queue.length, "context"),
@@ -1131,7 +1078,6 @@ export const usePlayerStore = create<PlayerState>()(
         const state = get();
         const { queue } = state;
         if (i < 0 || i >= queue.length) return;
-        pushRecent(queue[i]);
         // A backward jump can leave passed-over manual items behind upcoming
         // context items; re-normalize origins so the queue invariant holds.
         const origins =
@@ -1469,7 +1415,6 @@ export const usePlayerStore = create<PlayerState>()(
         ) {
           return false;
         }
-        pushRecent(queue[resolvedTarget]);
         const origins =
           resolvedTarget < index ? demoteOvertakenManualItems(state, resolvedTarget) : {};
         const active = state.transition;

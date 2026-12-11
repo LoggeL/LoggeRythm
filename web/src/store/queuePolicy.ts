@@ -106,40 +106,23 @@ export function demoteOvertakenManualItems<T>(
   // upcoming live context item as a context item in the canonical queue.
   live.demoted.forEach((queueIndex) => {
     const originalIndex = state.originalQueue.indexOf(state.queue[queueIndex]);
-    if (originalIndex >= 0) originalOrigins[originalIndex] = "context";
+    if (originalIndex < 0) {
+      throw new Error("Original queue does not contain the overtaken manual queue item");
+    }
+    originalOrigins[originalIndex] = "context";
   });
-  const activeItem = state.queue[targetIndex];
-  const originalActiveIndex = state.originalQueue.indexOf(activeItem);
-  if (originalActiveIndex < 0) {
+  if (!state.originalQueue.includes(state.queue[targetIndex])) {
     throw new Error("Original queue does not contain the active queue item");
   }
-  const original = demotedAfterFirstContext(originalOrigins, originalActiveIndex);
-  return { origins: live.origins, originalOrigins: original.origins };
-}
-
-function manualTailIndex<T>(
-  queue: readonly T[],
-  origins: readonly QueueOrigin[],
-  activeIndex: number,
-): number {
-  assertManualQueuePriority(queue, origins, activeIndex);
-  for (let index = activeIndex + 1; index < queue.length; index += 1) {
-    if (origins[index] === "context") return index;
-  }
-  return queue.length;
+  return { origins: live.origins, originalOrigins };
 }
 
 function insertManualInto<T>(
   queue: readonly T[],
   origins: readonly QueueOrigin[],
-  activeIndex: number,
+  at: number,
   item: T,
-  placement: "next" | "tail",
 ): { queue: T[]; origins: QueueOrigin[] } {
-  const at =
-    placement === "next"
-      ? activeIndex + 1
-      : manualTailIndex(queue, origins, activeIndex);
   const nextQueue = [...queue];
   const nextOrigins = [...origins];
   nextQueue.splice(at, 0, item);
@@ -161,20 +144,21 @@ export function insertManualItem<T>(
     throw new Error("Original queue does not contain the active queue item");
   }
 
-  const live = insertManualInto(
-    state.queue,
-    state.origins,
-    activeIndex,
-    item,
-    placement,
-  );
-  const original = insertManualInto(
-    state.originalQueue,
-    state.originalOrigins,
-    originalActiveIndex,
-    item,
-    placement,
-  );
+  // Only the live order has a history boundary. A manual entry after the
+  // active item in canonical order may have played before it under shuffle.
+  // Insert after the same occurrence in both orders, even for repeated songs.
+  let anchor = activeIndex;
+  if (placement === "tail") {
+    while (state.origins[anchor + 1] === "manual") anchor += 1;
+  }
+  const originalAnchor = anchor === activeIndex
+    ? originalActiveIndex
+    : state.originalQueue.indexOf(state.queue[anchor]);
+  if (originalAnchor < 0) {
+    throw new Error("Original queue does not contain the upcoming manual queue item");
+  }
+  const live = insertManualInto(state.queue, state.origins, anchor + 1, item);
+  const original = insertManualInto(state.originalQueue, state.originalOrigins, originalAnchor + 1, item);
   return {
     ...state,
     queue: live.queue,
@@ -306,6 +290,28 @@ function upcomingContextIndexes<T>(state: ProductQueueState<T>): number[] {
   return indexes;
 }
 
+function drawIndex(count: number, random: () => number): number {
+  const sample = random();
+  if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
+    throw new Error(`Queue shuffle random source returned ${String(sample)}`);
+  }
+  return Math.floor(sample * count);
+}
+
+/**
+ * Draw a fresh collection's first occurrence without creating any history.
+ * The player that owns playback shuffles the remaining context, so Connect
+ * targets also receive the full canonical tail for a later unshuffle.
+ */
+export function chooseShuffleStart<T>(
+  tracks: readonly T[],
+  random: () => number = Math.random,
+): T[] {
+  if (!tracks.length) throw new Error("Cannot shuffle an empty collection");
+  const first = drawIndex(tracks.length, random);
+  return [tracks[first], ...tracks.slice(0, first), ...tracks.slice(first + 1)];
+}
+
 function shuffleUpcomingContext<T>(
   state: ProductQueueState<T>,
   random: () => number,
@@ -313,11 +319,7 @@ function shuffleUpcomingContext<T>(
   const indexes = upcomingContextIndexes(state);
   const context = indexes.map((index) => state.queue[index]);
   for (let index = context.length - 1; index > 0; index -= 1) {
-    const sample = random();
-    if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
-      throw new Error(`Queue shuffle random source returned ${String(sample)}`);
-    }
-    const swapIndex = Math.floor(sample * (index + 1));
+    const swapIndex = drawIndex(index + 1, random);
     [context[index], context[swapIndex]] = [context[swapIndex], context[index]];
   }
   const queue = [...state.queue];

@@ -236,12 +236,7 @@ function LibrarySection() {
         toast.info(`${tracks.length} Titel aus „${playlist.name}“ zur Warteschlange hinzugefügt.`);
         return;
       }
-      if (mode === "shuffle") {
-        if (!player.shuffle) player.toggleShuffle();
-        player.playQueue(tracks, Math.floor(Math.random() * tracks.length), playlist.name);
-        return;
-      }
-      player.playQueue(tracks, 0, playlist.name);
+      player.playQueue(tracks, mode === "shuffle" ? "shuffle" : 0, playlist.name);
     } catch (cause) {
       toast.error(
         `„${playlist.name}“ konnte nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`,

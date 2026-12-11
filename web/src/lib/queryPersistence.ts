@@ -46,6 +46,7 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "likes",
   "playlists",
   "playlist",
+  "playlist-folders",
   "playlist-invitations",
   "playlist-invite-candidates",
   "people-search",

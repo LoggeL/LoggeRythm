@@ -21,6 +21,7 @@ export interface StemEngineState {
 
 type StateListener = (state: StemEngineState) => void;
 type EndedListener = () => void;
+type PlaybackRange = { start: number; end: number };
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
@@ -65,8 +66,11 @@ async function fetchStemBuffer(
       } else {
         detail = (await response.text()).trim().slice(0, 200);
       }
-    } catch {
-      // Ignore secondary error body parsing failures and surface status code.
+    } catch (cause) {
+      throw new Error(
+        `${label}-Stem konnte nicht geladen werden (HTTP ${response.status}). Fehlerantwort ist nicht lesbar.`,
+        { cause },
+      );
     }
     throw new Error(
       `${label}-Stem konnte nicht geladen werden (HTTP ${response.status}${detail ? `: ${detail}` : ""}).`,
@@ -102,6 +106,7 @@ export class KaraokeStemEngine {
   private startedAtCtxTime = 0;
   private offsetAtStart = 0;
   private pausedOffset = 0;
+  private playbackRange: PlaybackRange | null = null;
   private playGeneration = 0;
   private loadAbort: AbortController | null = null;
   private disposed = false;
@@ -146,7 +151,7 @@ export class KaraokeStemEngine {
     }
   }
 
-  private teardownSources(): void {
+  private teardownSources(stop = true): void {
     this.playGeneration += 1;
     const sources = [this.instSource, this.vocalsSource];
     this.instSource = null;
@@ -154,16 +159,9 @@ export class KaraokeStemEngine {
     for (const src of sources) {
       if (!src) continue;
       src.onended = null;
-      try {
-        src.stop();
-      } catch {
-        // Source may have already stopped naturally.
-      }
-      try {
-        src.disconnect();
-      } catch {
-        // Ignore disconnect errors on finished nodes.
-      }
+      // Only successfully started sources are retained. stop() is valid after start().
+      if (stop) src.stop();
+      src.disconnect();
     }
   }
 
@@ -205,6 +203,28 @@ export class KaraokeStemEngine {
     };
   }
 
+  /** Select a practice phrase while paused. All positions remain in absolute song seconds. */
+  setPlaybackRange(range: PlaybackRange | null): void {
+    if (this.disposed || this.status !== "ready" || this.playing) {
+      throw new Error("Der Übungsabschnitt kann nur bei geladenen, pausierten Karaoke-Stems geändert werden.");
+    }
+    if (range !== null) {
+      const { start, end } = range;
+      if (
+        !Number.isFinite(start) || !Number.isFinite(end) ||
+        start < 0 || start >= end || end > this.duration
+      ) {
+        throw new RangeError(`Ungültiger Übungsabschnitt ${start} bis ${end} s bei ${this.duration} s Titellänge.`);
+      }
+      this.playbackRange = { start, end };
+      this.pausedOffset = start;
+    } else {
+      this.playbackRange = null;
+    }
+    this.playGeneration += 1;
+    this.emitState();
+  }
+
   /**
    * Zero-allocation hardware-accurate playhead read for 60fps requestAnimationFrame loops.
    * Compensates for `AudioContext.outputLatency` when exposed by the browser.
@@ -224,18 +244,19 @@ export class KaraokeStemEngine {
     const elapsed = this.ctx.currentTime - this.startedAtCtxTime - outputLatency;
     const pos = this.offsetAtStart + Math.max(0, elapsed);
     if (this.duration > 0) {
-      return Math.max(0, Math.min(this.duration, pos));
+      return Math.min(this.playbackRange?.end ?? this.duration, pos);
     }
     return Math.max(0, pos);
   }
 
   async load(instrumentalUrl: string, vocalsUrl: string): Promise<void> {
-    if (this.disposed) return;
+    if (this.disposed) throw new Error("KaraokeStemEngine wurde bereits beendet.");
     this.loadAbort?.abort();
     const controller = new AbortController();
     this.loadAbort = controller;
 
     this.teardownSources();
+    this.playbackRange = null;
     this.playing = false;
     this.pausedOffset = 0;
     this.offsetAtStart = 0;
@@ -260,7 +281,10 @@ export class KaraokeStemEngine {
       ]);
       if (controller.signal.aborted || this.disposed) return;
 
-      if (instBuf.duration <= 0 || vocalsBuf.duration <= 0) {
+      if (
+        !Number.isFinite(instBuf.duration) || !Number.isFinite(vocalsBuf.duration) ||
+        instBuf.duration <= 0 || vocalsBuf.duration <= 0
+      ) {
         throw new Error("Dekodierte Karaoke-Stems enthalten keine Audiodaten.");
       }
 
@@ -282,18 +306,26 @@ export class KaraokeStemEngine {
     }
   }
 
+  private finishPlayback(endSec: number): void {
+    this.teardownSources(false);
+    this.playing = false;
+    this.pausedOffset = endSec;
+    this.emitState();
+    this.emitEnded();
+  }
+
   private startFromOffset(offsetSec: number): void {
     if (!this.instBuffer || !this.vocalsBuffer || !this.ctx || !this.instGain || !this.vocalsGainNode) {
       throw new Error("Karaoke-Stems sind noch nicht bereit.");
     }
     this.teardownSources();
 
-    const clampedOffset = Math.max(0, Math.min(this.duration, offsetSec));
-    if (clampedOffset >= this.duration - 0.01) {
-      this.pausedOffset = 0;
-      this.startFromOffset(0);
+    const end = this.playbackRange?.end ?? this.duration;
+    if (this.playbackRange && offsetSec >= end) {
+      this.finishPlayback(end);
       return;
     }
+    const offset = !this.playbackRange && offsetSec >= end - 0.01 ? 0 : offsetSec;
 
     const instSrc = this.ctx.createBufferSource();
     const vocalsSrc = this.ctx.createBufferSource();
@@ -307,22 +339,30 @@ export class KaraokeStemEngine {
 
     instSrc.onended = () => {
       if (this.playGeneration !== generation || this.disposed) return;
-      this.instSource = null;
-      this.vocalsSource = null;
-      this.playing = false;
-      this.pausedOffset = this.duration;
-      this.emitState();
-      this.emitEnded();
+      this.finishPlayback(end);
     };
 
-    instSrc.start(when, clampedOffset);
-    vocalsSrc.start(when, clampedOffset);
+    // Both endpoints are scheduled on the audio clock. A throttled animation frame
+    // or a late onended event must never let the next phrase bleed into this one.
+    const duration = end - offset;
+    try {
+      instSrc.start(when, offset, duration);
+      this.instSource = instSrc;
+      vocalsSrc.start(when, offset, duration);
+      this.vocalsSource = vocalsSrc;
+    } catch (cause) {
+      if (!this.instSource) instSrc.disconnect();
+      vocalsSrc.disconnect();
+      this.teardownSources();
+      this.playing = false;
+      this.pausedOffset = offset;
+      this.emitState();
+      throw new Error("Die Karaoke-Spuren konnten nicht synchron gestartet werden.", { cause });
+    }
 
-    this.instSource = instSrc;
-    this.vocalsSource = vocalsSrc;
     this.startedAtCtxTime = when;
-    this.offsetAtStart = clampedOffset;
-    this.pausedOffset = clampedOffset;
+    this.offsetAtStart = offset;
+    this.pausedOffset = offset;
     this.playing = true;
     this.emitState();
   }
@@ -333,15 +373,28 @@ export class KaraokeStemEngine {
     }
     const ctx = this.ensureGraph();
     if (ctx.state === "suspended") {
-      await ctx.resume();
+      const generation = this.playGeneration;
+      try {
+        await ctx.resume();
+      } catch (cause) {
+        if (generation !== this.playGeneration) return;
+        throw new Error("Die Karaoke-Audioausgabe konnte nicht fortgesetzt werden.", { cause });
+      }
+      if (generation !== this.playGeneration) return;
     }
     if (this.playing) return;
-    const startAt = this.pausedOffset >= this.duration - 0.05 ? 0 : this.pausedOffset;
-    this.startFromOffset(startAt);
+    // Keep the full-song replay tolerance out of short practice phrases.
+    const replayAt = this.playbackRange?.end ?? this.duration - 0.05;
+    const beginning = this.playbackRange?.start ?? 0;
+    this.startFromOffset(this.pausedOffset >= replayAt ? beginning : this.pausedOffset);
   }
 
   pause(): void {
-    if (!this.playing) return;
+    if (!this.playing) {
+      // An in-flight AudioContext.resume() has not created sources yet.
+      this.playGeneration += 1;
+      return;
+    }
     this.pausedOffset = this.getCurrentTime();
     this.teardownSources();
     this.playing = false;
@@ -356,6 +409,7 @@ export class KaraokeStemEngine {
     this.loadAbort?.abort();
     this.loadAbort = null;
     this.teardownSources();
+    this.playbackRange = null;
     const changed =
       this.status !== "idle" ||
       this.playing ||
@@ -389,20 +443,23 @@ export class KaraokeStemEngine {
     if (!Number.isFinite(seconds)) {
       throw new RangeError(`Ungültige Seek-Position: ${seconds}`);
     }
-    const clamped = Math.max(0, this.duration > 0 ? Math.min(this.duration, seconds) : seconds);
+    const range = this.playbackRange;
+    const clamped = range
+      ? Math.max(range.start, Math.min(range.end, seconds))
+      : Math.max(0, this.duration > 0 ? Math.min(this.duration, seconds) : seconds);
     if (this.playing && this.status === "ready") {
-      if (this.ctx && this.ctx.state === "suspended") {
-        void this.ctx
-          .resume()
-          .then(() => {
-            if (!this.disposed && this.playing && this.status === "ready") {
-              this.startFromOffset(clamped);
-            }
-          })
-          .catch(() => undefined);
-        return;
-      }
       this.startFromOffset(clamped);
+      if (this.playing && this.ctx?.state === "suspended") {
+        const generation = this.playGeneration;
+        void this.ctx.resume().catch((cause: unknown) => {
+          if (generation !== this.playGeneration) return;
+          this.teardownSources();
+          this.playing = false;
+          this.status = "error";
+          this.error = `Karaoke-Audioausgabe nach dem Spulen fehlgeschlagen: ${cause instanceof Error ? cause.message : String(cause)}`;
+          this.emitState();
+        });
+      }
     } else {
       this.pausedOffset = clamped;
       this.offsetAtStart = clamped;
@@ -477,7 +534,7 @@ export class KaraokeStemEngine {
     const closing = this.ctx;
     this.ctx = null;
     if (closing && closing.state !== "closed") {
-      closing.close().catch(() => undefined);
+      void closing.close();
     }
   }
 }

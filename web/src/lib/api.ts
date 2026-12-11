@@ -82,6 +82,13 @@ const BASE = "/api";
 // Cold personalized discovery resolves many provider records before replying.
 const DISCOVERY_TIMEOUT_MS = 90_000;
 
+function playlistRevision(revision: number): number {
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    throw new Error("Die Playlist-Version fehlt oder ist ungültig. Bitte neu laden.");
+  }
+  return revision;
+}
+
 type ApiErrorMeta = {
   retryAfterSec?: number | null;
   retryAfterAt?: number | null;
@@ -427,7 +434,7 @@ export const api = {
     req<PlaylistSummary[]>(
       scope ? `/playlists?scope=${encodeURIComponent(scope)}` : `/playlists`,
     ),
-  playlistFolders: () => req<PlaylistFolder[]>(`/playlist-folders`),
+  playlistFolders: (signal?: AbortSignal) => req<PlaylistFolder[]>(`/playlist-folders`, { signal }),
   createPlaylistFolder: (name: string) =>
     req<PlaylistFolder>(`/playlist-folders`, {
       method: "POST",
@@ -498,11 +505,11 @@ export const api = {
       )}`,
       { method: "DELETE" },
     ),
-  removePlaylistEntry: (id: string, entryId: number) =>
+  removePlaylistEntry: (id: string, entryId: number, revision: number) =>
     req<void>(
       `/playlists/${encodeURIComponent(id)}/tracks/entries/${encodeURIComponent(
         String(entryId),
-      )}`,
+      )}?expected_revision=${playlistRevision(revision)}`,
       { method: "DELETE" },
     ),
   reorderPlaylistTracks: (id: string, deezerIds: string[]) =>
@@ -510,8 +517,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ deezer_ids: deezerIds }),
     }),
-  reorderPlaylistEntries: (id: string, entryIds: number[]) =>
-    req<void>(`/playlists/${encodeURIComponent(id)}/tracks/entries/order`, {
+  reorderPlaylistEntries: (id: string, entryIds: number[], revision: number) =>
+    req<void>(`/playlists/${encodeURIComponent(id)}/tracks/entries/order?expected_revision=${playlistRevision(revision)}`, {
       method: "PATCH",
       body: JSON.stringify({ entry_ids: entryIds }),
     }),
@@ -605,8 +612,8 @@ export const api = {
     }),
   importJobs: () => req<ImportJobStatus[]>(`/resolve/jobs`),
   importJob: (id: string) => req<ImportJobDetail>(`/resolve/jobs/${encodeURIComponent(id)}`),
-  deleteImportJob: (id: string) =>
-    req<void>(`/resolve/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteImportJob: (id: string, cancelOnly: boolean) =>
+    req<void>(`/resolve/jobs/${encodeURIComponent(id)}${cancelOnly ? "?cancel_only=true" : ""}`, { method: "DELETE" }),
 
   // Synchronized lyrics (lrclib LRC, parsed to timestamped lines; cached
   // server-side). variant "ai" forces the Whisper transcription instead.
@@ -669,9 +676,13 @@ export const api = {
   // Playlist deduplication, offline sync manifest & taste blend
   playlistDuplicates: (id: string) =>
     req<PlaylistDuplicatesResponse>(`/playlists/${encodeURIComponent(id)}/duplicates`),
-  deduplicatePlaylist: (id: string) =>
+  deduplicatePlaylist: (id: string, revision: number, removedEntryIds: number[]) =>
     req<PlaylistDeduplicateResponse>(`/playlists/${encodeURIComponent(id)}/deduplicate`, {
       method: "POST",
+      body: JSON.stringify({
+        expected_revision: playlistRevision(revision),
+        expected_removed_entry_ids: removedEntryIds,
+      }),
     }),
   playlistSyncManifest: (
     id: string,

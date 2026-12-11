@@ -7,6 +7,7 @@ import type {
   Track,
 } from "@/types";
 import { api } from "@/lib/api";
+import { matchesTrackFilter } from "@/app/library/_tabs/filter";
 
 export const KARAOKE_LIBRARY_QUERY_KEY = ["karaoke-library"] as const;
 
@@ -149,9 +150,14 @@ function decodePitchSummary(
   ) {
     throw new Error(`${path} enthält fehlende Pitch-Summary-Felder`);
   }
+  if (!Number.isInteger(minMidi) || !Number.isInteger(maxMidi) || minMidi < 0 || maxMidi > 127 || minMidi > maxMidi) {
+    throw new Error(`${path} enthält einen ungültigen Tonumfang (${minMidi} bis ${maxMidi})`);
+  }
+  const rapCount = asOptionalNumber(obj.rap_count, `${path}.rap_count`);
   return {
     note_count: noteCount,
     golden_count: goldenCount,
+    ...(rapCount === null ? {} : { rap_count: rapCount }),
     min_midi: minMidi,
     max_midi: maxMidi,
     median_midi: medianMidi,
@@ -222,4 +228,80 @@ export function formatKaraokeStorageBytes(bytes: number): string {
     return `${Math.round(bytes / 1024).toLocaleString("de-DE")} KB`;
   }
   return `${Math.round(bytes)} B`;
+}
+
+export type KaraokeSongOrder = "newest" | "title" | "artist" | "duration" | "range" | "queue";
+
+export interface KaraokeSongFilter {
+  term: string;
+  order: KaraokeSongOrder;
+  queuedOnly: boolean;
+  lowest: number | null;
+  highest: number | null;
+}
+
+const byName = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
+
+/** A zero-note analysis has synthetic pitch extrema. It cannot establish a vocal range. */
+export function vocalRange(entry: KaraokeLibraryEntry): KaraokePitchSummary | null {
+  const pitch = entry.pitch_summary;
+  return pitch && pitch.note_count > 0 && pitch.rap_count !== pitch.note_count ? pitch : null;
+}
+
+function span(entry: KaraokeLibraryEntry): number {
+  const range = vocalRange(entry);
+  return range ? range.max_midi - range.min_midi : Infinity;
+}
+
+/** Preserve server order for ties. Never sort React Query's shared response in place. */
+export function selectKaraokeSongs(
+  entries: readonly KaraokeLibraryEntry[],
+  queuePositions: ReadonlyMap<string, number>,
+  { term, order, queuedOnly, lowest, highest }: KaraokeSongFilter,
+): KaraokeLibraryEntry[] {
+  const matches = entries.filter((entry) => {
+    if (queuedOnly && !queuePositions.has(String(entry.track.id))) return false;
+    if (lowest !== null || highest !== null) {
+      const pitch = vocalRange(entry);
+      if (!pitch || (lowest !== null && pitch.min_midi < lowest) || (highest !== null && pitch.max_midi > highest)) {
+        return false;
+      }
+    }
+    return !term.trim() || matchesTrackFilter(term, entry.track);
+  });
+  if (order === "newest") return matches;
+  return matches.sort((a, b) => {
+    switch (order) {
+      case "title":
+      case "artist":
+        return byName.compare(a.track[order], b.track[order]);
+      case "duration":
+        return (a.track.duration_sec || Infinity) - (b.track.duration_sec || Infinity);
+      case "range":
+        return span(a) - span(b);
+      case "queue":
+        return (queuePositions.get(String(a.track.id)) ?? Infinity) - (queuePositions.get(String(b.track.id)) ?? Infinity);
+    }
+  });
+}
+
+/** Starting the first song consumes its queue slot. Existing entries keep their positions relative to one another. */
+export function planKaraokeSet(
+  matches: readonly KaraokeLibraryEntry[],
+  queuePositions: ReadonlyMap<string, number>,
+  capacity: number,
+) {
+  if (!matches.length) return null;
+  const first = matches[0].track;
+  const append: Track[] = [];
+  let free = capacity - queuePositions.size + Number(queuePositions.has(String(first.id)));
+  let count = 1;
+  for (; count < matches.length; count++) {
+    const track = matches[count].track;
+    if (queuePositions.has(String(track.id))) continue;
+    if (free <= 0) break;
+    append.push(track);
+    free--;
+  }
+  return { first, append, count };
 }

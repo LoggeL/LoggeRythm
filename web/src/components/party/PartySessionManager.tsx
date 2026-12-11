@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
+import { releaseLocalPartyOwnership } from "@/lib/partyExit";
 import { openPartyStream } from "@/lib/partySocket";
 import {
   canSendRemotePartyPlayback,
@@ -136,16 +137,8 @@ export default function PartySessionManager() {
     );
     let disposed = false;
 
-    const releaseLocalPartyOwnership = () => {
-      const player = usePlayerStore.getState();
-      player.setPartyBridge(null);
-      if (!player.remoteBridge) {
-        player.setSuppressLocalAudio(false);
-      }
-    };
-
     const handleIncomingState = (next: PartyState) => {
-      if (disposed) return;
+      if (disposed || usePartyStore.getState().code !== code) return;
       const normalizedNextCode = next.code.toUpperCase();
       // Ignore SSE/poll echoes while this client is intentionally leaving or ending the Jam.
       if (usePartyStore.getState().exitingCode === normalizedNextCode) return;
@@ -220,7 +213,7 @@ export default function PartySessionManager() {
         .getParty(code)
         .then(handleIncomingState)
         .catch((cause: unknown) => {
-          if (disposed || usePartyStore.getState().exitingCode === code) return;
+          if (disposed || usePartyStore.getState().code !== code || usePartyStore.getState().exitingCode === code) return;
           if (cause instanceof ApiError && (cause.status === 403 || cause.status === 404)) {
             const reason =
               cause.status === 404
@@ -263,7 +256,7 @@ export default function PartySessionManager() {
       window.clearInterval(safetyPoll);
       releaseLocalPartyOwnership();
     };
-  }, [code, me?.is_approved]);
+  }, [code, me?.id, me?.is_approved]);
 
   // Re-sync local player immediately when the user re-attaches after detached local playback.
   useEffect(() => {
@@ -291,11 +284,7 @@ export default function PartySessionManager() {
   // Install/refresh PartyBridge & local audio suppression whenever Jam permissions or tracks change.
   useEffect(() => {
     if (!code || !party || !active || detached) {
-      const player = usePlayerStore.getState();
-      player.setPartyBridge(null);
-      if (!player.remoteBridge) {
-        player.setSuppressLocalAudio(false);
-      }
+      releaseLocalPartyOwnership();
       return;
     }
     const items = party.tracks;
@@ -438,6 +427,9 @@ export default function PartySessionManager() {
   useEffect(() => {
     if (!code || !active || isHost || detached) return;
     const reconcile = () => {
+      // The final SSE frame or a detach can beat React's interval cleanup.
+      const current = usePartyStore.getState();
+      if (!current.active || current.code !== code || current.detached || current.isHost) return;
       const player = usePlayerStore.getState();
       if (player.index < 0) return;
       const expected =

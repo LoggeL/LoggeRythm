@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import type { KaraokePitchData } from "@/types";
+import { PitchCoach, type PitchCue } from "@/lib/karaoke/pitchCoach";
 import {
   createOctaveDisplayState,
   midiToNoteName,
@@ -12,6 +13,7 @@ import {
   type PitchComparison,
 } from "@/lib/karaoke/scoring";
 import styles from "./karaoke.module.css";
+import coachStyles from "./PitchHighway.module.css";
 
 export interface PitchHighwayFrame {
   timeSec: number;
@@ -78,6 +80,20 @@ const CALLOUT_POOL_SIZE = 10;
 const COUNTDOWN_MIN_GAP_SEC = 2.5;
 const COUNTDOWN_WINDOW_SEC = 3.0;
 
+const CUES: Record<PitchCue, string> = {
+  idle: "",
+  center: "Getroffen",
+  hold: "Ton halten",
+  higher: "↑ Höher",
+  lower: "↓ Tiefer",
+  rhythm: "Rhythmus",
+  inTime: "Im Takt",
+};
+
+function updateLabel(node: HTMLSpanElement | null, label: string) {
+  if (node && node.textContent !== label) node.textContent = label;
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -109,6 +125,11 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const pitchRef = useRef(pitch);
+    const coachRef = useRef(new PitchCoach());
+    const targetRef = useRef<HTMLSpanElement>(null);
+    const cueRef = useRef<HTMLSpanElement>(null);
+    const detailRef = useRef<HTMLSpanElement>(null);
+    const reduceMotionRef = useRef(false);
 
     const rapFlags = useMemo(() => resolveNoteRapFlags(pitch.notes), [pitch.notes]);
     const hasRapNotes = useMemo(() => rapFlags.some(Boolean), [rapFlags]);
@@ -177,6 +198,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         minMidi: Math.min(pitch.min_midi - 2, pitch.median_midi - 7),
         maxMidi: Math.max(pitch.max_midi + 2, pitch.median_midi + 7),
       };
+      coachRef.current.reset();
       ribbonRef.current = [];
       displayOctaveShiftRef.current = createOctaveDisplayState();
       for (const p of particlesRef.current) p.life = 0;
@@ -188,6 +210,20 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         lastActiveNoteIndex: -1,
       };
     }, [pitch, rapFlags, rapPhraseStarts]);
+
+    useEffect(() => {
+      const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const sync = () => {
+        reduceMotionRef.current = preference.matches;
+        if (preference.matches) {
+          for (const p of particlesRef.current) p.life = 0;
+          for (const c of calloutsRef.current) c.life = 0;
+        }
+      };
+      sync();
+      preference.addEventListener("change", sync);
+      return () => preference.removeEventListener("change", sync);
+    }, []);
 
     // Track canvas size cleanly with DPR scaling via ResizeObserver.
     useEffect(() => {
@@ -215,6 +251,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
       ref,
       () => ({
         resetVisualHistory() {
+          coachRef.current.reset();
           ribbonRef.current = [];
           displayOctaveShiftRef.current = createOctaveDisplayState();
           for (const p of particlesRef.current) p.life = 0;
@@ -242,9 +279,13 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           const data = pitchRef.current;
           const notes = data.notes;
+          const reduceMotion = reduceMotionRef.current;
           const t = frame.timeSec;
-          const windowStart = t - LOOKBEHIND_SEC;
-          const windowEnd = t + LOOKAHEAD_SEC;
+          // On phones, show a shorter stretch of music so quick notes stay
+          // legible. The playhead stays at the same relative position.
+          const windowScale = Math.max(0.6, Math.min(1, width / 575));
+          const windowStart = t - LOOKBEHIND_SEC * windowScale;
+          const windowEnd = t + LOOKAHEAD_SEC * windowScale;
           const playheadX = width * PLAYHEAD_RATIO;
 
           const spawnParticleBurst = (
@@ -299,10 +340,13 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           let localMax = -Infinity;
           let nearestAnchorMidi = data.median_midi || 60;
           let nearestDist = Infinity;
+          let nextIdx = -1;
+          const scoringTime = frame.playing && frame.micActive ? frame.compensatedTimeSec : t;
 
           for (let i = 0; i < notes.length; i += 1) {
             const note = notes[i];
             if (note.end < t - 1.5) continue;
+            if (nextIdx < 0 && note.start > scoringTime) nextIdx = i;
             if (note.start > t + 6.5) break;
             if (note.midi < localMin) localMin = note.midi;
             if (note.midi > localMax) localMax = note.midi;
@@ -315,6 +359,29 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               nearestDist = dist;
               nearestAnchorMidi = note.midi;
             }
+          }
+
+          // Keep the vocal target readable even during a long instrumental intro.
+          const coach = coachRef.current;
+          coach.update(frame, nowMs);
+          const preview = frame.activeNoteIndex < 0;
+          const targetIndex = preview ? nextIdx : frame.activeNoteIndex;
+          const target = notes[targetIndex];
+          const waiting = preview && target && target.start - t > 0.6;
+          let targetLabel: string;
+          if (target) {
+            const noteName = rapFlagsRef.current[targetIndex] ? "Rap" : midiToNoteName(target.midi);
+            targetLabel = waiting ? `Einsatz · ${noteName}` : `Ziel · ${noteName}`;
+          } else if (targetIndex === -1) {
+            targetLabel = notes.length ? "Keine weiteren Noten" : "Keine Zielnoten";
+          } else {
+            throw new RangeError(`Die Karaoke-Zielnote ${targetIndex} fehlt in der Tonhöhenspur.`);
+          }
+          updateLabel(targetRef.current, targetLabel);
+          updateLabel(cueRef.current, CUES[coach.cue]);
+          updateLabel(detailRef.current, waiting ? `in ${Math.ceil(target.start - t)} s` : coach.distance);
+          if (cueRef.current && cueRef.current.dataset.cue !== coach.cue) {
+            cueRef.current.dataset.cue = coach.cue;
           }
 
           let targetMin = Number.isFinite(localMin) ? localMin - 3 : data.min_midi - 2;
@@ -332,19 +399,19 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           const minMidi = viewRangeRef.current.minMidi;
           const maxMidi = viewRangeRef.current.maxMidi;
-          const padTop = 22;
-          const padBottom = 26;
-          const usableH = Math.max(40, height - padTop - padBottom);
+          const padTop = Math.min(22, height * 0.17);
+          const padBottom = Math.min(26, height * 0.2);
+          const usableH = height - padTop - padBottom;
           const spanMidi = Math.max(8, maxMidi - minMidi);
 
           const midiToY = (midi: number) =>
             padTop + (1 - (midi - minMidi) / spanMidi) * usableH;
           const timeToX = (sec: number) =>
-            playheadX + ((sec - t) / TOTAL_WINDOW_SEC) * width;
+            playheadX + ((sec - t) / (TOTAL_WINDOW_SEC * windowScale)) * width;
 
           // Detect newly completed notes / Golden Notes / combo tier-ups for floating callouts.
           const progress = lastProgressRef.current;
-          if (frame.playing && frame.micActive) {
+          if (!reduceMotion && frame.playing && frame.micActive) {
             const noteIndexForY =
               progress.lastActiveNoteIndex >= 0 && progress.lastActiveNoteIndex < notes.length
                 ? progress.lastActiveNoteIndex
@@ -421,6 +488,11 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ctx.fillText(midiToNoteName(m), 6, y);
             }
           }
+
+          // Leave the pitch scale readable as notes scroll past it.
+          ctx.beginPath();
+          ctx.rect(25, 0, Math.max(0, width - 25), height);
+          ctx.clip();
 
           // 3. Subtle reference vocal pitch contour trace behind bars.
           const hopSec = Math.max(0.01, (data.hop_ms || 40) / 1000);
@@ -545,19 +617,20 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ctx.stroke();
               ctx.restore();
 
-              // Animated golden shimmer across upcoming golden bars
-              const shimmerPhase = ((nowMs * 0.0014 + i * 0.37) % 1.4) - 0.2;
-              const sx = x1 + shimmerPhase * barW;
-              ctx.save();
-              drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
-              ctx.clip();
-              const grad = ctx.createLinearGradient(sx - 20, y, sx + 20, y + barHeight);
-              grad.addColorStop(0, "rgba(255, 243, 176, 0)");
-              grad.addColorStop(0.5, "rgba(255, 248, 204, 0.52)");
-              grad.addColorStop(1, "rgba(255, 243, 176, 0)");
-              ctx.fillStyle = grad;
-              ctx.fillRect(x1, y, barW, barHeight);
-              ctx.restore();
+              if (!reduceMotion && frame.playing) {
+                const shimmerPhase = ((nowMs * 0.0014 + i * 0.37) % 1.4) - 0.2;
+                const sx = x1 + shimmerPhase * barW;
+                ctx.save();
+                drawRoundedRect(ctx, x1, y, barW, barHeight, halfBar);
+                ctx.clip();
+                const grad = ctx.createLinearGradient(sx - 20, y, sx + 20, y + barHeight);
+                grad.addColorStop(0, "rgba(255, 243, 176, 0)");
+                grad.addColorStop(0.5, "rgba(255, 248, 204, 0.52)");
+                grad.addColorStop(1, "rgba(255, 243, 176, 0)");
+                ctx.fillStyle = grad;
+                ctx.fillRect(x1, y, barW, barHeight);
+                ctx.restore();
+              }
             } else {
               ctx.save();
               if (isActive) {
@@ -628,6 +701,10 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             if (note.text && x1 + 4 > lastLabelRight && x1 > 30 && x1 < width - 20) {
               const label = isGolden ? `★ ${note.text}` : note.text;
               const textW = ctx.measureText(label).width;
+              // The full line is shown in the lyrics panel. Skip a secondary
+              // label when it would run into another bar or the right edge.
+              const nextX = i + 1 < notes.length ? timeToX(notes[i + 1].start) : width;
+              if (x1 + textW + 4 > Math.min(nextX, width)) continue;
               ctx.fillStyle = isRap
                 ? isActive
                   ? "rgba(186, 230, 253, 0.96)"
@@ -644,7 +721,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           // 5. Playhead glowing beam + pulsing Combo Streak Aura (when combo >= 3)
           const streakHot = frame.playing && frame.combo >= 3;
-          const streakPulse = streakHot ? 0.5 + 0.5 * Math.sin(nowMs * 0.008) : 0;
+          const streakPulse = streakHot && !reduceMotion ? 0.5 + 0.5 * Math.sin(nowMs * 0.008) : 0;
           const beamHalfW = streakHot ? 36 + frame.multiplier * 4 : 28;
           const beamGrad = ctx.createLinearGradient(
             playheadX - beamHalfW,
@@ -694,13 +771,6 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
 
           // 5b. Phrase Lead-in Countdown (`3 · 2 · 1`) before a vocal phrase after >= 2.5s gap
           if (frame.playing && notes.length > 0 && frame.activeNoteIndex < 0) {
-            let nextIdx = -1;
-            for (let i = 0; i < notes.length; i += 1) {
-              if (notes[i].start > t) {
-                nextIdx = i;
-                break;
-              }
-            }
             if (nextIdx >= 0) {
               const nextNote = notes[nextIdx];
               const prevEnd = nextIdx > 0 ? notes[nextIdx - 1].end : 0;
@@ -720,14 +790,16 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 );
 
                 // Expanding lime pulse ring synced to the beat
-                const ringR = 17 + beatProgress * 18;
-                const ringAlpha = Math.max(0, 0.72 * (1 - beatProgress));
                 ctx.save();
-                ctx.strokeStyle = `rgba(214, 255, 75, ${ringAlpha.toFixed(3)})`;
-                ctx.lineWidth = 2.2;
-                ctx.beginPath();
-                ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
-                ctx.stroke();
+                if (!reduceMotion) {
+                  const ringR = 17 + beatProgress * 18;
+                  const ringAlpha = Math.max(0, 0.72 * (1 - beatProgress));
+                  ctx.strokeStyle = `rgba(214, 255, 75, ${ringAlpha.toFixed(3)})`;
+                  ctx.lineWidth = 2.2;
+                  ctx.beginPath();
+                  ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                  ctx.stroke();
+                }
 
                 // Dark studio disc with lime halo
                 ctx.shadowColor = "rgba(214, 255, 75, 0.55)";
@@ -799,7 +871,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               const x1 = timeToX(cur.t);
               const y0 = midiToY(prev.midi);
               const y1 = midiToY(cur.midi);
-              const age = Math.max(0, Math.min(1, (cur.t - windowStart) / LOOKBEHIND_SEC));
+              const age = Math.max(0, Math.min(1, (cur.t - windowStart) / (LOOKBEHIND_SEC * windowScale)));
 
               ctx.strokeStyle = cur.hit
                 ? cur.rap
@@ -845,18 +917,16 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
             ctx.restore();
 
             // Subtle directional arrow when slightly off-pitch on a melodic note (never on Rap notes)
-            if (!frame.rapNow && frame.comparison && frame.comparison.absError > 0.65) {
-              const tooHigh = frame.comparison.signedError > 0;
+            if (coach.cue === "lower" || coach.cue === "higher") {
               ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-              ctx.fillStyle = "#ff7a6b";
+              ctx.fillStyle = "#ffd166";
               ctx.textAlign = "left";
               ctx.textBaseline = "middle";
-              // If singer is too sharp (positive), guide them DOWN (▼); if flat, guide UP (▲).
-              ctx.fillText(tooHigh ? "▼" : "▲", playheadX + 12, cursorY);
+              ctx.fillText(coach.cue === "lower" ? "▼" : "▲", playheadX + 12, cursorY);
             }
 
             // Spawn crisp hit particles from playhead contact point
-            if (frame.playing && frame.hitNow && Math.random() < 0.6) {
+            if (!reduceMotion && frame.playing && frame.hitNow && Math.random() < 0.6) {
               const pool = particlesRef.current;
               const p = pool[particleCursorRef.current];
               particleCursorRef.current = (particleCursorRef.current + 1) % PARTICLE_POOL_SIZE;
@@ -932,23 +1002,32 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
     );
 
     return (
-      <div ref={containerRef} className={styles.highwayCard} aria-label="SingStar-Tonhöhenspur">
-        <canvas ref={canvasRef} className={styles.highwayCanvas} />
-        <div className={styles.highwayLegend} aria-hidden="true">
-          <span>
-            <span className={styles.legendDot} style={{ background: "#d6ff4b" }} />
-            Treffer
-          </span>
-          {hasRapNotes && (
+      <div className={`${styles.highwayCard} ${coachStyles.card}`} role="group" aria-label="Tonhöhenspur">
+        <div className={coachStyles.header}>
+          <div className={coachStyles.readout} role="group" aria-label="Gesangshilfe">
+            <span className={coachStyles.target} ref={targetRef} />
+            <span className={coachStyles.cue} ref={cueRef} />
+            <span className={coachStyles.detail} ref={detailRef} />
+          </div>
+          <div className={`${styles.highwayLegend} ${coachStyles.legend}`} aria-hidden="true">
             <span>
-              <span className={styles.legendDot} style={{ background: "#7dd3fc" }} />
-              Rap-Rhythmus
+              <span className={styles.legendDot} style={{ background: "#d6ff4b" }} />
+              Treffer
             </span>
-          )}
-          <span>
-            <span className={styles.legendDot} style={{ background: "#ffd166" }} />
-            Gold-Note ×2
-          </span>
+            {hasRapNotes && (
+              <span>
+                <span className={styles.legendDot} style={{ background: "#7dd3fc" }} />
+                Rap-Rhythmus
+              </span>
+            )}
+            <span>
+              <span className={styles.legendDot} style={{ background: "#ffd166" }} />
+              Gold-Note ×2
+            </span>
+          </div>
+        </div>
+        <div ref={containerRef} className={coachStyles.chart}>
+          <canvas ref={canvasRef} className={styles.highwayCanvas} />
         </div>
       </div>
     );

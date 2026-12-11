@@ -45,7 +45,7 @@ export default function TopBar() {
           onSubmit={() => search.submit()}
           onClear={search.clear}
           inputRef={inputRef}
-          placeholder="Was möchtest du hören?"
+          placeholder="Suchen"
           className="w-full max-w-xl"
           inputProps={{
             "data-global-search-input": "",

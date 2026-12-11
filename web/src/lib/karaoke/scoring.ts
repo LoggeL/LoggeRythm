@@ -515,6 +515,14 @@ export class KaraokeScorer {
     return Math.max(0, Math.min(1, this.noteHitDuration[index] / dur));
   }
 
+  /** Seconds actually evaluated, including misses but excluding skipped or unplayed sections. */
+  getNoteCreditedDuration(index: number): number {
+    if (!Number.isInteger(index) || index < 0 || index >= this.notes.length) {
+      throw new RangeError(`Ungültiger Notenindex für die Karaoke-Auswertung: ${index}`);
+    }
+    return this.noteCreditedDuration[index];
+  }
+
   /**
    * Evaluate one animation frame at latency-compensated `songTimeSec`.
    * Melodic notes enforce strict SingStar pitch tolerance (`±0.65 / ±1.15 st`),
@@ -661,6 +669,11 @@ export class KaraokeScorer {
     } else {
       this.combo = 0;
     }
+  }
+
+  /** A silent evaluated phrase is a real zero. A disabled mic has no score. */
+  hasEvaluation(): boolean {
+    return this.totalElapsedNoteDuration > 0;
   }
 
   getSnapshot(): KaraokeScoreSnapshot {

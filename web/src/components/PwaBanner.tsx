@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { CloseIcon, DownloadIcon } from "@/components/icons";
 import { WifiOffIcon } from "@/components/feedbackIcons";
 
@@ -16,21 +17,8 @@ const INSTALL_DISMISSED_KEY = "sf_install_dismissed";
  * Connection + install affordances: a banner while the app is offline, and a
  * dismissible "install app" pill when the browser offers a PWA install.
  */
-function subscribeOnline(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
-
 export default function PwaBanner() {
-  const offline = !useSyncExternalStore(
-    subscribeOnline,
-    () => navigator.onLine,
-    () => true, // assume online during SSR
-  );
+  const offline = !useBrowserOnline();
   const [installEvent, setInstallEvent] =
     useState<BeforeInstallPromptEvent | null>(null);
 

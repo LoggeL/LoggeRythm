@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { playbackSettingsWriter, privateSessionMutationKey } from "@/lib/playbackSettings";
 import { api } from "@/lib/api";
 import {
   EQ_BANDS,
@@ -30,8 +31,8 @@ const PRESET_ORDER: Exclude<EqPresetKey, "custom">[] = ["flat", "bass", "vocal",
  * "Private Sitzung": while on, the server records no plays (Verlauf, Insights, Wrapped, Mixe) and
  * hides the account from friends activity. Ends on its own after 6 hours (server-side expiry).
  */
-function PrivateSessionSection({ settings }: { settings: PlaybackSettings }) {
-  const qc = useQueryClient();
+function PrivateSessionSection({ settings, owner }: { settings: PlaybackSettings; owner: string }) {
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const until = settings.private_session_until;
   useEffect(() => {
@@ -40,10 +41,11 @@ function PrivateSessionSection({ settings }: { settings: PlaybackSettings }) {
     return () => window.clearInterval(timer);
   }, [until]);
   const toggle = useMutation({
+    mutationKey: privateSessionMutationKey(owner),
     mutationFn: (private_session: boolean) => api.updateSettings({ private_session }),
     onSuccess: (next) => {
+      if (!saveSettings(next)) return;
       setNowMs(Date.now());
-      qc.setQueryData(["playback-settings"], next);
       toast.success(next.private_session_until ? "Private Sitzung gestartet" : "Private Sitzung beendet");
     },
     onError: (cause) =>
@@ -207,7 +209,7 @@ function AudioEffectsPopover({
   const setCompressorEnabled = useAudioEffectsStore((s) => s.setCompressorEnabled);
   const reset = useAudioEffectsStore((s) => s.reset);
   const { data: me } = useMe();
-  const qc = useQueryClient();
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   const settingsQuery = useQuery<PlaybackSettings>({
     queryKey: ["playback-settings"],
     queryFn: api.settings,
@@ -219,7 +221,7 @@ function AudioEffectsPopover({
   const updateQuality = useMutation({
     mutationFn: (preferred_quality: AudioQuality) => api.updateSettings({ preferred_quality }),
     onSuccess: (next) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       toast.success(`Audioqualität: ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label}`);
     },
     onError: (cause) =>
@@ -393,7 +395,7 @@ function AudioEffectsPopover({
         </div>
 
         {me?.is_approved && settingsQuery.data && settingsQuery.data.private_session_until !== undefined && (
-          <PrivateSessionSection settings={settingsQuery.data} />
+          <PrivateSessionSection settings={settingsQuery.data} owner={String(me.id)} />
         )}
 
         {/* Streaming Audio Quality */}

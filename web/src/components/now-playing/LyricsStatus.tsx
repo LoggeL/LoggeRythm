@@ -18,6 +18,10 @@ export default function LyricsStatus({ lyrics }: { lyrics: LyricsData }) {
     );
   }
 
+  if (lyrics.isPaused) {
+    return <p role="status" className="text-sm text-muted">Songtext wartet auf Verbindung.</p>;
+  }
+
   if (lyrics.isLoading) {
     return (
       <div role="status" aria-label="Songtext wird geladen" className="flex w-full max-w-xl flex-col gap-4">
@@ -44,8 +48,10 @@ export default function LyricsStatus({ lyrics }: { lyrics: LyricsData }) {
       <span className="mb-4 grid h-14 w-14 place-items-center rounded-full border border-white/10 bg-white/[0.08] text-foreground/80">
         <LyricsIcon width={24} height={24} />
       </span>
-      <p className="text-base font-semibold text-foreground">Kein Songtext verfügbar</p>
-      <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-foreground/78">Unter „Ähnliche Titel“ geht die Musik weiter.</p>
+      <p className="text-base font-semibold text-foreground">
+        {lyrics.offlineMode ? "Kein Songtext auf diesem Gerät gespeichert" : "Kein Songtext verfügbar"}
+      </p>
+      {!lyrics.offlineMode && <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-foreground/78">Unter „Ähnliche Titel“ geht die Musik weiter.</p>}
     </div>
   );
 }

@@ -23,7 +23,7 @@ export function usePlaylistOffline(
   options: { kind?: DownloadKind; cover?: string } = {},
 ) {
   const { data: me } = useMe();
-  const { isDownloaded, downloadCollection, downloadPlaylist, removeDownload, progress, supported } = useDownloads();
+  const { isDownloaded, downloadCollection, removeDownload, progress, supported } = useDownloads();
   const running = useRef(false);
   const [pending, setPending] = useState<"download" | "remove" | null>(null);
   const downloaded = isDownloaded(id);
@@ -54,12 +54,7 @@ export function usePlaylistOffline(
         await removeDownload(id, tracks);
         toast.info("Offline-Download entfernt.");
       } else {
-        toast.info("Download gestartet…");
-        if (downloadCollection) {
-          await downloadCollection(id, name, tracks, options);
-        } else {
-          await downloadPlaylist(id, name, tracks);
-        }
+        await downloadCollection(id, name, tracks, options);
       }
     } catch (error) {
       toast.error(
@@ -72,7 +67,7 @@ export function usePlaylistOffline(
   }
 
   return {
-    /** False when the browser has no Cache Storage. */
+    /** Offline playback needs both Cache Storage and a service worker. */
     supported,
     downloaded,
     pending,

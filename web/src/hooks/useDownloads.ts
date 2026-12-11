@@ -14,6 +14,7 @@ import {
   type DownloadKind,
 } from "@/lib/offlineDownloads";
 import { cacheOfflineLyricsMap } from "@/lib/offlineLyrics";
+import { prepareOfflinePlayback } from "@/lib/offlineShell";
 import { api } from "@/lib/api";
 import { refreshDownloadedTracks } from "@/store/downloads";
 import { toast } from "@/store/toast";
@@ -69,7 +70,7 @@ export function useDownloads() {
   const activeOperation = useRef(false);
   assertDownloadEntries(downloads);
 
-  const supported = typeof caches !== "undefined";
+  const supported = typeof caches !== "undefined" && "serviceWorker" in navigator;
 
   async function downloadCollection(
     id: string,
@@ -81,6 +82,7 @@ export function useDownloads() {
     activeOperation.current = true;
     setProgress({ id, done: 0, total: tracks.length });
     try {
+      await prepareOfflinePlayback();
       const kind = options.kind ?? "playlist";
       let revision: number | undefined;
       let lyricsCount = 0;
@@ -127,11 +129,8 @@ export function useDownloads() {
         }));
       });
       await refreshDownloadedTracks();
-      toast.success(
-        lyricsCount > 0
-          ? `„${name}“ inkl. ${lyricsCount} Songtexten ist jetzt offline verfügbar.`
-          : `„${name}“ ist jetzt offline verfügbar.`,
-      );
+      const lyrics = lyricsCount === 1 ? " und 1 Songtext" : lyricsCount > 1 ? ` und ${lyricsCount} Songtexte` : "";
+      toast.success(`„${name}“: ${tracks.length} Titel${lyrics} offline gespeichert.`);
     } catch (cause) {
       await refreshAfterFailure(cause);
     } finally {

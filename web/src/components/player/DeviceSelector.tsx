@@ -118,7 +118,9 @@ export function DeviceSelectorTrigger({
     ? `Geräte & Connect – Wiedergabe auf ${remote.name}`
     : partyActive
       ? "Geräte & aktive Jam"
-      : `Geräte & Connect (${devices.length} verbunden)`;
+      : status === "connected"
+        ? `Geräte & Connect (${devices.length} verbunden)`
+        : "Geräte & Connect";
 
   const handleToggle = () => {
     setSelectorOpen(!selectorOpen, buttonRef.current);
@@ -144,7 +146,7 @@ export function DeviceSelectorTrigger({
       ) : (
         <DevicesIcon width={18} height={18} />
       )}
-      {devices.length > 1 && !compact && (
+      {status === "connected" && devices.length > 1 && !compact && (
         <span
           aria-hidden="true"
           className="absolute -right-0.5 -top-0.5 grid min-h-4 min-w-4 place-items-center rounded-full bg-accent px-1 font-mono text-[9.5px] font-bold leading-none text-on-accent"
@@ -456,8 +458,8 @@ function DeviceSelectorPopover({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="label-mono flex items-center gap-1.5 text-[10px] text-accent">
-                  <EqualizerBars height={10} isPlaying={isPlaying} />
-                  <span>{activeDevice.device_id === deviceId ? "Aktuelles Gerät" : "Wiedergabe auf"}</span>
+                  <EqualizerBars height={10} isPlaying={isPlaying && status === "connected"} />
+                  <span>{status !== "connected" ? "Zuletzt verbunden" : activeDevice.device_id === deviceId ? "Aktuelles Gerät" : "Wiedergabe auf"}</span>
                 </p>
                 <p className="mt-0.5 truncate text-sm font-bold text-foreground">
                   {activeDevice.name}
@@ -525,7 +527,7 @@ function DeviceSelectorPopover({
                     <li key={device.device_id}>
                       <button
                         type="button"
-                        disabled={Boolean(transferringToId) || !device.capabilities.can_play_audio}
+                        disabled={status !== "connected" || Boolean(transferringToId) || !device.capabilities.can_play_audio}
                         onClick={() => handleSelectDevice(device)}
                         className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-foreground/[0.07] disabled:opacity-50"
                       >

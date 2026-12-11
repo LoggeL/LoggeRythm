@@ -658,16 +658,91 @@ function describeMicError(error: unknown): string {
 
 type SampleListener = (sample: MicPitchSample) => void;
 
+// A start owns its resources as soon as the browser hands them out, including
+// while resume() or addModule() is still pending. Never tear down a later start.
+export class AudioSession {
+  readonly cancellation = new AbortController();
+  readonly nodes: AudioNode[] = [];
+  readonly ports: MessagePort[] = [];
+  stream: MediaStream | null = null;
+  ctx: AudioContext | null = null;
+
+  own<T extends AudioNode>(node: T): T {
+    this.nodes.push(node);
+    return node;
+  }
+
+  // Closing a suspended context need not resolve resume(). Allow teardown to
+  // settle the caller and free the worklet URL even if Web Audio never responds.
+  async waitFor(operation: Promise<void>): Promise<void> {
+    const { signal } = this.cancellation;
+    signal.throwIfAborted();
+    let cancel: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+    try {
+      await Promise.race([operation, stopped]);
+    } finally {
+      signal.removeEventListener("abort", cancel!);
+    }
+  }
+
+  async release(): Promise<void> {
+    const failures: unknown[] = [];
+    const attempt = (action: () => void) => {
+      try {
+        action();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    if (this.stream) {
+      for (const track of this.stream.getTracks()) attempt(() => track.stop());
+      this.stream = null;
+    }
+    for (const port of this.ports.splice(0)) {
+      port.onmessage = null;
+      attempt(() => port.close());
+    }
+    for (const node of this.nodes.splice(0)) attempt(() => node.disconnect());
+    const ctx = this.ctx;
+    this.ctx = null;
+    if (ctx && ctx.state !== "closed") {
+      try {
+        await ctx.close();
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures,
+        `Audioressourcen konnten nicht vollständig freigegeben werden: ${failures.map(describeMicError).join(", ")}`,
+      );
+    }
+  }
+}
+
+class MicCapture extends AudioSession {
+  ready: Promise<void> | null = null;
+  readonly echoCancellation: boolean;
+
+  constructor(echoCancellation: boolean) {
+    super();
+    this.echoCancellation = echoCancellation;
+  }
+}
+
 export class MicPitchTracker {
-  private ctx: AudioContext | null = null;
-  private stream: MediaStream | null = null;
-  private sourceNode: MediaStreamAudioSourceNode | null = null;
-  private hpf1: BiquadFilterNode | null = null;
-  private hpf2: BiquadFilterNode | null = null;
-  private lpf: BiquadFilterNode | null = null;
-  private workletNode: AudioWorkletNode | null = null;
-  private rawTapNode: AudioWorkletNode | null = null;
-  private silentSink: GainNode | null = null;
+  private capture: MicCapture | null = null;
+  private tone: AudioSession | null = null;
+
+  private get ctx(): AudioContext | null {
+    return this.active && this.capture ? this.capture.ctx : null;
+  }
+
   private active = false;
   private echoCancellation = true;
   private audioChunkListener: AudioChunkListener | null = null;
@@ -709,17 +784,19 @@ export class MicPitchTracker {
     };
   }
 
+  /**
+   * Identical requests share an in-flight start. A stopped or superseded start
+   * rejects with AbortError. Pending browser permission must settle first so a
+   * late grant can be released before its start promise settles.
+   */
   async start(options: MicStartOptions = {}): Promise<void> {
     const desiredEchoCancellation = options.echoCancellation ?? true;
     if (options.onAudioChunk !== undefined) {
       this.audioChunkListener = options.onAudioChunk;
     }
 
-    if (this.active) {
-      if (this.echoCancellation === desiredEchoCancellation) {
-        return;
-      }
-      this.stop();
+    if (this.capture?.echoCancellation === desiredEchoCancellation && this.capture.ready) {
+      return this.capture.ready;
     }
 
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -732,25 +809,41 @@ export class MicPitchTracker {
       throw new Error("Web Audio API ist in diesem Browser nicht verfügbar.");
     }
 
-    let stream: MediaStream;
+    const previous = this.capture ? this.stop() : null;
+    const capture = new MicCapture(desiredEchoCancellation);
+    this.capture = capture;
+    capture.ready = this.open(capture, Ctor, previous);
+    return capture.ready;
+  }
+
+  private async open(
+    capture: MicCapture,
+    Ctor: typeof AudioContext,
+    previous: Promise<void> | null,
+  ): Promise<void> {
+    const { signal } = capture.cancellation;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      if (previous) {
+        await previous;
+        signal.throwIfAborted();
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: desiredEchoCancellation,
+          echoCancellation: capture.echoCancellation,
           noiseSuppression: false,
           autoGainControl: false,
           channelCount: 1,
         },
       });
-    } catch (cause) {
-      throw new Error(describeMicError(cause), { cause });
-    }
-
-    const ctx = new Ctor({ latencyHint: "interactive" });
-    let blobUrl: string | null = null;
-    try {
+      // getUserMedia cannot be cancelled. Claim even a late stream so the
+      // error path below stops every track before returning to the caller.
+      capture.stream = stream;
+      signal.throwIfAborted();
+      const ctx = new Ctor({ latencyHint: "interactive" });
+      capture.ctx = ctx;
       if (ctx.state === "suspended") {
-        await ctx.resume();
+        await capture.waitFor(ctx.resume());
+        signal.throwIfAborted();
       }
       if (!ctx.audioWorklet) {
         throw new Error(
@@ -759,43 +852,50 @@ export class MicPitchTracker {
       }
 
       const blob = new Blob([WORKLET_SOURCE], { type: "application/javascript" });
-      blobUrl = URL.createObjectURL(blob);
-      await ctx.audioWorklet.addModule(blobUrl);
+      const blobUrl = URL.createObjectURL(blob);
+      try {
+        await capture.waitFor(ctx.audioWorklet.addModule(blobUrl));
+        signal.throwIfAborted();
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
 
-      const sourceNode = ctx.createMediaStreamSource(stream);
+      const sourceNode = capture.own(ctx.createMediaStreamSource(stream));
 
       // Pitch branch: 4th-order Butterworth 85 Hz HPF + 2nd-order 3.8 kHz anti-alias LPF
       // removes 50 Hz mains hum, desk/breath rumble, and >4 kHz sibilance aliasing.
-      const hpf1 = ctx.createBiquadFilter();
+      const hpf1 = capture.own(ctx.createBiquadFilter());
       hpf1.type = "highpass";
       hpf1.frequency.value = HPF_CUTOFF_HZ;
       hpf1.Q.value = BUTTERWORTH_Q;
 
-      const hpf2 = ctx.createBiquadFilter();
+      const hpf2 = capture.own(ctx.createBiquadFilter());
       hpf2.type = "highpass";
       hpf2.frequency.value = HPF_CUTOFF_HZ;
       hpf2.Q.value = BUTTERWORTH_Q;
 
-      const lpf = ctx.createBiquadFilter();
+      const lpf = capture.own(ctx.createBiquadFilter());
       lpf.type = "lowpass";
       lpf.frequency.value = LPF_CUTOFF_HZ;
       lpf.Q.value = BUTTERWORTH_Q;
 
-      const workletNode = new AudioWorkletNode(ctx, PITCH_WORKLET_NAME, {
+      const workletNode = capture.own(new AudioWorkletNode(ctx, PITCH_WORKLET_NAME, {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
-      });
+      }));
+      capture.ports.push(workletNode.port);
 
       // Raw recording branch: taps bright unfiltered mic audio directly from sourceNode.
-      const rawTapNode = new AudioWorkletNode(ctx, RAW_TAP_WORKLET_NAME, {
+      const rawTapNode = capture.own(new AudioWorkletNode(ctx, RAW_TAP_WORKLET_NAME, {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
-      });
+      }));
+      capture.ports.push(rawTapNode.port);
 
       // Keep both branches pulling audio without ever playing mic audio to speakers (prevents feedback).
-      const silentSink = ctx.createGain();
+      const silentSink = capture.own(ctx.createGain());
       silentSink.gain.value = 0;
 
       sourceNode.connect(hpf1);
@@ -820,6 +920,7 @@ export class MicPitchTracker {
           noiseRms?: number;
         }>,
       ) => {
+        if (signal.aborted) return;
         const data = event.data;
         if (!data || typeof data !== "object") return;
         const parsedMidi = typeof data.midi === "number" && Number.isFinite(data.midi) ? data.midi : null;
@@ -844,6 +945,7 @@ export class MicPitchTracker {
       rawTapNode.port.onmessage = (
         event: MessageEvent<{ samples: Float32Array; sampleRate: number }>,
       ) => {
+        if (signal.aborted) return;
         const listener = this.audioChunkListener;
         if (!listener) return;
         const data = event.data;
@@ -851,23 +953,17 @@ export class MicPitchTracker {
         listener(data.samples, typeof data.sampleRate === "number" ? data.sampleRate : ctx.sampleRate);
       };
 
-      this.ctx = ctx;
-      this.stream = stream;
-      this.sourceNode = sourceNode;
-      this.hpf1 = hpf1;
-      this.hpf2 = hpf2;
-      this.lpf = lpf;
-      this.workletNode = workletNode;
-      this.rawTapNode = rawTapNode;
-      this.silentSink = silentSink;
-      this.echoCancellation = desiredEchoCancellation;
+      this.echoCancellation = capture.echoCancellation;
       this.active = true;
     } catch (cause) {
-      for (const track of stream.getTracks()) track.stop();
-      ctx.close().catch(() => undefined);
+      if (this.capture === capture) this.capture = null;
+      try {
+        await capture.release();
+      } catch (cleanup) {
+        throw new AggregateError([cause, cleanup], `${describeMicError(cause)} ${describeMicError(cleanup)}`);
+      }
+      signal.throwIfAborted();
       throw new Error(describeMicError(cause), { cause });
-    } finally {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
     }
   }
 
@@ -876,95 +972,65 @@ export class MicPitchTracker {
    * pitch detection and returns the pure detector self-check result.
    */
   async playCalibrationTone(durationMs = 1100): Promise<CalibrationSelfCheckResult> {
-    const selfCheck = runPitchDetectorSelfCheck(440, this.ctx?.sampleRate ?? 48_000);
-    if (typeof window === "undefined") return selfCheck;
-
+    if (this.tone) throw new Error("Ein Testton läuft bereits.");
+    if (typeof window === "undefined") throw new Error("Ein Testton erfordert einen Browser mit Web Audio.");
     const Ctor = window.AudioContext ?? (window as WebkitWindow).webkitAudioContext;
-    if (!Ctor) return selfCheck;
+    if (!Ctor) throw new Error("Web Audio API ist in diesem Browser nicht verfügbar.");
 
-    const ownCtx = !this.ctx;
-    const toneCtx = this.ctx ?? new Ctor();
-    if (toneCtx.state === "suspended") {
-      await toneCtx.resume();
+    const tone = new AudioSession();
+    this.tone = tone;
+    try {
+      // Borrow the active mic context when possible. A standalone calibration
+      // must close its own context even when startup fails or the studio exits.
+      const shared = this.ctx;
+      const toneCtx = shared ?? new Ctor();
+      if (!shared) tone.ctx = toneCtx;
+      const selfCheck = runPitchDetectorSelfCheck(440, toneCtx.sampleRate);
+      if (toneCtx.state === "suspended") {
+        await tone.waitFor(toneCtx.resume());
+        tone.cancellation.signal.throwIfAborted();
+      }
+
+      const osc = tone.own(toneCtx.createOscillator());
+      const gain = tone.own(toneCtx.createGain());
+      osc.type = "sine";
+      osc.frequency.value = 440;
+
+      const now = toneCtx.currentTime;
+      const durSec = Math.max(0.25, durationMs / 1000);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + 0.04);
+      gain.gain.setValueAtTime(0.11, now + Math.max(0.05, durSec - 0.08));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+
+      osc.connect(gain);
+      gain.connect(toneCtx.destination);
+      try {
+        const ended = new Promise<void>((resolve) => {
+          osc.onended = () => resolve();
+        });
+        osc.start(now);
+        osc.stop(now + durSec + 0.02);
+        await tone.waitFor(ended);
+        tone.cancellation.signal.throwIfAborted();
+        return selfCheck;
+      } finally {
+        osc.onended = null;
+      }
+    } finally {
+      if (this.tone === tone) this.tone = null;
+      await tone.release();
     }
-
-    const osc = toneCtx.createOscillator();
-    const gain = toneCtx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = 440;
-
-    const now = toneCtx.currentTime;
-    const durSec = Math.max(0.25, durationMs / 1000);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.04);
-    gain.gain.setValueAtTime(0.11, now + Math.max(0.05, durSec - 0.08));
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
-
-    osc.connect(gain);
-    gain.connect(toneCtx.destination);
-    osc.start(now);
-    osc.stop(now + durSec + 0.02);
-
-    await new Promise<void>((resolve) => {
-      osc.onended = () => {
-        osc.disconnect();
-        gain.disconnect();
-        if (ownCtx) {
-          toneCtx.close().catch(() => undefined);
-        }
-        resolve();
-      };
-    });
-
-    return selfCheck;
   }
 
-  stop(): void {
+  /** Stops available tracks synchronously. Await to observe context-close errors. */
+  async stop(): Promise<void> {
+    const capture = this.capture;
+    this.capture = null;
+    const tone = this.tone;
+    this.tone = null;
     this.active = false;
     this.smoother.reset();
-    if (this.workletNode) {
-      this.workletNode.port.onmessage = null;
-      try {
-        this.workletNode.disconnect();
-      } catch {
-        // Ignore teardown errors.
-      }
-      this.workletNode = null;
-    }
-    if (this.rawTapNode) {
-      this.rawTapNode.port.onmessage = null;
-      try {
-        this.rawTapNode.disconnect();
-      } catch {
-        // Ignore teardown errors.
-      }
-      this.rawTapNode = null;
-    }
-    for (const node of [this.hpf1, this.hpf2, this.lpf, this.sourceNode, this.silentSink]) {
-      if (!node) continue;
-      try {
-        node.disconnect();
-      } catch {
-        // Ignore teardown errors.
-      }
-    }
-    this.hpf1 = null;
-    this.hpf2 = null;
-    this.lpf = null;
-    this.sourceNode = null;
-    this.silentSink = null;
-
-    if (this.stream) {
-      for (const track of this.stream.getTracks()) {
-        track.stop();
-      }
-      this.stream = null;
-    }
-    const closing = this.ctx;
-    this.ctx = null;
-    if (closing && closing.state !== "closed") {
-      closing.close().catch(() => undefined);
-    }
     this.latest = {
       hz: null,
       midi: null,
@@ -973,5 +1039,8 @@ export class MicPitchTracker {
       rms: 0,
       timestampMs: 0,
     };
+    capture?.cancellation.abort(new DOMException("Mikrofonstart wurde abgebrochen.", "AbortError"));
+    tone?.cancellation.abort(new DOMException("Testton wurde abgebrochen.", "AbortError"));
+    await Promise.all([tone?.release(), capture?.release()]);
   }
 }

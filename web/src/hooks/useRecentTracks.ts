@@ -1,5 +1,7 @@
 "use client";
 
+import { useMe } from "@/hooks/useAuth";
+import { accountStorageKey } from "@/lib/accountStorage";
 import { useLocalJson } from "@/hooks/useLocalJson";
 import type { Track } from "@/types";
 
@@ -14,7 +16,9 @@ export const RECENT_QUEUE_CONTEXT = "Zuletzt gehört";
  * A stored value that is not a list is a corrupted history and fails loudly.
  */
 export function useRecentTracks(): Track[] {
-  const [recent] = useLocalJson<Track[]>(RECENT_TRACKS_KEY, EMPTY_TRACKS);
+  const { data: me } = useMe();
+  const key = me ? accountStorageKey(RECENT_TRACKS_KEY, me.id) : null;
+  const [recent] = useLocalJson<Track[]>(key, EMPTY_TRACKS);
   if (!Array.isArray(recent)) {
     throw new Error(`Der gespeicherte Hörverlauf in localStorage "${RECENT_TRACKS_KEY}" enthält keine gültige Titelliste.`);
   }

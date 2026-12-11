@@ -7,9 +7,9 @@
  *     with HTTP Range support preserving the original Content-Type)
  *   - cached cover images for downloaded tracks
  *   - the most recently fetched other covers, up to a fixed number
- *   - per-route cached app shells without clobbering "/"
+ *   - the public, anonymous start page and everything it needs to boot
  */
-const VERSION = "sf-v3";
+const VERSION = "sf-v4";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const AUDIO = "sf-audio"; // unversioned — user downloads must persist across releases
@@ -17,9 +17,77 @@ const DOWNLOAD_COVERS = "sf-img"; // written by the app for downloads only
 const BROWSED_COVERS = "sf-covers"; // written here, bounded
 const BROWSED_COVERS_MAX = 600;
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+// The first document and most of its chunks loaded before registration. A
+// client-side navigation will never cause a second document request.
+self.addEventListener("install", (event) => {
+  event.waitUntil(prepareOfflineShell().then(() => self.skipWaiting()));
 });
+
+// Recheck at download time: the build can change without sw.js changing, and
+// a browser may have evicted a previously installed asset.
+self.addEventListener("message", (event) => {
+  if (event.data !== "prepare-offline-shell") return;
+  const [reply] = event.ports;
+  event.waitUntil(prepareOfflineShell().then(
+    () => reply.postMessage({ ready: true }),
+    (error) => reply.postMessage({ ready: false, error: error instanceof Error ? error.message : String(error) }),
+  ));
+});
+
+async function publicResource(url, type) {
+  const req = new Request(url, { credentials: "omit", cache: "no-cache", redirect: "error" });
+  const res = await fetch(req);
+  if (!res.ok) throw new Error(`Offline-Start: ${url} (HTTP ${res.status})`);
+  const contentType = res.headers.get("content-type");
+  if (!contentType || !type.test(contentType)) {
+    throw new Error(`Offline-Start: Ungültiger Inhalt für ${url} (${contentType}).`);
+  }
+  return res;
+}
+
+async function prepareOfflineShell() {
+  // Never cache a signed-in navigation, auth callback, search or invitation.
+  const root = new URL("/", self.location.origin).href;
+  const page = await publicResource(root, /^text\/html\b/i);
+  if (/\b(private|no-store)\b/i.test(page.headers.get("cache-control"))) {
+    throw new Error("Offline-Start: Die Startseite darf nicht gespeichert werden.");
+  }
+  const html = await page.clone().text();
+  const assets = new Map();
+  // Next emits links for the styles, font preloads and script chunks in the
+  // static HTML. Workers have no DOMParser. Only accept this origin's static files.
+  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["'](\/_next\/static\/[^"']+|\/Logo\.svg)["']/gi)) {
+    const url = new URL(path.replaceAll("&amp;", "&"), root);
+    if (url.origin !== self.location.origin || (!isStatic(url) && url.pathname !== "/Logo.svg")) {
+      throw new Error(`Offline-Start: Unzulässiger Dateipfad ${path}.`);
+    }
+    if (url.pathname === "/Logo.svg") assets.set(url.href, /^image\/svg\+xml\b/i);
+    else if (url.pathname.endsWith(".js")) assets.set(url.href, /^(text|application)\/javascript\b/i);
+    else if (url.pathname.endsWith(".css")) assets.set(url.href, /^text\/css\b/i);
+    else if (url.pathname.endsWith(".woff2")) assets.set(url.href, /^(font\/woff2|application\/font-woff2)\b/i);
+  }
+  for (const suffix of [".js", ".css"]) {
+    if (![...assets.keys()].some((url) => new URL(url).pathname.endsWith(suffix))) {
+      throw new Error(`Offline-Start: Die Startseite enthält keine ${suffix}-Datei.`);
+    }
+  }
+
+  const cache = await caches.open(STATIC);
+  const results = await Promise.allSettled([...assets].map(async ([url, type]) => {
+    const hit = await cache.match(url);
+    if (!hit || !type.test(hit.headers.get("content-type"))) {
+      await cache.put(url, await publicResource(url, type));
+    }
+  }));
+  const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+  if (failures.length) {
+    throw new AggregateError(failures, `Offline-Start fehlgeschlagen: ${failures.map(String).join(", ")}`);
+  }
+  // Publish only after every asset has been stored. A failed upgrade leaves
+  // the previous complete shell intact.
+  const shell = await caches.open(SHELL);
+  await shell.put(root, page);
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -39,7 +107,7 @@ function isAudio(url) {
   return url.pathname.includes("/tracks/") && url.pathname.endsWith("/stream");
 }
 function isStatic(url) {
-  return url.pathname.startsWith("/_next/static");
+  return url.pathname.startsWith("/_next/static/");
 }
 
 self.addEventListener("fetch", (event) => {
@@ -65,13 +133,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   // Immutable static assets: cache-first.
-  if (isStatic(url)) {
+  if (isStatic(url) || url.pathname === "/Logo.svg") {
     event.respondWith(cacheFirst(req, STATIC));
     return;
   }
-  // Navigations: network-first, fall back to the matching cached route or root shell.
-  if (req.mode === "navigate") {
-    event.respondWith(networkFirstNav(req, url));
+  // Only actual page navigations can open the offline workspace. Never serve
+  // the application HTML for an unavailable API request or a download.
+  if (req.mode === "navigate" && !url.pathname.startsWith("/api/")) {
+    event.respondWith(networkFirstNav(req));
     return;
   }
   // Everything else (API, etc.): passthrough to the network.
@@ -81,13 +150,9 @@ async function cacheFirst(req, cacheName) {
   const c = await caches.open(cacheName);
   const hit = await c.match(req);
   if (hit) return hit;
-  try {
-    const res = await fetch(req);
-    if (res && (res.ok || res.type === "opaque")) c.put(req, res.clone());
-    return res;
-  } catch {
-    return Response.error();
-  }
+  const res = await fetch(req);
+  if (res.ok) await c.put(req, res.clone());
+  return res;
 }
 
 async function coverImage(event, url) {
@@ -121,19 +186,14 @@ async function remember(cache, req, res) {
   await Promise.all(surplus.map((key) => cache.delete(key)));
 }
 
-async function networkFirstNav(req, url) {
-  const shell = await caches.open(SHELL);
+async function networkFirstNav(req) {
   try {
-    const res = await fetch(req);
-    if (res.ok) {
-      await shell.put(req, res.clone());
-      if (url.pathname === "/") {
-        await shell.put("/", res.clone());
-      }
-    }
-    return res;
-  } catch {
-    return (await shell.match(req)) || (await shell.match("/")) || Response.error();
+    return await fetch(req);
+  } catch (cause) {
+    const shell = await caches.open(SHELL);
+    const page = await shell.match(new URL("/", self.location.origin).href);
+    if (!page) throw new Error("Offline-Start: Die gespeicherte Startseite fehlt.", { cause });
+    return page;
   }
 }
 

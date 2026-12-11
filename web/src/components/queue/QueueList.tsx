@@ -3,7 +3,7 @@
 import type { Track } from "@/types";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
-import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon, RadioIcon } from "@/components/icons";
+import { PlayIcon, PauseIcon, QueueIcon, ChevronDownIcon, RadioIcon, SparklesIcon } from "@/components/icons";
 import CacheMarker from "@/components/CacheMarker";
 import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import TrackTitle from "@/components/TrackTitle";
@@ -85,7 +85,11 @@ export default function QueueList({
   const remoteActive = usePlayerStore((s) => s.remoteBridge !== null);
   const jumpTo = usePlayerStore((s) => s.jumpTo);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
+  const removeSuggestions = usePlayerStore((s) => s.pruneUpcomingSmartShuffle);
   const { previous, upcoming, manual, context } = useUpcomingQueue();
+  const suggestions = queueContext !== null && !partyActive && !remoteActive
+    ? context.filter(({ track }) => track.recommended_for === queueContext).length
+    : 0;
   const reorder = useQueueReorder();
   const contextRuns = groupUpcomingContextRuns(context);
   const tailMode = resolveQueueTailMode({
@@ -144,6 +148,28 @@ export default function QueueList({
   return (
     <div data-queue-list>
       {cur && <NowPlayingCard track={cur} onNavigate={onNavigate} />}
+      {suggestions > 0 && (
+        <section aria-label="Smart Shuffle" className="mx-2 mb-4 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border border-accent/20 bg-accent/5 px-3 py-1">
+          <div className="py-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-accent-soft">
+              <SparklesIcon width={14} height={14} aria-hidden="true" />
+              Smart Shuffle
+            </h3>
+            <p className="mt-0.5 text-xs text-muted" role="status">
+              {suggestions === 1 ? "1 Empfehlung" : `${suggestions} Empfehlungen`}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="min-h-11 rounded-lg px-2 text-xs font-semibold hover:bg-white/10"
+            onClick={removeSuggestions}
+            aria-label="Kommende Smart-Shuffle-Empfehlungen entfernen"
+            title="Nur kommende Empfehlungen aus Smart Shuffle entfernen"
+          >
+            Entfernen
+          </button>
+        </section>
+      )}
       {renderSection("manual", "Deine nächsten Titel", manual)}
       {contextRuns.map((run, runIndex) =>
         run.kind === "auto-radio"

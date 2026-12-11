@@ -52,7 +52,7 @@ export function useLyricsTranslation(
 ): LyricsTranslationState {
   const id = String(trackId);
   const available =
-    DEEZER_TRACK_ID.test(id) && !lyrics.instrumental && lyrics.lines.some((line) => line.text.trim().length > 0);
+    !lyrics.offlineMode && DEEZER_TRACK_ID.test(id) && !lyrics.instrumental && lyrics.lines.some((line) => line.text.trim().length > 0);
   const variant = lyrics.variant === "ai" ? "ai" : "default";
   const query = useQuery({
     queryKey: ["lyrics-translation", id, "de", variant],

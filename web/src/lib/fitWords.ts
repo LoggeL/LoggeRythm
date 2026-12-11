@@ -26,3 +26,27 @@ export function fittedFontSize(naturalSize: number, availableWidth: number, wide
   // Sub-pixel rounding in the browser's line breaking: stay just under the edge.
   return Math.floor(naturalSize * (availableWidth / widestWord) * 0.99 * 100) / 100;
 }
+
+/**
+ * Optical sizing and em spacing can make the linear estimate too large.
+ * Re-measure it at the actual size. For an exceptionally long unbroken name
+ * prefer a legible wrapped title over shrinking it to a few pixels.
+ */
+export function measuredHeadingSize(
+  naturalSize: number,
+  availableWidth: number,
+  minSize: number,
+  measure: (size: number) => number,
+): number {
+  if (!Number.isFinite(minSize) || minSize <= 0) {
+    throw new RangeError(`measuredHeadingSize: invalid minimum size ${minSize}`);
+  }
+  const floor = Math.min(minSize, naturalSize);
+  let size = naturalSize;
+  for (let pass = 0; pass < 4; pass++) {
+    const next = Math.max(floor, fittedFontSize(size, availableWidth, measure(size)));
+    if (next === size || next === floor) return next;
+    size = next;
+  }
+  return size;
+}

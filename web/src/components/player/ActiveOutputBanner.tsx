@@ -1,16 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { privateSessionRemainingLabel, privateSessionRemainingMs } from "@/lib/privateSession";
 import { exitPartySession } from "@/lib/partyExit";
 import { partyFailureMessage } from "@/app/party/requests";
-import { activeRemoteDevice, useConnectStore } from "@/store/connect";
+import { useConnectStore } from "@/store/connect";
 import { usePartyStore } from "@/store/party";
-import { UsersIcon } from "@/components/icons";
+import { useUiModalsStore } from "@/store/uiModals";
+import { LockIcon, UsersIcon } from "@/components/icons";
 import { DeviceTypeIcon } from "@/components/player/DeviceSelector";
 import { toast } from "@/store/toast";
+
+function PrivateSessionTimer({ until, inline }: { until: string; inline: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  const remaining = privateSessionRemainingMs(until, now);
+  useEffect(() => {
+    if (remaining === null) return;
+    // Wake at the next change of the rounded label, including the exact expiry.
+    const timer = window.setTimeout(() => setNow(Date.now()), ((remaining - 1) % 60_000) + 1);
+    return () => window.clearTimeout(timer);
+  }, [remaining]);
+  if (remaining === null) return null;
+
+  const label = `Privat · ${privateSessionRemainingLabel(remaining)}`;
+  return (
+    <div role="status" className={inline ? "shrink-0" : "flex justify-center border-t border-hairline"}>
+      <button
+        type="button"
+        data-audio-effects-trigger=""
+        aria-haspopup="dialog"
+        aria-label={`${label}. Private Sitzung verwalten`}
+        title={label}
+        onClick={(event) => useUiModalsStore.getState().setAudioEffectsOpen(true, event.currentTarget)}
+        className="flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-medium text-accent hover:underline"
+      >
+        <LockIcon width={14} height={14} aria-hidden="true" />
+        <span className={inline ? "hidden sm:inline" : undefined}>{label}</span>
+      </button>
+    </div>
+  );
+}
+
+function PrivateSessionIndicator({ inline = false }: { inline?: boolean }) {
+  // PlaybackEngine owns the request. The responsive banners only observe it.
+  const { data: until } = useQuery({
+    queryKey: ["playback-settings"],
+    queryFn: api.settings,
+    enabled: false,
+    select: (settings) => settings.private_session_until,
+  });
+  if (until == null) return null;
+  return <PrivateSessionTimer key={until} until={until} inline={inline} />;
+}
 
 /**
  * Spotify-style slim output bar rendered in PlayerBar and NowPlaying when:
@@ -77,7 +122,7 @@ export default function ActiveOutputBanner({
           className="flex min-w-0 flex-1 items-center gap-2 hover:underline"
         >
           <UsersIcon width={14} height={14} className="shrink-0 text-accent" aria-hidden="true" />
-          <span className="truncate">
+          <span className="truncate" aria-live="polite">
             <span className="font-semibold text-accent">Jam</span>{" "}
             <span className="font-semibold">{partyName || partyCode}</span>
             <span className="text-muted">
@@ -88,6 +133,7 @@ export default function ActiveOutputBanner({
             </span>
           </span>
         </Link>
+        <PrivateSessionIndicator inline />
         <div className="flex shrink-0 items-center gap-3">
           {partyDetached && (
             <button
@@ -118,8 +164,14 @@ export default function ActiveOutputBanner({
     );
   }
 
-  const remote = activeRemoteDevice({ enabled, status, activeDeviceId, deviceId, devices });
-  if (!remote) return null;
+  // Keep the last target visible while the socket reconnects. It cannot
+  // receive commands until Connect has acknowledged our new registration.
+  const remote = enabled && status !== "disabled" && activeDeviceId !== deviceId
+    ? devices.find((device) => device.device_id === activeDeviceId)
+    : null;
+  if (!remote) return <PrivateSessionIndicator />;
+  const connected = status === "connected";
+  const targetLabel = connected ? "Wiedergabe auf" : status === "error" ? "Getrennt von" : "Verbinde erneut mit";
 
   const pullHere = () => {
     if (!actions || !deviceId) {
@@ -148,13 +200,15 @@ export default function ActiveOutputBanner({
         className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
       >
         <DeviceTypeIcon type={remote.device_type} width={14} height={14} className="shrink-0 text-accent" />
-        <span className="truncate">
-          Wiedergabe auf <strong className="font-semibold text-accent">{remote.name}</strong>
+        <span className="min-w-0 sm:truncate" aria-live="polite" aria-atomic="true">
+          <span className="block truncate text-[11px] sm:inline sm:text-xs">{targetLabel}</span>{" "}
+          <strong className="block truncate font-semibold text-accent sm:inline">{remote.name}</strong>
         </span>
       </button>
+      <PrivateSessionIndicator inline />
       <button
         type="button"
-        disabled={transferringToId === deviceId}
+        disabled={!connected || transferringToId === deviceId}
         onClick={pullHere}
         className="shrink-0 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent hover:underline disabled:opacity-50"
       >

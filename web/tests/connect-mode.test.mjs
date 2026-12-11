@@ -521,6 +521,136 @@ test("ConnectSocket.sendTransfer resolves only when active_device_id matches tar
   }
 });
 
+// Run the actual engine subscription, socket, protocol and stores. Only
+// React's mount cycle, the account and the network are simulated.
+async function mountConnectController(t) {
+  const { compileSource, moduleUrl } = await import("./support/compile.mjs");
+  const source = (name) => new URL(`../src/${name}.ts`, import.meta.url).href;
+  const hooks = moduleUrl(`
+    import { useConnectStore as connect, activeRemoteDevice, canControlActiveVolume, isControllingRemoteDevice } from "${source("store/connect")}";
+    import { usePartyStore as party } from "${source("store/party")}";
+    export { activeRemoteDevice, canControlActiveVolume, isControllingRemoteDevice };
+    const snapshot = (store) => Object.assign(selector => selector(store.getState()), store);
+    export const useConnectStore = snapshot(connect), usePartyStore = snapshot(party);
+    export const useMe = () => ({ data: { id: 1, is_approved: true } });
+    export const useRef = current => ({current});
+    export const cleanups = [], errors = [];
+    export const toast = { info() {}, error: (msg) => errors.push(msg) };
+    export function useEffect(cb) { const dispose = cb(); if (dispose) cleanups.push(dispose); }
+  `);
+  const { cleanups, errors } = await import(hooks);
+  errors.length = 0;
+  const engineUrl = await compileSource("src/components/player/ConnectEngine.tsx", {
+    react: hooks,
+    "@/hooks/useAuth": hooks,
+    "@/store/connect": hooks,
+    "@/store/party": hooks,
+    "@/store/toast": hooks,
+    "@/store/player": source("store/player"),
+    "@/lib/connectSocket": source("lib/connectSocket"),
+    "@/lib/connectProtocol": source("lib/connectProtocol"),
+    "@/lib/connectCommands": source("lib/connectCommands"),
+  }, "connect-controller");
+  const { default: ConnectEngine } = await import(engineUrl);
+  const sockets = [], sent = [], localStarts = [];
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { sockets.push(this); }
+    send(data) { sent.push(JSON.parse(data)); }
+    close() { this.readyState = 3; }
+  };
+  const unsub = usePlayerStore.subscribe((player) => {
+    if (player.isPlaying && !player.suppressLocalAudio) localStarts.push(player.currentTime);
+  });
+  t.after(() => {
+    unsub();
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+    globalThis.WebSocket = original;
+  });
+  ConnectEngine();
+  const receive = (msg) => sockets.at(-1).onmessage({ data: JSON.stringify(msg) });
+  const welcome = (target) => receive({
+    type: "welcome",
+    self_device_id: "web-1",
+    heartbeat_interval_sec: 20,
+    state: {
+      revision: 1,
+      active_device_id: target,
+      devices: [makeDevice("web-1"), ...(target ? [makeDevice(target, { is_active: true })] : [])],
+      playback: { ...emptyPlayback(), updated_at: null, is_playing: target !== null },
+    },
+  });
+  sockets[0].onopen();
+  welcome("speaker");
+  function reconnect() {
+    sockets.at(-1).close();
+    sockets.at(-1).onclose({ code: 1011, reason: "transport interrupted" });
+    assert.equal(useConnectStore.getState().status, "reconnecting");
+    useConnectStore.getState().actions.reconnect();
+    sockets.at(-1).onopen();
+  }
+  return { receive, welcome, reconnect, sent, localStarts, errors };
+}
+
+test("controller reconnect never plays, registers a mirrored queue or claims the speaker before activation", async (t) => {
+  const { receive, welcome, reconnect, sent, localStarts } = await mountConnectController(t);
+  assert.equal(usePlayerStore.getState().isPlaying, true);
+  reconnect();
+  assert.equal(usePlayerStore.getState().suppressLocalAudio, true);
+  assert.deepEqual(sent.map((m) => [m.type, m.take_active, "playback" in m]), [
+    ["register", false, false], ["register", false, false],
+  ]);
+  welcome("speaker");
+  assert.deepEqual(localStarts, []);
+  receive({ type: "activate", from_device_id: "speaker", playback: { ...emptyPlayback(), position_sec: 43 } });
+  assert.deepEqual(localStarts, [43]);
+  assert.equal(usePlayerStore.getState().seekTo, 43);
+  assert.equal(usePlayerStore.getState().remoteBridge, null);
+});
+
+test("losing the target while disconnected unlocks local controls with the mirrored song paused", async (t) => {
+  const { welcome, reconnect, localStarts } = await mountConnectController(t);
+  reconnect();
+  welcome(null);
+  assert.deepEqual(localStarts, []);
+  assert.equal(usePlayerStore.getState().isPlaying, false);
+  assert.equal(usePlayerStore.getState().suppressLocalAudio, false);
+  assert.equal(usePlayerStore.getState().remoteBridge, null);
+  assert.equal(usePlayerStore.getState().seekTo, 25);
+});
+
+test("remote shuffle waits for play acknowledgement and stops if the listener changes target", async (t) => {
+  const { receive, welcome, sent, errors } = await mountConnectController(t);
+  const shuffle = () => usePlayerStore.getState().remoteBridge.playShuffledQueue([makeTrack(3), makeTrack(1)], "List");
+  const commands = () => sent.filter((msg) => msg.type === "command");
+  const ack = async (ok = true) => {
+    receive({
+      type: "command_result", command_id: "cmd", request_id: sent.at(-1).request_id, ok,
+      ...(ok ? {} : { error: "rejected" }),
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  shuffle();
+  assert.deepEqual(commands().map((cmd) => cmd.action), ["play_tracks"]);
+  await ack();
+  assert.deepEqual(commands().map((cmd) => [cmd.action, cmd.target_device_id]), [
+    ["play_tracks", "speaker"], ["set_shuffle", "speaker"],
+  ]);
+  assert.deepEqual(sent.at(-1).payload, { shuffle: true });
+  await ack();
+  shuffle();
+  await ack(false);
+  assert.equal(commands().length, 3);
+  assert.deepEqual(errors, ["rejected"]);
+  shuffle();
+  welcome("other-speaker");
+  await ack();
+  assert.equal(commands().length, 4);
+  assert.match(errors.at(-1), /Zielgerät geändert/);
+});
+
 test("ended Jam state is scoped to its endedCode and never blocks joining a subsequent Jam", () => {
   usePartyStore.getState().setActiveCode("AAA111");
   usePartyStore.getState().markEnded("Die Jam wurde vom Host beendet.", "AAA111");
@@ -727,6 +857,54 @@ test("createCustomServer blocks Next.js lazy duplicate upgrade listener so /api/
       new Promise((resolve) => upstream.close(resolve)),
     ]);
   }
+});
+
+test("the output banner keeps the disconnected target visible, protects transfer and times out private sessions", async (t) => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { compileSource, moduleUrl } = await import("./support/compile.mjs");
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const stubs = moduleUrl(`
+    import { useConnectStore as connect } from "${new URL("../src/store/connect.ts", import.meta.url).href}";
+    export const useConnectStore = selector => selector(connect.getState());
+    export const usePartyStore = selector => selector({active:false});
+    export const useUiModalsStore = {}, toast = {}, api = {};
+    export const usePathname = () => "/", useRouter = () => ({}), useQueryClient = () => ({});
+    export const settings = { private_session_until: null };
+    export const useQuery = ({select}) => ({data:select(settings)});
+    export default function Null() { return null; }
+    export const LockIcon = Null, UsersIcon = Null, DeviceTypeIcon = Null, exitPartySession = Null, partyFailureMessage = Null;
+  `);
+  const { settings } = await import(stubs);
+  const url = await compileSource("src/components/player/ActiveOutputBanner.tsx", {
+    react: import.meta.resolve("react"),
+    "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
+    "next/link": stubs, "next/navigation": stubs, "@tanstack/react-query": stubs,
+    "@/lib/api": stubs, "@/lib/partyExit": stubs, "@/app/party/requests": stubs,
+    "@/lib/privateSession": new URL("../src/lib/privateSession.ts", import.meta.url).href,
+    "@/store/connect": stubs, "@/store/party": stubs, "@/store/uiModals": stubs, "@/store/toast": stubs,
+    "@/components/icons": stubs, "@/components/player/DeviceSelector": stubs,
+  }, "output-banner");
+  const { default: Banner } = await import(url);
+  const render = () => renderToStaticMarkup(createElement(Banner));
+  assert.equal(render(), "");
+  settings.private_session_until = new Date(now + 42 * 60_000).toISOString();
+  assert.match(render(), /Privat · endet in 42 Min./);
+  useConnectStore.setState({
+    enabled: true, deviceId: "web-1", activeDeviceId: "speaker", status: "reconnecting",
+    devices: [makeDevice("speaker", {name: "Wohnzimmer"})],
+  });
+  const disconnected = render();
+  assert.match(disconnected, /Verbinde erneut mit/);
+  assert.match(disconnected, /Wohnzimmer/);
+  assert.match(disconnected, /disabled=""[^>]*>Hier abspielen/);
+  assert.match(disconnected, /Private Sitzung verwalten/);
+  settings.private_session_until = new Date(now).toISOString();
+  useConnectStore.getState().setStatus("connected");
+  const connected = render();
+  assert.match(connected, /Wiedergabe auf/);
+  assert.doesNotMatch(connected, /Private Sitzung|disabled=""/);
 });
 
 test("multiple DeviceSelectorTrigger instances never duplicate dialogs — only single DeviceSelectorHost renders popover", async () => {

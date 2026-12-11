@@ -31,6 +31,8 @@ const imports = {
   "@/components/icons": moduleUrl("export const CompassIcon = () => null; export const ChevronRightIcon = CompassIcon; export const CloseIcon = CompassIcon; export const PauseIcon = CompassIcon; export const PlayIcon = CompassIcon; export const RadioIcon = CompassIcon; export const SpinnerIcon = CompassIcon;"),
   "@/lib/radio": moduleUrl("export const startTrackRadio = async () => {}; export const startTrackListRadio = () => {};"),
   "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (track) => track.artist;"),
+  "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
+  "@/hooks/useAuth": moduleUrl("export const useMe = () => ({data:{id:1,is_approved:true}});"),
   "@/hooks/useLocalJson": moduleUrl("export const useLocalJson = () => [globalThis.__discoverRouteFixture.recent];"),
   "@/store/player": moduleUrl("export const usePlayerStore = (selector) => selector(globalThis.__discoverRouteFixture.player); usePlayerStore.getState = () => globalThis.__discoverRouteFixture.player;"),
 };

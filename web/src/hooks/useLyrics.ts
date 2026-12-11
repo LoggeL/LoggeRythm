@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import { readOfflineLyrics } from "@/lib/offlineLyrics";
 import { useMe } from "@/hooks/useAuth";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { usePlayerStore } from "@/store/player";
 import { findLyricsSuspicion } from "@/lib/lyricsQuality";
 import { lineStartsAt } from "@/lib/poster";
@@ -46,6 +47,8 @@ export interface LyricsData {
   /** Provider source label (e.g. "lrclib", "lrclib-plain", "groq-word-v4"). */
   source: string | null;
   isLoading: boolean;
+  isPaused: boolean;
+  offlineMode: boolean;
   isFetching: boolean;
   isError: boolean;
   error: Error | null;
@@ -81,7 +84,8 @@ export function useLyrics(
   const duration = usePlayerStore((s) => s.duration);
   const { data: me } = useMe();
   const override = useLyricsVariantOverride();
-  const offlineMode = !me?.is_approved || (typeof navigator !== "undefined" && !navigator.onLine);
+  const online = useBrowserOnline();
+  const offlineMode = !me?.is_approved || !online;
   const effectiveDuration =
     options?.duration_sec && options.duration_sec > 0
       ? options.duration_sec
@@ -89,7 +93,7 @@ export function useLyrics(
         ? duration
         : undefined;
 
-  const { data, isLoading, isFetching, isError, error, refetch } = useQuery<LyricsResponse | null>({
+  const { data, isLoading, isPaused, isFetching, isError, error, refetch } = useQuery<LyricsResponse | null>({
     queryKey: ["lyrics", String(trackId), offlineMode ? "offline" : "online"],
     queryFn: async () => {
       if (offlineMode) {
@@ -101,7 +105,10 @@ export function useLyrics(
       });
     },
     enabled: !!trackId,
-    staleTime: 3600_000,
+    // Cache Storage is local. The default online policy would pause this read
+    // before it even reaches the cache. Re-read after a new download or removal.
+    networkMode: offlineMode ? "always" : "online",
+    staleTime: offlineMode ? 0 : 3600_000,
     retry: false,
   });
 
@@ -184,6 +191,8 @@ export function useLyrics(
     instrumental,
     source: activePayload?.source ?? null,
     isLoading,
+    isPaused,
+    offlineMode,
     isFetching,
     isError,
     error,

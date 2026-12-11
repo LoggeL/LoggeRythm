@@ -1902,3 +1902,207 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Singing, lyrics-only and phrase practice share the same audio transport. */
+.studio {
+  --k-subtle: #a7a49e;
+  gap: clamp(.42rem, 1.4dvh, .85rem);
+  min-width: 0;
+}
+.studio .stageMain {
+  position: relative;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: .55rem;
+}
+.studio .hudBar, .studio .console, .studio .inlineAlert { flex-shrink: 0 }
+.studio .hudBar { gap: .55rem; }
+.studio .hudRight { justify-content: flex-end; gap: .5rem; }
+.studio .hudLeft, .studio .hudCenter { flex-wrap: nowrap; gap: .45rem }
+.practiceBtn, .studio .toolBtn[aria-pressed=true] {
+  border-radius: var(--radius-control);
+  background: rgb(214 255 75 / .09);
+  color: var(--k-accent);
+  border: 1px solid rgb(214 255 75 / .32);
+}
+.practiceBtn {
+  display: inline-flex;
+  align-items: center;
+  font-size: .82rem;
+  font-weight: 670;
+  gap: .42rem;
+  padding: .35rem .85rem;
+  min-height: 36px;
+}
+.practiceBtn:not(:disabled):hover, .practiceBtn:focus-visible {
+  border-color: var(--k-accent);
+  background: rgb(214 255 75 / .15);
+}
+.studio button:disabled { cursor: default }
+.studio .practiceBtn:disabled, .recToggleBtn:disabled { opacity: .58 }
+.studio .popover { max-height: calc(100dvh - 11.5rem); overflow-y: auto }
+.studio .popoverAnchor { position: static }
+.studio .popover { top: 3.8rem; right: 1rem }
+.studio .wordSweep {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  background-image: linear-gradient(90deg, var(--k-accent) var(--p, 0%), #c9c6c1 var(--p, 0%));
+}
+.studio .wordBtn { max-width: 100%; overflow-wrap:anywhere; }
+.studio .lyricsBox {
+  container: lyric / size;
+  border-color: transparent;
+  gap: clamp(.38rem, 1dvh, .8rem);
+  background: transparent;
+}
+.studio .countInRow { min-height: .65rem }
+.studio .linePast { color: #a09d96 }
+.studio .lineNext { color: #ccc9c3 }
+.studio .lineActive {
+  font-size: clamp(1.4rem, min(4.3cqw, 18cqh), 3.5rem);
+  line-height: 1.18;
+  max-width: 100%;
+}
+.studio[data-lyrics-only=true] .stageMain { grid-template-rows: minmax(0, 1fr) }
+.studio[data-lyrics-only=true] .lyricsBox {
+  gap: clamp(.65rem, 3dvh, 2rem);
+  background: radial-gradient(ellipse at 50% 70%,rgb(214 255 75 / .05), transparent 70%);
+}
+.studio[data-lyrics-only=true] .lineActive {
+  font-size: clamp(1.9rem, min(6.6cqw, 13cqh), 5.2rem);
+}
+.studio[data-lyrics-only=true] .lineNext { font-size: clamp(1.15rem, 3cqw, 2.4rem) }
+.studio[data-lyrics-only=true] .linePast { font-size: clamp(1rem, 2cqw, 1.5rem) }
+.studio .resultsOverlay { padding: clamp(.45rem, 2vw, 1.35rem); grid-template-rows: minmax(0,1fr) }
+.studio .resultsCard {
+  width: min(36rem, 100%);
+  max-width: 100%;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 1rem;
+  padding: clamp(.9rem, 2vw, 1.6rem);
+}
+.studio .resultsCard > * { flex-shrink: 0; max-width: 100%; }
+.studio .gradeBadge { width: 4.25rem; height: 4.25rem; font-size: 2rem }
+.studio .resultsCard .scoreLabel { overflow-wrap: anywhere; letter-spacing: .05em }
+.studio .resultsCard .statTile { min-width: 0 }
+.studio .resultsCard .statTileValue { font-size: clamp(.95rem, 3.3vw, 1.3rem) }
+.studio .scrubberInput:disabled { cursor: default; opacity: 0 }
+.studio .sliderBlock input[type="range"] {
+  --thumb-scale: 1;
+  height: 1.75rem;
+  background: linear-gradient(var(--k-border), var(--k-border)) center / 100% 4px no-repeat;
+}
+@container lyric (max-height: 225px) {
+  .studio .lineNextFar { display: none }
+}
+@container lyric (max-height: 170px) {
+  .studio .linePast, .studio .countInRow[data-visible=false] { display: none }
+  .studio .lineActive { font-size: clamp(1.1rem, min(4.7cqw,18cqh), 2rem) }
+  .studio .lineNext { font-size: clamp(.9rem, 11cqh, 1.25rem) }
+}
+@container lyric (max-height: 95px) {
+  .studio .lineNext, .studio .countInRow { display: none }
+}
+@media (max-width: 1240px) {
+  .studio .hudRight > .micBtn span, .studio .hudRight > .reviewBtn span,
+  .studio .popoverAnchor > .toolBtn span { display:none }
+  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn {
+    justify-content: center;
+    width: 39px;
+    padding: 0;
+  }
+}
+@media (max-width: 1030px) {
+  .studio .mixerGroup { gap: .45rem; justify-content: center }
+  .studio .sliderLabel { font-size: .6rem; letter-spacing: .04em }
+  .studio .controlsRow { gap: .55rem }
+  .studio .presetBtn { font-size: .68rem; padding: .3rem .45rem }
+  .studio .hudRight .queueBtn span:not(.queueBtnDot), .studio .hudLeft .toolBtn span { display:none }
+  .studio .hudRight .queueBtn { padding: .35rem .55rem }
+  .studio .hudCenter .scoreLabel { letter-spacing: .04em }
+}
+@media (max-width: 855px) {
+  .studio .hudCenter { order: -1; width: 100%; justify-content: center }
+  .studio .hudBar { gap: .42rem; padding-bottom: .48rem }
+  .studio .hudRight, .studio .hudLeft { gap: .35rem }
+  .studio .popover { top: 6rem; right: .6rem; max-height: calc(100dvh - 13rem) }
+  .studio .scoreCluster, .studio .notePill { padding: .25rem .55rem }
+  .studio .controlsRow { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .6rem }
+  .studio .transportGroup { grid-area: 1 / 1 }
+  .studio .mixerGroup { display: contents }
+  .studio .presetGroup { grid-column: 1 / -1; grid-row: 2; justify-self: center }
+  .studio .sliderBlock { justify-content: end }
+  .studio .sliderBlock:last-child { grid-area: 1 / 3 }
+  .studio .sliderBlock:first-child { grid-area: 1 / 2; justify-content: center }
+}
+@media (max-width: 665px) {
+  .studio .controlsRow { display: flex; gap: .5rem; justify-content: space-between }
+  .studio .sliderBlock:first-child { margin-left: 0; flex: 1 }
+  .studio .sliderBlock:last-child { flex: 1; justify-content: center }
+  .studio .presetGroup { order: 4; width: 100%; justify-content: space-around; gap: .1rem }
+  .studio .presetBtn { padding: .36rem .24rem; letter-spacing: -.025em }
+  .studio .sliderBlock input { min-width: 2rem; width: 4.7rem }
+  .studio .sliderBlock { gap: .22rem }
+  .studio .sliderPct { min-width: 2rem; font-size: .67rem }
+  .studio .sliderLabel { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%) }
+  .studio .sliderBlock:first-child::before { content:"Hilfe"; font-size:.75rem; color:var(--k-muted) }
+  .studio .transportGroup { gap: .45rem }
+  .studio .transportGroup .toolBtn { font-size:0; padding:0; width:2.4rem; justify-content:center; gap:0 }
+  .studio .notePill { min-width: 0; flex:1; justify-content:center; font-size: .67rem }
+  .studio .rmsTrack { width: 24px }
+  .studio .hudCenter .scoreLabel { font-size: .56rem }
+  .studio .hudCenter .scoreValue { font-size: .8rem }
+  .studio .scoreCluster { gap: .45rem }
+  .studio .hudBar { gap: .36rem }
+  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn, .studio .hudRight .queueBtn, .studio .hudLeft .toolBtn {
+    width: 36px;
+    justify-content: center;
+    padding: 0;
+  }
+  .studio .recToggleBtn { justify-content: center; padding: .3rem .5rem; font-size: .66rem }
+  .studio .practiceBtn { padding: .35rem .55rem }
+  .studio .lyricsBox { padding: .3rem }
+  .studio .console { gap:.4rem }
+  .studio .resultsCard { gap:.6rem }
+}
+@media (max-width: 430px) {
+  .studio { padding: .55rem; gap:.45rem }
+  .studio .recToggleBtn span:last-child, .studio .hudRight .queueBtnDot { display:none }
+  .studio .recToggleBtn { width: 36px }
+  .studio .hudLeft, .studio .hudRight { gap:.24rem }
+  .studio .notePill { letter-spacing:0; white-space:nowrap; padding:.25rem .3rem }
+  .studio .rmsTrack { display:none }
+}
+@media (max-width: 365px) {
+  .studio .scoreMetric:first-child .scoreLabel, .studio .hudLeft .practiceBtn svg { display: none }
+  .studio .hudLeft, .studio .hudRight { gap:.17rem }
+  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn, .studio .hudRight .queueBtn, .studio .hudLeft .toolBtn, .studio .recToggleBtn { width: 32px }
+  .studio .practiceBtn { padding: .3rem .45rem }
+  .studio .controlsRow { gap: .25rem }
+  .studio .sliderBlock input { width: 3rem }
+  .studio .presetBtn { font-size: .61rem }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .studio { padding: .32rem .55rem; gap: .24rem }
+  .studio .hudBar { flex-wrap: nowrap; padding-bottom: .25rem; gap: .3rem }
+  .studio .hudCenter { width: auto; order:0 }
+  .studio .popover { top: 3rem; max-height: calc(100dvh - 9rem) }
+  .studio .hudCenter .notePill, .studio .hudCenter .scoreLabel, .studio .presetGroup { display:none }
+  .studio .scoreCluster { gap: .3rem }
+  .studio .stageMain { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0,1fr) }
+  .studio[data-lyrics-only=true] .stageMain { grid-template-columns: 1fr }
+  .studio .lyricsBox { padding: .25rem; gap:.3rem }
+  .studio .console { gap:.2rem }
+  .studio .playBtn { width:36px; height:36px }
+  .studio .transportGroup { gap: .4rem }
+  .studio .sliderBlock:first-child { margin-left:0 }
+  .studio .controlsRow { display:flex }
+  .studio .hudRight .recToggleBtn span:last-child { display:none }
+  .studio .recToggleBtn { width: 36px; justify-content: center }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio *, .studio *::before, .studio *::after { animation: none !important; transition: none !important; }
+}

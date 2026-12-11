@@ -19,6 +19,8 @@ export interface PlayerSessionSnapshot {
   origins: QueueOrigin[];
   originalQueue: Track[];
   originalOrigins: QueueOrigin[];
+  /** Position in the live queue of each canonical occurrence. Absent on older v1 snapshots. */
+  originalIndexes?: number[];
   queueContext: string | null;
   index: number;
   currentTime: number;
@@ -50,6 +52,15 @@ export function capturePlayerSession(
   userId: string,
 ): PlayerSessionSnapshot | null {
   if (state.partyBridge || state.remoteBridge) return null;
+  const liveIndexes = new Map(state.queue.map((track, i) => [track, i]));
+  const originalIndexes = state.originalQueue.map((track, i) => {
+    const index = liveIndexes.get(track);
+    if (index === undefined) throw invalid(`"originalQueue" enthält an Position ${i + 1} einen unbekannten Eintrag.`);
+    return index;
+  });
+  if (new Set(originalIndexes).size !== state.queue.length || originalIndexes.length !== state.queue.length) {
+    throw invalid('"originalQueue" muss jeden Eintrag aus "queue" genau einmal enthalten.');
+  }
   return {
     version: PLAYER_SESSION_VERSION,
     userId,
@@ -57,6 +68,7 @@ export function capturePlayerSession(
     origins: state.origins,
     originalQueue: state.originalQueue,
     originalOrigins: state.originalOrigins,
+    originalIndexes,
     queueContext: state.queueContext,
     index: state.index,
     currentTime: state.currentTime,
@@ -86,27 +98,62 @@ function assertOrigins(
 /**
  * `queue` and `originalQueue` are two orders of the same entries, and the queue
  * engine tells entries apart by object identity. JSON writes every entry once
- * per list, so reading has to join the two copies again. Identical entries (the
- * same song queued twice) pair up in order of appearance.
+ * per list, so reading has to join the two copies again. Recorded positions
+ * identify exact occurrences even when repeated tracks have identical metadata.
  */
-function joinOriginalQueue(queue: Track[], originalQueue: Track[]): Track[] {
+function joinOriginalQueue(
+  queue: Track[],
+  origins: QueueOrigin[],
+  originalQueue: Track[],
+  originalOrigins: QueueOrigin[],
+  originalIndexes: unknown,
+): Pick<PlayerSessionSnapshot, "originalQueue" | "originalIndexes"> {
   if (originalQueue.length !== queue.length) {
     throw invalid(`"originalQueue" hat ${originalQueue.length} Titel, "queue" hat ${queue.length}.`);
   }
+  if (originalIndexes !== undefined) {
+    if (
+      !Array.isArray(originalIndexes) ||
+      originalIndexes.length !== queue.length ||
+      new Set(originalIndexes).size !== queue.length ||
+      originalIndexes.some(i => !Number.isInteger(i) || i < 0 || i >= queue.length)
+    ) {
+      throw invalid('"originalQueue" braucht in "originalIndexes" jede Position der Warteschlange genau einmal.');
+    }
+    const joined = originalIndexes.map((i, position) => {
+      if (JSON.stringify(queue[i]) !== JSON.stringify(originalQueue[position])) {
+        throw invalid(`"originalQueue" stimmt an Position ${position + 1} nicht mit "originalIndexes" überein.`);
+      }
+      return queue[i];
+    });
+    return { originalQueue: joined, originalIndexes };
+  }
+
+  // Older v1 snapshots stored just the two lists. Match identical songs by
+  // origin first, since a manual copy can precede its shuffled playlist entry.
+  function contextFirst(values: QueueOrigin[]): number[] {
+    const context: number[] = [];
+    const manual: number[] = [];
+    values.forEach((value, i) => (value === "context" ? context : manual).push(i));
+    return context.concat(manual);
+  }
   const unclaimed = new Map<string, Track[]>();
-  for (const track of queue) {
+  for (const position of contextFirst(origins)) {
+    const track = queue[position];
     const key = JSON.stringify(track);
     const copies = unclaimed.get(key);
     if (copies) copies.push(track);
     else unclaimed.set(key, [track]);
   }
-  return originalQueue.map((track, position) => {
-    const entry = unclaimed.get(JSON.stringify(track))?.shift();
+  const joined = new Array<Track>(originalQueue.length);
+  for (const position of contextFirst(originalOrigins)) {
+    const entry = unclaimed.get(JSON.stringify(originalQueue[position]))?.shift();
     if (!entry) {
       throw invalid(`"originalQueue" enthält an Position ${position + 1} einen Titel, der in "queue" fehlt.`);
     }
-    return entry;
-  });
+    joined[position] = entry;
+  }
+  return { originalQueue: joined };
 }
 
 /** Validates a stored snapshot. Corrupt data throws; it is never repaired or ignored. */
@@ -143,7 +190,7 @@ export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
     userId: raw.userId,
     queue,
     origins,
-    originalQueue: joinOriginalQueue(queue, originalQueue),
+    ...joinOriginalQueue(queue, origins, originalQueue, originalOrigins, raw.originalIndexes),
     originalOrigins,
     queueContext,
     index,

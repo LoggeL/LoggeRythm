@@ -29,6 +29,7 @@ globalThis.window = {
 
 const { usePlayerStore } = await import("../src/store/player.ts");
 const { api } = await import("../src/lib/api.ts");
+const { resolvePlayIdempotencyKey } = await import("../src/store/playHistory.ts");
 const { TRACK_DRAG_MIME, serializeDraggedTrack, parseDraggedTrack } = await import("../src/lib/trackDrag.ts");
 const {
   isCommandQuery,
@@ -51,7 +52,7 @@ const sideEffectsUrl = await compileSource(
   "src/components/player/usePlayerSideEffects.ts",
   {
     react: import.meta.resolve("react"),
-    "@tanstack/react-query": moduleUrl("export const useQuery = () => ({ data: undefined, isError: false, error: null });"),
+    "@tanstack/react-query": moduleUrl("export const useQuery = () => ({ data: undefined, isError: false, error: null }); export const useQueryClient = () => ({});"),
     "@/store/player": moduleUrl("export const usePlayerStore = () => null; export const currentTrack = () => null;"),
     "@/lib/autoRadio": moduleUrl(
       "export const AUTO_RADIO_BATCH_SIZE = 5; export const pickAutoRadioBatch = () => []; export const selectAutoRadioSeed = () => null; export const shouldFetchAutoRadio = () => false; export const stampAutoRadioTracks = (t) => t;",
@@ -59,7 +60,8 @@ const sideEffectsUrl = await compileSource(
     "@/store/connect": moduleUrl("export const useConnectStore = { getState: () => ({}) };"),
     "@/store/uiModals": moduleUrl("export const useUiModalsStore = { getState: () => ({}) };"),
     "@/store/addToPlaylist": moduleUrl("export const openAddToPlaylist = () => {};"),
-    "@/store/playerSession": moduleUrl("export const PLAYER_SESSION_KEY = 'k'; export const capturePlayerSession = () => null; export const parsePlayerSession = (v) => v; export const restoredPlayerState = () => ({});"),
+    "@/store/accountSession": moduleUrl("export const savePlayerSession = () => {};"),
+    "@/store/playHistory": moduleUrl("export const createPlayRecorder = () => () => {};"),
     "@/lib/api": moduleUrl("export const api = {};"),
     "@/lib/playbackClock": moduleUrl("export const readLivePlaybackClock = () => null;"),
     "@/hooks/useAuth": moduleUrl("export const useMe = () => ({ data: null });"),
@@ -71,7 +73,7 @@ const sideEffectsUrl = await compileSource(
   },
   "usePlayerSideEffects",
 );
-const { buildMediaPositionState, resolvePlayIdempotencyKey } = await import(sideEffectsUrl);
+const { buildMediaPositionState } = await import(sideEffectsUrl);
 
 const track = (id, title = `Track ${id}`) => ({
   id: String(id),

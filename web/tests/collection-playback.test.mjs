@@ -19,6 +19,17 @@ test("a same-named collection with other tracks is not the one playing", () => {
   assert.equal(isCollectionQueue(player(album), "Weezer", []), false);
 });
 
+test("appending Auto-Radio keeps the collection pause control with both manual and suggested songs", () => {
+  const suggestion = { ...track(77), auto_radio_for: "Song 3" };
+  const queue = [...album, track(99), suggestion];
+  const origins = ["context", "context", "context", "manual", "context"];
+  for (const index of [1, 3, 4]) {
+    assert.equal(isCollectionQueue(player(queue, origins, "Weezer", index), "Weezer", album), true);
+  }
+  assert.equal(isCollectionQueue(player([suggestion]), "Weezer", album), false);
+  assert.equal(isCollectionQueue(player([...album, track(78), suggestion]), "Weezer", album), false);
+});
+
 test("manually queued extras do not disown the collection, but a foreign label or idle player does", () => {
   const withExtra = player([track(1), track(99), track(2)], ["context", "manual", "context"]);
   assert.equal(isCollectionQueue(withExtra, "Weezer", album), true);

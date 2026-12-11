@@ -21,10 +21,12 @@ import {
 import { usePartyStore } from "@/store/party";
 import { usePlayerStore, type RemotePlaybackBridge, type RepeatMode } from "@/store/player";
 import { toast } from "@/store/toast";
-import type { ConnectCommandAction } from "@/types";
+import type { ConnectCommandAction, Track } from "@/types";
 
 const HEARTBEAT_PUBLISH_MS = 4000;
 const VOLUME_DEBOUNCE_MS = 150;
+
+type RemoteCommand = { action: ConnectCommandAction; payload?: Record<string, unknown> };
 
 /**
  * Pure helper exported for unit testing: builds a RemotePlaybackBridge that
@@ -35,9 +37,14 @@ const VOLUME_DEBOUNCE_MS = 150;
 export function createConnectRemoteBridge(
   dispatch: (action: ConnectCommandAction, payload?: Record<string, unknown>) => void,
   onVolumeUnsupported?: (deviceName: string) => void,
+  dispatchSequence?: (commands: readonly RemoteCommand[]) => void,
 ): RemotePlaybackBridge {
   const guardRemoteVolume = (): boolean => {
     const connect = useConnectStore.getState();
+    if (connect.status !== "connected") {
+      toast.error("Die Lautstärke kann erst nach dem Wiederverbinden geändert werden.");
+      return false;
+    }
     if (canControlActiveVolume(connect)) return true;
     const remote = activeRemoteDevice(connect);
     const name = remote?.name ?? "dem Zielgerät";
@@ -46,21 +53,24 @@ export function createConnectRemoteBridge(
     return false;
   };
 
+  const playTracksPayload = (tracks: Track[], startIndex: number, context?: string) => ({
+    tracks: tracks.map(normalizeConnectTrack),
+    start_index: Math.max(0, Math.min(startIndex, tracks.length - 1)),
+    queue_context: context ?? null,
+    origins: tracks.map(() => "context"),
+  });
+
   return {
-    playTrack: (track) =>
-      dispatch("play_tracks", {
-        tracks: [normalizeConnectTrack(track)],
-        start_index: 0,
-        queue_context: null,
-        origins: ["context"],
-      }),
+    playTrack: (track) => dispatch("play_tracks", playTracksPayload([track], 0)),
     playQueue: (tracks, startIndex = 0, context) =>
-      dispatch("play_tracks", {
-        tracks: tracks.map(normalizeConnectTrack),
-        start_index: Math.max(0, Math.min(startIndex, tracks.length - 1)),
-        queue_context: context ?? null,
-        origins: tracks.map(() => "context"),
-      }),
+      dispatch("play_tracks", playTracksPayload(tracks, startIndex, context)),
+    playShuffledQueue: (tracks, context) => {
+      if (!dispatchSequence) throw new Error("Connect kann die Zufallswiedergabe ohne Befehlsbestätigung nicht starten.");
+      dispatchSequence([
+        { action: "play_tracks", payload: playTracksPayload(tracks, 0, context) },
+        { action: "set_shuffle", payload: { shuffle: true } },
+      ]);
+    },
     addToQueue: (track) => dispatch("queue_add", { track: normalizeConnectTrack(track) }),
     playNext: (track) => dispatch("queue_play_next", { track: normalizeConnectTrack(track) }),
     removeFromQueue: (index) => dispatch("queue_remove", { index }),
@@ -97,6 +107,63 @@ export function createConnectRemoteBridge(
       dispatch("set_repeat", { repeat: nextRepeat });
     },
   };
+}
+
+/** Keep a multi-step command on the device the listener actually selected. */
+async function sendToCurrentDevice(commands: readonly RemoteCommand[]) {
+  const { activeDeviceId, actions } = useConnectStore.getState();
+  const bridge = usePlayerStore.getState().remoteBridge;
+  if (!activeDeviceId || !actions || !bridge) {
+    throw new Error("Connect ist nicht mit dem Zielgerät verbunden.");
+  }
+  for (const { action, payload } of commands) {
+    const current = useConnectStore.getState();
+    if (!isControllingRemoteDevice(current)) {
+      throw new Error("Connect ist nicht mit dem Zielgerät verbunden.");
+    }
+    if (
+      current.actions !== actions ||
+      current.activeDeviceId !== activeDeviceId ||
+      usePlayerStore.getState().remoteBridge !== bridge
+    ) {
+      throw new Error("Der Connect-Befehl wurde abgebrochen, weil sich das Zielgerät geändert hat.");
+    }
+    await actions.sendCommand(action, payload, activeDeviceId);
+  }
+}
+
+function buildRemoteBridge() {
+  const dispatchSequence = (commands: readonly RemoteCommand[]) => {
+    void sendToCurrentDevice(commands).catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error));
+    });
+  };
+  return createConnectRemoteBridge(
+    (action, payload) => dispatchSequence([{ action, payload }]),
+    undefined,
+    dispatchSequence,
+  );
+}
+
+/**
+ * Losing a remote owner is not a transfer. Drop the mirrored play intent in
+ * the same store update that unlocks the decks. Only an explicit activate
+ * frame may start local playback as part of a Connect handoff.
+ */
+function releaseRemoteBridge() {
+  const player = usePlayerStore.getState();
+  if (!player.remoteBridge) return;
+  const party = usePartyStore.getState();
+  if (party.active && !party.detached) {
+    player.setRemoteBridge(null);
+    return;
+  }
+  usePlayerStore.setState({
+    remoteBridge: null,
+    suppressLocalAudio: false,
+    isPlaying: false,
+    seekTo: player.index >= 0 ? player.currentTime : null,
+  });
 }
 
 /** True when this browser is actively following someone else's Jam (must never claim personal Connect active). */
@@ -178,14 +245,7 @@ export default function ConnectEngine() {
       } else {
         useConnectStore.getState().setStatus("disabled", null);
       }
-      const player = usePlayerStore.getState();
-      if (player.remoteBridge) {
-        player.setRemoteBridge(null);
-        const party = usePartyStore.getState();
-        if (!(party.active && !party.detached)) {
-          player.setSuppressLocalAudio(false);
-        }
-      }
+      releaseRemoteBridge();
       return;
     }
 
@@ -199,7 +259,9 @@ export default function ConnectEngine() {
       if (isNonHostJamFollower(usePartyStore.getState())) return;
       const connect = useConnectStore.getState();
       if (!claimActive && connect.activeDeviceId !== connect.deviceId) return;
-      const snapshot = buildConnectPlaybackSnapshot(usePlayerStore.getState());
+      const player = usePlayerStore.getState();
+      if (player.remoteBridge || player.suppressLocalAudio) return;
+      const snapshot = buildConnectPlaybackSnapshot(player);
       try {
         sock.send({
           type: "playback_state",
@@ -229,14 +291,6 @@ export default function ConnectEngine() {
         `Connect-Befehl "${action}"`,
       );
     };
-
-    const runRemoteCommand = (action: ConnectCommandAction, payload?: Record<string, unknown>) => {
-      void sendCommand(action, payload).catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : String(error));
-      });
-    };
-
-    const buildRemoteBridge = () => createConnectRemoteBridge(runRemoteCommand);
 
     const syncRemoteBridgeFromState = () => {
       const connect = useConnectStore.getState();
@@ -268,8 +322,7 @@ export default function ConnectEngine() {
           );
         });
       } else {
-        if (player.remoteBridge) player.setRemoteBridge(null);
-        if (player.suppressLocalAudio) player.setSuppressLocalAudio(false);
+        runWhileApplyingRemote(releaseRemoteBridge);
       }
     };
 
@@ -395,13 +448,9 @@ export default function ConnectEngine() {
         const connect = useConnectStore.getState();
         const player = usePlayerStore.getState();
         const party = usePartyStore.getState();
-        const jamFollower = isNonHostJamFollower(party);
-        const playingLocally =
-          !jamFollower &&
-          player.isPlaying &&
-          player.index >= 0 &&
-          !player.suppressLocalAudio &&
-          !player.remoteBridge;
+        // Even a paused snapshot can claim an idle room. Never register
+        // another device's queue as this browser's session on reconnect.
+        const ownsQueue = !isNonHostJamFollower(party) && !player.suppressLocalAudio && !player.remoteBridge;
         return {
           type: "register",
           device_id: connect.deviceId,
@@ -411,27 +460,19 @@ export default function ConnectEngine() {
           volume: player.volume,
           muted: player.muted,
           party_code: party.active ? party.code : null,
-          take_active: playingLocally,
-          ...(!jamFollower && player.queue.length > 0
+          take_active: ownsQueue && player.isPlaying && player.index >= 0,
+          ...(ownsQueue && player.queue.length > 0
             ? { playback: buildConnectPlaybackSnapshot(player) }
             : {}),
         };
       },
       onMessage: handleServerMessage,
       onStatusChange: (nextStatus, err) => {
+        // Keep the mirror suppressed until the next authoritative state,
+        // explicit activation, or Connect shutdown.
         useConnectStore.getState().setStatus(nextStatus, err);
         if (nextStatus === "error" && err) {
           toast.error(err);
-        }
-        if (nextStatus !== "connected") {
-          const player = usePlayerStore.getState();
-          if (player.remoteBridge) {
-            player.setRemoteBridge(null);
-            const party = usePartyStore.getState();
-            if (!(party.active && !party.detached)) {
-              player.setSuppressLocalAudio(false);
-            }
-          }
         }
       },
     });
@@ -516,16 +557,9 @@ export default function ConnectEngine() {
       socket.dispose();
       if (socketRef.current === socket) socketRef.current = null;
       useConnectStore.getState().setActions(null);
-      const player = usePlayerStore.getState();
-      if (player.remoteBridge) {
-        player.setRemoteBridge(null);
-        const party = usePartyStore.getState();
-        if (!(party.active && !party.detached)) {
-          player.setSuppressLocalAudio(false);
-        }
-      }
+      releaseRemoteBridge();
     };
-  }, [me?.is_approved, enabled]);
+  }, [me?.id, me?.is_approved, enabled]);
 
   // Periodic playhead heartbeat while THIS browser is the active Connect playback device.
   useEffect(() => {
@@ -585,13 +619,7 @@ export default function ConnectEngine() {
     if (isControllingRemoteDevice(connect) && connect.playback && !player.remoteBridge) {
       const sock = socketRef.current;
       if (!sock?.isOpen()) return;
-      player.setRemoteBridge(
-        createConnectRemoteBridge((action, payload) => {
-          void connect.actions?.sendCommand(action, payload).catch((error: unknown) => {
-            toast.error(error instanceof Error ? error.message : String(error));
-          });
-        }),
-      );
+      player.setRemoteBridge(buildRemoteBridge());
       player.setSuppressLocalAudio(true);
       runWhileApplyingRemote(() => {
         const pos = interpolatedPositionSec(

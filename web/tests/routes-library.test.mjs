@@ -43,6 +43,7 @@ const stubs = {
   "@/hooks/useFollows": moduleUrl(
     `export const useFollowing = (enabled) => {globalThis.__libraryRouteFixture.enabled.following = enabled; return globalThis.__libraryRouteFixture.following;};`,
   ),
+  "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
   "@/hooks/useLocalJson": moduleUrl(
     `export const useLocalJson = () => [globalThis.__libraryRouteFixture.recent, () => {}];`,
   ),

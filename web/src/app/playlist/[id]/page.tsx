@@ -19,7 +19,7 @@ import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { MusicNoteIcon } from "@/components/icons";
 import ListFilter, { NoFilterMatch } from "@/app/library/_tabs/ListFilter";
 import { matchesTrackFilter } from "@/app/library/_tabs/filter";
-import type { Playlist, PlaylistCollaboratorUser, PlaylistTrack } from "@/types";
+import type { Playlist, PlaylistCollaboratorUser } from "@/types";
 import CollectionHero from "../_components/CollectionHero";
 import CollectionPageState from "../_components/CollectionPageState";
 import CollectionTracks from "../_components/CollectionTracks";
@@ -38,9 +38,16 @@ import SortableTracks from "../_components/SortableTracks";
 import { tracksSummary } from "../_components/collectionMeta";
 import { usePlaylistCoverUpload } from "../_components/usePlaylistSettings";
 
-type PlaylistSortKey = "custom" | "title" | "artist" | "duration" | "contributor";
+const SORT_LABELS = {
+  custom: "Manuell",
+  title: "Titel A–Z",
+  artist: "Künstler A–Z",
+  duration: "Dauer",
+  contributor: "Mitglied",
+};
+type PlaylistSortKey = keyof typeof SORT_LABELS;
 
-function sortPlaylistTracks(tracks: PlaylistTrack[], sort: PlaylistSortKey): PlaylistTrack[] {
+function sortPlaylistTracks(tracks: Playlist["tracks"], sort: PlaylistSortKey): Playlist["tracks"] {
   if (sort === "custom") return tracks;
   const copy = [...tracks];
   if (sort === "title") return copy.sort((a, b) => a.title.localeCompare(b.title, "de"));
@@ -109,7 +116,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
   const showAttribution =
     hasCollaborationContext || hasExternalContributorTrack;
 
-  const isFiltered = filterTerm.trim().length > 0;
+  const isFiltered = tracks.length > 0 && filterTerm.trim().length > 0;
   const displayedTracks = useMemo(() => {
     const filtered = isFiltered
       ? tracks.filter((track) =>
@@ -122,6 +129,13 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
       : tracks;
     return sortPlaylistTracks(filtered, sort);
   }, [tracks, filterTerm, isFiltered, sort]);
+  // Avoid publishing a private search term in the queue context. The same
+  // context is used by row play, shuffle, and the collection play/pause button.
+  const playbackContext = [
+    playlist.name,
+    ...(isFiltered ? [`${displayedTracks.length} Treffer`] : []),
+    ...(sort !== "custom" ? [SORT_LABELS[sort]] : []),
+  ].join(" · ");
   const reorderEnabled = canEditTracks && !isFiltered && sort === "custom";
   const existingTrackIds = useMemo(
     () => new Set(tracks.map((track) => String(track.id))),
@@ -141,25 +155,16 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
   }
 
   function moveTrack(from: number, to: number) {
-    const allHaveEntryIds = tracks.every(
-      (track) => typeof track.playlist_entry_id === "number",
-    );
-    if (allHaveEntryIds) {
-      const entryIds = tracks.map((track) => track.playlist_entry_id as number);
-      const [moved] = entryIds.splice(from, 1);
-      entryIds.splice(to, 0, moved);
-      reorder.mutate({ id, entryIds });
-      return;
-    }
-    const ids = tracks.map((track) => String(track.id));
-    const [moved] = ids.splice(from, 1);
-    ids.splice(to, 0, moved);
-    reorder.mutate({ id, deezerIds: ids });
+    const entryIds = tracks.map((track) => track.playlist_entry_id);
+    const [moved] = entryIds.splice(from, 1);
+    entryIds.splice(to, 0, moved);
+    reorder.mutate({ id, revision: playlist.revision, entryIds });
   }
 
   return (
     <>
       <CollectionHero
+        compact
         eyebrow={playlistHeroEyebrow(playlist)}
         title={playlist.name}
         description={playlist.description}
@@ -201,7 +206,11 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
                 </span>
               </>
             )}
-            <span>{tracksSummary(tracks)}</span>
+            <span aria-live="polite">
+              {isFiltered
+                ? `${displayedTracks.length} von ${tracks.length} ${tracks.length === 1 ? "Titel" : "Titeln"}`
+                : tracksSummary(tracks)}
+            </span>
           </span>
         }
         artwork={<PlaylistCover src={playlist.cover_url} editable={isOwner} uploading={cover.uploading} inputRef={coverInput} onUpload={(file) => void cover.upload(file)} />}
@@ -209,6 +218,9 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
           <PlaylistActions
             id={id}
             playlist={playlist}
+            displayedTracks={displayedTracks}
+            playbackContext={playbackContext}
+            filtered={isFiltered}
             coverUploading={cover.uploading}
             onEdit={() => setDialog("edit")}
             onPickCover={pickCover}
@@ -245,22 +257,20 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
             label="In dieser Playlist suchen"
-            placeholder="Nach Titel oder Interpret suchen…"
+            placeholder="Titel filtern"
             value={filterTerm}
             onChange={setFilterTerm}
-            className="flex-1 sm:max-w-72"
+            className="min-w-[9rem] flex-1 sm:max-w-72"
           />
           <select
             aria-label="Playlist sortieren"
             value={sort}
             onChange={(event) => setSort(event.target.value as PlaylistSortKey)}
-            className="field-input w-auto shrink-0 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-10"
+            className="field-input w-auto shrink-0 rounded-full py-2 pl-3 pr-2 text-xs font-semibold sm:min-h-10"
           >
-            <option value="custom">Eigene Reihenfolge</option>
-            <option value="title">Titel A–Z</option>
-            <option value="artist">Künstler A–Z</option>
-            <option value="duration">Dauer</option>
-            {showAttribution && <option value="contributor">Hinzugefügt von</option>}
+            {Object.entries(SORT_LABELS).map(([key, label]) =>
+              key !== "contributor" || showAttribution ? <option key={key} value={key}>{label}</option> : null,
+            )}
           </select>
           {canEditTracks && (isFiltered || sort !== "custom") && (
             <button
@@ -301,13 +311,13 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
         ) : (
           <SortableTracks
             tracks={displayedTracks}
-            onPlay={(index) => playQueue(displayedTracks, index, playlist.name)}
+            onPlay={(index) => playQueue(displayedTracks, index, playbackContext)}
             onRemove={
               canEditTracks
                 ? (track) =>
                     removeTrack.mutate({
                       id,
-                      deezerId: String(track.id),
+                      revision: playlist.revision,
                       entryId: track.playlist_entry_id,
                     })
                 : undefined
@@ -347,7 +357,7 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
       {dialog === "deduplicate" && (
         <DeduplicatePlaylistDialog
           id={id}
-          name={playlist.name}
+          playlist={playlist}
           onClose={() => setDialog(null)}
         />
       )}

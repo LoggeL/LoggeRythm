@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import {
   AUTO_RADIO_BATCH_SIZE,
@@ -13,71 +13,21 @@ import {
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
-import {
-  PLAYER_SESSION_KEY,
-  capturePlayerSession,
-  parsePlayerSession,
-  restoredPlayerState,
-} from "@/store/playerSession";
+import { savePlayerSession } from "@/store/accountSession";
+import { createPlayRecorder } from "@/store/playHistory";
 import { api } from "@/lib/api";
 import { readLivePlaybackClock } from "@/lib/playbackClock";
 import { useMe } from "@/hooks/useAuth";
 import { useLikedTrack, useToggleLike } from "@/hooks/useLibrary";
-import { readLocalJsonSnapshot, writeLocalJsonValue } from "@/hooks/useLocalJson";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { toast } from "@/store/toast";
 
 const APP_TITLE = "LoggeRythm";
 
-// A session is brought back once per page load; a later remount of the player
-// (sign-out and sign-in without a reload) must not overwrite the live queue.
-let playerSessionRestored = false;
-// The restored entry was already counted as a play before the reload.
-let restoredTrackId: string | null = null;
-
-function removePlayerSession(): void {
-  try {
-    window.localStorage.removeItem(PLAYER_SESSION_KEY);
-  } catch (cause) {
-    throw new Error(
-      `Lokale Daten "${PLAYER_SESSION_KEY}" konnten nicht entfernt werden: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
-    );
-  }
-}
-
-function savePlayerSession(userId: string): void {
-  const snapshot = capturePlayerSession(usePlayerStore.getState(), userId);
-  if (snapshot) writeLocalJsonValue(PLAYER_SESSION_KEY, snapshot);
-  else removePlayerSession();
-}
-
-function restorePlayerSession(userId: string): void {
-  const stored = readLocalJsonSnapshot<unknown>(PLAYER_SESSION_KEY, null);
-  if (stored === null) return;
-  const snapshot = parsePlayerSession(stored);
-  if (snapshot.userId !== userId) {
-    removePlayerSession();
-    return;
-  }
-  const live = usePlayerStore.getState();
-  if (live.partyBridge || live.queue.length > 0) return;
-  restoredTrackId = snapshot.index >= 0 ? snapshot.queue[snapshot.index].id : null;
-  usePlayerStore.setState((state) => ({
-    ...restoredPlayerState(snapshot),
-    radioSession: state.radioSession + 1,
-  }));
-}
-
 function usePlayerSession() {
-  const { data: me } = useMe();
-  const userId = me ? String(me.id) : null;
+  const userId = usePlayerStore((state) => state.accountId);
   useEffect(() => {
     if (userId === null) return;
-    if (!playerSessionRestored) {
-      playerSessionRestored = true;
-      restorePlayerSession(userId);
-    }
     const save = () => savePlayerSession(userId);
     const saveWhenHidden = () => {
       if (document.visibilityState === "hidden") save();
@@ -89,61 +39,6 @@ function usePlayerSession() {
       document.removeEventListener("visibilitychange", saveWhenHidden);
     };
   }, [userId]);
-}
-
-/**
- * Keep a stable per-play-occurrence Idempotency-Key across retries so a
- * timed-out `POST /api/me/plays` never double-counts when retried.
- */
-export function resolvePlayIdempotencyKey(
-  existing: { occurrence: string; key: string } | null,
-  occurrence: string,
-  createKey: () => string,
-): { occurrence: string; key: string } {
-  if (existing && existing.occurrence === occurrence) return existing;
-  return { occurrence, key: createKey() };
-}
-
-function generateIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `play-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/** Record a play once per (new) track for approved, logged-in users playing locally. */
-function usePlayRecorder() {
-  const track = usePlayerStore(currentTrack);
-  const index = usePlayerStore((s) => s.index);
-  const suppressLocalAudio = usePlayerStore((s) => s.suppressLocalAudio);
-  const { data: me } = useMe();
-  const recorded = useRef<string | null>(null);
-  const pendingKey = useRef<{ occurrence: string; key: string } | null>(null);
-  const trackId = track?.id ?? null;
-  const occurrence = trackId !== null ? `${index}:${trackId}` : null;
-  useEffect(() => {
-    if (suppressLocalAudio || !track || !trackId || !occurrence || !me?.is_approved) return;
-    if (recorded.current === occurrence) return;
-    recorded.current = occurrence;
-    const alreadyCounted = restoredTrackId === trackId;
-    restoredTrackId = null;
-    if (alreadyCounted) {
-      pendingKey.current = null;
-      return;
-    }
-    const keyEntry = resolvePlayIdempotencyKey(pendingKey.current, occurrence, generateIdempotencyKey);
-    pendingKey.current = keyEntry;
-    api.recordPlay(track, keyEntry.key)
-      .then(() => {
-        if (pendingKey.current?.occurrence === occurrence) {
-          pendingKey.current = null;
-        }
-      })
-      .catch((error: unknown) => {
-        if (recorded.current === occurrence) recorded.current = null;
-        toast.error(`Hörverlauf konnte nicht gespeichert werden: ${error instanceof Error ? error.message : String(error)}`);
-      });
-  }, [suppressLocalAudio, trackId, occurrence, track, me?.is_approved]);
 }
 
 /** Reflect the current song in the browser tab title. */
@@ -643,9 +538,11 @@ function useNowPlayingBridge() {
 }
 
 /** Everything the player does besides driving the audio decks. */
-export function usePlayerSideEffects(offlineOnly = false): void {
+export function usePlayerSideEffects(offlineOnly = false) {
+  const client = useQueryClient();
+  // AppShell remounts this engine on an identity change.
+  const [recordPlay] = useState(() => createPlayRecorder(client));
   usePlayerSession();
-  usePlayRecorder();
   useTabTitle();
   useAutoRadio(offlineOnly);
   useMediaSession();
@@ -653,4 +550,5 @@ export function usePlayerSideEffects(offlineOnly = false): void {
   useLikeCurrentTrackShortcut();
   usePlayerShortcuts();
   useNowPlayingBridge();
+  return recordPlay;
 }

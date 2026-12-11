@@ -8,7 +8,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import { PLAYLIST_FOLDERS_KEY } from "@/hooks/usePlaylistFolders";
+import { usePlaylistFoldersKey } from "@/hooks/usePlaylistFolders";
 import { api } from "@/lib/api";
 import { withoutPlaylist } from "@/lib/playlistFolders";
 import {
@@ -23,7 +23,6 @@ import type {
   PlaylistSummary,
   PlaylistFolder,
   Playlist,
-  PlaylistTrack,
   PlaylistIncomingInvitation,
   PlaylistInviteCandidate,
   PlaylistJoinResult,
@@ -166,16 +165,17 @@ export function useUpdatePlaylist() {
 }
 
 /** The playlist left the library: drop it from the cached folders before they refetch. */
-function detachFromFolders(qc: QueryClient, id: string) {
+function detachFromFolders(qc: QueryClient, id: string, key: ReturnType<typeof usePlaylistFoldersKey>) {
   const playlistId = Number(id);
-  qc.setQueryData<PlaylistFolder[]>(PLAYLIST_FOLDERS_KEY, (folders) =>
+  qc.setQueryData<PlaylistFolder[]>(key, (folders) =>
     folders === undefined ? undefined : withoutPlaylist(folders, playlistId),
   );
-  qc.invalidateQueries({ queryKey: PLAYLIST_FOLDERS_KEY });
+  qc.invalidateQueries({ queryKey: key });
 }
 
 export function useDeletePlaylist() {
   const qc = useQueryClient();
+  const foldersKey = usePlaylistFoldersKey();
   return useMutation({
     mutationFn: (id: string) => api.deletePlaylist(id),
     onSuccess: (_data, id) => {
@@ -183,7 +183,7 @@ export function useDeletePlaylist() {
       qc.removeQueries({ queryKey: ["playlist-invitations", id] });
       qc.removeQueries({ queryKey: ["playlist-invite-candidates", id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
-      detachFromFolders(qc, id);
+      detachFromFolders(qc, id, foldersKey);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success("Playlist gelöscht.");
     },
@@ -214,40 +214,43 @@ export function useAddToPlaylist() {
   });
 }
 
+interface PlaylistEdit {
+  id: string;
+  revision: number;
+}
+
+async function editPlaylistTracks(
+  qc: QueryClient,
+  { id, revision }: PlaylistEdit,
+  edit: (tracks: Playlist["tracks"]) => Playlist["tracks"],
+) {
+  const key = ["playlist", id];
+  await qc.cancelQueries({ queryKey: key });
+  const prev = qc.getQueryData<Playlist>(key);
+  if (!prev || prev.revision !== revision) {
+    throw new Error("Die Playlist hat sich geändert. Bitte versuche es erneut.");
+  }
+  const updated = qc.setQueryData<Playlist>(key, { ...prev, tracks: edit(prev.tracks) });
+  return () => {
+    // Don't overwrite a newer live edit or resurrect a signed-out user's cache.
+    if (qc.getQueryData(key) === updated) qc.setQueryData(key, prev);
+  };
+}
+
 export function useRemoveFromPlaylist() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      deezerId,
-      entryId,
-    }: {
-      id: string;
-      deezerId: string;
-      entryId?: number;
-    }) =>
-      entryId !== undefined
-        ? api.removePlaylistEntry(id, entryId)
-        : api.removeFromPlaylist(id, deezerId),
-    onMutate: async ({ id, deezerId, entryId }) => {
-      await qc.cancelQueries({ queryKey: ["playlist", id] });
-      const prev = qc.getQueryData<Playlist>(["playlist", id]);
-      qc.setQueryData<Playlist>(["playlist", id], (old) =>
-        old
-          ? {
-              ...old,
-              tracks: old.tracks.filter((t) =>
-                entryId !== undefined
-                  ? t.playlist_entry_id !== entryId
-                  : String(t.id) !== deezerId,
-              ),
-            }
-          : old,
-      );
-      return { prev };
-    },
-    onError: (err, vars, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["playlist", vars.id], ctx.prev);
+    mutationFn: ({ id, entryId, revision }: PlaylistEdit & { entryId: number }) =>
+      api.removePlaylistEntry(id, entryId, revision),
+    onMutate: (vars) => editPlaylistTracks(qc, vars, (tracks) => {
+      const remaining = tracks.filter((t) => t.playlist_entry_id !== vars.entryId);
+      if (!Number.isSafeInteger(vars.entryId) || remaining.length !== tracks.length - 1) {
+        throw new Error("Der gewählte Playlist-Eintrag fehlt oder ist nicht eindeutig.");
+      }
+      return remaining;
+    }),
+    onError: (err, _vars, rollback) => {
+      rollback?.();
       toast.error(`Entfernen fehlgeschlagen: ${errorMessage(err)}`);
     },
     onSettled: (_data, _err, vars) => {
@@ -260,52 +263,21 @@ export function useRemoveFromPlaylist() {
 export function useReorderPlaylist() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      deezerIds,
-      entryIds,
-    }: {
-      id: string;
-      deezerIds?: string[];
-      entryIds?: number[];
-    }) => {
-      if (entryIds !== undefined) {
-        return api.reorderPlaylistEntries(id, entryIds);
+    mutationFn: ({ id, entryIds, revision }: PlaylistEdit & { entryIds: number[] }) =>
+      api.reorderPlaylistEntries(id, entryIds, revision),
+    onMutate: (vars) => editPlaylistTracks(qc, vars, (tracks) => {
+      const byEntryId = new Map(tracks.map((t) => [t.playlist_entry_id, t]));
+      if (vars.entryIds.length !== tracks.length || new Set(vars.entryIds).size !== tracks.length) {
+        throw new Error("Die neue Reihenfolge enthält nicht alle Playlist-Einträge genau einmal.");
       }
-      if (deezerIds !== undefined) {
-        return api.reorderPlaylistTracks(id, deezerIds);
-      }
-      throw new Error("Sortierung erfordert entweder entryIds oder deezerIds.");
-    },
-    onMutate: async ({ id, deezerIds, entryIds }) => {
-      await qc.cancelQueries({ queryKey: ["playlist", id] });
-      const prev = qc.getQueryData<Playlist>(["playlist", id]);
-      qc.setQueryData<Playlist>(["playlist", id], (old) => {
-        if (!old) return old;
-        if (entryIds !== undefined) {
-          const byEntryId = new Map(
-            old.tracks
-              .filter((t) => t.playlist_entry_id !== undefined)
-              .map((t) => [t.playlist_entry_id as number, t]),
-          );
-          const tracks = entryIds
-            .map((entryId) => byEntryId.get(entryId))
-            .filter((t): t is PlaylistTrack => !!t);
-          return tracks.length === old.tracks.length ? { ...old, tracks } : old;
-        }
-        if (deezerIds !== undefined) {
-          const byId = new Map(old.tracks.map((t) => [String(t.id), t]));
-          const tracks = deezerIds
-            .map((d) => byId.get(d))
-            .filter((t): t is PlaylistTrack => !!t);
-          return { ...old, tracks };
-        }
-        return old;
+      return vars.entryIds.map((id) => {
+        const track = byEntryId.get(id);
+        if (!Number.isSafeInteger(id) || !track) throw new Error(`Playlist-Eintrag ${id} fehlt.`);
+        return track;
       });
-      return { prev };
-    },
-    onError: (err, vars, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["playlist", vars.id], ctx.prev);
+    }),
+    onError: (err, _vars, rollback) => {
+      rollback?.();
       toast.error(`Sortieren fehlgeschlagen: ${errorMessage(err)}`);
     },
     onSettled: (_data, _err, vars) => {
@@ -410,12 +382,13 @@ export function useRemovePlaylistCollaborator(id: string) {
 
 export function useLeavePlaylist() {
   const qc = useQueryClient();
+  const foldersKey = usePlaylistFoldersKey();
   return useMutation<void, Error, string>({
     mutationFn: (id) => api.leavePlaylist(id),
     onSuccess: (_data, id) => {
       qc.removeQueries({ queryKey: ["playlist", id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
-      detachFromFolders(qc, id);
+      detachFromFolders(qc, id, foldersKey);
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success("Playlist verlassen.");
     },

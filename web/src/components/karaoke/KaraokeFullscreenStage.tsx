@@ -6,7 +6,7 @@ import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
 import { CloseIcon, SparklesIcon } from "@/components/icons";
-import KaraokeStage from "./KaraokeStage";
+import KaraokeStage, { type KaraokeStageHandle } from "./KaraokeStage";
 
 /**
  * Standalone fullscreen Karaoke Studio overlay owned by `/karaoke`.
@@ -16,7 +16,11 @@ import KaraokeStage from "./KaraokeStage";
  */
 export default function KaraokeFullscreenStage() {
   const stageTrack = useKaraokeQueueStore((s) => s.stageTrack);
-  const closeStage = useKaraokeQueueStore((s) => s.closeStage);
+  const stageRef = useRef<KaraokeStageHandle>(null);
+  const closeStage = () => {
+    if (!stageRef.current) throw new Error("Die Karaoke-Bühne ist nicht mehr verfügbar.");
+    stageRef.current.requestClose();
+  };
   const rootRef = useRef<HTMLDivElement>(null);
 
   useDialogFocus(stageTrack !== null, rootRef, closeStage);
@@ -77,7 +81,7 @@ export default function KaraokeFullscreenStage() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col p-2.5 sm:p-4">
-        <KaraokeStage track={stageTrack} />
+        <KaraokeStage key={stageTrack.id} ref={stageRef} track={stageTrack} />
       </div>
     </div>
   );

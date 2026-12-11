@@ -19,6 +19,9 @@ export function useMe() {
     },
     staleTime: 60_000,
     retry: false,
+    // Offline player children also subscribe to this query. Retrying a failed
+    // session on every mount would unmount them back to the splash endlessly.
+    retryOnMount: false,
   });
 }
 

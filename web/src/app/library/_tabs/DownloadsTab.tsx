@@ -36,13 +36,7 @@ function playOfflineEntry(info: DownloadEntry, shuffled: boolean) {
     toast.info("Lade diese Sammlung einmal neu herunter, um sie direkt im Offline-Modus abzuspielen.");
     return;
   }
-  const player = usePlayerStore.getState();
-  if (shuffled) {
-    if (!player.shuffle) player.toggleShuffle();
-    player.playQueue(tracks, Math.floor(Math.random() * tracks.length), info.name);
-    return;
-  }
-  player.playQueue(tracks, 0, info.name);
+  usePlayerStore.getState().playQueue(tracks, shuffled ? "shuffle" : 0, info.name);
 }
 
 /** Collections stored for offline listening on this device (playable with zero network). */

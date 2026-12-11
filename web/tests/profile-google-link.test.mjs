@@ -24,7 +24,7 @@ const stubs = {
       return { data: undefined, isLoading: false, isPending: false, isFetching: false, error: null, refetch: async () => {} };
     }
     export function useMutation() { return { mutate() {}, isPending: false, error: null }; }
-    export function useQueryClient() { return { invalidateQueries() {}, clear() {}, setQueryData() {} }; }
+    export function useQueryClient() { return { invalidateQueries() {}, clear() {}, getQueryData() { return { id: 1, is_approved: true }; }, setQueryData() {} }; }
   `),
   "@/hooks/useAuth": moduleUrl(`
     export function useAuthProviders() { return globalThis.__profileGoogleLinkFixture.providers; }
@@ -42,6 +42,7 @@ const stubs = {
 };
 
 await compileInto(stubs, [
+  ["@/lib/playbackSettings", "src/lib/playbackSettings.ts"],
   ["./authRedirect", "src/lib/authRedirect.ts"],
   ["@/lib/googleAuth", "src/lib/googleAuth.ts"],
   ["./presentation", "src/app/account/presentation.tsx"],

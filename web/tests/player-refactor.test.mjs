@@ -31,7 +31,7 @@ globalThis.window = {
 };
 
 const { usePlayerStore } = await import("../src/store/player.ts");
-const { getRecentTracks, assertRecentTracks } = await import("../src/store/player.ts");
+const { getRecentTracks, pushRecent } = await import("../src/store/playHistory.ts");
 const { readLocalJsonSnapshot } = await import("../src/hooks/useLocalJson.ts");
 const { api } = await import("../src/lib/api.ts");
 const { startTrackRadio } = await import("../src/lib/radio.ts");
@@ -67,42 +67,43 @@ test("explicit replay requests a native seek even when the track ID is unchanged
   assert.equal(state().seekTo, 0);
 });
 
-test("playback publishes a reactive history snapshot used by Home and Library", (t) => {
+test("confirmed playback publishes a reactive history snapshot used by Home and Library", (t) => {
   const events = [];
   t.mock.method(window, "dispatchEvent", (event) => events.push(event.type));
-  const before = readLocalJsonSnapshot("sf_recent_tracks", []);
-  state().playTrack(track(1));
-  const after = readLocalJsonSnapshot("sf_recent_tracks", []);
+  const before = readLocalJsonSnapshot("sf_recent_tracks:7", []);
+  pushRecent("7", track(1));
+  const after = readLocalJsonSnapshot("sf_recent_tracks:7", []);
   assert.notEqual(after, before);
   assert.deepEqual(after.map((item) => item.id), ["1"]);
-  assert.equal(readLocalJsonSnapshot("sf_recent_tracks", []), after);
-  assert.deepEqual(events, ["local-json:sf_recent_tracks"]);
-  state().playTrack(track(2));
-  state().playTrack(track(1));
-  assert.deepEqual(getRecentTracks().map((item) => item.id), ["1", "2"]);
+  assert.equal(readLocalJsonSnapshot("sf_recent_tracks:7", []), after);
+  assert.deepEqual(events, ["local-json:sf_recent_tracks:7"]);
+  pushRecent("7", track(2));
+  pushRecent("7", track(1));
+  assert.deepEqual(getRecentTracks("7").map((item) => item.id), ["1", "2"]);
 });
 
-test("recent history keeps thirty tracks and rejects corrupt history before playback changes", (t) => {
-  for (let id = 0; id < 35; id++) state().playTrack(track(id));
-  assert.equal(getRecentTracks().length, 30);
-  assert.deepEqual(getRecentTracks().map((item) => item.id), Array.from({ length: 30 }, (_, index) => String(34 - index)));
-  saved.set("sf_recent_tracks", "{");
-  assert.throws(() => state().playTrack(track(99)), /sf_recent_tracks.*als JSON gelesen/);
-  assert.equal(state().queue[state().index].id, "34");
-  saved.set("sf_recent_tracks", JSON.stringify([{ id: "bad" }]));
-  assert.throws(() => getRecentTracks(), /sf_recent_tracks.*ungültiges Format/);
-  assert.throws(() => assertRecentTracks(null), /Liste zuletzt gehörter Titel/);
+test("recent history keeps thirty tracks and rejects corrupt history before overwriting it", (t) => {
+  for (let id = 0; id < 35; id++) pushRecent("7", track(id));
+  assert.equal(getRecentTracks("7").length, 30);
+  assert.deepEqual(getRecentTracks("7").map((item) => item.id), Array.from({ length: 30 }, (_, index) => String(34 - index)));
+  saved.set("sf_recent_tracks:7", "{");
+  assert.throws(() => pushRecent("7", track(99)), /sf_recent_tracks.*als JSON gelesen/);
+  assert.equal(saved.get("sf_recent_tracks:7"), "{");
+  saved.set("sf_recent_tracks:7", JSON.stringify([{ id: "bad" }]));
+  assert.throws(() => getRecentTracks("7"), /sf_recent_tracks.*ungültiges Format/);
+  saved.set("sf_recent_tracks:7", "null");
+  assert.throws(() => getRecentTracks("7"), /Liste zuletzt gehörter Titel/);
   t.mock.method(window.localStorage, "getItem", () => { throw new Error("Storage denied"); });
-  assert.throws(() => getRecentTracks(), /sf_recent_tracks.*Storage denied/);
+  assert.throws(() => getRecentTracks("7"), /sf_recent_tracks.*Storage denied/);
 });
 
-test("history write failures retain the active track and announce no history update", (t) => {
-  state().playTrack(track(1));
+test("history write failures retain the previous list and announce no history update", (t) => {
+  pushRecent("7", track(1));
   const events = [];
   t.mock.method(window, "dispatchEvent", (event) => events.push(event.type));
   t.mock.method(window.localStorage, "setItem", () => { throw new Error("Quota exhausted"); });
-  assert.throws(() => state().playTrack(track(2)), /sf_recent_tracks.*Quota exhausted/);
-  assert.equal(state().queue[state().index].id, "1");
+  assert.throws(() => pushRecent("7", track(2)), /sf_recent_tracks.*Quota exhausted/);
+  assert.equal(getRecentTracks("7")[0].id, "1");
   assert.deepEqual(events, []);
 });
 
@@ -326,6 +327,109 @@ function reloadPage() {
 }
 const originalIds = () => state().originalQueue.map((item) => item.id);
 
+test("fresh shuffle draws the last track first without putting earlier tracks in history", (t) => {
+  const songs = Array.from({ length: 10 }, (_, i) => track(i + 1));
+  songs[6] = songs[1]; // Repeat the same object as a distinct playlist occurrence.
+  const original = songs.map(song => song.id);
+  let first = true;
+  t.mock.method(Math, "random", () => {
+    if (!first) return 0;
+    first = false;
+    return 0.999;
+  });
+  state().playQueue(songs, "shuffle", "Mix");
+  assert.equal(state().shuffle, true);
+  assert.equal(state().index, 0);
+  assert.equal(ids()[0], "10");
+  assert.equal(new Set(state().queue).size, songs.length);
+  assert.deepEqual(ids().slice(1).sort(), original.slice(0, -1).sort());
+  assert.deepEqual(originalIds(), original);
+  reloadPage();
+  state().toggleShuffle();
+  assert.deepEqual(ids(), ["10", ...original.slice(0, -1)]);
+  assert.equal(state().index, 0);
+});
+
+test("fresh shuffle forwards the full collection in one remote operation and leaves local playback alone", (t) => {
+  t.mock.method(Math, "random", () => 0.999);
+  state().playTrack(track(8));
+  const calls = [];
+  state().setRemoteBridge({
+    playShuffledQueue: (tracks, context) => calls.push([tracks.map(item => item.id), context]),
+  });
+  state().playQueue([track(1), track(2), track(3)], "shuffle", "Mix");
+  assert.deepEqual(calls, [[["3", "1", "2"], "Mix"]]);
+  assert.deepEqual(ids(), ["8"]);
+  assert.equal(state().shuffle, false);
+});
+
+test("playing the final repeated song first retains the earlier copy's position on reload", (t) => {
+  t.mock.method(Math, "random", () => 0.999);
+  const repeated = track("A");
+  state().playQueue([repeated, track("B"), track("C"), repeated], "shuffle", "Mix");
+  reloadPage();
+  state().toggleShuffle();
+  assert.deepEqual(ids(), ["A", "A", "B", "C"]);
+  assert.equal(state().originalQueue[3], state().queue[0]);
+  assert.equal(state().originalQueue[0], state().queue[1]);
+});
+
+test("manual history behind the current item in canonical order does not block the next addition", (t) => {
+  t.mock.method(Math, "random", () => 0);
+  state().playQueue([track("A"), track("B"), track("C")]);
+  state().toggleShuffle();
+  state().next();
+  state().addToQueue(track("M"));
+  assert.deepEqual(ids(), ["A", "C", "M", "B"]);
+  state().next();
+  state().next();
+  state().addToQueue(track("N"));
+  state().addManyToQueue([track("O"), track("P")]);
+  reloadPage();
+  state().toggleShuffle();
+  assert.equal(state().index, 3);
+  assert.deepEqual(ids(), ["A", "C", "M", "B", "N", "O", "P"]);
+  assert.deepEqual(state().origins, ["context", "context", "manual", "context", "manual", "manual", "manual"]);
+});
+
+test("legacy snapshots retain distinct origins for a manual duplicate and its shuffled playlist entry", (t) => {
+  t.mock.method(Math, "random", () => 0);
+  state().playQueue([track("A"), track("B"), track("C"), track("D")]);
+  state().toggleShuffle();
+  state().next();
+  state().addToQueue(track("B"));
+  assert.deepEqual(ids(), ["A", "C", "B", "D", "B"]);
+  const legacy = JSON.parse(JSON.stringify(capturePlayerSession(state(), "7")));
+  delete legacy.originalIndexes;
+  usePlayerStore.setState(restoredPlayerState(parsePlayerSession(legacy)));
+  state().toggleShuffle();
+  assert.deepEqual(ids(), ["A", "C", "B", "B", "D"]);
+  assert.deepEqual(state().origins, ["context", "context", "manual", "context", "context"]);
+  state().removeFromQueue(2);
+  assert.deepEqual(originalIds(), ["A", "B", "C", "D"]);
+});
+
+test("removing upcoming Smart Shuffle recommendations keeps the active song, a manual copy and Auto-Radio", (t) => {
+  t.mock.method(Math, "random", () => 0.999);
+  state().playSmartShuffle([1, 2, 3, 4, 5, 6, 7].map(track), [track(8), track(9)], "Mix");
+  state().jumpTo(3);
+  state().seek(23);
+  const active = state().queue[3];
+  assert.equal(active.recommended_for, "Mix");
+  state().addToQueue(state().queue[7]);
+  state().appendToQueue([{ ...track(10), auto_radio_for: "Track 7" }]);
+  state().pruneUpcomingSmartShuffle();
+  assert.equal(state().queue[state().index], active);
+  assert.equal(state().currentTime, 23);
+  assert.deepEqual(ids(), ["1", "2", "3", "8", "9", "4", "5", "6", "7", "10"]);
+  assert.equal(state().origins[4], "manual");
+  assert.equal(state().shuffle, true);
+  reloadPage();
+  state().toggleShuffle();
+  assert.equal(originalIds().filter(id => id === "9").length, 1);
+  assert.deepEqual(ids(), ["1", "2", "3", "8", "9", "4", "5", "6", "7", "10"]);
+});
+
 test("after a reload songs can still be queued, played next and removed", () => {
   state().playQueue([track(1), track(2), track(3)], 0, "Mix");
   reloadPage();
@@ -392,6 +496,9 @@ test("a stored session whose two queue orders hold different songs fails loudly"
     () => parsePlayerSession({ ...stored, originalQueue: [track(1)], originalOrigins: ["context"] }),
     /sf_player_session.*originalQueue/,
   );
+  for (const originalIndexes of [[0, 0], [1, 0], [0, 2], [0, 1.5], null]) {
+    assert.throws(() => parsePlayerSession({ ...stored, originalIndexes }), /sf_player_session.*originalIndexes/);
+  }
 });
 
 test("an idle player restores to an idle player, and a party queue is never captured", () => {

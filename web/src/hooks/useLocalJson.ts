@@ -39,6 +39,16 @@ function eventName(key: string) {
   return `local-json:${key}`;
 }
 
+export function removeLocalJsonValue(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch (cause) {
+    throw storageError(key, "entfernt", cause);
+  }
+  cache.delete(key);
+  window.dispatchEvent(new Event(eventName(key)));
+}
+
 export function writeLocalJsonValue<T>(key: string, value: T): void {
   try {
     const raw = JSON.stringify(value);
@@ -55,12 +65,13 @@ export function writeLocalJsonValue<T>(key: string, value: T): void {
  * tab. Server renders `fallback`; the client re-renders after hydration.
  */
 export function useLocalJson<T>(
-  key: string,
+  key: string | null,
   fallback: T,
 ): [T, (next: T | ((current: T) => T)) => void] {
   const [writeError, setWriteError] = useState<Error | null>(null);
   const subscribe = useCallback(
     (cb: () => void) => {
+      if (key === null) return () => {};
       const handler = () => cb();
       window.addEventListener(eventName(key), handler);
       window.addEventListener("storage", handler);
@@ -74,12 +85,13 @@ export function useLocalJson<T>(
 
   const value = useSyncExternalStore(
     subscribe,
-    () => readLocalJsonSnapshot(key, fallback),
+    () => key === null ? fallback : readLocalJsonSnapshot(key, fallback),
     () => fallback,
   );
 
   const setValue = useCallback(
     (next: T | ((current: T) => T)) => {
+      if (key === null) throw new Error("Lokale Daten ohne Speicher-Schlüssel können nicht geschrieben werden.");
       // Functional updates read the *current* stored value, so long-running
       // async flows can't clobber writes made since they captured `value`.
       try {

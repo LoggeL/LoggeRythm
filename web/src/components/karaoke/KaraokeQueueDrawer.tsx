@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRef } from "react";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import type { Track } from "@/types";
 import KaraokeQueueManager from "./KaraokeQueueManager";
 import styles from "./karaoke.module.css";
@@ -18,19 +19,8 @@ export default function KaraokeQueueDrawer({
   onClose,
   onSelectTrack,
 }: KaraokeQueueDrawerProps) {
-  // Close drawer on Escape without also dismissing NowPlaying behind it.
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, onClose]);
+  const panelRef = useRef<HTMLElement>(null);
+  useDialogFocus(open, panelRef, onClose);
 
   if (!open) return null;
 
@@ -41,7 +31,7 @@ export default function KaraokeQueueDrawer({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <aside
+      <aside ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Karaoke-Warteschlange"

@@ -25,7 +25,7 @@ const stubs = {
       return { data, isLoading: false, isPending: false, isFetching: false, error: null, refetch: async () => {} };
     }
     export function useMutation() { return { mutate() {}, isPending: false, error: null }; }
-    export function useQueryClient() { return { invalidateQueries() {}, clear() {}, setQueryData() {} }; }
+    export function useQueryClient() { return { invalidateQueries() {}, clear() {}, getQueryData() { return { id: 1, is_approved: true }; }, setQueryData() {} }; }
   `),
   "@/hooks/useAuth": moduleUrl(`
     export function useAuthProviders() { return { data: { google: false, passkey: true }, isError: false, error: null }; }
@@ -43,18 +43,20 @@ const stubs = {
 };
 
 await compileInto(stubs, [
+  ["@/lib/playbackSettings", "src/lib/playbackSettings.ts"],
   ["./authRedirect", "src/lib/authRedirect.ts"],
   ["@/lib/googleAuth", "src/lib/googleAuth.ts"],
   ["./presentation", "src/app/account/presentation.tsx"],
 ]);
 const { default: ProfileTab } = await import(await compileSource("src/app/account/ProfileTab.tsx", stubs));
 
-function render(privacy) {
+function render(privacy, settings = {}) {
   fixture.settings = {
     crossfade_enabled: false,
     crossfade_duration_sec: 5,
     share_listening_activity: privacy.share_listening_activity,
     privacy,
+    ...settings,
   };
   return renderToStaticMarkup(
     createElement(ProfileTab, {
@@ -77,8 +79,10 @@ test("Privatsphäre card shows every privacy toggle and the delete action", () =
     diagnostics_transitions: true,
     diagnostics_audio_performance: false,
     diagnostics_include_tracks: true,
-  });
+  }, { listening_activity_audience: "mutual_follows" });
   assert.match(html, /<h2[^>]*>Privatsphäre<\/h2>/);
+  assert.match(html, /Gerätenamen und können deiner Jam beitreten/);
+  assert.match(html, /gegenseitig folgen/);
   assert.equal(switchChecked(html, "Höraktivität mit Freunden teilen"), false);
   assert.equal(switchChecked(html, "Übergangs-Diagnose senden"), true);
   assert.equal(switchChecked(html, "Audio-Leistungsdaten senden"), false);
@@ -93,7 +97,26 @@ test("share toggle reads the grouped privacy value", () => {
     diagnostics_transitions: false,
     diagnostics_audio_performance: false,
     diagnostics_include_tracks: false,
-  });
+  }, { listening_activity_audience: "mutual_follows" });
   assert.equal(switchChecked(html, "Höraktivität mit Freunden teilen"), true);
   assert.equal(switchChecked(html, "Übergangs-Diagnose senden"), false);
+});
+
+test("the privacy card explains the full audience when an older server lacks mutual follows", () => {
+  const html = render({
+    share_listening_activity: true,
+    diagnostics_transitions: false,
+    diagnostics_audio_performance: false,
+    diagnostics_include_tracks: false,
+  });
+  assert.match(html, /alle freigeschalteten Konten/);
+  assert.doesNotMatch(html, /gegenseitig folgen/);
+  assert.equal(switchChecked(html, "Höraktivität mit allen freigeschalteten Konten teilen"), true);
+});
+
+test("an invalid audience does not get presented as an older server", () => {
+  assert.throws(
+    () => render({ share_listening_activity: true }, { listening_activity_audience: "unknown" }),
+    /listening_activity_audience/,
+  );
 });

@@ -1,7 +1,10 @@
 "use client";
 
-import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePlayerStore } from "@/store/player";
+import { switchPlaybackAccount } from "@/store/accountSession";
 import Sidebar from "@/components/shell/Sidebar";
 import TopBar from "@/components/shell/TopBar";
 import MobileNav from "@/components/shell/MobileNav";
@@ -235,9 +238,19 @@ export function isPartyInvitePath(pathname: string): boolean {
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { data: me, isPending, isError, error, refetch, isFetching } = useMe();
+  const { data: me, isPending, isPaused, isError, error, refetch, isFetching } = useMe();
   const [offlineMode, setOfflineMode] = useState(false);
   useTraversalMorph();
+  const client = useQueryClient();
+  const playerOwner = usePlayerStore((state) => state.accountId);
+  const accountId = !isError && me?.is_approved ? String(me.id) : null;
+  useEffect(() => {
+    switchPlaybackAccount(client, accountId);
+  }, [client, accountId]);
+
+  // A changed identity always tears down the old sockets and audio decks
+  // before the next account can render, including a direct A -> B refetch.
+  if (playerOwner !== accountId) return <SplashScreen />;
 
   if (PUBLIC_AUTH_PATHS.has(pathname)) {
     return (
@@ -247,7 +260,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (isError) {
+  // On a cold offline launch TanStack can pause /auth/me before the first
+  // request. Offer the same explicit read-only entry as a failed connection.
+  if (isError || (isPending && isPaused)) {
     const offline = offlineBypassState(error);
     if (offlineMode && offline.available) {
       return (
@@ -263,7 +278,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     return (
       <SessionError
-        message={error.message}
+        message={isError ? error.message : "Die Anmeldung wartet auf eine Internetverbindung."}
         offlineError={offline.offlineError}
         retrying={isFetching}
         canOpenOffline={offline.available}

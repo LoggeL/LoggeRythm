@@ -92,7 +92,7 @@ const stubs = {
       return { isPending: false, mutate() {} };
     }
     export function useQueryClient() {
-      return { setQueryData() {} };
+      return { getQueryData() { return { id: "u1", is_approved: true }; }, setQueryData() {} };
     }
   `),
   "@/lib/api": moduleUrl("export const api = { settings: async () => ({}), updateSettings: async () => ({}) };"),
@@ -171,6 +171,7 @@ await compileInto(
     ["@/lib/audioEffects", "src/lib/audioEffects.ts"],
     ["@/lib/audioIntelligence", "src/lib/audioIntelligence.ts"],
     ["@/lib/privateSession", "src/lib/privateSession.ts"],
+    ["@/lib/playbackSettings", "src/lib/playbackSettings.ts"],
     ["@/lib/trackSwap", "src/lib/trackSwap.ts"],
     ["@/components/icons", "src/components/icons.tsx"],
     ["@/components/ui/Tooltip", "src/components/ui/Tooltip.tsx"],

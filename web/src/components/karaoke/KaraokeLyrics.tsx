@@ -71,8 +71,9 @@ const KaraokeLyrics = forwardRef<
   {
     lyrics: KaraokeLyricsData;
     onSeek: (seconds: number) => void;
+    seekEnabled?: boolean;
   }
->(function KaraokeLyrics({ lyrics, onSeek }, ref) {
+>(function KaraokeLyrics({ lyrics, onSeek, seekEnabled = true }, ref) {
   const lines = lyrics.lines;
   const [activeIndex, setActiveIndex] = useState(-1);
 
@@ -216,7 +217,7 @@ const KaraokeLyrics = forwardRef<
 
       {prevLine ? (
         <button
-          type="button"
+          type="button" disabled={!seekEnabled}
           className={styles.linePast}
           onClick={() => onSeek(lineStart(prevLine))}
           title="Zu dieser Zeile springen"
@@ -238,7 +239,7 @@ const KaraokeLyrics = forwardRef<
                 <Fragment key={`${activeIndex}-${w}-${word.t}`}>
                   {w > 0 && " "}
                   <button
-                    type="button"
+                    type="button" disabled={!seekEnabled}
                     className={styles.wordBtn}
                     onClick={() => onSeek(word.t)}
                     title={`Ab „${word.text}“ abspielen`}
@@ -255,7 +256,7 @@ const KaraokeLyrics = forwardRef<
             })
           ) : (
             <button
-              type="button"
+              type="button" disabled={!seekEnabled}
               className={styles.wordBtn}
               onClick={() => onSeek(lineStart(activeLine))}
             >
@@ -274,7 +275,7 @@ const KaraokeLyrics = forwardRef<
 
       {nextLine && (
         <button
-          type="button"
+          type="button" disabled={!seekEnabled}
           className={styles.lineNext}
           onClick={() => onSeek(lineStart(nextLine))}
           title="Zu dieser Zeile springen"
@@ -285,7 +286,7 @@ const KaraokeLyrics = forwardRef<
 
       {nextNextLine && (
         <button
-          type="button"
+          type="button" disabled={!seekEnabled}
           className={styles.lineNextFar}
           onClick={() => onSeek(lineStart(nextNextLine))}
           title="Zu dieser Zeile springen"

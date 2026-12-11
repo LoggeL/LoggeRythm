@@ -108,7 +108,22 @@ function bootServiceWorker({ fetchImpl }) {
     return response;
   }
 
-  return { caches, cacheMap, dispatchFetch };
+  async function lifecycle(type, fields = {}) {
+    const pending = [];
+    listeners.get(type)({ ...fields, waitUntil(task) { pending.push(task); } });
+    await Promise.all(pending);
+  }
+
+  async function prepare() {
+    let response;
+    await lifecycle("message", {
+      data: "prepare-offline-shell",
+      ports: [{ postMessage(value) { response = value; } }],
+    });
+    return response;
+  }
+
+  return { caches, cacheMap, dispatchFetch, lifecycle, prepare };
 }
 
 beforeEach(() => {
@@ -207,44 +222,98 @@ test("sw.js rangeFrom preserves original Content-Type (e.g. audio/flac) for 200,
   assert.equal(oobRes.headers.get("content-range"), "bytes */10");
 });
 
-test("sw.js networkFirstNav caches per-route shells without clobbering '/' and falls back offline", async () => {
+const ORIGIN = "https://music.example";
+const navReq = (path) => ({
+  url: ORIGIN + path,
+  method: "GET",
+  mode: "navigate",
+  headers: new Headers(),
+});
+const anonymousShell = (version) => `<!doctype html><html>
+  <link rel="preload" href="/_next/static/font.woff2" as="font">
+  <link rel="stylesheet" href="/_next/static/chunks/base.css">
+  <link rel="preload" href="/Logo.svg" as="image">
+  <link rel="preload" href="/api/auth/me" as="fetch">
+  <script src="/_next/static/chunks/${version}.js" async></script>
+  <script src="https://other.example/example.js"></script>
+</html>`;
+function publicShellAsset(req, version) {
+  assert.equal(req.credentials, "omit");
+  assert.equal(req.redirect, "error");
+  const path = new URL(req.url).pathname;
+  const type = {
+    "/": "text/html",
+    "/Logo.svg": "image/svg+xml",
+    "/_next/static/font.woff2": "font/woff2",
+    "/_next/static/chunks/base.css": "text/css",
+    [`/_next/static/chunks/${version}.js`]: "text/javascript",
+  }[path];
+  assert.ok(type, `Unexpected precache request: ${path}`);
+  return new Response(path === "/" ? anonymousShell(version) : path, { headers: { "content-type": type } });
+}
+
+test("first install alone boots offline with anonymous HTML, scripts, CSS, fonts and logo", async () => {
   let online = true;
   const sw = bootServiceWorker({
     fetchImpl: async (req) => {
       if (!online) throw new TypeError("Failed to fetch");
-      const path = new URL(req.url).pathname;
-      return new Response(`<html>page:${path}</html>`, {
-        status: 200,
-        headers: { "content-type": "text/html" },
-      });
+      return publicShellAsset(req, "app");
     },
   });
-
-  const navReq = (url) => ({
-    url,
-    method: "GET",
-    mode: "navigate",
-    headers: new Headers(),
-  });
-
-  // Visit root "/" then subroute "/library".
-  const rootOnline = await sw.dispatchFetch(navReq("https://music.example/"));
-  assert.equal(await rootOnline.text(), "<html>page:/</html>");
-
-  const libOnline = await sw.dispatchFetch(navReq("https://music.example/library"));
-  assert.equal(await libOnline.text(), "<html>page:/library</html>");
-
-  // Go offline: "/" must STILL return the root shell (NOT overwritten by /library!),
-  // "/library" returns its own cached shell, and an unvisited route falls back to "/".
+  await sw.lifecycle("install");
+  await sw.lifecycle("activate");
   online = false;
-  const rootOffline = await sw.dispatchFetch(navReq("https://music.example/"));
-  assert.equal(await rootOffline.text(), "<html>page:/</html>");
+  assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("app"));
+  for (const asset of ["/_next/static/chunks/app.js", "/_next/static/chunks/base.css", "/_next/static/font.woff2", "/Logo.svg"]) {
+    assert.equal(await (await sw.dispatchFetch(new Request(ORIGIN + asset))).text(), asset);
+  }
+});
 
-  const libOffline = await sw.dispatchFetch(navReq("https://music.example/library"));
-  assert.equal(await libOffline.text(), "<html>page:/library</html>");
+test("signed-in navigations and private URLs never replace or enter the anonymous offline shell", async () => {
+  let online = true;
+  const sw = bootServiceWorker({
+    fetchImpl: async (req) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      if (req.mode === "navigate") return new Response("<html>private</html>");
+      return publicShellAsset(req, "app");
+    },
+  });
+  await sw.lifecycle("install");
+  const routes = ["/", "/library", "/login?token=secret", "/party/ABC123"];
+  for (const path of routes) {
+    assert.equal(await (await sw.dispatchFetch(navReq(path))).text(), "<html>private</html>");
+  }
+  online = false;
+  for (const path of [...routes, "/album/123"]) {
+    assert.equal(await (await sw.dispatchFetch(navReq(path))).text(), anonymousShell("app"));
+  }
+  assert.equal(await sw.dispatchFetch(navReq("/api/auth/me")), null);
+  assert.equal(await sw.dispatchFetch(new Request(ORIGIN + "/api/auth/me")), null);
+  const cachedKeys = [...sw.cacheMap.values()].flatMap((bucket) => [...bucket.keys()]);
+  assert.equal(cachedKeys.some((key) => /secret|ABC123|library/.test(key)), false);
+});
 
-  const otherOffline = await sw.dispatchFetch(navReq("https://music.example/album/123"));
-  assert.equal(await otherOffline.text(), "<html>page:/</html>");
+test("failed asset preparation blocks readiness and preserves the previous working build", async () => {
+  let version = "bad";
+  const sw = bootServiceWorker({
+    fetchImpl: async (req) => {
+      if (req.mode === "navigate") throw new TypeError("Offline");
+      if (req.url.endsWith("/bad.js")) return new Response(null, { status: 503 });
+      return publicShellAsset(req, version);
+    },
+  });
+  await assert.rejects(sw.lifecycle("install"), /bad\.js.*503/);
+  await assert.rejects(sw.dispatchFetch(navReq("/")), /Startseite fehlt/);
+  version = "v1";
+  await sw.lifecycle("install");
+  version = "bad";
+  const failed = await sw.prepare();
+  assert.equal(failed.ready, false);
+  assert.match(failed.error, /bad\.js.*503/);
+  assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v1"));
+  version = "v2";
+  assert.equal((await sw.prepare()).ready, true);
+  assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v2"));
 });
 
 const COVER = "https://cdn.example/images/cover/abc/1000x1000-000000-80-0-0.jpg";

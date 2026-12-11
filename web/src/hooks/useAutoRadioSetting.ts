@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { playbackSettingsWriter } from "@/lib/playbackSettings";
 import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
@@ -15,11 +16,11 @@ function detailMessage(error: unknown): string {
  * keeps the TanStack Query cache and local player store synchronized.
  */
 export function useToggleAutoRadio() {
-  const qc = useQueryClient();
+  const saveSettings = playbackSettingsWriter(useQueryClient());
   return useMutation<PlaybackSettings, unknown, boolean>({
     mutationFn: (enabled) => api.updateSettings({ auto_radio_enabled: enabled }),
     onSuccess: (next) => {
-      qc.setQueryData(["playback-settings"], next);
+      if (!saveSettings(next)) return;
       const enabled = next.auto_radio_enabled !== false;
       usePlayerStore.getState().syncAutoRadioEnabled(enabled);
       toast.success(

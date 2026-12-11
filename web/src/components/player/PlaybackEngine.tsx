@@ -130,7 +130,7 @@ function releaseMedia(el: HTMLAudioElement): void {
  * visible surface reads from the player store, which this component feeds.
  */
 export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: boolean }) {
-  usePlayerSideEffects(offlineOnly);
+  const recordPlay = usePlayerSideEffects(offlineOnly);
   // Two interchangeable decks: one is "active" (drives the store + UI), the
   // other prefetches the next track for a gapless crossfade. On handoff we just
   // swap which deck is active — the faded-in deck keeps playing, so there is no
@@ -230,21 +230,23 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     }
   }, []);
   const pendingRetrySeekCancel = useRef<(() => void) | null>(null);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // React detaches refs before passive cleanup. Retain the mounted decks so a
+    // sign-out stops both of them even if a crossfade or a play() is pending.
+    const decks = [deckA.current, deckB.current];
+    return () => {
       cancelCrossfade();
       clearErrorSkip();
       clearErrorRetry();
       pendingSeekCancel.current?.();
       pendingRetrySeekCancel.current?.();
-      for (const deck of [deckA.current, deckB.current]) {
+      for (const deck of decks) {
         if (!deck) continue;
         releaseMedia(deck);
         releaseAnalyser(deck);
       }
-    },
-    [cancelCrossfade, clearErrorRetry, clearErrorSkip],
-  );
+    };
+  }, [cancelCrossfade, clearErrorRetry, clearErrorSkip]);
   // A preload begins only after the current deck is ready. That
   // avoids competing with the current track's first materialization while
   // still giving the next download almost the full song length to finish.
@@ -1118,6 +1120,8 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   ) => {
     if (deckOwnsCurrentTrack(idx, e.currentTarget)) {
       _setCurrentTime(e.currentTarget.currentTime);
+      const { trackId } = e.currentTarget.dataset;
+      if (trackId && !e.currentTarget.paused && !e.currentTarget.seeking) recordPlay(trackId, "timeupdate");
     }
   };
   const handleLoadedMetadata = (
@@ -1215,6 +1219,8 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     errorRetries.current = { id: "", count: 0 };
     _setBuffering(false);
     _setError(null);
+    const { trackId } = e.currentTarget.dataset;
+    if (trackId && !e.currentTarget.paused) recordPlay(trackId, "playing");
   };
   const handleCanPlay = (
     idx: DeckIndex,

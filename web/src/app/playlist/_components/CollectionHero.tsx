@@ -42,6 +42,7 @@ export default function CollectionHero({
   actions,
   roundArtwork = false,
   clampDescription = true,
+  compact = false,
 }: {
   artwork: ReactNode;
   /** Image the colour wash is derived from (usually the artwork's source). */
@@ -53,6 +54,8 @@ export default function CollectionHero({
   /** Play button first, then icon actions, overflow menu last. */
   actions?: ReactNode;
   roundArtwork?: boolean;
+  /** Keep cover and title side by side on small screens. */
+  compact?: boolean;
   /** Cut the description after two lines. Off for text that must be read in full. */
   clampDescription?: boolean;
 }) {
@@ -61,7 +64,7 @@ export default function CollectionHero({
   const rise = useHeroRise();
 
   return (
-    <header className={styles.hero} style={tint}>
+    <header className={styles.hero} data-compact={compact} style={tint}>
       <div className={styles.wash} data-tinted={palette !== null} aria-hidden="true" />
       {/* Artwork, title and metadata continue from the card this page was opened from; the rest rises in around them. */}
       <HeroMorph part="art">

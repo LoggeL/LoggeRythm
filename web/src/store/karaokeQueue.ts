@@ -30,6 +30,8 @@ function shouldCancelJob(
 }
 
 export interface KaraokeQueueState {
+  /** Invalidates queue work that completes after a sign-out or account switch. */
+  accountEpoch: number;
   /** Persisted ordered personal Karaoke queue (max 50 tracks). */
   items: Track[];
   /** Live backend job statuses keyed by string track ID. */
@@ -81,6 +83,7 @@ export interface KaraokeQueueState {
 export const useKaraokeQueueStore = create<KaraokeQueueState>()(
   persist(
     (set, get) => ({
+      accountEpoch: 0,
       items: [],
       statuses: {},
       readyIds: {},
@@ -105,8 +108,10 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         set((s) => ({ streamError: null, reconnectNonce: s.reconnectNonce + 1 })),
 
       loadReadyIds: async () => {
+        const epoch = get().accountEpoch;
         try {
           const response = await api.getKaraokeReadyTrackIds();
+          if (epoch !== get().accountEpoch) return response.track_ids;
           const nextReady: Record<string, true> = {};
           for (const id of response.track_ids) {
             nextReady[String(id)] = true;
@@ -118,6 +123,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           });
           return response.track_ids;
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
             "Karaoke-Verfügbarkeit konnte nicht geladen werden.",
@@ -135,7 +141,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           const nextReady = { ...s.readyIds };
           if (status.status === "ready") {
             nextReady[id] = true;
-          } else if (status.status === "not_prepared" || status.status === "failed") {
+          } else {
             delete nextReady[id];
           }
 
@@ -174,6 +180,13 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
             for (const id of snapshot.ready_track_ids) {
               nextReady[String(id)] = true;
             }
+            // A reconnect snapshot lists active jobs separately. A job that
+            // completed offline can now appear only in ready_track_ids.
+            for (const [id, prior] of Object.entries(nextStatuses)) {
+              if ((prior.status === "ready") !== Boolean(nextReady[id])) {
+                delete nextStatuses[id];
+              }
+            }
           }
 
           for (const [rawId, status] of Object.entries(snapshot.items)) {
@@ -181,7 +194,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
             nextStatuses[id] = status;
             if (status.status === "ready") {
               nextReady[id] = true;
-            } else if (status.status === "not_prepared" || status.status === "failed") {
+            } else {
               delete nextReady[id];
             }
           }
@@ -197,6 +210,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       enqueue: async (track, options = {}) => {
+        const epoch = get().accountEpoch;
         const id = String(track.id);
         const state = get();
         const existingIndex = state.items.findIndex((item) => String(item.id) === id);
@@ -230,9 +244,11 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
                 ? Math.round(track.duration_sec)
                 : undefined,
           });
+          if (epoch !== get().accountEpoch) return response;
           get().applyStatus(response);
           return response;
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           // Roll back a brand-new queue entry if the backend rejected preparation.
           if (wasAdded) {
             set((prev) => ({
@@ -274,10 +290,12 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       deletePrepared: async (trackId, title) => {
+        const epoch = get().accountEpoch;
         const id = String(trackId);
         set({ streamError: null });
         try {
           const response = await api.deleteKaraokeTrack(id);
+          if (epoch !== get().accountEpoch) return response;
           get().applyStatus(response);
           set((s) => ({
             items: s.items.filter((item) => String(item.id) !== id),
@@ -291,6 +309,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           );
           return response;
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
             title
@@ -304,6 +323,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       reprepareTrack: async (track) => {
+        const epoch = get().accountEpoch;
         const id = String(track.id);
         set({ streamError: null });
         try {
@@ -318,10 +338,12 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
                 ? Math.round(track.duration_sec)
                 : undefined,
           });
+          if (epoch !== get().accountEpoch) return response;
           get().applyStatus(response);
           toast.info(`„${track.title}“ wird für Karaoke neu berechnet…`);
           return response;
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
             `„${track.title}“ konnte nicht neu berechnet werden.`,
@@ -333,6 +355,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       remove: async (trackId, activeStageTrackId) => {
+        const epoch = get().accountEpoch;
         const id = String(trackId);
         const prev = get();
         const prevStatus = prev.statuses[id];
@@ -344,8 +367,10 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         if (shouldCancelJob(prevStatus, id, activeStageTrackId)) {
           try {
             const cancelled = await api.cancelKaraoke(id);
+            if (epoch !== get().accountEpoch) return;
             get().applyStatus(cancelled);
           } catch (cause) {
+            if (epoch !== get().accountEpoch) throw cause;
             failures.push(
               errorText(cause, `Vorbereitung für Track ${id} konnte nicht abgebrochen werden.`),
             );
@@ -359,8 +384,10 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         if (remainingIds.length > 0 && hasRemainingQueued) {
           try {
             const batch = await api.reorderKaraokeQueue(remainingIds);
+            if (epoch !== get().accountEpoch) return;
             get().applySnapshot(batch);
           } catch (cause) {
+            if (epoch !== get().accountEpoch) throw cause;
             failures.push(
               errorText(cause, "Reihenfolge der Karaoke-Warteschlange konnte nicht synchronisiert werden."),
             );
@@ -376,6 +403,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       move: async (fromIndex, toIndex) => {
+        const epoch = get().accountEpoch;
         const prev = get().items;
         if (
           !Number.isInteger(fromIndex) ||
@@ -398,8 +426,10 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
           const batch = await api.reorderKaraokeQueue(
             nextItems.map((item) => String(item.id)),
           );
+          if (epoch !== get().accountEpoch) return;
           get().applySnapshot(batch);
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
             "Reihenfolge der Karaoke-Warteschlange konnte nicht gespeichert werden.",
@@ -411,6 +441,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       clear: async (activeStageTrackId) => {
+        const epoch = get().accountEpoch;
         const prev = get();
         const toCancel = prev.items
           .map((item) => String(item.id))
@@ -423,6 +454,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
         const results = await Promise.allSettled(
           toCancel.map(async (id) => {
             const cancelled = await api.cancelKaraoke(id);
+            if (epoch !== get().accountEpoch) return;
             get().applyStatus(cancelled);
           }),
         );
@@ -438,6 +470,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
 
         if (failures.length > 0) {
           const message = `Einige Karaoke-Jobs konnten nicht abgebrochen werden: ${failures.join("; ")}`;
+          if (epoch !== get().accountEpoch) throw new Error(message);
           set({ streamError: message });
           toast.error(message);
           throw new Error(message);
@@ -445,14 +478,17 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
 
       syncStatuses: async () => {
+        const epoch = get().accountEpoch;
         const ids = get().items.map((item) => String(item.id));
         if (ids.length === 0) return null;
         try {
           const batch = await api.getKaraokeStatusBatch(ids);
+          if (epoch !== get().accountEpoch) return batch;
           get().applySnapshot(batch);
           set({ streamError: null });
           return batch;
         } catch (cause) {
+          if (epoch !== get().accountEpoch) throw cause;
           const message = errorText(
             cause,
             "Karaoke-Warteschlangenstatus konnte nicht aktualisiert werden.",
@@ -480,6 +516,8 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       },
     }),
     {
+      // AppShell selects and restores the account key before opening Karaoke.
+      skipHydration: true,
       name: KARAOKE_QUEUE_STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
