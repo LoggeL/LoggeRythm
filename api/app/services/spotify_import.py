@@ -118,6 +118,10 @@ def resolve_link(
     failures = LookupFailures()
 
     def _match(sp: dict) -> tuple[dict, dict | None, BaseException | None]:
+        # Already queued futures can start before the consumer wakes up from
+        # result(). Don't start additional provider requests after cancellation.
+        if should_cancel is not None and should_cancel():
+            raise ImportCancelled(url)
         try:
             return sp, dc.match_track(
                 sp.get("title", ""), sp.get("artist", ""), sp.get("isrc", "")
@@ -137,6 +141,8 @@ def resolve_link(
                 if should_cancel is not None and should_cancel():
                     raise ImportCancelled(url)
                 sp, deezer, exc = future.result()
+                if should_cancel is not None and should_cancel():
+                    raise ImportCancelled(url)
                 if exc is not None:
                     failures.record(sp, exc)
                 if deezer:

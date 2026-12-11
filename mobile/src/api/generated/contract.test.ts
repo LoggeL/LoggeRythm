@@ -262,6 +262,7 @@ describe('generated OpenAPI contract', () => {
       'reorder_playlist_entries_api_playlists__playlist_id__tracks_entries_order_patch'
     >>().toEqualTypeOf<{
       path: { playlist_id: number };
+      query?: { expected_revision?: number | null };
       body: PlaylistEntryReorderWire;
     }>();
     expectTypeOf<GeneratedApiRequestArgs<'me_api_auth_me_get'>>().toEqualTypeOf<

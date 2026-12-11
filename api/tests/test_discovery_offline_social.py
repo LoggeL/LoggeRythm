@@ -401,14 +401,31 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
             self.assertEqual(pbody["total_duplicates"], 1)
             self.assertEqual(len(pbody["groups"]), 1)
 
+            approved = {
+                "expected_revision": pbody["revision"],
+                "expected_removed_entry_ids": pbody["groups"][0]["duplicate_entry_ids"],
+            }
+            for bad in (
+                {**approved, "expected_revision": 0},
+                {**approved, "expected_removed_entry_ids": [pbody["groups"][0]["keep_entry_id"]]},
+            ):
+                conflict = self.client.post(
+                    f"/api/playlists/{pl_id}/deduplicate", headers=self.alice_headers, json=bad
+                )
+                self.assertEqual(conflict.status_code, 409)
             dedup = self.client.post(
-                f"/api/playlists/{pl_id}/deduplicate", headers=self.alice_headers
+                f"/api/playlists/{pl_id}/deduplicate", headers=self.alice_headers, json=approved
             )
             self.assertEqual(dedup.status_code, 200)
             dbody = dedup.json()
             self.assertEqual(dbody["groups_merged"], 1)
             self.assertEqual(dbody["removed_count"], 1)
+            self.assertEqual(dbody["removed_entry_ids"], approved["expected_removed_entry_ids"])
             self.assertEqual(dbody["revision"], 2)
+            # Existing clients without a preview may still use the original route.
+            legacy = self.client.post(f"/api/playlists/{pl_id}/deduplicate", headers=self.alice_headers)
+            self.assertEqual(legacy.status_code, 200)
+            self.assertEqual(legacy.json()["removed_count"], 0)
 
         detail = self.client.get(f"/api/playlists/{pl_id}", headers=self.alice_headers).json()
         self.assertEqual([t["id"] for t in detail["tracks"]], ["1002", "2000"])
@@ -547,7 +564,7 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         self.assertEqual(data["top_albums"][0]["count"], 3)
         self.assertTrue(data["recent_plays"][0]["played_at"])
 
-    def test_social_activity_opt_in_privacy_and_sse_stream(self) -> None:
+    def _connect_bob_with_jam(self) -> None:
         class _DummySocket:
             async def send_json(self, _payload: dict) -> None:
                 return None
@@ -580,48 +597,101 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
 
         asyncio.run(register_bob())
 
-        # Default share_listening_activity is False -> Bob is NOT visible to Alice
-        hidden = self.client.get("/api/social/activity", headers=self.alice_headers)
-        self.assertEqual(hidden.status_code, 200)
-        self.assertEqual(hidden.json()["items"], [])
-
-        # Bob opts in via PATCH /api/me/settings -> immediately visible!
-        opt_in = self.client.patch(
-            "/api/me/settings",
-            json={"share_listening_activity": True},
-            headers=self.bob_headers,
+    def _set_follow(self, actor: User, target: User, enabled: bool) -> None:
+        method = self.client.put if enabled else self.client.delete
+        response = method(
+            f"/api/users/{target.id}/follow",
+            headers={"Cookie": f"sf_session={create_token(actor.id)}"},
         )
-        self.assertEqual(opt_in.status_code, 200)
-        self.assertTrue(opt_in.json()["share_listening_activity"])
+        self.assertEqual(response.status_code, 204, response.text)
 
-        visible = self.client.get("/api/social/activity", headers=self.alice_headers)
-        self.assertEqual(visible.status_code, 200)
-        items = visible.json()["items"]
+    def _set_bob_settings(self, **patch: bool) -> None:
+        response = self.client.patch(
+            "/api/me/settings", json=patch, headers=self.bob_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["listening_activity_audience"], "mutual_follows")
+
+    def _assert_bob_visible(self, items: list[dict]) -> None:
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["user_id"], self.bob.id)
         self.assertTrue(items[0]["is_playing"])
         self.assertEqual(items[0]["track"]["id"], "77")
+        self.assertEqual(items[0]["device_name"], "Bob Pixel")
         self.assertEqual(items[0]["party_code"], "JAM123")
 
-        # SSE endpoint delivers initial frame + live update on social_bus.notify()
-        async def test_sse() -> list[dict]:
-            with patch.object(social_router, "SessionLocal", self.SessionFactory):
-                response = await social_router.social_activity_events(_user=self.alice)
-                try:
-                    first = json.loads(
-                        (await anext(response.body_iterator)).removeprefix("data: ").strip()
-                    )
-                    social_bus.notify()
-                    second = json.loads(
-                        (await anext(response.body_iterator)).removeprefix("data: ").strip()
-                    )
-                    return [first, second]
-                finally:
-                    await response.body_iterator.aclose()
+    def test_social_activity_only_includes_mutual_follows_with_consent(self) -> None:
+        self._connect_bob_with_jam()
+        for path in ("/api/social/activity", "/api/social/activity/events"):
+            self.assertEqual(self.client.get(path).status_code, 401)
 
-        frames = asyncio.run(test_sse())
-        self.assertEqual(len(frames[0]["items"]), 1)
-        self.assertEqual(len(frames[1]["items"]), 1)
+        def activity(headers: dict[str, str]) -> list[dict]:
+            response = self.client.get("/api/social/activity", headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response.headers["cache-control"])
+            return response.json()["items"]
+
+        settings = self.client.get("/api/me/settings", headers=self.bob_headers).json()
+        self.assertEqual(settings["listening_activity_audience"], "mutual_follows")
+        self.assertFalse(settings["share_listening_activity"])
+        self._set_bob_settings(share_listening_activity=True)
+        self.assertEqual(activity(self.alice_headers), [])
+        self.assertEqual(activity(self.bob_headers), [])
+        self._set_follow(self.alice, self.bob, True)
+        self.assertEqual(activity(self.alice_headers), [])
+        self._set_follow(self.bob, self.alice, True)
+        self._assert_bob_visible(activity(self.alice_headers))
+        self._set_bob_settings(share_listening_activity=False)
+        self.assertEqual(activity(self.alice_headers), [])
+        self._set_bob_settings(share_listening_activity=True)
+        self._set_follow(self.alice, self.bob, False)
+        self.assertEqual(activity(self.alice_headers), [])
+
+    def test_live_activity_rechecks_audience_consent_and_private_mode(self) -> None:
+        self._connect_bob_with_jam()
+        self._set_bob_settings(share_listening_activity=True)
+        with self.SessionFactory() as db:
+            carol = User(email="carol@example.test", password_hash="x", is_approved=True)
+            db.add(carol)
+            db.commit()
+        self._set_follow(self.alice, self.bob, True)
+        self._set_follow(self.bob, self.alice, True)
+        self._set_follow(carol, self.bob, True)
+
+        async def test_sse() -> None:
+            with patch.object(social_router, "SessionLocal", self.SessionFactory):
+                friends = await social_router.social_activity_events(user=self.alice)
+                unrelated = await social_router.social_activity_events(user=carol)
+
+                async def items(stream) -> list[dict]:
+                    frame = await asyncio.wait_for(anext(stream.body_iterator), timeout=2)
+                    return json.loads(frame.removeprefix("data: ").strip())["items"]
+
+                try:
+                    self._assert_bob_visible(await items(friends))
+                    self.assertEqual(await items(unrelated), [])
+                    # The actual actions must wake the streams without waiting for playback.
+                    self._set_bob_settings(private_session=True)
+                    self.assertEqual(await items(friends), [])
+                    self._set_bob_settings(private_session=False)
+                    self._assert_bob_visible(await items(friends))
+                    self._set_bob_settings(share_listening_activity=False)
+                    self.assertEqual(await items(friends), [])
+                    self._set_bob_settings(share_listening_activity=True)
+                    self._assert_bob_visible(await items(friends))
+                    self.assertEqual(await items(unrelated), [])
+                    self._set_follow(self.bob, self.alice, False)
+                    self.assertEqual(await items(friends), [])
+                    self._set_follow(self.bob, self.alice, True)
+                    self._assert_bob_visible(await items(friends))
+                    self._set_follow(self.alice, self.bob, False)
+                    self.assertEqual(await items(friends), [])
+                finally:
+                    await friends.body_iterator.aclose()
+                    await unrelated.body_iterator.aclose()
+
+        asyncio.run(test_sse())
+        self.assertEqual(social_bus.subscriber_count(), 0)
 
     def test_collaborative_playlist_sse_events(self) -> None:
         with self.SessionFactory() as db:

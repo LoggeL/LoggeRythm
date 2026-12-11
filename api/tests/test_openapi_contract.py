@@ -244,7 +244,11 @@ class OpenApiContractTests(unittest.TestCase):
             for method, operation in path_item.items()
             if method in {"delete", "get", "head", "options", "patch", "post", "put", "trace"}
         }
-        self.assertEqual(len(schemas), 301)
+        self.assertEqual(len(schemas), 302)
+        self.assertEqual(
+            set(schemas["PlaylistDeduplicatePreview"]["required"]),
+            {"expected_revision", "expected_removed_entry_ids"},
+        )
         self.assertEqual(len(schema["paths"]), 196)
         self.assertEqual(len(operation_ids), 224)
         for karaoke_path in (

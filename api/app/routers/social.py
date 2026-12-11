@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
 from ..auth import get_current_user
-from ..db.models import User
+from ..db.models import User, UserFollow
 from ..db.session import SessionLocal, get_db
 from ..schemas.connect import DeviceType
 from ..schemas.track import Track
@@ -44,17 +44,24 @@ class SocialActivityResponse(BaseModel):
     server_time: str
 
 
-def _build_activity_snapshot(db: Session) -> SocialActivityResponse:
+def _build_activity_snapshot(db: Session, viewer_id: int) -> SocialActivityResponse:
     snapshots = connect_hub.hub.snapshot_all()
     now_iso = datetime.now(timezone.utc).isoformat()
     if not snapshots:
         return SocialActivityResponse(items=[], server_time=now_iso)
 
-    user_ids = list(snapshots.keys())
+    # Sending a message only requires a follow in one direction. For a live
+    # feed with device names and Jam codes a viewer must not be able to grant
+    # themselves access by following someone. Recheck both edges on every frame.
+    following = select(UserFollow.followee_id).where(UserFollow.follower_id == viewer_id)
+    followers = select(UserFollow.follower_id).where(UserFollow.followee_id == viewer_id)
     opted_in_users = list(
         db.scalars(
             select(User).where(
-                User.id.in_(user_ids),
+                User.id != viewer_id,
+                User.id.in_(snapshots.keys()),
+                User.id.in_(following),
+                User.id.in_(followers),
                 User.share_listening_activity.is_(True),
                 or_(User.is_approved.is_(True), User.is_admin.is_(True)),
             )
@@ -106,9 +113,9 @@ def _build_activity_snapshot(db: Session) -> SocialActivityResponse:
     return SocialActivityResponse(items=items, server_time=now_iso)
 
 
-def _snapshot_payload() -> dict:
+def _snapshot_payload(viewer_id: int) -> dict:
     with SessionLocal() as db:
-        return _build_activity_snapshot(db).model_dump(mode="json")
+        return _build_activity_snapshot(db, viewer_id).model_dump(mode="json")
 
 
 class _SocialEventResponse(StreamingResponse):
@@ -121,7 +128,7 @@ class _SocialEventResponse(StreamingResponse):
             content,
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache, no-transform",
+                "Cache-Control": "private, no-store, no-transform",
                 "X-Accel-Buffering": "no",
             },
         )
@@ -138,15 +145,17 @@ class _SocialEventResponse(StreamingResponse):
     "/activity",
     response_model=SocialActivityResponse,
     description=(
-        "Return currently online opted-in server members' live listening activity "
-        "and active Party Jam codes."
+        "Return live listening activity, device names and active Jam codes only for "
+        "mutual follows who opted in and are outside a private session."
     ),
 )
 def get_social_activity(
-    _user: User = Depends(get_current_user),
+    response: Response,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SocialActivityResponse:
-    return _build_activity_snapshot(db)
+    response.headers["Cache-Control"] = "private, no-store"
+    return _build_activity_snapshot(db, user.id)
 
 
 @router.get(
@@ -154,7 +163,7 @@ def get_social_activity(
     response_class=Response,
     responses={
         200: {
-            "description": "Server-Sent Events stream of opted-in friend listening activity.",
+            "description": "Listening activity of opted-in mutual follows, rechecked for every frame.",
             "content": {"text/event-stream": {"schema": {"type": "string"}}},
             "headers": {
                 "Cache-Control": {"schema": {"type": "string"}},
@@ -164,11 +173,12 @@ def get_social_activity(
     },
 )
 async def social_activity_events(
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> StreamingResponse:
+    viewer_id = user.id
     subscription = social_bus.subscribe()
     try:
-        initial = await run_in_threadpool(_snapshot_payload)
+        initial = await run_in_threadpool(_snapshot_payload, viewer_id)
     except BaseException:
         social_bus.unsubscribe(subscription)
         raise
@@ -182,7 +192,7 @@ async def social_activity_events(
                 except asyncio.TimeoutError:
                     yield ": ping\n\n"
                     continue
-                payload = await run_in_threadpool(_snapshot_payload)
+                payload = await run_in_threadpool(_snapshot_payload, viewer_id)
                 yield f"data: {json.dumps(payload)}\n\n"
         finally:
             social_bus.unsubscribe(subscription)

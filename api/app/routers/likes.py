@@ -1,4 +1,6 @@
 """Liked tracks for the current user."""
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,12 +47,20 @@ def _like_to_track(like: Like, stored: StoredTrack | None = None) -> Track:
 def list_likes(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int | None, Query(ge=1, le=1_000)] = None,
 ) -> list[Track]:
-    likes = list(
-        db.scalars(
-            select(Like).where(Like.user_id == user.id).order_by(Like.created_at.desc())
-        ).all()
+    # Keep full-list clients unchanged. Android Auto opens one range at a
+    # time, so simultaneous likes also need a deterministic tie breaker.
+    query = (
+        select(Like)
+        .where(Like.user_id == user.id)
+        .order_by(Like.created_at.desc(), Like.id.desc())
+        .offset(offset)
     )
+    if limit is not None:
+        query = query.limit(limit)
+    likes = list(db.scalars(query).all())
     if not likes:
         return []
     ids = {li.deezer_id for li in likes}

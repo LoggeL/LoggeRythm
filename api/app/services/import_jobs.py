@@ -8,9 +8,9 @@ for progress, may leave in between, and fetches the stored result later.
 State
 - The job row (``ImportJob``) is the source of truth: status, progress, the
   final ``ResolveResult`` as JSON, or the error that ended it.
-- Cancellation is in-process: deleting a running job flags it here and removes
-  the row; the worker stops at its next track. The API runs as a single
-  uvicorn process (docker/start.sh), like ``radar_preload``.
+- Cancellation and completion compete for the same running row. Playlist
+  changes only commit with successful completion. The in-process flag lets
+  the matcher stop promptly instead of waiting for the next progress write.
 - A restart kills running workers. ``fail_interrupted`` marks such jobs as
   failed on startup, with that cause, instead of leaving them "running"
   forever.
@@ -33,6 +33,7 @@ from ..db.models import ImportJob, Playlist, PlaylistCollaborator, PlaylistTrack
 from ..db.session import SessionLocal
 from ..schemas.track import Track, dump_artists
 from . import playlist_bus, spotify
+from .playlist_revision import advance_revision
 from .spotify_import import ImportCancelled, SourceInfo, resolve_link
 from .track_identity import normalize_isrc
 
@@ -69,6 +70,10 @@ class InvalidImportTarget(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+class JobNoLongerActive(Exception):
+    """The selected job finished before its cancellation could be committed."""
 
 
 class JobVanished(Exception):
@@ -226,13 +231,28 @@ def get_for(db: Session, user: User, job_id: str) -> ImportJob | None:
     return job
 
 
-def remove(db: Session, job: ImportJob) -> None:
-    """Delete ``job``; a running worker stops at its next track."""
-    if job.status in ACTIVE_STATUSES:
-        with _cancel_lock:
-            _cancelled.add(job.id)
-    db.delete(job)
-    db.commit()
+def remove(db: Session, job: ImportJob, *, cancel_only: bool = False) -> None:
+    """A cancellation must not acknowledge success after completion won."""
+    if not cancel_only and job.status not in ACTIVE_STATUSES:
+        db.delete(job)
+        db.commit()
+        return
+
+    job_id = job.id
+    deleted = db.execute(
+        delete(ImportJob).where(
+            ImportJob.id == job_id,
+            ImportJob.status.in_(ACTIVE_STATUSES),
+        )
+    )
+    if deleted.rowcount != 1:
+        db.rollback()
+        raise JobNoLongerActive(job_id)
+    # Serialize this signal with the worker's cleanup. A failed commit must
+    # never stop a worker whose job still exists.
+    with _cancel_lock:
+        db.commit()
+        _cancelled.add(job_id)
 
 
 def result_of(job: ImportJob) -> dict | None:
@@ -274,80 +294,73 @@ def _run(job_id: str) -> None:
 
 
 def _write_matched_to_playlist(
+    db: Session,
     *,
     user_id: int,
     target_playlist_id: int | None,
     create_playlist_name: str | None,
-    fallback_name: str,
-    fallback_image: str,
+    image: str,
     matched_tracks: list[dict],
-) -> int | None:
-    """Persist matched import tracks straight into an existing or newly created playlist."""
-    if target_playlist_id is None and not create_playlist_name:
-        return None
-    with SessionLocal() as db:
-        if target_playlist_id is not None:
-            pl = db.get(Playlist, target_playlist_id)
-            if pl is None:
-                raise RuntimeError(f"Ziel-Playlist {target_playlist_id} wurde gelöscht.")
-            if not _can_edit_playlist(db, pl, user_id):
-                raise RuntimeError(
-                    f"Berechtigung für Ziel-Playlist {target_playlist_id} wurde entzogen."
-                )
-        else:
-            pl = Playlist(
-                user_id=user_id,
-                name=(create_playlist_name or fallback_name or "Spotify Import")[:200],
-                cover_url=fallback_image or None,
+) -> tuple[int, int | None]:
+    """Stage tracks and return the target ID and any revision to publish."""
+    if target_playlist_id is not None:
+        pl = db.get(Playlist, target_playlist_id)
+        if pl is None:
+            raise RuntimeError(f"Ziel-Playlist {target_playlist_id} wurde gelöscht.")
+        if not _can_edit_playlist(db, pl, user_id):
+            raise RuntimeError(
+                f"Berechtigung für Ziel-Playlist {target_playlist_id} wurde entzogen."
             )
-            db.add(pl)
-            db.flush()
+    else:
+        if not create_playlist_name:
+            raise ValueError("Für den neuen Import fehlt der Playlistname.")
+        pl = Playlist(
+            user_id=user_id,
+            name=create_playlist_name[:200],
+            cover_url=image or None,
+        )
+        db.add(pl)
+        db.flush()
 
-        existing = set(
-            db.scalars(
-                select(PlaylistTrack.deezer_id).where(PlaylistTrack.playlist_id == pl.id)
-            ).all()
+    existing = set(
+        db.scalars(
+            select(PlaylistTrack.deezer_id).where(PlaylistTrack.playlist_id == pl.id)
+        ).all()
+    )
+    pos = db.execute(
+        select(func.coalesce(func.max(PlaylistTrack.position), -1)).where(
+            PlaylistTrack.playlist_id == pl.id
         )
-        pos = db.scalar(
-            select(func.coalesce(func.max(PlaylistTrack.position), -1)).where(
-                PlaylistTrack.playlist_id == pl.id
+    ).scalar_one()
+    added = 0
+    for raw in matched_tracks:
+        track = Track.model_validate(raw)
+        if track.id in existing:
+            continue
+        existing.add(track.id)
+        pos += 1
+        db.add(
+            PlaylistTrack(
+                playlist_id=pl.id,
+                deezer_id=track.id,
+                isrc=normalize_isrc(track.isrc),
+                title=track.title,
+                artist=track.artist,
+                artists_json=dump_artists(track),
+                album=track.album,
+                album_id=str(track.album_id or ""),
+                cover_url=track.cover or None,
+                duration_sec=track.duration_sec,
+                loudness_gain_db=track.loudness_gain_db,
+                position=pos,
+                added_by_user_id=user_id,
             )
         )
-        pos = int(pos) if pos is not None else -1
-        added = 0
-        for raw in matched_tracks:
-            track = Track.model_validate(raw)
-            if track.id in existing:
-                continue
-            existing.add(track.id)
-            pos += 1
-            db.add(
-                PlaylistTrack(
-                    playlist_id=pl.id,
-                    deezer_id=track.id,
-                    isrc=normalize_isrc(track.isrc),
-                    title=track.title,
-                    artist=track.artist,
-                    artists_json=dump_artists(track),
-                    album=track.album,
-                    album_id=str(track.album_id or ""),
-                    cover_url=track.cover or None,
-                    duration_sec=track.duration_sec,
-                    loudness_gain_db=track.loudness_gain_db,
-                    position=pos,
-                    added_by_user_id=user_id,
-                )
-            )
-            if not pl.cover_url and track.cover:
-                pl.cover_url = track.cover
-            added += 1
-        if added > 0 or target_playlist_id is None:
-            pl.revision = int(pl.revision or 0) + 1
-        playlist_id = pl.id
-        revision = int(pl.revision or 0)
-        db.commit()
-        playlist_bus.publish(playlist_id, revision)
-        return playlist_id
+        if not pl.cover_url and track.cover:
+            pl.cover_url = track.cover
+        added += 1
+    revision = advance_revision(db, pl) if added or target_playlist_id is None else None
+    return pl.id, revision
 
 
 def _execute(job_id: str) -> None:
@@ -409,40 +422,58 @@ def _execute(job_id: str) -> None:
         )
         return
 
-    created_playlist_id: int | None = None
-    if target_playlist_id is not None or create_playlist_name:
-        try:
-            created_playlist_id = _write_matched_to_playlist(
-                user_id=user_id,
-                target_playlist_id=target_playlist_id,
-                create_playlist_name=create_playlist_name,
-                fallback_name=resolved.name,
-                fallback_image=resolved.image,
-                matched_tracks=resolved.tracks,
+    publish: tuple[int, int] | None = None
+    try:
+        result_json = json.dumps(resolved.as_result(), ensure_ascii=False)
+        # This conditional write and cancellation's conditional DELETE
+        # serialize in the database even during the last throttled lookup.
+        # The new status is invisible until the playlist and result commit.
+        with SessionLocal.begin() as db:
+            now = _utcnow()
+            finished = db.scalar(
+                update(ImportJob)
+                .where(ImportJob.id == job_id, ImportJob.status == "running")
+                .values(
+                    status="done",
+                    type=resolved.type,
+                    name=resolved.name[:300],
+                    image=resolved.image[:500],
+                    total=resolved.total,
+                    source_total=resolved.source_total,
+                    processed=resolved.total,
+                    matched=len(resolved.tracks),
+                    failed_lookups=resolved.lookup_failures.count,
+                    lookup_error=resolved.lookup_failures.first_error,
+                    result_json=result_json,
+                    updated_at=now,
+                    finished_at=now,
+                )
+                .returning(ImportJob)
             )
-        except Exception as exc:  # noqa: BLE001 — fail job loudly if playlist save fails
-            _write(
-                job_id,
-                status="failed",
-                error=f"Playlist-Speicherung fehlgeschlagen: {exc}",
-                finished_at=_utcnow(),
-            )
-            return
+            if finished is None:
+                raise JobVanished(job_id)
+            if target_playlist_id is not None or create_playlist_name is not None:
+                playlist_id, revision = _write_matched_to_playlist(
+                    db,
+                    user_id=user_id,
+                    target_playlist_id=target_playlist_id,
+                    create_playlist_name=create_playlist_name,
+                    image=resolved.image,
+                    matched_tracks=resolved.tracks,
+                )
+                finished.created_playlist_id = playlist_id
+                if revision is not None:
+                    publish = (playlist_id, revision)
+    except JobVanished:
+        raise
+    except Exception as exc:  # noqa: BLE001 — report any save failure on the job
+        _write(
+            job_id,
+            status="failed",
+            error=f"Import konnte nicht gespeichert werden: {type(exc).__name__}: {exc}",
+            finished_at=_utcnow(),
+        )
+        return
 
-    result = resolved.as_result()
-    _write(
-        job_id,
-        status="done",
-        type=resolved.type,
-        name=resolved.name[:300],
-        image=resolved.image[:500],
-        total=resolved.total,
-        source_total=resolved.source_total,
-        processed=resolved.total,
-        matched=len(resolved.tracks),
-        failed_lookups=resolved.lookup_failures.count,
-        lookup_error=resolved.lookup_failures.first_error,
-        created_playlist_id=created_playlist_id,
-        result_json=json.dumps(result, ensure_ascii=False),
-        finished_at=_utcnow(),
-    )
+    if publish is not None:
+        playlist_bus.publish(*publish)

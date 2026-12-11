@@ -41,6 +41,7 @@ from ..schemas.playlist import (
     PlaylistCollaboratorOut,
     PlaylistCollaboratorUser,
     PlaylistCreate,
+    PlaylistDeduplicatePreview,
     PlaylistDeduplicateResult,
     PlaylistDetail,
     PlaylistDuplicateGroup,
@@ -65,6 +66,7 @@ from ..services import deezer_client as dc
 from ..services import deezer_discovery, playlist_bus, storage
 from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
+from ..services.account_search import fold_name, search_accounts
 from ..services.discovery import DiscoveryError
 from ..services.hidden_recommendations import filter_tracks, hidden_sets
 from ..services.loudness import with_server_loudness
@@ -74,6 +76,7 @@ from ..services.playlist_export import (
     PlaylistNamingError,
     build_playlist_archive,
 )
+from ..services.playlist_revision import PlaylistChanged, advance_revision
 from ..services.track_identity import (
     TrackDescriptor,
     fallback_signature,
@@ -124,15 +127,25 @@ def _remove_cover_files(playlist_id: int, keep_path: str | None = None) -> None:
             pass
 
 
-def _bump_revision(pl: Playlist) -> None:
-    pl.revision = int(pl.revision or 0) + 1
+def _snapshot_revision(pl: Playlist, expected_revision: int | None) -> int:
+    if expected_revision is not None and pl.revision != expected_revision:
+        raise HTTPException(
+            status_code=409, detail="Die Playlist wurde geändert. Bitte neu laden."
+        )
+    return pl.revision
 
 
-def _commit_and_publish(db: Session, pl: Playlist, event: str = "updated") -> None:
+def _commit_and_publish(
+    db: Session, pl: Playlist, *, expected_revision: int | None = None
+) -> int:
     playlist_id = pl.id
-    revision = int(pl.revision or 0)
+    try:
+        revision = advance_revision(db, pl, expected_revision=expected_revision)
+    except PlaylistChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     db.commit()
-    playlist_bus.publish(playlist_id, revision, event=event)
+    playlist_bus.publish(playlist_id, revision, event="updated")
+    return revision
 
 
 def _is_collaborator(db: Session, playlist_id: int, user_id: int) -> bool:
@@ -663,7 +676,6 @@ def accept_playlist_invitation(
             joined_at=_utcnow(),
         )
     )
-    _bump_revision(pl)
     try:
         _commit_and_publish(db, pl)
     except IntegrityError:
@@ -1401,6 +1413,7 @@ def get_playlist_duplicates(
     ]
     return PlaylistDuplicatesOut(
         playlist_id=pl.id,
+        revision=pl.revision,
         total_duplicates=sum(len(g.duplicate_entry_ids) for g in out_groups),
         groups=out_groups,
     )
@@ -1411,29 +1424,34 @@ def deduplicate_playlist(
     playlist_id: int,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    preview: PlaylistDeduplicatePreview | None = None,
 ) -> PlaylistDeduplicateResult:
     """Remove duplicate recordings from a playlist, keeping Album > EP > Single."""
     pl = _require_track_editor(db, playlist_id, user)
+    revision = _snapshot_revision(pl, preview.expected_revision if preview else None)
     ordered = _ordered_tracks(pl)
     groups = _find_playlist_duplicate_groups(ordered)
-    removed_ids: list[int] = []
-    removed_id_set: set[int] = set()
-    for _winner, losers, _isrc in groups:
-        for loser in losers:
-            db.delete(loser)
-            removed_ids.append(loser.id)
-            removed_id_set.add(loser.id)
+    # Release metadata comes from outside the playlist. Even with the same
+    # revision a changed album type could select a different survivor.
+    removed = [track for _, losers, _ in groups for track in losers]
+    removed_ids = [track.id for track in removed]
+    if preview and sorted(preview.expected_removed_entry_ids) != sorted(removed_ids):
+        raise HTTPException(
+            status_code=409, detail="Die Auswahl hat sich geändert. Bitte Duplikate erneut prüfen."
+        )
     if removed_ids:
+        removed_id_set = set(removed_ids)
+        for track in removed:
+            db.delete(track)
         remaining = [track for track in ordered if track.id not in removed_id_set]
         _normalize_positions(remaining)
-        _bump_revision(pl)
-        _commit_and_publish(db, pl)
+        revision = _commit_and_publish(db, pl, expected_revision=revision)
     return PlaylistDeduplicateResult(
-        playlist_id=pl.id,
+        playlist_id=playlist_id,
         groups_merged=len(groups),
         removed_count=len(removed_ids),
         removed_entry_ids=removed_ids,
-        revision=int(pl.revision or 0),
+        revision=revision,
     )
 
 
@@ -1517,7 +1535,6 @@ def update_playlist(
         pl.name = body.name
     if body.description is not None:
         pl.description = body.description
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     db.refresh(pl)
     return _summary_for(db, pl, viewer=user)
@@ -1532,7 +1549,6 @@ def set_visibility(
 ) -> PlaylistSummary:
     pl = _require_owner(db, playlist_id, user)
     pl.is_public = body.is_public
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     db.refresh(pl)
     return _summary_for(db, pl, viewer=user)
@@ -1552,7 +1568,6 @@ def set_collaborative(
         db.execute(
             delete(PlaylistInvitation).where(PlaylistInvitation.playlist_id == pl.id)
         )
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     db.refresh(pl)
     return _summary_for(db, pl, viewer=user)
@@ -1573,28 +1588,13 @@ def search_invite_candidates(
 ) -> list[PlaylistInviteCandidate]:
     """Owner-only: find approved accounts by display name to invite (never by email)."""
     pl = _require_owner(db, playlist_id, user)
-    needle = q.strip()
+    needle = fold_name(q)
     if not needle:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Suchbegriff darf nicht leer sein.",
         )
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    matches = list(
-        db.scalars(
-            select(User)
-            .where(
-                User.id != pl.user_id,
-                User.display_name.is_not(None),
-                func.lower(User.display_name).like(
-                    f"%{escaped.lower()}%", escape="\\"
-                ),
-                or_(User.is_approved.is_(True), User.is_admin.is_(True)),
-            )
-            .order_by(func.lower(User.display_name), User.id)
-            .limit(_INVITE_SEARCH_LIMIT)
-        ).all()
-    )
+    matches = search_accounts(db, user.id, needle, _INVITE_SEARCH_LIMIT)
     if not matches:
         return []
     match_ids = [m.id for m in matches]
@@ -1761,7 +1761,6 @@ def remove_collaborator(
     db.delete(collab)
     folder_service.detach_playlist_for_user(db, user_id, pl.id)
     pin_service.unpin(db, "playlist", [pl.id], user_id=user_id)
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1797,7 +1796,6 @@ def leave_playlist(
     db.delete(collab)
     folder_service.detach_playlist_for_user(db, user.id, pl.id)
     pin_service.unpin(db, "playlist", [pl.id], user_id=user.id)
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1809,7 +1807,10 @@ def delete_playlist(
     db: Session = Depends(get_db),
 ) -> Response:
     pl = _require_owner(db, playlist_id, user)
-    next_rev = int(pl.revision or 0) + 1
+    try:
+        next_rev = advance_revision(db, pl)
+    except PlaylistChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     folder_service.detach_playlists(db, [pl.id])
     # Owner and every collaborator lose the playlist, so nobody keeps its pin.
     pin_service.unpin(db, "playlist", [pl.id], user_id=None)
@@ -1834,7 +1835,6 @@ def set_cover(
     _remove_cover_files(playlist_id, keep_path=path)
     # cache-bust via file mtime so the new image replaces the cached one
     pl.cover_url = f"/api/playlists/{playlist_id}/cover?v={int(os.path.getmtime(path))}"
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     db.refresh(pl)
     return _summary_for(db, pl, viewer=user)
@@ -2000,7 +2000,6 @@ def add_track(
     # Set a cover from the first added track if the playlist has none.
     if not pl.cover_url and track.cover:
         pl.cover_url = track.cover
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -2065,7 +2064,6 @@ def add_tracks_bulk(
             pl.cover_url = track.cover
         added += 1
     if added > 0:
-        _bump_revision(pl)
         _commit_and_publish(db, pl)
     else:
         db.commit()
@@ -2084,7 +2082,6 @@ def reorder_tracks(
     for pt in pl.tracks:
         if pt.deezer_id in position_of:
             pt.position = position_of[pt.deezer_id]
-    _bump_revision(pl)
     _commit_and_publish(db, pl)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -2098,6 +2095,7 @@ def reorder_playlist_entries(
     body: PlaylistEntryReorder,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
 ) -> Response:
     """Atomically reorder an exact stable-entry snapshot.
 
@@ -2106,6 +2104,7 @@ def reorder_playlist_entries(
     Deezer-ID route above remains available to existing callers.
     """
     pl = _require_track_editor(db, playlist_id, user)
+    revision = _snapshot_revision(pl, expected_revision)
     tracks = _ordered_tracks(pl)
     current_ids = [track.id for track in tracks]
     requested_ids = body.entry_ids
@@ -2121,8 +2120,7 @@ def reorder_playlist_entries(
     by_id = {track.id: track for track in tracks}
     for position, entry_id in enumerate(requested_ids):
         by_id[entry_id].position = position
-    _bump_revision(pl)
-    _commit_and_publish(db, pl)
+    _commit_and_publish(db, pl, expected_revision=revision)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -2135,6 +2133,7 @@ def remove_playlist_entries(
     body: PlaylistEntriesRemove,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
 ) -> Response:
     """Atomically remove several stable playlist occurrences ("Entfernen" in selection mode).
 
@@ -2143,6 +2142,7 @@ def remove_playlist_entries(
     live sync sees one change instead of one per removed entry.
     """
     pl = _require_track_editor(db, playlist_id, user)
+    revision = _snapshot_revision(pl, expected_revision)
     tracks = _ordered_tracks(pl)
     by_id = {track.id: track for track in tracks}
     missing = [entry_id for entry_id in body.entry_ids if entry_id not in by_id]
@@ -2156,8 +2156,7 @@ def remove_playlist_entries(
     for entry_id in body.entry_ids:
         db.delete(by_id[entry_id])
     _normalize_positions([track for track in tracks if track.id not in doomed])
-    _bump_revision(pl)
-    _commit_and_publish(db, pl)
+    _commit_and_publish(db, pl, expected_revision=revision)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -2170,9 +2169,11 @@ def remove_playlist_entry(
     entry_id: int,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    expected_revision: Annotated[int | None, Query(ge=0)] = None,
 ) -> Response:
     """Remove exactly one stable playlist occurrence, even for duplicates."""
     pl = _require_track_editor(db, playlist_id, user)
+    revision = _snapshot_revision(pl, expected_revision)
     entry = db.scalar(
         select(PlaylistTrack).where(
             PlaylistTrack.playlist_id == pl.id,
@@ -2181,11 +2182,10 @@ def remove_playlist_entry(
     )
     if entry is None:
         raise HTTPException(status_code=404, detail="Playlist entry not found")
-    db.delete(entry)
     remaining = [track for track in _ordered_tracks(pl) if track.id != entry_id]
+    db.delete(entry)
     _normalize_positions(remaining)
-    _bump_revision(pl)
-    _commit_and_publish(db, pl)
+    _commit_and_publish(db, pl, expected_revision=revision)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -2206,7 +2206,6 @@ def remove_track(
         )
     )
     if result.rowcount:
-        _bump_revision(pl)
         _commit_and_publish(db, pl)
     else:
         db.commit()

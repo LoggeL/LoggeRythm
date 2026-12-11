@@ -274,6 +274,9 @@ class PrivateSessionTests(unittest.TestCase):
             )
 
     def test_private_user_hidden_from_friends_activity(self) -> None:
+        for headers, target in ((self.alice_headers, self.bob), (self.bob_headers, self.alice)):
+            follow = self.client.put(f"/api/users/{target.id}/follow", headers=headers)
+            self.assertEqual(follow.status_code, 204, follow.text)
         self._register_bob_playing()
         visible = self.client.get("/api/social/activity", headers=self.alice_headers)
         self.assertEqual([i["user_id"] for i in visible.json()["items"]], [self.bob.id])

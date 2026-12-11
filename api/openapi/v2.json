@@ -9521,6 +9521,11 @@
             "title": "Gapless Albums Enabled",
             "type": "boolean"
           },
+          "listening_activity_audience": {
+            "const": "mutual_follows",
+            "title": "Listening Activity Audience",
+            "type": "string"
+          },
           "preferred_quality": {
             "default": "high",
             "enum": [
@@ -9555,6 +9560,7 @@
         "required": [
           "crossfade_enabled",
           "crossfade_duration_sec",
+          "listening_activity_audience",
           "privacy"
         ],
         "title": "PlaybackSettings",
@@ -9934,6 +9940,31 @@
         "title": "PlaylistCreate",
         "type": "object"
       },
+      "PlaylistDeduplicatePreview": {
+        "description": "The exact preview that the user approved, including release choices.",
+        "properties": {
+          "expected_removed_entry_ids": {
+            "items": {
+              "exclusiveMinimum": 0.0,
+              "type": "integer"
+            },
+            "minItems": 1,
+            "title": "Expected Removed Entry Ids",
+            "type": "array"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "expected_removed_entry_ids"
+        ],
+        "title": "PlaylistDeduplicatePreview",
+        "type": "object"
+      },
       "PlaylistDeduplicateResult": {
         "properties": {
           "groups_merged": {
@@ -10156,6 +10187,10 @@
             "title": "Playlist Id",
             "type": "integer"
           },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
           "total_duplicates": {
             "title": "Total Duplicates",
             "type": "integer"
@@ -10163,6 +10198,7 @@
         },
         "required": [
           "playlist_id",
+          "revision",
           "total_duplicates"
         ],
         "title": "PlaylistDuplicatesOut",
@@ -11066,7 +11102,7 @@
           },
           "share_listening_activity": {
             "default": false,
-            "description": "Show friends the current track (same value as the top-level `share_listening_activity`, which stays for older clients).",
+            "description": "Show mutual follows the current track, device name and active Jam code (same value as the top-level `share_listening_activity`, which stays for older clients).",
             "title": "Share Listening Activity",
             "type": "boolean"
           }
@@ -21027,6 +21063,38 @@
     "/api/me/likes": {
       "get": {
         "operationId": "list_likes_api_me_likes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -21061,6 +21129,16 @@
               }
             },
             "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -22742,7 +22820,7 @@
         ]
       },
       "get": {
-        "description": "Read party state and register or refresh the requesting user as a party member. Anonymous guests of this party (guest cookie) can read it too.",
+        "description": "Read party state and register or refresh the requesting user as a party member. Use require_member for a read-only refresh that cannot join the party. Anonymous guests of this party (guest cookie) can read it too.",
         "operationId": "get_party_api_party__code__get",
         "parameters": [
           {
@@ -22752,6 +22830,16 @@
             "schema": {
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "require_member",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Require Member",
+              "type": "boolean"
             }
           }
         ],
@@ -25608,6 +25696,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PlaylistDeduplicatePreview"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Preview"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -26720,6 +26825,23 @@
               "title": "Playlist Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Revision"
+            }
           }
         ],
         "requestBody": {
@@ -26790,6 +26912,23 @@
             "schema": {
               "title": "Playlist Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Revision"
             }
           }
         ],
@@ -26870,6 +27009,23 @@
             "schema": {
               "title": "Entry Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Revision"
             }
           }
         ],
@@ -27422,6 +27578,7 @@
     },
     "/api/resolve/jobs/{job_id}": {
       "delete": {
+        "description": "Cancel a live job, or remove finished history when cancel_only is false.",
         "operationId": "delete_import_job_api_resolve_jobs__job_id__delete",
         "parameters": [
           {
@@ -27431,6 +27588,16 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cancel_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Cancel Only",
+              "type": "boolean"
             }
           }
         ],
@@ -27702,7 +27869,7 @@
     },
     "/api/social/activity": {
       "get": {
-        "description": "Return currently online opted-in server members' live listening activity and active Party Jam codes.",
+        "description": "Return live listening activity, device names and active Jam codes only for mutual follows who opted in and are outside a private session.",
         "operationId": "get_social_activity_api_social_activity_get",
         "responses": {
           "200": {
@@ -27759,7 +27926,7 @@
                 }
               }
             },
-            "description": "Server-Sent Events stream of opted-in friend listening activity.",
+            "description": "Listening activity of opted-in mutual follows, rechecked for every frame.",
             "headers": {
               "Cache-Control": {
                 "schema": {

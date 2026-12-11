@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.db.models import ImportJob, User
+from app.db.models import ImportJob, Playlist, PlaylistTrack, User
 from app.db.session import Base
 from app.routers import resolve as resolve_router
 from app.services import import_jobs, spotify, spotify_import
@@ -198,6 +198,83 @@ class ImportJobTests(unittest.TestCase):
         self.assertIsNone(self.job(job.id))
         self.assertLess(len(calls), 200)
         self.assertNotIn(job.id, import_jobs._cancelled)
+
+    def test_cancel_after_final_lookup_cannot_create_or_append_to_a_playlist(self) -> None:
+        target = Playlist(user_id=self.user.id, name="Existing", revision=7)
+        self.db.add(target)
+        self.db.commit()
+        for options in ({"create_playlist_name": "Cancelled"}, {"target_playlist_id": target.id}):
+            with self.subTest(target=options):
+                job = import_jobs.start(self.db, self.user, LINK, **options)
+
+                def cancel_before_save(*args, **kwargs):
+                    # The matcher already finished, so even an extra cancellation
+                    # check after future.result() cannot catch this interleaving.
+                    resolved = spotify_import.resolve_link(*args, **kwargs)
+                    with self.Session() as db:
+                        resolve_router.delete_import_job(
+                            job.id, user=self.user, db=db, cancel_only=True
+                        )
+                    return resolved
+
+                with (
+                    patch.object(import_jobs, "PROGRESS_INTERVAL", 0.75),
+                    patch.object(spotify, "resolve", return_value=self.spotify_meta(2)),
+                    patch.object(spotify_import.dc, "match_track", side_effect=lambda t, a, i: deezer_track(t)),
+                    patch.object(import_jobs, "resolve_link", side_effect=cancel_before_save),
+                    patch.object(import_jobs.playlist_bus, "publish") as publish,
+                ):
+                    import_jobs._run(job.id)
+                self.assertIsNone(self.job(job.id))
+                self.assertNotIn(job.id, import_jobs._cancelled)
+                publish.assert_not_called()
+                with self.Session() as db:
+                    self.assertEqual(list(db.execute(select(Playlist.name, Playlist.revision))), [("Existing", 7)])
+                    self.assertEqual(list(db.scalars(select(PlaylistTrack))), [])
+
+    def test_completed_import_rejects_stale_cancel_and_can_still_clear_history(self) -> None:
+        job = import_jobs.start(self.db, self.user, LINK, create_playlist_name="Saved")
+        with (
+            patch.object(spotify, "resolve", return_value=self.spotify_meta(1)),
+            patch.object(spotify_import.dc, "match_track", return_value=deezer_track("42")),
+            patch.object(import_jobs.playlist_bus, "publish") as publish,
+        ):
+            import_jobs._run(job.id)
+        saved = self.job(job.id)
+        self.assertEqual(saved.status, "done")
+        publish.assert_called_once_with(saved.created_playlist_id, 1)
+
+        # A stale ORM snapshot and a fresh request with stale UI intent must
+        # both reject the cancellation without losing the completed result.
+        with self.assertRaises(HTTPException) as stale:
+            resolve_router.delete_import_job(job.id, user=self.user, db=self.db)
+        self.assertEqual(stale.exception.status_code, 409)
+        with self.Session() as db:
+            with self.assertRaises(HTTPException) as fresh:
+                resolve_router.delete_import_job(job.id, user=self.user, db=db, cancel_only=True)
+            self.assertEqual(fresh.exception.status_code, 409)
+            self.assertEqual(self.job(job.id).status, "done")
+            resolve_router.delete_import_job(job.id, user=self.user, db=db)
+        self.assertIsNone(self.job(job.id))
+        self.assertEqual(list(self.db.scalars(select(PlaylistTrack.deezer_id))), ["42"])
+
+    def test_failed_save_rolls_back_creation_and_does_not_publish(self) -> None:
+        job = import_jobs.start(self.db, self.user, LINK, create_playlist_name="Discard")
+        with (
+            patch.object(spotify, "resolve", return_value=self.spotify_meta(1)),
+            patch.object(spotify_import.dc, "match_track", return_value=deezer_track("42")),
+            patch.object(import_jobs, "advance_revision", side_effect=RuntimeError("write rejected")),
+            patch.object(import_jobs.playlist_bus, "publish") as publish,
+        ):
+            import_jobs._run(job.id)
+        stored = self.job(job.id)
+        self.assertEqual(stored.status, "failed")
+        self.assertIn("write rejected", stored.error)
+        self.assertIsNone(stored.result_json)
+        self.assertIsNone(stored.created_playlist_id)
+        self.assertEqual(list(self.db.scalars(select(Playlist))), [])
+        self.assertEqual(list(self.db.scalars(select(PlaylistTrack))), [])
+        publish.assert_not_called()
 
     def test_restart_marks_unfinished_jobs_failed(self) -> None:
         running = import_jobs.start(self.db, self.user, LINK)

@@ -247,6 +247,28 @@ class PartyJamTests(unittest.TestCase):
         finally:
             app.dependency_overrides.pop(get_db, None)
 
+    def test_read_only_refresh_cannot_rejoin_after_a_missed_removal(self) -> None:
+        state = self._create_jam()
+        party.join_party(state.code, self.member, self.db)
+
+        def override_db():
+            with self.session_factory() as db:
+                yield db
+
+        app.dependency_overrides[get_db] = override_db
+        self.addCleanup(app.dependency_overrides.pop, get_db)
+        client = TestClient(app)
+        client.cookies.set("sf_session", create_token(self.member.id))
+        url = f"/api/party/{state.code}?require_member=true"
+        result = client.get(url)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["viewer_key"], f"u:{self.member.id}")
+        party.kick_member(state.code, f"u:{self.member.id}", self.host, self.db)
+        self.assertEqual(client.get(url).status_code, 403)
+        self.assertIsNone(party.get_active_party(self.member, self.db))
+        party.end_party(state.code, self.host, self.db)
+        self.assertEqual(client.get(url).status_code, 404)
+
     def test_creating_or_joining_new_party_removes_previous_party_membership(self) -> None:
         first = self._create_jam()
         party.join_party(first.code, self.member, self.db)

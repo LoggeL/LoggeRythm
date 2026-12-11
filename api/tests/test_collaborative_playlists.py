@@ -24,7 +24,7 @@ from app.db.models import (
 )
 from app.db.session import Base, get_db
 from app.main import _run_column_migrations, app
-from app.routers import playlists, profile
+from app.routers import inbox, playlists, profile
 from app.schemas.playlist import (
     PlaylistCollaborativeUpdate,
     PlaylistInvitationCreate,
@@ -116,6 +116,13 @@ class CollaborativePlaylistMigrationTests(unittest.TestCase):
 
             _run_column_migrations(target_engine=engine)
             Base.metadata.create_all(engine)
+
+            with engine.connect() as conn:
+                for table in ("playlists", "playlist_tracks"):
+                    create_sql = conn.exec_driver_sql(
+                        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+                    ).scalar_one()
+                    self.assertIn("AUTOINCREMENT", create_sql)
 
             inspector = inspect(engine)
             playlist_cols = {c["name"] for c in inspector.get_columns("playlists")}
@@ -415,6 +422,19 @@ class CollaborativePlaylistTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as not_owner:
             playlists.search_invite_candidates(pl.id, q="Cla", user=self.collab, db=self.db)
         self.assertEqual(not_owner.exception.status_code, 403)
+
+    def test_invitation_search_matches_people_for_unicode_display_names(self) -> None:
+        pl = self._create_playlist(self.owner)
+        self._add_user("o@example.test", "Özlem")
+        self._add_user("s@example.test", "Straße")
+        self._add_user("p@example.test", "Özlem 2", approved=False)
+        self.db.commit()
+        for query in ("Özlem", "özlem", "Straße", "strasse"):
+            with self.subTest(query=query):
+                people = inbox.search_users(query, user=self.owner, db=self.db)
+                invites = playlists.search_invite_candidates(pl.id, query, user=self.owner, db=self.db)
+                self.assertEqual(len(people), 1)
+                self.assertEqual([item.user.id for item in invites], [people[0].id])
 
     def test_concurrent_accept_integrity_error_race_and_non_duplicate_re_raise(self) -> None:
         pl = self._create_playlist(self.owner, "Race Mix", collaborative=True)

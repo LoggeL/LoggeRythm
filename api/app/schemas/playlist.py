@@ -227,8 +227,16 @@ class PlaylistDuplicateGroup(BaseModel):
 
 class PlaylistDuplicatesOut(BaseModel):
     playlist_id: int
+    revision: int
     total_duplicates: int
     groups: list[PlaylistDuplicateGroup] = Field(default_factory=list)
+
+
+class PlaylistDeduplicatePreview(BaseModel):
+    """The exact preview that the user approved, including release choices."""
+
+    expected_revision: int = Field(ge=0)
+    expected_removed_entry_ids: list[PlaylistEntryId] = Field(min_length=1)
 
 
 class PlaylistAddDuplicate(BaseModel):

@@ -156,6 +156,13 @@ def delete_import_job(
     job_id: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    cancel_only: bool = False,
 ) -> Response:
-    import_jobs.remove(db, _owned_job(db, user, job_id))
+    """Cancel a live job, or remove finished history when cancel_only is false."""
+    try:
+        import_jobs.remove(db, _owned_job(db, user, job_id), cancel_only=cancel_only)
+    except import_jobs.JobNoLongerActive as exc:
+        raise HTTPException(
+            status_code=409, detail="Der Import ist bereits beendet und kann nicht mehr abgebrochen werden."
+        ) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

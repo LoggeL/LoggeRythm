@@ -35,6 +35,7 @@ from .db.models import (
     User,
     UserPlaybackState,
 )
+from .db.playlist_ids import migrate_playlist_ids
 from .db.session import SessionLocal, engine, init_db
 from .openapi_security import install_auth_openapi
 from .routers import (
@@ -365,6 +366,8 @@ def _run_column_migrations(target_engine=None) -> None:
             # once that column exists (queries on it fail loudly until then).
             if table_columns and all(col.name in table_columns for col in index.columns):
                 index.create(bind=conn, checkfirst=True)
+
+    migrate_playlist_ids(active_engine)
 
 
 # Deezer's GAIN is integrated loudness (LUFS), but until 2026-11-30 it was stored

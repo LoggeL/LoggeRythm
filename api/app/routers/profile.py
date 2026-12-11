@@ -77,7 +77,8 @@ class PrivacySettings(BaseModel):
 
     share_listening_activity: bool = Field(
         default=False,
-        description="Show friends the current track (same value as the top-level "
+        description="Show mutual follows the current track, device name and active Jam code "
+        "(same value as the top-level "
         "`share_listening_activity`, which stays for older clients).",
     )
     diagnostics_transitions: bool = Field(
@@ -116,6 +117,8 @@ class PlaybackSettings(BaseModel):
     crossfade_duration_sec: int
     preferred_quality: Literal["lossless", "high", "saver"] = "high"
     share_listening_activity: bool = False
+    # Response only. Older servers shared with every approved account.
+    listening_activity_audience: Literal["mutual_follows"]
     dj_transitions_enabled: bool = False
     gapless_albums_enabled: bool = True
     auto_radio_enabled: bool = True
@@ -162,6 +165,7 @@ def _playback_settings(user: User) -> PlaybackSettings:
         crossfade_duration_sec=int(user.crossfade_duration_sec or 0),
         preferred_quality=quality,  # type: ignore[arg-type]
         share_listening_activity=bool(user.share_listening_activity),
+        listening_activity_audience="mutual_follows",
         dj_transitions_enabled=bool(user.dj_transitions_enabled),
         gapless_albums_enabled=bool(user.gapless_albums_enabled),
         auto_radio_enabled=bool(user.auto_radio_enabled),

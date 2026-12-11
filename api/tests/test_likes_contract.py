@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -122,6 +124,23 @@ class LikesApiContractTests(unittest.TestCase):
         self._isrc_patch.stop()
         self.db.close()
         self.engine.dispose()
+
+    def test_like_ranges_use_the_same_stable_order_as_the_full_library(self) -> None:
+        for track_id in ("10", "20", "30"):
+            self.db.add(Like(
+                user_id=self.user.id, deezer_id=track_id, title=track_id, artist="Example",
+                created_at=datetime(2026, 12, 1),
+            ))
+        self.db.commit()
+        with TestClient(self.api) as client:
+            path = "/api/me/likes"
+            full = client.get(path).json()
+            self.assertEqual([row["id"] for row in full], ["30", "20", "10"])
+            self.assertEqual(client.get(path + "?offset=0&limit=2").json(), full[:2])
+            self.assertEqual(client.get(path + "?offset=2&limit=2").json(), full[2:])
+            self.assertEqual(client.get(path + "?offset=3&limit=2").json(), [])
+            for params in ("offset=-1", "limit=0", "limit=1001"):
+                self.assertEqual(client.get(path + "?" + params).status_code, 422)
 
     def test_put_like_accepts_current_production_search_track_with_loudness_nulls(self) -> None:
         status_code, body = asyncio.run(

@@ -140,6 +140,8 @@ class DownloadTemplate(Base):
 
 class Playlist(Base):
     __tablename__ = "playlists"
+    # A pending import or a second device can still hold a deleted playlist ID.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
@@ -192,6 +194,8 @@ class Playlist(Base):
 
 class PlaylistTrack(Base):
     __tablename__ = "playlist_tracks"
+    # A stale edit must never resolve to a newly added occurrence.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     playlist_id: Mapped[int] = mapped_column(

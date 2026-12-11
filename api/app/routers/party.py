@@ -779,15 +779,23 @@ def get_active_party(
     response_model=PartyState,
     description=(
         "Read party state and register or refresh the requesting user as a party "
-        "member. Anonymous guests of this party (guest cookie) can read it too."
+        "member. Use require_member for a read-only refresh that cannot join "
+        "the party. Anonymous guests of this party (guest cookie) can read it too."
     ),
 )
 def get_party(
     code: str,
     actor: PartyActor = Depends(get_party_actor),
     db: Session = Depends(get_db),
+    require_member: bool = False,
 ) -> PartyState:
     session = _get_session(db, code)
+    if require_member:
+        # A listener may have been removed while disconnected. Reloading must
+        # never add them back or refresh a different device's stale membership.
+        _require_participant(session, actor)
+        payload = _state_dict(db, session)
+        return PartyState(**{**payload, **_viewer_fields(session.host_id, actor)})
     if actor.user is not None:
         _upsert_member(db, session, actor.user)
     return _commit_state_for(db, session, actor)

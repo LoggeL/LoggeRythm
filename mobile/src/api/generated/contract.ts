@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "ff0e9b1957cd4c5b57ab90b9d886197607ebd5c9c3977b785cff3c546550d4e8" as const;
+export const GENERATED_OPENAPI_SHA256 = "938be9ec95c9806a0be8112a66665c1e49be046c1d1cf22418baeaecd8e38a73" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1540,6 +1540,7 @@ export interface PlaybackSettingsWire {
   crossfade_enabled: boolean;
   dj_transitions_enabled?: boolean;
   gapless_albums_enabled?: boolean;
+  listening_activity_audience: string;
   preferred_quality?: "lossless" | "high" | "saver";
   privacy: PrivacySettingsWire;
   private_session_until?: string | null;
@@ -1600,6 +1601,10 @@ export interface PlaylistCreateWire {
   is_collaborative?: boolean;
   name: string;
 }
+export interface PlaylistDeduplicatePreviewWire {
+  expected_removed_entry_ids: number[];
+  expected_revision: number;
+}
 export interface PlaylistDeduplicateResultWire {
   groups_merged: number;
   playlist_id: number;
@@ -1637,6 +1642,7 @@ export interface PlaylistDuplicateGroupWire {
 export interface PlaylistDuplicatesOutWire {
   groups?: PlaylistDuplicateGroupWire[];
   playlist_id: number;
+  revision: number;
   total_duplicates: number;
 }
 export interface PlaylistEntriesRemoveWire {
@@ -2471,6 +2477,7 @@ export interface GeneratedApiSchemas {
   "PlaylistCollaboratorOut": PlaylistCollaboratorOutWire;
   "PlaylistCollaboratorUser": PlaylistCollaboratorUserWire;
   "PlaylistCreate": PlaylistCreateWire;
+  "PlaylistDeduplicatePreview": PlaylistDeduplicatePreviewWire;
   "PlaylistDeduplicateResult": PlaylistDeduplicateResultWire;
   "PlaylistDetail": PlaylistDetailWire;
   "PlaylistDuplicateGroup": PlaylistDuplicateGroupWire;
@@ -3021,6 +3028,7 @@ export interface GeneratedApiOperations {
       path: {
         playlist_id: number;
       };
+      body?: PlaylistDeduplicatePreviewWire | null;
     };
     responses: {
       "200": PlaylistDeduplicateResultWire;
@@ -3116,6 +3124,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         job_id: string;
+      };
+      query?: {
+        cancel_only?: boolean;
       };
     };
     responses: {
@@ -3537,6 +3548,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         code: string;
+      };
+      query?: {
+        require_member?: boolean;
       };
     };
     responses: {
@@ -4056,11 +4070,17 @@ export interface GeneratedApiOperations {
     response: KaraokeLibraryResponseWire;
   };
   "list_likes_api_me_likes_get": {
-    request: Record<never, never>;
+    request: {
+      query?: {
+        limit?: number | null;
+        offset?: number;
+      };
+    };
     responses: {
       "200": TrackWire[];
       "401": AuthErrorWire;
       "403": AuthErrorWire;
+      "422": HTTPValidationErrorWire;
     };
     response: TrackWire[];
   };
@@ -4640,6 +4660,9 @@ export interface GeneratedApiOperations {
       path: {
         playlist_id: number;
       };
+      query?: {
+        expected_revision?: number | null;
+      };
       body: PlaylistEntriesRemoveWire;
     };
     responses: {
@@ -4655,6 +4678,9 @@ export interface GeneratedApiOperations {
       path: {
         entry_id: number;
         playlist_id: number;
+      };
+      query?: {
+        expected_revision?: number | null;
       };
     };
     responses: {
@@ -4797,6 +4823,9 @@ export interface GeneratedApiOperations {
     request: {
       path: {
         playlist_id: number;
+      };
+      query?: {
+        expected_revision?: number | null;
       };
       body: PlaylistEntryReorderWire;
     };
@@ -5772,7 +5801,7 @@ export const GENERATED_API_OPERATIONS = {
     method: "POST",
     path: "/api/playlists/{playlist_id}/deduplicate",
     auth: "required",
-    requestMediaTypes: [],
+    requestMediaTypes: ["application/json"],
     successStatuses: [200],
   },
   "deezer_login_status_api_admin_status_deezer_get": {
