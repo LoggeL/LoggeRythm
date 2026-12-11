@@ -65,6 +65,8 @@ def _rewrap_deezer_error(exc: DeezerClientError, context: str) -> DeezerClientEr
 _HEALTH_TIMEOUT = (3, 5)
 
 
+logger = logging.getLogger(__name__)
+
 def init_session() -> None:
     """Initialize the global Deezer session from env config (call on startup)."""
     # Fail loud: an empty ARL means authenticated calls will silently break
@@ -519,7 +521,13 @@ def _public_get(
     fast and loudly with HTTP 429 + full ``Retry-After`` instead of stalling
     users or hammering Deezer. Bulk callers retain bounded retries while
     honoring the same shared cooldown window.
+
+    Deezer now and then leaves a request unanswered while the next one succeeds
+    at once. These calls only read, so a connection error, a timeout or a 5xx is
+    asked once more; a second miss fails loud. An interactive search is not
+    asked again after a read timeout: someone has already waited the whole 8 s.
     """
+    transport_retry_left = True
     retries_left = (
         _retries
         if _retries is not None
@@ -557,9 +565,20 @@ def _public_get(
                     f"Public Deezer API rate limit reached (HTTP 429) for {path}",
                     retry_after_sec=delay,
                 ) from e
+            transient = isinstance(
+                e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+            ) and not (interactive and isinstance(e, requests.exceptions.ReadTimeout))
+            if transient and transport_retry_left:
+                transport_retry_left = False
+                logger.warning("Public Deezer API %s: %s; asking once more", path, type(e).__name__)
+                continue
             raise DeezerClientError(f"Public Deezer API request failed: {e}") from e
 
         status_code = getattr(resp, "status_code", None)
+        if isinstance(status_code, int) and status_code >= 500 and transport_retry_left:
+            transport_retry_left = False
+            logger.warning("Public Deezer API %s: HTTP %s; asking once more", path, status_code)
+            continue
         if status_code == 429:
             delay = _public_rate_limiter.record_rate_limit(_extract_retry_after(resp))
             if retries_left > 0 and delay <= max_wait_sec:

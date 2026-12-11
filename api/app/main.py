@@ -4,15 +4,18 @@ Wires together browse/stream/auth/likes/playlists routers, the SQLAlchemy DB,
 cookie-based JWT auth and the Deezer adapter. The audio stream/Range logic
 lives in routers/stream.py and is preserved verbatim from the verified spike.
 """
+import logging
 import os
 import traceback
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from sqlalchemy import insert, inspect, select, text, update
 from sqlalchemy.schema import CreateColumn
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api_version import API_VERSION
 from .config import APP_ENV, CORS_ORIGINS, validate_runtime_config
@@ -91,6 +94,22 @@ app.add_middleware(
 # traceback) to the client instead of an opaque "Internal Server Error", which
 # makes debugging from the browser far easier.
 _EXPOSE_ERROR_DETAILS = APP_ENV not in {"prod", "production"}
+
+logger = logging.getLogger(__name__)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _log_server_errors(request: Request, exc: StarletteHTTPException):
+    """Record why a request was answered with a deliberate 5xx.
+
+    uvicorn's access log only has the status, so an upstream failure turned
+    into an ``HTTPException`` left no cause anywhere.
+    """
+    if exc.status_code >= 500:
+        logger.error(
+            "%s %s -> %s: %s", request.method, request.url.path, exc.status_code, exc.detail
+        )
+    return await http_exception_handler(request, exc)
 
 
 @app.exception_handler(Exception)

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import deezer_client as deezer
-from app.services.catalog_snapshot import CatalogSnapshots
+from app.services.catalog_snapshot import CatalogResult, CatalogSnapshots
 
 
 def wait_for(read, status):
@@ -61,6 +61,18 @@ class ProgressiveCatalogTest(unittest.TestCase):
         with patch.object(deezer, "_public_get", side_effect=[first, {**page, "checksum": "edited"}]):
             with self.assertRaisesRegex(deezer.DeezerClientError, "playlist 11.*track 2"):
                 deezer.playlist_detail("11", enrich=False)
+
+    def test_incomplete_result_is_published_with_what_is_missing(self):
+        store = CatalogSnapshots(max_entries=2, workers=1)
+        self.addCleanup(store._pool.shutdown)
+
+        def read():
+            return store.read("radar", "sig", 2, lambda _: CatalogResult(["first"], ("Artist 8",)))
+
+        self.assertEqual(read()["missing"], [])
+        ready = wait_for(read, "ready")
+        self.assertEqual(ready["items"], ["first"])
+        self.assertEqual(ready["missing"], ["Artist 8"])
 
     def test_progress_is_shared_and_failed_refresh_preserves_last_complete_snapshot(self):
         store = CatalogSnapshots(max_entries=2, workers=2)

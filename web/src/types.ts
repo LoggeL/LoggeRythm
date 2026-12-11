@@ -4,6 +4,8 @@ export interface CatalogState<T> {
   total: number;
   updated_at: string | null;
   items: T[] | null;
+  /** Sources the server could not load, by name; `items` lacks their entries. */
+  missing: string[];
   error: string | null;
 }
 

@@ -172,6 +172,7 @@ const success = (data) => ({
   isError: false,
   isFetching: false,
   refetch: async () => {},
+  missing: [],
 });
 const failure = (message) => ({
   ...success(undefined),
@@ -287,6 +288,16 @@ test("the release radar states its rule and why each track is listed", () => {
     '<span title="2× gehört">2× gehört</span>',
   ]);
   assert.doesNotMatch(html, /href="\/artist\/(9|10|999)"/);
+});
+
+test("the release radar names the artists it could not load", () => {
+  reset();
+  fixture.radar = { ...success([]), missing: ["Anna", "Ben", "Cem", "Dora"] };
+
+  assert.match(radarScreen(), /<p role="status"[^>]*>Von Deezer nicht geladen: (<!-- -->)?Anna, Ben, Cem(<!-- -->)? \+1<\/p>/);
+
+  fixture.radar = success([]);
+  assert.doesNotMatch(radarScreen(), /nicht geladen:/);
 });
 
 test("the mix page keeps its rows free of radar reasons", () => {

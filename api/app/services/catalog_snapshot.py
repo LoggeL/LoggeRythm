@@ -1,11 +1,23 @@
 """Bounded last-complete catalog snapshots with nonblocking refresh and progress."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from threading import Lock
 from time import monotonic
 
 from fastapi import HTTPException
+
+READY_TTL_SEC = 3600
+# A snapshot with missing sources is rebuilt much sooner than a complete one.
+INCOMPLETE_TTL_SEC = 300
+
+
+@dataclass(frozen=True)
+class CatalogResult:
+    """A loader result; ``missing`` names the sources whose entries it lacks."""
+    items: list
+    missing: tuple[str, ...] = ()
 
 
 class CatalogSnapshots:
@@ -33,14 +45,15 @@ class CatalogSnapshots:
                 del self._entries[oldest]
             current = dict(signature=signature, state="loading", completed=0, total=total,
                            items=entry["items"] if entry else None,
-                           updated_at=entry["updated_at"] if entry else None, error=None, expires=0)
+                           updated_at=entry["updated_at"] if entry else None, error=None, expires=0,
+                           missing=entry["missing"] if entry else [])
             self._entries[key] = current
             self._pool.submit(self._load, current, loader)
             return self._public(current)
 
     @staticmethod
     def _public(entry):
-        return {key: entry[key] for key in ("state", "completed", "total", "items", "updated_at", "error")}
+        return {key: entry[key] for key in ("state", "completed", "total", "items", "missing", "updated_at", "error")}
 
     def _load(self, entry, loader):
         def progressed(completed=1, additional=0):
@@ -48,11 +61,15 @@ class CatalogSnapshots:
                 entry["completed"] += completed
                 entry["total"] += additional
         try:
-            items = loader(progressed)
+            result = loader(progressed)
         except Exception as exc:
             with self._lock:
                 entry.update(state="failed", error=str(exc) or type(exc).__name__, expires=monotonic() + 60)
             return
+        if not isinstance(result, CatalogResult):
+            result = CatalogResult(result)
+        ttl = INCOMPLETE_TTL_SEC if result.missing else READY_TTL_SEC
         with self._lock:
-            entry.update(state="ready", completed=entry["total"], items=items, error=None,
-                         updated_at=datetime.now(timezone.utc), expires=monotonic() + 3600)
+            entry.update(state="ready", completed=entry["total"], items=result.items,
+                         missing=list(result.missing), error=None,
+                         updated_at=datetime.now(timezone.utc), expires=monotonic() + ttl)

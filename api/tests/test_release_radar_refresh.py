@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import unittest
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -158,31 +159,94 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         self.assertEqual(tracks, [])
         new_tracks.assert_called_once_with("42", ANY, refresh=True)
 
-    def test_radar_fails_instead_of_returning_partial_refresh(self) -> None:
-        def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
-            self.assertTrue(refresh)
-            if artist_id == "42":
-                raise dc.DeezerClientError("upstream unavailable")
-            return [{"id": "99", "title": "Partial result"}]
-
+    def _radar_with(self, artist_ids: list[str], lookup) -> list[dict]:
         with (
             patch.object(
-                home, "_radar_artists", return_value=[_watched("42"), _watched("43")]
+                home, "_radar_artists", return_value=[_watched(i) for i in artist_ids]
             ),
-            patch.object(home, "_artist_new_tracks", side_effect=artist_tracks),
+            patch.object(home, "_artist_new_tracks", side_effect=lookup),
         ):
-            with self.assertRaises(HTTPException) as caught:
-                home.release_radar(
-                    refresh=True,
-                    user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                    db=object(),  # type: ignore[arg-type]
-                )
+            return home.release_radar(
+                user=SimpleNamespace(id=1),  # type: ignore[arg-type]
+                db=object(),  # type: ignore[arg-type]
+            )
 
-        self.assertEqual(caught.exception.status_code, 500)
+    def test_one_failing_artist_is_left_out_logged_and_not_cached(self) -> None:
+        calls: list[str] = []
+
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            calls.append(artist_id)
+            if artist_id == "42":
+                raise dc.DeezerClientError("upstream unavailable")
+            return [{"id": "99", "title": "Kept", "release_date": "2026-12-01"}]
+
+        with self.assertLogs("app.routers.home", "ERROR") as logs:
+            radar = self._radar_with(["42", "43"], lookup)
+        self.assertEqual([t["id"] for t in radar], ["99"])
         self.assertIn(
             "Release Radar failed for 1 of 2 artists: artist 42: upstream unavailable",
-            caught.exception.detail,
+            logs.output[0],
         )
+        self.assertEqual(calls.count("42"), 1)
+
+        with self.assertLogs("app.routers.home", "ERROR"):
+            self._radar_with(["42", "43"], lookup)
+        self.assertEqual(calls.count("42"), 2, "an incomplete radar must not be cached")
+
+    def test_a_few_failures_are_tolerated_but_more_abort_early(self) -> None:
+        calls: list[str] = []
+
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            calls.append(artist_id)
+            # A real lookup takes seconds; the abort needs lookups still pending.
+            time.sleep(0.01)
+            if artist_id.startswith("bad"):
+                raise dc.DeezerClientError("read timed out")
+            return [{"id": artist_id, "title": artist_id, "release_date": "2026-12-01"}]
+
+        with self.assertLogs("app.routers.home", "ERROR"):
+            self.assertEqual(
+                [t["id"] for t in self._radar_with(["bad1", "bad2", "bad3", "ok"], lookup)], ["ok"]
+            )
+
+        calls.clear()
+        with self.assertRaises(HTTPException):
+            self._radar_with([f"bad{i}" for i in range(40)] + ["ok"], lookup)
+        self.assertLess(len(calls), 20, "pending lookups must be cancelled")
+
+    def test_an_empty_radar_next_to_a_failure_is_an_error(self) -> None:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            if artist_id == "42":
+                raise dc.DeezerClientError("read timed out")
+            return []
+
+        with self.assertRaises(HTTPException) as caught:
+            self._radar_with(["42", "43"], lookup)
+        self.assertIn("1 of 2 artists", caught.exception.detail)
+
+    def test_radar_fails_when_every_artist_fails(self) -> None:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            raise dc.DeezerClientError("upstream unavailable")
+
+        with self.assertRaises(HTTPException) as caught:
+            self._radar_with(["42", "43"], lookup)
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertIn("2 of 2 artists", caught.exception.detail)
+
+    def test_incomplete_radar_names_the_missing_artists(self) -> None:
+        def lookup(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:
+            if artist_id == "42":
+                raise dc.TrackUnavailable("no data")
+            return []
+
+        with (
+            patch.object(home, "_artist_new_tracks", side_effect=lookup),
+            self.assertLogs("app.routers.home", "ERROR"),
+        ):
+            result = home._assemble_radar(
+                1, [_watched("42"), _watched("43")], False, hidden=HiddenSets()
+            )
+        self.assertEqual(result.missing, ("Artist 42",))
 
     def test_radar_quota_failure_keeps_retry_status_and_never_returns_partial_tracks(self) -> None:
         def artist_tracks(artist_id: str, _cutoff: str, *, refresh: bool) -> list[dict]:

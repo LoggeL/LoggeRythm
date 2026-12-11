@@ -20,6 +20,7 @@ from app.routers import home, playlists, profile, radio
 from app.schemas.track import ArtistRef, Track
 from app.services import connect_hub, deezer_discovery, radar_preload
 from app.services import deezer_client as dc
+from app.services.catalog_snapshot import CatalogResult
 from app.services.hidden_recommendations import HiddenSets, filter_tracks
 
 
@@ -312,13 +313,13 @@ class HomeFilterTests(HiddenApiTestCase):
         self.hide("artist", "9")
         with (
             patch.object(home, "_radar_artists", return_value=[]),
-            patch.object(home, "_assemble_radar", return_value=radar),
+            patch.object(home, "_assemble_radar", return_value=CatalogResult(radar)),
         ):
             response = self.client.get("/api/home/release-radar", headers=self.alice_h)
         self.assertEqual(_ids(response.json()), ["100", "200", "400"])
 
         state = {
-            "state": "ready", "completed": 1, "total": 1, "items": radar,
+            "state": "ready", "completed": 1, "total": 1, "items": radar, "missing": [],
             "updated_at": None, "error": None,
         }
         with (

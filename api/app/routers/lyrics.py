@@ -92,6 +92,31 @@ def _lrclib_entry_to_result(item: dict) -> dict | None:
     return None
 
 
+def _lrclib_get(path: str, params: dict) -> object | None:
+    """JSON from lrclib, None for its 404 "no such track"; any failure raises.
+
+    A failure read as "no lyrics" would send the track to the AI transcription
+    and store that guess for good.
+    """
+    try:
+        response = requests.get(
+            f"https://lrclib.net/api/{path}", params=params, headers=_UA, timeout=10,
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=UPSTREAM_FAILURE_STATUS,
+                detail=f"Lyrics provider lrclib /api/{path} answered HTTP {response.status_code}",
+            )
+        return response.json()
+    except (requests.exceptions.RequestException, ValueError) as exc:
+        raise HTTPException(
+            status_code=UPSTREAM_FAILURE_STATUS,
+            detail=f"Lyrics provider lrclib /api/{path} failed: {type(exc).__name__}",
+        ) from exc
+
+
 def _lrclib_lookup(
     artist: str,
     title: str,
@@ -99,48 +124,31 @@ def _lrclib_lookup(
     album: str | None = None,
     duration_sec: int | None = None,
 ) -> dict | None:
-    try:
-        params: dict[str, object] = {"artist_name": artist, "track_name": title}
-        if album and album.strip():
-            params["album_name"] = album.strip()
-        if duration_sec is not None and duration_sec > 0:
-            params["duration"] = duration_sec
-        r = requests.get(
-            "https://lrclib.net/api/get",
-            params=params,
-            headers=_UA,
-            timeout=10,
-        )
-        if r.status_code == 200:
-            res = _lrclib_entry_to_result(r.json() or {})
-            if res is not None:
-                return res
-        r = requests.get(
-            "https://lrclib.net/api/search",
-            params={"artist_name": artist, "track_name": title},
-            headers=_UA,
-            timeout=10,
-        )
-        if r.status_code == 200:
-            items = r.json() or []
-            # Prefer synced lyrics across search results before falling back to
-            # instrumental or plain lyrics.
-            fallback_candidate: dict | None = None
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                res = _lrclib_entry_to_result(item)
-                if res is None:
-                    continue
-                if res["synced"]:
-                    return res
-                if fallback_candidate is None:
-                    fallback_candidate = res
-            if fallback_candidate is not None:
-                return fallback_candidate
-    except (requests.exceptions.RequestException, ValueError):
-        return None
-    return None
+    params: dict[str, object] = {"artist_name": artist, "track_name": title}
+    if album and album.strip():
+        params["album_name"] = album.strip()
+    if duration_sec is not None and duration_sec > 0:
+        params["duration"] = duration_sec
+    exact = _lrclib_get("get", params)
+    if exact is not None:
+        res = _lrclib_entry_to_result(exact or {})
+        if res is not None:
+            return res
+    items = _lrclib_get("search", {"artist_name": artist, "track_name": title}) or []
+    # Prefer synced lyrics across search results before falling back to
+    # instrumental or plain lyrics.
+    fallback_candidate: dict | None = None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        res = _lrclib_entry_to_result(item)
+        if res is None:
+            continue
+        if res["synced"]:
+            return res
+        if fallback_candidate is None:
+            fallback_candidate = res
+    return fallback_candidate
 
 
 def _fetch(

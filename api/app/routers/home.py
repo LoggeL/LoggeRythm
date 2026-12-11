@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
+import logging
 import threading
 from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,7 +26,7 @@ from ..auth import get_current_user, get_current_user_optional
 from ..db.models import FollowedArtist, Like, Play, Playlist, PlaylistTrack, StoredTrack, User
 from ..db.session import get_db
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
-from ..services.catalog_snapshot import CatalogSnapshots
+from ..services.catalog_snapshot import CatalogResult, CatalogSnapshots
 from ..services import deezer_client as dc
 from ..services import daypart_mix as dm
 from ..services import deezer_discovery, radar_preload
@@ -41,6 +42,7 @@ from ..services.track_identity import (
 from .errors import to_http
 
 router = APIRouter(prefix="/api/home", tags=["home"])
+logger = logging.getLogger(__name__)
 
 
 class Shelf(BaseModel):
@@ -313,6 +315,9 @@ def _radar_reason(artist: RadarArtist) -> dict:
 
 _RADAR_TRACKS_PER_ARTIST = 2
 _RADAR_MAX_WORKERS = 2
+# Up to this many artists (or a tenth of the watch list) may fail and the radar
+# is still served. Beyond that it is Deezer or our code being broken.
+_RADAR_MIN_TOLERATED_FAILURES = 3
 
 # A released album's first tracks do not change within hours, and every
 # listener watching the same artist asks for the same album. Radar-scoped so
@@ -391,10 +396,12 @@ def release_radar(
     """Recent songs (last 90 days), at most two per followed/top artist.
 
     Fans out per artist over the 24h-cached album lists, then pulls the newest
-    release's tracks. Any per-artist failure aborts the response after all
-    lookups finish so clients never accept a partial radar as a successful
-    refresh. Signed-out or no artist history → empty list, frontend hides the
-    section.
+    release's tracks. A few failed artists (transport retries already happened
+    in the Deezer client) are left out, logged as an error, named in `missing`
+    on `/release-radar/state` and never cached. A Deezer quota, an expired
+    session, more than a few failures, a failure of every artist or an empty
+    result caused by failures aborts the response. Signed-out or no artist
+    history → empty list, frontend hides the section.
 
     Every track carries `radar_reason`: the watched artist whose release list
     produced it and why that artist is watched. That source artist can differ
@@ -408,20 +415,24 @@ def release_radar(
     # Hiding a watched artist changes `artists` and so the key; hidden tracks
     # are filtered per request below, never inside the shared entry.
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
+    key = (user_id, date.today(), tuple(artists))
     radar = _radar_cache.get(
-        (user_id, date.today(), tuple(artists)),
+        key,
         lambda: _assemble_radar(user_id, artists, refresh, hidden=hidden),
         refresh=refresh,
     )
-    return filter_tracks(radar, hidden)
+    if radar.missing:
+        # Served now, never kept for the TTL: the next request asks again.
+        _radar_cache.discard(key)
+    return filter_tracks(radar.items, hidden)
 
 
 # The unfiltered radar per listener and watch list. Android Auto's radar folder,
 # the release-notify job and the web home all hit /release-radar; without this
 # each call repeated the per-artist Deezer fan-out. A failed assembly raises
-# (DiscoveryError via to_http) and is never cached.
+# (DiscoveryError via to_http) and is never cached; neither is an incomplete one.
 _RADAR_TTL_SEC = 6 * 3600
-_radar_cache = SingleFlightTtlCache[tuple, list[dict]](
+_radar_cache = SingleFlightTtlCache[tuple, CatalogResult](
     ttl_seconds=_RADAR_TTL_SEC, max_entries=512, max_inflight=4,
 )
 
@@ -433,7 +444,7 @@ def discard_release_radar(user_id: int) -> int:
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
                     progressed: Callable[[], None] | None = None, *,
-                    hidden: HiddenSets) -> list[dict]:
+                    hidden: HiddenSets) -> CatalogResult:
     """The unfiltered radar (callers filter per request, so a later unhide
     shows up without a rebuild); only the listener's visible tracks are preloaded.
 
@@ -441,11 +452,33 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     snapshot worker, which has no database session.
     """
     if not artists:
-        return []
+        return CatalogResult([])
 
     cutoff = (date.today() - timedelta(days=90)).isoformat()
     produced: dict[int, list[dict]] = {}
-    failures: list[tuple[str, dc.DeezerClientError]] = []
+    failed: dict[int, dc.DeezerClientError] = {}
+    tolerated = max(_RADAR_MIN_TOLERATED_FAILURES, len(artists) // 10)
+
+    def transient_failures() -> int:
+        # A withdrawn artist (404) fails the same way every time and says
+        # nothing about Deezer being down.
+        return sum(not isinstance(e, dc.TrackUnavailable) for e in failed.values())
+
+    def hopeless() -> bool:
+        # A quota or a dead session fails every further lookup too.
+        return transient_failures() > tolerated or any(
+            isinstance(e, (dc.RateLimited, dc.AuthExpired)) for e in failed.values()
+        )
+
+    def abort() -> None:
+        errors = [(artists[index], failed[index]) for index in sorted(failed)]
+        error = DiscoveryError(
+            f"Release Radar failed for {len(errors)} of {len(artists)} artists: "
+            + "; ".join(f"artist {artist.artist_id}: {e}" for artist, e in errors),
+            failures=tuple(e for _, e in errors),
+        )
+        raise to_http(error) from errors[0][1]
+
     with ThreadPoolExecutor(max_workers=_RADAR_MAX_WORKERS) as ex:
         futures = {
             ex.submit(
@@ -454,25 +487,23 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
             for index, artist in enumerate(artists)
         }
         for fut in as_completed(futures):
+            if fut.cancelled():
+                continue
             index = futures[fut]
             try:
                 produced[index] = fut.result()
             except dc.DeezerClientError as e:
-                failures.append((artists[index].artist_id, e))
+                failed[index] = e
+                if hopeless():
+                    # Do not keep asking an upstream that is not answering.
+                    for pending in futures:
+                        pending.cancel()
             finally:
                 if progressed is not None:
                     progressed()
 
-    if failures:
-        details = "; ".join(
-            f"artist {artist_id}: {error}" for artist_id, error in failures
-        )
-        error = DiscoveryError(
-            f"Release Radar failed for {len(failures)} of "
-            f"{len(artists)} artists: {details}",
-            failures=tuple(error for _, error in failures),
-        )
-        raise to_http(error) from failures[0][1]
+    if failed and (hopeless() or len(failed) == len(artists)):
+        abort()
 
     # Merge in watch order rather than lookup-completion order. The sort below
     # is stable, so when several watched artists produce the same track the
@@ -480,6 +511,8 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     # is the same on every request.
     tracks: list[dict] = []
     for index, artist in enumerate(artists):
+        if index not in produced:
+            continue
         reason = _radar_reason(artist)
         for t in produced[index]:
             tracks.append({**t, "radar_reason": dict(reason)})
@@ -500,6 +533,17 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
         per_artist[key] = per_artist.get(key, 0) + 1
         out.append(t)
     radar = out[:100]
+    missing: tuple[str, ...] = ()
+    if failed:
+        # An empty radar next to failures would read as "nothing new".
+        if not radar and transient_failures():
+            abort()
+        logger.error(
+            "Serving an incomplete radar to user %s. Release Radar failed for %d of %d artists: %s",
+            user_id, len(failed), len(artists),
+            "; ".join(f"artist {artists[i].artist_id}: {failed[i]}" for i in sorted(failed)),
+        )
+        missing = tuple(artists[i].name or artists[i].artist_id for i in sorted(failed))
     if user_id is None:
         raise RuntimeError(
             "Release Radar preload requires a persisted user, but user.id is None"
@@ -509,7 +553,7 @@ def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
     # worker (services/radar_preload.py), never through this response. Hidden
     # tracks/artists are never shown to this listener, so never downloaded.
     radar_preload.schedule(filter_tracks(radar, hidden), user_id=user_id)
-    return radar
+    return CatalogResult(radar, missing)
 
 
 T = TypeVar("T")
@@ -520,6 +564,8 @@ class CatalogState(BaseModel, Generic[T]):
     completed: int
     total: int
     items: list[T] | None
+    # Sources (by name) that could not be loaded; ``items`` lacks their entries.
+    missing: list[str]
     updated_at: datetime | None
     error: str | None
 

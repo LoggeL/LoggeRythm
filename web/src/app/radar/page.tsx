@@ -93,6 +93,12 @@ export default function RadarPage() {
       />
 
       <QueryError label="Die Titel im Release Radar" query={radar} className="mb-4" />
+      {radar.missing.length > 0 && (
+        <p role="status" className="mb-4 text-sm text-danger">
+          Von Deezer nicht geladen: {radar.missing.slice(0, 3).join(", ")}
+          {radar.missing.length > 3 && ` +${radar.missing.length - 3}`}
+        </p>
+      )}
       <QueryError label="Deine Kontodaten" query={account} className="mb-4" />
 
       <CollectionTracks count={loading ? 0 : tracks.length} noteLabel="Warum im Radar">
