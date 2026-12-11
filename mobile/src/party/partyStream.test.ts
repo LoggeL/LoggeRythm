@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/error';
 import { strings } from '../localization';
 import {
   PARTY_STREAM_RENEW_AFTER_CHARS,
@@ -120,8 +121,12 @@ describe('openPartyStream', () => {
     rejected.request.responseText = JSON.stringify({ detail: 'Nur für Mitglieder' });
     rejected.request.onload?.();
     expect(rejected.handlers.onClosed).toHaveBeenCalledWith(
-      new Error(strings.party.streamRejected(403, 'Nur für Mitglieder')),
+      new ApiError(403, rejected.request.responseText, strings.party.streamRejected(403, 'Nur für Mitglieder')),
     );
+    expect(rejected.handlers.onClosed.mock.calls[0][0]).toMatchObject({
+      status: 403,
+      body: rejected.request.responseText,
+    });
 
     const ended = await open();
     ended.request.receive('');

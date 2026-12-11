@@ -10,6 +10,7 @@ import type {
   LibraryPlaylistRouteParams,
 } from '../screens/libraryModel';
 import type { UserProfileRouteParams } from '../screens/UserProfileScreen';
+import type { SharedSearch } from '../navigationLinks';
 
 /**
  * Route names are a contract: navigationLinking.ts, navigationPersistence.ts
@@ -17,7 +18,7 @@ import type { UserProfileRouteParams } from '../screens/UserProfileScreen';
  */
 export type SectionStackParams = {
   Home: undefined;
-  Search: undefined;
+  Search: Partial<SharedSearch> | undefined;
   Discover: undefined;
   Library: undefined;
   Mix: HomeMixRouteParams;

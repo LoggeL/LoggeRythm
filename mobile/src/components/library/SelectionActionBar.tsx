@@ -217,6 +217,7 @@ export function SelectionRemoveSheet({
           icon="delete-outline"
           variant="danger"
           busy={busy}
+          disabled={busy || count === 0 || !visible}
           onPress={onConfirm}
           style={styles.sheetAction}
         />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -22,7 +22,8 @@ import type { PartyState, Track } from '../../api/types';
 import { normalizeSignInApiBase } from '../../config';
 import { strings } from '../../localization';
 import { normalizePartyCode } from '../../party/partyCode';
-import { partyErrorDetail } from '../../party/partyErrors';
+import { partyAccessNotice, partyErrorDetail } from '../../party/partyErrors';
+import { isViewerKickedFromParty } from '../../party/partyModel';
 import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
 import { ActionButton, AppText, Artwork, IconButton } from '../ui';
 
@@ -32,6 +33,7 @@ export interface GuestJamEntryProps {
 }
 
 const SEARCH_DEBOUNCE_MS = 280;
+type GuestAction = 'refresh' | 'leave' | { add: Track };
 
 /**
  * Signed-out Guest Jam entry & lightweight remote queue controller for mobile
@@ -43,39 +45,59 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
   const [boundServerUrl, setBoundServerUrl] = useState(serverUrl);
   const [code, setCode] = useState('');
   const [nickname, setNickname] = useState('');
-  const [joining, setJoining] = useState(false);
+  const [pending, setPending] = useState<'join' | GuestAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<GuestPartySession | null>(null);
   const [party, setParty] = useState<PartyState | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
-  const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
+  const [canDisconnect, setCanDisconnect] = useState(false);
+  const generation = useRef(0);
+  const busy = pending !== null;
+  const joining = pending === 'join';
+  const leaving = pending === 'leave';
+
+  useEffect(() => () => {
+    // Requests bound to an old server must never repopulate its guest queue.
+    generation.current += 1;
+  }, [serverUrl]);
 
   if (boundServerUrl !== serverUrl) {
     setBoundServerUrl(serverUrl);
     guestSearchCache.clear();
+    setCanDisconnect(false);
+    setPending(null);
+    setSearching(false);
+    setError(null);
     if (session !== null || party !== null) {
       setSession(null);
       setParty(null);
       setSearchQuery('');
       setResults([]);
-      setError(null);
     }
   }
 
+  const clearGuest = (activeSession: GuestPartySession, notice: string | null) => {
+    generation.current += 1;
+    guestSearchCache.clear(activeSession.origin);
+    setSession(null);
+    setParty(null);
+    setCode('');
+    setSearchQuery('');
+    setResults([]);
+    setSearching(false);
+    setCanDisconnect(false);
+    setPending(null);
+    setError(notice);
+  };
+
   const applyPartyState = (latest: PartyState, activeSession: GuestPartySession) => {
-    if (latest.ended) {
-      guestSearchCache.clear(activeSession.origin);
-      setSession(null);
-      setParty(null);
-      setSearchQuery('');
-      setResults([]);
-      setError(strings.party.endedNotice);
+    if (latest.ended || isViewerKickedFromParty(latest)) {
+      clearGuest(activeSession, latest.ended ? strings.party.endedNotice : strings.party.kickedNotice);
       return;
     }
+    setCanDisconnect(false);
     setSession(activeSession);
     setParty(latest);
   };
@@ -94,21 +116,23 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
 
   useEffect(() => {
     if (!open || session === null || !searchableQuery) return undefined;
+    const request = generation.current;
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      if (request !== generation.current) return;
       setSearching(true);
       setError(null);
       void guestSearchCache
         .search(session.origin, trimmedSearchQuery, guestSearchTracks, controller.signal)
         .then((tracks) => {
-          if (!controller.signal.aborted) setResults(tracks.slice(0, 12));
+          if (!controller.signal.aborted && request === generation.current) setResults(tracks.slice(0, 12));
         })
         .catch((cause: unknown) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || request !== generation.current) return;
           setError(strings.party.searchFailed(partyErrorDetail(cause)));
         })
         .finally(() => {
-          if (!controller.signal.aborted) setSearching(false);
+          if (!controller.signal.aborted && request === generation.current) setSearching(false);
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -137,69 +161,58 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
       setError(strings.auth.serverInvalid);
       return;
     }
-    setJoining(true);
+    setPending('join');
+    const request = generation.current;
     try {
       const joined = await joinPartyAsGuest(normalizedCode, trimmedNickname, normalizedServer);
+      if (request !== generation.current) return;
       setSearchQuery('');
       setResults([]);
       applyPartyState(joined.state, joined.session);
     } catch (cause) {
-      setError(strings.party.joinFailed(partyErrorDetail(cause)));
+      if (request === generation.current) setError(strings.party.joinFailed(partyErrorDetail(cause)));
     } finally {
-      setJoining(false);
+      if (request === generation.current) setPending(null);
     }
   };
 
-  const handleRefresh = async () => {
-    if (session === null || refreshing) return;
-    setRefreshing(true);
+  // All room requests share the same access check. Catalog search is separate:
+  // a failed search does not tell us anything about the guest's membership.
+  const runGuestAction = async (action: GuestAction) => {
+    if (session === null || busy) return;
+    const request = generation.current;
+    setPending(action);
     setError(null);
+    let describeError = strings.party.loadFailed;
     try {
+      if (action === 'leave') {
+        describeError = strings.party.leaveFailed;
+        await guestLeaveParty(session);
+        if (request !== generation.current) return;
+        clearGuest(session, null);
+        setOpen(false);
+        return;
+      }
+      if (action !== 'refresh') {
+        describeError = (detail) => strings.party.addFailed(action.add.title, detail);
+        await guestAddPartyTrack(session, action.add);
+        if (request !== generation.current) return;
+        AccessibilityInfo.announceForAccessibility(strings.party.added(action.add.title));
+        describeError = strings.party.loadFailed;
+      }
       const latest = await getGuestPartyState(session);
-      applyPartyState(latest, session);
+      if (request === generation.current) applyPartyState(latest, session);
     } catch (cause) {
-      setError(strings.party.loadFailed(partyErrorDetail(cause)));
+      if (request !== generation.current) return;
+      const notice = partyAccessNotice(cause, 'guest');
+      if (notice !== null) {
+        clearGuest(session, notice);
+      } else {
+        setError(describeError(partyErrorDetail(cause)));
+        setCanDisconnect(true);
+      }
     } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const handleAddTrack = async (track: Track) => {
-    if (session === null || addingTrackId !== null) return;
-    setAddingTrackId(track.id);
-    setError(null);
-    try {
-      await guestAddPartyTrack(session, track);
-      AccessibilityInfo.announceForAccessibility(strings.party.added(track.title));
-      const latest = await getGuestPartyState(session);
-      applyPartyState(latest, session);
-    } catch (cause) {
-      setError(strings.party.addFailed(track.title, partyErrorDetail(cause)));
-    } finally {
-      setAddingTrackId(null);
-    }
-  };
-
-  const handleLeave = async () => {
-    if (session === null) {
-      setOpen(false);
-      return;
-    }
-    if (leaving) return;
-    setLeaving(true);
-    setError(null);
-    try {
-      await guestLeaveParty(session);
-      guestSearchCache.clear(session.origin);
-      setSession(null);
-      setParty(null);
-      setSearchQuery('');
-      setResults([]);
-      setOpen(false);
-    } catch (cause) {
-      setError(strings.party.leaveFailed(partyErrorDetail(cause)));
-    } finally {
-      setLeaving(false);
+      if (request === generation.current) setPending(null);
     }
   };
 
@@ -250,10 +263,10 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                   testID="guest-jam-refresh"
                   icon="refresh"
                   variant="tonal"
-                  busy={refreshing}
-                  disabled={refreshing}
+                  busy={pending === 'refresh'}
+                  disabled={busy}
                   accessibilityLabel={strings.party.reload}
-                  onPress={() => void handleRefresh()}
+                  onPress={() => runGuestAction('refresh')}
                 />
               ) : null}
               <IconButton
@@ -329,7 +342,7 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                   fullWidth
                   busy={joining}
                   disabled={joining}
-                  onPress={() => void handleJoin()}
+                  onPress={handleJoin}
                 />
               </View>
             ) : (
@@ -377,10 +390,10 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                           testID={`guest-jam-add-${track.id}`}
                           icon="plus"
                           variant="tonal"
-                          busy={addingTrackId === track.id}
-                          disabled={addingTrackId !== null}
+                          busy={pending !== null && typeof pending === 'object' && pending.add.id === track.id}
+                          disabled={busy}
                           accessibilityLabel={strings.party.add(track.title)}
-                          onPress={() => void handleAddTrack(track)}
+                          onPress={() => runGuestAction({ add: track })}
                         />
                       </View>
                     ))}
@@ -427,9 +440,22 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                   variant="danger"
                   fullWidth
                   busy={leaving}
-                  disabled={leaving}
-                  onPress={() => void handleLeave()}
+                  disabled={busy}
+                  onPress={() => runGuestAction('leave')}
                 />
+                {canDisconnect ? (
+                  <View style={styles.field}>
+                    <AppText variant="caption" color="secondary">{strings.party.disconnectHint}</AppText>
+                    <ActionButton
+                      testID="guest-jam-disconnect"
+                      label={strings.party.disconnectHere}
+                      variant="secondary"
+                      fullWidth
+                      disabled={busy}
+                      onPress={() => clearGuest(session, strings.party.disconnectedNotice)}
+                    />
+                  </View>
+                ) : null}
               </ScrollView>
             )}
           </View>

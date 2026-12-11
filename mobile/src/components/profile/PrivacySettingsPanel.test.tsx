@@ -77,6 +77,7 @@ const withPrivacy: PlaybackSettings = {
   crossfade_enabled: false,
   crossfade_duration_sec: 0,
   share_listening_activity: true,
+  listening_activity_audience: 'mutual_follows',
   privacy: {
     share_listening_activity: true,
     diagnostics_transitions: false,
@@ -117,6 +118,8 @@ describe('PrivacySettingsPanelView', () => {
     const text = textContent(tree);
     expect(text).toContain('Privatsphäre');
     expect(text).toContain('Höraktivität teilen');
+    expect(text.join(' ')).toContain('gegenseitig folgen');
+    expect(byTestId(tree, 'profile-share-activity-toggle').props.accessibilityHint).toContain('Gerätenamen');
     expect(text).toContain('Übergangs-Diagnose senden');
     expect(text).toContain('Audio-Leistungsdaten senden');
     expect(text).toContain('Titel in Diagnosedaten nennen');
@@ -168,6 +171,8 @@ describe('PrivacySettingsPanelView', () => {
       settings: { crossfade_enabled: false, crossfade_duration_sec: 0, share_listening_activity: true },
     });
     expect(byTestId(tree, 'profile-share-activity-toggle').props.value).toBe(true);
+    expect(textContent(tree).join(' ')).toContain('alle freigeschalteten Konten');
+    expect(textContent(tree).join(' ')).not.toContain('gegenseitig folgen');
     expect(queryByTestId(tree, 'profile-privacy-transitions-toggle')).toBeNull();
     expect(queryByTestId(tree, 'profile-privacy-delete')).toBeNull();
   });
@@ -227,7 +232,7 @@ describe('PrivacySettingsPanelView', () => {
       'Diagnosedaten nennen keine Titel mehr.',
     );
     expect(privacySavedNotice({ share_listening_activity: true }, withPrivacy)).toBe(
-      'Höraktivität wird jetzt live mit Freunden geteilt.',
+      'Teilen der Höraktivität ist aktiviert.',
     );
     expect(() =>
       privacySavedNotice(

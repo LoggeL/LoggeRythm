@@ -1,5 +1,6 @@
 import { authenticatedHeadersFor } from '../api/client';
 import { decodePartyState } from '../api/decoders';
+import { ApiError } from '../api/error';
 import type { PartyState } from '../api/types';
 import { getApiBase } from '../config';
 import { strings } from '../localization';
@@ -141,7 +142,10 @@ export async function openPartyStream(
   request.onload = () => {
     consume();
     if (request.status === 200) finish(new Error(strings.party.streamEnded));
-    else finish(new Error(streamFailure(request.status, request.responseText)));
+    else {
+      const { status, responseText } = request;
+      finish(new ApiError(status, responseText, streamFailure(status, responseText)));
+    }
   };
   request.onerror = () => finish(new Error(strings.party.streamNetwork));
   request.ontimeout = () => finish(new Error(strings.party.streamTimeout));

@@ -5,8 +5,35 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import java.io.File
 import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * The index reserves one folder's worth of extra nodes for on-demand tracks.
+ * Keep the requested page first, then any other open folders that still fit.
+ * A null page produces the durable index. Remote folders reload when opened,
+ * so their ephemeral contents never compete with playback in encrypted state.
+ */
+internal fun BrowseTreeSpec.withCatalogPage(page: BrowseNodeSpec?): BrowseTreeSpec {
+  if (catalog == null) return this
+  val limit = LoggeRythmPlayerProtocol.MAX_BROWSE_CHILDREN
+  var remaining = if (page == null) 0 else limit - page.children.size
+  if (remaining < 0) throw PlayerProtocolException("browse-children-limit-exceeded")
+  fun visit(node: BrowseNodeSpec): BrowseNodeSpec {
+    if (node.id == page?.id) return page
+    if (node.children.isEmpty()) return node
+    if (node.id.startsWith("catalog:")) {
+      if (node.children.size > remaining) return node.copy(children = emptyList())
+      remaining -= node.children.size
+      return node
+    }
+    val updated = node.children.map(::visit)
+    return if (updated.indices.any { updated[it] !== node.children[it] }) node.copy(children = updated) else node
+  }
+  val next = visit(root)
+  return if (next === root) this else copy(root = next)
+}
 
 internal data class RuntimeBrowseNode(
   val mediaItem: MediaItem,
@@ -360,7 +387,7 @@ internal object LoggeRythmPlayerRuntime {
 
   /** Keep an opened folder across independent index updates for the same authenticated library. */
   fun installBrowseIndex(index: BrowseTreeSpec): RuntimeBrowseTree {
-    val previous = persistedBrowseTree()
+    val previous = currentBrowseTreeSpec()
     if (index.catalog == null || previous?.catalog != index.catalog) {
       return installBrowseTree(index.copy(invalidate = null))
     }
@@ -471,8 +498,10 @@ internal object LoggeRythmPlayerRuntime {
 
   fun browseTree(): RuntimeBrowseTree = synchronized(lock) { browseTree }
 
-  /** Private, validated source form used only by encrypted persistence. */
-  fun persistedBrowseTree(): BrowseTreeSpec? = synchronized(lock) { browseTreeSpec }
+  /** Private, validated sources, including open folders in this service. */
+  fun currentBrowseTreeSpec(): BrowseTreeSpec? = synchronized(lock) { browseTreeSpec }
+
+  fun persistedBrowseTree(): BrowseTreeSpec? = currentBrowseTreeSpec()?.withCatalogPage(null)
 
   fun browseItem(mediaId: String): MediaItem? = synchronized(lock) {
     browseTree.nodes[mediaId]?.mediaItem
@@ -506,7 +535,12 @@ internal object LoggeRythmPlayerRuntime {
   fun playableBrowseChildren(containerId: String): RuntimeBrowseSelection? = synchronized(lock) {
     val tree = browseTree
     if (containerId == tree.rootId) return@synchronized null
-    val container = tree.nodes[containerId]?.takeIf { it.source == null }
+    // The alarm and a car Play request still target the stable category ID.
+    // In a paged Likes tree its first page is always inline.
+    val target = if (containerId == "library:liked" &&
+      tree.nodes[containerId]?.childIds?.firstOrNull() == "liked-page:first"
+    ) "liked-page:first" else containerId
+    val container = tree.nodes[target]?.takeIf { it.source == null }
       ?: return@synchronized null
     val mediaItems = container.childIds.mapNotNull { childId ->
       tree.nodes[childId]?.takeIf { it.source != null }?.mediaItem
@@ -718,6 +752,14 @@ internal object LoggeRythmPlayerRuntime {
   }
 
   fun queueSources(): List<PlayerItemSpec> = synchronized(lock) { queueSources.toList() }
+
+  fun referencesDownload(file: File): Boolean = synchronized(lock) {
+    fun uses(source: PlayerItemSpec): Boolean =
+      source.url.startsWith("file:") && File(URI(source.url)) == file
+    queueSources.any(::uses) || stagedSources.values.any(::uses) ||
+      browseTree.nodes.values.any { it.source?.let(::uses) == true } ||
+      voiceSearchSourcesById.values.any(::uses)
+  }
 
   fun currentQueueGeneration(): Long = queueGeneration.get()
 

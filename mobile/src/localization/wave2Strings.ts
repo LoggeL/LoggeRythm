@@ -204,7 +204,9 @@ export interface Wave2Strings {
     duplicatesLoading: string;
     duplicatesEmpty: string;
     duplicatesFound: (count: number) => string;
-    duplicatesGroupCopies: (count: number) => string;
+    duplicateKeep: string;
+    duplicateRemove: string;
+    duplicatesChanged: string;
     deduplicateAction: (count: number) => string;
     deduplicating: string;
     deduplicated: (count: number) => string;
@@ -475,7 +477,9 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       duplicatesEmpty: 'Keine Duplikate gefunden – deine Playlist ist sauber.',
       duplicatesFound: (count) =>
         count === 1 ? '1 doppelter Eintrag gefunden.' : `${count} doppelte Einträge gefunden.`,
-      duplicatesGroupCopies: (count) => `${count} überzählige Kopien`,
+      duplicateKeep: 'Bleibt',
+      duplicateRemove: 'Wird entfernt',
+      duplicatesChanged: 'Die Playlist hat sich geändert. Prüfe die aktualisierte Vorschau.',
       deduplicateAction: (count) =>
         count === 1 ? '1 Duplikat entfernen' : `${count} Duplikate entfernen`,
       deduplicating: 'Wird bereinigt …',
@@ -748,7 +752,9 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       duplicatesEmpty: 'No duplicates found — this playlist is clean.',
       duplicatesFound: (count) =>
         count === 1 ? '1 duplicate entry found.' : `${count} duplicate entries found.`,
-      duplicatesGroupCopies: (count) => `${count} extra copies`,
+      duplicateKeep: 'Keep',
+      duplicateRemove: 'Remove',
+      duplicatesChanged: 'The playlist changed. Review the updated preview.',
       deduplicateAction: (count) =>
         count === 1 ? 'Remove 1 duplicate' : `Remove ${count} duplicates`,
       deduplicating: 'Removing duplicates…',

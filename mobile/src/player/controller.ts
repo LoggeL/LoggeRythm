@@ -70,6 +70,7 @@ import {
   assertManualQueuePriority,
   assertMovePreservesManualPriority,
   captureUpcomingContextOrder,
+  drawFirstContextItem,
   manualQueueTailIndex,
   nextOriginalContextOrder,
   queueContextOf,
@@ -233,6 +234,8 @@ export interface PlayTracksOptions {
   /** Stable semantic source used for queue grouping, restoration, and analytics. */
   context: QueueContext;
   radio?: boolean;
+  /** Draw the first song and shuffle the full remaining collection, with no history. */
+  shuffleAll?: boolean;
   /** Fail closed unless every queue occurrence is a currently verified explicit download. */
   requireExplicitDownloads?: boolean;
   /** Execute directly on this device's native player (used by Connect command execution). */
@@ -363,6 +366,9 @@ function restoreItemSequence(items: readonly MediaItem[]): void {
   let restoredSequence = 0;
   for (const item of items) {
     if (typeof item.mediaId !== 'string') continue;
+    // A fresh start must not look like a same-item splice to native replaceQueue.
+    const generation = /^queue:(\d+):/.exec(item.mediaId);
+    if (generation !== null) queueGeneration = Math.max(queueGeneration, Number(generation[1]));
     const match = /^(?:added|next|radio):(\d+):/.exec(item.mediaId);
     if (match !== null) restoredSequence = Math.max(restoredSequence, Number(match[1]));
   }
@@ -411,17 +417,28 @@ export function restoreControllerStateFromNativeQueue(): void {
   contextShuffleRestoreOrder = restoreOrder;
 }
 
+/** Only persist shuffle for the queue that native accepted, never for the old timeline. */
+async function startProductQueue(
+  items: MediaItem[],
+  activeIndex: number,
+  generation: number,
+  restoreOrder: string[] | null,
+): Promise<void> {
+  clearPlayerError();
+  await Player.startQueue(items, activeIndex);
+  if (generation !== queueGeneration) return;
+  contextShuffleEnabled = restoreOrder !== null;
+  contextShuffleRestoreOrder = restoreOrder ?? [];
+  persistContextShuffleState();
+}
+
 async function startIdleManualTrack(item: MediaItem): Promise<void> {
   const mediaId = item.mediaId;
   if (typeof mediaId !== 'string' || mediaId.length === 0) {
     throw new Error('Cannot start an idle manual queue item without a mediaId');
   }
   assertNativeShuffleDisabledForQueueContract();
-  queueGeneration += 1;
-  resetContextShuffleState();
-  clearPlayerError();
-  Player.setMediaItem(item);
-  Player.play();
+  await startProductQueue([item], 0, ++queueGeneration, null);
   await waitForNativeQueueMutation('Idle manual queue start', () => {
     const snapshot = getQueueSnapshot();
     return (
@@ -430,7 +447,6 @@ async function startIdleManualTrack(item: MediaItem): Promise<void> {
       snapshot.items[0]?.mediaId === mediaId
     );
   });
-  persistContextShuffleState();
 }
 
 async function verifyManualInsertion(mediaId: string): Promise<void> {
@@ -494,12 +510,29 @@ export async function playTracks(
   startIndex = 0,
   opts: PlayTracksOptions,
 ): Promise<void> {
+  if (opts.shuffleAll && startIndex !== 0) {
+    throw new Error('A fresh collection shuffle must begin at queue position zero');
+  }
   if (!opts.localOnly && !opts.requireExplicitDownloads) {
     const connect = activeConnectRouter();
     if (connect?.isControllingRemote() === true) {
       if (tracks.length === 0) throw new Error('playTracks called with an empty track list');
       if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= tracks.length) {
         throw new Error(`playTracks startIndex ${startIndex} is outside a ${tracks.length}-track queue`);
+      }
+      if (opts.shuffleAll) {
+        const target = connect.activeDevice();
+        if (target === null) throw new Error('Shuffle requires an active Connect device');
+        await connect.sendCommand('play_tracks', {
+          tracks: drawFirstContextItem(tracks, Math.random),
+          start_index: 0,
+          queue_context: opts.context.label,
+        }, target.device_id);
+        if (!connect.isControllingRemote() || connect.activeDevice()?.device_id !== target.device_id) {
+          throw new Error('The active Connect device changed before shuffle could be applied');
+        }
+        await connect.sendCommand('set_shuffle', { shuffle: true }, target.device_id);
+        return;
       }
       await connect.sendCommand('play_tracks', {
         tracks,
@@ -538,24 +571,24 @@ async function replaceQueueAndPlay(
   assertNativeShuffleDisabledForQueueContract();
   const generation = ++queueGeneration;
   const context = opts.context;
-  resetContextShuffleState();
-  persistContextShuffleState();
-  clearPlayerError();
-  Player.setMediaItems(
-    tracks.map((track, index) => {
-      const item = queueMediaItem(track, sources[index], {
-        mediaId: `queue:${generation}:${index}:${track.id}`,
-        origin: 'context',
-        radio: opts.radio === true,
-        context,
-        originalContextOrder: index,
-        stableId: contextStableId(context, index, track),
-      });
-      return markRadioSeed ? withQueueRadioSeed(item) : item;
-    }),
-    startIndex,
-  );
-  Player.play();
+  const items = tracks.map((track, index) => {
+    const item = queueMediaItem(track, sources[index], {
+      mediaId: `queue:${generation}:${index}:${track.id}`,
+      origin: 'context',
+      radio: opts.radio === true,
+      context,
+      originalContextOrder: index,
+      stableId: contextStableId(context, index, track),
+    });
+    return markRadioSeed ? withQueueRadioSeed(item) : item;
+  });
+  if (opts.shuffleAll) {
+    const ordered = drawFirstContextItem(items, Math.random);
+    const shuffled = shuffleUpcomingContext(ordered, 0, Math.random);
+    await startProductQueue(shuffled, 0, generation, captureUpcomingContextOrder(ordered, 0));
+  } else {
+    await startProductQueue(items, startIndex, generation, null);
+  }
   return generation;
 }
 
@@ -596,8 +629,6 @@ export async function playSmartShuffle(
   const sources = await mediaSources(canonical);
   assertNativeShuffleDisabledForQueueContract();
   const generation = ++queueGeneration;
-  resetContextShuffleState();
-  clearPlayerError();
   const items = slots.map((slot, position) => {
     const order = canonicalOrderOf(slot);
     const track = canonical[order];
@@ -612,15 +643,12 @@ export async function playSmartShuffle(
     return slot.kind === 'recommendation' ? withQueueRecommendation(item) : item;
   });
   const activeStableId = queueStableIdOf(items[0]);
-  contextShuffleEnabled = true;
-  contextShuffleRestoreOrder = [...items]
+  const restoreOrder = [...items]
     .sort((left, right) =>
       (queueOriginalContextOrderOf(left) as number) - (queueOriginalContextOrderOf(right) as number))
     .map(queueStableIdOf)
     .filter((stableId) => stableId !== activeStableId);
-  persistContextShuffleState();
-  Player.setMediaItems(items, 0);
-  Player.play();
+  await startProductQueue(items, 0, generation, restoreOrder);
 }
 
 /**
@@ -1231,9 +1259,11 @@ export interface PartyQueueTarget {
   playing: boolean;
   /** Keep this device's play/pause when the running entry continues (the host). */
   keepLocalPlayState: boolean;
+  /** The session may have ended while media sources were being resolved. */
+  isCurrent?: () => boolean;
 }
 
-export type PartyQueueSyncResult = 'unchanged' | 'replaced' | 'cleared';
+export type PartyQueueSyncResult = 'unchanged' | 'replaced' | 'cleared' | 'cancelled';
 
 /** Stable queue identity of one party entry; duplicate songs stay distinct. */
 export function partyQueueStableId(code: string, itemId: number): string {
@@ -1332,6 +1362,7 @@ export async function syncPartyQueue(target: PartyQueueTarget): Promise<PartyQue
 
   const tracks = entries.map((entry) => entry.track);
   const sources = await mediaSources(tracks);
+  if (target.isCurrent && !target.isCurrent()) return 'cancelled';
   const context: QueueContext = { type: 'party', id: code, label: target.label };
   const items = entries.map((entry, index) =>
     queueMediaItem(entry.track, sources[index], {

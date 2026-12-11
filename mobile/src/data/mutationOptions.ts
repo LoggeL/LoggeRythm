@@ -42,10 +42,12 @@ export interface PlaylistTrackVariables {
 export interface RemovePlaylistTrackVariables {
   id: number;
   entryId: PlaylistEntryId;
+  expectedRevision: number;
 }
 
 export interface RemovePlaylistEntriesVariables {
   id: number;
+  expectedRevision: number;
   /** Stable occurrences; duplicates of one catalog track are addressed independently. */
   entryIds: PlaylistEntryId[];
 }
@@ -53,6 +55,7 @@ export interface RemovePlaylistEntriesVariables {
 export interface ReorderPlaylistVariables {
   id: number;
   entryIds: PlaylistEntryId[];
+  expectedRevision: number;
 }
 
 export interface BulkPlaylistVariables {
@@ -137,18 +140,18 @@ export function createMusicMutationOptions(repository: MusicRepository = musicRe
     removeFromPlaylist(scope: QueryScope) {
       return mutationOptions({
         mutationKey: mutationKeys.playlist(scope, 'remove-track'),
-        mutationFn: ({ id, entryId }: RemovePlaylistTrackVariables) =>
-          repository.removePlaylistEntry(id, entryId),
+        mutationFn: ({ id, entryId, expectedRevision }: RemovePlaylistTrackVariables) =>
+          repository.removePlaylistEntry(id, entryId, expectedRevision),
       });
     },
     removePlaylistEntries(scope: QueryScope) {
       return mutationOptions({
         mutationKey: mutationKeys.playlist(scope, 'remove-entries'),
-        mutationFn: ({ id, entryIds }: RemovePlaylistEntriesVariables) => {
+        mutationFn: ({ id, entryIds, expectedRevision }: RemovePlaylistEntriesVariables) => {
           if (repository.removePlaylistEntries === undefined) {
             throw new Error('PlaylistsRepository.removePlaylistEntries is not configured');
           }
-          return repository.removePlaylistEntries(id, entryIds);
+          return repository.removePlaylistEntries(id, entryIds, expectedRevision);
         },
       });
     },
@@ -166,8 +169,8 @@ export function createMusicMutationOptions(repository: MusicRepository = musicRe
     reorderPlaylist(scope: QueryScope) {
       return mutationOptions({
         mutationKey: mutationKeys.playlist(scope, 'reorder'),
-        mutationFn: ({ id, entryIds }: ReorderPlaylistVariables) =>
-          repository.reorderPlaylistEntries(id, entryIds),
+        mutationFn: ({ id, entryIds, expectedRevision }: ReorderPlaylistVariables) =>
+          repository.reorderPlaylistEntries(id, entryIds, expectedRevision),
       });
     },
     addTracksBulk(scope: QueryScope) {

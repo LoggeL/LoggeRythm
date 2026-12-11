@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import type { PartySettingsUpdateRequest, PartyTrackInsertMode } from '../api/endpoints';
+import { ApiError } from '../api/error';
 import type { PartyState, Track } from '../api/types';
 import { strings } from '../localization';
 import { PlaybackState, type PlayerSnapshot } from '../player/playerPort';
 import type { PartyQueueSyncResult, PartyQueueTarget } from '../player/controller';
-import { partyErrorDetail } from './partyErrors';
+import { partyAccessNotice, partyErrorDetail } from './partyErrors';
 import {
   canControlPartyPlayback,
   expectedHostPosition,
@@ -57,7 +58,8 @@ export interface PartySessionSnapshot {
   /** The last failed player sync or host broadcast; cleared by the next success. */
   playbackError: string | null;
   autoDj?: { error: string | null } | null;
-  /** Loud terminal notice when the host ends the Jam or removes this participant. */
+  /** Scope the terminal notice to its route so a new code is immediately usable. */
+  endedCode?: string;
   endedNotice: string | null;
 }
 
@@ -181,6 +183,8 @@ export class PartySession {
   private state: PartySessionSnapshot = IDLE;
   private readonly listeners = new Set<() => void>();
   private engine: Engine | null = null;
+  private sessionGeneration = 0;
+  private locallyDisconnectedCode: string | null = null;
 
   constructor(private readonly deps: PartySessionDependencies) {}
 
@@ -224,6 +228,7 @@ export class PartySession {
   enter(code: string, created?: PartyState): void {
     if (this.engine !== null && this.engine.code === code && this.state.phase !== 'join-failed') return;
     this.stopEngine();
+    this.locallyDisconnectedCode = null;
     const engine = this.createEngine(code);
     this.engine = engine;
     if (created !== undefined) {
@@ -245,8 +250,14 @@ export class PartySession {
     if (this.deps.repository.getActiveParty === undefined) {
       throw new Error('PartySession repository does not implement getActiveParty');
     }
+    const generation = this.sessionGeneration;
     const active = await this.deps.repository.getActiveParty();
-    if (active === null || active.ended) return null;
+    if (
+      generation !== this.sessionGeneration
+      || active === null
+      || active.ended
+      || active.code === this.locallyDisconnectedCode
+    ) return null;
     if (this.engine === null) {
       this.enter(active.code, active);
     }
@@ -272,21 +283,24 @@ export class PartySession {
       if (this.engine !== engine || engine.exiting) return;
       this.applyFrame(engine, party);
     } catch (error) {
-      if (this.engine === engine && !engine.exiting) {
+      if (this.engine === engine && !engine.exiting && !this.terminateIfUnavailable(engine, error)) {
         this.markStale(strings.party.loadFailed(partyErrorDetail(error)));
       }
       throw error;
     }
   }
 
-  /** Leave on the server first; the session ends only once the server confirmed it. */
+  /** A failed leave keeps the session available unless the room or access is gone. */
   async leave(): Promise<void> {
     const engine = this.requireEngine();
     engine.exiting = true;
     try {
       await this.deps.repository.leaveParty(engine.code);
     } catch (error) {
-      if (this.engine === engine) engine.exiting = false;
+      if (this.engine === engine) {
+        engine.exiting = false;
+        this.terminateIfUnavailable(engine, error);
+      }
       throw error;
     }
     if (this.engine !== engine) return;
@@ -305,7 +319,12 @@ export class PartySession {
     try {
       await this.deps.repository.endParty(engine.code);
     } catch (error) {
-      if (this.engine === engine) engine.exiting = false;
+      // Another participant can become host while this request is in flight.
+      // Losing host privileges alone must not end a listener's membership.
+      if (this.engine === engine) {
+        engine.exiting = false;
+        if (!(error instanceof ApiError && error.status === 403)) this.terminateIfUnavailable(engine, error);
+      }
       throw error;
     }
     if (this.engine !== engine) return;
@@ -369,7 +388,14 @@ export class PartySession {
 
   dismissEndedNotice(): void {
     if (this.state.endedNotice === null) return;
-    this.publish({ ...this.state, endedNotice: null });
+    this.publish(IDLE);
+  }
+
+  /** Explicit offline exit. No claim is made about the server-side membership. */
+  disconnectHere(): void {
+    const engine = this.requireEngine();
+    this.locallyDisconnectedCode = engine.code;
+    this.terminateWithNotice(engine, strings.party.disconnectedNotice);
   }
 
   /** Add a song for everyone (track actions route here while following a party). */
@@ -458,6 +484,7 @@ export class PartySession {
   reset(): void {
     const hadCode = this.state.code !== null;
     this.stopEngine();
+    this.locallyDisconnectedCode = null;
     this.publish(IDLE);
     if (hadCode) this.notifyPartyCode(null);
   }
@@ -513,6 +540,7 @@ export class PartySession {
   }
 
   private stopEngine(): void {
+    this.sessionGeneration += 1;
     const engine = this.engine;
     if (engine === null) return;
     engine.stopped = true;
@@ -580,8 +608,7 @@ export class PartySession {
         onClosed: (error) => {
           if (this.engine !== engine) return;
           engine.closeStream = null;
-          this.markStale(strings.party.loadFailed(error.message));
-          this.scheduleReconnect(engine);
+          this.streamFailed(engine, error);
         },
         onRenew: () => {
           if (this.engine !== engine) return;
@@ -591,8 +618,7 @@ export class PartySession {
       });
     } catch (error) {
       if (this.engine !== engine) return;
-      this.markStale(strings.party.loadFailed(partyErrorDetail(error)));
-      this.scheduleReconnect(engine);
+      this.streamFailed(engine, error);
       return;
     }
     if (this.engine !== engine || engine.stopped) {
@@ -600,6 +626,30 @@ export class PartySession {
       return;
     }
     engine.closeStream = close;
+  }
+
+  private streamFailed(engine: Engine, error: unknown): void {
+    if (error instanceof ApiError && error.status === 401 && !engine.exiting) {
+      // The XHR stream bypasses the account client's session checks. Verify
+      // through that client so only the exact expired login can be invalidated.
+      this.markStale(strings.party.loadFailed(error.message));
+      void this.deps.repository.getParty(engine.code).then(
+        (party) => {
+          if (this.engine !== engine) return;
+          if (party.ended || isViewerKickedFromParty(party)) this.applyFrame(engine, party);
+          if (this.engine === engine) this.scheduleReconnect(engine);
+        },
+        (cause: unknown) => {
+          if (this.engine !== engine || this.terminateIfUnavailable(engine, cause)) return;
+          this.markStale(strings.party.loadFailed(partyErrorDetail(cause)));
+          this.scheduleReconnect(engine);
+        },
+      );
+      return;
+    }
+    if (!engine.exiting && this.terminateIfUnavailable(engine, error)) return;
+    this.markStale(strings.party.loadFailed(error instanceof Error ? error.message : partyErrorDetail(error)));
+    this.scheduleReconnect(engine);
   }
 
   /** Reopen a stream that went silent without closing (e.g. a half-open socket). */
@@ -630,13 +680,19 @@ export class PartySession {
     this.publish({ ...this.state, phase: 'stale', error });
   }
 
+  private terminateIfUnavailable(engine: Engine, error: unknown): boolean {
+    const notice = partyAccessNotice(error, 'account');
+    if (notice === null) return false;
+    this.terminateWithNotice(engine, notice);
+    return true;
+  }
+
   private terminateWithNotice(engine: Engine, notice: string): void {
-    if (this.deps.activePartyItemId(engine.code) !== null) {
-      this.deps.player.pause();
-    }
+    // Unsubscribe before pausing. The host must not broadcast a local exit.
     this.stopEngine();
-    this.publish({ ...IDLE, endedNotice: notice });
+    this.publish({ ...IDLE, endedCode: engine.code, endedNotice: notice });
     this.notifyPartyCode(null);
+    if (this.deps.activePartyItemId(engine.code) !== null) this.deps.player.pause();
   }
 
   private applyFrame(engine: Engine, party: PartyState): void {
@@ -724,7 +780,7 @@ export class PartySession {
     void fill(engine.code, 5, seed.id).then(() => finish(null), (error) => finish(partyErrorDetail(error)));
   }
 
-  private target(party: PartyState, forceRemotePlayback: boolean): PartyQueueTarget {
+  private target(engine: Engine, party: PartyState, forceRemotePlayback: boolean): PartyQueueTarget {
     const keepLocal = party.is_host && !forceRemotePlayback;
     return {
       code: party.code,
@@ -736,6 +792,7 @@ export class PartySession {
       // Normally the host's player is the authority for play/pause, EXCEPT when
       // another participant explicitly mutated playback under guests_can_control.
       keepLocalPlayState: keepLocal,
+      isCurrent: () => this.engine === engine && !this.state.detached && !this.state.controlOnly,
     };
   }
 
@@ -769,9 +826,9 @@ export class PartySession {
           }
           const forceRemote = engine.forceApplyRemotePlayback;
           engine.forceApplyRemotePlayback = false;
-          const result = await this.deps.syncQueue(this.target(party, forceRemote));
+          const result = await this.deps.syncQueue(this.target(engine, party, forceRemote));
           if (this.engine !== engine) return;
-          if (this.state.controlOnly) continue;
+          if (this.state.controlOnly || result === 'cancelled') continue;
           if (forceRemote && result === 'unchanged' && party.current_index >= 0) {
             const snap = this.deps.player.getSnapshot();
             const wants = intendsToPlay(snap);

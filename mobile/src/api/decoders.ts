@@ -862,6 +862,13 @@ export function decodePlaybackSettings(value: unknown): PlaybackSettings {
       'PlaybackSettings.share_listening_activity',
     );
   }
+  if ('listening_activity_audience' in source) {
+    settings.listening_activity_audience = literal(
+      source.listening_activity_audience,
+      'PlaybackSettings.listening_activity_audience',
+      ['mutual_follows'] as const,
+    );
+  }
   if ('dj_transitions_enabled' in source && source.dj_transitions_enabled !== undefined) {
     settings.dj_transitions_enabled = boolean(
       source.dj_transitions_enabled,
@@ -2219,8 +2226,9 @@ function decodePlaylistDuplicateGroup(value: unknown, path: string): PlaylistDup
 
 export function decodePlaylistDuplicates(value: unknown): PlaylistDuplicatesResponse {
   const source = object(value, 'PlaylistDuplicatesResponse');
-  return {
+  const preview = {
     playlist_id: positiveInteger(source.playlist_id, 'PlaylistDuplicatesResponse.playlist_id'),
+    revision: nonNegativeInteger(source.revision, 'PlaylistDuplicatesResponse.revision'),
     total_duplicates: nonNegativeInteger(
       source.total_duplicates,
       'PlaylistDuplicatesResponse.total_duplicates',
@@ -2231,6 +2239,20 @@ export function decodePlaylistDuplicates(value: unknown): PlaylistDuplicatesResp
       decodePlaylistDuplicateGroup,
     ),
   };
+  const seen = new Set<number>();
+  for (const group of preview.groups) {
+    if (group.duplicate_entry_ids.length === 0) {
+      throw new Error(`PlaylistDuplicatesResponse has no duplicates for entry ${group.keep_entry_id}`);
+    }
+    for (const id of [group.keep_entry_id, ...group.duplicate_entry_ids]) {
+      if (seen.has(id)) throw new Error(`PlaylistDuplicatesResponse repeats entry ${id}`);
+      seen.add(id);
+    }
+  }
+  if (preview.total_duplicates !== seen.size - preview.groups.length) {
+    throw new Error('PlaylistDuplicatesResponse.total_duplicates disagrees with groups');
+  }
+  return preview;
 }
 
 function decodePlaylistAddDuplicate(value: unknown, path: string): PlaylistAddDuplicate {

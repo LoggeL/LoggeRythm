@@ -1,6 +1,23 @@
-import { ApiError } from '../api/client';
-import { isRateLimitStatus, rateLimitRetryAfterSeconds } from '../api/error';
+import { ApiError, isRateLimitStatus, rateLimitRetryAfterSeconds } from '../api/error';
 import { strings } from '../localization';
+
+/**
+ * Only for requests scoped to the room itself. A 404 for a track or another
+ * member, or a 403 for a host-only action, does not end our membership.
+ */
+export function partyAccessNotice(error: unknown, viewer: 'guest' | 'account'): string | null {
+  if (!(error instanceof ApiError)) return null;
+  switch (error.status) {
+    case 401:
+      return viewer === 'guest' ? strings.party.guestExpiredNotice : strings.party.accountExpiredNotice;
+    case 403:
+      return strings.party.accessLostNotice;
+    case 404:
+      return strings.party.unavailableNotice;
+    default:
+      return null;
+  }
+}
 
 /** One readable cause for a failed party request. */
 export function partyErrorDetail(error: unknown): string {

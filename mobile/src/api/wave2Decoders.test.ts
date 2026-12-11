@@ -76,10 +76,15 @@ describe('Wave 2 API decoders', () => {
       crossfade_duration_sec: 6,
       preferred_quality: 'lossless',
       share_listening_activity: true,
+      listening_activity_audience: 'mutual_follows',
       dj_transitions_enabled: true,
     });
     expect(settings.preferred_quality).toBe('lossless');
     expect(settings.share_listening_activity).toBe(true);
+    expect(settings.listening_activity_audience).toBe('mutual_follows');
+    expect(() =>
+      decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, listening_activity_audience: 'unknown' }),
+    ).toThrow(/listening_activity_audience/);
     expect(settings.dj_transitions_enabled).toBe(true);
     expect(() =>
       decodePlaybackSettings({ crossfade_enabled: true, crossfade_duration_sec: 6, dj_transitions_enabled: 'yes' }),
@@ -197,10 +202,18 @@ describe('Wave 2 API decoders', () => {
 
     const dups = decodePlaylistDuplicates({
       playlist_id: 10,
+      revision: 4,
       total_duplicates: 1,
       groups: [{ keep_entry_id: 1, duplicate_entry_ids: [2], title: 'A', artist: 'B', isrc: 'X' }],
     });
     expect(dups.total_duplicates).toBe(1);
+    expect(dups.revision).toBe(4);
+    expect(() => decodePlaylistDuplicates({ ...dups, revision: undefined })).toThrow(/revision/);
+    expect(() => decodePlaylistDuplicates({ ...dups, total_duplicates: 0 })).toThrow(/total_duplicates/);
+    expect(() => decodePlaylistDuplicates({
+      ...dups,
+      groups: [{ ...dups.groups[0], duplicate_entry_ids: [1] }],
+    })).toThrow(/repeats entry 1/);
 
     const deduped = decodePlaylistDeduplicateResult({
       playlist_id: 10,

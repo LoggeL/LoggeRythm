@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '../api/error';
 import { playlistEntryId, type Playlist, type Track } from '../api/types';
 import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
@@ -89,7 +90,6 @@ import {
   playSmartShuffle,
   playTrackRow,
   playTracks,
-  toggleShuffle,
 } from '../player/controller';
 import { smartShuffleRecommendationTarget } from '../player/queueContract';
 import { sharePlaylist } from '../share/outboundShare';
@@ -235,8 +235,11 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   const [selectionSheet, setSelectionSheet] = useState<
-    { kind: 'add'; tracks: Track[] } | { kind: 'remove' } | null
+    | { kind: 'add'; tracks: Track[] }
+    | { kind: 'remove'; keys: Selection; playlistId?: number; revision?: number }
+    | null
   >(null);
+  const activeRemoval = useRef<typeof selectionSheet>(null);
 
   // Android Back leaves selection mode before it leaves the screen (open sheets close first).
   useBackHandler(
@@ -395,10 +398,11 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
       await playTrackRow(selected.tracks, selected.startIndex, playbackOptions);
       return;
     }
-    await playTracks(selected.tracks, selected.startIndex, playbackOptions);
-    // Product shuffle reorders the upcoming context items of the queue that
-    // was just started; it is the same switch the player screen toggles.
-    if (shuffle) await toggleShuffle();
+    if (shuffle) {
+      await playTracks(selected.tracks, 0, { ...playbackOptions, shuffleAll: true });
+    } else {
+      await playTracks(selected.tracks, selected.startIndex, playbackOptions);
+    }
   };
 
   const playContext = (index: number, shuffle = false) => {
@@ -470,13 +474,14 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   };
 
   const removeTrack = async (track: Track): Promise<void> => {
-    if (props.kind !== 'playlist' || !canEditTracks) {
+    if (props.kind !== 'playlist' || !canEditTracks || !remoteDetail) {
       throw new Error(libraryStrings.playlist.ownerOnly);
     }
     mutations.resetErrors();
     await mutations.removeTrack.mutateAsync({
       id: props.playlistId,
       entryId: playlistEntryId(track),
+      expectedRevision: remoteDetail.revision,
     });
   };
 
@@ -496,12 +501,13 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   };
 
   const moveTrack = (index: number, direction: TrackMoveDirection) => {
-    if (props.kind !== 'playlist' || !canEditTracks) return;
+    if (props.kind !== 'playlist' || !canEditTracks || !remoteDetail) return;
     mutations.resetErrors();
     try {
       mutations.reorder.mutate({
         id: props.playlistId,
         entryIds: reorderedPlaylistEntryIds(tracks, index, direction),
+        expectedRevision: remoteDetail.revision,
       });
     } catch (error) {
       setRuntimeError(playlistFailureMessage('mutation', error));
@@ -509,12 +515,13 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   };
 
   const moveTrackByDrag = (fromIndex: number, toIndex: number) => {
-    if (props.kind !== 'playlist' || !canEditTracks) return;
+    if (props.kind !== 'playlist' || !canEditTracks || !remoteDetail) return;
     mutations.resetErrors();
     try {
       mutations.reorder.mutate({
         id: props.playlistId,
         entryIds: reorderedPlaylistEntryIdsByMove(tracks, fromIndex, toIndex),
+        expectedRevision: remoteDetail.revision,
       });
     } catch (error) {
       setRuntimeError(playlistFailureMessage('mutation', error));
@@ -557,6 +564,36 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
     ? displayedTracks.map((entry) => selectionKey(selectionKind, entry.track))
     : [];
   const canRemoveSelection = props.kind === 'liked' || canEditTracks;
+  const removalCurrent = selectionSheet?.kind === 'remove'
+    && selectionActive && canRemoveSelection
+    && selectionSheet.playlistId === remoteDetail?.id
+    && selectionSheet.revision === remoteDetail?.revision
+    && selection.size > 0
+    && selection.size === selectionSheet.keys.size
+    && [...selection].every((key) => selectionSheet.keys.has(key));
+
+  // A live edit may invalidate even part of what the dialog showed. Never
+  // silently shrink a confirmed batch or revive it when permissions return.
+  useEffect(() => {
+    activeRemoval.current = removalCurrent && selectionPending === null ? selectionSheet : null;
+    return () => { activeRemoval.current = null; };
+  }, [removalCurrent, selectionPending, selectionSheet]);
+  // Prune before rendering children, except during an optimistic removal:
+  // if that request fails, its original selection must still be retryable.
+  if (selectionPending === null && selectionActive && selection !== rawSelection) {
+    setSelection(selection);
+  }
+  if (selectionPending === null && selectionSheet?.kind === 'remove' && !removalCurrent) {
+    setSelectionSheet(null);
+    if (selectionActive) {
+      setSelectionError(libraryStrings.selection.removalChanged);
+    } else {
+      setSelecting(false);
+      setSelection(EMPTY_SELECTION);
+      setSelectionNotice(libraryStrings.selection.removalChanged);
+    }
+  }
+
   const selectedTracks = (): Track[] =>
     selectedTracksInOrder(
       selectionKind,
@@ -626,22 +663,29 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
       return;
     }
     setSelectionError(null);
-    setSelectionSheet({ kind: 'remove' });
+    setSelectionSheet({
+      kind: 'remove',
+      keys: selection,
+      playlistId: remoteDetail?.id,
+      revision: remoteDetail?.revision,
+    });
   };
 
   const confirmSelectionRemove = () => {
-    if (selectionPending !== null) return;
+    if (selectionPending !== null || !removalCurrent || activeRemoval.current !== selectionSheet) return;
+    activeRemoval.current = null;
     const removal = selectionRemoval(selectionKind, selectedTracks());
     const count = removal.kind === 'playlist' ? removal.entryIds.length : removal.deezerIds.length;
     setSelectionPending('remove');
     const request = removal.kind === 'playlist'
       ? (() => {
-          if (props.kind !== 'playlist' || !canEditTracks) {
+          if (props.kind !== 'playlist' || !canEditTracks || !remoteDetail) {
             throw new Error(libraryStrings.playlist.ownerOnly);
           }
           return mutations.removeEntries.mutateAsync({
             id: props.playlistId,
             entryIds: removal.entryIds,
+            expectedRevision: remoteDetail.revision,
           });
         })()
       : mutations.unlikeTracks.mutateAsync(removal.deezerIds);
@@ -650,7 +694,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
       .catch((error: unknown) => {
         // The endpoints are atomic: nothing was removed, so the selection stays.
         setSelectionSheet(null);
-        setSelectionError(libraryStrings.selection.removeFailed(errorDetail(error)));
+        setSelectionError(error instanceof ApiError && error.status === 409
+          ? libraryStrings.selection.removalChanged
+          : libraryStrings.selection.removeFailed(errorDetail(error)));
       })
       .finally(() => setSelectionPending(null));
   };
@@ -1255,8 +1301,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
 
         {selectionActive && canRemoveSelection ? (
           <SelectionRemoveSheet
-            visible={selectionSheet?.kind === 'remove'}
-            count={selection.size}
+            visible={removalCurrent || selectionPending === 'remove'}
+            count={selectionSheet?.kind === 'remove' ? selectionSheet.keys.size : selection.size}
             playlistName={props.kind === 'playlist' ? title : null}
             busy={selectionPending === 'remove'}
             onCancel={() => setSelectionSheet(null)}
@@ -1488,10 +1534,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
           />
         ) : null}
 
-        {props.kind === 'playlist' && canEditTracks ? (
+        {sheet === 'duplicates' && canEditTracks && remoteDetail ? (
           <PlaylistDuplicatesSheet
-            visible={sheet === 'duplicates'}
-            playlistId={props.playlistId}
+            playlist={remoteDetail}
             scope={scope}
             onClose={closeSheet}
           />

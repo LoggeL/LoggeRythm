@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/error';
 import type { PartyState } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId } from '../../test/render';
+import { byTestId, queryByTestId } from '../../test/render';
 import { GuestJamEntry } from './GuestJamEntry';
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +21,11 @@ vi.mock('react', async (importOriginal) => {
     ...actual,
     default: actual,
     useEffect: vi.fn(),
+    useRef: <T,>(initial: T) => {
+      const index = mocks.stateCursor++;
+      if (!(index in mocks.stateSlots)) mocks.stateSlots[index] = { current: initial };
+      return mocks.stateSlots[index] as { current: T };
+    },
     useState: <T,>(initial: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] => {
       const index = mocks.stateCursor++;
       if (!(index in mocks.stateSlots)) {
@@ -55,10 +61,6 @@ vi.mock('../../api/guestParty', () => ({
   guestLeaveParty: mocks.guestLeaveParty,
 }));
 
-vi.mock('../../party/partyErrors', () => ({
-  partyErrorDetail: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-}));
-
 vi.mock('../ui', () => ({
   ActionButton: 'ActionButton',
   AppText: 'AppText',
@@ -92,10 +94,88 @@ const sampleParty: PartyState = {
   viewer_is_guest: true,
 };
 
+function press(tree: ReturnType<typeof renderEntry>, testID: string) {
+  return (byTestId(tree, testID).props.onPress as () => void | Promise<void>)();
+}
+
+async function joinGuest(code = 'ABC123') {
+  mocks.joinPartyAsGuest.mockResolvedValueOnce({
+    session: { origin: 'https://loggerythm.logge.top', code, cookieHeader: 'sf_party_guest=sample' },
+    state: { ...sampleParty, code },
+  });
+  await press(renderEntry(), 'login-guest-jam');
+  const form = renderEntry();
+  (byTestId(form, 'guest-jam-code-input').props.onChangeText as (value: string) => void)(code);
+  (byTestId(form, 'guest-jam-nickname-input').props.onChangeText as (value: string) => void)('Alex');
+  await press(renderEntry(), 'guest-jam-submit');
+  return renderEntry();
+}
+
 describe('GuestJamEntry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.stateSlots = [];
+  });
+
+  it.each([401, 403, 404])('clears the queue and allows a new code on an HTTP %i guest refresh', async (status) => {
+    const tree = await joinGuest();
+    mocks.getGuestPartyState.mockRejectedValueOnce(new ApiError(status, '{}', 'guest unavailable'));
+    await press(tree, 'guest-jam-refresh');
+    const form = renderEntry();
+    expect(queryByTestId(form, 'guest-jam-queue')).toBeNull();
+    expect(byTestId(form, 'guest-jam-code-input').props.value).toBe('');
+    expect(byTestId(form, 'guest-jam-error').props.children).toBe(
+      status === 401 ? strings.party.guestExpiredNotice
+        : status === 403 ? strings.party.accessLostNotice : strings.party.unavailableNotice,
+    );
+    const next = await joinGuest('XYZ456');
+    expect(byTestId(next, 'guest-jam-queue')).toBeTruthy();
+  });
+
+  it('lets a removed guest leave the stale session when the server rejects the old cookie', async () => {
+    const tree = await joinGuest();
+    mocks.guestLeaveParty.mockRejectedValueOnce(new ApiError(401, '{}', 'cookie invalid'));
+    await press(tree, 'guest-jam-leave');
+    const form = renderEntry();
+    expect(byTestId(form, 'guest-jam-error').props.children).toBe(strings.party.guestExpiredNotice);
+    expect(byTestId(form, 'guest-jam-submit')).toBeTruthy();
+  });
+
+  it('keeps a transient failure retryable with an explicit local exit', async () => {
+    const tree = await joinGuest();
+    mocks.getGuestPartyState.mockRejectedValueOnce(new ApiError(503, '{}', 'busy'));
+    await press(tree, 'guest-jam-refresh');
+    const stale = renderEntry();
+    expect(byTestId(stale, 'guest-jam-queue')).toBeTruthy();
+    expect(byTestId(stale, 'guest-jam-error').props.children).toContain('503');
+    mocks.getGuestPartyState.mockResolvedValueOnce(sampleParty);
+    await press(stale, 'guest-jam-refresh');
+    const live = renderEntry();
+    expect(queryByTestId(live, 'guest-jam-disconnect')).toBeNull();
+    mocks.guestLeaveParty.mockRejectedValueOnce(new ApiError(0, '', 'offline'));
+    await press(live, 'guest-jam-leave');
+    await press(renderEntry(), 'guest-jam-disconnect');
+    const form = renderEntry();
+    expect(byTestId(form, 'guest-jam-error').props.children).toBe(strings.party.disconnectedNotice);
+    expect(byTestId(form, 'guest-jam-submit')).toBeTruthy();
+    expect(mocks.guestLeaveParty).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a late refresh when a guest has already left the room', async () => {
+    const tree = await joinGuest();
+    let resolveRefresh!: (party: PartyState) => void;
+    mocks.getGuestPartyState.mockReturnValueOnce(new Promise<PartyState>((resolve) => {
+      resolveRefresh = resolve;
+    }));
+    mocks.guestLeaveParty.mockResolvedValueOnce(undefined);
+    // Both events can arrive before React commits the pending state.
+    const refresh = press(tree, 'guest-jam-refresh');
+    await press(tree, 'guest-jam-leave');
+    resolveRefresh(sampleParty);
+    await refresh;
+    const form = renderEntry();
+    expect(queryByTestId(form, 'guest-jam-queue')).toBeNull();
+    expect(byTestId(form, 'guest-jam-submit')).toBeTruthy();
   });
 
   it('validates party code and nickname before hitting the network', async () => {

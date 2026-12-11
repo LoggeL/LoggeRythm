@@ -115,6 +115,7 @@ export function ToggleRow({ testID, label, hint, value, disabled, onChange }: To
       <Switch
         testID={testID}
         accessibilityLabel={label}
+        accessibilityHint={hint}
         disabled={disabled}
         value={value}
         onValueChange={onChange}
@@ -163,7 +164,9 @@ export function PrivacySettingsPanelView({
       <ToggleRow
         testID="profile-share-activity-toggle"
         label={copy.shareActivityLabel}
-        hint={copy.shareActivityHint}
+        hint={settings?.listening_activity_audience === 'mutual_follows'
+          ? copy.shareActivityHint
+          : copy.shareActivityLegacyHint}
         value={shareActivity}
         disabled={saving}
         onChange={(next) => onUpdate({ share_listening_activity: next })}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../api/client';
+import { ApiError } from '../api/error';
 import type { PartyState, PartyTrack } from '../api/types';
 import { strings } from '../localization';
 import { PlaybackState, type PlayerSnapshot } from '../player/playerPort';
@@ -15,15 +15,6 @@ import {
   PartySession,
   type PartySessionDependencies,
 } from './partySession';
-
-vi.mock('../api/client', () => {
-  class FakeApiError extends Error {
-    constructor(public status: number, public body: string, message: string) {
-      super(message);
-    }
-  }
-  return { ApiError: FakeApiError };
-});
 
 function entry(id: number, overrides: Partial<PartyTrack> = {}): PartyTrack {
   return {
@@ -230,6 +221,101 @@ describe('PartySession', () => {
     h.streams[1].onState(party({ current_index: 1 }));
     expect(h.session.getSnapshot()).toMatchObject({ phase: 'live', error: null });
     expect(h.session.getSnapshot().party?.current_index).toBe(1);
+  });
+
+  it.each([403, 404])('stops reconnecting on a terminal HTTP %i stream response', async (status) => {
+    const h = harness();
+    h.session.enter('ABC123');
+    await h.settle();
+    const previousQueue = h.deps.syncQueue.mock.calls[0][0];
+    h.streams[0].onClosed(new ApiError(status, '{}', 'access ended'));
+    h.tick(PARTY_RECONNECT_DELAYS_MS[0]);
+    expect(h.session.getSnapshot()).toMatchObject({
+      phase: 'idle',
+      party: null,
+      code: null,
+      endedCode: 'ABC123',
+      endedNotice: status === 404 ? strings.party.unavailableNotice : strings.party.accessLostNotice,
+    });
+    expect(previousQueue.isCurrent?.()).toBe(false);
+    expect(h.session.isFollowingParty()).toBe(false);
+    expect(h.deps.onPartyCodeChange).toHaveBeenLastCalledWith(null);
+    expect(h.deps.player.pause).toHaveBeenCalledOnce();
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
+    expect(h.timers.every((timer) => timer.cleared)).toBe(true);
+
+    h.deps.repository.joinParty.mockResolvedValueOnce(party({ code: 'NEW123' }));
+    h.session.enter('NEW123');
+    await h.settle();
+    h.streams[0].onState(party());
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'live', code: 'NEW123', endedNotice: null });
+  });
+
+  it.each(['reload', 'leave', 'end'] as const)('ends a deleted Jam after an offline %s returned 404', async (method) => {
+    const h = harness();
+    h.session.enter('ABC123', party({ is_host: method === 'end' }));
+    await h.settle();
+    h.streams[0].onClosed(new Error('offline'));
+    const error = new ApiError(404, '{}', 'Party not found');
+    const request = { reload: 'getParty', leave: 'leaveParty', end: 'endParty' } as const;
+    h.deps.repository[request[method]].mockRejectedValueOnce(error);
+    await expect(h.session[method]()).rejects.toBe(error);
+    expect(h.session.getSnapshot().endedNotice).toBe(strings.party.unavailableNotice);
+    expect(h.session.isFollowingParty()).toBe(false);
+    h.tick(PARTY_RECONNECT_DELAYS_MS[0]);
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
+  });
+
+  it('surfaces account expiration through the authenticated client, separately from a guest kick', async () => {
+    const h = harness();
+    h.session.enter('ABC123');
+    await h.settle();
+    h.deps.repository.getParty.mockRejectedValueOnce(new ApiError(401, '{}', 'expired'));
+    h.streams[0].onClosed(new ApiError(401, '{}', 'stream rejected'));
+    await h.settle();
+    expect(h.deps.repository.getParty).toHaveBeenCalledWith('ABC123');
+    expect(h.session.getSnapshot().endedNotice).toBe(strings.party.accountExpiredNotice);
+    expect(h.session.isFollowingParty()).toBe(false);
+    h.tick(PARTY_RECONNECT_DELAYS_MS[0]);
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a transient error retryable and never mistakes a missing member or lost host role for a missing room', async () => {
+    const h = harness();
+    h.session.enter('ABC123', party({ is_host: true, viewer_key: 'u:1' }));
+    await h.settle();
+    h.deps.repository.endParty.mockRejectedValueOnce(new ApiError(403, '{}', 'host only'));
+    await expect(h.session.end()).rejects.toThrow('host only');
+    h.deps.repository.partyKickMember.mockRejectedValueOnce(new ApiError(404, '{}', 'member missing'));
+    await expect(h.session.kickMember('u:2')).rejects.toThrow('member missing');
+    h.streams[0].onClosed(new ApiError(503, '{}', 'overloaded'));
+    h.deps.repository.getParty.mockRejectedValueOnce(new ApiError(503, '{}', 'busy'));
+    await expect(h.session.reload()).rejects.toThrow('busy');
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'stale', endedNotice: null });
+    h.tick(PARTY_RECONNECT_DELAYS_MS[0]);
+    await h.settle();
+    h.streams[1].onState(party());
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'live', endedNotice: null });
+  });
+
+  it('disconnects only this device without reviving the room after an in-flight restore', async () => {
+    const h = harness(null);
+    h.session.enter('ABC123');
+    await h.settle();
+    h.playerChanged();
+    expect(h.session.getSnapshot().detached).toBe(true);
+    h.deps.repository.getActiveParty.mockResolvedValue(party());
+    const restore = h.session.restoreActive();
+    h.streams[0].onClosed(new Error('offline'));
+    h.session.disconnectHere();
+    h.session.dismissEndedNotice();
+    await expect(restore).resolves.toBeNull();
+    await expect(h.session.restoreActive()).resolves.toBeNull();
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'idle', party: null, endedNotice: null });
+    expect(h.deps.player.pause).not.toHaveBeenCalled();
+    expect(h.deps.repository.leaveParty).not.toHaveBeenCalled();
+    expect(h.deps.repository.endParty).not.toHaveBeenCalled();
+    expect(h.deps.openStream).toHaveBeenCalledOnce();
   });
 
   it('reports a failed player sync instead of hiding it', async () => {

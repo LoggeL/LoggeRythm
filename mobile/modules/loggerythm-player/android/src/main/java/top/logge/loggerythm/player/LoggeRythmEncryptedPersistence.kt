@@ -206,19 +206,36 @@ internal class LoggeRythmEncryptedPersistence(
   private val ioExecutor: Executor,
 ) {
   fun load(completion: (Result<LoggeRythmPersistedPlayerState?>) -> Unit) {
-    submit(completion) { store.load() }
+    submit(completion) { store.load().also(LoggeRythmDownloadLeases::restored) }
   }
 
   fun loadOutcome(completion: (Result<LoggeRythmEncryptedLoadOutcome>) -> Unit) {
-    submit(completion) { store.loadOutcome() }
+    submit(completion) {
+      store.loadOutcome().also { outcome ->
+        LoggeRythmDownloadLeases.restored((outcome as? LoggeRythmEncryptedLoadOutcome.Restored)?.state)
+      }
+    }
   }
 
   fun save(state: LoggeRythmPersistedPlayerState, completion: (Result<Unit>) -> Unit) {
-    submit(completion) { store.save(state) }
+    LoggeRythmDownloadLeases.beginSave()
+    try {
+      ioExecutor.execute {
+        val result = runCatching { store.save(state) }
+        LoggeRythmDownloadLeases.finishSave(if (result.isSuccess) state else null)
+        completion(result)
+      }
+    } catch (error: java.util.concurrent.RejectedExecutionException) {
+      LoggeRythmDownloadLeases.finishSave(null)
+      throw error
+    }
   }
 
   fun clear(completion: (Result<Unit>) -> Unit) {
-    submit(completion) { store.clear() }
+    submit(completion) {
+      store.clear()
+      LoggeRythmDownloadLeases.restored(null)
+    }
   }
 
   private fun <T> submit(completion: (Result<T>) -> Unit, operation: () -> T) {

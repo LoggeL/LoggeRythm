@@ -19,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import top.logge.loggerythm.player.LoggeRythmRollingCacheBridge
 import top.logge.loggerythm.player.LoggeRythmRollingCacheClearSummary
+import top.logge.loggerythm.player.LoggeRythmDownloadLeases
 
 internal data class OfflineTrackRequest(
   val trackId: String,
@@ -121,6 +122,14 @@ internal class OfflineDownloadCoordinator(
   private val generations = ConcurrentHashMap<String, AtomicLong>()
   private val clearingScopes = ConcurrentHashMap.newKeySet<String>()
   private val stateLock = Any()
+  private val retryRetired = Runnable { scheduleRetiredCleanup() }
+
+  private fun scheduleRetiredCleanup() {
+    synchronized(stateLock) {
+      if (executor.isShutdown) return
+      executor.execute { storage.releaseRetiredFiles(retryRetired) }
+    }
+  }
   private val globalCleanupGeneration = AtomicLong(0L)
   private val allScopesClearing = AtomicBoolean(false)
   private var allScopesCleanupScheduled = false
@@ -170,7 +179,7 @@ internal class OfflineDownloadCoordinator(
   fun hydrate(scopeValue: String, callback: (Result<OfflineHydrationResult>) -> Unit) {
     val scope = parseScope(scopeValue, callback) ?: return
     enqueueScopeOperation(scope, null, false, callback) { admission ->
-      OfflineHydrationResult(admission.scopeGeneration, storage.hydrate(scope.value))
+      OfflineHydrationResult(admission.scopeGeneration, storage.hydrate(scope.value, retryRetired))
     }
   }
 
@@ -194,7 +203,7 @@ internal class OfflineDownloadCoordinator(
   ) {
     val scope = parseScope(scopeValue, callback) ?: return
     enqueueScopeOperation(scope, generation, true, callback) {
-      storage.removeFiles(scope.value, fileNames)
+      storage.removeFiles(scope.value, fileNames, retryRetired)
     }
   }
 
@@ -405,6 +414,7 @@ internal class OfflineDownloadCoordinator(
 
   fun close() {
     synchronized(stateLock) {
+      LoggeRythmDownloadLeases.cancel(retryRetired)
       allScopesClearing.set(true)
       activeJob.getAndSet(null)?.cancel()
       OfflineDownloadWorkRegistry.clearAll()

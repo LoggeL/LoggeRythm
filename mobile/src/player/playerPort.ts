@@ -420,6 +420,8 @@ export interface PlayerPort {
 
   setMediaItem(mediaItem: MediaItem): void;
   setMediaItems(mediaItems: readonly MediaItem[], startIndex?: number): void;
+  /** Resolve after native accepts this queue and its play intent as one operation. */
+  startQueue(mediaItems: readonly MediaItem[], startIndex: number): Promise<void>;
   addMediaItem(mediaItem: MediaItem): void;
   addMediaItems(mediaItems: readonly MediaItem[]): void;
   insertMediaItem(index: number, mediaItem: MediaItem): void;

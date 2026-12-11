@@ -51,6 +51,11 @@ export interface SearchInputState {
   publishedQuery: string;
 }
 
+export function initialSearchInput(query: string | undefined): SearchInputState {
+  const empty = { input: '', publishedQuery: '' };
+  return query === undefined ? empty : searchInputReducer(empty, { type: 'select', query });
+}
+
 export type SearchInputAction =
   | { type: 'edit'; value: string }
   | { type: 'publish'; query: string }

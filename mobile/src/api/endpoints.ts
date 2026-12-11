@@ -730,8 +730,9 @@ export function getImportJob(id: string, signal?: AbortSignal): Promise<ImportJo
 }
 
 /** Removes a finished import or cancels a running one. */
-export function deleteImportJob(id: string): Promise<void> {
-  return apiRequest<void>(`/api/resolve/jobs/${pathSegment(id)}`, {
+export function deleteImportJob(id: string, cancelOnly: boolean): Promise<void> {
+  const query = cancelOnly ? '?cancel_only=true' : '';
+  return apiRequest<void>(`/api/resolve/jobs/${pathSegment(id)}${query}`, {
     method: 'DELETE',
     successStatuses: [204],
   });
@@ -1019,9 +1020,16 @@ export function removeFromPlaylist(id: number, deezerId: DeezerId): Promise<void
   );
 }
 
-export function removePlaylistEntry(id: number, entryId: number): Promise<void> {
+function playlistRevisionQuery(expectedRevision: number): string {
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new Error(`Invalid playlist revision ${String(expectedRevision)}`);
+  }
+  return `?expected_revision=${expectedRevision}`;
+}
+
+export function removePlaylistEntry(id: number, entryId: number, expectedRevision: number): Promise<void> {
   return apiRequest<void>(
-    `/api/playlists/${pathSegment(id)}/tracks/entries/${pathSegment(entryId)}`,
+    `/api/playlists/${pathSegment(id)}/tracks/entries/${pathSegment(entryId)}${playlistRevisionQuery(expectedRevision)}`,
     { method: 'DELETE' },
   );
 }
@@ -1041,9 +1049,9 @@ function assertBulkRemoveIds(name: string, ids: readonly unknown[]): void {
  * Atomically remove several stable playlist occurrences. A missing or foreign
  * entry rejects the whole request (404 naming the ids); nothing is removed.
  */
-export function removePlaylistEntries(id: number, entryIds: readonly number[]): Promise<void> {
+export function removePlaylistEntries(id: number, entryIds: readonly number[], expectedRevision: number): Promise<void> {
   assertBulkRemoveIds('removePlaylistEntries', entryIds);
-  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/entries/remove`, {
+  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/entries/remove${playlistRevisionQuery(expectedRevision)}`, {
     method: 'POST',
     body: { entry_ids: [...entryIds] },
   });
@@ -1056,8 +1064,8 @@ export function reorderPlaylistTracks(id: number, deezerIds: DeezerId[]): Promis
   });
 }
 
-export function reorderPlaylistEntries(id: number, entryIds: number[]): Promise<void> {
-  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/entries/order`, {
+export function reorderPlaylistEntries(id: number, entryIds: number[], expectedRevision: number): Promise<void> {
+  return apiRequest<void>(`/api/playlists/${pathSegment(id)}/tracks/entries/order${playlistRevisionQuery(expectedRevision)}`, {
     method: 'PATCH',
     body: { entry_ids: entryIds },
   });
@@ -1254,11 +1262,20 @@ export function getPlaylistRecommendations(
   );
 }
 
-export function deduplicatePlaylist(id: number): Promise<PlaylistDeduplicateResult> {
+export function deduplicatePlaylist(
+  id: number,
+  preview: PlaylistDuplicatesResponse,
+): Promise<PlaylistDeduplicateResult> {
+  const removed = preview.groups.flatMap((group) => group.duplicate_entry_ids);
+  if (preview.playlist_id !== id || !Number.isSafeInteger(preview.revision) || preview.revision < 0
+    || removed.length === 0 || removed.length !== preview.total_duplicates) {
+    throw new Error(`Invalid duplicate preview for playlist ${id}`);
+  }
   return apiRequest<PlaylistDeduplicateResult>(
     `/api/playlists/${pathSegment(id)}/deduplicate`,
     {
       method: 'POST',
+      body: { expected_revision: preview.revision, expected_removed_entry_ids: removed },
       decode: decodePlaylistDeduplicateResult,
     },
   );
@@ -1577,7 +1594,8 @@ export function getActiveParty(signal?: AbortSignal): Promise<PartyState | null>
 }
 
 export function getParty(code: string, signal?: AbortSignal): Promise<PartyState> {
-  return apiRequest<PartyState>(`/api/party/${pathSegment(code)}`, {
+  // Only an explicit join should add the viewer after a host has removed them.
+  return apiRequest<PartyState>(`/api/party/${pathSegment(code)}?require_member=true`, {
     signal,
     decode: decodePartyState,
   });

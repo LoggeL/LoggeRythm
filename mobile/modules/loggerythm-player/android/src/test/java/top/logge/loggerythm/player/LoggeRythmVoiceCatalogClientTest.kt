@@ -15,6 +15,28 @@ import org.junit.Test
 
 class LoggeRythmVoiceCatalogClientTest {
   @Test
+  fun likedFoldersRequestExactlyThePublishedRange() {
+    withTlsServer { server, origin, client ->
+      val session = BrowseCatalogSession(LoggeRythmPersistedSessionBinding("user:7", origin), "sf_session=test")
+      val song = trackJson("1001", "Last", "Artist", "Album")
+      server.enqueue(MockResponse().setBody(JSONArray().put(song).toString()))
+      val page = client.browseFolder(session, "catalog:likes:1000:1")
+      assertEquals("likes:1000:1:0:1001", page.single().id)
+      val request = server.takeRequest(1, TimeUnit.SECONDS)!!
+      assertEquals("/api/me/likes?offset=1000&limit=1", request.path)
+      assertEquals("sf_session=test", request.getHeader("Cookie"))
+      assertThrows(LoggeRythmVoiceException::class.java) {
+        client.browseFolder(session, "catalog:likes:1000:101")
+      }
+      assertEquals(1, server.requestCount)
+      server.enqueue(MockResponse().setBody(JSONArray().put(song).put(song).toString()))
+      assertThrows(LoggeRythmVoiceException::class.java) {
+        client.browseFolder(session, "catalog:likes:1000:1")
+      }
+    }
+  }
+
+  @Test
   fun openingOnePlaylistFolderFetchesOneDetailAndKeepsDuplicateOccurrences() {
     withTlsServer { server, origin, client ->
       val session = BrowseCatalogSession(LoggeRythmPersistedSessionBinding(accountScope = "user:7", origin = origin), "sf_session=test")

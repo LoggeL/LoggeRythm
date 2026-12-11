@@ -387,6 +387,7 @@ export interface StringCatalog {
       description: string;
       shareActivityLabel: string;
       shareActivityHint: string;
+      shareActivityLegacyHint: string;
       shareActivityOn: string;
       shareActivityOff: string;
       transitionsLabel: string;
@@ -610,6 +611,8 @@ export interface StringCatalog {
     autoLibraryReadyLog: string;
     notificationChannelName: string;
     autoLikedSongs: string;
+    autoBrowseRange: (first: number, last: number) => string;
+    autoBrowseLimited: (shown: number, total: number) => string;
     autoPlaylists: string;
     autoDownloads: string;
     autoHome: string;
@@ -904,6 +907,8 @@ export interface StringCatalog {
       followsYou: string;
     };
     topResult: string;
+    sharedTrack: string;
+    sharedTrackFailed: string;
     noResultsHint: string;
   };
   library: {
@@ -1117,6 +1122,13 @@ export interface StringCatalog {
     endFailed: (detail: string) => string;
     endedNotice: string;
     kickedNotice: string;
+    unavailableNotice: string;
+    accessLostNotice: string;
+    accountExpiredNotice: string;
+    guestExpiredNotice: string;
+    disconnectHere: string;
+    disconnectHint: string;
+    disconnectedNotice: string;
     renameLabel: string;
     renamePlaceholder: string;
     renameSave: string;
@@ -1859,8 +1871,10 @@ export const de: StringCatalog = {
         'Alles ist standardmäßig aus. Diagnosedaten sieht nur der Betreiber, sie werden nach 90 Tagen gelöscht.',
       shareActivityLabel: 'Höraktivität teilen',
       shareActivityHint:
-        'Zeigt Freunden deinen aktuellen Titel und ermöglicht den Direktbeitritt zu deiner aktiven Jam.',
-      shareActivityOn: 'Höraktivität wird jetzt live mit Freunden geteilt.',
+        'Freunde sehen deinen aktuellen Titel und Gerätenamen und können deiner Jam beitreten. Dafür müsst ihr euch gegenseitig folgen.',
+      shareActivityLegacyHint:
+        'Auf diesem Server können alle freigeschalteten Konten deinen aktuellen Titel und Gerätenamen sehen und deiner Jam beitreten.',
+      shareActivityOn: 'Teilen der Höraktivität ist aktiviert.',
       shareActivityOff: 'Höraktivität ist jetzt privat.',
       transitionsLabel: 'Übergangs-Diagnose senden',
       transitionsHint:
@@ -2098,6 +2112,8 @@ export const de: StringCatalog = {
     autoLibraryReadyLog: '[LoggeRythm] Android-Auto-Mediathek ist bereit',
     notificationChannelName: 'Wiedergabe',
     autoLikedSongs: 'Lieblingstitel',
+    autoBrowseRange: (first, last) => first === last ? `Eintrag ${first}` : `${first} bis ${last}`,
+    autoBrowseLimited: (shown, total) => `Im Auto ${shown} von ${total}. Alle auf dem Handy.`,
     autoPlaylists: 'Playlists',
     autoDownloads: 'Downloads',
     autoHome: 'Start',
@@ -2396,6 +2412,8 @@ export const de: StringCatalog = {
     openProfile: (name) => `Profil von ${name} öffnen`,
     profileFollow: { mutual: 'Ihr folgt euch', following: 'Gefolgt', followsYou: 'Folgt dir' },
     topResult: 'Top-Ergebnis',
+    sharedTrack: 'Geteilter Titel',
+    sharedTrackFailed: 'Der geteilte Titel konnte nicht geladen werden.',
     noResultsHint: 'Prüfe die Schreibweise oder versuche es mit einem anderen Begriff.',
   },
   library: {
@@ -2627,6 +2645,13 @@ export const de: StringCatalog = {
     endFailed: (detail) => `Die Jam konnte nicht beendet werden: ${detail}`,
     endedNotice: 'Der Host hat diese Jam beendet.',
     kickedNotice: 'Du wurdest aus dieser Jam entfernt.',
+    unavailableNotice: 'Diese Jam gibt es nicht mehr.',
+    accessLostNotice: 'Du hast keinen Zugriff mehr auf diese Jam.',
+    accountExpiredNotice: 'Deine Anmeldung ist abgelaufen. Melde dich erneut an, um an der Jam teilzunehmen.',
+    guestExpiredNotice: 'Dein Gastzugang ist nicht mehr gültig. Du kannst einer Jam mit einem Code beitreten.',
+    disconnectHere: 'Nur hier trennen',
+    disconnectHint: 'Du kannst dieses Gerät trennen. Die Jam läuft für die anderen weiter und du kannst dort noch als Mitglied erscheinen.',
+    disconnectedNotice: 'Dieses Gerät ist getrennt. Auf dem Server kannst du noch als Mitglied erscheinen.',
     renameLabel: 'Jam-Name',
     renamePlaceholder: 'Name der Jam',
     renameSave: 'Speichern',
@@ -3290,8 +3315,10 @@ export const en: StringCatalog = {
         'Everything is off by default. Only the operator sees diagnostics data; it is deleted after 90 days.',
       shareActivityLabel: 'Share listening activity',
       shareActivityHint:
-        'Shows friends your current track and lets them join your active Jam directly.',
-      shareActivityOn: 'Your listening activity is now shared live with friends.',
+        'Only people you follow who also follow you can see your current track and device name and join your Jam.',
+      shareActivityLegacyHint:
+        'On this server, every approved account can see your current track and device name and join your Jam.',
+      shareActivityOn: 'Listening activity sharing is on.',
       shareActivityOff: 'Your listening activity is now private.',
       transitionsLabel: 'Send transition diagnostics',
       transitionsHint:
@@ -3522,6 +3549,8 @@ export const en: StringCatalog = {
       'Playback remains available. Pull down in Library to retry loading the Android Auto library.',
     autoLibraryReadyLog: '[LoggeRythm] Android Auto library ready',
     notificationChannelName: 'Playback', autoLikedSongs: 'Liked Songs', autoPlaylists: 'Playlists',
+    autoBrowseRange: (first, last) => first === last ? `Item ${first}` : `${first} to ${last}`,
+    autoBrowseLimited: (shown, total) => `Car shows ${shown} of ${total}. All on phone.`,
     autoDownloads: 'Downloads',
     autoHome: 'Home',
     autoRadio: 'Radio',
@@ -3790,6 +3819,8 @@ export const en: StringCatalog = {
     openProfile: (name) => `Open ${name}'s profile`,
     profileFollow: { mutual: 'You follow each other', following: 'Following', followsYou: 'Follows you' },
     topResult: 'Top result',
+    sharedTrack: 'Shared track',
+    sharedTrackFailed: 'Could not load the shared track.',
     noResultsHint: 'Check the spelling or try a different term.',
   },
   library: {
@@ -3985,6 +4016,13 @@ export const en: StringCatalog = {
     endFailed: (detail) => `Ending the Jam failed: ${detail}`,
     endedNotice: 'The host ended this Jam.',
     kickedNotice: 'You were removed from this Jam.',
+    unavailableNotice: 'This Jam no longer exists.',
+    accessLostNotice: 'You no longer have access to this Jam.',
+    accountExpiredNotice: 'Your sign-in expired. Sign in again to join the Jam.',
+    guestExpiredNotice: 'Your guest access is no longer valid. You can join a Jam using a code.',
+    disconnectHere: 'Disconnect this device',
+    disconnectHint: 'You can disconnect this device. The Jam continues for others and you may still appear as a member.',
+    disconnectedNotice: 'This device is disconnected. The server may still list you as a member.',
     renameLabel: 'Jam name',
     renamePlaceholder: 'Name this Jam',
     renameSave: 'Save',

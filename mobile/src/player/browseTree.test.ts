@@ -456,6 +456,78 @@ describe('Android Auto browse-tree publication', () => {
     )).toEqual(['library:home', 'library:liked', 'library:radio', 'library:downloads']);
   });
 
+  it('rebinds retained Likes, Recent, and mix songs to current ownership on every index commit', async () => {
+    seedPartialOfflinePlaylist();
+    mocks.getLikes.mockResolvedValueOnce([track]);
+    mocks.getStats.mockResolvedValueOnce({ recent: [track] });
+    mocks.getPersonalMixes.mockResolvedValueOnce([
+      { key: 'on-repeat', title: 'Repeat', subtitle: '', cover: '', tracks: [track] },
+    ]);
+    await publishBrowseTree();
+    const songs = () => [
+      category('library:liked')!.items[0],
+      category('library:home')!.items[0].children![0],
+      category('library:home')!.items[1].children![0],
+    ];
+    const assertLocal = () => songs().forEach((item) => {
+      expect(item.url).toEqual({ uri: offlineUriForTrack(track.id) });
+      expect(item.extras?.explicitDownload).toBe(true);
+    });
+    assertLocal();
+    publishOfflineManifest({
+      manifest: createEmptyOfflineManifest(offlineScope),
+      directoryUri: offlineDirectory,
+      trackUris: {},
+      availableDiskBytes: 1_000_000,
+    });
+    await refreshOfflineBrowseTree();
+    expect(category('library:downloads')).toBeUndefined();
+    expect(mocks.setBrowseTree.mock.calls.at(-1)?.[2]).toBe('catalog:');
+    for (const item of songs()) {
+      expect(item.url).toEqual({
+        uri: `https://music.example.test/api/tracks/${track.id}/stream`,
+        headers: { Cookie: 'sf_session=test' },
+      });
+      expect(item.extras?.explicitDownload).toBeUndefined();
+    }
+    // A new owner appears during an independent partial library update.
+    seedPartialOfflinePlaylist();
+    await refreshBrowseTree('playlists');
+    assertLocal();
+    expect(mocks.getLikes).toHaveBeenCalledOnce();
+    expect(mocks.getPersonalMixes).toHaveBeenCalledOnce();
+  });
+
+  it.each([999, 1000, 1001, 15001])('publishes the final range of %i likes alongside a large playlist library', async (size) => {
+    mocks.getLikes.mockResolvedValueOnce(Array.from({ length: size }, (_, i) => ({ ...track, id: String(i + 1) })));
+    mocks.getPlaylists.mockResolvedValueOnce(Array.from({ length: 1_001 }, (_, i) => ({ id: i + 1, name: `List ${i + 1}` })));
+    await publishBrowseTree();
+    const native = mapBrowseTreeToNative(published());
+    const liked = category('library:liked')!.items;
+    expect(liked[0].children![0].mediaId).toBe('liked:0:1');
+    const start = Math.floor((size - 1) / 100) * 100;
+    expect(liked.at(-1)?.mediaId).toBe(`catalog:likes:${start}:${size - start}`);
+    expect(category('library:playlists')?.items.at(-1)?.children?.at(-1)?.mediaId).toBe('catalog:playlist:1001');
+    expect(category('library:radio')?.items).toHaveLength(4);
+    expect(JSON.stringify(native).length).toBeLessThan(2_000_000);
+  });
+
+  it('labels categories that exceed the encrypted index budget without displacing other sections', async () => {
+    mocks.getPlaylists.mockResolvedValueOnce(Array.from({ length: 6_000 }, (_, i) => ({ id: i + 1, name: `List ${i + 1}` })));
+    mocks.getLikes.mockResolvedValueOnce([track]);
+    await publishBrowseTree();
+    const playlists = category('library:playlists')!;
+    const visible = playlists.items.reduce((total, page) => total + page.children!.length, 0);
+    expect(visible).toBeGreaterThan(0);
+    expect(visible).toBeLessThan(5000);
+    expect(playlists.title).toContain(strings.player.autoBrowseLimited(visible, 6000));
+    const lastPage = playlists.items.at(-1)!;
+    expect(lastPage.title).toBe(strings.player.autoBrowseRange(visible - lastPage.children!.length + 1, visible));
+    expect(category('library:liked')?.items).toHaveLength(1);
+    expect(category('library:radio')?.items).toHaveLength(4);
+    expect(() => mapBrowseTreeToNative(published())).not.toThrow();
+  });
+
   it('publishes local fallback nodes but still reports an unknown-connectivity remote failure', async () => {
     seedPartialOfflinePlaylist();
     mocks.getLikes.mockRejectedValueOnce(new Error('likes endpoint unavailable'));

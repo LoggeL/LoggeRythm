@@ -4,6 +4,7 @@ import {
   assertManualQueuePriority,
   assertMovePreservesManualPriority,
   captureUpcomingContextOrder,
+  drawFirstContextItem,
   hasUpcomingManualItems,
   manualQueueTailIndex,
   nextOriginalContextOrder,
@@ -51,6 +52,17 @@ function productItem(
 }
 
 describe('manual/context queue contract', () => {
+  it('draws one fresh occurrence and keeps every other entry in order, even for repeats', () => {
+    const tracks = [{ id: 'a' }, { id: 'b' }, { id: 'a' }];
+    const drawn = drawFirstContextItem(tracks, () => 0.99999);
+    expect(drawn[0]).toBe(tracks[2]);
+    expect(drawn[1]).toBe(tracks[0]);
+    expect(drawn[2]).toBe(tracks[1]);
+    expect(drawFirstContextItem(['single'], () => 0)).toEqual(['single']);
+    expect(() => drawFirstContextItem([], () => 0)).toThrow('non-empty collection');
+    expect(() => drawFirstContextItem(tracks, () => 1)).toThrow('random source returned 1');
+  });
+
   it('round-trips explicit origins and treats legacy or Android Auto items as context', () => {
     const legacy = item('legacy');
     const manual = withQueueOrigin(legacy, 'manual');

@@ -296,6 +296,7 @@ const catalogs = {
       removePlaylistMessage: (name: string) =>
         `Die ausgewählten Titel werden aus „${name}“ entfernt.`,
       removeLikedMessage: 'Die ausgewählten Titel werden aus deinen Lieblingstiteln entfernt.',
+      removalChanged: 'Die Liste hat sich geändert. Es wurde nichts entfernt. Prüfe deine Auswahl erneut.',
       removeConfirm: (count: number) => `${count} Titel entfernen`,
       removing: 'Wird entfernt …',
       queuedNext: (count: number) => `${count} Titel werden als Nächstes gespielt`,
@@ -615,6 +616,7 @@ const catalogs = {
       removePlaylistMessage: (name: string) =>
         `The selected tracks will be removed from “${name}”.`,
       removeLikedMessage: 'The selected tracks will be removed from your liked songs.',
+      removalChanged: 'The list has changed. Nothing was removed. Check your selection again.',
       removeConfirm: (count: number) => `Remove ${count} ${count === 1 ? 'track' : 'tracks'}`,
       removing: 'Removing…',
       queuedNext: (count: number) => `${count} ${count === 1 ? 'track plays' : 'tracks play'} next`,

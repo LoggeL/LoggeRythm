@@ -351,8 +351,9 @@ describe('MixScreen missing-route query state', () => {
     expect(shuffle).toMatchObject({ testID: 'mix-shuffle', disabled: false });
     expect(hero.props.play).toMatchObject({ testID: 'mix-play-all' });
     shuffle.onPress();
-    await vi.waitFor(() => expect(mocks.toggleShuffle).toHaveBeenCalledOnce());
-    expect(mocks.playTracks).toHaveBeenCalledWith(tracks, expect.any(Number), {
+    expect(mocks.toggleShuffle).not.toHaveBeenCalled();
+    expect(mocks.playTracks).toHaveBeenCalledWith(tracks, 0, {
+      shuffleAll: true,
       context: { type: 'home', id: 'mix:on-repeat', label: 'Auf Wiederholung' },
     });
   });

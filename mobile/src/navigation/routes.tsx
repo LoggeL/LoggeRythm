@@ -50,6 +50,7 @@ import { PlayerErrorBanner, PlayerNoticeWithoutMiniPlayer } from './playerOverla
 import { rootNavigation } from './rootNavigation';
 import type { RootStackParams, SectionStackParams } from './types';
 import { useApprovedAccountScope } from './useApprovedAccountScope';
+import { useSharedSearch } from './useSharedSearch';
 
 /**
  * Route wrappers: the only place that knows both React Navigation and the
@@ -140,12 +141,17 @@ export function HomeRoute({ navigation }: SectionProps<'Home'>) {
   );
 }
 
-export function SearchRoute({ navigation }: SectionProps<'Search'>) {
+export function SearchRoute({ navigation, route }: SectionProps<'Search'>) {
   useLocaleRevision();
   const accountScope = useApprovedAccountScope();
   const focused = useIsFocused();
   const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenUser, onOpenPromptMix } =
     useSectionCallbacks(navigation);
+  const acknowledge = useCallback(
+    () => navigation.setParams({ q: undefined, track: undefined }),
+    [navigation],
+  );
+  const request = useSharedSearch(route.params, accountScope, acknowledge);
 
   useEffect(() => {
     if (!focused) return undefined;
@@ -154,6 +160,8 @@ export function SearchRoute({ navigation }: SectionProps<'Search'>) {
 
   return (
     <SearchScreen
+      key={request.serial}
+      initialSearch={request.search}
       onOpenAlbum={onOpenAlbum}
       onOpenArtist={onOpenArtist}
       onOpenGenre={onOpenGenre}

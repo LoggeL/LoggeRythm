@@ -137,6 +137,14 @@ describe('party queue sync', () => {
     expect(activePartyItemId('OTHER1')).toBeNull();
   });
 
+  it('discards an in-flight queue replacement when the Jam ended while looking up sources', async () => {
+    let active = true;
+    const result = syncPartyQueue(target({ isCurrent: () => active }));
+    active = false;
+    await expect(result).resolves.toBe('cancelled');
+    expect(player.replaceQueue).not.toHaveBeenCalled();
+  });
+
   it('is a no-op when the player already matches, and keeps the playhead across edits', async () => {
     await syncPartyQueue(target());
     player.replaceQueue.mockClear();

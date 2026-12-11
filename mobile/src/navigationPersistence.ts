@@ -3,6 +3,7 @@ import {
   deezerReferenceIdFromRouteValue,
   mixKeyFromRouteValue,
   playlistIdFromRouteValue,
+  validSharedSearch,
 } from './navigationLinks';
 import { TRANSIENT_ROOT_ROUTE_NAMES } from './navigationPolicy';
 
@@ -91,8 +92,13 @@ function sanitizeSectionRoute(value: unknown): SanitizedRoute | null {
   if (candidate === null || typeof candidate.name !== 'string') return null;
   const params = record(candidate.params) ?? {};
   switch (candidate.name) {
-    case 'Home':
     case 'Search':
+      // Validate cold and warm links, but never restore another session's search text.
+      if ((params.q !== undefined || params.track !== undefined) && !validSharedSearch(params)) {
+        return null;
+      }
+      return route('Search');
+    case 'Home':
     case 'Discover':
     case 'Library':
     case 'Radar':

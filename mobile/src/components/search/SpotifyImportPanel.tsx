@@ -117,7 +117,7 @@ export default function SpotifyImportPanel({
 
   const remove = useMutation({
     mutationKey: ['music', 'mutation', accountScope, 'spotify-import-job', 'remove'],
-    mutationFn: (job: ImportJobStatus) => musicRepository.deleteImportJob(job.id),
+    mutationFn: (job: ImportJobStatus) => musicRepository.deleteImportJob(job.id, isActiveImportJob(job)),
     onMutate: () => setRemoveError(null),
     onSuccess: (_data, job) => {
       queryClient.setQueryData<ImportJobStatus[]>(jobsKey, (current) =>
@@ -129,6 +129,7 @@ export default function SpotifyImportPanel({
       setSelectedJobId((current) => (current === job.id ? null : current));
     },
     onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: jobsKey, exact: true });
       setRemoveError(strings.search.importJobRemoveFailed(importJobErrorDetail(error)));
     },
   });

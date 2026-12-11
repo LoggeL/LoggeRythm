@@ -24,6 +24,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
 import org.json.JSONObject
+import top.logge.loggerythm.player.LoggeRythmDownloadLeases
 
 internal data class OfflineScope(
   val value: String,
@@ -66,6 +67,9 @@ internal class OfflineDownloadStorage(private val context: Context) {
   private val root = File(storeContainer, "v1")
   private val scopesRoot = File(root, "scopes")
   private val manifestRoot = File(root, "manifests")
+  private data class RetiredFile(val scope: OfflineScope, val stat: StructStat, val wasVerified: Boolean)
+  // Only touched by OfflineDownloadCoordinator's serial storage executor.
+  private val retired = mutableMapOf<File, RetiredFile>()
 
   init {
     // Establish the trust anchor before constructing or touching any store
@@ -119,7 +123,7 @@ internal class OfflineDownloadStorage(private val context: Context) {
     }
   }
 
-  fun hydrate(scopeValue: String): OfflineHydration {
+  fun hydrate(scopeValue: String, retry: Runnable): OfflineHydration {
     val scope = parseScope(scopeValue)
     val directory = audioDirectory(scope)
     val interrupted = mutableListOf<String>()
@@ -139,8 +143,14 @@ internal class OfflineDownloadStorage(private val context: Context) {
           val trackId = requireTrackId(finalMatch.groupValues[1])
           val expectedSize = expectedSizes[file.name]
           if (expectedSize == null) {
-            interrupted += trackId
-            deleteSafeRegularFile(file, directory, "storage-cleanup-failed")
+            // After a restart a queued song can legitimately outlive its
+            // download owner. It remains hidden from the manifest and car.
+            if (LoggeRythmDownloadLeases.retain(file, retry)) {
+              retired.putIfAbsent(file, RetiredFile(scope, stat, wasVerified = false))
+            } else {
+              interrupted += trackId
+              deleteSafeRegularFile(file, directory, "storage-cleanup-failed")
+            }
           } else if (size != expectedSize || size <= 0L || !looksLikeMp3(file)) {
             invalid += trackId
             deleteSafeRegularFile(file, directory, "storage-cleanup-failed")
@@ -248,15 +258,23 @@ internal class OfflineDownloadStorage(private val context: Context) {
     }
   }
 
-  fun removeFiles(scopeValue: String, fileNames: List<String>): Long {
+  fun removeFiles(scopeValue: String, fileNames: List<String>, retry: Runnable): Long {
     val scope = parseScope(scopeValue)
     val directory = audioDirectory(scope)
+    val owned = expectedFileSizes(readManifest(scope))
     fileNames.distinct().forEach { fileName ->
       val match = FINAL_FILE.matchEntire(fileName) ?: throw IllegalArgumentException("file-name-invalid")
       requireTrackId(match.groupValues[1])
       val file = File(directory, fileName)
-      if (requireSafeRegularFileSlot(file, directory) != null) {
-        deleteSafeRegularFile(file, directory, "remove-failed")
+      check(fileName !in owned) { "download-still-owned" }
+      val stat = requireSafeRegularFileSlot(file, directory)
+      if (stat != null) {
+        if (LoggeRythmDownloadLeases.retain(file, retry)) {
+          retired[file] = RetiredFile(scope, stat, wasVerified = true)
+        } else {
+          deleteSafeRegularFile(file, directory, "remove-failed")
+          retired.remove(file)
+        }
       }
       val partial = File(directory, "$fileName.part")
       if (requireSafeRegularFileSlot(partial, directory) != null) {
@@ -266,8 +284,24 @@ internal class OfflineDownloadStorage(private val context: Context) {
     return availableBytes(directory)
   }
 
+  /** Re-check the inode and the encrypted manifest on the original executor.
+   * Another download can reclaim a song before its final queue reference ends. */
+  fun releaseRetiredFiles(retry: Runnable) {
+    val ownership = mutableMapOf<String, Map<String, Long>>()
+    retired.entries.removeAll { (file, pending) ->
+      if (LoggeRythmDownloadLeases.retain(file, retry)) return@removeAll false
+      val directory = requireKnownSafeAudioDirectory(checkNotNull(file.parentFile))
+      val stat = requireSafeRegularFileSlot(file, directory) ?: return@removeAll true
+      check(sameEntry(pending.stat, stat)) { "retired-download-changed" }
+      val owned = ownership.getOrPut(pending.scope.value) { expectedFileSizes(readManifest(pending.scope)) }
+      if (file.name !in owned) deleteSafeRegularFile(file, directory, "remove-failed")
+      true
+    }
+  }
+
   fun clearScope(scopeValue: String) {
     val scope = parseScope(scopeValue)
+    retired.entries.removeAll { it.value.scope == scope }
     val safeRoot = existingStoreRootOrNull() ?: return
     val scopes = existingSafeDirectory(File(safeRoot, "scopes"), safeRoot)
     val scopeDirectory = scopes?.let { existingSafeDirectory(File(it, scope.digest), it) }
@@ -297,6 +331,7 @@ internal class OfflineDownloadStorage(private val context: Context) {
    * The caller serializes this against every operation that can recreate root.
    */
   fun clearAllScopes() {
+    retired.clear()
     val safeRoot = existingStoreRootOrNull() ?: return
     val safeContainer = safeRoot.parentFile ?: throw IllegalStateException("storage-scope-invalid")
     deleteTree(safeRoot, safeContainer, safeRoot)
@@ -354,18 +389,24 @@ internal class OfflineDownloadStorage(private val context: Context) {
     val file = finalFile(scope, trackId)
     val directory = file.parentFile ?: throw IllegalStateException("storage-scope-invalid")
     val initialStat = requireSafeRegularFileSlot(file, directory) ?: return null
+    val pending = retired[file]
     val expectedSize = expectedFileSizes(readManifest(scope))[file.name]
+      ?: pending?.takeIf { it.wasVerified && sameEntry(it.stat, initialStat) }?.stat?.st_size
     val valid = expectedSize != null
       && initialStat.st_size == expectedSize
       && initialStat.st_size > 0L
       && looksLikeMp3(file)
     if (!valid) {
+      check(pending == null) { "offline-download-busy" }
       deleteSafeRegularFile(file, directory, "storage-cleanup-failed")
       return null
     }
     val verifiedStat = requireSafeRegularFileSlot(file, directory)
       ?: throw IllegalStateException("storage-corrupt")
     check(sameEntry(initialStat, verifiedStat)) { "storage-corrupt" }
+    // WorkManager will return this inode to the new owner before JS commits
+    // the manifest. A pending cleanup must not run between those operations.
+    retired.remove(file)
     return OfflineStoredFile(trackId, file.name, Uri.fromFile(file).toString(), verifiedStat.st_size)
   }
 

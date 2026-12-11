@@ -35,6 +35,7 @@ import {
   searchTrackRadioOccurrence,
 } from '../components/search/SearchResults';
 import { SearchTopResultCard } from '../components/search/SearchTopResult';
+import { SharedTrackResult } from '../components/search/SharedTrackResult';
 import { SearchVirtualizedResults } from '../components/search/SearchVirtualizedResults';
 import { SpotifyImportToggle } from '../components/search/SpotifyImportToggle';
 import {
@@ -64,6 +65,7 @@ import {
   activeSearchSort,
   assertSearchRouteCallbacks,
   formatSearchErrorDetail,
+  initialSearchInput,
   isCurrentSearchQuery,
   isSearchableQuery,
   normalizeSearchInput,
@@ -80,8 +82,9 @@ import {
 import { useSearchLibrary } from './useSearchLibrary';
 import { useSearchResults } from './useSearchResults';
 import { TabRootProfileAction } from '../navigation/headerChrome';
+import type { SharedSearch } from '../navigationLinks';
 
-export type SearchScreenProps = SearchRouteCallbacks;
+export type SearchScreenProps = SearchRouteCallbacks & { initialSearch?: SharedSearch };
 export type {
   SearchAlbumRouteParams,
   SearchArtistRouteParams,
@@ -97,6 +100,7 @@ const TV_GENRE_COLUMNS = 4;
 const TV_GENRE_TILE_HEIGHT = layout.artwork.lg - spacing.md;
 
 export default function SearchScreen(props: Partial<SearchScreenProps>) {
+  const { initialSearch } = props;
   assertSearchRouteCallbacks(props);
   const locale = useLocaleRevision();
   const { onOpenAlbum, onOpenArtist, onOpenGenre, onOpenProfile } = props;
@@ -111,7 +115,8 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const accountScope = musicCacheScope(apiBase, user.id);
   const [{ input, publishedQuery: debouncedQuery }, dispatchSearchInput] = useReducer(
     searchInputReducer,
-    { input: '', publishedQuery: '' },
+    initialSearch?.q,
+    initialSearchInput,
   );
   const [previousContentQuery, setPreviousContentQuery] = useState<string | null>(null);
   const latestContentQueryRef = useRef<string | null>(null);
@@ -168,6 +173,9 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const importing = manualImporting || sharedImportRequest !== null;
 
   const normalizedInput = normalizeSearchInput(input);
+  const sharedTrackId = initialSearch?.track !== undefined
+    && normalizeSearchInput(initialSearch.q) === normalizedInput && tab === 'all'
+    ? initialSearch.track : undefined;
   const inputIsSearchable = isSearchableQuery(normalizedInput);
   const ready = isCurrentSearchQuery(normalizedInput, debouncedQuery);
   const browsing = normalizedInput.length === 0;
@@ -519,6 +527,15 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       {!importing && actionError !== null ? (
         <SearchErrorNotice testID="search-action-error" message={actionError} />
       ) : null}
+      {!importing && sharedTrackId !== undefined ? (
+        <SharedTrackResult
+          trackId={sharedTrackId}
+          onPlay={playWithRadio}
+          onActions={(track) => showTrackActions(track, setActionError)}
+          onOpenAlbum={openTrackAlbum}
+          onOpenArtist={openTrackArtist}
+        />
+      ) : null}
     </View>
   );
 
@@ -603,7 +620,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             />
           )}
       />
-      {searchState.body === 'empty' && library.shown.length === 0 ? (
+      {searchState.body === 'empty' && library.shown.length === 0 && sharedTrackId === undefined ? (
         <EmptyState
           testID="search-results-empty"
           icon="magnify-close"
@@ -651,7 +668,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             playlists: showRemoteRows && wanted.playlist ? results.shownPlaylists : [],
             profiles: showRemoteRows && wanted.profile ? results.shownProfiles : [],
             topResult:
-              showRemoteRows && tab === 'all' && resultSort === 'relevance'
+              showRemoteRows && tab === 'all' && resultSort === 'relevance' && sharedTrackId === undefined
                 ? pickSearchTopResult({
                     query: activeResultQuery,
                     artists: results.shownArtists,
@@ -675,6 +692,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       results.shownProfiles,
       results.shownTracks,
       showRemoteRows,
+      sharedTrackId,
       resultSort,
       tab,
       wanted.album,

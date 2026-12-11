@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { byTestId, textContent } from '../../test/render';
+import type { Track } from '../../api/types';
+import { byTestId, queryByTestId, textContent } from '../../test/render';
 import { PlaylistDuplicatesView } from './PlaylistDuplicatesSheet';
 
 vi.mock('react-native', () => ({
@@ -23,11 +24,20 @@ vi.mock('../../data', () => ({
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 
 describe('PlaylistDuplicatesView', () => {
-  it('renders duplicate groups and confirms deduplication', () => {
-    const onDeduplicate = vi.fn();
-    const tree = PlaylistDuplicatesView({
+  function fixture() {
+    return {
+      playlist: {
+        id: 9,
+        revision: 3,
+        tracks: [
+          { playlist_entry_id: 102, album: 'Single release' },
+          { playlist_entry_id: 101, album: 'Album release' },
+          { playlist_entry_id: 103, album: 'EP release' },
+        ].map((entry) => ({ ...entry, title: 'Midnight Signal' } as Track)),
+      },
       data: {
         playlist_id: 9,
+        revision: 3,
         total_duplicates: 2,
         groups: [
           {
@@ -45,12 +55,30 @@ describe('PlaylistDuplicatesView', () => {
       dedupeError: null,
       removedCount: null,
       onRetry: vi.fn(),
-      onDeduplicate,
+      onDeduplicate: vi.fn(),
       onClose: vi.fn(),
-    });
+    };
+  }
+
+  it('names the later retained album entry and each edition scheduled for removal', () => {
+    const props = fixture();
+    const tree = PlaylistDuplicatesView(props);
 
     expect(textContent(byTestId(tree, 'playlist-dup-group-101')).join(' ')).toContain('Midnight Signal');
+    expect(textContent(byTestId(tree, 'playlist-dup-keep-101')).join(' ')).toContain('#2 · Album release');
+    expect(textContent(byTestId(tree, 'playlist-dup-remove-102')).join(' ')).toContain('#1 · Single release');
+    expect(textContent(byTestId(tree, 'playlist-dup-remove-103')).join(' ')).toContain('#3 · EP release');
     (byTestId(tree, 'playlist-duplicates-confirm').props.onPress as () => void)();
-    expect(onDeduplicate).toHaveBeenCalledOnce();
+    expect(props.onDeduplicate).toHaveBeenCalledExactlyOnceWith(props.data);
+  });
+
+  it('requires a new preview if a collaborator changes the playlist', () => {
+    const props = fixture();
+    props.playlist.revision += 1;
+    const tree = PlaylistDuplicatesView(props);
+    expect(queryByTestId(tree, 'playlist-duplicates-confirm')).toBeNull();
+    (byTestId(tree, 'playlist-duplicates-retry').props.onPress as () => void)();
+    expect(props.onRetry).toHaveBeenCalledOnce();
+    expect(props.onDeduplicate).not.toHaveBeenCalled();
   });
 });

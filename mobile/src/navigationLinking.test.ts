@@ -7,6 +7,7 @@ import {
   validateAppLinkedState,
 } from './navigationLinking';
 import { activateApiBase, resetApiBase } from './config';
+import { sanitizeNavigationState } from './navigationPersistence';
 
 interface RouteLike {
   name?: string;
@@ -29,6 +30,24 @@ function findRoute(state: unknown, name: string): RouteLike | undefined {
 }
 
 describe('cold app-link state construction', () => {
+  it('passes exact song links and old search links through without persisting search text', () => {
+    const search = 'search?q=Sch%C3%B6n%20%26%20laut';
+    expect(findRoute(getAppStateFromPath(search), 'Search')?.params).toEqual({ q: 'Schön & laut' });
+    const state = getAppStateFromPath(`${search}&track=123`);
+    expect(findRoute(state, 'Search')?.params).toEqual({ q: 'Schön & laut', track: '123' });
+    expect(findRoute(sanitizeNavigationState(state), 'Search')).toEqual({ name: 'Search' });
+  });
+
+  it.each([
+    'search?q=foo&track=12%2F34',
+    'search?q=first&q=second',
+    'search?track=42',
+    'search?q=%20',
+    `search?q=${'x'.repeat(513)}`,
+  ])('rejects malformed or ambiguous search links (%s)', (path) => {
+    expect(getAppStateFromPath(path)).toBeUndefined();
+  });
+
   it.each([
     ['album/302127', 'Album', { albumId: '302127' }],
     ['artist/42', 'Artist', { artistId: '42' }],

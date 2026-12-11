@@ -45,16 +45,16 @@ describe('outboundShare', () => {
   });
 
   it('builds canonical server URLs for tracks, albums, artists, and playlists', () => {
-    expect(buildTrackShareUrl(track)).toBe('https://music.example.test/album/302127');
-    expect(buildTrackShareUrl({ ...track, album_id: '' })).toBe(
-      'https://music.example.test/search?q=Harder%2C%20Better%2C%20Faster%2C%20Stronger%20Daft%20Punk',
-    );
+    const shared = 'https://music.example.test/search?q=Harder%2C%20Better%2C%20Faster%2C%20Stronger%20Daft%20Punk&track=3135556';
+    expect(buildTrackShareUrl(track)).toBe(shared);
+    expect(buildTrackShareUrl({ ...track, album_id: '' })).toBe(shared);
     expect(buildAlbumShareUrl('302127')).toBe('https://music.example.test/album/302127');
     expect(buildArtistShareUrl('27')).toBe('https://music.example.test/artist/27');
     expect(buildPlaylistShareUrl(42)).toBe('https://music.example.test/playlist/42');
   });
 
   it('fails loudly on empty IDs or invalid playlist IDs', () => {
+    expect(() => buildTrackShareUrl({ ...track, id: '0' })).toThrow('valid recording ID');
     expect(() => buildAlbumShareUrl('  ')).toThrow('album id is empty');
     expect(() => buildArtistShareUrl('')).toThrow('artist id is empty');
     expect(() => buildPlaylistShareUrl(0)).toThrow('invalid playlist id');
@@ -64,8 +64,8 @@ describe('outboundShare', () => {
     await shareTrack(track);
     expect(mocks.share).toHaveBeenLastCalledWith(expect.objectContaining({
       title: track.title,
-      url: 'https://music.example.test/album/302127',
-      message: expect.stringContaining('https://music.example.test/album/302127'),
+      url: buildTrackShareUrl(track),
+      message: expect.stringContaining(buildTrackShareUrl(track)),
     }));
 
     await shareAlbum('302127', 'Discovery', 'Daft Punk');

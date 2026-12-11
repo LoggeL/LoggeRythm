@@ -206,7 +206,9 @@ internal object LoggeRythmAlarmOfflineSelection {
     trackIdOf: (PlayerItemSpec) -> String,
   ): List<String> {
     val likedNode = tree.nodes[LoggeRythmAlarmConfig.LIKED_SOURCE_ID]
-    val ids = if (likedNode != null) {
+    // In a paged library only the first range is inline. Resolve the whole
+    // downloaded selection from the account's liked snapshot in that case.
+    val ids = if (likedNode != null && likedNode.childIds.firstOrNull() != "liked-page:first") {
       likedNode.childIds.filter { id -> tree.nodes[id]?.source?.isDownloaded() == true }
     } else {
       val downloads = tree.nodes[DOWNLOADS_ID]

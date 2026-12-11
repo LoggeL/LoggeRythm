@@ -168,6 +168,19 @@ class LoggeRythmAlarmPlaybackTest {
   }
 
   @Test
+  fun offlineAlarmCanUseADownloadBeyondTheFirstPageOfLikes() {
+    val paged = offlineTree.copy(nodes = offlineTree.nodes + mapOf(
+      container("root", "library:liked", "library:downloads"),
+      container("library:liked", "liked-page:first", "catalog:likes:100:100"),
+      container("liked-page:first", "liked:0:55"),
+      leaf("liked:0:55", "https://example.test/api/tracks/55/stream", "55"),
+      container("catalog:likes:100:100"),
+    ))
+    val ids = LoggeRythmAlarmOfflineSelection.select(paged, setOf("55", "33"), emptyMap(), trackIdOf)
+    assertEquals(listOf("download-song:1:33"), ids)
+  }
+
+  @Test
   fun offlinePublishedTreeFailsLoudlyWithoutLikedSnapshotOrMatches() {
     val unknown = assertThrows(LoggeRythmVoiceException::class.java) {
       LoggeRythmAlarmOfflineSelection.select(offlineTree, null, emptyMap(), trackIdOf)

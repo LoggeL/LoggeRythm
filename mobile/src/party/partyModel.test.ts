@@ -92,6 +92,7 @@ describe('party model', () => {
     expect(canControlPartyPlayback(state({ guests_can_control: true }))).toBe(true);
 
     expect(isViewerKickedFromParty(state())).toBe(false);
+    expect(isViewerKickedFromParty(state({ members: [] }))).toBe(true);
     expect(
       isViewerKickedFromParty(
         state({

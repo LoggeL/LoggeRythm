@@ -160,6 +160,17 @@ internal class LoggeRythmVoiceCatalogClient(
     val cookie = session.cookie
     requireOriginAndCookie(origin, cookie)
     val tracks = when {
+      parentId.startsWith("catalog:likes:") -> {
+        val range = LIKES_RANGE.matchEntire(parentId) ?: throw invalidPayload("invalid-likes-folder")
+        val offset = range.groupValues[1].toIntOrNull() ?: throw invalidPayload("invalid-likes-offset")
+        val limit = range.groupValues[2].toInt()
+        if (limit !in 1..100) throw invalidPayload("invalid-likes-limit")
+        val page = fetchTrackArray(origin, cookie, "/api/me/likes?offset=$offset&limit=$limit")
+        // A server without range support, or a stale phone index, must not
+        // substitute a different slice or overflow the car's page budget.
+        if (page.size != limit) throw invalidPayload("likes-range-mismatch")
+        page
+      }
       parentId.startsWith("catalog:playlist:") -> {
         val id = parentId.removePrefix("catalog:playlist:").toLongOrNull()
           ?: throw invalidPayload("invalid-playlist-folder")
@@ -942,6 +953,7 @@ internal class LoggeRythmVoiceCatalogClient(
   )
 
   companion object {
+    private val LIKES_RANGE = Regex("catalog:likes:([1-9][0-9]{0,9}):([1-9][0-9]{0,2})")
     const val MAX_VOICE_QUEUE_ITEMS = 25
     const val MAX_BROWSE_SEARCH_RESULTS = 20
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024L

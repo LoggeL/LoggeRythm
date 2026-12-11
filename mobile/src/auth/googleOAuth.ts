@@ -225,12 +225,42 @@ export function googleLinkErrorMessage(code: string): string {
  * sign-out, or the link host after signing in again - does not report the
  * old callback as an expired sign-in or link.
  */
-const handledGoogleCallbacks = new Set<string>();
+let googleSignInAttempt = 0;
+const handledGoogleCallbacks = new Map<string, number>();
+const activeGoogleCallbacks = new Set<string>();
+
+/** A new handoff can legitimately receive the identical provider error URL. */
+export function beginGoogleSignInAttempt(): void {
+  googleSignInAttempt += 1;
+}
 
 export function markGoogleCallbackHandled(url: string): void {
-  handledGoogleCallbacks.add(url);
+  handledGoogleCallbacks.set(url, googleSignInAttempt);
 }
 
 export function isGoogleCallbackHandled(url: string): boolean {
   return handledGoogleCallbacks.has(url);
+}
+
+/**
+ * Synchronously claim in-process ownership of a callback URL so two near-simultaneous
+ * deliveries (e.g. getInitialURL plus a Linking url event)
+ * never race on single-use SecureStore consumption.
+ */
+export function tryBeginGoogleCallback(url: string): boolean {
+  if (activeGoogleCallbacks.has(url)) return false;
+  const previousAttempt = handledGoogleCallbacks.get(url);
+  // An exchange code is single-use even across attempts. Error callbacks
+  // are reusable for a new handoff only. The Android launch URL is always
+  // filtered separately by isGoogleCallbackHandled, regardless of attempt.
+  if (
+    previousAttempt !== undefined
+    && (previousAttempt === googleSignInAttempt || parseGoogleCallbackUrl(url)?.kind !== 'error')
+  ) return false;
+  activeGoogleCallbacks.add(url);
+  return true;
+}
+
+export function endGoogleCallbackAttempt(url: string): void {
+  activeGoogleCallbacks.delete(url);
 }

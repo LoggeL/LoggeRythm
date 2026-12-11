@@ -1,6 +1,20 @@
 import type { Track } from './api/types';
 import type { AlbumRouteParams, ArtistRouteParams } from './screens/catalogModel';
 
+export interface SharedSearch {
+  q: string;
+  track?: string;
+}
+
+/** Search text is transient. A recording link also identifies the exact edition. */
+export function validSharedSearch(params: { q?: unknown; track?: unknown }): params is SharedSearch {
+  if (typeof params.q !== 'string' || params.q.trim().length === 0 || params.q.length > 512) {
+    return false;
+  }
+  return params.track === undefined
+    || (typeof params.track === 'string' && deezerReferenceIdFromRouteValue(params.track) === params.track);
+}
+
 export function playlistIdFromRouteValue(value: unknown): number | null {
   const segment = String(value ?? '').trim().split('-')[0];
   if (!/^0*[1-9]\d*$/u.test(segment)) return null;

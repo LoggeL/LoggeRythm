@@ -178,7 +178,7 @@ describe('NativeBackedPlayerPort', () => {
     emitter = new FakeEmitter();
   });
 
-  it('covers the 39 currently used player calls behind the first-party port', () => {
+  it('covers the currently used player calls behind the first-party port', () => {
     const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
     const currentCalls = [
       'addEventListener',
@@ -223,11 +223,69 @@ describe('NativeBackedPlayerPort', () => {
       'skipToPrevious',
       'sleepAfterMediaItemAtIndex',
       'sleepAfterTime',
+      'startQueue',
     ] as const;
 
-    expect(currentCalls).toHaveLength(42);
+    expect(currentCalls).toHaveLength(43);
     currentCalls.forEach((name) => expect(typeof port[name], name).toBe('function'));
     expect(Object.keys(NATIVE_COMMAND_TRANSLATION)).toHaveLength(26);
+    port.dispose();
+  });
+
+  it('keeps a rejected atomic start from resuming the old song and reports its own failure once', async () => {
+    const command = vi.fn(async (_name: string, _payload: string) => undefined);
+    const port = createNativePlayerPort({ nativeModule: nativeModule({ command }), emitter });
+    port.setMediaItem(remoteItem('old'));
+    await port.flush();
+    command.mockRejectedValueOnce(new Error('rejected replacement'));
+    await expect(port.startQueue([remoteItem('new')], 0)).rejects.toMatchObject({
+      operation: 'replaceQueue', code: 'native-rejected',
+    });
+    expect(port.getActiveMediaItem()?.mediaId).toBe('old');
+    expect(port.isPlaying()).toBe(false);
+    await expect(port.flush()).resolves.toBeUndefined();
+    const oversized = Array.from({ length: 2001 }, (_, index) => remoteItem(String(index)));
+    await expect(port.startQueue(oversized, 0)).rejects.toThrow('native limit of 2000 items');
+    expect(port.getActiveMediaItem()?.mediaId).toBe('old');
+    expect(port.isPlaying()).toBe(false);
+    expect(command.mock.calls.map(([name]) => name)).toEqual(['setQueue', 'replaceQueue']);
+
+    await port.startQueue([remoteItem('first'), remoteItem('second')], 1);
+    expect(port.getActiveMediaItem()?.mediaId).toBe('second');
+    expect(port.isPlaying()).toBe(true);
+    expect(command.mock.calls.map(([name]) => name)).toEqual(['setQueue', 'replaceQueue', 'replaceQueue']);
+    expect(JSON.parse(command.mock.calls[2][1])).toMatchObject({
+      startIndex: 1, startPositionMs: 0, resume: true,
+    });
+    port.dispose();
+  });
+
+  it('announces shuffle after the fresh queue has been acknowledged even with one song', async () => {
+    const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
+    const changes: boolean[] = [];
+    port.addEventListener(Event.QueueChanged, () => {
+      changes.push(port.getQueuePersistenceState().contextShuffleEnabled);
+    });
+    await port.startQueue([remoteItem('only')], 0);
+    port.setQueuePersistenceState({ contextShuffleEnabled: true, contextShuffleRestoreOrder: [] });
+    await port.flush();
+    expect(changes).toEqual([false, true]);
+    port.dispose();
+  });
+
+  it('cancels a pending Play when the queue it targets was rejected', async () => {
+    const command = vi.fn(async (_name: string, _payload: string) => undefined);
+    const port = createNativePlayerPort({ nativeModule: nativeModule({ command }), emitter });
+    port.setMediaItem(remoteItem('old'));
+    await port.flush();
+    command.mockRejectedValueOnce(new Error('rejected replacement'));
+    port.setMediaItems([remoteItem('new')]);
+    port.play();
+    await expect(port.flush()).rejects.toMatchObject({ operation: 'setMediaItems' });
+    await expect(port.flush()).rejects.toMatchObject({ operation: 'play', code: 'reconciliation-conflict' });
+    expect(command.mock.calls.map(([name]) => name)).toEqual(['setQueue', 'setQueue']);
+    expect(port.getActiveMediaItem()?.mediaId).toBe('old');
+    expect(port.isPlaying()).toBe(false);
     port.dispose();
   });
 
@@ -409,6 +467,10 @@ describe('NativeBackedPlayerPort', () => {
     // Full-queue or item-payload commands must never serialize display-only placeholders.
     await expectSourceUnavailable(() => port.setMediaItems(port.getQueue()));
     await expectSourceUnavailable(() => port.replaceQueue(port.getQueue(), 0, 0, false));
+    await expect(port.startQueue(port.getQueue(), 0)).rejects.toMatchObject({
+      operation: 'replaceQueue', code: 'source-unavailable',
+    });
+    await expect(port.flush()).resolves.toBeUndefined();
     await expectSourceUnavailable(() => port.replaceMediaItem(0, port.getQueue()[0]));
     expect(port.getQueue().map((item) => item.mediaId)).toEqual(['one', 'two']);
     expect(JSON.stringify(rejected)).not.toContain('__loggerythm_source_unavailable__');

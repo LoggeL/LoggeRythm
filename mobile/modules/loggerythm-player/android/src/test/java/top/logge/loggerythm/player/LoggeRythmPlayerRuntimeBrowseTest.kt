@@ -97,6 +97,36 @@ class LoggeRythmPlayerRuntimeBrowseTest {
   }
 
   @Test
+  fun aPagedLikesCategoryStillPlaysItsFirstRange() {
+    val first = playable("liked:0:1", "First", "/first", "session=one")
+    val inline = container("liked-page:first", "1 to 100", listOf(first))
+    val next = container("catalog:likes:100:100", "101 to 200")
+    LoggeRythmPlayerRuntime.installBrowseTree(tree(container("library:liked", "Liked", listOf(inline, next))))
+    val selection = requireNotNull(LoggeRythmPlayerRuntime.playableBrowseChildren("library:liked"))
+    assertEquals(listOf(first.id), selection.mediaItems.map { it.mediaId })
+  }
+
+  @Test
+  fun openedPagesShareOneNativeAllowanceAndPersistOnlyTheirDescriptors() {
+    val first = container("liked-page:first", "First", listOf(playable("liked:0:1", "First", "/first", "session=one")))
+    val old = container("catalog:playlist:1", "Old")
+    val next = container("catalog:likes:100:100", "Next")
+    val index = tree(
+      container("library:liked", "Liked", listOf(first, next)),
+      container("library:playlists", "Playlists", listOf(container("page:playlists:0", "Page", listOf(old)))),
+    ).copy(catalog = BrowseCatalogSession(binding, "session=one"))
+    val loaded = old.copy(children = List(1_000) { playable("song:$it", "Song", "/song/$it", "session=one") })
+    val page = next.copy(children = listOf(playable("liked:100:2", "Last", "/last", "session=one")))
+    val browsed = index.withCatalogPage(loaded).withCatalogPage(page)
+    assertEquals(page, browsed.root.children.first().children.last())
+    assertEquals(old, browsed.root.children.last().children.single().children.single())
+    assertEquals(index, browsed.withCatalogPage(null))
+    assertThrows(PlayerProtocolException::class.java) {
+      index.withCatalogPage(loaded.copy(children = loaded.children + page.children))
+    }
+  }
+
+  @Test
   fun selectionBuildsOrderedPlayableDirectSiblingsAndExactIndex() {
     val first = playable("track:first", "First", "/first", "session=one")
     val nested = container(

@@ -28,6 +28,7 @@ import {
   queueIsRadioSeedOf,
   queueIsRecommendationOf,
   queueOriginOf,
+  queueOriginalContextOrderOf,
   queueStableIdOf,
   withQueueOrigin,
   withQueueProductMetadata,
@@ -46,8 +47,8 @@ const mocks = vi.hoisted(() => ({
   getQueue: vi.fn(),
   getActiveMediaItem: vi.fn(),
   getActiveMediaItemIndex: vi.fn(),
-  setMediaItem: vi.fn(),
-  setMediaItems: vi.fn(),
+  startQueue: vi.fn(),
+  activeConnectRouter: vi.fn(),
   insertMediaItem: vi.fn(),
   addMediaItem: vi.fn(),
   addMediaItems: vi.fn(),
@@ -82,8 +83,7 @@ vi.mock('./player', async () => {
       getQueue: mocks.getQueue,
       getActiveMediaItem: mocks.getActiveMediaItem,
       getActiveMediaItemIndex: mocks.getActiveMediaItemIndex,
-      setMediaItem: mocks.setMediaItem,
-      setMediaItems: mocks.setMediaItems,
+      startQueue: mocks.startQueue,
       insertMediaItem: mocks.insertMediaItem,
       addMediaItem: mocks.addMediaItem,
       addMediaItems: mocks.addMediaItems,
@@ -106,6 +106,7 @@ vi.mock('./player', async () => {
     mapMediaItemToNativeQueueItem: mocks.mapMediaItemToNativeQueueItem,
   };
 });
+vi.mock('../connect/activeConnect', () => ({ activeConnectRouter: mocks.activeConnectRouter }));
 vi.mock('../config', () => ({ getApiBase: mocks.getApiBase }));
 vi.mock('../api/client', () => ({
   authenticatedHeadersFor: mocks.authenticatedHeadersFor,
@@ -210,13 +211,11 @@ describe('controller Phase-0 queue contract', () => {
       mocks.activeIndex === null ? null : (mocks.queue[mocks.activeIndex] ?? null),
     );
     mocks.getActiveMediaItemIndex.mockImplementation(() => mocks.activeIndex);
-    mocks.setMediaItem.mockImplementation((item: MediaItem) => {
-      mocks.queue = [item];
-      mocks.activeIndex = 0;
-    });
-    mocks.setMediaItems.mockImplementation((items: MediaItem[], index: number) => {
+    mocks.activeConnectRouter.mockReturnValue(null);
+    mocks.startQueue.mockImplementation(async (items: MediaItem[], index: number) => {
       mocks.queue = [...items];
       mocks.activeIndex = index;
+      mocks.playing = true;
     });
     mocks.insertMediaItem.mockImplementation((index: number, item: MediaItem) => {
       mocks.queue.splice(index, 0, item);
@@ -278,7 +277,10 @@ describe('controller Phase-0 queue contract', () => {
     resetControllerState();
   });
 
-  afterEach(() => restorePlaybackEventDrainer());
+  afterEach(() => {
+    restorePlaybackEventDrainer();
+    vi.restoreAllMocks();
+  });
 
   it('creates context queues with authenticated media and starts at the requested index', async () => {
     await playTracks([track('a'), track('b'), track('c')], 1, {
@@ -297,7 +299,111 @@ describe('controller Phase-0 queue contract', () => {
       uri: 'https://music.test/api/tracks/a/stream',
       headers: { Cookie: 'sf_session=test' },
     });
-    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it('starts fresh shuffle at zero with all other occurrences ahead and restores canonical order', async () => {
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0.99999).mockReturnValue(0);
+    const tracks = [track('a'), track('b'), track('a'), track('last')];
+    await playTracks(tracks, 0, {
+      context: { type: 'album', id: '20', label: 'Contract Album' },
+      shuffleAll: true,
+    });
+
+    expect(mocks.activeIndex).toBe(0);
+    expect(ids()).toEqual(['last', 'b', 'a', 'a']);
+    expect(mocks.queue.map(queueOriginalContextOrderOf)).toEqual([3, 1, 2, 0]);
+    expect(new Set(mocks.queue.map(queueStableIdOf)).size).toBe(4);
+    expect(mocks.queue[0].extras?.albumPosition).toEqual({ albumId: '20', index: 3 });
+    expect(isContextShuffleEnabled()).toBe(true);
+    expect(mocks.setQueuePersistenceState).toHaveBeenLastCalledWith({
+      contextShuffleEnabled: true,
+      contextShuffleRestoreOrder: [3, 1, 2].map((i) => queueStableIdOf(mocks.queue[i])),
+    });
+    await expect(toggleShuffle()).resolves.toBe(false);
+    expect(ids()).toEqual(['last', 'a', 'b', 'a']);
+    expect(mocks.queue.map(queueOriginalContextOrderOf)).toEqual([3, 0, 1, 2]);
+    expect(tracks.map((t) => t.id)).toEqual(['a', 'b', 'a', 'last']);
+  });
+
+  it('keeps strict offline shuffle on this device and maps each occurrence to its own file', async () => {
+    const sendCommand = vi.fn();
+    mocks.activeConnectRouter.mockReturnValue({ isControllingRemote: () => true, sendCommand });
+    mocks.offlineUriForTrack.mockImplementation((id: string) => explicitUri(id));
+    vi.spyOn(Math, 'random').mockReturnValue(0.99999);
+    await playTracks([track('a'), track('b'), track('c')], 0, {
+      context: { type: 'playlist', id: '41', label: 'Offline playlist' },
+      requireExplicitDownloads: true,
+      shuffleAll: true,
+    });
+    expect(mocks.queue.map((item) => item.url)).toEqual([
+      { uri: explicitUri('c') }, { uri: explicitUri('a') }, { uri: explicitUri('b') },
+    ]);
+    expect(mocks.activeIndex).toBe(0);
+    expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('preserves the paused old queue and its shuffle settings when native rejects a start', async () => {
+    const context = { type: 'playlist' as const, id: '41', label: 'Original' };
+    await playTracks([track('old')], 0, { context, shuffleAll: true });
+    mocks.playing = false;
+    mocks.setQueuePersistenceState.mockClear();
+    mocks.startQueue.mockRejectedValueOnce(new Error('queue rejected'));
+
+    await expect(playTracks([track('new')], 0, { context })).rejects.toThrow('queue rejected');
+    expect(ids()).toEqual(['old']);
+    expect(mocks.playing).toBe(false);
+    expect(mocks.play).not.toHaveBeenCalled();
+    expect(isContextShuffleEnabled()).toBe(true);
+    expect(mocks.setQueuePersistenceState).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('pins shuffle to the remote device after acknowledgement with a local queue = %s', async (paused) => {
+    if (paused) {
+      mocks.queue = [media('paused')];
+      mocks.activeIndex = 0;
+    }
+    let accept!: () => void;
+    const sendCommand = vi.fn().mockReturnValueOnce(new Promise<void>((resolve) => { accept = resolve; }));
+    mocks.activeConnectRouter.mockReturnValue({
+      isControllingRemote: () => true,
+      activeDevice: () => ({ device_id: 'speaker' }),
+      sendCommand,
+    });
+    vi.spyOn(Math, 'random').mockReturnValue(0.99999);
+    const tracks = [track('a'), track('b'), track('last')];
+    const started = playTracks(tracks, 0, {
+      context: { type: 'album', id: '20', label: 'Album' },
+      shuffleAll: true,
+    });
+    expect(sendCommand.mock.calls).toEqual([['play_tracks', {
+      tracks: [tracks[2], tracks[0], tracks[1]], start_index: 0, queue_context: 'Album',
+    }, 'speaker']]);
+    accept();
+    await started;
+    expect(sendCommand).toHaveBeenCalledTimes(2);
+    expect(sendCommand).toHaveBeenLastCalledWith('set_shuffle', { shuffle: true }, 'speaker');
+    expect(mocks.startQueue).not.toHaveBeenCalled();
+    expect(mocks.setQueuePersistenceState).not.toHaveBeenCalled();
+    expect(mocks.getQueue).not.toHaveBeenCalled();
+    expect(ids()).toEqual(paused ? ['paused'] : []);
+    expect(mocks.playing).toBe(false);
+  });
+
+  it.each(['reject', 'transfer'])('never shuffles the wrong remote queue after %s', async (reason) => {
+    const activeDevice = vi.fn().mockReturnValueOnce({ device_id: 'speaker' }).mockReturnValue({ device_id: 'tv' });
+    const sendCommand = vi.fn();
+    if (reason === 'reject') sendCommand.mockRejectedValueOnce(new Error('Queue denied'));
+    mocks.activeConnectRouter.mockReturnValue({ isControllingRemote: () => true, activeDevice, sendCommand });
+    await expect(playTracks([track('a')], 0, {
+      context: { type: 'album', id: '20', label: 'Album' },
+      shuffleAll: true,
+    })).rejects.toThrow(reason === 'reject' ? 'Queue denied' : 'active Connect device changed');
+    expect(sendCommand).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
+    expect(mocks.setQueuePersistenceState).not.toHaveBeenCalled();
   });
 
   it('tags album queue items with their album position for gapless album playback', async () => {
@@ -385,7 +491,7 @@ describe('controller Phase-0 queue contract', () => {
     ]);
     expect(mocks.getApiBase).not.toHaveBeenCalled();
     expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
-    expect(mocks.setMediaItems).not.toHaveBeenCalled();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
     expect(mocks.play).not.toHaveBeenCalled();
     expect(ids()).toEqual(['existing']);
     expect(mocks.activeIndex).toBe(0);
@@ -443,7 +549,7 @@ describe('controller Phase-0 queue contract', () => {
       }),
     ).resolves.toBe('toggled-current');
     expect(mocks.pause).toHaveBeenCalledOnce();
-    expect(mocks.setMediaItems).not.toHaveBeenCalled();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
     expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
 
     mocks.pause.mockClear();
@@ -454,7 +560,7 @@ describe('controller Phase-0 queue contract', () => {
       }),
     ).resolves.toBe('toggled-current');
     expect(mocks.play).toHaveBeenCalledOnce();
-    expect(mocks.setMediaItems).not.toHaveBeenCalled();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
   });
 
   it('starts a fresh context when a row is not the active catalog track', async () => {
@@ -469,7 +575,7 @@ describe('controller Phase-0 queue contract', () => {
 
     expect(ids()).toEqual(['active', 'other']);
     expect(mocks.activeIndex).toBe(1);
-    expect(mocks.setMediaItems).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
     expect(mocks.authenticatedHeadersFor).toHaveBeenCalledOnce();
   });
 
@@ -485,8 +591,8 @@ describe('controller Phase-0 queue contract', () => {
     expect(ids()).toEqual(['manual']);
     expect(mocks.activeIndex).toBe(0);
     expect(queueOriginOf(mocks.queue[0])).toBe('manual');
-    expect(mocks.setMediaItem).toHaveBeenCalledOnce();
-    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
+    expect(mocks.play).not.toHaveBeenCalled();
   });
 
   it('puts Play next at the front and ordinary additions at the manual tail', async () => {
@@ -811,7 +917,8 @@ describe('controller Phase-0 queue contract', () => {
     // The seed already plays alone; no other search result became the queue.
     expect(ids()).toEqual(['seed']);
     expect(mocks.activeIndex).toBe(0);
-    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
+    expect(mocks.play).not.toHaveBeenCalled();
     expect(mocks.queue[0].extras?.radio).toBe(true);
     expect(queueContextOf(mocks.queue[0])).toEqual(
       expect.objectContaining({ type: 'radio', id: 'seed' }),
@@ -865,7 +972,7 @@ describe('controller Phase-0 queue contract', () => {
     await expect(playTrackWithRadio(track('seed'))).resolves.toBe('toggled-current');
 
     expect(mocks.pause).toHaveBeenCalledOnce();
-    expect(mocks.setMediaItems).not.toHaveBeenCalled();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
     expect(mocks.getRadio).not.toHaveBeenCalled();
     expect(ids()).toEqual(['seed', 'other']);
   });
@@ -976,7 +1083,8 @@ describe('controller Phase-0 queue contract', () => {
     ]);
     expect(mocks.queue.every((item) => queueContextOf(item)?.id === '42')).toBe(true);
     expect(mocks.activeIndex).toBe(0);
-    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
+    expect(mocks.play).not.toHaveBeenCalled();
     expect(isContextShuffleEnabled()).toBe(true);
 
     // Shuffle off restores the playlist order; the queued suggestions follow it.
@@ -990,6 +1098,6 @@ describe('controller Phase-0 queue contract', () => {
         context: { type: 'playlist', id: '42', label: 'Road-trip mix' },
       }),
     ).rejects.toThrow('Smart Shuffle needs at least one suggestion');
-    expect(mocks.setMediaItems).not.toHaveBeenCalled();
+    expect(mocks.startQueue).not.toHaveBeenCalled();
   });
 });

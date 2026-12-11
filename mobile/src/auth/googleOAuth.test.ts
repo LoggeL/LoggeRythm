@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
 import {
+  beginGoogleSignInAttempt,
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
+  endGoogleCallbackAttempt,
   googleLinkErrorMessage,
   googleOAuthErrorMessage,
+  isGoogleCallbackHandled,
+  markGoogleCallbackHandled,
   parseGoogleCallbackUrl,
   PENDING_GOOGLE_OAUTH_KEY,
   savePendingGoogleOAuth,
+  tryBeginGoogleCallback,
   validateGoogleAuthUrl,
 } from './googleOAuth';
 
@@ -27,6 +32,21 @@ describe('googleOAuth helpers', () => {
     mocks.secureStore.getItemAsync.mockResolvedValue(null);
     mocks.secureStore.setItemAsync.mockResolvedValue(undefined);
     mocks.secureStore.deleteItemAsync.mockResolvedValue(undefined);
+  });
+
+  it('keeps stale launch URLs and one-time codes blocked while accepting a new error delivery', () => {
+    const error = 'loggerythm://auth/google/callback?error=access_denied';
+    const code = 'loggerythm://auth/google/callback?code=already-claimed';
+    markGoogleCallbackHandled(error);
+    markGoogleCallbackHandled(code);
+    beginGoogleSignInAttempt();
+    expect(isGoogleCallbackHandled(error)).toBe(true);
+    expect(tryBeginGoogleCallback(code)).toBe(false);
+    expect(tryBeginGoogleCallback(error)).toBe(true);
+    expect(tryBeginGoogleCallback(error)).toBe(false);
+    markGoogleCallbackHandled(error);
+    endGoogleCallbackAttempt(error);
+    expect(tryBeginGoogleCallback(error)).toBe(false);
   });
 
   it('validates Google authorization URLs strictly', () => {

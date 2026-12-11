@@ -3,6 +3,7 @@ import type { DeezerId, Track } from '../api/types';
 import { trackArtistLabel } from '../api/trackArtists';
 import { getCurrentApiBase } from '../config';
 import { strings } from '../localization';
+import { validSharedSearch } from '../navigationLinks';
 
 function requireOrigin(): string {
   const base = getCurrentApiBase().trim().replace(/\/+$/u, '');
@@ -22,12 +23,11 @@ function requireNonEmptyId(id: DeezerId | number, label: string): string {
 
 export function buildTrackShareUrl(track: Track): string {
   const origin = requireOrigin();
-  const albumId = String(track.album_id ?? '').trim();
-  if (albumId.length > 0) {
-    return `${origin}/album/${encodeURIComponent(albumId)}`;
-  }
   const query = `${track.title} ${trackArtistLabel(track)}`.trim();
-  return `${origin}/search?q=${encodeURIComponent(query)}`;
+  if (track.id === undefined || !validSharedSearch({ q: query, track: track.id })) {
+    throw new Error('Cannot share a track without a valid recording ID and search text');
+  }
+  return `${origin}/search?q=${encodeURIComponent(query)}&track=${encodeURIComponent(track.id)}`;
 }
 
 export function buildAlbumShareUrl(albumId: DeezerId): string {

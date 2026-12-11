@@ -12,6 +12,7 @@ import {
   createConnectTicket,
   createParty,
   createPlaylist,
+  deduplicatePlaylist,
   deleteAdminUser,
   deleteDiagnosticEvents,
   deleteImportJob,
@@ -38,6 +39,7 @@ import {
   getLyrics,
   getLyricsTranslation,
   getMood,
+  getParty,
   getPartyCachedTrackIds,
   getPlaylist,
   getPlaylistRecommendations,
@@ -180,7 +182,8 @@ describe('API endpoint URL construction', () => {
   it('starts, lists and removes Spotify import jobs with their documented statuses', () => {
     startImportJob('https://open.spotify.com/playlist/abc');
     getImportJobs();
-    deleteImportJob('job/../1');
+    deleteImportJob('job/../1', false);
+    deleteImportJob('job/../1', true);
 
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(1, '/api/resolve/jobs', expect.objectContaining({
       method: 'POST',
@@ -192,6 +195,10 @@ describe('API endpoint URL construction', () => {
       decode: expect.any(Function),
     }));
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(3, '/api/resolve/jobs/job%2F..%2F1', {
+      method: 'DELETE',
+      successStatuses: [204],
+    });
+    expect(mocks.apiRequest).toHaveBeenNthCalledWith(4, '/api/resolve/jobs/job%2F..%2F1?cancel_only=true', {
       method: 'DELETE',
       successStatuses: [204],
     });
@@ -492,29 +499,47 @@ describe('web-parity endpoint contracts', () => {
     expect(() => checkPlaylistAddDuplicates(7, [])).toThrow(/at least one track/);
   });
 
+  it('binds duplicate cleanup to the revision and occurrences displayed in the preview', () => {
+    const preview = {
+      playlist_id: 7, revision: 3, total_duplicates: 2,
+      groups: [{ keep_entry_id: 12, duplicate_entry_ids: [11, 13], title: 'Echo', artist: 'A', isrc: '' }],
+    };
+    deduplicatePlaylist(7, preview);
+    expect(mocks.apiRequest).toHaveBeenCalledExactlyOnceWith(
+      '/api/playlists/7/deduplicate',
+      {
+        method: 'POST',
+        body: { expected_revision: 3, expected_removed_entry_ids: [11, 13] },
+        decode: expect.any(Function),
+      },
+    );
+    expect(() => deduplicatePlaylist(8, preview)).toThrow('Invalid duplicate preview');
+    expect(() => deduplicatePlaylist(7, { ...preview, revision: -1 })).toThrow('Invalid duplicate preview');
+  });
+
   it('uses stable playlist-entry paths without removing the legacy contract', () => {
-    removePlaylistEntry(7, 91);
-    reorderPlaylistEntries(7, [92, 91]);
+    removePlaylistEntry(7, 91, 0);
+    reorderPlaylistEntries(7, [92, 91], 6);
 
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       1,
-      '/api/playlists/7/tracks/entries/91',
+      '/api/playlists/7/tracks/entries/91?expected_revision=0',
       { method: 'DELETE' },
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       2,
-      '/api/playlists/7/tracks/entries/order',
+      '/api/playlists/7/tracks/entries/order?expected_revision=6',
       { method: 'PATCH', body: { entry_ids: [92, 91] } },
     );
   });
 
   it('posts atomic multi-select removals and rejects malformed id lists before sending', () => {
-    removePlaylistEntries(7, [91, 93]);
+    removePlaylistEntries(7, [91, 93], 6);
     unlikeTracks(['12', '13']);
 
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       1,
-      '/api/playlists/7/tracks/entries/remove',
+      '/api/playlists/7/tracks/entries/remove?expected_revision=6',
       { method: 'POST', body: { entry_ids: [91, 93] } },
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
@@ -522,8 +547,9 @@ describe('web-parity endpoint contracts', () => {
       '/api/me/likes/remove',
       { method: 'POST', body: { deezer_ids: ['12', '13'] } },
     );
-    expect(() => removePlaylistEntries(7, [])).toThrow(/at least one id/);
-    expect(() => removePlaylistEntries(7, [1, 1])).toThrow(/repeated id/);
+    expect(() => removePlaylistEntries(7, [], 6)).toThrow(/at least one id/);
+    expect(() => removePlaylistEntries(7, [1, 1], 6)).toThrow(/repeated id/);
+    expect(() => removePlaylistEntries(7, [1], -1)).toThrow(/Invalid playlist revision/);
     expect(() => unlikeTracks(Array.from({ length: 501 }, (_, i) => String(i)))).toThrow(/at most 500/);
     expect(mocks.apiRequest).toHaveBeenCalledTimes(2);
   });
@@ -705,6 +731,14 @@ describe('web-parity endpoint contracts', () => {
     });
     preloadTrack('12', { quality: 'saver' });
     expect(mocks.apiRequest).toHaveBeenLastCalledWith('/api/tracks/12/preload?quality=saver', { method: 'POST' });
+  });
+
+  it('refreshes a party without joining again after a missed kick', () => {
+    getParty('AB/C?');
+    expect(mocks.apiRequest).toHaveBeenCalledWith(
+      '/api/party/AB%2FC%3F?require_member=true',
+      expect.objectContaining({ decode: expect.any(Function) }),
+    );
   });
 
   it('constructs encoded party REST actions and authoritative playback bodies', () => {

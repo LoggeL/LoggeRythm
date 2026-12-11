@@ -754,7 +754,7 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
     private val REPEAT_MODES = setOf("off", "one", "all")
     /** Folder id prefixes JS may invalidate (mobile/src/player/browseTree.ts). */
     private val BROWSE_INVALIDATION_PREFIXES =
-      setOf("catalog:", "catalog:playlist:", "catalog:radar", "catalog:mix:")
+      setOf("catalog:", "catalog:playlist:", "catalog:likes:", "catalog:radar", "catalog:mix:")
     private val SETUP_KEYS = setOf("accountScope", "origin")
     private val QUEUE_PERSISTENCE_KEYS = setOf(
       "contextShuffleEnabled",

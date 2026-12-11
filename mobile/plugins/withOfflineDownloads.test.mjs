@@ -54,6 +54,20 @@ describe('withOfflineDownloads native source contract', () => {
     expect(sources).toContain('"$trackId.mp3.part"');
   });
 
+  it('rechecks download ownership and file identity on the serialized worker after player release', () => {
+    const generated = plugin.kotlinSources('top.logge.loggerythm');
+    const coordinator = generated['OfflineDownloadCoordinator.kt'];
+    const storage = generated['OfflineDownloadStorage.kt'];
+    const removal = storage.slice(storage.indexOf('fun removeFiles('), storage.indexOf('fun releaseRetiredFiles('));
+    expect(removal).toContain('check(fileName !in owned) { "download-still-owned" }');
+    expect(removal).toContain('if (LoggeRythmDownloadLeases.retain(file, retry))');
+    const release = storage.slice(storage.indexOf('fun releaseRetiredFiles('));
+    expect(release).toContain('check(sameEntry(pending.stat, stat))');
+    expect(release).toContain('if (file.name !in owned) deleteSafeRegularFile(');
+    expect(coordinator).toContain('executor.execute { storage.releaseRetiredFiles(retryRetired) }');
+    expect(coordinator).toContain('LoggeRythmDownloadLeases.cancel(retryRetired)');
+  });
+
   it('exposes only structured failures and exact-scope cleanup commands', () => {
     const generated = plugin.kotlinSources('top.logge.loggerythm');
     const sources = Object.values(generated).join('\n');

@@ -13,13 +13,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { isValidEmail, normalizeEmail } from '../auth/email';
 import {
+  beginGoogleSignInAttempt,
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
+  endGoogleCallbackAttempt,
   isGoogleCallbackHandled,
   markGoogleCallbackHandled,
   googleOAuthErrorMessage,
   parseGoogleCallbackUrl,
   savePendingGoogleOAuth,
+  tryBeginGoogleCallback,
   validateGoogleAuthUrl,
 } from '../auth/googleOAuth';
 import { presentError } from '../auth/presentationError';
@@ -149,7 +152,8 @@ export default function LoginScreen() {
       if (!active || url === null) return;
       const googleCallback = parseGoogleCallbackUrl(url);
       if (googleCallback !== null) {
-        void applyGoogleCallback(url, googleCallback);
+        if (!tryBeginGoogleCallback(url)) return;
+        void applyGoogleCallback(url, googleCallback).finally(() => endGoogleCallbackAttempt(url));
         return;
       }
       const registrationLink = registrationLinkFromUrl(url);
@@ -312,6 +316,7 @@ export default function LoginScreen() {
         handoffSecret: started.handoff_secret,
         expiresAt: Date.now() + started.expires_in_sec * 1000,
       });
+      beginGoogleSignInAttempt();
       await Linking.openURL(validatedAuthUrl);
     } catch (cause) {
       await clearPendingGoogleOAuth().catch(() => undefined);

@@ -266,6 +266,22 @@ export function captureUpcomingContextOrder(
   return items.map(queueStableIdOf);
 }
 
+/**
+ * A fresh shuffle has no history. Move one uniformly drawn occurrence to the
+ * front and leave every other occurrence in canonical order for unshuffle.
+ * The playback device shuffles that entire remaining section.
+ */
+export function drawFirstContextItem<T>(items: readonly T[], random: () => number): T[] {
+  if (items.length === 0) throw new Error('Shuffle requires a non-empty collection');
+  if (items.length === 1) return [...items];
+  const sample = random();
+  if (!Number.isFinite(sample) || sample < 0 || sample >= 1) {
+    throw new Error(`Queue shuffle random source returned ${String(sample)}`);
+  }
+  const index = Math.floor(sample * items.length);
+  return [items[index], ...items.slice(0, index), ...items.slice(index + 1)];
+}
+
 /** Fisher-Yates with an injected RNG makes the queue policy directly testable. */
 export function shuffleUpcomingContext(
   queue: readonly MediaItem[],

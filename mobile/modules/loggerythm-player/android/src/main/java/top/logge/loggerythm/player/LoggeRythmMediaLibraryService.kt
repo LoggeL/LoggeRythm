@@ -1548,7 +1548,7 @@ class LoggeRythmMediaLibraryService :
   private val loadedFolders = mutableMapOf<String, BrowseNodeSpec>()
 
   private fun loadBrowseFolder(id: String): ListenableFuture<Unit> {
-    val initial = LoggeRythmPlayerRuntime.persistedBrowseTree()
+    val initial = LoggeRythmPlayerRuntime.currentBrowseTreeSpec()
     val catalog = initial?.catalog ?: return Futures.immediateFuture(Unit)
     fun find(node: BrowseNodeSpec): BrowseNodeSpec? =
       if (node.id == id) node else node.children.firstNotNullOfOrNull(::find)
@@ -1564,7 +1564,7 @@ class LoggeRythmMediaLibraryService :
       mainHandler.post {
         if (folderLoads[id]?.second === future) folderLoads.remove(id)
         try {
-          val current = LoggeRythmPlayerRuntime.persistedBrowseTree()
+          val current = LoggeRythmPlayerRuntime.currentBrowseTreeSpec()
           if (serviceDestroyed || current?.catalog != catalog || find(current.root) !== parent) {
             throw LoggeRythmCarRequestException(LoggeRythmCarError.LIST_UNAVAILABLE)
           }
@@ -1572,25 +1572,25 @@ class LoggeRythmMediaLibraryService :
           if (children.size > LoggeRythmPlayerProtocol.MAX_BROWSE_CHILDREN) {
             throw PlayerProtocolException("browse-children-limit-exceeded")
           }
-          val downloads = current.root.children.find { it.id == "library:downloads" }?.children
-            .orEmpty().flatMap { it.children }.filter { it.url?.startsWith("file://") == true }
-            .associateBy { it.id.substringAfterLast(':') }
+          fun downloadedLeaves(node: BrowseNodeSpec): List<BrowseNodeSpec> =
+            if (node.url?.startsWith("file:") == true) listOf(node)
+            else node.children.flatMap(::downloadedLeaves)
+          val downloads = current.root.children.filter { it.id == "library:downloads" }
+            .flatMap(::downloadedLeaves).associateBy { it.id.substringAfterLast(':') }
           val replacement = parent.copy(children = children.map { child ->
             val local = downloads[child.id.substringAfterLast(':')]
             if (local == null) child else child.copy(url = local.url, cookie = null,
               extrasJson = org.json.JSONObject(child.extrasJson).put("explicitDownload", true).toString())
           })
-          fun replace(node: BrowseNodeSpec): BrowseNodeSpec {
-            if (node === parent) return replacement
-            val updated = node.children.map(::replace)
-            return if (updated.indices.any { updated[it] !== node.children[it] }) node.copy(children = updated) else node
-          }
-          val next = current.copy(root = replace(current.root))
+          val next = current.withCatalogPage(replacement)
           LoggeRythmPlayerRuntime.installBrowseTree(next)
-          loadedFolders.entries.removeAll { (key, value) -> current.root.children.none { category ->
-            category.children.any { it.id == key && it === value }
-          } }
-          loadedFolders[id] = replacement
+          loadedFolders.clear()
+          fun remember(node: BrowseNodeSpec) {
+            if (node.id.startsWith("catalog:")) {
+              if (node === replacement || node.children.isNotEmpty()) loadedFolders[node.id] = node
+            } else node.children.forEach(::remember)
+          }
+          remember(next.root)
           future.set(Unit)
         } catch (error: Exception) {
           future.setException(mapVoiceErrorToCarException(error, parent.title))

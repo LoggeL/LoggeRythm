@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PlaylistDuplicatesResponse } from '../../api/types';
+import { ApiError } from '../../api/error';
+import { playlistEntryId, type Playlist, type PlaylistDuplicatesResponse } from '../../api/types';
 import { musicQueries, musicRepository, queryKeys } from '../../data';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { libraryStrings } from '../../screens/libraryStrings';
@@ -17,6 +18,7 @@ import {
 } from '../ui';
 
 export interface PlaylistDuplicatesViewProps {
+  playlist: Pick<Playlist, 'id' | 'revision' | 'tracks'>;
   data: PlaylistDuplicatesResponse | undefined;
   isPending: boolean;
   isError: boolean;
@@ -24,11 +26,12 @@ export interface PlaylistDuplicatesViewProps {
   dedupeError: string | null;
   removedCount: number | null;
   onRetry: () => void;
-  onDeduplicate: () => void;
+  onDeduplicate: (preview: PlaylistDuplicatesResponse) => void;
   onClose: () => void;
 }
 
 export function PlaylistDuplicatesView({
+  playlist,
   data,
   isPending,
   isError,
@@ -41,6 +44,26 @@ export function PlaylistDuplicatesView({
 }: PlaylistDuplicatesViewProps) {
   const groups = data?.groups ?? [];
   const totalDuplicates = data?.total_duplicates ?? 0;
+  const stale = data !== undefined
+    && (playlist.id !== data.playlist_id || playlist.revision !== data.revision);
+  const entries = new Map(playlist.tracks.map((track, i) => [
+    playlistEntryId(track), { track, position: i + 1 },
+  ]));
+  const edition = (id: number, keep: boolean) => {
+    const entry = entries.get(id);
+    if (!entry) throw new Error(`Playlist ${playlist.id} duplicate preview references missing entry ${id}`);
+    const label = keep ? wave2Strings.playlistTools.duplicateKeep : wave2Strings.playlistTools.duplicateRemove;
+    return (
+      <AppText
+        key={id}
+        testID={`playlist-dup-${keep ? 'keep' : 'remove'}-${id}`}
+        variant="caption"
+        color={keep ? 'success' : 'secondary'}
+      >
+        {[`${label} · #${entry.position}`, entry.track.album, entry.track.title].filter(Boolean).join(' · ')}
+      </AppText>
+    );
+  };
 
   return (
     <View testID="playlist-duplicates-content" style={styles.container}>
@@ -69,17 +92,17 @@ export function PlaylistDuplicatesView({
         </AppText>
       ) : null}
 
-      {isPending && data === undefined ? (
+      {isPending ? (
         <View testID="playlist-duplicates-loading" style={styles.skeletons}>
           <Skeleton width="70%" height={20} />
           <Skeleton width="100%" height={52} />
           <Skeleton width="100%" height={52} />
         </View>
-      ) : isError && data === undefined ? (
+      ) : isError || stale || data === undefined ? (
         <ErrorState
           testID="playlist-duplicates-error"
           retryTestID="playlist-duplicates-retry"
-          message={wave2Strings.playlistTools.duplicatesFailed}
+          message={stale ? wave2Strings.playlistTools.duplicatesChanged : wave2Strings.playlistTools.duplicatesFailed}
           onRetry={onRetry}
         />
       ) : totalDuplicates === 0 || groups.length === 0 ? (
@@ -107,10 +130,9 @@ export function PlaylistDuplicatesView({
                   <AppText variant="caption" color="secondary" numberOfLines={1}>
                     {group.artist}
                   </AppText>
+                  {edition(group.keep_entry_id, true)}
+                  {group.duplicate_entry_ids.map((id) => edition(id, false))}
                 </View>
-                <AppText variant="micro" color="accent" style={styles.copyBadge}>
-                  {wave2Strings.playlistTools.duplicatesGroupCopies(group.duplicate_entry_ids.length)}
-                </AppText>
               </View>
             ))}
           </ScrollView>
@@ -126,7 +148,7 @@ export function PlaylistDuplicatesView({
             busy={deduplicating}
             disabled={deduplicating}
             fullWidth
-            onPress={onDeduplicate}
+            onPress={() => onDeduplicate(data)}
           />
         </>
       )}
@@ -135,55 +157,55 @@ export function PlaylistDuplicatesView({
 }
 
 export interface PlaylistDuplicatesSheetProps {
-  visible: boolean;
-  playlistId: number;
+  playlist: Playlist;
   scope: string;
   onClose: () => void;
 }
 
 /** Preview & one-tap deduplication sheet backed by GET /duplicates + POST /deduplicate. */
 export function PlaylistDuplicatesSheet({
-  visible,
-  playlistId,
+  playlist,
   scope,
   onClose,
 }: PlaylistDuplicatesSheetProps) {
+  const playlistId = playlist.id;
   const queryClient = useQueryClient();
   const [removedCount, setRemovedCount] = useState<number | null>(null);
   const [dedupeError, setDedupeError] = useState<string | null>(null);
 
-  const query = useQuery({
-    ...musicQueries.playlistDuplicates(scope, playlistId),
-    enabled: visible,
-  });
+  const query = useQuery(musicQueries.playlistDuplicates(scope, playlistId));
+  const reload = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.playlists.detail(scope, playlistId) }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.playlists.duplicates(scope, playlistId) }),
+  ]);
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (preview: PlaylistDuplicatesResponse) => {
       if (!musicRepository.deduplicatePlaylist) {
         throw new Error('Playlist deduplicate endpoint unavailable');
       }
-      return musicRepository.deduplicatePlaylist(playlistId);
+      return musicRepository.deduplicatePlaylist(playlistId, preview);
     },
     onMutate: () => {
       setDedupeError(null);
       setRemovedCount(null);
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       setRemovedCount(result.removed_count);
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.playlists.detail(scope, playlistId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.playlists.duplicates(scope, playlistId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.playlists.owned(scope),
-      });
+      await Promise.all([
+        reload(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope) }),
+      ]);
       AccessibilityInfo.announceForAccessibility(
         wave2Strings.playlistTools.deduplicated(result.removed_count),
       );
     },
-    onError: (cause: unknown) => {
+    onError: async (cause: unknown) => {
+      if (cause instanceof ApiError && cause.status === 409) {
+        setDedupeError(wave2Strings.playlistTools.duplicatesChanged);
+        await reload();
+        return;
+      }
       const detail = cause instanceof Error ? cause.message : String(cause);
       setDedupeError(`${wave2Strings.playlistTools.duplicatesFailed} (${detail})`);
     },
@@ -191,20 +213,21 @@ export function PlaylistDuplicatesSheet({
 
   return (
     <BottomSheet
-      visible={visible}
+      visible
       onClose={onClose}
       closeLabel={libraryStrings.common.dismiss}
       testID="playlist-duplicates-sheet"
     >
       <PlaylistDuplicatesView
+        playlist={playlist}
         data={query.data}
-        isPending={query.isPending}
+        isPending={query.isPending || query.isFetching}
         isError={query.isError}
         deduplicating={mutation.isPending}
         dedupeError={dedupeError}
         removedCount={removedCount}
-        onRetry={() => void query.refetch()}
-        onDeduplicate={() => mutation.mutate()}
+        onRetry={() => void reload()}
+        onDeduplicate={(preview) => mutation.mutate(preview)}
         onClose={onClose}
       />
     </BottomSheet>
@@ -229,11 +252,4 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
   },
   groupCopy: { flex: 1, minWidth: 0, gap: 2 },
-  copyBadge: {
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.accentSubtle,
-    overflow: 'hidden',
-  },
 });

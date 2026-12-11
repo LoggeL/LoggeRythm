@@ -78,7 +78,7 @@ describe('useCatalogPlayback', () => {
     const tracks = [track, { ...track, id: '8' } as Track];
     useCatalogPlayback().shuffle(tracks, context);
 
-    await vi.waitFor(() => expect(mocks.toggleShuffle).toHaveBeenCalledOnce());
-    expect(mocks.playTracks).toHaveBeenCalledWith(tracks, expect.any(Number), { context });
+    expect(mocks.toggleShuffle).not.toHaveBeenCalled();
+    expect(mocks.playTracks).toHaveBeenCalledWith(tracks, 0, { context, shuffleAll: true });
   });
 });

@@ -48,6 +48,8 @@ export const NATIVE_SNAPSHOT_EVENT = 'LoggeRythmPlayerSnapshot';
 export const NATIVE_PLAYER_EVENT = 'LoggeRythmPlayerEvent';
 /** Small per-second payload (position, play state, current item); never carries the queue. */
 export const NATIVE_PROGRESS_EVENT = 'LoggeRythmPlayerProgress';
+/** Matches LoggeRythmPlayerProtocol.MAX_QUEUE_ITEMS. */
+const MAX_NATIVE_QUEUE_ITEMS = 2_000;
 
 export type NativePlayerCommandName =
   | 'setQueue'
@@ -172,6 +174,8 @@ interface PendingCommand {
   payload: Readonly<Record<string, unknown>>;
   conflicted: boolean;
   sourceUpdates: ReadonlyMap<string, QueueMediaItem>;
+  /** Awaited commands report their own failure instead of leaving it for another flush. */
+  complete?: (failure?: PlayerNativeCommandError) => void;
 }
 
 interface NativeQueueItemV1 {
@@ -491,7 +495,7 @@ function decodeNativeQueuePersistence(
   }
   if (
     !Array.isArray(value.contextShuffleRestoreOrder)
-    || value.contextShuffleRestoreOrder.length > 2_000
+    || value.contextShuffleRestoreOrder.length > MAX_NATIVE_QUEUE_ITEMS
     || value.contextShuffleRestoreOrder.length > queueLength
   ) {
     throw new TypeError('Native queue persistence restore order is invalid');
@@ -847,7 +851,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     this.enqueue('play', (snapshot) => nextSnapshot(snapshot, {
       isPlaying: snapshot.queue.length > 0,
       playbackState: snapshot.queue.length > 0 ? PlaybackState.Ready : snapshot.playbackState,
-    }), {});
+    }), {}, queueIds(this.visible));
   }
 
   pause(): void {
@@ -946,6 +950,22 @@ export class NativeBackedPlayerPort implements PlayerPort {
     }
     requireQueueIndex(startIndex, mediaItems.length, 'Queue start');
     this.enqueueQueue(logicalName, mediaItems, startIndex, 0, false, mediaItems);
+  }
+
+  async startQueue(mediaItems: readonly MediaItem[], startIndex: number): Promise<void> {
+    // A separate play command could resume the previous song if native rejects
+    // the new timeline. replaceQueue validates the whole request before playing.
+    if (mediaItems.length > MAX_NATIVE_QUEUE_ITEMS) {
+      throw new RangeError(
+        `Queue start exceeds the native limit of ${MAX_NATIVE_QUEUE_ITEMS} items (${mediaItems.length})`,
+      );
+    }
+    return new Promise<void>((resolve, reject) => {
+      this.enqueueQueue('replaceQueue', mediaItems, startIndex, 0, true, mediaItems, (failure) => {
+        if (failure !== undefined) reject(failure);
+        else resolve();
+      });
+    });
   }
 
   addMediaItem(mediaItem: MediaItem): void {
@@ -1433,6 +1453,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     startPosition: number,
     resume: boolean,
     sourceUpdates: readonly MediaItem[] = [],
+    complete?: PendingCommand['complete'],
   ): void {
     validateMediaItems(targetItems);
     validateMediaItems(sourceUpdates, 'queue source updates');
@@ -1450,7 +1471,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     for (const item of safeItems) {
       const source = updates.get(item.mediaId) ?? this.sourceFor(item);
       if (source === null) {
-        this.enqueueSourceUnavailable(logicalName);
+        this.enqueueSourceUnavailable(logicalName, complete);
         return;
       }
       rawItems.push(source);
@@ -1490,6 +1511,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       payload,
       expected,
       updates,
+      complete,
     );
   }
 
@@ -1499,6 +1521,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     payload: Readonly<Record<string, unknown>>,
     expectedQueueIds?: readonly string[],
     sourceUpdates: ReadonlyMap<string, QueueMediaItem> = new Map(),
+    complete?: PendingCommand['complete'],
   ): void {
     this.assertUsable();
     const entry: PendingCommand = {
@@ -1509,6 +1532,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       payload,
       conflicted: false,
       sourceUpdates,
+      complete,
     };
     const optimistic = reducer(this.visible);
     this.pending.push(entry);
@@ -1533,10 +1557,14 @@ export class NativeBackedPlayerPort implements PlayerPort {
     });
   }
 
-  private enqueueSourceUnavailable(logicalName: PlayerPortCommandName): void {
+  private enqueueSourceUnavailable(
+    logicalName: PlayerPortCommandName,
+    complete?: PendingCommand['complete'],
+  ): void {
     this.assertUsable();
     this.tail = this.tail.then(() => {
-      this.recordFailure(logicalName, 'source-unavailable');
+      const failure = this.recordFailure(logicalName, 'source-unavailable', complete === undefined);
+      complete?.(failure);
     });
   }
 
@@ -1559,8 +1587,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
         // Keep the last authoritative snapshot; the reconciliation event below
         // makes the mismatch visible without exposing native payload details.
       }
-      this.recordFailure(entry.logicalName, 'reconciliation-conflict');
-      this.recomputeVisible();
+      this.rejectCommand(entry, 'reconciliation-conflict');
       return;
     }
     if (fromNative !== null) {
@@ -1569,20 +1596,23 @@ export class NativeBackedPlayerPort implements PlayerPort {
       try {
         this.authoritative = entry.reducer(this.authoritative);
       } catch {
-        this.recordFailure(entry.logicalName, 'reconciliation-conflict');
+        this.rejectCommand(entry, 'reconciliation-conflict');
+        return;
       }
     }
     this.recomputeVisible();
+    entry.complete?.();
   }
 
   private rejectCommand(
     entry: PendingCommand,
     code: CommandRejectedEvent['code'],
-    rejection: unknown,
+    rejection?: unknown,
   ): void {
     this.removePending(entry);
-    this.recordFailure(entry.logicalName, code, true, rejection);
+    const failure = this.recordFailure(entry.logicalName, code, entry.complete === undefined, rejection);
     this.recomputeVisible();
+    entry.complete?.(failure);
   }
 
   private removePending(entry: PendingCommand): void {
@@ -1618,7 +1648,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
 
     const previousQueue = previous.queue.map((item) => item.mediaId);
     const nextQueue = this.visible.queue.map((item) => item.mediaId);
-    if (!sameStrings(previousQueue, nextQueue)) this.dispatch(Event.QueueChanged, undefined);
+    // Product shuffle is committed only after native accepts the replacement.
+    // Repaint queue controls even if that acknowledgement leaves the IDs intact.
+    if (
+      !sameStrings(previousQueue, nextQueue)
+      || previous.queuePersistence.contextShuffleEnabled !== this.visible.queuePersistence.contextShuffleEnabled
+    ) this.dispatch(Event.QueueChanged, undefined);
     // Snapshot publication is presentation state, including optimistic queue state.
     // Product transition side effects run only from a confirmed native transition event.
     const nextItem = this.visible.activeIndex === null
@@ -1735,7 +1770,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     const positionMs = exactInteger(raw.positionMs, 'positionMs') as number;
     const durationMs = exactInteger(raw.durationMs, 'durationMs', true);
     const bufferedMs = exactInteger(raw.bufferedPositionMs, 'bufferedPositionMs') as number;
-    if (!Array.isArray(raw.queue) || raw.queue.length > 2_000) {
+    if (!Array.isArray(raw.queue) || raw.queue.length > MAX_NATIVE_QUEUE_ITEMS) {
       throw new TypeError('Native queue is invalid');
     }
     const seen = new Set<string>();
@@ -1917,7 +1952,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       const durationMs = exactInteger(raw.durationMs, 'progress durationMs', true);
       const bufferedMs = exactInteger(raw.bufferedPositionMs, 'progress bufferedPositionMs') as number;
       const queueLength = exactInteger(raw.queueLength, 'progress queueLength') as number;
-      if (queueLength > 2_000) throw new TypeError('Native progress queue length is invalid');
+      if (queueLength > MAX_NATIVE_QUEUE_ITEMS) throw new TypeError('Native progress queue length is invalid');
       const currentIndex = exactInteger(raw.currentIndex, 'progress currentIndex', true);
       const currentItemId = raw.currentItemId === null
         ? null

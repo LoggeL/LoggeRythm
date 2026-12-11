@@ -3,7 +3,6 @@ import type { Track } from '../api/types';
 import {
   playTrackRow,
   playTracks,
-  toggleShuffle,
   type PlayTracksOptions,
 } from '../player/controller';
 import { catalogFailureMessage, type CatalogFailureKind } from './catalogFeedback';
@@ -64,11 +63,9 @@ export function useCatalogPlayback(
     );
   };
   const shuffle: CatalogPlayback['shuffle'] = (tracks, context) => {
-    const startIndex = tracks.length > 1 ? Math.floor(Math.random() * tracks.length) : 0;
-    runStart(tracks, startIndex, async (selected) => {
-      await playTracks(selected.tracks, selected.startIndex, { context });
-      await toggleShuffle();
-    });
+    runStart(tracks, 0, (selected) =>
+      playTracks(selected.tracks, 0, { context, shuffleAll: true }),
+    );
   };
   return { runtimeError, setRuntimeError, play, playRow, shuffle };
 }

@@ -420,6 +420,8 @@ export interface PlaybackSettings {
   crossfade_duration_sec: number;
   preferred_quality?: AudioQualityTier;
   share_listening_activity?: boolean;
+  /** Older servers without this field share with every approved account. */
+  listening_activity_audience?: 'mutual_follows';
   dj_transitions_enabled?: boolean;
   /**
    * Adjacent tracks of one album play gapless (no crossfade, no DJ transition). Absent from a
@@ -505,6 +507,7 @@ export interface PlaylistDuplicateGroup {
 
 export interface PlaylistDuplicatesResponse {
   playlist_id: number;
+  revision: number;
   total_duplicates: number;
   groups: PlaylistDuplicateGroup[];
 }

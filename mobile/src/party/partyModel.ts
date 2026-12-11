@@ -79,12 +79,10 @@ export function canRemovePartyTrack(party: PartyState, index: number): boolean {
 
 /** Whether this viewer is still listed among active party members (false when kicked). */
 export function isViewerKickedFromParty(party: Pick<PartyState, 'is_host' | 'viewer_key' | 'members'>): boolean {
-  if (party.is_host || party.viewer_key === '' || party.members.length === 0) return false;
-  const keyedMembers = party.members.filter(
-    (member) => typeof member.key === 'string' && member.key !== '',
-  );
-  if (keyedMembers.length === 0) return false;
-  return !keyedMembers.some((member) => member.key === party.viewer_key);
+  if (party.is_host || party.viewer_key === '') return false;
+  // Frames contain the full membership, including an empty list after the
+  // last listener leaves elsewhere or is removed while this device is offline.
+  return !party.members.some((member) => member.key === party.viewer_key);
 }
 
 /** True when a party entry is stored on the server cache. */

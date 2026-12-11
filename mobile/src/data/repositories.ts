@@ -105,7 +105,7 @@ export interface SearchRepository {
   startImportJob(url: string, options?: StartImportJobOptions): Promise<ImportJobStatus>;
   getImportJobs(signal?: AbortSignal): Promise<ImportJobStatus[]>;
   getImportJob(id: string, signal?: AbortSignal): Promise<ImportJobDetail>;
-  deleteImportJob(id: string): Promise<void>;
+  deleteImportJob(id: string, cancelOnly: boolean): Promise<void>;
   getDeezerPlaylist(id: DeezerId, signal?: AbortSignal): Promise<DeezerPlaylistDetail>;
 }
 
@@ -184,10 +184,10 @@ export interface PlaylistsRepository {
   ): Promise<PlaylistAddDuplicateCheck>;
   removeFromPlaylist(id: number, deezerId: DeezerId): Promise<void>;
   reorderPlaylistTracks(id: number, deezerIds: DeezerId[]): Promise<void>;
-  removePlaylistEntry(id: number, entryId: PlaylistEntryId): Promise<void>;
-  reorderPlaylistEntries(id: number, entryIds: PlaylistEntryId[]): Promise<void>;
+  removePlaylistEntry(id: number, entryId: PlaylistEntryId, expectedRevision: number): Promise<void>;
+  reorderPlaylistEntries(id: number, entryIds: PlaylistEntryId[], expectedRevision: number): Promise<void>;
   /** Atomic multi-select removal; every entry must belong to the playlist. */
-  removePlaylistEntries?(id: number, entryIds: readonly PlaylistEntryId[]): Promise<void>;
+  removePlaylistEntries?(id: number, entryIds: readonly PlaylistEntryId[], expectedRevision: number): Promise<void>;
   addTracksBulk(
     id: number,
     tracks: TrackInput[],
@@ -223,7 +223,7 @@ export interface PlaylistsRepository {
     signal?: AbortSignal,
     limit?: number,
   ): Promise<Track[]>;
-  deduplicatePlaylist?(id: number): Promise<PlaylistDeduplicateResult>;
+  deduplicatePlaylist?(id: number, preview: PlaylistDuplicatesResponse): Promise<PlaylistDeduplicateResult>;
   createPlaylistBlend?(otherUserId: number): Promise<PlaylistBlendResult>;
   getPlaylistFolders?(signal?: AbortSignal): Promise<PlaylistFolder[]>;
   createPlaylistFolder?(name: string): Promise<PlaylistFolder>;

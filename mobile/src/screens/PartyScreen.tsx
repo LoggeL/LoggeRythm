@@ -72,6 +72,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [exitFailedFor, setExitFailedFor] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const [saveSheetOpen, setSaveSheetOpen] = useState(false);
   const [kioskOpen, setKioskOpen] = useState(false);
@@ -84,11 +85,13 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   });
 
   useEffect(() => {
-    if (session.endedNotice !== null) return;
-    partySession().enter(code);
-  }, [code, session.endedNotice]);
+    // Dismissing an exit notice must not immediately rejoin the room. A new
+    // route code, however, should work even if another room ended in the background.
+    const active = partySession();
+    if (active.getSnapshot().endedCode !== code) active.enter(code);
+  }, [code]);
 
-  if (session.endedNotice !== null && session.party === null) {
+  if (session.endedCode === code && session.endedNotice !== null && session.party === null) {
     return (
       <View testID="party-ended" style={styles.centered}>
         <AppText variant="title" align="center" accessibilityRole="header">
@@ -182,6 +185,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
               (error: unknown) => {
                 busy.current = false;
                 setLeaving(false);
+                setExitFailedFor(code);
                 setActionError(strings.party.leaveFailed(partyErrorDetail(error)));
               },
             );
@@ -213,6 +217,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
               (error: unknown) => {
                 busy.current = false;
                 setEnding(false);
+                setExitFailedFor(code);
                 setActionError(strings.party.endFailed(partyErrorDetail(error)));
               },
             );
@@ -492,6 +497,24 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         }
       />
       <PartyNoticeStack notices={notices} />
+      {session.phase === 'stale' || exitFailedFor === code ? (
+        <ActionButton
+          testID="party-disconnect"
+          label={strings.party.disconnectHere}
+          variant="secondary"
+          disabled={locked}
+          onPress={() => Alert.alert(strings.party.disconnectHere, strings.party.disconnectHint, [
+            { text: strings.party.leaveStay, style: 'cancel' },
+            {
+              text: strings.party.disconnectHere,
+              onPress: () => {
+                const active = partySession();
+                if (!busy.current && active.activePartyCode() === code) active.disconnectHere();
+              },
+            },
+          ])}
+        />
+      ) : null}
     </>
   );
 

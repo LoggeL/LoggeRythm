@@ -658,6 +658,47 @@ describe('LoginScreen action feedback', () => {
     if (typeof cleanup === 'function') cleanup();
   });
 
+  it.each([
+    ['access_denied', strings.auth.googleSignInCancelled],
+    ['google_link_required', strings.auth.googleLinkRequired],
+  ])('reports %s once per Google handoff despite repeated callback URLs', async (error, message) => {
+    const url = `loggerythm://auth/google/callback?error=${error}`;
+    const startGoogleLogin = vi.fn(async () => ({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
+      handoff_secret: 'handoff-secret-1234567890',
+      expires_in_sec: 600,
+    }));
+    const completeGoogleLogin = vi.fn();
+    mocks.useAuth.mockReturnValue({
+      login: vi.fn(), register: vi.fn(), startGoogleLogin, completeGoogleLogin,
+    });
+    const rendered = render();
+    const cleanup = (mocks.useEffect.mock.calls[0][0] as () => () => void)();
+    const listener = mocks.linkingAddEventListener.mock.calls[0][1] as (event: { url: string }) => void;
+    const [googleButton] = byType(rendered.tree, 'GoogleAuthButton');
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      rendered.setError.mockClear();
+      mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
+        kind: 'claimed',
+        pending: {
+          version: 2, purpose: 'signin', serverUrl: 'https://loggerythm.logge.top',
+          handoffSecret: `handoff-secret-${attempt}`, expiresAt: Date.now() + 60_000,
+        },
+      });
+      (googleButton.props.onPress as () => void)();
+      await vi.waitFor(() => expect(rendered.authRequestInFlightRef.current).toBe(false));
+      listener({ url });
+      listener({ url });
+      await vi.waitFor(() => expect(rendered.setError).toHaveBeenCalledWith(message));
+      listener({ url });
+      await Promise.resolve();
+      expect(rendered.setError.mock.calls).toEqual([[null], [message]]);
+      expect(mocks.consumePendingGoogleOAuth).toHaveBeenCalledTimes(attempt);
+    }
+    expect(completeGoogleLogin).not.toHaveBeenCalled();
+    cleanup();
+  });
+
   it('reports a profile link callback that arrives after sign-out instead of dropping it', async () => {
     const completeGoogleLogin = vi.fn(async () => undefined);
     mocks.useAuth.mockReturnValue({

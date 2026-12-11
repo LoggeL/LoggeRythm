@@ -376,8 +376,52 @@ describe('PlaylistScreen selection mode', () => {
     await Promise.resolve();
     await Promise.resolve();
     mounted.flush();
-    expect(mocks.removeEntries).toHaveBeenCalledExactlyOnceWith({ id: 5, entryIds: [11, 12, 13] });
+    expect(mocks.removeEntries).toHaveBeenCalledExactlyOnceWith({
+      id: 5, entryIds: [11, 12, 13], expectedRevision: 1,
+    });
     expect(queryByTestId(mounted.tree(), 'playlist-selection-header')).toBeNull();
+  });
+
+  it.each([
+    { title: 'only selected row disappears', all: false, tracks: TRACKS.slice(1), kept: 0 },
+    { title: 'part of the batch disappears', all: true, tracks: TRACKS.slice(1), kept: 2 },
+    { title: 'revision changes with the same rows', all: true, tracks: TRACKS, kept: 3 },
+  ])('invalidates removal when $title', ({ all, tracks, kept }) => {
+    mocks.playlist = result(playlist(true));
+    const props = { kind: 'playlist', playlistId: 5, name: 'Road Trip', ...callbacks } as const;
+    const mounted = mount(props);
+    const press = (testID: string) => {
+      (queryByTestId(mounted.tree(), testID)?.props.onPress as () => void)();
+      mounted.flush();
+    };
+    (byType(mounted.tree(), 'PlaylistActionsSheet').props.onSelect as () => void)();
+    mounted.flush();
+    if (all) {
+      press('playlist-selection-toggle-all');
+    } else {
+      (rows(mounted.tree())[0].props.selection as { onToggle: () => void }).onToggle();
+      mounted.flush();
+    }
+    press('playlist-selection-remove');
+    const previousConfirm = queryByTestId(mounted.tree(), 'playlist-selection-remove-confirm');
+    expect(previousConfirm?.props.disabled).toBe(false);
+    mocks.playlist = result({ ...playlist(true), tracks, revision: 2 });
+    mounted.update(props);
+    expect(queryByTestId(mounted.tree(), 'playlist-selection-remove-sheet')?.props.visible).toBe(false);
+    expect(queryByTestId(mounted.tree(), 'playlist-selection-error')?.props.message)
+      .toBe(libraryStrings.selection.removalChanged);
+    expect(textContent(mounted.tree())).toContain(libraryStrings.selection.selectedCount(kept));
+    // Neither a queued native tap nor the current hidden footer can submit stale IDs.
+    (previousConfirm?.props.onPress as () => void)();
+    press('playlist-selection-remove-confirm');
+    expect(mocks.removeEntries).not.toHaveBeenCalled();
+    if (kept > 0) {
+      press('playlist-selection-remove');
+      press('playlist-selection-remove-confirm');
+      expect(mocks.removeEntries).toHaveBeenCalledExactlyOnceWith({
+        id: 5, entryIds: tracks.map((track) => track.playlist_entry_id), expectedRevision: 2,
+      });
+    }
   });
 
   it('enters from the liked-songs header and can remove liked songs', () => {

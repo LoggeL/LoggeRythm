@@ -22,6 +22,7 @@ import {
   type OfflineRuntimeSnapshot,
 } from '../offline/registry';
 import { isTvMode } from '../tv/tvEnvironment';
+import { carBrowseIndex, likedBrowseItems } from './browseIndex';
 
 type BrowseChange = 'all' | 'likes' | 'playlists' | 'radar' | 'mixes';
 let publicationRevision = 0;
@@ -33,6 +34,38 @@ function retainedRemoteForScope(scope: string | null): BrowseCategory[] {
   // An unhydrated/null scope is not an account identity and cannot authorize
   // retaining a previous user's library during a failed refresh.
   return scope !== null && lastRemoteTree?.scope === scope ? lastRemoteTree.categories : [];
+}
+
+// Keep only remote source metadata in the retained tree. A download can be
+// added or removed while an unrelated index request is in flight. Resolve its
+// file and the current account cookie together at each serialized commit.
+function publishIndex(
+  remote: readonly BrowseCategory[],
+  downloads: BrowseCategory | null,
+  catalog: BrowseCatalogSession | undefined,
+  invalidate?: string,
+): Promise<void> {
+  function bind(item: BrowseItem): BrowseItem {
+    if (item.children) return { ...item, children: item.children.map(bind) };
+    const track = item.extras?.track as Track | undefined;
+    if (!catalog || !track || typeof item.url !== 'string') {
+      throw new Error(`Android Auto cannot resolve track metadata or session for ${item.mediaId}`);
+    }
+    const uri = offlineUriForTrack(track.id);
+    if (uri !== null) {
+      return {
+        ...item, url: { uri }, mimeType: 'audio/mpeg',
+        extras: { ...item.extras, explicitDownload: true },
+      };
+    }
+    return { ...item, url: { uri: item.url, headers: catalog.headers } };
+  }
+  const categories: BrowseCategory[] = remote.map((category) => ({ ...category, items: category.items.map(bind) }));
+  if (downloads) categories.push(downloads);
+  const bounded = carBrowseIndex(categories);
+  if (!catalog) return Player.setBrowseTree(bounded);
+  if (!invalidate) return Player.setBrowseTree(bounded, catalog);
+  return Player.setBrowseTree(bounded, catalog, invalidate);
 }
 
 /** Serialize native commits and their cache acknowledgement as one boundary. */
@@ -371,7 +404,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     if (getConnectivitySnapshot().status === 'offline') {
       await commitPublication(async () => {
         assertCurrent(revision, signal);
-        await Player.setBrowseTree(initialDownloads === null ? [] : [initialDownloads]);
+        await publishIndex([], initialDownloads, undefined);
       });
       return;
     }
@@ -419,52 +452,27 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       items: (['chill', 'focus', 'workout', 'party'] as const).map((tag) => ({
         ...folder(`catalog:mood:${tag}`, strings.radio.moods[tag].title), mediaType: 'radio_station',
       })) });
-    let invalidate = {
-      all: 'catalog:', likes: undefined, playlists: 'catalog:playlist:', radar: 'catalog:radar', mixes: 'catalog:mix:',
+    let invalidate: string | undefined = {
+      all: 'catalog:', likes: 'catalog:likes:', playlists: 'catalog:playlist:', radar: 'catalog:radar', mixes: 'catalog:mix:',
     }[change];
     const commit = () => commitPublication(async () => {
       assertCurrent(revision, signal);
       const downloads = offlineCategoryForScope(publicationScope);
       const remote = ['library:home', 'library:liked', 'library:playlists', 'library:radio']
         .flatMap((id) => categories.has(id) ? [categories.get(id)!] : []);
-      await Player.setBrowseTree(downloads ? [...remote, downloads] : remote, catalog, invalidate);
+      await publishIndex(remote, downloads, catalog, invalidate);
       invalidate = undefined;
       assertCurrent(revision, signal);
       lastRemoteTree = { scope: publicationScope, categories: remote, catalog };
     });
     const toItem = (track: Track, mediaId: string): BrowseItem => {
-      const offlineUri =
-        publicationScope !== null && getOfflineSnapshot().scope === publicationScope
-          ? offlineUriForTrack(track.id)
-          : null;
-      if (offlineUri !== null && offlineUri.startsWith('file://')) {
-        return {
-          mediaId,
-          title: track.title,
-          artist: trackArtistLabel(track),
-          albumTitle: track.album,
-          artworkUrl: browseArtworkUrl(track.cover, base),
-          url: { uri: offlineUri },
-          duration: track.duration_sec,
-          mimeType: 'audio/mpeg',
-          mediaType: 'music',
-          extras: {
-            track: track as unknown as Record<string, unknown>,
-            radio: false,
-            explicitDownload: true,
-          },
-        };
-      }
       return {
         mediaId,
         title: track.title,
         artist: trackArtistLabel(track),
         albumTitle: track.album,
         artworkUrl: browseArtworkUrl(track.cover, base),
-        url: {
-          uri: `${base}/api/tracks/${encodeURIComponent(track.id)}/stream`,
-          headers: streamHeaders,
-        },
+        url: `${base}/api/tracks/${encodeURIComponent(track.id)}/stream`,
         duration: track.duration_sec,
         mediaType: 'music',
         extras: { track: track as unknown as Record<string, unknown>, radio: false },
@@ -488,7 +496,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       if (!likes.length) categories.delete('library:liked');
       else categories.set('library:liked', {
         mediaId: 'library:liked', title: strings.player.autoLikedSongs, mediaType: 'playlist', contentStyle: 'list',
-        items: likes.map((track, i) => toItem(track, `liked:${i}:${track.id}`)),
+        items: likedBrowseItems(likes, toItem),
       });
     }));
     if (change === 'all' || change === 'playlists') pending.push(update('Playlists', async () => {
@@ -558,7 +566,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       await commitPublication(async () => {
         assertCurrent(revision, signal);
         const retainedRemote = retainedRemoteForScope(publicationScope);
-        await Player.setBrowseTree([...retainedRemote, downloads], lastRemoteTree?.scope === publicationScope ? lastRemoteTree?.catalog : undefined);
+        await publishIndex(retainedRemote, downloads, lastRemoteTree?.scope === publicationScope ? lastRemoteTree.catalog : undefined);
       });
     }
     throw error;
@@ -594,9 +602,10 @@ export async function refreshOfflineBrowseTree(): Promise<void> {
   await commitPublication(async () => {
     const downloads = offlineCategoryForScope(scope);
     const retainedRemote = getConnectivitySnapshot().status === 'offline' ? [] : retainedRemoteForScope(scope);
-    await Player.setBrowseTree(
-      downloads === null ? retainedRemote : [...retainedRemote, downloads],
+    await publishIndex(
+      retainedRemote, downloads,
       retainedRemote.length > 0 && scope !== null && lastRemoteTree?.scope === scope ? lastRemoteTree.catalog : undefined,
+      'catalog:',
     );
   });
 }
