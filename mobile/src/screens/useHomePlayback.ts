@@ -6,7 +6,7 @@ import { musicQueries, queryKeys } from '../data';
 import type { RecentPlay } from '../domain/listeningStats';
 import { strings } from '../localization';
 import { playTrackRow, playTracks, togglePlay } from '../player/controller';
-import { reportPlayerError } from '../player/errors';
+import { reportPlayerError, UserFacingPlayerError } from '../player/errors';
 import { mediaItemToTrack } from '../player/mediaItem';
 import Player from '../player/player';
 import type { QueueContext } from '../player/queueContract';
@@ -112,8 +112,8 @@ export function useHomePlayback(recent: readonly RecentPlay[], userId: number) {
 
   const showActions = useCallback(
     (track: Track) =>
-      showTrackActions(track, (message) =>
-        reportPlayerError(strings.home.playFailed, new Error(message)),
+      showTrackActions(track, (message, { headline, cause }) =>
+        reportPlayerError(headline, new UserFacingPlayerError(message, { cause })),
       ),
     [],
   );

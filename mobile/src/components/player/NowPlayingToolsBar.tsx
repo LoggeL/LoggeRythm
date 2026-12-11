@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle
 import type { Track } from '../../api/types';
 import { useHaptics } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
-import { reportPlayerError } from '../../player/errors';
+import { reportPlayerError, UserFacingPlayerError } from '../../player/errors';
 import { getMusicAlarm, type MusicAlarmStatus } from '../../player/musicAlarm';
 import { isPlayerReady } from '../../player/setup';
 import { formatTimerRemaining } from '../../screens/profileModel';
@@ -127,8 +127,8 @@ export function NowPlayingToolsBar({ track, style, tv = false }: NowPlayingTools
     haptics.trigger('tap');
     showTrackActions(
       track,
-      (message) => {
-        reportPlayerError(message, new Error(message));
+      (message, { headline, cause }) => {
+        reportPlayerError(headline, new UserFacingPlayerError(message, { cause }));
       },
       tv ? {} : { openVisualizer: () => setVisualizerOpen(true) },
     );

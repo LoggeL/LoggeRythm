@@ -100,7 +100,8 @@ published through Media3. It is recursively bounded (32 KiB, depth 6, 1,024
 values) and rejects cookie/header/auth/token/secret/password/session-like keys.
 
 The player event `LoggeRythmPlayerEvent` carries `{ eventJson }`. V1 emits only
-sanitized `error` and `media-item-transition` events.
+sanitized `error` and `media-item-transition` events. `error` includes the Media3
+`errorCode` (integer) and `errorName` (`errorCodeName`), never the native message.
 
 The full snapshot (queue with extras) goes out through `LoggeRythmPlayerSnapshot`
 only from Media3 `onEvents` batches that change more than progress, and from
@@ -260,13 +261,20 @@ the session activity. Media3 replicates the authentication error to legacy hosts
 successful result. A failed service-only cold restore can be retried by a later admitted request
 while the service is alive.
 
+Car messages are one line ending in a stable short code (`C01`–`C16`,
+`LoggeRythmCarError.shortCode`). Playback errors reach the platform `PlaybackState` as origin plus
+`P<Media3 errorCode>` (for example `Playback: Server (HTTP 503) · P2004`), never ExoPlayer's raw
+message. Native playback errors, car errors and failed next-item preloads are also recorded in the
+diagnostics outbox (kind `background`: `player-error-native`, `car-error-shown`,
+`next-item-preload-failed`), each distinct failure at most once per minute and only with the
+audio-performance opt-in.
+
 ## Intentional next slices
 
 - Optional JS/hybrid remote-command delivery and custom seek intervals.
 - Hardware media-button wake-up through a `MediaButtonReceiver` when no host is connected.
   Connected car Play already uses `onPlaybackResumption` to restore or start a library queue.
 - Car-safe artwork through a content provider; HTTPS artwork URIs are not loaded by every host.
-- Localized playback (source/network) errors; they currently use Media3's player error message.
 - Validation on a physical head unit or the Desktop Head Unit in addition to instrumentation.
 
 Device regression coverage includes `LoggeRythmLegacyBrowserInstrumentedTest` (legacy

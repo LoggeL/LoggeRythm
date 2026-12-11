@@ -747,7 +747,10 @@ describe('TrackActionsHost', () => {
       expect(message).toBe(
         'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)',
       );
-      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message, {
+        headline: 'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden.',
+        cause: new Error('cache gone'),
+      });
       expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
     });
 
@@ -810,7 +813,10 @@ describe('TrackActionsHost', () => {
 
       const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
       expect(message).toBe('Ausblenden fehlgeschlagen. (HTTP 503)');
-      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message, {
+        headline: 'Ausblenden fehlgeschlagen.',
+        cause: new Error('HTTP 503'),
+      });
       expect(byTestId(renderHost(), 'track-action-hidden-feedback')).toBeNull();
       // The step stays open with the error, so the row can be tried again.
       expect(byTestId(renderHost(), 'track-action-hide-artist')?.props.disabled).toBe(false);

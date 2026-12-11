@@ -231,12 +231,12 @@ class LoggeRythmVoiceInstrumentedTest {
     errorMessages.clear()
     catalogMode.set(CatalogMode.SERVER_ERROR)
     platformController.transportControls.prepareFromSearch("unknown network query", null)
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_search_network_error))
+    awaitErrorMessage(LoggeRythmCarError.SEARCH_NETWORK_ERROR.text(context))
 
     errorMessages.clear()
     catalogMode.set(CatalogMode.UNAUTHORIZED)
     platformController.transportControls.prepareFromSearch("unknown auth query", null)
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_signed_out))
+    awaitErrorMessage(LoggeRythmCarError.SIGNED_OUT.text(context))
 
     // Expired auth must ALSO fail loud on browse search even when a local match exists.
     assertNull(search("Daft"))
@@ -245,7 +245,7 @@ class LoggeRythmVoiceInstrumentedTest {
     catalogMode.set(CatalogMode.EMPTY)
     val missingQuery = "no track matches this"
     platformController.transportControls.prepareFromSearch(missingQuery, null)
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_search_no_match, missingQuery))
+    awaitErrorMessage(LoggeRythmCarError.SEARCH_NO_MATCH.text(context, missingQuery))
   }
 
   @Test

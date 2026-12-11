@@ -29,7 +29,7 @@ import {
   useEffectiveProgress,
 } from '../connect/effectivePlayback';
 import { useEffectiveQueueSlot } from '../connect/effectivePlaybackState';
-import { reportPlayerError } from '../player/errors';
+import { reportPlayerError, UserFacingPlayerError } from '../player/errors';
 import {
   resolveMiniPlayerSwipe,
   shouldCaptureMiniPlayerSwipe,
@@ -648,7 +648,10 @@ export default function MiniPlayer({ hasTabBar = true }: { hasTabBar?: boolean }
                 onPress={() => {
                   if (selfDeviceId === null) return;
                   void transferActiveConnectPlayback(selfDeviceId).catch((error) => {
-                    reportPlayerError(strings.connect.transferFailed(String(error)), error);
+                    reportPlayerError(
+                      strings.player.transferFailedTitle,
+                      new UserFacingPlayerError(strings.connect.transferFailed(String(error)), { cause: error }),
+                    );
                   });
                 }}
                 style={({ pressed }) => [styles.playHereButton, pressed && styles.pressed]}

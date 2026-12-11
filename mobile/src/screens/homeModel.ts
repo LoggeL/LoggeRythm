@@ -275,6 +275,12 @@ export function radarSourceArtist(entry: ReleaseRadarEntry): RadarSourceArtist {
   return { name: name ?? null, isPrimary };
 }
 
+/** At most three names plus a count of the rest, so the notice stays one or two lines. */
+export function radarMissingNames(missing: readonly string[]): string {
+  const shown = missing.slice(0, 3).join(', ');
+  return missing.length > 3 ? `${shown} +${missing.length - 3}` : shown;
+}
+
 /**
  * Why a track is in the Release Radar: the watched artist is followed, or was
  * played often enough in the last 90 days. `followed` wins over the play count.

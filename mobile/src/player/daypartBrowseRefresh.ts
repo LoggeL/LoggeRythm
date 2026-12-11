@@ -42,7 +42,7 @@ export interface DaypartBrowseRefreshDeps {
  * Keeps Android Auto's `home:personal:daypart` current: the car tree is only published on demand,
  * so without this the Tagesmix of the morning stays in the car all evening. A timer wakes just after
  * every quarter hour (where any zone's daypart boundary lies) and on foreground; whenever the zone or
- * the local daypart changed since the last check, the mix nodes are republished.
+ * the local daypart differs from the last successful refresh, the mix nodes are republished.
  *
  * Reading the start daypart throws (an unknown device zone is a broken runtime, not a state to
  * limp through). Returns the stop function, which clears the timer and the foreground listener.
@@ -58,11 +58,19 @@ export function startDaypartBrowseRefresh({
     const zone = timeZone();
     return `${zone}|${currentDaypart(now(), zone).id}`;
   };
+  /** The zone and daypart of the last successful refresh. */
   let current = read();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let refreshing = false;
+  let checkAgain = false;
 
   const check = () => {
+    // Never two refreshes at once: a check during one is repeated when it settled.
+    if (refreshing) {
+      checkAgain = true;
+      return;
+    }
     let next: string;
     try {
       next = read();
@@ -71,8 +79,19 @@ export function startDaypartBrowseRefresh({
       return;
     }
     if (next === current) return;
-    current = next;
-    void refresh().catch(onError);
+    const running = refresh();
+    refreshing = true;
+    // `current` moves only on success, so a failed refresh is retried at the next check.
+    void running
+      .then(() => {
+        current = next;
+      }, onError)
+      .finally(() => {
+        refreshing = false;
+        if (!checkAgain || stopped) return;
+        checkAgain = false;
+        check();
+      });
   };
 
   const schedule = () => {

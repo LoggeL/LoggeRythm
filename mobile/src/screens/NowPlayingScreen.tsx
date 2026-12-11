@@ -605,7 +605,7 @@ export default function NowPlayingScreen({ navigation }: Props) {
       {playerError ? (
         <PlayerErrorBanner
           testID="now-playing-player-error"
-          message={playerError}
+          error={playerError}
           onDismiss={clearPlayerError}
           style={styles.playerError}
         />

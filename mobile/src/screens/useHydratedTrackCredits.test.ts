@@ -25,6 +25,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
   },
 }));
 
+vi.mock('../player/nativeAudioCraft', () => ({
+  recordBackgroundDiagnostic: vi.fn(async () => true),
+}));
 vi.mock('../data/repositories', () => ({ musicRepository: {} }));
 vi.mock('../offline/registry', () => ({
   getOfflineSnapshot: () => ({ scope: null }),

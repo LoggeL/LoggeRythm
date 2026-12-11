@@ -42,6 +42,7 @@ import {
   validateMediaItems,
   validateQueuePersistenceState,
 } from './playerState';
+import { reasonCodeOf } from './reasonCode';
 
 export const NATIVE_SNAPSHOT_EVENT = 'LoggeRythmPlayerSnapshot';
 export const NATIVE_PLAYER_EVENT = 'LoggeRythmPlayerEvent';
@@ -251,6 +252,8 @@ interface NativePlayerEventV1 {
   category?: 'network' | 'source' | 'renderer';
   status?: number;
   retryAfterSeconds?: number;
+  errorCode?: number;
+  errorName?: string;
   itemId?: string | null;
   reason?: 'auto' | 'seek' | 'repeat' | 'playlist-changed' | 'unknown';
   requestedLiked?: boolean;
@@ -259,12 +262,20 @@ interface NativePlayerEventV1 {
 class ReconciliationConflictError extends Error {}
 
 export class PlayerNativeCommandError extends Error {
+  /** The native rejection's reason code (`player-operation-failed`, ...); never its message. */
+  readonly nativeCode: string | null;
+
   constructor(
     readonly operation: PlayerOperationName,
     readonly code: CommandRejectedEvent['code'],
+    rejection?: unknown,
   ) {
-    super('Player command could not be applied');
+    const nativeCode = reasonCodeOf((rejection as { code?: unknown } | null | undefined)?.code);
+    super(`Player command could not be applied (${operation}: ${code}${
+      nativeCode === null ? '' : `, native ${nativeCode}`
+    })`);
     this.name = 'PlayerNativeCommandError';
+    this.nativeCode = nativeCode;
   }
 }
 
@@ -1194,10 +1205,11 @@ export class NativeBackedPlayerPort implements PlayerPort {
     if (mediaId !== null) requireMediaId(mediaId, 'notification favorite mediaId');
     try {
       await this.dependencies.nativeModule.setNotificationFavoriteState(mediaId, liked);
-    } catch {
+    } catch (error) {
       throw new PlayerNativeCommandError(
         'setNotificationFavoriteState',
         'native-rejected',
+        error,
       );
     }
   }
@@ -1514,7 +1526,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
         const code: CommandRejectedEvent['code'] = error instanceof ReconciliationConflictError
           ? 'reconciliation-conflict'
           : 'native-rejected';
-        this.rejectCommand(entry, code);
+        this.rejectCommand(entry, code, error);
         return;
       }
       this.settleCommand(entry, result);
@@ -1563,9 +1575,13 @@ export class NativeBackedPlayerPort implements PlayerPort {
     this.recomputeVisible();
   }
 
-  private rejectCommand(entry: PendingCommand, code: CommandRejectedEvent['code']): void {
+  private rejectCommand(
+    entry: PendingCommand,
+    code: CommandRejectedEvent['code'],
+    rejection: unknown,
+  ): void {
     this.removePending(entry);
-    this.recordFailure(entry.logicalName, code);
+    this.recordFailure(entry.logicalName, code, true, rejection);
     this.recomputeVisible();
   }
 
@@ -1639,8 +1655,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
     operation: PlayerOperationName,
     code: CommandRejectedEvent['code'],
     queueForFlush = true,
+    rejection?: unknown,
   ): PlayerNativeCommandError {
-    const failure = new PlayerNativeCommandError(operation, code);
+    const failure = new PlayerNativeCommandError(operation, code, rejection);
     if (queueForFlush) {
       this.failures.push(failure);
       // Bound the flush queue: without a regular flush() consumer a long
@@ -1650,6 +1667,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
     this.dispatch(Event.CommandRejected, {
       command: operation,
       code,
+      ...(failure.nativeCode !== null && { nativeCode: failure.nativeCode }),
       message: 'Player command could not be applied',
     });
     return failure;
@@ -1673,11 +1691,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
         const result = await task();
         onSuccess(result);
         resolveResult();
-      } catch {
+      } catch (error) {
         const failure = this.recordFailure(
           operation,
           'native-rejected',
           queueFailureForFlush,
+          error,
         );
         rejectResult(failure);
       }
@@ -1984,9 +2003,18 @@ export class NativeBackedPlayerPort implements PlayerPort {
         this.recomputeVisible();
         const wait = event.retryAfterSeconds;
         const kind = event.category;
+        const { errorCode, errorName } = event;
+        if (errorCode !== undefined && !Number.isSafeInteger(errorCode)) {
+          throw new TypeError('Native player error code is invalid');
+        }
+        if (errorName !== undefined && typeof errorName !== 'string') {
+          throw new TypeError('Native player error name is invalid');
+        }
         const safe = {
           code: kind === 'network' || kind === 'source' || kind === 'renderer' ? kind : 'unknown' as const,
           message: 'Playback failed',
+          ...(errorCode !== undefined && { errorCode }),
+          ...(errorName !== undefined && { errorName }),
           ...(event.status === 429 && {
             status: 429 as const,
             ...(typeof wait === 'number' && Number.isSafeInteger(wait) && wait > 0 && { retryAfterSeconds: wait }),

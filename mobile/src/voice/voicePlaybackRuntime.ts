@@ -78,7 +78,7 @@ export function attachMediaPlayFromSearchIntake(
     const surfaced =
       error instanceof UserFacingPlayerError
         ? error
-        : new UserFacingPlayerError(strings.voice.invalidIntentPayload);
+        : new UserFacingPlayerError(strings.voice.invalidIntentPayload, { cause: error });
     const spoken = playerFailureMessage(strings.voice.playFromSearchFailed, surfaced);
     reportPlayerError(strings.voice.playFromSearchFailed, surfaced);
     AccessibilityInfo.announceForAccessibility(spoken);

@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -188,6 +189,7 @@ internal object LoggeRythmRemoteVolumeEventBridge {
 @UnstableApi
 internal class LoggeRythmSessionPlayer(
   delegate: ExoPlayer,
+  private val errorText: (PlaybackException) -> String,
   private val onRemoteVolumeChanged: (LoggeRythmRemoteVolumeChangeEvent) -> Unit =
     LoggeRythmRemoteVolumeEventBridge::emit,
 ) : ForwardingPlayer(delegate) {
@@ -201,6 +203,23 @@ internal class LoggeRythmSessionPlayer(
   )
 
   fun remoteVolumeState(): LoggeRythmRemoteVolumeState = remoteState
+
+  private var rawError: PlaybackException? = null
+  private var presentedError: PlaybackException? = null
+
+  /**
+   * Media3 builds the platform `PlaybackState` (what Android Auto renders) from this getter and
+   * copies the exception message into it, also when a listener's `onPlayerError` triggered the
+   * update; that listener argument never reaches the platform session, so it stays untouched.
+   */
+  override fun getPlayerError(): PlaybackException? {
+    val source = super.getPlayerError() ?: return null
+    if (source !== rawError) {
+      presentedError = LoggeRythmPresentedPlaybackException(errorText(source), source)
+      rawError = source
+    }
+    return presentedError
+  }
 
   fun setRemoteVolumeControl(
     active: Boolean,

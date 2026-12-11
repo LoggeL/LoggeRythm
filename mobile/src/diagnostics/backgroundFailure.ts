@@ -1,4 +1,4 @@
-import { recordBackgroundDiagnostic } from '../player/nativeAudioCraft';
+import { recordBackgroundDiagnostic, type BackgroundDiagnosticDetail } from '../player/nativeAudioCraft';
 
 /*
  * Failures of work the listener did not start (car library refreshes at a daypart boundary, after
@@ -22,31 +22,44 @@ export const BACKGROUND_FAILURE_CODES = {
   wrappedImage: 'wrapped-image-failed',
   /** Hörjahr: a story frame could not be rendered (the story shows the error with a retry). */
   wrappedRender: 'wrapped-render-failed',
+  /** A player error banner was shown to the listener (see player/errors.ts). */
+  playerErrorShown: 'player-error-shown',
 } as const;
 
 export type BackgroundFailureCode = (typeof BACKGROUND_FAILURE_CODES)[keyof typeof BACKGROUND_FAILURE_CODES];
 
-/** One line of at most {@link BACKGROUND_DIAGNOSTIC_MESSAGE_MAX} characters naming the error. */
-export function backgroundDiagnosticMessage(error: unknown): string {
-  const raw = error instanceof Error ? `${error.name}: ${error.message}` : `Non-Error thrown: ${String(error)}`;
-  const flat = raw.replace(/\s+/g, ' ').trim();
+/** One line of at most {@link BACKGROUND_DIAGNOSTIC_MESSAGE_MAX} characters. */
+export function boundedDiagnosticText(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length <= BACKGROUND_DIAGNOSTIC_MESSAGE_MAX
     ? flat
     : `${flat.slice(0, BACKGROUND_DIAGNOSTIC_MESSAGE_MAX - 1)}…`;
 }
 
+/** One bounded line naming the error. */
+export function backgroundDiagnosticMessage(error: unknown): string {
+  return boundedDiagnosticText(
+    error instanceof Error ? `${error.name}: ${error.message}` : `Non-Error thrown: ${String(error)}`,
+  );
+}
+
 /**
- * Logs `error` and records it in the diagnostics outbox. Recording is asynchronous; when the native
- * outbox refuses it (or is missing), that second failure is logged loudly next to the first.
+ * Records `detail` in the diagnostics outbox. Recording is asynchronous; when the native outbox
+ * refuses it (or is missing), that failure is logged loudly and never reaches the caller.
  */
-export function reportBackgroundFailure(code: BackgroundFailureCode, context: string, error: unknown): void {
-  console.error(`[LoggeRythm] ${context} failed (${code}):`, error);
+export function recordBackgroundNote(code: BackgroundFailureCode, detail: BackgroundDiagnosticDetail): void {
   void Promise.resolve()
-    .then(() => recordBackgroundDiagnostic(code, { message: backgroundDiagnosticMessage(error) }))
+    .then(() => recordBackgroundDiagnostic(code, detail))
     .catch((recordError: unknown) => {
       console.error(
-        `[LoggeRythm] Recording diagnostic ${code} in the outbox failed; the failure above is only in this log:`,
+        `[LoggeRythm] Recording diagnostic ${code} in the outbox failed; the failure is only in this log:`,
         recordError,
       );
     });
+}
+
+/** Logs `error` and records it in the diagnostics outbox. */
+export function reportBackgroundFailure(code: BackgroundFailureCode, context: string, error: unknown): void {
+  console.error(`[LoggeRythm] ${context} failed (${code}):`, error);
+  recordBackgroundNote(code, { message: backgroundDiagnosticMessage(error) });
 }

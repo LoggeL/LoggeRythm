@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useRadarSnapshot } from './useCatalogSnapshot';
 import type { ReleaseRadarEntry } from '../api/types';
@@ -26,6 +27,7 @@ import {
 } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
+import { spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { catalogFailureMessage } from './catalogFeedback';
 import {
@@ -39,6 +41,7 @@ import {
   formatRadarReleaseDate,
   homeQueueContext,
   joinRadarFacts,
+  radarMissingNames,
 } from './homeModel';
 import { useCatalogPlayback } from './useCatalogPlayback';
 
@@ -166,6 +169,17 @@ export default function RadarScreen(props: RadarScreenProps) {
           <>
             <CatalogRuntimeError id="release-radar-playback" message={runtimeError} />
             <CatalogRuntimeError id="release-radar-seen-state" message={seenStateError} />
+            {radar.missing.length > 0 ? (
+              <AppText
+                testID="release-radar-missing"
+                accessibilityRole="alert"
+                variant="caption"
+                color="danger"
+                style={styles.missing}
+              >
+                {strings.home.radarMissing(radarMissingNames(radar.missing))}
+              </AppText>
+            ) : null}
             <CatalogContentStatus
               id="release-radar"
               hasData
@@ -234,3 +248,7 @@ export default function RadarScreen(props: RadarScreenProps) {
     </TvFocusScope>
   );
 }
+
+const styles = StyleSheet.create({
+  missing: { paddingHorizontal: spacing.md },
+});

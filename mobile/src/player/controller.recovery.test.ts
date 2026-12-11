@@ -70,7 +70,11 @@ vi.mock('../data/repositories', () => ({
 vi.mock('./errors', () => ({
   clearPlayerError: mocks.clearPlayerError,
   reportPlayerError: mocks.reportPlayerError,
-  UserFacingPlayerError: Error,
+  UserFacingPlayerError: class extends Error {
+    constructor(message: string, readonly options?: { facts?: unknown; cause?: unknown }) {
+      super(message);
+    }
+  },
 }));
 vi.mock('./notices', () => ({
   clearPlayerNotice: mocks.clearPlayerNotice,
@@ -515,6 +519,31 @@ describe('native playback recovery integration', () => {
       strings.player.recovery.stoppedTitle,
       expect.objectContaining({ message: expect.stringContaining('Ende der Warteschlange') }),
     );
+  });
+
+  it('hands the Media3 code, probe status and category to the shown error', async () => {
+    mocks.preloadTrack.mockRejectedValueOnce({ status: 404, message: 'missing' });
+
+    await backgroundError({
+      ...playbackError('source', 'bad HTTP status'),
+      errorCode: 2004,
+      errorName: 'ERROR_CODE_IO_BAD_HTTP_STATUS',
+    });
+
+    expect(mocks.reportPlayerError.mock.calls.at(-1)?.[1].options.facts).toEqual({
+      errorCode: 2004,
+      errorName: 'ERROR_CODE_IO_BAD_HTTP_STATUS',
+      status: 404,
+      category: 'source',
+    });
+  });
+
+  it('reports a rate-limited probe as the API status, not as a native playback code', async () => {
+    mocks.preloadTrack.mockRejectedValueOnce({ status: 429, retryAfterSeconds: 5 });
+
+    await backgroundError({ ...playbackError('unknown', 'Playback failed'), errorCode: 2004 });
+
+    expect(mocks.reportPlayerError.mock.calls.at(-1)?.[1].options.facts).toEqual({ status: 429 });
   });
 
   it('does not expose native or backend diagnostics in the localized recovery alert', async () => {

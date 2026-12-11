@@ -9,7 +9,13 @@ import {
 } from './playerOverlays';
 
 const mocks = vi.hoisted(() => ({
-  error: null as string | null,
+  error: null as null | {
+    id: number;
+    headline: string;
+    code: string;
+    detail: string | null;
+    technical: string | null;
+  },
   hasActiveTrack: false,
   bottomInset: 0,
   outputStripHeight: 0,
@@ -30,6 +36,7 @@ vi.mock('react', async (importOriginal) => {
 });
 
 vi.mock('react-native', () => ({
+  ActivityIndicator: 'ActivityIndicator',
   Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
   Text: 'Text',
@@ -46,6 +53,7 @@ vi.mock('../hooks/useBottomInset', () => ({
   useMiniPlayerOutputStripHeight: () => mocks.outputStripHeight,
 }));
 vi.mock('../components/PlayerNoticeBanner', () => ({ default: 'PlayerNoticeBanner' }));
+vi.mock('../components/AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../player/errors', () => ({
   usePlayerError: () => mocks.error,
   clearPlayerError: mocks.clearPlayerError,
@@ -122,7 +130,7 @@ describe('playerOverlays TV & phone clearance', () => {
   });
 
   it('lifts the error banner above the mini player output strip instead of covering the bar', () => {
-    mocks.error = 'Playback failed';
+    mocks.error = { id: 1, headline: 'Playback failed', code: 'P2004', detail: null, technical: null };
     mocks.bottomInset = 12;
     const bottomOf = () =>
       flatStyle(byTestId(PlayerErrorBanner({ hasTabBar: true }), 'player-error-banner').props.style)
@@ -136,13 +144,14 @@ describe('playerOverlays TV & phone clearance', () => {
 
   it('positions PlayerErrorBanner and PlayerNoticeWithoutMiniPlayer cleanly on Android TV', () => {
     mocks.tvEnv = computeTvEnvironment({ width: 960, height: 540 }, true);
-    mocks.error = 'Playback failed';
+    mocks.error = { id: 1, headline: 'Playback failed', code: 'P2004', detail: null, technical: null };
 
     // The shell has no bottom padding on TV, so overlays keep the overscan margin themselves.
     const clearance = mocks.tvEnv.overscan.bottom + spacing.xs;
     const banner = PlayerErrorBanner({ hasTabBar: true });
     expect(flatStyle(byTestId(banner, 'player-error-banner').props.style).bottom).toBe(clearance);
-    const dismiss = byTestId(banner, 'player-error-dismiss');
+    const dismiss = byTestId(banner, 'player-error-banner-dismiss');
+    expect(byTestId(banner, 'player-error-banner-toggle').props.focusable).toBe(true);
     expect(dismiss.props.focusable).toBe(true);
     (dismiss.props.onPress as () => void)();
     expect(mocks.clearPlayerError).toHaveBeenCalledOnce();

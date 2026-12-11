@@ -164,7 +164,7 @@ class LoggeRythmLegacyBrowserInstrumentedTest {
     )
     installPolicyAndTreeOnMain(BrowseTreeSpec(withoutPrivateExtras(libraryTree().root)))
     platformController.transportControls.prepareFromMediaId(LIKED_TRACK_IDS[0], null)
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_refresh_required))
+    awaitErrorMessage(LoggeRythmCarError.LIBRARY_REFRESH_REQUIRED.text(context))
     assertTrue(LoggeRythmPlayerRuntime.queueSources().isEmpty())
     installPolicyAndTreeOnMain()
 
@@ -218,13 +218,13 @@ class LoggeRythmLegacyBrowserInstrumentedTest {
     val missingQuery = "zzz missing"
     platformController.transportControls.prepareFromSearch(missingQuery, null)
     awaitErrorMessage(
-      context.getString(R.string.loggerythm_player_car_error_search_no_match, missingQuery),
+      LoggeRythmCarError.SEARCH_NO_MATCH.text(context, missingQuery),
     )
     awaitQueue(ROADTRIP_TRACK_IDS, currentId = ROADTRIP_TRACK_IDS[0])
 
     // Caller URIs are never accepted, even from the app's own platform controller.
     platformController.transportControls.prepareFromUri(Uri.parse(ATTACKER_URL), null)
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_unsupported))
+    awaitErrorMessage(LoggeRythmCarError.UNSUPPORTED_REQUEST.text(context))
     awaitQueue(ROADTRIP_TRACK_IDS, currentId = ROADTRIP_TRACK_IDS[0])
     assertTrue(LoggeRythmPlayerRuntime.queueSources().none { it.url == ATTACKER_URL })
 
@@ -251,7 +251,7 @@ class LoggeRythmLegacyBrowserInstrumentedTest {
     // Logout: the car root reports the sign-in action instead of stale or empty content.
     clearPersistedStateOnMain()
     assertNull(loadChildren(LoggeRythmPlayerRuntime.BROWSE_ROOT_ID))
-    awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_signed_out))
+    awaitErrorMessage(LoggeRythmCarError.SIGNED_OUT.text(context))
   }
 
   @Test
@@ -312,7 +312,7 @@ class LoggeRythmLegacyBrowserInstrumentedTest {
       val failedClaim = claimFavoriteEventOnMain(expectedTrackId = "1000", expectedLiked = true)
       failFavoriteEventOnMain(failedClaim.first, failedClaim.second)
       awaitFavoriteCustomAction(platformController, expectedLiked = false)
-      awaitErrorMessage(context.getString(R.string.loggerythm_player_car_error_favorite_failed))
+      awaitErrorMessage(LoggeRythmCarError.FAVORITE_UPDATE_FAILED.text(context))
 
       // --- Scenario 2: Paused playback (Like + Unlike) ---
       platformController.transportControls.pause()

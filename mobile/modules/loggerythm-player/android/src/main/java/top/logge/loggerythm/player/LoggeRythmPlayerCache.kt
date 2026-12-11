@@ -243,7 +243,10 @@ public object LoggeRythmRollingCacheBridge {
 }
 
 @UnstableApi
-internal class LoggeRythmPlayerCache(context: Context) : LoggeRythmCacheServiceControl {
+internal class LoggeRythmPlayerCache(
+  context: Context,
+  onPreloadFailed: (Throwable) -> Unit,
+) : LoggeRythmCacheServiceControl {
   private val appContext = context.applicationContext
   private val mainHandler = Handler(Looper.getMainLooper())
   private val ownsProcessSlot = ACTIVE_OWNER.compareAndSet(false, true)
@@ -261,7 +264,7 @@ internal class LoggeRythmPlayerCache(context: Context) : LoggeRythmCacheServiceC
   private val secureUpstreamFactory = LoggeRythmSecureDataSourceFactory(appContext)
   private val cacheDataSourceFactory = cache?.let(::configuredCacheDataSourceFactory)
   private val preloader = cacheDataSourceFactory?.let { factory ->
-    LoggeRythmNextItemPreloader(executor, factory)
+    LoggeRythmNextItemPreloader(executor, factory, onPreloadFailed)
   }
   private val closed = AtomicBoolean(false)
 

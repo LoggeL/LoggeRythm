@@ -11,6 +11,7 @@ import {
   decodeAlbumSummaries,
   decodeArtistDetail,
   decodeAuthProviders,
+  decodeCatalogState,
   decodePasskeyCeremony,
   decodePasskeys,
   decodeCachedTrackIds,
@@ -1251,5 +1252,21 @@ describe('Release Radar decoder', () => {
     },
   ])('rejects $label', ({ payload, message }) => {
     expect(() => decodeReleaseRadar(payload)).toThrow(message);
+  });
+});
+
+describe('decodeCatalogState', () => {
+  const base = { state: 'ready', completed: 1, total: 1, items: [], error: null, updated_at: null };
+
+  it('keeps the names of sources the server could not load', () => {
+    expect(decodeCatalogState({ ...base, missing: ['Artist 8'] }, () => []).missing).toEqual(['Artist 8']);
+  });
+
+  it('reads a server without the field as complete', () => {
+    expect(decodeCatalogState(base, () => []).missing).toEqual([]);
+  });
+
+  it('rejects a malformed list', () => {
+    expect(() => decodeCatalogState({ ...base, missing: 'Artist 8' }, () => [])).toThrow('CatalogState.missing');
   });
 });

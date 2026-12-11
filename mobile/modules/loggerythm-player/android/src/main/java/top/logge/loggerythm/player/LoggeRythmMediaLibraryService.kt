@@ -731,9 +731,17 @@ class LoggeRythmMediaLibraryService :
     }
   }
 
+  private val errorDiagnostics = LoggeRythmErrorDiagnostics(
+    record = { code, detail -> diagnostics.record(LoggeRythmDiagnosticsKind.BACKGROUND, code, detail) },
+  )
+
+  private val errorDiagnosticsListener = object : Player.Listener {
+    override fun onPlayerError(error: PlaybackException) = errorDiagnostics.playbackError(error)
+  }
+
   override fun onCreate() {
     super.onCreate()
-    playerCache = LoggeRythmPlayerCache(this)
+    playerCache = LoggeRythmPlayerCache(this, errorDiagnostics::nextItemPreloadFailed)
     val mediaSourceFactory = DefaultMediaSourceFactory(playerCache.playbackDataSourceFactory())
       .setLoadErrorHandlingPolicy(LoggeRythmStreamLoadPolicy)
     val audioAttributes = AudioAttributes.Builder()
@@ -757,8 +765,9 @@ class LoggeRythmMediaLibraryService :
       .build()
     player.setAudioSessionId(audioSessionId)
     player.addListener(preloadListener)
+    player.addListener(errorDiagnosticsListener)
     player.addAnalyticsListener(audioSessionAnalyticsListener)
-    sessionPlayer = LoggeRythmSessionPlayer(player)
+    sessionPlayer = LoggeRythmSessionPlayer(player, errorText = { playbackErrorText(resources, it) })
     visualizerController = LoggeRythmAudioVisualizerController(this)
     syncAudioSessionId(player.audioSessionId)
     // Equalizer/bass boost remembered per output route; applies on its own, without JS.
@@ -1105,6 +1114,7 @@ class LoggeRythmMediaLibraryService :
 
   private fun reportCarFavoriteUpdateFailed() {
     if (serviceDestroyed || !::librarySession.isInitialized) return
+    errorDiagnostics.carErrorShown(LoggeRythmCarError.FAVORITE_UPDATE_FAILED)
     val sessionError = carSessionError(LoggeRythmCarError.FAVORITE_UPDATE_FAILED, null)
     val platformMirror = librarySession.mediaNotificationControllerInfo
     if (platformMirror != null) {
@@ -1267,14 +1277,8 @@ class LoggeRythmMediaLibraryService :
     else -> rootUnavailable() ?: LoggeRythmCarError.SESSION_NOT_READY
   }
 
-  private fun carSessionError(error: LoggeRythmCarError, argument: String?): SessionError {
-    val message = if (argument == null) {
-      getString(error.messageRes)
-    } else {
-      getString(error.messageRes, argument.take(MAX_ERROR_ARGUMENT_LENGTH))
-    }
-    return SessionError(error.sessionErrorCode, message, carResolutionExtras(error))
-  }
+  private fun carSessionError(error: LoggeRythmCarError, argument: String?): SessionError =
+    SessionError(error.sessionErrorCode, error.text(this, argument), carResolutionExtras(error))
 
   private fun carResolutionExtras(error: LoggeRythmCarError): Bundle = Bundle().apply {
     if (error.offersOpenApp) {
@@ -1307,6 +1311,7 @@ class LoggeRythmMediaLibraryService :
   ) {
     val legacy = controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION
     if (!legacy && controllerProfile(session, controller) == RemoteControllerProfile.INTERNAL) return
+    errorDiagnostics.carErrorShown(error)
     // Media3 already replicates an authentication LibraryResult to legacy hosts persistently.
     if (
       fromLibraryResult &&
@@ -3172,7 +3177,6 @@ class LoggeRythmMediaLibraryService :
   private companion object {
     const val TAG = "LoggeRythmMediaService"
     const val ALARM_START_TIMEOUT_MS = 30_000L
-    const val MAX_ERROR_ARGUMENT_LENGTH = 80
 
     /** Stable machine code only; never a message that could carry a URL or credential. */
     fun diagnosticCode(error: Throwable): String = when (error) {

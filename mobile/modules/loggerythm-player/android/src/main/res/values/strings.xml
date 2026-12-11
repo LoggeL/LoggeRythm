@@ -1,23 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Car-facing media errors published through Media3 (Android Auto / Automotive OS). Keep them
-     short, actionable, and free of account, URL, or diagnostic details. -->
+<!-- Car-facing media errors published through Media3 (Android Auto / Automotive OS). One compact
+     line each, actionable, free of account, URL, or diagnostic details. Native code appends the
+     stable short code (car: LoggeRythmCarError.shortCode; playback: P + Media3 error code). -->
 <resources>
     <string name="loggerythm_player_car_action_open_app">Open LoggeRythm</string>
-    <string name="loggerythm_player_car_error_signed_out">Open LoggeRythm on your phone and sign in to use your library in the car.</string>
-    <string name="loggerythm_player_car_error_restore_failed">LoggeRythm couldn\'t reload your library on this phone. Open the app on your phone, then try again.</string>
-    <string name="loggerythm_player_car_error_library_empty">Your library is empty or still loading. Open LoggeRythm on your phone to refresh it.</string>
-    <string name="loggerythm_player_car_error_list_unavailable">This list is no longer available. Go back and open it again.</string>
-    <string name="loggerythm_player_car_error_item_unavailable">This song is no longer in your library. Go back and choose another one.</string>
-    <string name="loggerythm_player_car_error_search_no_match">Nothing in your LoggeRythm library matches “%1$s”.</string>
-    <string name="loggerythm_player_car_error_nothing_to_play">There\'s nothing to play yet. Open LoggeRythm on your phone to load your library.</string>
-    <string name="loggerythm_player_car_error_controls_not_ready">Car playback isn\'t set up yet. Open LoggeRythm on your phone once, then try again.</string>
-    <string name="loggerythm_player_car_error_not_ready">LoggeRythm is still loading. Try again in a moment.</string>
-    <string name="loggerythm_player_car_error_busy">LoggeRythm is busy. Try again in a moment.</string>
-    <string name="loggerythm_player_car_error_unsupported">LoggeRythm can\'t play this request. Choose something from your library instead.</string>
-    <string name="loggerythm_player_car_error_refresh_required">Open LoggeRythm on your phone once to update your car library, then try again.</string>
-    <string name="loggerythm_player_car_error_favorite_unavailable">Favorites aren\'t loaded yet. Open LoggeRythm on your phone once, then try again.</string>
-    <string name="loggerythm_player_car_error_favorite_failed">Couldn\'t update your favorites. Check your connection and try again.</string>
-    <string name="loggerythm_player_car_error_search_network_error">Couldn\'t search LoggeRythm right now. Check your connection and try again.</string>
+    <string name="loggerythm_player_car_error_signed_out">Sign in on your phone in LoggeRythm</string>
+    <string name="loggerythm_player_car_error_restore_failed">Reload failed. Open LoggeRythm on your phone</string>
+    <string name="loggerythm_player_car_error_library_empty">Library empty. Open LoggeRythm on your phone</string>
+    <string name="loggerythm_player_car_error_list_unavailable">List gone. Go back and open it again</string>
+    <string name="loggerythm_player_car_error_item_unavailable">Song gone. Go back and pick another</string>
+    <string name="loggerythm_player_car_error_search_no_match">No match for “%1$s”</string>
+    <string name="loggerythm_player_car_error_nothing_to_play">Nothing to play. Open LoggeRythm on your phone</string>
+    <string name="loggerythm_player_car_error_controls_not_ready">Open LoggeRythm on your phone once, then retry</string>
+    <string name="loggerythm_player_car_error_not_ready">Still loading. Try again in a moment</string>
+    <string name="loggerythm_player_car_error_busy">Busy. Try again in a moment</string>
+    <string name="loggerythm_player_car_error_unsupported">Can\'t play that. Pick from your library</string>
+    <string name="loggerythm_player_car_error_refresh_required">Open LoggeRythm on your phone to refresh car library</string>
+    <string name="loggerythm_player_car_error_favorite_unavailable">Favorites not loaded. Open LoggeRythm on phone</string>
+    <string name="loggerythm_player_car_error_favorite_failed">Favorite not saved. Check connection, retry</string>
+    <string name="loggerythm_player_car_error_search_network_error">Search failed. Check connection and retry</string>
+    <string name="loggerythm_player_playback_error">Playback: %1$s · P%2$d</string>
+    <string name="loggerythm_player_playback_origin_status">%1$s (HTTP %2$d)</string>
+    <string name="loggerythm_player_playback_origin_network">Network</string>
+    <string name="loggerythm_player_playback_origin_server">Server</string>
+    <string name="loggerythm_player_playback_origin_source">Source</string>
+    <string name="loggerythm_player_playback_origin_file">File</string>
+    <string name="loggerythm_player_playback_origin_format">Format</string>
+    <string name="loggerythm_player_playback_origin_decoder">Decoder</string>
+    <string name="loggerythm_player_playback_origin_audio_output">Audio output</string>
+    <string name="loggerythm_player_playback_origin_drm">DRM</string>
+    <string name="loggerythm_player_playback_origin_player">Player</string>
     <string name="loggerythm_widget_name">LoggeRythm Now Playing</string>
     <string name="loggerythm_widget_description">Control playback and like tracks right from your home screen.</string>
     <string name="loggerythm_widget_empty_title">Nothing playing</string>

@@ -55,10 +55,18 @@ export interface TrackQueueEntryActions {
   moveNext: (() => void) | null;
 }
 
+/** What failed, next to the localized message: a short headline and the original error. */
+export interface TrackActionFailure {
+  headline: string;
+  cause: unknown;
+}
+
+export type TrackActionErrorHandler = (message: string, failure: TrackActionFailure) => void;
+
 export interface TrackActionRequest {
   requestId: number;
   track: Track;
-  onError: (message: string) => void;
+  onError: TrackActionErrorHandler;
   authorizedRemove?: AuthorizedTrackRemoval;
   openVisualizer?: () => void;
   queueEntry?: TrackQueueEntryActions;
@@ -145,7 +153,7 @@ export function trackHideActionIds(track: Track): TrackHideAction[] {
 
 export function showTrackActions(
   track: Track,
-  onError: (message: string) => void,
+  onError: TrackActionErrorHandler,
   options: TrackActionOptions = {},
 ): void {
   const authorizedRemove = options.authorizedRemove;
@@ -328,7 +336,8 @@ export async function runTrackQueueAction(
     return true;
   } catch (error) {
     try {
-      request.onError(trackActionFailureMessage(action, error));
+      const message = trackActionFailureMessage(action, error);
+      request.onError(message, { headline: message, cause: error });
     } catch {
       // A presentation callback must never hide the action sheet's recoverable state.
     }
@@ -365,7 +374,7 @@ export async function runAuthorizedTrackRemoval(
     if (!requestIsActive(request)) return { status: 'stale' };
     const message = trackActionFailureMessage('remove', error);
     try {
-      request.onError(message);
+      request.onError(message, { headline: message, cause: error });
     } catch {
       // The sheet still receives the returned error even if its caller unmounted.
     }

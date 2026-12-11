@@ -366,14 +366,20 @@ internal object LoggeRythmPlayerRuntime {
     }
     fun downloads(root: BrowseNodeSpec) = root.children.find { it.id == "library:downloads" }
     if (downloads(previous.root) != downloads(index.root)) return installBrowseTree(index.copy(invalidate = null))
-    val oldFolders = previous.root.children.flatMap { it.children }.associateBy { it.id }
+    fun withDescendants(node: BrowseNodeSpec): Sequence<BrowseNodeSpec> =
+      sequenceOf(node) + node.children.asSequence().flatMap(::withDescendants)
+    val oldFolders = previous.root.children.asSequence().flatMap { it.children.asSequence() }
+      .flatMap(::withDescendants).associateBy { it.id }
+    fun keepLoaded(folder: BrowseNodeSpec): BrowseNodeSpec {
+      // The index ships a playlist folder with its playlists; those are what the car loads.
+      if (folder.children.isNotEmpty()) return folder.copy(children = folder.children.map(::keepLoaded))
+      val old = oldFolders[folder.id]
+      return if (folder.id.startsWith("catalog:") && old != null &&
+          index.invalidate?.let(folder.id::startsWith) != true &&
+          old.copy(children = emptyList()) == folder) old else folder
+    }
     val categories = index.root.children.map { category ->
-      category.copy(children = category.children.map { folder ->
-        val old = oldFolders[folder.id]
-        if (folder.id.startsWith("catalog:") && old != null &&
-            index.invalidate?.let(folder.id::startsWith) != true &&
-            old.copy(children = emptyList()) == folder) old else folder
-      })
+      category.copy(children = category.children.map(::keepLoaded))
     }
     return installBrowseTree(index.copy(root = index.root.copy(children = categories), invalidate = null))
   }

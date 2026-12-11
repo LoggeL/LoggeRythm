@@ -295,6 +295,9 @@ export interface PlaybackErrorEvent {
   code: PlaybackErrorCode;
   status?: 429;
   retryAfterSeconds?: number;
+  /** Media3 `PlaybackException.errorCode` and its constant name. */
+  errorCode?: number;
+  errorName?: string;
   /** Redacted, stable copy only. Native error details never cross this boundary. */
   message: string;
 }
@@ -314,6 +317,8 @@ export interface CommandRejectedEvent {
     | 'unsupported-native-command'
     | 'reconciliation-conflict'
     | 'source-unavailable';
+  /** Reason code of the native rejection, when it gave a well-formed one. */
+  nativeCode?: string;
   /** Deliberately generic: native exceptions can contain URLs or request headers. */
   message: 'Player command could not be applied';
 }

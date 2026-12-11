@@ -132,7 +132,7 @@ describe('attachMediaPlayFromSearchIntake', () => {
     mocks.onError!(new Error('corrupt json'));
     expect(mocks.reportPlayerError).toHaveBeenCalledWith(
       strings.voice.playFromSearchFailed,
-      new UserFacingPlayerError(strings.voice.invalidIntentPayload),
+      new UserFacingPlayerError(strings.voice.invalidIntentPayload, { cause: new Error('corrupt json') }),
     );
   });
 });

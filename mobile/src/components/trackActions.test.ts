@@ -176,8 +176,11 @@ describe('track action sheet contract', () => {
 
     await expect(runTrackQueueAction(request, 'add-to-queue')).resolves.toBe(false);
 
-    expect(onError).toHaveBeenCalledWith(strings.trackActions.addToQueueFailed);
-    expect(onError).not.toHaveBeenCalledWith(expect.stringContaining('native queue rejected mutation'));
+    expect(onError).toHaveBeenCalledWith(strings.trackActions.addToQueueFailed, {
+      headline: strings.trackActions.addToQueueFailed,
+      cause: new Error('native queue rejected mutation'),
+    });
+    expect(onError.mock.calls[0][0]).not.toContain('native queue rejected mutation');
     expect(mocks.announce).not.toHaveBeenCalled();
     expect(getTrackActionRequest()?.requestId).toBe(request.requestId);
   });
@@ -421,8 +424,11 @@ describe('track action sheet contract', () => {
       message: expected,
     });
 
-    expect(onError).toHaveBeenCalledWith(expected);
-    expect(onError).not.toHaveBeenCalledWith(expect.stringContaining('server rejected removal'));
+    expect(onError).toHaveBeenCalledWith(expected, {
+      headline: expected,
+      cause: new Error('server rejected removal'),
+    });
+    expect(onError.mock.calls[0][0]).not.toContain('server rejected removal');
     expect(getTrackActionRequest()).toBe(request);
     expect(mocks.announce).not.toHaveBeenCalled();
   });

@@ -82,9 +82,45 @@ describe('daypart browse refresh', () => {
     vi.setSystemTime(new Date('2026-12-04T16:30:00Z'));
     foreground();
     expect(refresh).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
 
     zone.value = 'America/New_York';
     foreground();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('retries a failed refresh at the next check within the same daypart, until one succeeds', async () => {
+    vi.setSystemTime(new Date('2026-12-04T15:59:00Z'));
+    const { refresh, onError, stop } = setup();
+    refresh.mockRejectedValueOnce(new Error('503'));
+
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(onError).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('never runs two refreshes at once and rechecks after the running one settled', async () => {
+    vi.setSystemTime(new Date('2026-12-04T10:00:00Z'));
+    const { refresh, foreground, zone, stop } = setup();
+    let finish: () => void = () => undefined;
+    refresh.mockImplementationOnce(() => new Promise<undefined>((resolve) => {
+      finish = () => resolve(undefined);
+    }));
+
+    zone.value = 'America/New_York';
+    foreground();
+    foreground();
+    zone.value = 'Asia/Kolkata';
+    foreground();
+    expect(refresh).toHaveBeenCalledOnce();
+
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
     expect(refresh).toHaveBeenCalledTimes(2);
     stop();
   });

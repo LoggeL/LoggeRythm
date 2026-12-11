@@ -1,5 +1,6 @@
 package top.logge.loggerythm.player
 
+import android.content.Context
 import android.os.Bundle
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
@@ -60,106 +61,145 @@ internal object LoggeRythmSessionLookupPolicy {
 @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 internal enum class LoggeRythmCarError(
   val code: String,
+  /** Shown after the car text so a report names its origin; never reused or renumbered. */
+  val shortCode: String,
   val sessionErrorCode: Int,
   val messageRes: Int,
   val offersOpenApp: Boolean,
 ) {
   SIGNED_OUT(
     "car-library-signed-out",
+    "C01",
     SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,
     R.string.loggerythm_player_car_error_signed_out,
     offersOpenApp = true,
   ),
   RESTORE_FAILED(
     "car-library-restore-failed",
+    "C02",
     SessionError.ERROR_SESSION_SETUP_REQUIRED,
     R.string.loggerythm_player_car_error_restore_failed,
     offersOpenApp = true,
   ),
   LIBRARY_EMPTY(
     "car-library-empty",
+    "C03",
     SessionError.ERROR_SESSION_SETUP_REQUIRED,
     R.string.loggerythm_player_car_error_library_empty,
     offersOpenApp = true,
   ),
   LIBRARY_REFRESH_REQUIRED(
     "car-library-refresh-required",
+    "C04",
     SessionError.ERROR_SESSION_SETUP_REQUIRED,
     R.string.loggerythm_player_car_error_refresh_required,
     offersOpenApp = true,
   ),
   LIST_UNAVAILABLE(
     "car-list-unavailable",
+    "C05",
     SessionError.ERROR_BAD_VALUE,
     R.string.loggerythm_player_car_error_list_unavailable,
     offersOpenApp = false,
   ),
   MEDIA_ITEM_UNAVAILABLE(
     "media-item-not-available",
+    "C06",
     SessionError.ERROR_BAD_VALUE,
     R.string.loggerythm_player_car_error_item_unavailable,
     offersOpenApp = false,
   ),
   SEARCH_NO_MATCH(
     "car-search-no-match",
+    "C07",
     SessionError.ERROR_BAD_VALUE,
     R.string.loggerythm_player_car_error_search_no_match,
     offersOpenApp = false,
   ),
   NOTHING_TO_PLAY(
     "car-nothing-to-play",
+    "C08",
     SessionError.ERROR_SESSION_SETUP_REQUIRED,
     R.string.loggerythm_player_car_error_nothing_to_play,
     offersOpenApp = true,
   ),
   CONTROLS_NOT_READY(
     "car-controls-not-configured",
+    "C09",
     SessionError.ERROR_SESSION_SETUP_REQUIRED,
     R.string.loggerythm_player_car_error_controls_not_ready,
     offersOpenApp = true,
   ),
   SESSION_NOT_READY(
     "player-session-not-ready",
+    "C10",
     SessionError.ERROR_INVALID_STATE,
     R.string.loggerythm_player_car_error_not_ready,
     offersOpenApp = false,
   ),
   CACHE_CLEARING(
     "player-cache-clearing",
+    "C11",
     SessionError.ERROR_INVALID_STATE,
     R.string.loggerythm_player_car_error_busy,
     offersOpenApp = false,
   ),
   QUEUE_COMMIT_ACTIVE(
     "playback-event-queue-commit-active",
+    "C12",
     SessionError.ERROR_INVALID_STATE,
     R.string.loggerythm_player_car_error_busy,
     offersOpenApp = false,
   ),
   UNSUPPORTED_REQUEST(
     "car-request-unsupported",
+    "C13",
     SessionError.ERROR_NOT_SUPPORTED,
     R.string.loggerythm_player_car_error_unsupported,
     offersOpenApp = false,
   ),
   FAVORITE_UNAVAILABLE(
     "car-favorite-unavailable",
+    "C14",
     SessionError.ERROR_INVALID_STATE,
     R.string.loggerythm_player_car_error_favorite_unavailable,
     offersOpenApp = true,
   ),
   FAVORITE_UPDATE_FAILED(
     "car-favorite-update-failed",
+    "C15",
     SessionError.ERROR_IO,
     R.string.loggerythm_player_car_error_favorite_failed,
     offersOpenApp = false,
   ),
   SEARCH_NETWORK_ERROR(
     "car-search-network-error",
+    "C16",
     SessionError.ERROR_IO,
     R.string.loggerythm_player_car_error_search_network_error,
     offersOpenApp = false,
   ),
+  ;
+
+  /** The one line shown in the car: what to do, then [shortCode]. */
+  fun text(context: Context, argument: String? = null): String {
+    val message = if (argument == null) {
+      context.getString(messageRes)
+    } else {
+      val shown = if (argument.length <= MAX_ARGUMENT_LENGTH) {
+        argument
+      } else {
+        argument.take(MAX_ARGUMENT_LENGTH - 1) + "…"
+      }
+      context.getString(messageRes, shown)
+    }
+    return "$message · $shortCode"
+  }
+
+  companion object {
+    /** Keeps a spoken query from pushing the short code off the car screen. */
+    const val MAX_ARGUMENT_LENGTH = 30
+  }
 }
 
 /**

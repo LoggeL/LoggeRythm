@@ -49,6 +49,54 @@ class LoggeRythmPlayerRuntimeBrowseTest {
   }
 
   @Test
+  fun mixInvalidationDropsLoadedMixFoldersAndKeepsTheOtherLoadedFolders() {
+    val catalog = BrowseCatalogSession(binding, "session=one")
+    val weekly = container("catalog:mix:weekly", "Weekly")
+    val chill = container("catalog:mix:chill", "Chill")
+    val radar = container("catalog:radar", "Radar")
+    fun index(invalidate: String? = null) = tree(container("library:home", "Home", listOf(weekly, chill, radar)))
+      .copy(catalog = catalog, invalidate = invalidate)
+    fun loaded(folder: BrowseNodeSpec) =
+      folder.copy(children = listOf(playable("${folder.id}:1", "Loaded", "/${folder.title}", "session=one")))
+    LoggeRythmPlayerRuntime.installBrowseTree(
+      tree(container("library:home", "Home", listOf(loaded(weekly), loaded(chill), loaded(radar))))
+        .copy(catalog = catalog),
+    )
+    fun childCounts(installed: RuntimeBrowseTree) =
+      listOf(weekly, chill, radar).map { installed.nodes.getValue(it.id).childIds.size }
+
+    // An unrelated index update keeps what the car already opened.
+    assertEquals(listOf(1, 1, 1), childCounts(LoggeRythmPlayerRuntime.installBrowseIndex(index())))
+    assertEquals(
+      listOf(0, 0, 1),
+      childCounts(LoggeRythmPlayerRuntime.installBrowseIndex(index("catalog:mix:"))),
+    )
+    assertNull(LoggeRythmPlayerRuntime.persistedBrowseTree()?.invalidate)
+  }
+
+  @Test
+  fun playlistsInsidePlaylistFoldersKeepTheirLoadedTracksAcrossIndexUpdates() {
+    val catalog = BrowseCatalogSession(binding, "session=one")
+    val filed = container("catalog:playlist:5", "Filed")
+    fun index(playlist: BrowseNodeSpec, invalidate: String? = null) = tree(
+      container(
+        "library:playlists", "Playlists",
+        listOf(container("playlist-folder:1", "Folder", listOf(playlist))),
+      ),
+    ).copy(catalog = catalog, invalidate = invalidate)
+    LoggeRythmPlayerRuntime.installBrowseTree(
+      index(filed.copy(children = listOf(playable("catalog:playlist:5:1", "Loaded", "/loaded", "session=one")))),
+    )
+    fun loadedTracks(installed: RuntimeBrowseTree) = installed.nodes.getValue(filed.id).childIds.size
+
+    assertEquals(1, loadedTracks(LoggeRythmPlayerRuntime.installBrowseIndex(index(filed))))
+    assertEquals(
+      0,
+      loadedTracks(LoggeRythmPlayerRuntime.installBrowseIndex(index(filed, "catalog:playlist:"))),
+    )
+  }
+
+  @Test
   fun selectionBuildsOrderedPlayableDirectSiblingsAndExactIndex() {
     val first = playable("track:first", "First", "/first", "session=one")
     val nested = container(

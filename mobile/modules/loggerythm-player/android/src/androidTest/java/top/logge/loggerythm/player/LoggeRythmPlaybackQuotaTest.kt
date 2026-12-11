@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -108,6 +109,9 @@ class LoggeRythmPlaybackQuotaTest {
         val liveError = player!!.playerError!!
         assertEquals(liveError.timestampMs, reported!!.timestampMs)
         assertEquals(90L, liveError.httpRateLimit()!!.retryAfterSeconds())
+        // What a car shows: origin, HTTP status and stable code, never the raw message.
+        val shown = playbackErrorText(context.resources, liveError)
+        assertTrue(shown, shown.endsWith(" (HTTP 429) · P${liveError.errorCode}"))
         controls.setMediaItem(cachedItem)
         controls.prepare()
         applyPlayerCommand(controls, PlayerCommand.Play)

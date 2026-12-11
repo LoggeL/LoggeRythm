@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Track } from '../../../api/types';
 import { useEffectivePlayback, useEffectiveQueueSlot } from '../../../connect/effectivePlaybackState';
 import { posterStrings } from '../../../localization/posterStrings';
-import { reportPlayerError } from '../../../player/errors';
+import { reportPlayerError, UserFacingPlayerError } from '../../../player/errors';
 import { mediaItemToTrack } from '../../../player/mediaItem';
 import Player, { Event } from '../../../player/player';
 import { nextQueueIndex } from '../../../screens/posterModel';
@@ -12,7 +12,7 @@ const NIGHT_KEY = 'player:poster-night';
 
 function reportNightFailure(cause: unknown): void {
   const reason = cause instanceof Error ? cause.message : String(cause);
-  reportPlayerError(posterStrings.nightPreferenceFailed(reason), cause);
+  reportPlayerError(posterStrings.nightPreferenceFailed, new UserFacingPlayerError(reason, { cause }));
 }
 
 /** "Licht aus" is remembered on this device. */

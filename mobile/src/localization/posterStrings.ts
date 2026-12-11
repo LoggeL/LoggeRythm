@@ -17,7 +17,7 @@ export interface PosterStrings {
   wordsFailed: string;
   retry: string;
   countIn: (beat: number) => string;
-  nightPreferenceFailed: (reason: string) => string;
+  nightPreferenceFailed: string;
 }
 
 const catalogs: Readonly<Record<AppLocale, PosterStrings>> = {
@@ -37,7 +37,7 @@ const catalogs: Readonly<Record<AppLocale, PosterStrings>> = {
     wordsFailed: 'Wortzeiten fehlgeschlagen, Grund unter „Text“',
     retry: 'Erneut versuchen',
     countIn: (beat) => `Einsatz in ${beat}`,
-    nightPreferenceFailed: (reason) => `Die Licht-Einstellung ließ sich nicht speichern oder lesen: ${reason}`,
+    nightPreferenceFailed: 'Licht-Einstellung fehlgeschlagen',
   },
   en: {
     tabs: { playing: 'Poster', lyrics: 'Lyrics', queue: 'Up next', similar: 'Similar' },
@@ -55,7 +55,7 @@ const catalogs: Readonly<Record<AppLocale, PosterStrings>> = {
     wordsFailed: 'Word timing failed, see “Lyrics” for the reason',
     retry: 'Try again',
     countIn: (beat) => `Entry in ${beat}`,
-    nightPreferenceFailed: (reason) => `The light setting could not be saved or read: ${reason}`,
+    nightPreferenceFailed: 'Light setting failed',
   },
 };
 

@@ -49,6 +49,15 @@ internal class LoggeRythmPreloadGenerationState {
       ticket.queueGeneration == queueGeneration &&
       ticket.operationGeneration == operationGeneration
 
+  /**
+   * Runs one preload. Cancelling also makes [cache] throw, so only the failure of a preload that
+   * is still wanted goes to [onFailure].
+   */
+  fun runPreload(ticket: LoggeRythmPreloadTicket, cache: () -> Unit, onFailure: (Throwable) -> Unit) {
+    if (!isCurrent(ticket)) return
+    runCatching(cache).onFailure { if (isCurrent(ticket)) onFailure(it) }
+  }
+
   @Synchronized
   fun boundedProgress(ticket: LoggeRythmPreloadTicket, bytesCached: Long): Long? =
     if (isCurrent(ticket)) bytesCached.coerceIn(0L, MAX_PRELOAD_BYTES) else null
@@ -62,6 +71,7 @@ internal class LoggeRythmPreloadGenerationState {
 internal class LoggeRythmNextItemPreloader(
   private val executor: ExecutorService,
   private val cacheDataSourceFactory: CacheDataSource.Factory,
+  private val onFailure: (Throwable) -> Unit,
 ) {
   private val lock = Any()
   private val generationState = LoggeRythmPreloadGenerationState()
@@ -97,8 +107,7 @@ internal class LoggeRythmNextItemPreloader(
       writer = nextWriter
       future = try {
         executor.submit {
-          if (!generationState.isCurrent(ticket)) return@submit
-          runCatching { nextWriter.cache() }
+          generationState.runPreload(ticket, nextWriter::cache, onFailure)
           synchronized(lock) {
             if (writer === nextWriter) {
               writer = null
@@ -106,8 +115,9 @@ internal class LoggeRythmNextItemPreloader(
             }
           }
         }
-      } catch (_: Exception) {
+      } catch (error: Exception) {
         writer = null
+        onFailure(error)
         null
       }
     }

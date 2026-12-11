@@ -767,7 +767,9 @@ export function decodeCatalogState<T>(value: unknown, decodeItems: (items: unkno
   if ((state === 'ready' && items === null) || (state === 'failed' && !error)) {
     throw new Error(`Incomplete catalog response for state ${state}`);
   }
-  return { state, items, error,
+  // Servers from before this field never send an incomplete catalog.
+  const missing = source.missing === undefined ? [] : array(source.missing, 'CatalogState.missing', string);
+  return { state, items, missing, error,
     completed: nonNegativeInteger(source.completed, 'CatalogState.completed'),
     total: nonNegativeInteger(source.total, 'CatalogState.total'),
     updated_at: nullableString(source.updated_at, 'CatalogState.updated_at'),

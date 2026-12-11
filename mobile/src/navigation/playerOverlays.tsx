@@ -1,17 +1,13 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MINI_PLAYER_HEIGHT, TAB_BAR_HEIGHT } from '../components/MiniPlayer';
+import { PlayerErrorBanner as PlayerErrorCard } from '../components/player/PlayerErrorBanner';
 import PlayerNoticeBanner from '../components/PlayerNoticeBanner';
-import {
-  createFocusRingController,
-  FocusRingOverlay,
-} from '../components/ui/PressableScale';
-import { strings } from '../localization';
 import { useHasEffectiveActiveTrack } from '../connect/effectivePlaybackState';
 import { useMiniPlayerOutputStripHeight } from '../hooks/useBottomInset';
 import { clearPlayerError, usePlayerError } from '../player/errors';
-import { colors, elevation, metrics, opacity, radii, spacing, typography } from '../theme';
+import { elevation, spacing } from '../theme';
 import { useTvEnvironment } from '../tv';
 
 export interface PlayerOverlayBottomOffsetInput {
@@ -48,7 +44,6 @@ export function PlayerErrorBanner({ hasTabBar = true }: { hasTabBar?: boolean })
   const error = usePlayerError();
   const insets = useSafeAreaInsets();
   const tv = useTvEnvironment();
-  const [dismissFocus] = useState(createFocusRingController);
   const outputStripHeight = useMiniPlayerOutputStripHeight();
   if (!error) return null;
   const bottom = playerOverlayBottomOffset({
@@ -59,29 +54,12 @@ export function PlayerErrorBanner({ hasTabBar = true }: { hasTabBar?: boolean })
     outputStripHeight,
   });
   return (
-    <View
+    <PlayerErrorCard
       testID="player-error-banner"
-      focusable={false}
+      error={error}
+      onDismiss={clearPlayerError}
       style={[styles.errorBanner, { bottom }]}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
-    >
-      <Text style={styles.errorText} numberOfLines={3}>{error}</Text>
-      <Pressable
-        testID="player-error-dismiss"
-        accessibilityRole="button"
-        accessibilityLabel={strings.player.playerErrorDismiss}
-        focusable
-        onFocus={() => dismissFocus.setFocused(true)}
-        onBlur={() => dismissFocus.setFocused(false)}
-        onPress={clearPlayerError}
-        hitSlop={8}
-        style={({ pressed }) => [styles.dismissButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.dismiss}>{strings.common.dismiss}</Text>
-        <FocusRingOverlay controller={dismissFocus} borderRadius={radii.md} />
-      </Pressable>
-    </View>
+    />
   );
 }
 
@@ -108,26 +86,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.sm,
     right: spacing.sm,
-    borderRadius: radii.panel,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerSubtle,
-    paddingVertical: spacing.xs,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.xs,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
     zIndex: 3,
     ...elevation.floating,
   },
-  errorText: { ...typography.callout, color: colors.textPrimary, flex: 1 },
-  dismissButton: {
-    minHeight: metrics.minimumTouchTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.md,
-  },
-  dismiss: { ...typography.label, color: colors.textPrimary },
-  pressed: { opacity: opacity.pressed },
 });

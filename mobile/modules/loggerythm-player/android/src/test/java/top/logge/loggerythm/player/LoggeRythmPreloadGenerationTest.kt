@@ -1,5 +1,6 @@
 package top.logge.loggerythm.player
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LoggeRythmPreloadGenerationTest {
+  @Test
+  fun reportsFailuresOfWantedPreloadsButNotTheThrowOfACancelledOne() {
+    val state = LoggeRythmPreloadGenerationState()
+    state.onQueueGenerationChanged(1)
+    val failures = mutableListOf<Throwable>()
+    val broken = IOException("broken")
+
+    val wanted = requireNotNull(state.newTicket(1, "https://music.example.test/1"))
+    state.runPreload(wanted, { throw broken }, failures::add)
+    assertEquals(listOf<Throwable>(broken), failures)
+
+    val cancelled = requireNotNull(state.newTicket(1, "https://music.example.test/2"))
+    state.runPreload(cancelled, { state.cancel(); throw IOException("cancelled") }, failures::add)
+    state.runPreload(cancelled, { throw AssertionError("a stale ticket must not run") }, failures::add)
+    assertEquals(listOf<Throwable>(broken), failures)
+  }
+
   @Test
   fun ticketsAreBoundToTheExactQueueAndOperationGeneration() {
     val state = LoggeRythmPreloadGenerationState()

@@ -33,7 +33,12 @@ import { musicRepository } from '../data/repositories';
 import { withTrackLiked } from '../data/trackLikes';
 import { strings } from '../localization';
 import { offlineUriForTrack } from '../offline/registry';
-import { clearPlayerError, reportPlayerError, UserFacingPlayerError } from './errors';
+import {
+  clearPlayerError,
+  reportPlayerError,
+  UserFacingPlayerError,
+  type PlayerErrorFacts,
+} from './errors';
 import {
   PlaybackEventDrainer,
   trackFromPlaybackEventMetadata,
@@ -1751,15 +1756,24 @@ function pauseAfterRecoveryFailure(): string {
   }
 }
 
-function pauseForRateLimit(target: RecoveryTarget, error: unknown): void {
+/** What native reported about the failure; the shown error code comes from it. */
+function playbackErrorFacts(event: PlaybackErrorEvent): PlayerErrorFacts {
+  return { errorCode: event.errorCode, errorName: event.errorName, status: event.status };
+}
+
+function pauseForRateLimit(target: RecoveryTarget, error: unknown, facts: PlayerErrorFacts): void {
   const pauseFailure = pauseAfterRecoveryFailure();
   const message = strings.player.recovery.rateLimited(target.track.title, rateLimitRetryAfterSeconds(error));
-  reportPlayerError(strings.player.recovery.stoppedTitle, new UserFacingPlayerError(message + pauseFailure));
+  reportPlayerError(
+    strings.player.recovery.stoppedTitle,
+    new UserFacingPlayerError(message + pauseFailure, { facts }),
+  );
 }
 
 function finishExhaustedRecovery(
   target: RecoveryTarget,
   category: PlaybackFailureCategory,
+  facts: PlayerErrorFacts,
 ): void {
   const activeIndex = activeTargetIndex(target);
   if (activeIndex === null) return;
@@ -1768,12 +1782,16 @@ function finishExhaustedRecovery(
   const attempts = recoveryBudget.totalAttempts;
   const attemptLabel = strings.player.recovery.attempts(attempts);
   const reason = strings.player.recovery.explanations[category];
+  const origin = { facts: { ...facts, category } };
 
   if (category === 'session') {
     const pauseFailure = pauseAfterRecoveryFailure();
     reportPlayerError(
       strings.player.recovery.stoppedTitle,
-      new UserFacingPlayerError(`${strings.player.recovery.sessionExpired(target.track.title)}${pauseFailure}`),
+      new UserFacingPlayerError(
+        `${strings.player.recovery.sessionExpired(target.track.title)}${pauseFailure}`,
+        origin,
+      ),
     );
     return;
   }
@@ -1783,14 +1801,20 @@ function finishExhaustedRecovery(
       Player.skipToNext();
       reportPlayerError(
         strings.player.recovery.skippedTitle,
-        new UserFacingPlayerError(strings.player.recovery.skipped(target.track.title, attemptLabel, reason)),
+        new UserFacingPlayerError(
+          strings.player.recovery.skipped(target.track.title, attemptLabel, reason),
+          origin,
+        ),
       );
       return;
     } catch {
       const pauseFailure = pauseAfterRecoveryFailure();
       reportPlayerError(
         strings.player.recovery.stoppedTitle,
-        new UserFacingPlayerError(`${strings.player.recovery.skipFailed(target.track.title, attemptLabel)}${pauseFailure}`),
+        new UserFacingPlayerError(
+          `${strings.player.recovery.skipFailed(target.track.title, attemptLabel)}${pauseFailure}`,
+          origin,
+        ),
       );
       return;
     }
@@ -1806,6 +1830,7 @@ function finishExhaustedRecovery(
         reason,
         policy.exhaustionAction === 'skip',
       )}${pauseFailure}`,
+      origin,
     ),
   );
 }
@@ -1820,12 +1845,15 @@ async function performPlaybackRecovery(
     const pauseFailure = pauseAfterRecoveryFailure();
     reportPlayerError(
       strings.player.recovery.stoppedTitle,
-      new UserFacingPlayerError(`${strings.player.recovery.noActiveTrack}${pauseFailure}`),
+      new UserFacingPlayerError(`${strings.player.recovery.noActiveTrack}${pauseFailure}`, {
+        facts: { ...playbackErrorFacts(event), category: classifyPlaybackFailure(event) },
+      }),
     );
     return;
   }
 
   let category = classifyPlaybackFailure(event);
+  let facts = playbackErrorFacts(event);
   const startedAt = Date.now();
 
   if (target.explicitDownload) {
@@ -1835,25 +1863,25 @@ async function performPlaybackRecovery(
     // message and skip/stop policy remain deterministic.
     const decision = nextRecoveryAttempt(recoveryBudget, 'source');
     recoveryBudget = decision.state;
-    finishExhaustedRecovery(target, 'source');
+    finishExhaustedRecovery(target, 'source', facts);
     return;
   }
 
   if (httpStatusOf(event) === 429) {
-    pauseForRateLimit(target, event);
+    pauseForRateLimit(target, event, { ...facts, status: 429 });
     return;
   }
   const quality = getAudioQualityPreference();
   for (;;) {
     if (Date.now() - startedAt >= totalBudgetMs) {
-      finishExhaustedRecovery(target, category);
+      finishExhaustedRecovery(target, category, facts);
       return;
     }
     const previousBudget = recoveryBudget;
     const decision = nextRecoveryAttempt(previousBudget, category);
     recoveryBudget = decision.state;
     if (!decision.allowed) {
-      finishExhaustedRecovery(target, category);
+      finishExhaustedRecovery(target, category, facts);
       return;
     }
 
@@ -1861,7 +1889,7 @@ async function performPlaybackRecovery(
     if (activeTargetIndex(target) === null) return;
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
     if (remainingMs <= 0) {
-      finishExhaustedRecovery(target, category);
+      finishExhaustedRecovery(target, category, facts);
       return;
     }
 
@@ -1872,7 +1900,7 @@ async function performPlaybackRecovery(
       });
       if (activeTargetIndex(target) === null) return;
       if (Date.now() - startedAt >= totalBudgetMs) {
-        finishExhaustedRecovery(target, category);
+        finishExhaustedRecovery(target, category, facts);
         return;
       }
 
@@ -1893,11 +1921,14 @@ async function performPlaybackRecovery(
       return;
     } catch (error) {
       if (activeTargetIndex(target) === null) return;
-      if (httpStatusOf(error) === 429) {
+      const probeStatus = httpStatusOf(error);
+      if (probeStatus === 429) {
         recoveryBudget = previousBudget;
-        pauseForRateLimit(target, error);
+        // The API refused the probe, so the shown code is its HTTP status.
+        pauseForRateLimit(target, error, { status: 429 });
         return;
       }
+      if (probeStatus !== null) facts = { ...facts, status: probeStatus };
       const preciseCategory = classifyPlaybackFailure(event, error);
       recoveryBudget = reclassifyRecoveryAttempt(recoveryBudget, category, preciseCategory);
       category = preciseCategory;
@@ -1908,7 +1939,7 @@ async function performPlaybackRecovery(
         recoveryBudget.attemptsByCategory[category] >= policy.maxAttempts ||
         recoveryBudget.totalAttempts >= MAX_TOTAL_RECOVERY_ATTEMPTS
       ) {
-        finishExhaustedRecovery(target, category);
+        finishExhaustedRecovery(target, category, facts);
         return;
       }
     }
@@ -1923,11 +1954,11 @@ function requestPlaybackRecovery(
 ): Promise<void> {
   if (recoveryInFlight !== null) return recoveryInFlight;
 
-  const attempt = performPlaybackRecovery(event, requestTimeoutMs, totalBudgetMs).catch(() => {
+  const attempt = performPlaybackRecovery(event, requestTimeoutMs, totalBudgetMs).catch((cause: unknown) => {
     const pauseFailure = pauseAfterRecoveryFailure();
     reportPlayerError(
       strings.player.recovery.failedTitle,
-      new UserFacingPlayerError(`${strings.player.recovery.unexpected}${pauseFailure}`),
+      new UserFacingPlayerError(`${strings.player.recovery.unexpected}${pauseFailure}`, { cause }),
     );
   });
   recoveryInFlight = attempt;
@@ -1978,7 +2009,9 @@ export function installPlaybackListeners(): void {
   Player.addEventListener(Event.CommandRejected, (event) => {
     reportPlayerError(
       strings.player.commandRejectedTitle,
-      new UserFacingPlayerError(`${event.command}: ${event.code}`),
+      new UserFacingPlayerError(`${event.command}: ${event.code}`, {
+        facts: { nativeCode: event.nativeCode ?? event.code },
+      }),
     );
   });
   listenersInstalled = true;

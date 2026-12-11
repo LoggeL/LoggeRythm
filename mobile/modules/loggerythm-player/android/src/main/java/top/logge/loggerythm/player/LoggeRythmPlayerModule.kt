@@ -362,6 +362,8 @@ class LoggeRythmPlayerModule(
         put("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         put("type", "error")
         put("code", "player-error")
+        put("errorCode", error.errorCode)
+        put("errorName", error.errorCodeName)
         // Only send stable categories. Native messages can contain the request URL.
         when (error.errorCode) {
           PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,

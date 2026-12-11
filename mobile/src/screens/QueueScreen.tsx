@@ -36,7 +36,7 @@ import { QueueSaveSheets } from '../components/player/QueueSaveSheets';
 import { queueTracksToSave } from '../components/player/queueSaveModel';
 import { queueSaveStrings } from '../localization/queueSaveStrings';
 import type { Track } from '../api/types';
-import { showTrackActions } from '../components/trackActions';
+import { showTrackActions, type TrackActionFailure } from '../components/trackActions';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import { PartyNotice } from '../components/party/PartyParts';
 import { useActiveConnectSnapshot } from '../connect/activeConnect';
@@ -52,7 +52,13 @@ import { musicQueries } from '../data';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { triggerHaptic } from '../hooks/useHaptics';
 import { isContextShuffleEnabled } from '../player/controller';
-import { clearPlayerError, reportPlayerError, usePlayerError } from '../player/errors';
+import {
+  clearPlayerError,
+  reportPlayerError,
+  usePlayerError,
+  UserFacingPlayerError,
+  type PlayerErrorReport,
+} from '../player/errors';
 import type { RootStackParams } from '../navigation';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 import { getActiveLocale, strings } from '../localization';
@@ -202,7 +208,7 @@ export function QueueSurfaceGlobalFeedback({
   playerError,
 }: {
   embedded: boolean;
-  playerError: string | null;
+  playerError: PlayerErrorReport | null;
 }) {
   if (embedded) return null;
   return (
@@ -210,7 +216,7 @@ export function QueueSurfaceGlobalFeedback({
       {playerError !== null ? (
         <PlayerErrorBanner
           testID="queue-error"
-          message={playerError}
+          error={playerError}
           onDismiss={clearPlayerError}
           style={styles.errorBanner}
         />
@@ -364,8 +370,8 @@ export function QueueSurfaceTools({
 const keyExtractor = (entry: IndexedQueueRow<QueueSnapshotRow>) => entry.row.stableId;
 
 /** A track action opened from a queue row failed: the message is already localized. */
-function reportTrackActionFailure(message: string): void {
-  reportPlayerError(message, new Error(message));
+function reportTrackActionFailure(message: string, { headline, cause }: TrackActionFailure): void {
+  reportPlayerError(headline, new UserFacingPlayerError(message, { cause }));
 }
 /**
  * The end of the queue says what follows it, so the switch into track radio
@@ -634,7 +640,8 @@ export function QueueSurface({
       AccessibilityInfo.announceForAccessibility(announcement);
     } catch (cause) {
       refreshQueue();
-      reportPlayerError(context, cause);
+      // `context` names the track; it is detail, so the headline and its diagnostics record do not.
+      reportPlayerError(strings.queue.changeFailed, new UserFacingPlayerError(context, { cause }));
     } finally {
       mutationLock.current = false;
       setMutationPending(false);

@@ -439,11 +439,16 @@ export default function TrackActionsHost() {
     hiddenFeedback !== null && hiddenFeedback.requestId === requestId ? hiddenFeedback : null;
 
   // Both an inline sheet error and the opener's onError: never swallowed.
-  const reportHiddenFailure = (actionRequest: NonNullable<typeof request>, message: string) => {
+  const reportHiddenFailure = (
+    actionRequest: NonNullable<typeof request>,
+    headline: string,
+    error: unknown,
+  ) => {
+    const message = `${headline} (${errorDetail(error)})`;
     if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
       setRuntimeError(message);
     }
-    actionRequest.onError(message);
+    actionRequest.onError(message, { headline, cause: error });
   };
 
   // Background refetch of the hidden list and recommendations after a stored
@@ -453,10 +458,7 @@ export default function TrackActionsHost() {
     scope: string,
   ) => {
     void invalidateAfterHiddenChange(queryClient, scope).catch((error: unknown) => {
-      reportHiddenFailure(
-        actionRequest,
-        `${hiddenStrings.actions.refreshFailed} (${errorDetail(error)})`,
-      );
+      reportHiddenFailure(actionRequest, hiddenStrings.actions.refreshFailed, error);
     });
     // The car's inlined mixes follow too; its own failures go to diagnostics.
     void refreshAutoBrowseAfterHiddenChange();
@@ -474,10 +476,7 @@ export default function TrackActionsHost() {
         ? hiddenTrackTarget(actionRequest.track)
         : hiddenArtistTarget(actionRequest.track);
     } catch (error) {
-      reportHiddenFailure(
-        actionRequest,
-        `${hiddenStrings.actions.hideFailed} (${errorDetail(error)})`,
-      );
+      reportHiddenFailure(actionRequest, hiddenStrings.actions.hideFailed, error);
       return;
     }
     setRuntimeError(null);
@@ -487,11 +486,11 @@ export default function TrackActionsHost() {
         // Skip and confirm as soon as the server stored the hide; Home, radio
         // and suggestions refetch in the background instead of holding both.
         refreshAfterHiddenChange(actionRequest, scopeAtStart);
-        let skipFailure: string | null = null;
+        let skipFailure: { error: unknown } | null = null;
         try {
           skipHiddenActiveRecommendation(actionRequest.track, target);
         } catch (error) {
-          skipFailure = `${hiddenStrings.actions.skipFailed} (${errorDetail(error)})`;
+          skipFailure = { error };
         }
         if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
           setHiddenFeedback({ requestId: actionRequest.requestId, target });
@@ -503,13 +502,12 @@ export default function TrackActionsHost() {
             ? hiddenStrings.actions.trackHidden
             : hiddenStrings.actions.artistHidden(target.title),
         );
-        if (skipFailure !== null) reportHiddenFailure(actionRequest, skipFailure);
+        if (skipFailure !== null) {
+          reportHiddenFailure(actionRequest, hiddenStrings.actions.skipFailed, skipFailure.error);
+        }
       })
       .catch((error: unknown) => {
-        reportHiddenFailure(
-          actionRequest,
-          `${hiddenStrings.actions.hideFailed} (${errorDetail(error)})`,
-        );
+        reportHiddenFailure(actionRequest, hiddenStrings.actions.hideFailed, error);
       })
       .finally(() => {
         setPendingAction((current) =>
@@ -541,10 +539,7 @@ export default function TrackActionsHost() {
         AccessibilityInfo.announceForAccessibility(hiddenStrings.actions.restored(target.title));
       })
       .catch((error: unknown) => {
-        reportHiddenFailure(
-          actionRequest,
-          `${hiddenStrings.actions.undoFailed} (${errorDetail(error)})`,
-        );
+        reportHiddenFailure(actionRequest, hiddenStrings.actions.undoFailed, error);
       })
       .finally(() => {
         setPendingAction((current) =>

@@ -15,6 +15,7 @@ import {
   homeRecentShelf,
   joinRadarFacts,
   playableHomeShelves,
+  radarMissingNames,
   radarSourceArtist,
   recentCatalogRoutes,
   testIdSegment,
@@ -386,5 +387,12 @@ describe('home model', () => {
         }),
       ),
     ).toEqual({ album: null, artist: null });
+  });
+});
+
+describe('radarMissingNames', () => {
+  it('names up to three artists and counts the rest', () => {
+    expect(radarMissingNames(['A', 'B'])).toBe('A, B');
+    expect(radarMissingNames(['A', 'B', 'C', 'D', 'E'])).toBe('A, B, C +2');
   });
 });

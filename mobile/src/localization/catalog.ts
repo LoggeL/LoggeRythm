@@ -208,6 +208,8 @@ export interface StringCatalog {
     radarEmpty: string;
     radarNewCount: (count: number) => string;
     radarNewTrack: string;
+    /** Compact notice while some watched artists could not be loaded. */
+    radarMissing: (names: string) => string;
     /** The rule that fills the radar, stated once in the Radar hero. */
     radarRule: string;
     /** Why one track is in the radar: the bounded line under its row. */
@@ -600,6 +602,9 @@ export interface StringCatalog {
     startFailedTitle: string;
     startFailedMessage: string;
     playerErrorDismiss: string;
+    playerErrorShowDetails: string;
+    playerErrorHideDetails: string;
+    transferFailedTitle: string;
     autoLibraryFailed: string;
     autoLibraryRefreshFailedMessage: string;
     autoLibraryReadyLog: string;
@@ -978,6 +983,8 @@ export interface StringCatalog {
     clearUpcoming: string;
     clearUpcomingHint: string;
     clearUpcomingFailed: string;
+    /** Short error headline; the specific action is in the detail. */
+    changeFailed: string;
     shuffleEnabled: string;
     orderRestored: string;
     clearedUpcoming: (count: number) => string;
@@ -1672,6 +1679,7 @@ export const de: StringCatalog = {
     radarEmpty: 'Folge Artists oder höre mehr, dann füllt sich dein Radar.',
     radarNewCount: (count) => `${count} neu`,
     radarNewTrack: 'Neu',
+    radarMissing: (names) => `Von Deezer nicht geladen: ${names}`,
     radarRule:
       'Neue Releases von Künstler:innen, denen du folgst oder die du in den letzten 90 Tagen mindestens zweimal gehört hast.',
     radarReason: {
@@ -2081,6 +2089,9 @@ export const de: StringCatalog = {
     startFailedTitle: 'Audiowiedergabe konnte nicht gestartet werden',
     startFailedMessage: 'Die Audiowiedergabe konnte nicht vorbereitet werden. Versuche es erneut.',
     playerErrorDismiss: 'Player-Fehler schließen',
+    playerErrorShowDetails: 'Details anzeigen',
+    playerErrorHideDetails: 'Details ausblenden',
+    transferFailedTitle: 'Übertragung fehlgeschlagen',
     autoLibraryFailed: 'Android-Auto-Mediathek konnte nicht geladen werden',
     autoLibraryRefreshFailedMessage:
       'Die Wiedergabe bleibt verfügbar. Ziehe die Mediathek zum erneuten Laden nach unten.',
@@ -2105,40 +2116,34 @@ export const de: StringCatalog = {
     bookkeepingFailedMessage:
       'Wiedergabe und Warteschlange bleiben verfügbar. Hörverlauf oder Radio konnten nicht aktualisiert werden.',
     trackCreditsFailed: 'Mitwirkende des Titels konnten nicht geladen werden.',
-    commandRejectedTitle:
-      'Die Änderung an der Warteschlange konnte nicht angewendet werden',
+    commandRejectedTitle: 'Player-Befehl fehlgeschlagen',
     recovery: {
       stoppedTitle: 'Wiedergabe angehalten',
       skippedTitle: 'Titel übersprungen',
-      failedTitle: 'Wiederherstellung der Wiedergabe fehlgeschlagen',
-      attempts: (count) =>
-        count === 1 ? '1 Wiederherstellungsversuch' : `${count} Wiederherstellungsversuchen`,
+      failedTitle: 'Wiederherstellung fehlgeschlagen',
+      attempts: (count) => (count === 1 ? '1 Versuch' : `${count} Versuchen`),
       explanations: {
-        network: 'das Netzwerk nicht verfügbar blieb oder die Anfrage ablief',
-        session: 'die Anmeldesitzung abgelaufen ist',
-        authorization: 'der Server den Zugriff auf diesen Titel verweigert hat',
-        source: 'die Titelquelle fehlte oder den angeforderten Bereich abgelehnt hat',
-        backend: 'der Server den vollständigen Titel nicht bereitstellen konnte',
-        renderer: 'das Gerät diesen Titel nicht dekodieren oder wiedergeben konnte',
-        unknown: 'der Wiedergabefehler nicht sicher eingeordnet werden konnte',
+        network: 'Netzwerk weg oder Zeitüberschreitung',
+        session: 'Anmeldung abgelaufen',
+        authorization: 'Server verweigert den Zugriff',
+        source: 'Titelquelle fehlt',
+        backend: 'Server kann den Titel nicht liefern',
+        renderer: 'Gerät kann den Titel nicht abspielen',
+        unknown: 'Ursache unbekannt',
       },
-      sessionExpired: (title) =>
-        `Deine Sitzung ist beim Laden von „${title}“ abgelaufen. Melde dich erneut an. Die Warteschlange wurde beibehalten.`,
+      sessionExpired: (title) => `„${title}“: Sitzung abgelaufen. Neu anmelden. Warteschlange beibehalten.`,
       rateLimited: (title, seconds) =>
-        `Deezer begrenzt gerade die Anfragen für „${title}“. ${seconds === null ? 'Versuche es gleich noch einmal.' : `Versuche es in ${seconds} ${seconds === 1 ? 'Sekunde' : 'Sekunden'} noch einmal.`} Heruntergeladene Titel kannst du weiter abspielen.`,
-      skipped: (title, attempts, reason) =>
-        `„${title}“ wurde nach ${attempts} übersprungen, weil ${reason}.`,
+        `„${title}“: Deezer drosselt Anfragen. ${seconds === null ? 'Gleich noch einmal versuchen.' : `In ${seconds} s noch einmal versuchen.`} Downloads laufen weiter.`,
+      skipped: (title, attempts, reason) => `„${title}“ nach ${attempts} übersprungen: ${reason}.`,
       skipFailed: (title, attempts) =>
-        `„${title}“ konnte nach ${attempts} nicht sicher übersprungen werden. Die Wiedergabe wurde angehalten und die Warteschlange beibehalten.`,
+        `„${title}“ nach ${attempts} nicht überspringbar. Angehalten, Warteschlange beibehalten.`,
       stopped: (title, attempts, reason, atQueueEnd) =>
-        `„${title}“ konnte nach ${attempts} nicht wiederhergestellt werden, weil ${reason}.${
-          atQueueEnd ? ' Der Titel befindet sich am Ende der Warteschlange.' : ''
-        } Die Wiedergabe wurde angehalten und die Warteschlange beibehalten.`,
-      noActiveTrack:
-        'Der native Player ist ohne aktiven Titel ausgefallen. Die Wiedergabe wurde angehalten.',
-      unexpected:
-        'Bei der Wiederherstellung ist ein unerwarteter Fehler aufgetreten. Die Wiedergabe wurde angehalten und die Warteschlange beibehalten.',
-      pauseFailed: 'Der native Player konnte zusätzlich nicht angehalten werden.',
+        `„${title}“ nach ${attempts} nicht abspielbar: ${reason}.${
+          atQueueEnd ? ' Ende der Warteschlange.' : ''
+        } Angehalten, Warteschlange beibehalten.`,
+      noActiveTrack: 'Player-Fehler ohne aktiven Titel. Angehalten.',
+      unexpected: 'Unerwarteter Fehler bei der Wiederherstellung. Angehalten, Warteschlange beibehalten.',
+      pauseFailed: 'Anhalten schlug auch fehl.',
     },
     openNowPlaying: (title, artist) => `Aktuelle Wiedergabe öffnen: ${title} von ${artist}`,
     openQueue: 'Warteschlange öffnen',
@@ -2471,6 +2476,7 @@ export const de: StringCatalog = {
     clearUpcoming: 'Nächste löschen',
     clearUpcomingHint: 'Entfernt alle Titel nach dem aktuell wiedergegebenen Titel',
     clearUpcomingFailed: 'Die nächsten Titel konnten nicht gelöscht werden',
+    changeFailed: 'Warteschlange nicht geändert',
     shuffleEnabled: 'Die Kontexttitel wurden gemischt. Manuell eingereihte Titel bleiben vorne.',
     orderRestored: 'Die ursprüngliche Reihenfolge der Kontexttitel wurde wiederhergestellt.',
     clearedUpcoming: (count) =>
@@ -3136,6 +3142,7 @@ export const en: StringCatalog = {
     radarEmpty: 'Follow artists or listen more to fill your radar.',
     radarNewCount: (count) => `${count} new`,
     radarNewTrack: 'New',
+    radarMissing: (names) => `Not loaded from Deezer: ${names}`,
     radarRule:
       'New releases from artists you follow or have played at least twice in the last 90 days.',
     radarReason: {
@@ -3507,7 +3514,10 @@ export const en: StringCatalog = {
   player: {
     preparing: 'Preparing native audio…', startFailedTitle: 'Audio player couldn’t start',
     startFailedMessage: 'The audio player could not be prepared. Please retry.',
-    playerErrorDismiss: 'Dismiss player error', autoLibraryFailed: 'Android Auto library failed to load',
+    playerErrorDismiss: 'Dismiss player error',
+    playerErrorShowDetails: 'Show details',
+    playerErrorHideDetails: 'Hide details',
+    transferFailedTitle: 'Transfer failed', autoLibraryFailed: 'Android Auto library failed to load',
     autoLibraryRefreshFailedMessage:
       'Playback remains available. Pull down in Library to retry loading the Android Auto library.',
     autoLibraryReadyLog: '[LoggeRythm] Android Auto library ready',
@@ -3528,37 +3538,34 @@ export const en: StringCatalog = {
     bookkeepingFailedMessage:
       'Playback and the queue remain available. Listening history or radio could not be updated.',
     trackCreditsFailed: 'Could not load the track credits.',
-    commandRejectedTitle: 'The queue change could not be applied',
+    commandRejectedTitle: 'Player command failed',
     recovery: {
       stoppedTitle: 'Playback stopped',
       skippedTitle: 'Track skipped',
-      failedTitle: 'Playback recovery failed',
-      attempts: (count) => `${count} recovery ${count === 1 ? 'attempt' : 'attempts'}`,
+      failedTitle: 'Recovery failed',
+      attempts: (count) => `${count} ${count === 1 ? 'attempt' : 'attempts'}`,
       explanations: {
-        network: 'the network stayed unavailable or timed out',
-        session: 'the authenticated session expired',
-        authorization: 'the server refused access to this track',
-        source: 'the track source was missing or rejected the requested range',
-        backend: 'the backend could not materialize the full track',
-        renderer: 'the device could not decode or render this track',
-        unknown: 'the playback failure could not be classified safely',
+        network: 'network down or timed out',
+        session: 'session expired',
+        authorization: 'server refused access',
+        source: 'track source missing',
+        backend: 'server could not provide the track',
+        renderer: 'device cannot play this track',
+        unknown: 'cause unknown',
       },
-      sessionExpired: (title) =>
-        `Your session expired while loading “${title}”. Sign in again. The queue was preserved.`,
+      sessionExpired: (title) => `“${title}”: session expired. Sign in again. Queue preserved.`,
       rateLimited: (title, seconds) =>
-        `Deezer is limiting requests for “${title}”. ${seconds === null ? 'Try again shortly.' : `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`} You can still play downloaded tracks.`,
-      skipped: (title, attempts, reason) =>
-        `“${title}” was skipped after ${attempts} because ${reason}.`,
+        `“${title}”: Deezer is limiting requests. ${seconds === null ? 'Try again shortly.' : `Try again in ${seconds} s.`} Downloads still play.`,
+      skipped: (title, attempts, reason) => `Skipped “${title}” after ${attempts}: ${reason}.`,
       skipFailed: (title, attempts) =>
-        `“${title}” could not be skipped safely after ${attempts}. Playback stopped and the queue was preserved.`,
+        `Could not skip “${title}” after ${attempts}. Stopped, queue preserved.`,
       stopped: (title, attempts, reason, atQueueEnd) =>
-        `“${title}” could not recover after ${attempts} because ${reason}.${
-          atQueueEnd ? ' The track is at the queue end.' : ''
-        } Playback stopped and the queue was preserved.`,
-      noActiveTrack: 'The native player failed without an active track. Playback stopped.',
-      unexpected:
-        'Playback recovery encountered an unexpected error. Playback stopped and the queue was preserved.',
-      pauseFailed: 'The native player also could not be paused.',
+        `“${title}” failed after ${attempts}: ${reason}.${
+          atQueueEnd ? ' End of queue.' : ''
+        } Stopped, queue preserved.`,
+      noActiveTrack: 'Player failed with no active track. Stopped.',
+      unexpected: 'Unexpected error during recovery. Stopped, queue preserved.',
+      pauseFailed: 'Pausing failed as well.',
     },
     openNowPlaying: (title, artist) => `Open Now Playing for ${title} by ${artist}`,
     openQueue: 'Open queue', closeNowPlaying: 'Close Now Playing', nothingPlaying: 'Nothing playing.',
@@ -3848,6 +3855,7 @@ export const en: StringCatalog = {
     clearUpcoming: 'Clear upcoming',
     clearUpcomingHint: 'Removes every track after the currently playing track',
     clearUpcomingFailed: 'Clearing upcoming tracks failed', manualPriority: 'MANUALLY QUEUED',
+    changeFailed: 'Queue not changed',
     shuffleEnabled: 'Context tracks shuffled. Manually queued tracks remain first.',
     orderRestored: 'Original context order restored.',
     clearedUpcoming: (count) => `${count} upcoming ${count === 1 ? 'track was' : 'tracks were'} cleared.`,

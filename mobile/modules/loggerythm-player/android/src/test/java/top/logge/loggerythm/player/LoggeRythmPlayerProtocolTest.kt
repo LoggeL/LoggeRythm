@@ -131,6 +131,17 @@ class LoggeRythmPlayerProtocolTest {
   }
 
   @Test
+  fun acceptsExactlyTheBrowseInvalidationPrefixesJsSends() {
+    fun tree(invalidate: String) = """{"root":{"id":"root","title":"Root"},"invalidate":"$invalidate"}"""
+    listOf("catalog:", "catalog:playlist:", "catalog:radar", "catalog:mix:").forEach { prefix ->
+      assertEquals(prefix, protocol.parseBrowseTree(tree(prefix)).invalidate)
+    }
+    listOf("", "catalog:mix:weekly", "catalog:mood:", "library:").forEach { prefix ->
+      assertCode("browse-invalidation-invalid") { protocol.parseBrowseTree(tree(prefix)) }
+    }
+  }
+
+  @Test
   fun parsesBrowseMetadataButRejectsSameAppQueueExtras() {
     val tree = protocol.parseBrowseTree(
       """{

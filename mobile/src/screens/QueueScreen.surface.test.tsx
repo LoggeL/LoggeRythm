@@ -17,6 +17,10 @@ vi.mock('react', async (importOriginal) => {
     ...actual,
     default: actual,
     useMemo: <T,>(factory: () => T): T => factory(),
+    useState: <T,>(initial: T | (() => T)) => [
+      typeof initial === 'function' ? (initial as () => T)() : initial,
+      vi.fn(),
+    ],
   };
 });
 
@@ -332,7 +336,7 @@ describe('Queue surface standalone and embedded contracts', () => {
   it('keeps standalone global errors/notices and suppresses both for an embedded owner', () => {
     const standalone = QueueSurfaceGlobalFeedback({
       embedded: false,
-      playerError: 'Safe player error',
+      playerError: { id: 1, headline: 'Safe player error', code: 'P2004', detail: null, technical: null },
     });
 
     expect(byTestId(standalone, 'queue-error')?.props).toMatchObject({
@@ -341,6 +345,9 @@ describe('Queue surface standalone and embedded contracts', () => {
     });
     expect(elements(standalone).some((element) => element.type === 'PlayerNoticeBanner'))
       .toBe(true);
-    expect(QueueSurfaceGlobalFeedback({ embedded: true, playerError: 'Duplicate' })).toBeNull();
+    expect(QueueSurfaceGlobalFeedback({
+      embedded: true,
+      playerError: { id: 2, headline: 'Duplicate', code: 'P2004', detail: null, technical: null },
+    })).toBeNull();
   });
 });

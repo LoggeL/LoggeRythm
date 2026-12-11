@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "c0fc719b699d8c3bc2b550de8052d9fcc3ba79d5fda4528a75300c0e774eeb11" as const;
+export const GENERATED_OPENAPI_SHA256 = "ff0e9b1957cd4c5b57ab90b9d886197607ebd5c9c3977b785cff3c546550d4e8" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -316,6 +316,7 @@ export interface CatalogState_AlbumSummary_Wire {
   completed: number;
   error: string | null;
   items: AlbumSummaryWire[] | null;
+  missing: string[];
   state: "loading" | "ready" | "failed";
   total: number;
   updated_at: string | null;
@@ -324,6 +325,7 @@ export interface CatalogState_RadarTrack_Wire {
   completed: number;
   error: string | null;
   items: RadarTrackWire[] | null;
+  missing: string[];
   state: "loading" | "ready" | "failed";
   total: number;
   updated_at: string | null;

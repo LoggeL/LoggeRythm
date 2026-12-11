@@ -466,6 +466,67 @@ describe('NativeBackedPlayerPort', () => {
     port.dispose();
   });
 
+  it('passes the Media3 error code and name of a player error through, and rejects wrong types', () => {
+    const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
+    const errors: unknown[] = [];
+    port.addEventListener(Event.PlaybackError, (event) => errors.push(event));
+    const emit = (fields: Record<string, unknown>) => emitter.emit(NATIVE_PLAYER_EVENT, {
+      eventJson: JSON.stringify({
+        schemaVersion: 1, type: 'error', code: 'player-error', category: 'network', ...fields,
+      }),
+    });
+
+    emit({ errorCode: 2001, errorName: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED' });
+    expect(errors.at(-1)).toEqual({
+      code: 'network',
+      message: 'Playback failed',
+      errorCode: 2001,
+      errorName: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED',
+    });
+    for (const invalid of [{ errorCode: '2001' }, { errorName: 7 }]) {
+      emit(invalid);
+      expect(errors.at(-1)).toEqual({ code: 'unknown', message: 'Playback failed' });
+    }
+    port.dispose();
+  });
+
+  it.each([
+    ['player-operation-failed', 'player-operation-failed'],
+    ['Cookie: session=secret', null],
+    ['E_NATIVE', null],
+  ])('keeps only a well-formed native rejection code (%s)', async (code, expected) => {
+    const rejection = Object.assign(new Error('https://host.test/?token=secret'), { code });
+    const port = createNativePlayerPort({
+      nativeModule: nativeModule({
+        command: vi.fn(async () => { throw rejection; }),
+        getSnapshot: vi.fn(async () => { throw rejection; }),
+        setNotificationFavoriteState: vi.fn(async () => { throw rejection; }),
+      }),
+      emitter,
+    });
+    const rejected: { nativeCode?: string }[] = [];
+    port.addEventListener(Event.CommandRejected, (event) => rejected.push(event));
+
+    port.setMediaItem(remoteItem('one'));
+    const failure = await port.flush().then(
+      () => { throw new Error('expected a rejection'); },
+      (error: Error) => error,
+    );
+    expect(failure).toMatchObject({ operation: 'setMediaItem', nativeCode: expected });
+    expect(failure.message).toBe(
+      `Player command could not be applied (setMediaItem: native-rejected${
+        expected === null ? '' : `, native ${expected}`
+      })`,
+    );
+    expect(rejected[0]?.nativeCode).toBe(expected ?? undefined);
+    await expect(port.setNotificationFavoriteState('queue:track:1', true)).rejects.toMatchObject({
+      operation: 'setNotificationFavoriteState',
+      nativeCode: expected,
+    });
+    expect(JSON.stringify(rejected)).not.toContain('secret');
+    port.dispose();
+  });
+
   it('publishes exact notification favorite state and decodes remote toggle requests', async () => {
     const module = nativeModule();
     const port = createNativePlayerPort({ nativeModule: module, emitter });

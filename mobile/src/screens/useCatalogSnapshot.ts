@@ -7,7 +7,8 @@ function useSnapshot<T>(key: readonly unknown[], load: (refresh: boolean, signal
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key, queryFn: ({ signal }) => load(false, signal), enabled,
-    staleTime: 60 * 60_000,
+    // An incomplete snapshot (artists Deezer did not deliver) is asked again sooner.
+    staleTime: (q) => q.state.data?.missing?.length ? 5 * 60_000 : 60 * 60_000,
     refetchInterval: (q) => q.state.data?.state === 'loading' ? 1000 : false,
   });
   const refresh = useMutation({
@@ -23,7 +24,7 @@ function useSnapshot<T>(key: readonly unknown[], load: (refresh: boolean, signal
   const data = state?.items ?? undefined;
   const error = (sameRequest ? refresh.error : null) ?? query.error ?? (state?.error ? new Error(state.error) : null);
   const running = enabled && !error && (query.isPending || (sameRequest && refresh.isPending) || state?.state === 'loading');
-  return { ...query, data, error, isError: error !== null, isPending: running && data === undefined,
+  return { ...query, data, error, missing: state?.missing ?? [], isError: error !== null, isPending: running && data === undefined,
     isFetching: running || query.isFetching, fetchStatus: running ? 'fetching' as const : query.fetchStatus,
     completed: state?.completed, total: state?.total, updatedAt: state?.updated_at,
     refetch: () => refresh.mutateAsync(request).then((state) => ({ data: state, error: null }), (error: Error) => ({ data: undefined, error })),

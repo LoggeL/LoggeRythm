@@ -362,7 +362,7 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
     val root = parseBrowseNode(rootValue, 0, seen, nodeCount)
     if (root.playable) fail("browse-root-playable")
     val invalidate = if (value.has("invalidate")) value.getString("invalidate") else null
-    if (invalidate != null && invalidate !in setOf("catalog:", "catalog:playlist:", "catalog:radar")) {
+    if (invalidate != null && invalidate !in BROWSE_INVALIDATION_PREFIXES) {
       fail("browse-invalidation-invalid")
     }
     return BrowseTreeSpec(root, catalog, invalidate)
@@ -752,6 +752,9 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
     private val ID_PATTERN = Regex("[A-Za-z0-9._:-]{1,$MAX_ID_LENGTH}")
     private val EXTRA_KEY_PATTERN = Regex("[A-Za-z0-9._:-]{1,64}")
     private val REPEAT_MODES = setOf("off", "one", "all")
+    /** Folder id prefixes JS may invalidate (mobile/src/player/browseTree.ts). */
+    private val BROWSE_INVALIDATION_PREFIXES =
+      setOf("catalog:", "catalog:playlist:", "catalog:radar", "catalog:mix:")
     private val SETUP_KEYS = setOf("accountScope", "origin")
     private val QUEUE_PERSISTENCE_KEYS = setOf(
       "contextShuffleEnabled",
