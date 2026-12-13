@@ -1,10 +1,10 @@
 # Dokploy single-container build: FastAPI API on localhost:8000 + Next.js web on :3000
-FROM node:24-bookworm-slim AS web-deps
+FROM node:24.24.0-bookworm-slim AS web-deps
 WORKDIR /app/web
 COPY web/package*.json ./
 RUN npm ci
 
-FROM node:24-bookworm-slim AS web-build
+FROM node:24.24.0-bookworm-slim AS web-build
 WORKDIR /app/web
 COPY --from=web-deps /app/web/node_modules ./node_modules
 COPY web/ ./
@@ -36,8 +36,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TORCH_HOME=/opt/torch \
     TURBO_ROFORMER_HOME=/opt/turbo-roformer
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends nodejs npm curl ca-certificates tini ffmpeg \
+# Use the same patched Node.js runtime as the web build, not the distro package.
+COPY --from=web-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=web-build /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libstdc++6 curl ca-certificates tini ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY api/requirements.txt /app/api/requirements.txt
