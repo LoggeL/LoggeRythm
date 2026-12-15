@@ -58,6 +58,11 @@ AppRegistry.registerHeadlessTask(
   () => (data: unknown) => runInboxNotifyHeadlessTask(data),
 );
 
+AppRegistry.registerHeadlessTask('LoggeRythmWifiDownload', () => async (data) => {
+  const { runWifiDownload } = await import('./src/offline/wifiQueueTask');
+  await runWifiDownload(data);
+});
+
 // Android: register before the app. Transport controls remain native,
 // while progress/error compatibility events retain recovery behavior.
 Player.registerBackgroundEventHandler(

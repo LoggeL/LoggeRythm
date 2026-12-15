@@ -245,6 +245,7 @@ internal class LoggeRythmEncryptedPersistence(
 
 /** AndroidKeyStore AES-256-GCM. The provider creates a fresh randomized IV for every encryption. */
 internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
+  private val alias: String = KEY_ALIAS,
 ) : LoggeRythmEncryptedCipher {
   override fun encrypt(plaintext: ByteArray, aad: ByteArray): LoggeRythmEncryptedPayload {
     val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -270,9 +271,9 @@ internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
   override fun clearKey() {
     synchronized(KEY_LOCK) {
       // Drop the handle first: even if the delete throws, the next use re-reads the store.
-      cachedKey = null
+      cachedKeys.remove(alias)
       val keyStore = loadKeyStore()
-      if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+      if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
     }
   }
 
@@ -281,7 +282,7 @@ internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
     val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
     generator.init(
       KeyGenParameterSpec.Builder(
-        KEY_ALIAS,
+        alias,
         KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
       )
         .setKeySize(256)
@@ -291,16 +292,16 @@ internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
         .setUserAuthenticationRequired(false)
         .build(),
     )
-    generator.generateKey().also { cachedKey = it }
+    generator.generateKey().also { cachedKeys[alias] = it }
   }
 
   /**
-   * The KeyStore handle is cached process-wide (every instance uses the same alias), so a save
+   * The KeyStore handle is cached process-wide per alias, so a save
    * does not reload the AndroidKeyStore and look the alias up over binder each time. Any
    * instance's [clearKey] drops it; a missing key still fails decryption loudly.
    */
   private fun cachedOrExistingKey(): SecretKey? = synchronized(KEY_LOCK) {
-    cachedKey ?: (loadKeyStore().getKey(KEY_ALIAS, null) as? SecretKey)?.also { cachedKey = it }
+    cachedKeys[alias] ?: (loadKeyStore().getKey(alias, null) as? SecretKey)?.also { cachedKeys[alias] = it }
   }
 
   private fun loadKeyStore(): KeyStore =
@@ -313,7 +314,7 @@ internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
     private const val GCM_IV_BYTES = 12
     private const val KEY_ALIAS = "top.logge.loggerythm.player.persisted-state.v1"
     private val KEY_LOCK = Any()
-    private var cachedKey: SecretKey? = null
+    private val cachedKeys = mutableMapOf<String, SecretKey>()
   }
 }
 

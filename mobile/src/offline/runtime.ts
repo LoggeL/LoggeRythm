@@ -3,7 +3,7 @@ import { authenticatedHeadersFor } from '../api/client';
 import type { Playlist, Track } from '../api/types';
 import { getApiBase } from '../config';
 import { buildOfflineTrackStreamUri } from '../player/qualityPreference';
-import { assertDownloadNetworkAllowed } from './downloadSettings';
+import { assertDownloadNetworkAllowed, WifiOnlyDownloadError } from './downloadSettings';
 import {
   attachDownloadedTrack,
   attachIndividualDownloadedTrack,
@@ -442,6 +442,7 @@ export function downloadPlaylistForOffline(scope: string, playlist: Playlist): P
       return;
     }
 
+    let waitingForWifi = false;
     try {
       await assertDownloadNetworkAllowed();
       const origin = offlineScopeOrigin(scope);
@@ -510,6 +511,7 @@ export function downloadPlaylistForOffline(scope: string, playlist: Playlist): P
       value.trackUris = nextTrackUris;
       value.availableDiskBytes = result.availableDiskBytes;
       publishContext(value);
+      waitingForWifi = result.failures.some((failure) => failure.code === WIFI_REQUIRED_CODE);
     } catch (error) {
       if (value.epoch !== runtimeEpoch || context !== value) throw error;
       await settleFailedDownload(value, playlist, error);
@@ -520,6 +522,7 @@ export function downloadPlaylistForOffline(scope: string, playlist: Playlist): P
         && activeDownload.playlistId === playlistId
       ) activeDownload = null;
     }
+    if (waitingForWifi) throw new WifiOnlyDownloadError();
   });
 }
 
@@ -582,6 +585,9 @@ export function downloadTrackForOffline(scope: string, track: Track): Promise<vo
         result.successes,
         result.failures,
       );
+      if (result.failures.some((failure) => failure.code === WIFI_REQUIRED_CODE)) {
+        throw new WifiOnlyDownloadError();
+      }
       const success = result.successes[0];
       if (
         success === undefined
@@ -635,6 +641,7 @@ export async function downloadTracksBatchForOffline(
     tracks,
     'individual',
   );
+  if (failures.some((failure) => failure.code === WIFI_REQUIRED_CODE)) throw new WifiOnlyDownloadError();
   if (failures.length > 0) {
     throw new Error(
       `Offline collection download incomplete: ${failures.length} of ${requested} tracks failed`,

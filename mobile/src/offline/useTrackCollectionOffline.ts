@@ -1,3 +1,4 @@
+import { downloadOrQueue } from './wifiQueue';
 import { useCallback, useMemo, useState } from 'react';
 import type { Track } from '../api/types';
 import { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
@@ -23,7 +24,7 @@ export interface UseTrackCollectionOfflineOptions {
    * collections the feature does not cover (albums).
    */
   autoOfflineKeptMessage: string | null;
-  onError: (message: string) => void;
+  onError: (message: string | null) => void;
 }
 
 export interface TrackCollectionOfflineState {
@@ -96,9 +97,12 @@ export function useTrackCollectionOffline({
     if (scope === null || operation !== null || tracks.length === 0) return;
     const resolvedJobId = jobId ?? tracks[0]?.id;
     if (resolvedJobId === undefined || resolvedJobId === null) return;
+    onError(null);
     setOperation('downloading');
-    void downloadTracksBatchForOffline(scope, resolvedJobId, tracks)
-      .then(() => refreshOfflineAutoBrowse())
+    void downloadOrQueue(
+      { kind: 'collection', scope, id: resolvedJobId, tracks },
+      () => downloadTracksBatchForOffline(scope, resolvedJobId, tracks),
+    ).then((result) => result === 'downloaded' ? refreshOfflineAutoBrowse() : undefined)
       .catch((error: unknown) => {
         if (error instanceof WifiOnlyDownloadError) {
           onError(error.message);
@@ -111,6 +115,7 @@ export function useTrackCollectionOffline({
 
   const removeAll = useCallback(() => {
     if (scope === null || operation !== null || uniqueTrackIds.length === 0) return;
+    onError(null);
     setOperation('removing');
     void removeTracksBatchOffline(scope, uniqueTrackIds)
       .then(async () => {

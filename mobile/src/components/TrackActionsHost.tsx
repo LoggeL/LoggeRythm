@@ -1,3 +1,4 @@
+import { downloadOrQueue } from '../offline/wifiQueue';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -402,10 +403,19 @@ export default function TrackActionsHost() {
     setRuntimeError(null);
     setPendingAction({ requestId: actionRequest.requestId, action });
     const operation = action === 'download'
-      ? downloadTrackForOffline(accountScope, actionRequest.track)
+      ? downloadOrQueue(
+          { kind: 'track', scope: accountScope, track: actionRequest.track },
+          () => downloadTrackForOffline(accountScope, actionRequest.track),
+        )
       : removeTrackDownload(accountScope, actionRequest.track.id, downloadOwners);
     void operation
-      .then(async () => {
+      .then(async (result) => {
+        if (result === 'queued') {
+          if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
+            dismissTrackActions(actionRequest.requestId);
+          }
+          return;
+        }
         await refreshOfflineAutoBrowse();
         if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
         AccessibilityInfo.announceForAccessibility(

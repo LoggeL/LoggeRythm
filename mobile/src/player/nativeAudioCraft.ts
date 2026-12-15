@@ -303,6 +303,14 @@ export function postInboxNotifications(batch: InboxNotificationBatch): Promise<n
   return requireMethod('postInboxNotifications')(batch);
 }
 
+export function enqueueWifiDownload(snapshot: string): Promise<boolean> {
+  return requireMethod('enqueueWifiDownload')(snapshot);
+}
+
+export function finishWifiDownload(runId: string, outcome: ReleaseNotifyRunOutcome): Promise<boolean> {
+  return requireMethod('finishWifiDownload')(runId, outcome);
+}
+
 export function finishInboxNotifyRun(
   runId: string,
   outcome: ReleaseNotifyRunOutcome,

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { decodeTrack } from '../api/decoders';
+import { decodeTrack, decodeTrackList } from '../api/decoders';
 import type { Playlist, Track } from '../api/types';
 import {
   resetAudioQualityPreference,
@@ -12,6 +12,7 @@ import {
   clearOfflineDownloads,
   downloadLikedTracksAutoOffline,
   downloadTrackForOffline,
+  downloadTracksBatchForOffline,
   downloadPlaylistForOffline,
   initializeOfflineDownloads,
   removeOfflineTrack,
@@ -158,6 +159,52 @@ describe('offline runtime', () => {
       storageBytes: 0,
       availableDiskBytes: 10_000,
       error: null,
+    });
+  });
+
+  it('downloads a full Liked Songs response and keeps every file after a cold start', async () => {
+    const liked = decodeTrackList(Array.from({ length: 176 }, (_, index) => ({
+      ...track(String(1000 + index)),
+      isrc: index % 2 ? 'DE1234567890' : '',
+      loudness_gain_db: null, loudness_lufs: null, loudness_peak: null,
+      bpm: index % 2 ? 120 : null, explicit: null,
+    })));
+    mocks.start.mockResolvedValueOnce({
+      scope, generation: 1, playlistId: liked[0].id,
+      successes: liked.map(({ id }) => success(id)), failures: [],
+      availableDiskBytes: 9_000,
+    });
+
+    await downloadTracksBatchForOffline(scope, liked[0].id, liked);
+    expect(mocks.start.mock.calls[0][0].tracks).toHaveLength(liked.length);
+    const persisted = lastPersistedManifest();
+    resetOfflineRuntimeStateForTests();
+    mocks.hydrate.mockResolvedValue(hydration({
+      manifestJson: persisted, files: liked.map(({ id }) => storedFile(id)),
+    }));
+    await initializeOfflineDownloads(scope);
+
+    expect(mocks.clearScope).not.toHaveBeenCalled();
+    const { downloadedTrackIds, manifest } = getOfflineSnapshot();
+    expect(downloadedTrackIds).toEqual(new Set(liked.map(({ id }) => id)));
+    expect(liked.every(({ id }) => manifest?.tracks[id].individualDownload)).toBe(true);
+    expect(liked.map(({ id }) => manifest?.tracks[id].track)).toEqual(liked);
+  });
+
+  it('accepts current API metadata and preserves partial results on Wi-Fi loss', async () => {
+    const tracks = ['42', '43'].map(id => decodeTrack({
+      ...track(id), isrc: 'DE1234567890', bpm: 120, explicit: false,
+    }));
+    mocks.start.mockResolvedValueOnce({
+      scope, generation: 1, playlistId: '42', successes: [success('42')],
+      failures: [{ trackId: '43', code: 'wifi-required', retryable: true }],
+      availableDiskBytes: 9_000,
+    });
+    await expect(downloadTracksBatchForOffline(scope, '42', tracks))
+      .rejects.toMatchObject({ code: 'wifi-required' });
+    expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42']));
+    expect(getOfflineSnapshot().manifest?.tracks['42']?.track).toMatchObject({
+      isrc: 'DE1234567890', bpm: 120, explicit: false,
     });
   });
 

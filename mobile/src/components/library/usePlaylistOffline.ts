@@ -1,3 +1,4 @@
+import { downloadOrQueue } from '../../offline/wifiQueue';
 import { useState } from 'react';
 import type { Playlist } from '../../api/types';
 import { musicRepository } from '../../data';
@@ -14,7 +15,11 @@ import type {
 } from '../../screens/offlineScreenModel';
 import { refreshOfflineAutoBrowse } from './autoBrowse';
 
-async function syncPlaylistWithManifest(scope: string, source: Playlist): Promise<void> {
+export async function syncPlaylistWithManifest(
+  scope: string,
+  source: Playlist,
+  current?: () => boolean,
+): Promise<void> {
   await assertDownloadNetworkAllowed();
   if (musicRepository.getPlaylistSyncManifest === undefined) {
     throw new Error('musicRepository.getPlaylistSyncManifest is not configured');
@@ -23,6 +28,7 @@ async function syncPlaylistWithManifest(scope: string, source: Playlist): Promis
     includeLyrics: true,
     preload: true,
   });
+  if (current && !current()) return;
   if (manifest.lyrics !== undefined && manifest.lyrics !== null) {
     const entries = Object.entries(manifest.lyrics);
     const results = await Promise.allSettled(
@@ -41,6 +47,7 @@ async function syncPlaylistWithManifest(scope: string, source: Playlist): Promis
       );
     }
   }
+  if (current && !current()) return;
   await downloadPlaylistForOffline(scope, source);
 }
 
@@ -77,10 +84,10 @@ export function usePlaylistOffline(
       }
       setFailure(null);
       setOperation('downloading');
-      void runOfflinePlaylistScreenAction(
+      void downloadOrQueue(
+        { kind: 'playlist', scope, id: playlistId },
         () => syncPlaylistWithManifest(scope, source),
-        refreshOfflineAutoBrowse,
-      )
+      ).then((result) => result === 'downloaded' ? refreshOfflineAutoBrowse() : undefined)
         .catch((cause: unknown) =>
           setFailure(cause instanceof WifiOnlyDownloadError ? 'wifi-required' : 'download'),
         )

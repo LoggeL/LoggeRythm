@@ -429,6 +429,7 @@ export interface StringCatalog {
     streamCacheClearFailed: string;
     wifiOnlyLabel: string;
     wifiOnlySaveFailed: string;
+    wifiDownloadQueued: string;
     wifiRequiredError: string;
     autoLikedLabel: string;
     autoLikedHint: string;
@@ -1918,6 +1919,7 @@ export const de: StringCatalog = {
     streamCacheClearFailed: 'Stream-Cache konnte nicht geleert werden.',
     wifiOnlyLabel: 'Nur über WLAN herunterladen',
     wifiOnlySaveFailed: 'WLAN-Einstellung konnte nicht gespeichert werden.',
+    wifiDownloadQueued: 'Download vorgemerkt. Startet automatisch im WLAN.',
     wifiRequiredError:
       'Downloads sind auf WLAN beschränkt. Verbinde dich mit einem WLAN oder ändere die Einstellung im Profil.',
     autoLikedLabel: 'Lieblingstitel automatisch offline',
@@ -3362,6 +3364,7 @@ export const en: StringCatalog = {
     streamCacheClearFailed: 'Could not clear stream cache.',
     wifiOnlyLabel: 'Download on Wi-Fi only',
     wifiOnlySaveFailed: 'Could not save Wi-Fi preference.',
+    wifiDownloadQueued: 'Download queued. Starts automatically on Wi-Fi.',
     wifiRequiredError:
       'Downloads are restricted to Wi-Fi. Connect to Wi-Fi or change this setting in Profile.',
     autoLikedLabel: 'Keep liked songs offline',

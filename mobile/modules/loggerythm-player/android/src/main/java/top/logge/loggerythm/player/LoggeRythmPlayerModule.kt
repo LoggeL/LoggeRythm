@@ -424,6 +424,7 @@ class LoggeRythmPlayerModule(
             resetDiagnosticsForAccountBoundary()
             // The music alarm plays a source of the old account: it must not ring into this one.
             LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+            WifiDownloadQueue.clear(reactApplicationContext)
             // "Von Freund:innen" notifications mark items read as whoever is signed in when tapped.
             LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
           } catch (error: Exception) {
@@ -587,6 +588,7 @@ class LoggeRythmPlayerModule(
       try {
         resetDiagnosticsForAccountBoundary()
         LoggeRythmMusicAlarm.clearForAccountBoundary(reactApplicationContext)
+        WifiDownloadQueue.clear(reactApplicationContext)
         LoggeRythmInboxNotifier.cancelForAccountBoundary(reactApplicationContext)
         LoggeRythmPersistedServiceBridge.clearPersistedState { result ->
           cleanupInProgress.set(false)
@@ -1464,6 +1466,29 @@ class LoggeRythmPlayerModule(
         LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.parse(outcome), error),
       )
       true
+    }
+  }
+
+  @ReactMethod
+  fun enqueueWifiDownload(snapshot: String, promise: Promise) {
+    worker.execute {
+      try {
+        WifiDownloadQueue.enqueue(reactApplicationContext, snapshot)
+        promise.resolve(true)
+      } catch (error: Exception) {
+        promise.reject("wifi-queue-failed", "Could not save Wi-Fi download", error)
+      }
+    }
+  }
+
+  @ReactMethod
+  fun finishWifiDownload(runId: String, outcome: String, promise: Promise) {
+    try {
+      LoggeRythmWifiDownloadWorker.runs.report(runId,
+        LoggeRythmReleaseNotifyReport(LoggeRythmReleaseNotifyOutcome.parse(outcome), null))
+      promise.resolve(true)
+    } catch (error: Exception) {
+      promise.reject("wifi-report-failed", "Could not finish Wi-Fi download", error)
     }
   }
 

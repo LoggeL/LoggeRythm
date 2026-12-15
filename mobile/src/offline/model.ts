@@ -12,9 +12,6 @@ const PRE_LOUDNESS_FIX_MANIFEST_VERSION = 2;
 
 const FAILURE_CODE = /^[a-z][a-z0-9-]{1,63}$/;
 
-/** Optional wire fields of a Track that the strict offline track shape accepts. */
-const OPTIONAL_LOUDNESS_KEYS = ['loudness_gain_db', 'loudness_lufs', 'loudness_peak'] as const;
-
 export type OfflinePlaylistStatus = 'complete' | 'partial';
 
 /** One source occurrence. `position` makes repeated track IDs unambiguous. */
@@ -250,33 +247,10 @@ function failureCode(value: unknown, label: string): string {
 
 function decodeStrictTrack(value: unknown, label: string): Track {
   const record = object(value, label);
-  const keys = [
-    'id',
-    'title',
-    'artist',
-    'artist_id',
-    'artists',
-    'album',
-    'album_id',
-    'cover',
-    'duration_sec',
-    'preview_url',
-    'rank',
-    'release_date',
-  ];
-  // Offline manifest v2 predates stable playlist-entry identity and track attribution.
-  // Preserve them for new playlist snapshots while continuing to decode legacy manifests.
-  if ('playlist_entry_id' in record) keys.push('playlist_entry_id');
-  if ('added_by' in record) keys.push('added_by');
-  if ('added_at' in record) keys.push('added_at');
-  // The API serialises the loudness fields on every track (usually as null),
-  // so a live track always carries them while manifests written before they
-  // were accepted do not. Keep them when present: offline playback derives its
-  // loudness normalization from them. `decodeTrack` validates their values.
-  for (const key of OPTIONAL_LOUDNESS_KEYS) {
-    if (key in record) keys.push(key);
-  }
-  exactKeys(record, keys, label);
+  // decodeTrack copies only validated fields, including optional metadata when present.
+  // Reject anything it discarded without maintaining a second list of Track fields.
+  const track = decodeTrack(record, label);
+  exactKeys(record, Object.keys(track), label);
   if (!Array.isArray(record.artists)) throw new Error(`${label}.artists must be an array`);
   record.artists.forEach((artist, index) => {
     exactKeys(object(artist, `${label}.artists[${index}]`), ['id', 'name'], `${label}.artists[${index}]`);
@@ -288,7 +262,6 @@ function decodeStrictTrack(value: unknown, label: string): Track {
       `${label}.added_by`,
     );
   }
-  const track = decodeTrack(record, label);
   offlineTrackId(track.id);
   return track;
 }

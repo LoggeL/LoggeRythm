@@ -18,6 +18,8 @@ describe('auto-resume on headphones adds no permissions', () => {
     const manifest = read(moduleRoot, 'AndroidManifest.xml');
     const permissions = [...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)].map((m) => m[1]).sort();
     expect(permissions).toEqual([
+      // The Wi-Fi download worker checks connectivity. withOfflineDownloads also declares it.
+      'android.permission.ACCESS_NETWORK_STATE',
       'android.permission.ACCESS_WIFI_STATE',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',

@@ -43,7 +43,8 @@ describe('mobile entry point', () => {
   it('registers the exact durable playback headless task before the app', async () => {
     await import('./index');
 
-    expect(mocks.registerHeadlessTask).toHaveBeenCalledTimes(4);
+    expect(mocks.registerHeadlessTask).toHaveBeenCalledTimes(5);
+    expect(mocks.registerHeadlessTask.mock.calls[4]?.[0]).toBe('LoggeRythmWifiDownload');
     expect(mocks.registerHeadlessTask.mock.calls[0]?.[0]).toBe('LoggeRythmPlaybackEventDrain');
     const provider = mocks.registerHeadlessTask.mock.calls[0]?.[1] as () => () => Promise<void>;
     await provider()();

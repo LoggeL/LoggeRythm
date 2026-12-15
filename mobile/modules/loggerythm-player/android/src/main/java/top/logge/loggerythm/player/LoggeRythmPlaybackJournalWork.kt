@@ -398,6 +398,7 @@ class LoggeRythmPlaybackJournalWorker(
  */
 internal class LoggeRythmPlaybackEventHeadlessTaskRunner(
   context: Context,
+  private val timeoutMs: Long = TASK_RUNNER_TIMEOUT_MS,
   private val taskConfig: () -> HeadlessJsTaskConfig = LoggeRythmPlaybackEventHeadlessService::taskConfig,
 ) : HeadlessJsTaskEventListener {
   private val application = context.applicationContext as? ReactApplication
@@ -422,8 +423,8 @@ internal class LoggeRythmPlaybackEventHeadlessTaskRunner(
     }
     mainHandler.post(::start)
     try {
-      if (!completed.await(TASK_RUNNER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-        finish(TimeoutException("Headless JS task did not finish within $TASK_RUNNER_TIMEOUT_MS ms"))
+      if (!completed.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+        finish(TimeoutException("Headless JS task did not finish within $timeoutMs ms"))
       }
     } catch (error: InterruptedException) {
       Thread.currentThread().interrupt()

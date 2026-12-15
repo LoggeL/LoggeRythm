@@ -396,6 +396,8 @@ export interface LoggeRythmPlayerNativeSpec {
   setInboxNotificationsEnabled(enabled: boolean): Promise<boolean>;
   /** Posts the batch on the "Von Freund:innen" channel; rejects when notifications are not permitted. */
   postInboxNotifications(batch: InboxNotificationBatch): Promise<number>;
+  enqueueWifiDownload(snapshot: string): Promise<boolean>;
+  finishWifiDownload(runId: string, outcome: ReleaseNotifyRunOutcome): Promise<boolean>;
   finishInboxNotifyRun(
     runId: string,
     outcome: ReleaseNotifyRunOutcome,
