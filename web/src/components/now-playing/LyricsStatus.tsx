@@ -1,19 +1,18 @@
 "use client";
 
 import type { LyricsData } from "@/hooks/useLyrics";
+import LyricsRetry from "@/components/LyricsRetry";
 import { LyricsIcon, MusicNoteIcon } from "@/components/icons";
 
 /** Loading, instrumental, missing and failed lyrics — a failed request is never shown as "no lyrics". */
 export default function LyricsStatus({ lyrics }: { lyrics: LyricsData }) {
   if (lyrics.isError) {
-    if (!lyrics.error) throw new Error("Songtext-Anfrage fehlgeschlagen, aber die Fehlerursache fehlt.");
     return (
-      <div role="alert" className="error-panel w-full max-w-md bg-[#1a1114]/88 shadow-[0_14px_36px_rgb(0_0_0/0.45)] backdrop-blur-md">
+      <div className="error-panel w-full max-w-md bg-[#1a1114]/88 shadow-[0_14px_36px_rgb(0_0_0/0.45)] backdrop-blur-md">
         <p className="font-medium">Der Songtext konnte nicht geladen werden.</p>
-        <p className="mt-1 break-words text-xs">{lyrics.error.message}</p>
-        <button type="button" onClick={lyrics.retry} disabled={lyrics.isFetching} className="action-secondary mt-3 min-h-9 bg-[#0f0e11]/75 px-4 text-xs hover:bg-[#0f0e11]/95">
-          {lyrics.isFetching ? "Wird geladen…" : "Erneut versuchen"}
-        </button>
+        <div className="mt-1 flex flex-col items-start gap-3 text-xs">
+          <LyricsRetry lyrics={lyrics} buttonClassName="action-secondary min-h-9 bg-[#0f0e11]/75 px-4 text-xs hover:bg-[#0f0e11]/95" />
+        </div>
       </div>
     );
   }

@@ -5,6 +5,7 @@ import { usePlayerStore, currentTrack } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import KaraokeLine from "@/components/KaraokeLine";
+import LyricsRetry from "@/components/LyricsRetry";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
 import WordTimingStatus from "@/components/WordTimingStatus";
 import { LyricsIcon, ChevronDownIcon } from "@/components/icons";
@@ -48,7 +49,7 @@ export default function Lyrics() {
       }`}
     >
       <div className="min-h-0 overflow-hidden">
-        <section aria-label="Songtext" className="glass flex items-start gap-4 border-t border-hairline px-4 py-3 sm:px-6">
+        <section aria-label="Songtext" className="glass grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-t border-hairline px-4 py-3 sm:flex sm:px-6">
           <div className="flex flex-shrink-0 items-center gap-2 pt-1.5 text-muted">
             <LyricsIcon width={16} height={16} />
             <span className="text-xs font-semibold max-sm:sr-only">Songtext</span>
@@ -57,7 +58,7 @@ export default function Lyrics() {
           </div>
 
           {hasLyrics ? (
-            <div className="min-w-0 flex-1 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: rows * LINE_H }}>
+            <div className="col-span-2 row-start-2 min-w-0 flex-1 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: rows * LINE_H }}>
               <div
                 className="transition-transform duration-500 ease-out will-change-transform motion-reduce:transition-none"
                 style={{ transform: `translateY(${(above - a) * LINE_H}px)` }}
@@ -94,13 +95,10 @@ export default function Lyrics() {
               </div>
             </div>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-3 text-center" style={{ height: COLLAPSED_ROWS * LINE_H }}>
+            <div className="col-span-2 row-start-2 flex min-w-0 flex-1 items-center justify-center gap-3 text-center" style={{ minHeight: COLLAPSED_ROWS * LINE_H }}>
               {lyrics.isError ? (
-                <p role="alert" className="flex min-w-0 flex-wrap items-center justify-center gap-3 text-sm text-danger">
-                  <span className="min-w-0 break-words">Songtext konnte nicht geladen werden: {lyrics.error?.message}</span>
-                  <button type="button" onClick={lyrics.retry} disabled={lyrics.isFetching} className="action-secondary min-h-9 px-4 text-xs">
-                    {lyrics.isFetching ? "Wird geladen…" : "Erneut versuchen"}
-                  </button>
+                <p className="flex min-w-0 flex-wrap items-center justify-center gap-2 text-sm text-danger">
+                  <LyricsRetry lyrics={lyrics} buttonClassName="action-secondary min-h-9 px-4 text-xs" />
                 </p>
               ) : !track ? (
                 <p className="truncate text-sm text-muted">Starte einen Titel, um den Songtext zu sehen.</p>
@@ -128,7 +126,7 @@ export default function Lyrics() {
             aria-label={expanded ? "Songtext verkleinern" : "Songtext vergrößern"}
             aria-expanded={expanded}
             disabled={!hasLyrics}
-            className="action-icon h-9 min-h-9 w-9"
+            className="action-icon col-start-2 row-start-1 h-9 min-h-9 w-9"
           >
             <ChevronDownIcon width={20} height={20} className={`transition-transform duration-300 motion-reduce:transition-none ${expanded ? "" : "rotate-180"}`} />
           </button>

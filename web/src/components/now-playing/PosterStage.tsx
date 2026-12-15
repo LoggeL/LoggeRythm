@@ -1,6 +1,7 @@
 "use client";
 
 import { usePlayerStore } from "@/store/player";
+import LyricsRetry from "@/components/LyricsRetry";
 import { useLyrics, type LyricsData } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import { countInDots, posterWords, sungUntil } from "@/lib/poster";
@@ -88,11 +89,8 @@ export default function PosterStage({
           </p>
         ) : null}
         {lyrics.isError && (
-          <p role="alert" className={styles.problem}>
-            Der Songtext konnte nicht geladen werden: {lyrics.error?.message}
-            <button type="button" onClick={lyrics.retry} disabled={lyrics.isFetching}>
-              {lyrics.isFetching ? "Wird geladen…" : "Erneut versuchen"}
-            </button>
+          <p className={styles.problem}>
+            <LyricsRetry lyrics={lyrics} />
           </p>
         )}
         {lyrics.isAiGenerated && words && <span className={styles.note}>Text von der KI mitgehört</span>}

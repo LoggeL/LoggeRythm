@@ -9,9 +9,22 @@ import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { usePlayerStore } from "@/store/player";
 import { findLyricsSuspicion } from "@/lib/lyricsQuality";
 import { lineStartsAt } from "@/lib/poster";
+import { retryAfterSeconds } from "@/lib/rateLimit";
 import type { LyricsLine, LyricsResponse } from "@/types";
 
 export type LyricsVariant = "normal" | "ai";
+
+// The dock, poster and text panel mount independently. Mounting another
+// view must not start another request while the shared query is cooling down.
+function canReloadLyrics(query: { state: { error: Error | null } }): boolean {
+  return (retryAfterSeconds(query.state.error) ?? 0) === 0;
+}
+
+const lyricsRetryPolicy = {
+  retry: false,
+  retryOnMount: canReloadLyrics,
+  refetchOnReconnect: canReloadLyrics,
+};
 
 interface LyricsVariantOverrideState {
   trackId: string | null;
@@ -65,7 +78,7 @@ export interface LyricsData {
   /** The AI variant is wanted but still transcribing/loading. */
   aiLoading: boolean;
   /** The AI variant is wanted but the request failed. */
-  aiFailed: boolean;
+  aiError: Error | null;
   toggleVariant: () => void;
 }
 
@@ -109,7 +122,7 @@ export function useLyrics(
     // before it even reaches the cache. Re-read after a new download or removal.
     networkMode: offlineMode ? "always" : "online",
     staleTime: offlineMode ? 0 : 3600_000,
-    retry: false,
+    ...lyricsRetryPolicy,
   });
 
   const instrumental = Boolean(data?.instrumental);
@@ -137,7 +150,7 @@ export function useLyrics(
       }),
     enabled: wantAi,
     staleTime: 3600_000,
-    retry: false,
+    ...lyricsRetryPolicy,
   });
 
   // Provider lyrics are timed line by line only. The server puts the word times
@@ -154,7 +167,7 @@ export function useLyrics(
       }),
     enabled: wantWords,
     staleTime: 3600_000,
-    retry: false,
+    ...lyricsRetryPolicy,
   });
 
   const aiLines = aiQuery.data?.lines ?? [];
@@ -203,7 +216,7 @@ export function useLyrics(
     autoAi: wantAi && overrideVariant === null,
     suspicion,
     aiLoading: wantAi && aiQuery.isLoading,
-    aiFailed: wantAi && aiQuery.isError,
+    aiError: wantAi ? aiQuery.error : null,
     toggleVariant: () => {
       if (!canToggle) return;
       useLyricsVariantOverride

@@ -147,7 +147,7 @@ class ApiError extends Error {
   }
 }
 
-type ApiRequestOptions = RequestInit & { timeoutMs?: number };
+type ApiRequestOptions = RequestInit & { timeoutMs?: number; errorPrefix?: string };
 
 /** Run a strict decoder on a 2xx payload; a contract violation surfaces as an ApiError naming the path. */
 function decodeOrThrow<T>(path: string, payload: unknown, decode: (raw: unknown) => T): T {
@@ -168,7 +168,7 @@ function isHtmlResponse(res: Response, text: string): boolean {
 
 async function req<T>(
   path: string,
-  { timeoutMs = 30_000, ...options }: ApiRequestOptions = {},
+  { timeoutMs = 30_000, errorPrefix = `API ${path}: `, ...options }: ApiRequestOptions = {},
 ): Promise<T> {
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort(options.signal?.reason);
@@ -210,7 +210,7 @@ async function req<T>(
           const retryMeta = headerRetryAfter !== null
             ? { retryAfterSec: headerRetryAfter, retryAfterAt: nowMs + headerRetryAfter * 1000 }
             : undefined;
-          throw new ApiError(res.status, `API ${path}: HTTP ${res.status} mit ungültiger JSON-Fehlerantwort`, text, retryMeta);
+          throw new ApiError(res.status, `${errorPrefix}HTTP ${res.status} mit ungültiger JSON-Fehlerantwort`, text, retryMeta);
         }
         if (body && typeof body === "object") {
           if ("detail" in body && typeof body.detail === "string") message = body.detail;
@@ -221,24 +221,24 @@ async function req<T>(
       const retryMeta = retryAfterSec !== null
         ? { retryAfterSec, retryAfterAt: nowMs + retryAfterSec * 1000 }
         : undefined;
-      throw new ApiError(res.status, `API ${path}: ${message}`, body, retryMeta);
+      throw new ApiError(res.status, `${errorPrefix}${message}`, body, retryMeta);
     }
     if (res.status === 204) return undefined as T;
     if (!res.headers.get("content-type")?.includes("application/json")) {
-      throw new ApiError(res.status, `API ${path}: JSON erwartet, aber ${res.headers.get("content-type") || "kein Content-Type"} erhalten.`, text);
+      throw new ApiError(res.status, `${errorPrefix}JSON erwartet, aber ${res.headers.get("content-type") || "kein Content-Type"} erhalten.`, text);
     }
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new ApiError(res.status, `API ${path}: ungültige oder leere JSON-Antwort.`, text);
+      throw new ApiError(res.status, `${errorPrefix}ungültige oder leere JSON-Antwort.`, text);
     }
   } catch (error) {
     if (timedOut) {
-      throw new ApiError(0, `API ${path}: Zeitüberschreitung nach ${timeoutMs / 1000} Sekunden.`);
+      throw new ApiError(0, `${errorPrefix}Zeitüberschreitung nach ${timeoutMs / 1000} Sekunden.`);
     }
     if (options.signal?.aborted) throw error;
     if (error instanceof ApiError) throw error;
-    throw new ApiError(0, `API ${path}: Netzwerkfehler (${error instanceof Error ? error.message : String(error)}).`);
+    throw new ApiError(0, `${errorPrefix}Netzwerkfehler (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abortFromCaller);
@@ -617,7 +617,7 @@ export const api = {
 
   // Synchronized lyrics (lrclib LRC, parsed to timestamped lines; cached
   // server-side). variant "ai" forces the Whisper transcription instead.
-  lyrics: (
+  lyrics: async (
     artist: string,
     title: string,
     deezerId?: string,
@@ -634,7 +634,23 @@ export const api = {
     if (typeof options?.duration_sec === "number" && Number.isFinite(options.duration_sec) && options.duration_sec > 0) {
       parts.push(`duration_sec=${encodeURIComponent(String(Math.round(options.duration_sec)))}`);
     }
-    return req<LyricsResponse>(`/lyrics?${parts.join("&")}`, { timeoutMs: 300_000 });
+    const data = await req<LyricsResponse>(`/lyrics?${parts.join("&")}`, {
+      timeoutMs: 300_000,
+      errorPrefix: "",
+    });
+    // A provider miss is explicitly lines:null. An empty 2xx or blank AI result
+    // must not enter the one-hour query cache as a successful lyrics lookup.
+    if (!data || typeof data.synced !== "boolean") {
+      throw new ApiError(data === undefined ? 204 : 200, "Die Songtext-Antwort ist leer oder ungültig.", data);
+    }
+    const missing = !variant && data.lines === null && !data.ai_generated && !data.source && !data.synced && !data.instrumental;
+    if (missing || (!variant && data.instrumental === true && Array.isArray(data.lines) && data.lines.length === 0)) return data;
+    if (!Array.isArray(data.lines)
+      || !data.lines.every((line) => line && typeof line.text === "string" && Number.isFinite(line.t))
+      || !data.lines.some((line) => line.text.trim())) {
+      throw new ApiError(200, "Der Server hat keine gültigen Songtextzeilen geliefert.", data);
+    }
+    return data;
   },
 
   // Line-by-line Groq translation of the lyrics the server stored for a track

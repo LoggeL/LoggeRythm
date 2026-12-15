@@ -109,6 +109,46 @@ test("AI lyrics retain both the variant query and the transcription deadline", a
   await rejection;
 });
 
+test("lyrics keep the 429 deadline and show the cause without the query string", async (t) => {
+  const detail = "Groq hat das Limit für Transkriptionen erreicht.";
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ detail }, { status: 429, headers: { "Retry-After": "864" } }),
+  );
+  const before = Date.now();
+  for (const variant of [undefined, "ai", "words"]) {
+    await assert.rejects(api.lyrics("Juul Exler", "ABYSS", "2557076122", variant), (error) => {
+      assert.equal(error.status, 429);
+      assert.equal(error.message, detail);
+      assert.equal(error.retryAfterSec, 864);
+      assert.ok(error.retryAfterAt >= before + 864000);
+      return true;
+    });
+  }
+});
+
+test("lyrics distinguish provider misses and instrumentals from empty responses", async (t) => {
+  let response;
+  t.mock.method(globalThis, "fetch", async () => response);
+  const lookup = (variant) => api.lyrics("Artist", "Title", "42", variant);
+  response = new Response(null, { status: 204 });
+  await assert.rejects(lookup(), /leer/);
+  response = new Response("", { headers: { "Content-Type": "application/json" } });
+  await assert.rejects(lookup(), /leere JSON/);
+  for (const payload of [null, {}, { synced: true, lines: [] },
+    { synced: false, lines: [{ t: 0, text: " " }] }, { synced: false, ai_generated: true, lines: null }]) {
+    response = Response.json(payload);
+    await assert.rejects(lookup(), ApiError);
+  }
+  const missing = { synced: false, lines: null, source: null, ai_generated: false };
+  const instrumental = { synced: false, lines: [], instrumental: true };
+  for (const valid of [missing, instrumental, { synced: true, lines: [{ t: 0, text: "" }, { t: 1, text: "Hi" }] }]) {
+    response = Response.json(valid);
+    assert.deepEqual(await lookup(), valid);
+  }
+  response = Response.json(missing);
+  await assert.rejects(lookup("ai"), ApiError);
+});
+
 test("cold discovery survives the ordinary deadline and still aborts stalled requests", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const signals = [];

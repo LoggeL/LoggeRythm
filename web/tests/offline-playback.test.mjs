@@ -23,7 +23,26 @@ const { useLyrics: collectLyricsOptions } = await import(await compileSource("sr
   "@/store/player": moduleUrl("export const usePlayerStore = (select) => select({ duration: 60 });"),
   "@/lib/lyricsQuality": moduleUrl("export const findLyricsSuspicion = () => null;"),
   "@/lib/poster": moduleUrl("export const lineStartsAt = (line) => line.t;"),
+  "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
 }));
+
+test("lyrics views share a 429 deadline and allow another lookup when the wait ends", (t) => {
+  t.after(() => { delete globalThis.offlineQueries; });
+  globalThis.offlineQueries = [];
+  collectLyricsOptions("A", "B", "42", 0);
+  const error = Object.assign(new Error("Groq"), { status: 429, retryAfterAt: Date.now() + 864000 });
+  const query = { state: { error } };
+  for (const options of globalThis.offlineQueries) {
+    assert.equal(options.retry, false);
+    assert.equal(options.retryOnMount(query), false);
+    assert.equal(options.refetchOnReconnect(query), false);
+  }
+  error.retryAfterAt = Date.now() - 1;
+  for (const options of globalThis.offlineQueries) {
+    assert.equal(options.retryOnMount(query), true);
+    assert.equal(options.refetchOnReconnect(query), true);
+  }
+});
 
 test("cached lyrics load with TanStack offline and distinguish absent and corrupt entries", async (t) => {
   const client = new QueryClient();

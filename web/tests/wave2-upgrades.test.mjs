@@ -240,6 +240,7 @@ test("Wave 2 API helpers send album/duration lyrics params, import target option
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push({ url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (String(url).startsWith("/api/lyrics?")) return Response.json({ lines: null, synced: false, source: null, ai_generated: false });
     return Response.json({});
   });
 

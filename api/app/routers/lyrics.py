@@ -5,6 +5,7 @@ view that follows playback. Source: lrclib.net (line timestamps only); word
 timestamps come from a Groq transcription, see ``services.lyrics_alignment``.
 """
 import json
+import logging
 import re
 
 import requests
@@ -22,9 +23,10 @@ from ..schemas.lyrics_translation import (
 )
 from ..services import groq, lyrics_alignment, lyrics_translation, storage
 from ..services.karaoke import service as karaoke_service
-from ..http_failure import UPSTREAM_FAILURE_STATUS
+from ..http_failure import UPSTREAM_FAILURE_STATUS, UpstreamFailure
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
+logger = logging.getLogger(__name__)
 
 _UA = {"User-Agent": "SpotiFrei/1.0 (https://github.com/LoggeL/spotifrei)"}
 _LRC_TS = re.compile(r"\[(\d+):(\d{1,2}(?:\.\d+)?)\]")
@@ -58,11 +60,15 @@ def _parse_plain(plain: str) -> list[dict]:
     return lines
 
 
+def _has_text(lines: list[dict] | None) -> bool:
+    return bool(lines) and any(line["text"].strip() for line in lines)
+
+
 def _lrclib_entry_to_result(item: dict) -> dict | None:
     synced = item.get("syncedLyrics")
     if isinstance(synced, str) and synced.strip():
         parsed = _parse_lrc(synced)
-        if parsed:
+        if _has_text(parsed):
             return {
                 "lines": parsed,
                 "synced": True,
@@ -109,7 +115,18 @@ def _lrclib_get(path: str, params: dict) -> object | None:
                 status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Lyrics provider lrclib /api/{path} answered HTTP {response.status_code}",
             )
-        return response.json()
+        payload = response.json()
+        entries = [payload] if path == "get" else payload
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, dict)
+            and ("syncedLyrics" in entry or "plainLyrics" in entry or entry.get("instrumental") is True)
+            for entry in entries
+        ):
+            raise HTTPException(
+                status_code=UPSTREAM_FAILURE_STATUS,
+                detail=f"Lyrics provider lrclib /api/{path} returned empty or malformed data.",
+            )
+        return payload
     except (requests.exceptions.RequestException, ValueError) as exc:
         raise HTTPException(
             status_code=UPSTREAM_FAILURE_STATUS,
@@ -131,7 +148,7 @@ def _lrclib_lookup(
         params["duration"] = duration_sec
     exact = _lrclib_get("get", params)
     if exact is not None:
-        res = _lrclib_entry_to_result(exact or {})
+        res = _lrclib_entry_to_result(exact)
         if res is not None:
             return res
     items = _lrclib_get("search", {"artist_name": artist, "track_name": title}) or []
@@ -139,8 +156,6 @@ def _lrclib_lookup(
     # instrumental or plain lyrics.
     fallback_candidate: dict | None = None
     for item in items:
-        if not isinstance(item, dict):
-            continue
         res = _lrclib_entry_to_result(item)
         if res is None:
             continue
@@ -207,9 +222,12 @@ def _groq_transcription(
     *,
     user_id: int | None = None,
 ) -> list[dict]:
+    # Avoid even materializing the track during a known cooldown. Check again
+    # inside transcribe_file in case another request hit 429 while loading it.
+    groq.check_transcription_cooldown()
     vocal_path = karaoke_service.vocal_stem_path(deezer_id)
     if vocal_path is not None:
-        return groq.transcribe_file(vocal_path)
+        return groq.transcribe_file(vocal_path, deezer_id=deezer_id)
     try:
         path = storage.materialize(
             deezer_id,
@@ -220,7 +238,25 @@ def _groq_transcription(
         raise groq.GroqTranscriptionError(
             f"Could not materialize Deezer track {deezer_id}."
         ) from exc
-    return groq.transcribe_file(path)
+    return groq.transcribe_file(path, deezer_id=deezer_id)
+
+
+def _cached_lines(row: StoredLyrics, *, whisper: bool = False) -> list[dict] | None:
+    raw = row.whisper_lines_json if whisper else row.lines_json
+    if raw is None:
+        return None
+    lines = json.loads(raw)
+    if not isinstance(lines, list):
+        raise RuntimeError(f"Stored lyrics for track {row.deezer_id} are not a list.")
+    if (row.instrumental and not whisper) or _has_text(lines):
+        return lines
+    # Older versions treated a blank transcription as a permanent hit.
+    # Keep the row until a successful lookup can replace it.
+    logger.warning(
+        "Empty lyrics cache entry deezer_id=%s source=%s whisper=%s",
+        row.deezer_id, row.whisper_source if whisper else row.source, whisper,
+    )
+    return None
 
 
 def _cached_lyrics_need_word_refresh(row: StoredLyrics) -> bool:
@@ -310,11 +346,7 @@ def _words_variant(
 
 
 def _should_persist_lyrics(result: dict) -> bool:
-    return (
-        bool(result.get("lines"))
-        or bool(result.get("instrumental"))
-        or result.get("source") == groq.LYRICS_SOURCE
-    )
+    return bool(result.get("instrumental")) or _has_text(result.get("lines"))
 
 
 def _transcribe_or_fail(
@@ -323,15 +355,35 @@ def _transcribe_or_fail(
     user_id: int | None = None,
 ) -> list[dict]:
     try:
-        return _groq_transcription(deezer_id, user_id=user_id)
-    except Exception as exc:  # noqa: BLE001 - preserve materialize/Groq context
-        print(
-            f"Groq lyrics transcription failed for deezer_id={deezer_id}: "
-            f"{type(exc).__name__}: {exc}"
+        lines = _groq_transcription(deezer_id, user_id=user_id)
+        if not _has_text(lines):
+            raise groq.GroqEmptyTranscription("No text in Groq lyrics lines.")
+        return lines
+    except groq.GroqRateLimited as exc:
+        delay = exc.retry_after_sec
+        logger.warning(
+            "Groq lyrics deezer_id=%s model=%s status=429 metric=%s source=%s retry_after_sec=%s",
+            deezer_id, groq.GROQ_TRANSCRIPTION_MODEL,
+            exc.metric, "cooldown" if exc.local else "upstream", delay,
         )
+        limit = "Tageslimit" if exc.metric in ("RPD", "ASD") else "Limit"
         raise HTTPException(
-            status_code=UPSTREAM_FAILURE_STATUS,
-            detail=f"Groq lyrics transcription failed: {type(exc).__name__}: {exc}",
+            status_code=429,
+            detail=f"Groq hat das {limit} für Transkriptionen erreicht.",
+            headers={"Retry-After": str(delay)} if delay is not None else None,
+        ) from exc
+    except groq.GroqTranscriptionError as exc:
+        detail = (
+            "Groq hat keinen verwertbaren Songtext geliefert."
+            if isinstance(exc, groq.GroqEmptyTranscription)
+            else str(exc)
+        )
+        raise UpstreamFailure(
+            detail,
+            log_detail=(
+                f"Groq lyrics deezer_id={deezer_id} model={groq.GROQ_TRANSCRIPTION_MODEL} "
+                f"{type(exc).__name__}: {exc}"
+            ),
         ) from exc
 
 
@@ -349,27 +401,29 @@ def _ai_variant(
     row = db.get(StoredLyrics, deezer_id)
     if row is not None:
         if row.ai_generated and not _cached_lyrics_need_word_refresh(row):
-            return {
-                "lines": json.loads(row.lines_json),
-                "synced": row.synced,
-                "source": row.source,
-                "ai_generated": True,
-                "cached": True,
-            }
+            stored = _cached_lines(row)
+            if stored is not None:
+                return {
+                    "lines": stored,
+                    "synced": row.synced,
+                    "source": row.source,
+                    "ai_generated": True,
+                    "cached": True,
+                }
         if (
             not row.ai_generated
             and row.whisper_lines_json is not None
             and not _cached_whisper_needs_word_refresh(row)
         ):
-            whisper_lines = json.loads(row.whisper_lines_json)
-            return {
-                "lines": whisper_lines,
-                # Every transcribed line is timed; only an empty one is not.
-                "synced": bool(whisper_lines),
-                "source": row.whisper_source,
-                "ai_generated": True,
-                "cached": True,
-            }
+            whisper_lines = _cached_lines(row, whisper=True)
+            if whisper_lines is not None:
+                return {
+                    "lines": whisper_lines,
+                    "synced": True,
+                    "source": row.whisper_source,
+                    "ai_generated": True,
+                    "cached": True,
+                }
 
     if not groq.configured():
         raise HTTPException(
@@ -437,8 +491,11 @@ def lyrics(
     # Served from permanent storage if we've fetched this track before.
     if deezer_id:
         row = db.get(StoredLyrics, deezer_id)
-        if row is not None and not _cached_lyrics_need_word_refresh(row):
-            stored_lines = json.loads(row.lines_json)
+        if (
+            row is not None
+            and not _cached_lyrics_need_word_refresh(row)
+            and (stored_lines := _cached_lines(row)) is not None
+        ):
             if _is_karaoke_source(row.source):
                 response: dict = {
                     "lines": stored_lines,
@@ -452,9 +509,13 @@ def lyrics(
                 if alignment is not None:
                     response["word_alignment"] = alignment
                 return response
-            if _takes_word_timings(row) and _has_current_transcription(row):
+            if (
+                _takes_word_timings(row)
+                and _has_current_transcription(row)
+                and (whisper_lines := _cached_lines(row, whisper=True)) is not None
+            ):
                 return {
-                    **_with_word_timings(row, json.loads(row.whisper_lines_json)),
+                    **_with_word_timings(row, whisper_lines),
                     "cached": True,
                 }
             return {
@@ -487,8 +548,7 @@ def lyrics(
             "ai_generated": True,
         }
 
-    # Persist positive hits, known instrumentals, and valid no-vocals Groq
-    # results so repeated page loads never trigger another paid transcription.
+    # Only an explicit provider flag establishes that a track is instrumental.
     if deezer_id and _should_persist_lyrics(result):
         db.merge(
             StoredLyrics(

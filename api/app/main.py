@@ -37,6 +37,7 @@ from .db.models import (
 )
 from .db.playlist_ids import migrate_playlist_ids
 from .db.session import SessionLocal, engine, init_db
+from .http_failure import UpstreamFailure
 from .openapi_security import install_auth_openapi
 from .routers import (
     admin,
@@ -108,7 +109,8 @@ async def _log_server_errors(request: Request, exc: StarletteHTTPException):
     """
     if exc.status_code >= 500:
         logger.error(
-            "%s %s -> %s: %s", request.method, request.url.path, exc.status_code, exc.detail
+            "%s %s -> %s: %s", request.method, request.url.path, exc.status_code,
+            exc.log_detail if isinstance(exc, UpstreamFailure) else exc.detail,
         )
     return await http_exception_handler(request, exc)
 

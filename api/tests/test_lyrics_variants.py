@@ -210,18 +210,39 @@ class LyricsVariantTests(unittest.TestCase):
             self.assertEqual(json.loads(row.whisper_lines_json), transcribed)
             self.assertEqual(row.whisper_source, groq.LYRICS_SOURCE)
 
-    def test_transcription_without_vocals_is_not_synced(self) -> None:
+    def test_empty_transcription_is_retryable_and_never_persisted(self) -> None:
         with (
             mock.patch.object(groq, "configured", return_value=True),
             mock.patch.object(lyrics_router, "_groq_transcription", return_value=[]),
         ):
             status, body = self._get("artist=a&title=b&deezer_id=42&variant=ai")
-        self.assertEqual(status, 200)
-        self.assertFalse(body["synced"])
+        self.assertEqual(status, 500)
+        self.assertIn("Groq", body["detail"])
         with Session(self.engine) as session:
-            row = session.get(StoredLyrics, "42")
-            assert row is not None
-            self.assertFalse(row.synced)
+            self.assertIsNone(session.get(StoredLyrics, "42"))
+
+    def test_blank_primary_and_secondary_cache_entries_are_repaired_on_demand(self) -> None:
+        transcribed = json.loads(self._heard("hello", 1.2))
+        with (
+            mock.patch.object(groq, "configured", return_value=True),
+            mock.patch.object(lyrics_router, "_fetch", return_value={"lines": None}),
+            mock.patch.object(lyrics_router, "_groq_transcription", return_value=transcribed) as transcribe,
+            self.assertLogs("app.routers.lyrics", "WARNING"),
+        ):
+            for variant in ("default", "ai"):
+                self._seed(lines_json="[]", source=groq.LYRICS_SOURCE, ai_generated=True)
+                query = f"artist=a&title=b&deezer_id=42&variant={variant}"
+                self.assertEqual(self._get(query)[1]["lines"], transcribed)
+                self.assertTrue(self._get(query)[1]["cached"])
+            self._seed(whisper_lines_json='[{"t":1,"text":" "}]',
+                       whisper_source=groq.LYRICS_SOURCE)
+            query = "artist=a&title=b&deezer_id=42"
+            original = self._get(query)[1]
+            self.assertEqual(original["source"], "lrclib")
+            self.assertNotIn("word_alignment", original)
+            self.assertEqual(self._get(query + "&variant=words")[1]["word_alignment"]["aligned_lines"], 1)
+            self.assertTrue(self._get(query + "&variant=ai")[1]["cached"])
+            self.assertEqual(transcribe.call_count, 3)
 
     def test_data_migration_marks_stored_transcriptions_as_synced(self) -> None:
         timed = json.dumps([{"t": 2.0, "text": "ai line"}])

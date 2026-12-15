@@ -16,6 +16,14 @@ So every failure the client cannot fix by changing its request answers 500,
 with a ``detail`` that names the failing upstream and its error. Never answer
 502 or 504: ``tests/test_http_failure_status.py`` enforces that.
 """
-from fastapi import status
+from fastapi import HTTPException, status
 
 UPSTREAM_FAILURE_STATUS = status.HTTP_500_INTERNAL_SERVER_ERROR
+
+
+class UpstreamFailure(HTTPException):
+    """Keep operational context in the API's 5xx log, separate from the UI."""
+
+    def __init__(self, detail: str, *, log_detail: str):
+        super().__init__(status_code=UPSTREAM_FAILURE_STATUS, detail=detail)
+        self.log_detail = log_detail

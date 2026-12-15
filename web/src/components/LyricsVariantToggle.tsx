@@ -1,6 +1,7 @@
 "use client";
 
 import type { LyricsData } from "@/hooks/useLyrics";
+import { useLyricsWait } from "@/components/LyricsRetry";
 
 const BADGE = "rounded-full px-2 py-0.5 text-[10px] font-bold";
 
@@ -10,7 +11,8 @@ const BADGE = "rounded-full px-2 py-0.5 text-[10px] font-bold";
  * Tinted while the AI variant is shown, pulsing while it is being generated.
  */
 export default function LyricsVariantToggle({ lyrics }: { lyrics: LyricsData }) {
-  const { variant, canToggle, autoAi, suspicion, aiLoading, aiFailed, toggleVariant, isAiGenerated } = lyrics;
+  const { variant, canToggle, autoAi, suspicion, aiLoading, aiError, toggleVariant, isAiGenerated } = lyrics;
+  const wait = useLyricsWait(aiError);
 
   // No provider text to toggle back to: a plain badge when the only lyrics
   // are AI-generated, nothing otherwise.
@@ -24,8 +26,8 @@ export default function LyricsVariantToggle({ lyrics }: { lyrics: LyricsData }) 
   }
 
   const showingAi = variant === "ai";
-  const title = aiFailed
-    ? "KI-Transkription fehlgeschlagen"
+  const title = aiError
+    ? aiError.message
     : aiLoading
       ? "KI-Transkription wird erstellt…"
       : showingAi
@@ -38,18 +40,19 @@ export default function LyricsVariantToggle({ lyrics }: { lyrics: LyricsData }) 
     <button
       type="button"
       onClick={toggleVariant}
+      disabled={!!wait}
       title={title}
       aria-label={title}
       aria-pressed={showingAi}
       className={`${BADGE} relative border transition-colors before:absolute before:-inset-3 before:content-[''] ${
         showingAi || aiLoading
           ? "border-accent/40 bg-[#0f0e11]/75 text-accent-soft"
-          : aiFailed
+          : aiError
             ? "border-danger/40 bg-[#1a1114]/80 text-danger"
             : "border-white/14 bg-[#0f0e11]/70 text-foreground/80 hover:text-foreground"
       } ${aiLoading ? "animate-pulse motion-reduce:animate-none" : ""}`}
     >
-      ✦ KI
+      ✦ KI{wait && ` · ${wait}`}
     </button>
   );
 }

@@ -148,8 +148,25 @@ class WordLineTests(unittest.TestCase):
         self.assertLessEqual(len(length_lines[0]["text"]), 56)
         self.assertEqual([line["t"] for line in duration_lines], [0.0, 5.4])
 
-    def test_accepts_valid_empty_word_list(self) -> None:
-        self.assertEqual(_word_lines({"words": []}), [])
+    def test_blank_tokens_are_not_sung_and_do_not_shift_real_word_times(self) -> None:
+        with self.assertLogs("app.services.groq", "WARNING") as logs:
+            lines = _word_lines({"words": [
+                word("Hello", 0.1, 0.4), word(" \n", 0.4, 0.6),
+                word("there", 0.8, 1.0), word("", 1.0, 1.1),
+            ]}, deezer_id="42")
+        self.assertEqual(lines, [{"t": 0.1, "text": "Hello there", "words": [
+            {"t": 0.1, "end": 0.4, "text": "Hello"},
+            {"t": 0.8, "end": 1.0, "text": "there"},
+        ]}])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("deezer_id=42", logs.output[0])
+        self.assertIn("blank_tokens=2 retained_words=2", logs.output[0])
+        self.assertNotIn("Hello", logs.output[0])
+
+    def test_empty_words_cannot_establish_an_instrumental_track(self) -> None:
+        for words in ([], [word("  ", 1, 2)]):
+            with self.subTest(words=words), self.assertRaises(groq.GroqEmptyTranscription):
+                _word_lines({"words": words})
 
     def test_uses_capitalization_plus_real_pause_as_missing_sentence_boundary(self) -> None:
         lines = _word_lines(
@@ -240,6 +257,7 @@ class WordLineTests(unittest.TestCase):
     def test_rejects_missing_or_invalid_word_timestamps(self) -> None:
         cases = [
             ({}, "missing word timestamps"),
+            ({"words": [{"word": None}]}, "no string text"),
             ({"words": [word("bad", float("nan"), 1.0)]}, "invalid start"),
             ({"words": [word("backwards", 2.0, 1.0)]}, "ends before"),
         ]
@@ -302,10 +320,8 @@ class CacheVersionTests(unittest.TestCase):
         with patch("app.routers.lyrics.groq.configured", return_value=False):
             self.assertFalse(_cached_lyrics_need_word_refresh(legacy))
 
-    def test_persists_valid_empty_groq_result_but_not_provider_miss(self) -> None:
-        self.assertTrue(
-            _should_persist_lyrics(
-                {"lines": [], "source": groq.LYRICS_SOURCE},
-            )
-        )
+    def test_only_confirmed_instrumentals_are_cached_without_text(self) -> None:
+        self.assertTrue(_should_persist_lyrics({"lines": [], "instrumental": True}))
+        self.assertFalse(_should_persist_lyrics({"lines": [], "source": groq.LYRICS_SOURCE}))
+        self.assertFalse(_should_persist_lyrics({"lines": [{"t": 1, "text": " "}]}))
         self.assertFalse(_should_persist_lyrics({"lines": None, "source": None}))

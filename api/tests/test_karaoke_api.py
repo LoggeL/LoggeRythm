@@ -592,7 +592,8 @@ class KaraokeApiTests(unittest.TestCase):
 
         seen_paths: list[str] = []
 
-        def fake_transcribe(path: str) -> list[dict]:
+        def fake_transcribe(path: str, *, deezer_id: str) -> list[dict]:
+            self.assertEqual(deezer_id, track_id)
             seen_paths.append(path)
             return [
                 {

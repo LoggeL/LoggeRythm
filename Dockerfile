@@ -19,6 +19,10 @@ RUN apt-get update \
 COPY api/app/services/dj/native/ /build/native/
 RUN /build/native/build.sh
 
+# Keep the production Node binary on rebuild. The Debian npm package below
+# installs its own older /usr/bin/node, separate from the web build stage.
+FROM node:22.24.0-bookworm-slim AS web-runtime
+
 FROM python:3.12-slim AS runtime
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -64,6 +68,8 @@ RUN if [ "$INSTALL_KARAOKE" = "1" ]; then \
         && python -c "import torchaudio; torchaudio.pipelines.MMS_FA.get_model(); print('MMS_FA ready')"; \
     fi
 
+COPY --from=web-runtime /usr/local/bin/node /usr/bin/node
+ENV NODE_VERSION=22.24.0
 COPY api/ /app/api/
 COPY --from=dj-native /build/native/libstretch.so /app/api/app/services/dj/native/libstretch.so
 COPY --from=web-build /app/web /app/web
