@@ -256,7 +256,6 @@ internal fun applyPlayerCommand(
 
 // setMediaItems returns before the service has applied the controller's timeline. Keep the
 // live sources until the service observes the replacement, even on a full (non-splice) start.
-@UnstableApi
 private fun setControllerQueue(active: Player, items: List<PlayerItemSpec>, index: Int, positionMs: Long) {
   val mediaItems = LoggeRythmPlayerRuntime.stageQueueReplacement(items)
   try {
