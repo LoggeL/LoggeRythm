@@ -121,6 +121,8 @@ describe('search model', () => {
   });
 
   it('extracts specific error details without dropping causes', () => {
+    const lost = Object.assign(new Error('replaceQueue: native-rejected'), { nativeCode: 'player-session-not-ready' });
+    expect(formatSearchErrorDetail(lost)).toBe(strings.player.sessionNotReady);
     expect(formatSearchErrorDetail(new Error('HTTP 503'))).toBe('HTTP 503');
     expect(formatSearchErrorDetail('  timeout  ')).toBe('timeout');
     expect(formatSearchErrorDetail(new Error('   '))).toBeNull();

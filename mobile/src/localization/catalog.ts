@@ -631,6 +631,9 @@ export interface StringCatalog {
     bookkeepingFailedMessage: string;
     trackCreditsFailed: string;
     commandRejectedTitle: string;
+    downloadsOnlyTitle: string;
+    downloadsOnlyMessage: string;
+    sessionNotReady: string;
     recovery: {
       stoppedTitle: string;
       skippedTitle: string;
@@ -2135,6 +2138,9 @@ export const de: StringCatalog = {
       'Wiedergabe und Warteschlange bleiben verfügbar. Hörverlauf oder Radio konnten nicht aktualisiert werden.',
     trackCreditsFailed: 'Mitwirkende des Titels konnten nicht geladen werden.',
     commandRejectedTitle: 'Player-Befehl fehlgeschlagen',
+    downloadsOnlyTitle: 'Nur Downloads in der Warteschlange',
+    downloadsOnlyMessage: 'Die Verbindung ist zu langsam. Es werden nur heruntergeladene Titel abgespielt.',
+    sessionNotReady: 'Der Player konnte die Verbindung zum Wiedergabedienst nicht wiederherstellen. Tippe erneut auf den Titel.',
     recovery: {
       stoppedTitle: 'Wiedergabe angehalten',
       skippedTitle: 'Titel übersprungen',
@@ -3571,6 +3577,9 @@ export const en: StringCatalog = {
       'Playback and the queue remain available. Listening history or radio could not be updated.',
     trackCreditsFailed: 'Could not load the track credits.',
     commandRejectedTitle: 'Player command failed',
+    downloadsOnlyTitle: 'Downloads only',
+    downloadsOnlyMessage: 'The connection is too slow. Only downloaded songs are in the queue.',
+    sessionNotReady: 'The player could not reconnect to the playback service. Tap the track again.',
     recovery: {
       stoppedTitle: 'Playback stopped',
       skippedTitle: 'Track skipped',

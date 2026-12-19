@@ -107,6 +107,9 @@ internal object LoggeRythmPlayerRuntime {
   private var queueExtras: Map<String, String> = emptyMap()
   private var stagedSources: LinkedHashMap<Pair<String, String>, PlayerItemSpec> = linkedMapOf()
   private var stagedExtrasById: LinkedHashMap<String, String> = linkedMapOf()
+  // A fast second tap can overtake service delivery of the first replacement.
+  private var latestReplacement: List<Pair<String, String>> = emptyList()
+  private var supersededStages: Map<Pair<String, String>, PlayerItemSpec> = emptyMap()
   private var voiceSearchResultsByQuery: LinkedHashMap<String, List<MediaItem>> = linkedMapOf()
   private var voiceSearchSourcesById: LinkedHashMap<String, PlayerItemSpec> = linkedMapOf()
   private var voiceSearchMediaItemsById: LinkedHashMap<String, MediaItem> = linkedMapOf()
@@ -127,8 +130,7 @@ internal object LoggeRythmPlayerRuntime {
       cookieVault.clearAll()
       queueSources = emptyList()
       queueExtras = emptyMap()
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      clearStagingLocked()
       clearVoiceSearchCacheLocked()
       browseTree = defaultBrowseTree(generation.incrementAndGet())
       browseTreeSpec = null
@@ -172,8 +174,7 @@ internal object LoggeRythmPlayerRuntime {
       cookieVault.replaceQueue(cookies)
       queueSources = items.toList()
       queueExtras = nextExtras.toMap()
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      clearStagingLocked()
       mediaItems to queueGeneration.incrementAndGet()
     }
     LoggeRythmCacheServiceBridge.queueChanged(revision)
@@ -274,10 +275,11 @@ internal object LoggeRythmPlayerRuntime {
   }
 
   /**
-   * Stages all items of an active-preserving `replaceQueue` splice ahead of incremental
-   * `removeMediaItems` / `addMediaItems` calls around the uninterrupted running track.
+   * For a controller replacement or splice, keep the service's current sources until
+   * captureQueue observes the new (id, URI) pairs. installQueue is only for direct service
+   * mutations such as restore, where no MediaController IPC separates the two timelines.
    */
-  fun stagePreservedReplaceQueue(items: List<PlayerItemSpec>): List<MediaItem> {
+  fun stageQueueReplacement(items: List<PlayerItemSpec>): List<MediaItem> {
     if (items.isEmpty()) throw PlayerProtocolException("empty-queue-replace-invalid")
     val (staged, revision) = synchronized(lock) {
       val binding = sessionBinding ?: throw PlayerProtocolException("player-session-unbound")
@@ -289,12 +291,19 @@ internal object LoggeRythmPlayerRuntime {
         requireCookieMatchesBinding(item, binding)
         if (!seenIds.add(item.id)) throw PlayerProtocolException("queue-item-id-duplicate")
       }
-      val candidateCookies = items
+      // Until Media3 confirms the newest queue, every in-flight timeline must still
+      // resolve exactly. Bound the outstanding work even if a controller stops delivering.
+      val nextKeys = items.map { it.id to it.url }
+      val outstanding = stagedSources - nextKeys.toSet()
+      if (outstanding.size > LoggeRythmPlayerProtocol.MAX_QUEUE_ITEMS) {
+        throw PlayerProtocolException("queue-replacement-backlog")
+      }
+      val candidateCookies = (outstanding.values + items)
         .filter { it.url.startsWith("https://") }
         .map { it.url to it.cookie }
       cookieVault.replaceQueue(candidateCookies)
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      latestReplacement = nextKeys
+      supersededStages = outstanding
       val mediaItems = items.map { item ->
         stagedSources[item.id to item.url] = item
         stagedExtrasById[item.id] = item.extrasJson
@@ -319,6 +328,10 @@ internal object LoggeRythmPlayerRuntime {
 
   fun unstageQueueItems(items: List<PlayerItemSpec>) {
     synchronized(lock) {
+      if (latestReplacement.isNotEmpty() && items.map { it.id to it.url } == latestReplacement) {
+        latestReplacement = emptyList()
+        supersededStages = emptyMap()
+      }
       items.forEach { item -> stagedSources.remove(item.id to item.url) }
       rebuildStagedExtrasLocked()
       val candidateCookies = buildList {
@@ -378,8 +391,7 @@ internal object LoggeRythmPlayerRuntime {
       cookieVault.clearQueue()
       queueSources = emptyList()
       queueExtras = emptyMap()
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      clearStagingLocked()
       queueGeneration.incrementAndGet()
     }
     LoggeRythmCacheServiceBridge.queueChanged(revision)
@@ -733,6 +745,15 @@ internal object LoggeRythmPlayerRuntime {
         requireCookieMatchesBinding(source, binding)
         source
       }
+      if (latestReplacement.isNotEmpty() && entries == latestReplacement) {
+        // Media3 may coalesce timeline notifications. Retire only pre-replacement entries,
+        // never an incremental edit staged after this queue request.
+        supersededStages.forEach { (key, source) ->
+          if (stagedSources[key] === source) stagedSources.remove(key)
+        }
+        latestReplacement = emptyList()
+        supersededStages = emptyMap()
+      }
       consumedStaged.forEach(stagedSources::remove)
       rebuildStagedExtrasLocked()
       val cookieEntries = buildList {
@@ -769,8 +790,7 @@ internal object LoggeRythmPlayerRuntime {
       cookieVault.clearAll()
       queueSources = emptyList()
       queueExtras = emptyMap()
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      clearStagingLocked()
       clearVoiceSearchCacheLocked()
       browseTree = defaultBrowseTree(generation.incrementAndGet())
       browseTreeSpec = null
@@ -787,8 +807,7 @@ internal object LoggeRythmPlayerRuntime {
       cookieVault.clearAll()
       queueSources = emptyList()
       queueExtras = emptyMap()
-      stagedSources.clear()
-      stagedExtrasById.clear()
+      clearStagingLocked()
       clearVoiceSearchCacheLocked()
       browseTree = defaultBrowseTree(generation.incrementAndGet())
       browseTreeSpec = null
@@ -819,6 +838,13 @@ internal object LoggeRythmPlayerRuntime {
         .filter { it.url.startsWith("https://") }
         .map { it.url to it.cookie },
     )
+  }
+
+  private fun clearStagingLocked() {
+    latestReplacement = emptyList()
+    supersededStages = emptyMap()
+    stagedSources.clear()
+    stagedExtrasById.clear()
   }
 
   private fun rebuildStagedExtrasLocked() {

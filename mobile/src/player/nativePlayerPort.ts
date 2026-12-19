@@ -765,6 +765,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
   private readonly failures: PlayerNativeCommandError[] = [];
   private sessionBinding: Readonly<PlayerSessionBinding> | null = null;
   private disposed = false;
+  // Only an acknowledged setup + remote policy may be restored after a service restart.
+  private recoverySession: { binding: Readonly<PlayerSessionBinding>; commandsJson: string } | null = null;
+  private cleanupGeneration = 0;
   /**
    * `snapshotRevision` of the native snapshot decoded last. Every decode is adopted as the
    * authoritative state in the same turn, so this is the revision `authoritative` came from.
@@ -1199,15 +1202,17 @@ export class NativeBackedPlayerPort implements PlayerPort {
   setCommands(commands: RemoteControlConfig): Promise<void> {
     const safe = requireNativeRemoteControlConfig(commands);
     const translation = NATIVE_COMMAND_TRANSLATION.setCommands;
+    const generation = this.cleanupGeneration;
+    const commandsJson = safeJson(safe);
     return this.scheduleAwaitable(
       'setCommands',
-      () => this.dependencies.nativeModule.command(
-        translation.nativeName,
-        safeJson(safe),
-      ),
+      () => this.dependencies.nativeModule.command(translation.nativeName, commandsJson),
       (result) => {
         const fromNative = this.snapshotFromResult(result, this.authoritative);
         if (fromNative !== null) this.authoritative = fromNative;
+        if (this.sessionBinding !== null && this.authoritative.isSetup && generation === this.cleanupGeneration) {
+          this.recoverySession = { binding: this.sessionBinding, commandsJson };
+        }
         this.recomputeVisible();
       },
       false,
@@ -1293,6 +1298,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
   }
 
   clearPersistedQueue(): Promise<void> {
+    // Invalidate immediately, before this cleanup gets its turn on the serial command tail.
+    this.cleanupGeneration += 1;
+    this.recoverySession = null;
     return this.scheduleAwaitable(
       'clearPersistedQueue',
       () => this.dependencies.nativeModule.clearPersistedState(),
@@ -1542,10 +1550,32 @@ export class NativeBackedPlayerPort implements PlayerPort {
       let result: unknown;
       try {
         if (entry.conflicted) throw new ReconciliationConflictError();
-        result = await this.dependencies.nativeModule.command(
-          translation.nativeName,
-          safeJson(entry.payload),
-        );
+        const module = this.dependencies.nativeModule;
+        const payload = safeJson(entry.payload);
+        const session = this.recoverySession;
+        try {
+          result = await module.command(translation.nativeName, payload);
+        } catch (error) {
+          // A fresh start is a complete, validated queue. Edits, seeks and toggles depend on
+          // the previous timeline and must never be replayed against a restored one.
+          if (logicalName !== 'replaceQueue' || entry.complete === undefined || session === null
+            || !isRecord(error) || error.code !== 'player-session-not-ready') throw error;
+          const requireSameSession = () => {
+            if (this.disposed || this.recoverySession !== session || this.sessionBinding !== session.binding) {
+              throw error;
+            }
+          };
+          requireSameSession();
+          console.warn('[LoggeRythm] Player session lost before queue start. Rebinding once.');
+          // Stay on this turn of the tail. Calling setupPlayer() here would wait on ourselves.
+          const setup = await module.setup(safeJson(session.binding));
+          requireSameSession();
+          this.authoritative = this.snapshotFromResult(setup, this.authoritative) ?? this.authoritative;
+          const policy = await module.command(NATIVE_COMMAND_TRANSLATION.setCommands.nativeName, session.commandsJson);
+          requireSameSession();
+          this.authoritative = this.snapshotFromResult(policy, this.authoritative) ?? this.authoritative;
+          result = await module.command(translation.nativeName, payload);
+        }
       } catch (error) {
         const code: CommandRejectedEvent['code'] = error instanceof ReconciliationConflictError
           ? 'reconciliation-conflict'
@@ -1760,6 +1790,9 @@ export class NativeBackedPlayerPort implements PlayerPort {
       throw new TypeError('Native snapshot schema is unsupported');
     }
     const snapshotRevision = exactSafeInteger(raw.snapshotRevision, 'snapshotRevision');
+    // Command replies and event notifications use separate delivery paths. A late reply
+    // must not rewind the playhead or bring back a source that was just replaced.
+    if (this.nativeRevision !== null && snapshotRevision < this.nativeRevision) return fallback;
     const states = ['idle', 'buffering', 'ready', 'ended'] as const;
     if (!states.includes(raw.playbackState as typeof states[number])) {
       throw new TypeError('Native playback state is invalid');
@@ -1941,6 +1974,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
         'errorCode',
       ], 'Native progress');
       const revision = exactSafeInteger(raw.snapshotRevision, 'progress snapshotRevision');
+      if (this.nativeRevision !== null && revision < this.nativeRevision) return;
       const states = ['idle', 'buffering', 'ready', 'ended'] as const;
       if (!states.includes(raw.playbackState as typeof states[number])) {
         throw new TypeError('Native progress playback state is invalid');
@@ -2031,6 +2065,8 @@ export class NativeBackedPlayerPort implements PlayerPort {
       let backgroundEvent: BackgroundEvent;
       let dispatchForeground: () => void;
       if (event.type === 'error' && event.code === 'player-error') {
+        // Never run recovery for an old stream against a newly selected download.
+        if (typeof event.itemId === 'string' && event.itemId !== this.getActiveMediaItem()?.mediaId) return;
         this.authoritative = nextSnapshot(this.authoritative, {
           playbackState: PlaybackState.Error,
           isPlaying: false,

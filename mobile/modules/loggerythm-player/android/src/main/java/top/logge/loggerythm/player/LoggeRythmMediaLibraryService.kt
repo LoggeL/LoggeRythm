@@ -736,7 +736,10 @@ class LoggeRythmMediaLibraryService :
   )
 
   private val errorDiagnosticsListener = object : Player.Listener {
-    override fun onPlayerError(error: PlaybackException) = errorDiagnostics.playbackError(error)
+    override fun onPlayerError(error: PlaybackException) {
+      val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
+      errorDiagnostics.playbackError(error, scheme?.let { it == "file" })
+    }
   }
 
   override fun onCreate() {
@@ -785,6 +788,7 @@ class LoggeRythmMediaLibraryService :
       clearCache = playerCache::clearCache,
       onFavoriteStateChanged = ::syncAndRefreshNotificationFavoriteButtons,
       onFavoriteSyncFailed = ::reportCarFavoriteUpdateFailed,
+      onSessionLost = errorDiagnostics::sessionLost,
       applyLoudnessForMediaId = { mediaId, isSleepFading ->
         val extras = mediaId?.let(LoggeRythmPlayerRuntime::extrasFor) ?: "{}"
         audioEffects.applyTrackLoudness(extras, isSleepFading)

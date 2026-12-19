@@ -711,6 +711,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
   private val nowEpochMs: () -> Long = System::currentTimeMillis,
   private val onFavoriteStateChanged: () -> Unit = {},
   private val onFavoriteSyncFailed: () -> Unit = {},
+  private val onSessionLost: (String, Throwable) -> Unit = { _, _ -> },
   private val applyLoudnessForMediaId: ((mediaId: String?, isSleepFading: Boolean) -> Float)? = null,
   private val onSleepFadeStarted: (() -> Unit)? = null,
 ) : LoggeRythmPersistedServiceControl {
@@ -2097,12 +2098,12 @@ internal class LoggeRythmPersistedPlayerCoordinator(
         requestSave(immediate = false)
         completion?.invoke(failure("player-timeline-not-ready"))
       } else {
-        failClosedAfterSave(ticket)
+        failClosedAfterSave(ticket, "capture", error)
         completion?.invoke(Result.failure(error))
       }
       return
-    } catch (_: Exception) {
-      failClosedAfterSave(ticket)
+    } catch (error: Exception) {
+      failClosedAfterSave(ticket, "capture", error)
       completion?.invoke(failure("player-persistence-save-failed"))
       return
     }
@@ -2123,7 +2124,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       return
     }
     val active = persistence ?: run {
-      failClosedAfterSave(ticket)
+      failClosedAfterSave(ticket, "save", operationError("player-persistence-unavailable"))
       completion?.invoke(failure("player-persistence-unavailable"))
       return
     }
@@ -2135,15 +2136,15 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             return@post
           }
           if (result.isFailure) {
-            failClosedAfterSave(ticket)
+            failClosedAfterSave(ticket, "save", checkNotNull(result.exceptionOrNull()))
             completion?.invoke(failure("player-persistence-save-failed"))
           } else {
             completion?.invoke(Result.success(Unit))
           }
         }
       }
-    } catch (_: Exception) {
-      failClosedAfterSave(ticket)
+    } catch (error: Exception) {
+      failClosedAfterSave(ticket, "save", error)
       completion?.invoke(failure("player-persistence-save-failed"))
     }
   }
@@ -2180,8 +2181,9 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     }
   }
 
-  private fun failClosedAfterSave(ticket: Long) {
+  private fun failClosedAfterSave(ticket: Long, stage: String, cause: Throwable) {
     if (!generation.isCurrent(ticket) || closed) return
+    onSessionLost(stage, cause)
     generation.advance()
     ready = false
     boundaryActive = true
@@ -2204,6 +2206,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
    */
   private fun failClosedAfterDurableJournalPublish(ticket: Long, cause: Throwable) {
     if (!generation.isCurrent(ticket) || closed) return
+    onSessionLost("journal-publish", cause)
     generation.advance()
     ready = false
     boundaryActive = false
@@ -2363,8 +2366,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     val timeline = List(player.mediaItemCount, player::getMediaItemAt)
     LoggeRythmPlayerRuntime.captureQueue(timeline)
     true
-  } catch (_: Exception) {
-    failClosedAfterSave(generation.current())
+  } catch (error: Exception) {
+    failClosedAfterSave(generation.current(), "timeline", error)
     false
   }
 
@@ -2526,8 +2529,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           playbackJournalUnsafeDurableWrite = false
           flushDeferredNormalSavesAfterJournalCommit(forceSave = false)
           callback(Result.success(Unit))
-        } catch (_: Exception) {
-          failClosedAfterSave(generation.current())
+        } catch (error: Exception) {
+          failClosedAfterSave(generation.current(), "journal-commit", error)
           callback(failure("playback-event-commit-failed"))
         }
       },

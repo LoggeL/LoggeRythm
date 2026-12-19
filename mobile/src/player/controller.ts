@@ -20,6 +20,8 @@ import {
   type AuthenticatedRequestAuthority,
 } from '../api/client';
 import { getApiBase } from '../config';
+import { ServerCompatibilityCheckError } from '../api/compatibility';
+import { PlaybackState } from './playerPort';
 import { rateLimitRetryAfterSeconds } from '../api/error';
 import { getAudioQualityPreference } from './qualityPreference';
 import { refreshLibraryAutoBrowse } from '../data/autoBrowseRefresh';
@@ -545,14 +547,35 @@ export async function playTracks(
   await replaceQueueAndPlay(tracks, startIndex, opts);
 }
 
-/** Shared queue replacement; resolves with the controller generation it started. */
+// Do not let compatibility checks for unrelated remote tracks block a downloaded selection.
+// A warm authenticated context resolves in microtasks. On a cold, slow connection explicitly
+// play the available subset and never let a late response replace the running queue.
+const MIXED_QUEUE_WAIT_MS = 200;
+let latestQueueRequest = 0;
+
+async function mixedQueueSources(tracks: readonly Track[]): Promise<MediaSource[] | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      mediaSources(tracks),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), MIXED_QUEUE_WAIT_MS); }),
+    ]);
+  } catch (error) {
+    if (!(error instanceof ServerCompatibilityCheckError)) throw error;
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** A superseded tap must never overwrite a later choice when its network check completes. */
 async function replaceQueueAndPlay(
   tracks: Track[],
   startIndex: number,
   opts: PlayTracksOptions,
   /** Mark the single queued track as the explicitly chosen seed of a track radio. */
   markRadioSeed = false,
-): Promise<number> {
+): Promise<number | null> {
   if (tracks.length === 0) throw new Error('playTracks called with an empty track list');
   if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= tracks.length) {
     throw new Error(`playTracks startIndex ${startIndex} is outside a ${tracks.length}-track queue`);
@@ -565,14 +588,30 @@ async function replaceQueueAndPlay(
   // The strict branch deliberately contains no await: registry validation and
   // native queue assembly happen in one JavaScript turn, so a stale UI snapshot
   // cannot silently degrade an offline-only request into remote playback.
+  const request = ++latestQueueRequest;
+  const before = queueGeneration;
+  const canStartLocally = !opts.requireExplicitDownloads && tracks.length > 1
+    && (opts.shuffleAll || offlineUriForTrack(tracks[startIndex].id) !== null)
+    && tracks.some((track) => offlineUriForTrack(track.id) === null)
+    && (!opts.shuffleAll || tracks.some((track) => offlineUriForTrack(track.id) !== null));
   const sources = opts.requireExplicitDownloads
     ? requireExplicitDownloadSources(tracks)
-    : await mediaSources(tracks);
+    : canStartLocally ? await mixedQueueSources(tracks) : await mediaSources(tracks);
+  if (request !== latestQueueRequest || before !== queueGeneration) return null;
+  const selection = tracks.flatMap((track, index) => {
+    if (sources !== null) return [{ track, index, source: sources[index] }];
+    const uri = offlineUriForTrack(track.id);
+    return uri === null ? [] : [{ track, index, source: { kind: 'explicit-download' as const, uri } }];
+  });
+  const selectedIndex = opts.shuffleAll ? 0 : selection.findIndex((entry) => entry.index === startIndex);
+  if (selection.length === 0 || selectedIndex < 0) {
+    throw new Error('The selected download is no longer available');
+  }
   assertNativeShuffleDisabledForQueueContract();
   const generation = ++queueGeneration;
   const context = opts.context;
-  const items = tracks.map((track, index) => {
-    const item = queueMediaItem(track, sources[index], {
+  const items = selection.map(({ track, index, source }) => {
+    const item = queueMediaItem(track, source, {
       mediaId: `queue:${generation}:${index}:${track.id}`,
       origin: 'context',
       radio: opts.radio === true,
@@ -587,7 +626,11 @@ async function replaceQueueAndPlay(
     const shuffled = shuffleUpcomingContext(ordered, 0, Math.random);
     await startProductQueue(shuffled, 0, generation, captureUpcomingContextOrder(ordered, 0));
   } else {
-    await startProductQueue(items, startIndex, generation, null);
+    await startProductQueue(items, selectedIndex, generation, null);
+  }
+  if (sources === null && generation === queueGeneration) {
+    reportPlayerNotice('bookkeeping', 'downloads-only', strings.player.downloadsOnlyTitle,
+      strings.player.downloadsOnlyMessage);
   }
   return generation;
 }
@@ -779,6 +822,7 @@ export async function playTrackWithRadio(
 
   const context = trackRadioContext(seed);
   const generation = await replaceQueueAndPlay([seed], 0, { radio: true, context }, true);
+  if (generation === null || generation !== queueGeneration) return 'started-radio';
   const seedMediaId = `queue:${generation}:0:${seed.id}`;
 
   let similar: Track[];
@@ -917,10 +961,37 @@ export async function addToQueue(track: Track): Promise<void> {
   await verifyManualInsertion(mediaId);
 }
 
+// A restored queue or a song queued before its download completed can still refer to the
+// stream. Replace only that occurrence, retaining its identity, position and queue metadata.
+function preferDownloadedSource(item: MediaItem, index: number, position: number | null): boolean {
+  if (item.extras?.explicitDownload === true || item.extras?.track === undefined) return false;
+  const track = mediaItemToTrack(item);
+  if (track === null) return false;
+  const uri = offlineUriForTrack(track.id);
+  if (uri === null) return false;
+  Player.replaceMediaItem(index, {
+    ...item,
+    url: { uri },
+    mimeType: 'audio/mpeg',
+    extras: { ...item.extras, explicitDownload: true },
+  });
+  if (position !== null && position > 0) Player.seekTo(position);
+  persistContextShuffleState();
+  return true;
+}
+
+function preferActiveDownload(): boolean {
+  const { activeIndex, items } = getQueueSnapshot();
+  return activeIndex !== null && preferDownloadedSource(items[activeIndex], activeIndex, recoveryPosition());
+}
+
 export function togglePlay(): void {
   clearPlayerError();
   if (Player.isPlaying()) Player.pause();
-  else Player.play();
+  else {
+    preferActiveDownload();
+    Player.play();
+  }
 }
 
 export const next = (): void => Player.skipToNext();
@@ -1124,6 +1195,7 @@ export async function skipToQueueItem(
   const stableId = requireUniqueStableId(items, index, 'Skip');
   if (activeIndex === index) return;
 
+  preferDownloadedSource(items[index], index, null);
   Player.skipToIndex(index);
   await waitForNativeQueueMutation('Queue skip', () => {
     const snapshot = getQueueSnapshot();
@@ -1724,7 +1796,8 @@ function captureRecoveryTarget(): RecoveryTarget | null {
     generation: queueGeneration,
     epoch: recoveryEpoch,
     budgetEpoch: recoveryBudgetEpoch,
-    explicitDownload: mediaItemUsesExplicitDownload(item),
+    // Restored native items intentionally expose no private file URI to JavaScript.
+    explicitDownload: mediaItemUsesExplicitDownload(item) || item.extras?.explicitDownload === true,
   };
 }
 
@@ -1738,9 +1811,9 @@ function activeTargetIndex(target: RecoveryTarget): number | null {
   }
   const snapshot = getQueueSnapshot();
   if (snapshot.activeIndex === null) return null;
-  return snapshot.items[snapshot.activeIndex]?.mediaId === target.mediaId
-    ? snapshot.activeIndex
-    : null;
+  const current = snapshot.items[snapshot.activeIndex];
+  if (!target.explicitDownload && current?.extras?.explicitDownload === true) return null;
+  return current?.mediaId === target.mediaId ? snapshot.activeIndex : null;
 }
 
 function refreshedRecoveryItem(
@@ -1887,6 +1960,19 @@ async function performPlaybackRecovery(
   let facts = playbackErrorFacts(event);
   const startedAt = Date.now();
 
+  if (!target.explicitDownload && preferActiveDownload()) {
+    Player.play();
+    return;
+  }
+  if (target.explicitDownload && event.errorCode === 1003) {
+    // Media3 TIMEOUT is not evidence that the file is corrupt. Prepare the existing
+    // item in place once, without ever seeking to zero or retrying over HTTP.
+    const decision = nextRecoveryAttempt(recoveryBudget, 'source');
+    recoveryBudget = decision.state;
+    if (decision.allowed) Player.play();
+    else finishExhaustedRecovery(target, 'unknown', facts);
+    return;
+  }
   if (target.explicitDownload) {
     // An explicit download is authoritative for offline playback. Never turn a
     // missing/corrupt local file into a silent backend probe or remote fallback.
@@ -1925,6 +2011,10 @@ async function performPlaybackRecovery(
     }
 
     try {
+      if (preferActiveDownload()) {
+        Player.play();
+        return;
+      }
       await musicRepository.preloadTrack(target.track.id, {
         timeoutMs: Math.max(1, Math.min(requestTimeoutMs, remainingMs)),
         ...(quality === 'high' ? {} : { quality }),
@@ -1941,6 +2031,10 @@ async function performPlaybackRecovery(
       const currentItem = Player.getQueue()[currentIndex];
       if (currentItem?.mediaId !== target.mediaId) return;
 
+      if (preferDownloadedSource(currentItem, currentIndex, target.position)) {
+        Player.play();
+        return;
+      }
       Player.replaceMediaItem(
         currentIndex,
         refreshedRecoveryItem(currentItem, target, base, headers, quality),
@@ -2028,6 +2122,14 @@ export function installPlaybackListeners(): void {
     });
   });
   Player.addEventListener(Event.PlaybackProgressUpdated, notePlaybackProgress);
+  Player.addEventListener(Event.PlaybackStateChanged, ({ state }) => {
+    if (state !== PlaybackState.Buffering) return;
+    try {
+      preferActiveDownload();
+    } catch (error) {
+      reportPlayerError(strings.player.recovery.failedTitle, error);
+    }
+  });
   Player.addEventListener(Event.PlaybackError, (error) => {
     void requestPlaybackRecovery(
       error,
@@ -2040,7 +2142,8 @@ export function installPlaybackListeners(): void {
   Player.addEventListener(Event.CommandRejected, (event) => {
     reportPlayerError(
       strings.player.commandRejectedTitle,
-      new UserFacingPlayerError(`${event.command}: ${event.code}`, {
+      new UserFacingPlayerError(event.nativeCode === 'player-session-not-ready'
+        ? strings.player.sessionNotReady : `${event.command}: ${event.code}`, {
         facts: { nativeCode: event.nativeCode ?? event.code },
       }),
     );
@@ -2121,6 +2224,7 @@ export async function prepareRadioPlaybackCompletionItems(
 }
 
 export function resetControllerState(): void {
+  latestQueueRequest += 1;
   queueGeneration += 1;
   resetContextShuffleState();
   recoveryEpoch += 1;

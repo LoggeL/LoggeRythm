@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   setQueuePersistenceState: vi.fn(),
   getApiBase: vi.fn(),
   authenticatedHeadersFor: vi.fn(),
+  offlineUriForTrack: vi.fn(),
   preloadTrack: vi.fn(),
   getRadio: vi.fn(),
   recordPlay: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('./player', async () => {
     RepeatMode,
   };
 });
+vi.mock('../offline/registry', () => ({ offlineUriForTrack: mocks.offlineUriForTrack }));
 vi.mock('../config', () => ({ getApiBase: mocks.getApiBase }));
 vi.mock('../api/client', () => ({ authenticatedHeadersFor: mocks.authenticatedHeadersFor }));
 vi.mock('../data/repositories', () => ({
@@ -172,6 +174,7 @@ describe('native playback recovery integration', () => {
         mocks.activeIndex += 1;
       }
     });
+    mocks.offlineUriForTrack.mockReturnValue(null);
     mocks.getApiBase.mockResolvedValue('https://music.test');
     mocks.authenticatedHeadersFor.mockResolvedValue({ Cookie: 'fresh-session' });
     mocks.preloadTrack.mockResolvedValue(undefined);
@@ -266,6 +269,46 @@ describe('native playback recovery integration', () => {
     expect(mocks.pause).toHaveBeenCalledOnce();
     expect(mocks.reportPlayerError).toHaveBeenCalledWith(strings.player.recovery.stoppedTitle,
       expect.objectContaining({ message: strings.player.recovery.rateLimited(mocks.queue[0].title!, 90) }));
+  });
+
+  it('switches a buffering old stream to its verified file once, without restarting it at zero', () => {
+    mocks.offlineUriForTrack.mockReturnValue('file:///verified/bad.mp3');
+    mocks.position = 2;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      mocks.listeners.get(Event.PlaybackStateChanged)?.({ state: 'buffering' } as never);
+    }
+    expect(mocks.replaceMediaItem).toHaveBeenCalledOnce();
+    expect(mocks.queue[0].url).toEqual({ uri: 'file:///verified/bad.mp3' });
+    expect(mocks.queue[0].extras).toMatchObject({ radio: true, explicitDownload: true });
+    expect(mocks.seekTo).toHaveBeenCalledExactlyOnceWith(2);
+    expect(mocks.preloadTrack).not.toHaveBeenCalled();
+    expect(mocks.play).not.toHaveBeenCalled();
+  });
+
+  it('uses a download completed since queue creation before any network recovery', async () => {
+    mocks.offlineUriForTrack.mockReturnValue('file:///verified/bad.mp3');
+    await backgroundError({ ...playbackError('unknown', 'Playback failed'), errorCode: 1003 });
+    expect(mocks.preloadTrack).not.toHaveBeenCalled();
+    expect(mocks.getApiBase).not.toHaveBeenCalled();
+    expect(mocks.queue[0].url).toEqual({ uri: 'file:///verified/bad.mp3' });
+    expect(mocks.seekTo).toHaveBeenCalledExactlyOnceWith(37);
+    expect(mocks.play).toHaveBeenCalledOnce();
+  });
+
+  it('retries local Media3 timeouts in place only once, including a redacted restored source', async () => {
+    mocks.queue[0] = { ...media('bad', true, true), url: 'file:///__loggerythm_source_unavailable__/bad' };
+    const timeout = { ...playbackError('unknown', 'Playback failed'), errorCode: 1003 };
+    await backgroundError(timeout);
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.reportPlayerError).not.toHaveBeenCalled();
+    await backgroundError(timeout);
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.pause).toHaveBeenCalledOnce();
+    expect(mocks.preloadTrack).not.toHaveBeenCalled();
+    expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
+    expect(mocks.seekTo).not.toHaveBeenCalled();
+    expect(mocks.replaceMediaItem).not.toHaveBeenCalled();
+    expect(mocks.skipToNext).not.toHaveBeenCalled();
   });
 
   it('skips a failed explicit download without probing or falling back to the network', async () => {

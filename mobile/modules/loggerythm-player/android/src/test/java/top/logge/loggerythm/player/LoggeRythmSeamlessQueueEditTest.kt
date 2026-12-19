@@ -146,6 +146,50 @@ class LoggeRythmSeamlessQueueEditTest {
   }
 
   @Test
+  fun oldTimelineBetweenFullReplacementAndServiceDeliveryKeepsBothSources() {
+    val old = spec("old")
+    val next = spec("new")
+    val fake = RecordingFakePlayer(
+      initialItems = LoggeRythmPlayerRuntime.installQueue(listOf(old)),
+      activeIndex = 0,
+      playbackState = Player.STATE_BUFFERING,
+      playWhenReady = true,
+      positionMs = 2_000L,
+    )
+    applyPlayerCommand(fake.proxy, PlayerCommand.ReplaceQueue(listOf(next), 0, 0L, true))
+
+    // MediaController has advanced. The service can still save the old ExoPlayer timeline
+    // (for instance on a timeout) before its onSetMediaItems future completes.
+    fun capture(item: PlayerItemSpec) =
+      LoggeRythmPlayerRuntime.captureQueueEntries(listOf(item.id to item.url))
+    assertEquals(listOf(old), capture(old))
+    assertEquals(next.cookie, LoggeRythmPlayerRuntime.cookieFor(next.url))
+    assertEquals(listOf(next), capture(next))
+    assertNull(LoggeRythmPlayerRuntime.cookieFor(old.url))
+    assertThrows(PlayerProtocolException::class.java) { capture(old) }
+    assertThrows(PlayerProtocolException::class.java) { capture(next.copy(url = old.url)) }
+  }
+
+  @Test
+  fun rapidQueueStartsSurviveSeparateAndCoalescedServiceCallbacks() {
+    val first = spec("first")
+    val second = spec("second")
+    val third = spec("third")
+    fun capture(item: PlayerItemSpec) =
+      LoggeRythmPlayerRuntime.captureQueueEntries(listOf(item.id to item.url))
+    for (coalesced in listOf(false, true)) {
+      LoggeRythmPlayerRuntime.installQueue(listOf(first))
+      LoggeRythmPlayerRuntime.stageQueueReplacement(listOf(second))
+      LoggeRythmPlayerRuntime.stageQueueReplacement(listOf(third))
+      assertEquals(listOf(first), capture(first))
+      if (!coalesced) assertEquals(listOf(second), capture(second))
+      assertEquals(listOf(third), capture(third))
+      assertNull(LoggeRythmPlayerRuntime.cookieFor(second.url))
+      assertThrows(PlayerProtocolException::class.java) { capture(second) }
+    }
+  }
+
+  @Test
   fun replaceQueueSplicesInPlaceWhenActiveItemIdentityUrlAndCookieMatch() {
     val initialSpecs = listOf(spec("a", "sf=same"), spec("b", "sf=same"), spec("c", "sf=same"))
     val liveUrlById = initialSpecs.associate { it.id to it.url }

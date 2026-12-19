@@ -68,13 +68,12 @@ internal fun applyPlayerCommand(
 ) {
   when (command) {
     is PlayerCommand.SetQueue -> {
-      val mediaItems = LoggeRythmPlayerRuntime.installQueue(command.items)
-      if (mediaItems.isEmpty()) {
+      if (command.items.isEmpty()) {
         active.stop()
         active.clearMediaItems()
+        LoggeRythmPlayerRuntime.clearQueueHeaders()
       } else {
-        active.setMediaItems(mediaItems, command.startIndex, command.startPositionMs)
-        active.prepare()
+        setControllerQueue(active, command.items, command.startIndex, command.startPositionMs)
       }
     }
     is PlayerCommand.ReplaceQueue -> {
@@ -94,7 +93,7 @@ internal fun applyPlayerCommand(
         currentLiveUrl == targetActive.url &&
         LoggeRythmPlayerRuntime.cookieFor(targetActive.url) == targetActive.cookie
       if (canPreserveActive) {
-        val mediaItems = LoggeRythmPlayerRuntime.stagePreservedReplaceQueue(command.items)
+        val mediaItems = LoggeRythmPlayerRuntime.stageQueueReplacement(command.items)
         try {
           if (currentIndex + 1 < currentCount) {
             active.removeMediaItems(currentIndex + 1, currentCount)
@@ -119,9 +118,7 @@ internal fun applyPlayerCommand(
           active.play()
         }
       } else {
-        val mediaItems = LoggeRythmPlayerRuntime.installQueue(command.items)
-        active.setMediaItems(mediaItems, command.startIndex, command.startPositionMs)
-        active.prepare()
+        setControllerQueue(active, command.items, command.startIndex, command.startPositionMs)
         if (command.resume) {
           active.play()
         }
@@ -257,6 +254,20 @@ internal fun applyPlayerCommand(
   }
 }
 
+// setMediaItems returns before the service has applied the controller's timeline. Keep the
+// live sources until the service observes the replacement, even on a full (non-splice) start.
+@UnstableApi
+private fun setControllerQueue(active: Player, items: List<PlayerItemSpec>, index: Int, positionMs: Long) {
+  val mediaItems = LoggeRythmPlayerRuntime.stageQueueReplacement(items)
+  try {
+    active.setMediaItems(mediaItems, index, positionMs)
+  } catch (error: Throwable) {
+    LoggeRythmPlayerRuntime.unstageQueueItems(items)
+    throw error
+  }
+  active.prepare()
+}
+
 @UnstableApi
 class LoggeRythmPlayerModule(
   reactContext: ReactApplicationContext,
@@ -362,6 +373,7 @@ class LoggeRythmPlayerModule(
         put("schemaVersion", SNAPSHOT_SCHEMA_VERSION)
         put("type", "error")
         put("code", "player-error")
+        controller?.currentMediaItem?.mediaId?.let { put("itemId", it) }
         put("errorCode", error.errorCode)
         put("errorName", error.errorCodeName)
         // Only send stable categories. Native messages can contain the request URL.
@@ -491,7 +503,7 @@ class LoggeRythmPlayerModule(
       return
     }
     settleOnMain(promise) {
-      if (!LoggeRythmPersistedServiceBridge.isReady()) {
+      if (active !== controller || !active.isConnected || !LoggeRythmPersistedServiceBridge.isReady()) {
         throw LoggeRythmPersistedPlayerException("player-session-not-ready")
       }
       val handled = LoggeRythmPersistedServiceBridge.applyAuxiliaryCommand(parsed)
@@ -1817,8 +1829,18 @@ class LoggeRythmPlayerModule(
       }
       val existing = controller
       if (existing != null) {
-        action(existing)
-        return@post
+        if (existing.isConnected) {
+          action(existing)
+          return@post
+        }
+        // A disconnected MediaController never reconnects. Its completed future would
+        // otherwise keep handing every later setup/command the same dead controller.
+        stopProgressTicker()
+        if (playerListenerAttached) existing.removeListener(playerListener)
+        playerListenerAttached = false
+        controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
       }
       val future = controllerFuture ?: MediaController.Builder(
         reactApplicationContext,
@@ -1837,6 +1859,9 @@ class LoggeRythmPlayerModule(
             }
             try {
               val connected = Futures.getDone(future)
+              if (controllerFuture !== future || !connected.isConnected) {
+                throw LoggeRythmPersistedPlayerException("player-session-not-ready")
+              }
               controller = connected
               if (!playerListenerAttached) {
                 connected.addListener(playerListener)

@@ -19,6 +19,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Random
@@ -82,6 +84,46 @@ class LoggeRythmSeamlessQueueEditInstrumentedTest {
     LoggeRythmEncryptedAndroidKeyStoreCipher().clearKey()
     LoggeRythmEncryptedAndroidBlobFile(context).clear()
     audioDir.deleteRecursively()
+  }
+
+  @Test
+  fun stalledStreamCanSwitchToPrivateFileAndPlayPastTwoSeconds() {
+    val wave = createWavFixture("offline.wav", durationSec = 12, hz = 220.0)
+    val local = localSpec("queue:offline", wave)
+    // Accept the connection but never reply, even to the TLS handshake. Neither DNS,
+    // a real server nor the emulator's global network settings participate in this test.
+    ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { stalled ->
+      stalled.soTimeout = 8_000
+      val origin = "https://127.0.0.1:${stalled.localPort}"
+      val remote = local.copy(url = "$origin/api/tracks/1/stream")
+      val connected = connectController()
+      try {
+        bindPersistenceOnMain(binding.copy(origin = origin))
+        onLooper(connected.handler) {
+          applyPlayerCommand(connected.controller, PlayerCommand.ReplaceQueue(listOf(remote), 0, 0L, true))
+        }
+        stalled.accept().use {
+          assertEquals(Player.STATE_BUFFERING, readPlayerState(connected).playbackState)
+          onLooper(connected.handler) {
+            applyPlayerCommand(connected.controller, PlayerCommand.ReplaceQueueItem(0, local))
+            applyPlayerCommand(connected.controller, PlayerCommand.SeekTo(2_000L))
+            applyPlayerCommand(connected.controller, PlayerCommand.Play)
+          }
+          awaitPlayingAtLeast(connected, local.id, 2_500L)
+          val first = currentPosition(connected)
+          awaitPlayingAtLeast(connected, local.id, first + 2_500L)
+          assertEquals(local.url, LoggeRythmPlayerRuntime.queueSources().single().url)
+          assertNull(readPlayerState(connected).error)
+          instrumentation.runOnMainSync { assertTrue(LoggeRythmPersistedServiceBridge.isReady()) }
+        }
+      } finally {
+        try {
+          clearBoundPlayerTestState(instrumentation)
+        } finally {
+          connected.close()
+        }
+      }
+    }
   }
 
   @Test

@@ -79,15 +79,29 @@ internal class LoggeRythmErrorDiagnostics(
 ) {
   private val recordedAtMs = HashMap<String, Long>()
 
-  fun playbackError(error: PlaybackException) = recordUnlessRepeated(
+  fun playbackError(error: PlaybackException, localFile: Boolean? = null) = recordUnlessRepeated(
     PLAYER_ERROR,
-    error.errorCode.toString(),
+    "${error.errorCode}:$localFile",
     mapOf(
       "error_code" to error.errorCode,
       "error_name" to error.errorCodeName,
       "http_status" to error.httpStatus(),
+      "local_file" to localFile,
     ),
   )
+
+  fun sessionLost(stage: String, cause: Throwable) {
+    val reason = when (cause) {
+      is PlayerProtocolException -> cause.code
+      is LoggeRythmPersistedStateException -> cause.code
+      is LoggeRythmPersistedPlayerException -> cause.code
+      is LoggeRythmPlaybackEventJournalException -> cause.code
+      else -> "player-operation-failed"
+    }
+    recordUnlessRepeated(
+      "player-session-lost", "$stage:$reason", mapOf("stage" to stage, "reason" to reason),
+    )
+  }
 
   fun carErrorShown(error: LoggeRythmCarError) = recordUnlessRepeated(
     CAR_ERROR_SHOWN,

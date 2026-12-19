@@ -94,6 +94,9 @@ export function searchInputReducer(
 
 /** Extract a specific non-empty error detail without silently hiding causes. */
 export function formatSearchErrorDetail(error: unknown): string | null {
+  if (error instanceof Error && 'nativeCode' in error && error.nativeCode === 'player-session-not-ready') {
+    return strings.player.sessionNotReady;
+  }
   if (error instanceof Error) {
     const detail = error.message.trim();
     return detail.length > 0 ? detail : null;

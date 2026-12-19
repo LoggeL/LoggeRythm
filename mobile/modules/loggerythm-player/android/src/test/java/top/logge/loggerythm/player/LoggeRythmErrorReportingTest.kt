@@ -69,6 +69,19 @@ class LoggeRythmErrorReportingTest {
   }
 
   @Test
+  fun distinguishesFileTimeoutsFromStreamsAndRecordsTheSessionLossWithoutPrivateData() {
+    diagnostics.playbackError(error(PlaybackException.ERROR_CODE_TIMEOUT), localFile = true)
+    diagnostics.playbackError(error(PlaybackException.ERROR_CODE_TIMEOUT), localFile = false)
+    diagnostics.sessionLost("timeline", PlayerProtocolException("player-source-sidecar-missing"))
+    diagnostics.sessionLost("save", IOException("https://music.example.test/secret"))
+    assertEquals(listOf(true, false), recorded.take(2).map { it.detail["local_file"] })
+    assertEquals("player-session-lost", recorded[2].code)
+    assertEquals(mapOf("stage" to "timeline", "reason" to "player-source-sidecar-missing"), recorded[2].detail)
+    assertEquals("player-operation-failed", recorded[3].detail["reason"])
+    assertTrue(recorded.none { "secret" in it.detail.toString() })
+  }
+
+  @Test
   fun playbackOriginsFollowTheMedia3CodeRanges() {
     val expected = mapOf(
       1000 to LoggeRythmPlaybackErrorOrigin.PLAYER,

@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   getActiveMediaItemIndex: vi.fn(),
   startQueue: vi.fn(),
   activeConnectRouter: vi.fn(),
+  replaceMediaItem: vi.fn(),
   insertMediaItem: vi.fn(),
   addMediaItem: vi.fn(),
   addMediaItems: vi.fn(),
@@ -84,6 +85,7 @@ vi.mock('./player', async () => {
       getActiveMediaItem: mocks.getActiveMediaItem,
       getActiveMediaItemIndex: mocks.getActiveMediaItemIndex,
       startQueue: mocks.startQueue,
+      replaceMediaItem: mocks.replaceMediaItem,
       insertMediaItem: mocks.insertMediaItem,
       addMediaItem: mocks.addMediaItem,
       addMediaItems: mocks.addMediaItems,
@@ -217,6 +219,7 @@ describe('controller Phase-0 queue contract', () => {
       mocks.activeIndex = index;
       mocks.playing = true;
     });
+    mocks.replaceMediaItem.mockImplementation((index: number, item: MediaItem) => { mocks.queue[index] = item; });
     mocks.insertMediaItem.mockImplementation((index: number, item: MediaItem) => {
       mocks.queue.splice(index, 0, item);
     });
@@ -520,6 +523,62 @@ describe('controller Phase-0 queue contract', () => {
       },
     ]);
     expect(mocks.queue.map(mediaItemUsesExplicitDownload)).toEqual([true, false, false]);
+  });
+
+  it('starts the selected download promptly during a stalled mixed-queue preflight', async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: (headers: Record<string, string>) => void;
+      mocks.authenticatedHeadersFor.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      mocks.offlineUriForTrack.mockImplementation((id: string) => id.startsWith('local') ? explicitUri(id) : null);
+      const pending = playTracks([track('local-a'), track('remote'), track('local-b'), track('local-a')], 2, {
+        context: { type: 'liked', id: 'my-likes', label: 'Liked' },
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(mocks.startQueue).toHaveBeenCalledOnce();
+      await pending;
+      expect(ids()).toEqual(['local-a', 'local-b', 'local-a']);
+      expect(mocks.activeIndex).toBe(1);
+      expect(mocks.queue.every(mediaItemUsesExplicitDownload)).toBe(true);
+      finish({ Cookie: 'sf_session=late' });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(mocks.startQueue).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not let an earlier remote request replace a later local selection', async () => {
+    let finish!: (headers: Record<string, string>) => void;
+    mocks.authenticatedHeadersFor.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const context = { type: 'liked', id: 'likes', label: 'Liked' } as const;
+    const remote = playTracks([track('remote')], 0, { context });
+    await vi.waitFor(() => expect(mocks.authenticatedHeadersFor).toHaveBeenCalledOnce());
+    mocks.offlineUriForTrack.mockReturnValue(explicitUri('local'));
+    await playTracks([track('local')], 0, { context });
+    finish({ Cookie: 'sf_session=late' });
+    await remote;
+    expect(ids()).toEqual(['local']);
+    expect(mocks.startQueue).toHaveBeenCalledOnce();
+  });
+
+  it('resumes a queued stream from the newer download without losing the position or the queue', async () => {
+    mocks.queue = [media('active'), media('other')];
+    mocks.position = 2;
+    mocks.activeIndex = 0;
+    mocks.offlineUriForTrack.mockReturnValue(explicitUri('active'));
+    await playTrackRow([track('active')], 0, {
+      context: { type: 'liked', id: 'likes', label: 'Liked' },
+    });
+    expect(mocks.replaceMediaItem).toHaveBeenCalledOnce();
+    expect(mocks.queue[0]).toMatchObject({
+      mediaId: 'fixture:active', url: { uri: explicitUri('active') }, extras: { explicitDownload: true },
+    });
+    expect(mocks.queue[0].url).not.toHaveProperty('headers');
+    expect(ids()).toEqual(['active', 'other']);
+    expect(mocks.seekTo).toHaveBeenCalledWith(2);
+    expect(mocks.play).toHaveBeenCalledOnce();
+    expect(mocks.authenticatedHeadersFor).not.toHaveBeenCalled();
   });
 
   it('keeps repeated Recently Heard events distinct in their exact history order', async () => {

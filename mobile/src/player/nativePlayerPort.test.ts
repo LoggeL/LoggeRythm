@@ -232,6 +232,71 @@ describe('NativeBackedPlayerPort', () => {
     port.dispose();
   });
 
+  it('rebinds the exact session once and restores commands before retrying an atomic start', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    const rejected = vi.fn();
+    port.addEventListener(Event.CommandRejected, rejected);
+    await port.setupPlayer({ sessionBinding: SESSION_BINDING });
+    await port.setCommands({ capabilities: [PlayerCommand.PlayPause] });
+    vi.mocked(module.command).mockRejectedValueOnce({ code: 'player-session-not-ready' });
+    const pending = port.startQueue([remoteItem('new')], 0);
+    port.pause();
+    await pending;
+    await port.flush();
+    expect(vi.mocked(module.setup).mock.calls).toEqual([[JSON.stringify(SESSION_BINDING)], [JSON.stringify(SESSION_BINDING)]]);
+    expect(vi.mocked(module.command).mock.calls.map(([name]) => name)).toEqual([
+      'setCommands', 'replaceQueue', 'setCommands', 'replaceQueue', 'pause',
+    ]);
+    expect(vi.mocked(module.command).mock.calls[0]).toEqual(vi.mocked(module.command).mock.calls[2]);
+    expect(vi.mocked(module.command).mock.calls[1]).toEqual(vi.mocked(module.command).mock.calls[3]);
+    expect(port.getActiveMediaItem()?.mediaId).toBe('new');
+    expect(port.isPlaying()).toBe(false);
+    expect(rejected).not.toHaveBeenCalled();
+    port.dispose();
+  });
+
+  it('never loops or replays an edit when the session remains unavailable', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    await port.setupPlayer({ sessionBinding: SESSION_BINDING });
+    await port.setCommands({ capabilities: [PlayerCommand.PlayPause] });
+    const rejected = vi.fn();
+    port.addEventListener(Event.CommandRejected, rejected);
+    vi.mocked(module.command).mockImplementation(async (name: string) => {
+      if (name !== 'setCommands') throw { code: 'player-session-not-ready' };
+    });
+    await expect(port.startQueue([remoteItem('new')], 0)).rejects.toMatchObject({
+      nativeCode: 'player-session-not-ready',
+    });
+    expect(rejected).toHaveBeenCalledOnce();
+    port.play();
+    await expect(port.flush()).rejects.toMatchObject({ operation: 'play' });
+    expect(module.setup).toHaveBeenCalledTimes(2);
+    expect(module.command).toHaveBeenCalledTimes(5);
+    expect(port.getQueue()).toEqual([]);
+    port.dispose();
+  });
+
+  it('cancels the pending retry as soon as account cleanup is requested', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    await port.setupPlayer({ sessionBinding: SESSION_BINDING });
+    await port.setCommands({ capabilities: [PlayerCommand.PlayPause] });
+    const rebind = deferred<undefined>();
+    vi.mocked(module.setup).mockImplementationOnce(() => rebind.promise);
+    vi.mocked(module.command).mockRejectedValueOnce({ code: 'player-session-not-ready' });
+    const pending = port.startQueue([remoteItem('departing')], 0);
+    await vi.waitFor(() => expect(module.setup).toHaveBeenCalledTimes(2));
+    const cleanup = port.clearPersistedQueue();
+    rebind.resolve(undefined);
+    await expect(pending).rejects.toMatchObject({ nativeCode: 'player-session-not-ready' });
+    await cleanup;
+    expect(module.command).toHaveBeenCalledTimes(2);
+    expect(port.getQueue()).toEqual([]);
+    port.dispose();
+  });
+
   it('keeps a rejected atomic start from resuming the old song and reports its own failure once', async () => {
     const command = vi.fn(async (_name: string, _payload: string) => undefined);
     const port = createNativePlayerPort({ nativeModule: nativeModule({ command }), emitter });
@@ -804,6 +869,34 @@ describe('NativeBackedPlayerPort', () => {
     await Promise.resolve();
     expect(port.getSnapshot().progress.position).toBe(5);
     expect(module.getSnapshot).toHaveBeenCalledTimes(1);
+    port.dispose();
+  });
+
+  it('ignores a stale two-second update and a late failure of the previous stream', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    const error = vi.fn();
+    port.addEventListener(Event.PlaybackError, error);
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { snapshotRevision: 7, positionMs: 6_000, isPlaying: true }),
+    });
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ snapshotRevision: 6, positionMs: 2_000 }));
+    emitter.emit(NATIVE_SNAPSHOT_EVENT, {
+      snapshotJson: nativeSnapshot(['one', 'two'], { snapshotRevision: 5, positionMs: 0 }),
+    });
+    emitter.emit(NATIVE_PLAYER_EVENT, {
+      eventJson: JSON.stringify({
+        schemaVersion: 1, type: 'error', itemId: 'old', code: 'player-error', errorCode: 1003,
+      }),
+    });
+    await port.flush();
+    expect(error).not.toHaveBeenCalled();
+    expect(module.getSnapshot).not.toHaveBeenCalled();
+    expect(port.isPlaying()).toBe(true);
+    expect(port.getProgress().position).toBe(6);
+    // Actual seeks still move backwards when the snapshot is current.
+    emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ snapshotRevision: 7, positionMs: 1_000 }));
+    expect(port.getProgress().position).toBe(1);
     port.dispose();
   });
 
