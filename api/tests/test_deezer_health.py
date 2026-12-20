@@ -20,7 +20,7 @@ class DeezerHealthTests(unittest.TestCase):
             patch.object(deezer, "get_song_infos_from_deezer_website") as song,
         ):
             self.assertTrue(dc.health())
-        account.assert_called_once_with(timeout=(3, 5))
+        account.assert_called_once_with(timeout=(3, 5), retry_timeout=(2, 3))
         legacy_check.assert_not_called()
         song.assert_not_called()
 
@@ -48,8 +48,16 @@ class DeezerHealthTests(unittest.TestCase):
         with patch.object(deezer, "session", session):
             with self.assertRaisesRegex(dc.DeezerClientError, "ReadTimeout") as error:
                 dc.health()
-        self.assertEqual(session.get.call_args.kwargs["timeout"], (3, 5))
+        self.assertEqual([call.kwargs["timeout"] for call in session.get.call_args_list], [(3, 5), (2, 3)])
         self.assertNotIn("private", str(error.exception))
+
+    def test_playback_does_not_inherit_extra_account_probe_wait(self):
+        session = Mock()
+        session.get.side_effect = requests.ReadTimeout()
+        with patch.object(deezer, "session", session):
+            with self.assertRaisesRegex(deezer.DeezerApiException, "ReadTimeout"):
+                deezer.get_user_data()
+        session.get.assert_called_once()
 
 
 class AdminDeezerStatusTests(unittest.TestCase):

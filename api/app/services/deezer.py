@@ -64,19 +64,34 @@ def prepare_download() -> None:
     _initialize_account_quality()
 
 
-def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[str, dict]:
+def get_user_data(
+    *, timeout: tuple[float, float] = REQUEST_TIMEOUT,
+    retry_timeout: tuple[float, float] | None = None,
+) -> tuple[str, dict]:
     """Fetch an authenticated full-playback license, rejecting anonymous data."""
-    return check_account(_active_session(), timeout=timeout)
+    return check_account(_active_session(), timeout=timeout, retry_timeout=retry_timeout)
 
 
-def check_account(client: requests.Session, *, timeout: tuple[float, float]) -> tuple[str, dict]:
+def check_account(
+    client: requests.Session, *, timeout: tuple[float, float],
+    retry_timeout: tuple[float, float] | None = None,
+) -> tuple[str, dict]:
     """Check a single session without publishing it to other requests."""
-    _website_quota.check_cooldown()
-    try:
-        response = client.get(
+    def fetch(deadline: tuple[float, float]) -> requests.Response:
+        _website_quota.check_cooldown()
+        return client.get(
             "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token=",
-            timeout=timeout, allow_redirects=False,
+            timeout=deadline, allow_redirects=False,
         )
+
+    try:
+        try:
+            response = fetch(timeout)
+        except requests.ReadTimeout:
+            if retry_timeout is None:
+                raise
+            logger.warning("Deezer account check timed out. Retrying once.")
+            response = fetch(retry_timeout)
         _check_quota(response, _website_quota)
         if response.status_code in (401, 403):
             raise Deezer403Exception("Deezer rejected the account check")

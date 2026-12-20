@@ -106,18 +106,32 @@ class AdminSessionTests(unittest.TestCase):
     def test_failed_checks_preserve_disk_and_active_session(self):
         settings.save_arl(OLD)
         original = self.path.read_bytes()
-        for error, code in [
-            (account(0), 400), (requests.ReadTimeout(NEW), 500),
-            (dc.RateLimited(NEW, retry_after_sec=27), 429),
+        for attempts, code in [
+            ([account(0)], 400), ([requests.ReadTimeout(NEW), requests.ReadTimeout(NEW)], 500),
+            ([dc.RateLimited(NEW, retry_after_sec=27)], 429),
         ]:
-            self.http.side_effect = [error]
+            self.http.reset_mock()
+            self.http.side_effect = attempts
             response = self.client.put(URL, json={"arl": NEW})
             self.assertEqual(response.status_code, code)
+            self.assertEqual(self.http.call_count, len(attempts))
             if code == 429:
                 self.assertEqual(response.headers["Retry-After"], "27")
             self.assertNotIn(NEW, response.text)
             self.assertEqual(self.path.read_bytes(), original)
             self.assertIs(deezer.session, self.old)
+
+    def test_one_slow_read_retries_only_the_isolated_check_then_commits_once(self):
+        self.http.side_effect = [requests.ReadTimeout(NEW), account()]
+        with patch.object(settings, "save_arl", wraps=settings.save_arl) as save:
+            with self.assertLogs(deezer.logger, level="WARNING") as logged:
+                response = self.client.put(URL, json={"arl": NEW})
+        self.assertEqual(response.status_code, 204)
+        self.assertNotIn(NEW, str(logged.output))
+        self.assertEqual([call.kwargs["timeout"] for call in self.http.call_args_list], [(3, 5), (2, 3)])
+        self.assertTrue(all(NEW in call.args[0].headers["Cookie"] for call in self.http.call_args_list))
+        save.assert_called_once_with(NEW)
+        self.assertEqual(deezer.session.cookies["arl"], NEW)
 
     def test_failed_atomic_write_leaves_the_old_session_and_no_temp_files(self):
         settings.save_arl(OLD)

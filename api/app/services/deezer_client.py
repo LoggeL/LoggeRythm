@@ -64,6 +64,7 @@ def _rewrap_deezer_error(exc: DeezerClientError, context: str) -> DeezerClientEr
 
 # --- session lifecycle ----------------------------------------------------
 _HEALTH_TIMEOUT = (3, 5)
+_HEALTH_RETRY_TIMEOUT = (2, 3)
 _rotation_lock = threading.Lock()
 
 
@@ -98,7 +99,7 @@ def replace_arl(value: str) -> None:
         candidate = deezer.create_session(value)
         cleanup.callback(candidate.close)
         try:
-            deezer.check_account(candidate, timeout=_HEALTH_TIMEOUT)
+            deezer.check_account(candidate, timeout=_HEALTH_TIMEOUT, retry_timeout=_HEALTH_RETRY_TIMEOUT)
         except deezer.Deezer403Exception:
             raise AuthExpired("Deezer rejected this session or its playback rights") from None
         except deezer.DeezerApiException:
@@ -115,7 +116,7 @@ def health() -> bool:
     Keep provider failures visible instead of reporting an ambiguous False.
     """
     try:
-        deezer.get_user_data(timeout=_HEALTH_TIMEOUT)
+        deezer.get_user_data(timeout=_HEALTH_TIMEOUT, retry_timeout=_HEALTH_RETRY_TIMEOUT)
     except deezer.Deezer403Exception as exc:
         raise AuthExpired(str(exc)) from exc
     except deezer.DeezerApiException as exc:
