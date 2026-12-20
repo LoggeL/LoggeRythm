@@ -240,6 +240,26 @@ class StreamEndpointTests(StorageTestCase):
         )
         self.client = TestClient(app)
 
+    def test_expired_account_blocks_only_cold_audio_and_keeps_stored_ranges_available(self):
+        download = self.use_download(GatedDownload())
+        download.release.set()
+        self.assertEqual(self.client.get("/api/tracks/311/stream").content, TRACK)
+        self.wait_until_done("311")
+        failure = deezer.Deezer403Exception("DEEZER_ARL is invalid or expired")
+        with (patch.object(deezer, "_pending_quality", "mp3"),
+              patch.object(deezer, "get_user_data", side_effect=failure) as probe,
+              patch.object(deezer, "get_song_infos_from_deezer_website") as page):
+            with self.assertLogs(storage.logger, "ERROR"):
+                cold = self.client.get("/api/tracks/312/stream")
+                self.wait_until_done("312")
+            self.assertEqual(cold.status_code, 500)
+            self.assertIn("DEEZER_ARL is invalid or expired", cold.json()["detail"])
+            warm = self.client.get("/api/tracks/311/stream", headers={"Range": "bytes=3-9"})
+            self.assertEqual((warm.status_code, warm.content), (206, TRACK[3:10]))
+            probe.assert_called_once()
+            page.assert_not_called()
+            self.assertEqual(download.calls, 1)
+
     def test_cache_miss_answers_with_exact_length_while_downloading(self) -> None:
         download = self.use_download(GatedDownload())
         download.release.set()

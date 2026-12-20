@@ -68,20 +68,15 @@ _HEALTH_TIMEOUT = (3, 5)
 logger = logging.getLogger(__name__)
 
 def init_session() -> None:
-    """Initialize the global Deezer session from env config (call on startup)."""
+    """Configure the HTTP session locally. Provider health is checked separately."""
     # Fail loud: an empty ARL means authenticated calls will silently break
     # later (the legacy fallback warns-and-continues). Surface it here instead.
-    if not DEEZER_ARL:
+    if not DEEZER_ARL.strip():
         raise RuntimeError(
             "DEEZER_ARL is empty — check api/.env (a UTF-8 BOM on the first line "
             "or a missing DEEZER_ARL key will blank it)."
         )
-    try:
-        deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=DEEZER_ARL)
-    except RateLimited as exc:
-        # The cookie session exists. The next cold download can finish the
-        # account check after the cooldown; stored files need no account call.
-        logging.getLogger(__name__).warning("Deezer account check deferred at startup: %s", exc)
+    deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=DEEZER_ARL)
 
 
 def health() -> bool:

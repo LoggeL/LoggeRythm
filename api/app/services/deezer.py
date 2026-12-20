@@ -57,10 +57,11 @@ def _check_quota(response: requests.Response, quota: DeezerRateLimiter, payload:
         )
 
 
-def check_download_quota() -> None:
-    """Check every service a cold audio download will need before fetching its page."""
+def prepare_download() -> None:
+    """Require provider access for new audio, never for startup or a local cache hit."""
     for quota in (_website_quota, _media_quota, _audio_quota):
         quota.check_cooldown()
+    _initialize_account_quality()
 
 
 def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[str, dict]:
@@ -174,8 +175,9 @@ def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str |
         print(f"Using proxy {proxy_server}")
         session.proxies.update({"https": proxy_server})
 
+    # No provider request on the API startup path. The first cold request validates
+    # the account under _quality_lock. On failure it stays pending and raises.
     _pending_quality = quality
-    _initialize_account_quality()
 
 
 def _initialize_account_quality() -> None:
@@ -769,8 +771,7 @@ def download_song(
     """
     assert type(song) is dict, "song must be a dict"
     assert type(output_file) is str, "output_file must be a str"
-    check_download_quota()
-    _initialize_account_quality()
+    prepare_download()
 
     # Try the primary track, then Deezer's designated FALLBACK track (if any).
     candidates = [song] + ([song["FALLBACK"]] if "FALLBACK" in song else [])

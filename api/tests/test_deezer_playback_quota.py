@@ -33,7 +33,28 @@ class PlaybackQuotaTests(unittest.TestCase):
         self.song = {"SNG_ID": "17", "TRACK_TOKEN": "test", "FILESIZE_MP3_128": 99,
                      "FILESIZE_MP3_320": 99, "FALLBACK": {"SNG_ID": "18", "TRACK_TOKEN": "other"}}
 
-    def test_rate_limit_at_startup_then_recovery_with_the_configured_quality(self):
+    def test_startup_is_local_and_rejected_account_remains_an_explicit_failure(self):
+        self.session.get.return_value = response(200, {"results": {"USER": {"USER_ID": 0}}})
+        with (patch.object(dc, "DEEZER_ARL", "test"),
+              patch.object(deezer.requests, "session", return_value=self.session)):
+            dc.init_session()
+        self.session.get.assert_not_called()
+        with self.assertRaisesRegex(dc.AuthExpired, "DEEZER_ARL.*anonymous"):
+            dc.health()
+        with self.assertRaisesRegex(deezer.Deezer403Exception, "DEEZER_ARL.*anonymous"):
+            deezer.download_song(self.song, "unused")
+        self.assertIsNotNone(deezer._pending_quality)
+        self.assertEqual(self.session.get.call_count, 2)
+
+    def test_missing_session_configuration_still_fails_startup(self):
+        self.enterContext(patch.object(deezer.requests, "session", return_value=self.session))
+        for value in ("", "  "):
+            with self.subTest(value=value), patch.object(dc, "DEEZER_ARL", value):
+                with self.assertRaisesRegex(RuntimeError, "DEEZER_ARL is empty"):
+                    dc.init_session()
+        self.session.get.assert_not_called()
+
+    def test_rate_limit_at_first_download_then_recovery_with_the_configured_quality(self):
         account = {"results": {"USER": {"USER_ID": 9, "OPTIONS": {
             "license_token": "test-license", "web_streaming": True, "web_sound_quality": {"lossless": True}
         }}}}
@@ -41,9 +62,11 @@ class PlaybackQuotaTests(unittest.TestCase):
         self.enterContext(patch.object(deezer.requests, "session", return_value=self.session))
         self.enterContext(patch.object(deezer, "sound_format", ""))
         self.enterContext(patch.object(deezer, "license_token", {}))
-        with (patch.object(dc, "DEEZER_ARL", "test"), patch.object(dc, "DEEZER_QUALITY", "flac"),
-              self.assertLogs(dc.__name__, "WARNING")):
+        with patch.object(dc, "DEEZER_ARL", "test"), patch.object(dc, "DEEZER_QUALITY", "flac"):
             dc.init_session()
+        self.session.get.assert_not_called()
+        with self.assertRaises(dc.RateLimited):
+            deezer.download_song(self.song, "unused")
         app = FastAPI()
         app.include_router(browse.router)
         with TestClient(app) as client:

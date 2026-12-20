@@ -43,7 +43,7 @@ cp .env.example .env   # set DEEZER_ARL at least
 cd web && npm install && npm run dev   # http://localhost:3000
 ```
 
-On first start the API creates the database, runs migrations and opens the Deezer session. The **first registered user becomes admin**; everyone after needs approval or an invite.
+On first start the API creates the database, runs migrations and configures the Deezer session locally. A missing or blank `DEEZER_ARL` stops startup. The first uncached audio request checks playback access. If Deezer rejects the session, login, the library and stored audio remain available. Check `/api/version` for API availability and `/api/health/deezer` for live provider access. The **first registered user becomes admin**. Everyone after needs approval or an invite.
 
 Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI contract is checked with `python -m app.openapi_contract check`.
 
