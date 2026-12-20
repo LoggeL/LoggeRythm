@@ -4,10 +4,11 @@ import secrets
 import shutil
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from .. import config as cfg
@@ -24,6 +25,7 @@ from ..db.models import (
     User,
 )
 from ..db.session import engine, get_db
+from ..http_failure import UpstreamFailure
 from ..schemas.diagnostics import (
     CODE_PATTERN,
     AdminDiagnosticEventsPage,
@@ -37,7 +39,7 @@ from ..schemas.admin_usage import (
 )
 from ..services import admin_usage as admin_usage_service
 from ..services import diagnostics as diagnostics_service
-from ..services import deezer_client, google_oauth, likes_dedup, mail, storage
+from ..services import deezer_client, deezer_settings, google_oauth, likes_dedup, mail, storage
 from .errors import to_http
 from .profile import purge_user_account
 
@@ -286,6 +288,60 @@ def _server_has_deezer_access() -> bool:
 def deezer_login_status(response: Response, _admin: User = Depends(require_admin)) -> bool:
     response.headers["Cache-Control"] = "private, no-store"
     return _server_has_deezer_access()
+
+
+class DeezerSessionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arl: SecretStr
+
+
+@router.put(
+    "/settings/deezer",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/json": {"schema": DeezerSessionUpdate.model_json_schema()},
+    }}},
+)
+async def update_deezer_session(request: Request, _admin: User = Depends(require_admin)) -> Response:
+    """Verify and replace the server credential. The value is never returned."""
+    origin = request.headers.get("origin")
+    if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"} or (
+        origin and cfg.PUBLIC_APP_URL and origin != cfg.PUBLIC_APP_URL
+    ):
+        raise HTTPException(403, "Bitte öffne die Adminansicht direkt in LoggeRythm.")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "JSON erforderlich.")
+    # FastAPI's default validation response includes the raw input on error.
+    # Parse only after authorization, with a size limit and a fixed error.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 2048:
+            raise HTTPException(413, "Die Eingabe ist zu lang.")
+        body.extend(chunk)
+    try:
+        update = DeezerSessionUpdate.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Bitte nur den ARL-Wert einfügen.") from None
+    value = update.arl.get_secret_value().strip()
+    if not deezer_settings.valid_arl(value):
+        raise HTTPException(422, "Bitte nur den ARL-Wert ohne Cookie-Namen einfügen.")
+    try:
+        await run_in_threadpool(deezer_client.replace_arl, value)
+    except deezer_client.AuthExpired:
+        raise HTTPException(400, "Deezer hat die Sitzung oder die Wiedergabe abgelehnt.") from None
+    except deezer_client.RateLimited as exc:
+        raise to_http(exc) from None
+    except deezer_client.DeezerClientError:
+        raise UpstreamFailure(
+            "Deezer konnte den ARL nicht prüfen. Versuch es später erneut.",
+            log_detail="Deezer account verification failed during credential update",
+        ) from None
+    except deezer_settings.SettingsError as exc:
+        raise UpstreamFailure(
+            "Der Server konnte den ARL nicht verschlüsselt speichern.",
+            log_detail=str(exc),
+        ) from None
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/status", response_model=StatusInfo)

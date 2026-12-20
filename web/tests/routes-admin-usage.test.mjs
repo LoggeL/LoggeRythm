@@ -114,7 +114,7 @@ const stubs = {
     export function useQueryClient() { return { invalidateQueries() {} }; }
   `),
   "@/lib/api": moduleUrl(
-    "export const api = { me: async () => null, adminUsage: async () => null, adminUsageUser: async () => null, adminUsers: async () => [], adminStorage: async () => null, adminInvites: async () => [], adminStatus: async () => null };",
+    "export class ApiError extends Error {} export const api = { me: async () => null, adminUsage: async () => null, adminUsageUser: async () => null, adminUsers: async () => [], adminStorage: async () => null, adminInvites: async () => [], adminStatus: async () => null };",
   ),
   "@/lib/format": moduleUrl(
     "export const formatTime = (sec) => `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;",
@@ -193,6 +193,7 @@ await compileInto(stubs, [
   ["./_admin/statusIcons", "src/app/account/_admin/statusIcons.tsx"],
   ["./statusModel", "src/app/account/_admin/statusModel.ts"],
   ["./statusParts", "src/app/account/_admin/statusParts.tsx"],
+  ["./DeezerArlForm", "src/app/account/_admin/DeezerArlForm.tsx"],
   ["./StatusOverview", "src/app/account/_admin/StatusOverview.tsx"],
   ["./UsageOverviewKpis", "src/app/account/_admin/UsageOverviewKpis.tsx"],
   ["./UserUsageTable", "src/app/account/_admin/UserUsageTable.tsx"],
@@ -675,7 +676,14 @@ test("the admin opens Deezer itself and the status always reflects the latest se
   assert.match(denied, /href="https:\/\/www\.deezer\.com\/login" target="_blank" rel="noopener noreferrer"/);
   assert.match(denied, /Bei Deezer anmelden/);
   assert.match(denied, /Zugriff prüfen/);
-  assert.doesNotMatch(denied, /Alle Kernsysteme laufen|<iframe|type="password"/);
+  assert.doesNotMatch(denied, /Alle Kernsysteme laufen|<iframe|name="password"/);
+  assert.match(denied, /Neuer ARL/);
+  assert.match(denied, /Prüfen und speichern/);
+  const secrets = denied.match(/<input[^>]*type="password"[^>]*>/g);
+  assert.equal(secrets?.length, 1);
+  assert.match(secrets[0], /id="deezer-arl"/);
+  assert.match(secrets[0], /autoComplete="off"/i);
+  assert.doesNotMatch(secrets[0], / (value|name)=/i);
 
   fixture.queries["admin-status:deezer"] = { data: true, isFetching: true, error: null };
   const busy = renderAccount();

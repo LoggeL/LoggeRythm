@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "938be9ec95c9806a0be8112a66665c1e49be046c1d1cf22418baeaecd8e38a73" as const;
+export const GENERATED_OPENAPI_SHA256 = "44b95dcc73b53d7de4e1baf2edf6b03fbe2681c2ad110ecb5e5a2bfae891488f" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -5397,6 +5397,17 @@ export interface GeneratedApiOperations {
     };
     response: undefined;
   };
+  "update_deezer_session_api_admin_settings_deezer_put": {
+    request: {
+      body: { arl: string; };
+    };
+    responses: {
+      "204": undefined;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
+    };
+    response: undefined;
+  };
   "update_download_template_api_me_download_templates__template_id__patch": {
     request: {
       path: {
@@ -7055,6 +7066,13 @@ export const GENERATED_API_OPERATIONS = {
     path: "/api/me/albums/{album_id}",
     auth: "required",
     requestMediaTypes: [],
+    successStatuses: [204],
+  },
+  "update_deezer_session_api_admin_settings_deezer_put": {
+    method: "PUT",
+    path: "/api/admin/settings/deezer",
+    auth: "required",
+    requestMediaTypes: ["application/json"],
     successStatuses: [204],
   },
   "update_download_template_api_me_download_templates__template_id__patch": {

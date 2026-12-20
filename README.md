@@ -45,6 +45,8 @@ cd web && npm install && npm run dev   # http://localhost:3000
 
 On first start the API creates the database, runs migrations and configures the Deezer session locally. A missing or blank `DEEZER_ARL` stops startup. The first uncached audio request checks playback access. If Deezer rejects the session, login, the library and stored audio remain available. Check `/api/version` for API availability and `/api/health/deezer` for live provider access. The **first registered user becomes admin**. Everyone after needs approval or an invite.
 
+Admins can replace the server ARL under Account → Administration → Systemstatus → Deezer. The API checks playback rights before saving and switching the running session. The encrypted override lives beside the media directory (`/data/.deezer-arl.enc` in Docker) and takes precedence over `DEEZER_ARL` on restart. It requires a private `JWT_SECRET`. After changing that secret, re-enter the ARL in the admin panel. An unreadable override disables remote playback until repaired. To return to the environment setting, move the override out of the way and restart the API.
+
 Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI contract is checked with `python -m app.openapi_contract check`.
 
 ## Configuration (`api/.env`)

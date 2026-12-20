@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SystemStatus } from "@/types";
 import { RefreshIcon } from "./statusIcons";
@@ -56,14 +56,26 @@ export default function StatusSection() {
     retry: false,
   });
   const { refetch: checkAccess } = probe;
+  const ready = Boolean(status);
+  useEffect(() => {
+    // The target does not exist until the admin status request completes.
+    if (ready && window.location.hash === "#status-deezer") {
+      document.getElementById("status-deezer")?.scrollIntoView();
+    }
+  }, [ready]);
+
+  const checkFresh = useCallback(() => {
+    checkOnReturn.current = false;
+    // Do not let a probe started before sign-in or a session change win the race.
+    void client.cancelQueries({ queryKey: deezerKey, exact: true }).then(() => checkAccess());
+  }, [client, checkAccess]);
+
   useEffect(() => {
     // A return is a reason to check the server, never proof of a successful login.
     // Some mobile browsers send pageshow or visibilitychange without focus.
     function onReturn() {
       if (!checkOnReturn.current || document.visibilityState !== "visible") return;
-      checkOnReturn.current = false;
-      // Discard any result that was already in flight before leaving the page.
-      void client.cancelQueries({ queryKey: deezerKey, exact: true }).then(() => checkAccess());
+      checkFresh();
     }
     window.addEventListener("focus", onReturn);
     window.addEventListener("pageshow", onReturn);
@@ -73,7 +85,7 @@ export default function StatusSection() {
       window.removeEventListener("pageshow", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [client, checkAccess]);
+  }, [checkFresh]);
 
   const checkNow = () => { checkOnReturn.current = false; void checkAccess(); };
   const refresh = () => { void refetch(); checkNow(); };
@@ -154,6 +166,7 @@ export default function StatusSection() {
             checkedAt: probe.dataUpdatedAt > 0 ? timeFormatter.format(new Date(probe.dataUpdatedAt)) : null,
             onOpen: () => { checkOnReturn.current = true; },
             onCheck: checkNow,
+            onSaved: checkFresh,
           }}
         />
       )}

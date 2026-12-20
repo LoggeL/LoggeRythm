@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime, timedelta
@@ -24,7 +25,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from ..config import DEEZER_ARL, DEEZER_PUBLIC_API, DEEZER_QUALITY
-from . import deezer
+from . import deezer, deezer_settings
 from .deezer_rate_limit import (
     DeezerClientError,
     DeezerRateLimiter,
@@ -63,9 +64,11 @@ def _rewrap_deezer_error(exc: DeezerClientError, context: str) -> DeezerClientEr
 
 # --- session lifecycle ----------------------------------------------------
 _HEALTH_TIMEOUT = (3, 5)
+_rotation_lock = threading.Lock()
 
 
 logger = logging.getLogger(__name__)
+
 
 def init_session() -> None:
     """Configure the HTTP session locally. Provider health is checked separately."""
@@ -76,7 +79,33 @@ def init_session() -> None:
             "DEEZER_ARL is empty — check api/.env (a UTF-8 BOM on the first line "
             "or a missing DEEZER_ARL key will blank it)."
         )
-    deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=DEEZER_ARL)
+    try:
+        value = deezer_settings.load_arl(DEEZER_ARL)
+    except deezer_settings.SettingsError as exc:
+        # Fail closed for remote playback, but keep the repair form and local
+        # library reachable after a key rotation or a damaged settings file.
+        deezer.install_session(None, DEEZER_QUALITY)
+        logger.error("Deezer disabled: %s Re-enter the ARL in admin settings.", exc)
+        return
+    deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=value)
+
+
+def replace_arl(value: str) -> None:
+    """Check, persist and publish a new credential in that order."""
+    if not deezer_settings.valid_arl(value):
+        raise ValueError("Invalid ARL format")
+    with _rotation_lock, ExitStack() as cleanup:
+        candidate = deezer.create_session(value)
+        cleanup.callback(candidate.close)
+        try:
+            deezer.check_account(candidate, timeout=_HEALTH_TIMEOUT)
+        except deezer.Deezer403Exception:
+            raise AuthExpired("Deezer rejected this session or its playback rights") from None
+        except deezer.DeezerApiException:
+            raise DeezerClientError("Deezer account check failed") from None
+        deezer_settings.save_arl(value)
+        deezer.install_session(candidate, DEEZER_QUALITY)
+        cleanup.pop_all()  # The active client now owns the connection pool.
 
 
 def health() -> bool:

@@ -56,6 +56,22 @@ test("successful JSON and bodyless mutations still work", async (t) => {
   assert.equal(await api.logout(), undefined);
 });
 
+test("admin ARL is sent only in the same-origin PUT body and a redirect cannot forward it", async (t) => {
+  const arl = "fixture-secret".repeat(4);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/admin/settings/deezer");
+    assert.equal(options.method, "PUT");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.headers.get("content-type"), "application/json");
+    assert.deepEqual(JSON.parse(options.body), { arl });
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(await api.adminSetDeezerArl(arl), undefined);
+  globalThis.fetch.mock.mockImplementation(async () => Response.json({ ok: true }));
+  await assert.rejects(api.adminSetDeezerArl(arl), /Unerwartete Antwort/);
+});
+
 test("stalled connections time out and abort the network request", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let signal;

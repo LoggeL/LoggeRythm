@@ -16,7 +16,14 @@ import {
 
 describe('generated OpenAPI contract', () => {
   it('describes every versioned operation and preserves compatibility metadata', () => {
-    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(224);
+    expect(Object.keys(GENERATED_API_OPERATIONS)).toHaveLength(225);
+    expect(GENERATED_API_OPERATIONS.update_deezer_session_api_admin_settings_deezer_put).toEqual({
+      method: 'PUT',
+      path: '/api/admin/settings/deezer',
+      auth: 'required',
+      requestMediaTypes: ['application/json'],
+      successStatuses: [204],
+    });
     expect(GENERATED_API_OPERATIONS.list_karaoke_library_api_karaoke_library_get).toEqual({
       method: 'GET',
       path: '/api/karaoke/library',

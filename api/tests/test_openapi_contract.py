@@ -249,8 +249,16 @@ class OpenApiContractTests(unittest.TestCase):
             set(schemas["PlaylistDeduplicatePreview"]["required"]),
             {"expected_revision", "expected_removed_entry_ids"},
         )
-        self.assertEqual(len(schema["paths"]), 196)
-        self.assertEqual(len(operation_ids), 224)
+        self.assertEqual(len(schema["paths"]), 197)
+        self.assertEqual(len(operation_ids), 225)
+        settings = schema["paths"]["/api/admin/settings/deezer"]
+        self.assertEqual(set(settings), {"put"})
+        update = settings["put"]
+        arl = update["requestBody"]["content"]["application/json"]["schema"]["properties"]["arl"]
+        self.assertTrue(arl["writeOnly"])
+        self.assertEqual(arl["format"], "password")
+        self.assertNotIn("content", update["responses"]["204"])
+        self.assertEqual(update["security"], [{"sf_session": []}])
         for karaoke_path in (
             "/api/karaoke/ready",
             "/api/karaoke/library",

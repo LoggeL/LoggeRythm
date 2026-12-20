@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { SystemStatus } from "@/types";
 import { ContentIcon, DiskIcon, ExternalLinkIcon, KeyIcon, PlugIcon, RefreshIcon, ServerIcon, UsersIcon } from "./statusIcons";
 import { buildAdminSectionHref } from "./sections";
+import { DeezerArlForm } from "./DeezerArlForm";
 import { formatBytes } from "./statusModel";
 import { formatNumber, Metric, MetricGrid, Panel, Pill, Row, Signal, TONE_FILL, ToneGlyph, type StatusTone } from "./statusParts";
 
@@ -16,6 +17,7 @@ type DeezerCheck = {
   checkedAt: string | null;
   onOpen: () => void;
   onCheck: () => void;
+  onSaved: () => void;
 };
 
 export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deezerCheck: DeezerCheck }) {
@@ -137,17 +139,17 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
           )}
           {status.deezer.arl_ok === false && (
             <p className="mt-3 text-sm leading-relaxed text-foreground">
-              Gespeicherte Titel bleiben verfügbar. Für neue Streams muss die Serversitzung
-              in der Konfiguration von LoggeRythm erneuert werden.
+              Gespeicherte Titel bleiben verfügbar. Für neue Streams brauchst du einen gültigen ARL.
             </p>
           )}
+          <DeezerArlForm onSaved={deezerCheck.onSaved} />
           <div className="mt-4 flex flex-wrap gap-2">
             <a
               href="https://www.deezer.com/login"
               target="_blank"
               rel="noopener noreferrer"
               onClick={deezerCheck.onOpen}
-              className={`${status.deezer.arl_ok === false ? "action-primary" : "action-secondary"} max-sm:w-full`}
+              className="action-secondary max-sm:w-full"
             >
               Bei Deezer anmelden
               <ExternalLinkIcon className="h-4 w-4" />

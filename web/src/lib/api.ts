@@ -785,6 +785,16 @@ export const api = {
   adminStatus: () => req<SystemStatus>("/admin/status?check_deezer=false"),
   adminDeezerStatus: (signal?: AbortSignal) =>
     req<boolean>("/admin/status/deezer", { signal, cache: "no-store", errorPrefix: "" }),
+  adminSetDeezerArl: async (arl: string) => {
+    const result = await req<unknown>("/admin/settings/deezer", {
+      method: "PUT",
+      cache: "no-store",
+      redirect: "error",
+      body: JSON.stringify({ arl }),
+      errorPrefix: "",
+    });
+    if (result !== undefined) throw new ApiError(200, "Unerwartete Antwort beim Speichern.");
+  },
   adminUsage: (range: AdminUsageRange = "all") =>
     req<unknown>(`/admin/usage?range=${encodeURIComponent(range)}`),
   adminUsageUser: (userId: string | number, range: AdminUsageRange = "all") =>

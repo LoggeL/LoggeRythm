@@ -66,16 +66,23 @@ def prepare_download() -> None:
 
 def get_user_data(*, timeout: tuple[float, float] = REQUEST_TIMEOUT) -> tuple[str, dict]:
     """Fetch an authenticated full-playback license, rejecting anonymous data."""
-    if session is None:
-        raise DeezerApiException("Deezer session is not initialized")
+    return check_account(_active_session(), timeout=timeout)
+
+
+def check_account(client: requests.Session, *, timeout: tuple[float, float]) -> tuple[str, dict]:
+    """Check a single session without publishing it to other requests."""
     _website_quota.check_cooldown()
     try:
-        response = session.get(
+        response = client.get(
             "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token=",
-            timeout=timeout,
+            timeout=timeout, allow_redirects=False,
         )
         _check_quota(response, _website_quota)
+        if response.status_code in (401, 403):
+            raise Deezer403Exception("Deezer rejected the account check")
         response.raise_for_status()
+        if response.status_code != 200:
+            raise DeezerApiException("Unexpected HTTP status from deezer.getUserData")
     except requests.exceptions.RequestException as exc:
         raise DeezerApiException(
             f"deezer.getUserData request failed ({type(exc).__name__})"
@@ -151,8 +158,7 @@ def get_deezer_arl() -> str:
     return os.getenv("DEEZER_ARL", "")
 
 
-def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str | None = None):
-    global session, _pending_quality
+def create_session(arl: str, proxy_server: str = "") -> requests.Session:
     header = {
         "Pragma": "no-cache",
         "Origin": "https://www.deezer.com",
@@ -167,17 +173,35 @@ def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str |
         "Referer": "https://www.deezer.com/login",
         "DNT": "1",
     }
-    session = requests.session()
-    session.headers.update(header)
-    session.cookies.update({"arl": arl or get_deezer_arl(), "comeback": "1"})
+    client = requests.session()
+    client.headers.update(header)
+    # This client also fetches artwork and audio from third-party CDNs.
+    client.cookies.set("arl", arl, domain="www.deezer.com", secure=True)
+    client.cookies.set("comeback", "1", domain="www.deezer.com", secure=True)
 
     if proxy_server and len(proxy_server.strip()) > 0:
-        print(f"Using proxy {proxy_server}")
-        session.proxies.update({"https": proxy_server})
+        client.proxies.update({"https": proxy_server})
+    return client
 
+
+def _active_session() -> requests.Session:
+    if session is None:
+        raise DeezerApiException("Deezer session is not initialized. Check the saved server session.")
+    return session
+
+
+def install_session(client: requests.Session | None, quality: str) -> None:
+    global session, _pending_quality, license_token
+    with _quality_lock:
+        session = client
+        license_token = {}
+        _pending_quality = quality
+
+
+def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str | None = None):
     # No provider request on the API startup path. The first cold request validates
     # the account under _quality_lock. On failure it stays pending and raises.
-    _pending_quality = quality
+    install_session(create_session(arl or get_deezer_arl(), proxy_server), quality)
 
 
 def _initialize_account_quality() -> None:
@@ -398,7 +422,7 @@ def writeid3v1_1(fo, song):
 
 
 def downloadpicture(pic_idid):
-    resp = session.get(get_picture_link(pic_idid), timeout=REQUEST_TIMEOUT)
+    resp = _active_session().get(get_picture_link(pic_idid), timeout=REQUEST_TIMEOUT)
     return resp.content
 
 
@@ -706,7 +730,7 @@ def _fetch_to_file(
     if progress is not None:
         progress.begin_attempt()
     _audio_quota.check_cooldown()
-    with session.get(
+    with _active_session().get(
         url,
         stream=True,
         timeout=REQUEST_TIMEOUT,
@@ -836,9 +860,7 @@ def get_song_infos_from_deezer_website(search_type, id):
     expected_types = {TYPE_TRACK: "song", TYPE_ALBUM: "album", TYPE_PLAYLIST: "playlist"}
     if search_type not in expected_types:
         raise DeezerApiException(f"Unsupported Deezer page type: {search_type}")
-    if session is None:
-        raise DeezerApiException("Deezer session is not initialized")
-
+    client = _active_session()
     context = f"Deezer {search_type} {id}"
     url = "https://www.deezer.com/us/{}/{}".format(search_type, id)
     attempts = 0
@@ -847,7 +869,7 @@ def get_song_infos_from_deezer_website(search_type, id):
         nonlocal attempts
         attempts += 1
         _website_quota.check_cooldown()
-        response = session.get(url, timeout=REQUEST_TIMEOUT)
+        response = client.get(url, timeout=REQUEST_TIMEOUT)
         _check_quota(response, _website_quota)
         if response.status_code == 404:
             raise Deezer404Exception(f"{context} page not found (HTTP 404)")
@@ -938,7 +960,7 @@ def deezer_search(search, search_type):
         resp = get_song_infos_from_deezer_website(TYPE_ALBUM, search)
     else:
         try:
-            resp = session.get(
+            resp = _active_session().get(
                 "https://api.deezer.com/search/{}?q={}".format(search_type, search),
                 timeout=REQUEST_TIMEOUT,
             )
@@ -1004,7 +1026,8 @@ def parse_deezer_playlist(playlist_id):
         )
 
     url_get_csrf_token = "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token="
-    req = session.post(url_get_csrf_token, timeout=REQUEST_TIMEOUT)
+    client = _active_session()
+    req = client.post(url_get_csrf_token, timeout=REQUEST_TIMEOUT)
     csrf_token = req.json()["results"]["checkForm"]
 
     url_get_playlist_songs = "https://www.deezer.com/ajax/gw-light.php?method=deezer.pagePlaylist&input=3&api_version=1.0&api_token={}".format(
@@ -1018,7 +1041,7 @@ def parse_deezer_playlist(playlist_id):
         "lang": "de",
         "nb": 500,
     }
-    req = session.post(url_get_playlist_songs, json=data, timeout=REQUEST_TIMEOUT)
+    req = client.post(url_get_playlist_songs, json=data, timeout=REQUEST_TIMEOUT)
     json = req.json()
 
     if len(json["error"]) > 0:
@@ -1050,7 +1073,7 @@ def _gw_post(failure: str, **request) -> requests.Response:
         attempts += 1
         _website_quota.check_cooldown()
         try:
-            response = session.post(_GW_URL, timeout=_GW_TIMEOUT, **request)
+            response = _active_session().post(_GW_URL, timeout=_GW_TIMEOUT, **request)
             _check_quota(response, _website_quota)
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
@@ -1174,7 +1197,8 @@ def get_playlist_songs(playlist_id: str, nb: int = 100, lang: str = "de") -> lis
 def get_deezer_favorites(user_id: str) -> Optional[Sequence[int]]:
     if not user_id.isnumeric():
         raise Exception(f"User id '{user_id}' must be numeric")
-    resp = session.get(
+    client = _active_session()
+    resp = client.get(
         f"https://api.deezer.com/user/{user_id}/tracks?limit=10000000000",
         timeout=REQUEST_TIMEOUT,
     )
@@ -1189,7 +1213,7 @@ def get_deezer_favorites(user_id: str) -> Optional[Sequence[int]]:
     # check is set next
 
     while "next" in resp_json.keys():
-        resp = session.get(resp_json["next"], timeout=REQUEST_TIMEOUT)
+        resp = client.get(resp_json["next"], timeout=REQUEST_TIMEOUT)
         assert (
             resp.status_code == 200
         ), f"got invalid status asking for favorite song\n{resp.text}s"
