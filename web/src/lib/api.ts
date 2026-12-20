@@ -783,7 +783,8 @@ export const api = {
 
   // Admin system status / health & usage
   adminStatus: () => req<SystemStatus>("/admin/status?check_deezer=false"),
-  adminDeezerStatus: () => req<boolean>("/admin/status/deezer"),
+  adminDeezerStatus: (signal?: AbortSignal) =>
+    req<boolean>("/admin/status/deezer", { signal, cache: "no-store", errorPrefix: "" }),
   adminUsage: (range: AdminUsageRange = "all") =>
     req<unknown>(`/admin/usage?range=${encodeURIComponent(range)}`),
   adminUsageUser: (userId: string | number, range: AdminUsageRange = "all") =>

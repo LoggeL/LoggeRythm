@@ -84,7 +84,7 @@ const stubs = {
     export function useQuery(options) {
       const f = globalThis.__adminUsageRouteFixture;
       f.requests.push(options);
-      const key = options.queryKey[0];
+      const key = options.queryKey[0] === "admin-status" ? options.queryKey.join(":") : options.queryKey[0];
       return f.queries[key] ?? {
         data: undefined,
         dataUpdatedAt: 0,
@@ -448,6 +448,14 @@ function renderAccount() {
   return renderToStaticMarkup(createElement(AccountPage));
 }
 
+test("the avatar supports accounts with no display name", async () => {
+  const { default: Avatar } = await import(stubs["@/components/Avatar"]);
+  const empty = renderToStaticMarkup(createElement(Avatar, { name: null }));
+  assert.match(empty, />\?<\/span>/);
+  const image = renderToStaticMarkup(createElement(Avatar, { name: null, src: "/avatar.png" }));
+  assert.match(image, /<img[^>]*src="\/avatar.png"/);
+});
+
 test("non-admin visiting /account?tab=admin sees explicit access-denied state without admin queries", () => {
   fixture.meQuery = null;
   fixture.me = { id: 2, email: "jule@test", display_name: "Jule", is_admin: false, is_approved: true };
@@ -639,6 +647,7 @@ test("admin hub renders Users & Invites, Storage, and inline Systemstatus sectio
 
   fixture.searchParams = new URLSearchParams("tab=admin&section=status");
   fixture.queries = {
+    "admin-status:deezer": { data: true, isFetching: false, error: null },
     "admin-status": {
       data: sampleStatus,
       dataUpdatedAt: Date.parse("2026-11-24T10:00:00Z"),
@@ -651,6 +660,33 @@ test("admin hub renders Users & Invites, Storage, and inline Systemstatus sectio
   assert.match(statusHtml, /Alle Kernsysteme laufen/);
   assert.match(statusHtml, /href="\/account\?tab=admin&amp;section=storage"/);
   assert.match(statusHtml, /href="\/account\?tab=admin&amp;section=users"/);
+});
+
+test("the admin opens Deezer itself and the status always reflects the latest server probe", () => {
+  fixture.meQuery = null;
+  fixture.me = { id: 1, email: "admin@test", display_name: "Admin", is_admin: true, is_approved: true };
+  fixture.searchParams = new URLSearchParams("tab=admin&section=status");
+  fixture.queries = {
+    "admin-status": { data: sampleStatus, isLoading: false, isFetching: false, error: null },
+    "admin-status:deezer": { data: false, isFetching: false, error: null },
+  };
+  const denied = renderAccount();
+  assert.match(denied, /Zugriff abgelehnt/);
+  assert.match(denied, /href="https:\/\/www\.deezer\.com\/login" target="_blank" rel="noopener noreferrer"/);
+  assert.match(denied, /Bei Deezer anmelden/);
+  assert.match(denied, /Zugriff prüfen/);
+  assert.doesNotMatch(denied, /Alle Kernsysteme laufen|<iframe|type="password"/);
+
+  fixture.queries["admin-status:deezer"] = { data: true, isFetching: true, error: null };
+  const busy = renderAccount();
+  assert.match(busy, /Wird geprüft/);
+  assert.doesNotMatch(busy, /Alle Kernsysteme laufen|Zugriff abgelehnt/);
+
+  fixture.queries["admin-status:deezer"] = { data: true, isFetching: false, error: new Error("Zeitüberschreitung") };
+  const unavailable = renderAccount();
+  assert.match(unavailable, /Prüfung fehlgeschlagen/);
+  assert.match(unavailable, /Zeitüberschreitung/);
+  assert.doesNotMatch(unavailable, /Alle Kernsysteme laufen|Zugriff abgelehnt/);
 });
 
 test("Diagnose section lists codes with counts as collapsed, expandable rows", () => {

@@ -4,7 +4,7 @@ import secrets
 import shutil
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -38,6 +38,7 @@ from ..schemas.admin_usage import (
 from ..services import admin_usage as admin_usage_service
 from ..services import diagnostics as diagnostics_service
 from ..services import deezer_client, google_oauth, likes_dedup, mail, storage
+from .errors import to_http
 from .profile import purge_user_account
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -268,9 +269,23 @@ def deduplicate_likes(
     )
 
 
+def _server_has_deezer_access() -> bool:
+    # This is the admin panel's yes/no question. Only a definite denial means
+    # "no". An unavailable provider or a cooldown must fail the probe explicitly.
+    if not cfg.DEEZER_ARL:
+        return False
+    try:
+        return deezer_client.health()
+    except deezer_client.AuthExpired:
+        return False
+    except deezer_client.DeezerClientError as exc:
+        raise to_http(exc) from exc
+
+
 @router.get("/status/deezer", response_model=bool)
-def deezer_login_status(_admin: User = Depends(require_admin)) -> bool:
-    return bool(cfg.DEEZER_ARL) and deezer_client.health()
+def deezer_login_status(response: Response, _admin: User = Depends(require_admin)) -> bool:
+    response.headers["Cache-Control"] = "private, no-store"
+    return _server_has_deezer_access()
 
 
 @router.get("/status", response_model=StatusInfo)
@@ -287,7 +302,7 @@ def system_status(
     # Deezer: report configured + live login health. The health probe hits the
     # network; it runs in FastAPI's threadpool since this route is sync.
     arl_configured = bool(cfg.DEEZER_ARL)
-    arl_ok = deezer_login_status(_admin) if check_deezer else (None if arl_configured else False)
+    arl_ok = _server_has_deezer_access() if check_deezer else (None if arl_configured else False)
 
     os.makedirs(STORAGE_DIR, exist_ok=True)
     usage = shutil.disk_usage(STORAGE_DIR)

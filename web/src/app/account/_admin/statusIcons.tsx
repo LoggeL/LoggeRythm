@@ -66,4 +66,7 @@ export const RefreshIcon = icon(
     <path d="M20 5v6h-6" />
   </>,
 );
+export const ExternalLinkIcon = icon(
+  <path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5" />,
+);
 export const BackIcon = icon(<path d="m15 18-6-6 6-6" />);

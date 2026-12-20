@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SystemStatus } from "@/types";
 import { RefreshIcon } from "./statusIcons";
 import { fetchSystemStatus, fetchDeezerStatus } from "./statusModel";
@@ -11,6 +12,8 @@ const timeFormatter = new Intl.DateTimeFormat("de-DE", {
   minute: "2-digit",
   second: "2-digit",
 });
+
+const deezerKey = ["admin-status", "deezer"] as const;
 
 function StatusSkeleton() {
   return (
@@ -43,13 +46,43 @@ export default function StatusSection() {
     queryFn: fetchSystemStatus,
   });
 
-  const probe = useQuery({ queryKey: ["admin-status", "deezer"], queryFn: fetchDeezerStatus });
-  const refresh = () => { void refetch(); void probe.refetch(); };
+  const client = useQueryClient();
+  const checkOnReturn = useRef(false);
+  const probe = useQuery({
+    queryKey: deezerKey,
+    queryFn: ({ signal }) => fetchDeezerStatus(signal),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const { refetch: checkAccess } = probe;
+  useEffect(() => {
+    // A return is a reason to check the server, never proof of a successful login.
+    // Some mobile browsers send pageshow or visibilitychange without focus.
+    function onReturn() {
+      if (!checkOnReturn.current || document.visibilityState !== "visible") return;
+      checkOnReturn.current = false;
+      // Discard any result that was already in flight before leaving the page.
+      void client.cancelQueries({ queryKey: deezerKey, exact: true }).then(() => checkAccess());
+    }
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [client, checkAccess]);
+
+  const checkNow = () => { checkOnReturn.current = false; void checkAccess(); };
+  const refresh = () => { void refetch(); checkNow(); };
+  const busy = isFetching || probe.isFetching;
   const updatedAt =
     status && dataUpdatedAt > 0 ? timeFormatter.format(new Date(dataUpdatedAt)) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-6" aria-busy={isFetching}>
+    <div className="flex min-w-0 flex-col gap-6" aria-busy={busy}>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="font-display text-2xl font-extrabold tracking-[-0.03em]">
@@ -70,10 +103,10 @@ export default function StatusSection() {
           <button
             type="button"
             onClick={refresh}
-            disabled={isFetching}
+            disabled={busy}
             className="action-secondary min-h-10 px-3.5 text-xs"
           >
-            <RefreshIcon className={`h-4 w-4 ${isFetching ? "animate-spin motion-reduce:animate-none" : ""}`} />
+            <RefreshIcon className={`h-4 w-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />
             Neu prüfen
           </button>
         </div>
@@ -106,8 +139,24 @@ export default function StatusSection() {
         </div>
       )}
 
-      {probe.error && <div role="alert" className="error-panel">Deezer-Prüfung fehlgeschlagen. {probe.error.message}</div>}
-      {status && <StatusBody status={{ ...status, deezer: { ...status.deezer, arl_ok: probe.data ?? status.deezer.arl_ok } }} />}
+      {status && (
+        <StatusBody
+          status={{
+            ...status,
+            deezer: {
+              ...status.deezer,
+              arl_ok: probe.error || probe.isFetching ? null : (probe.data ?? null),
+            },
+          }}
+          deezerCheck={{
+            busy: probe.isFetching,
+            error: probe.isFetching ? null : probe.error,
+            checkedAt: probe.dataUpdatedAt > 0 ? timeFormatter.format(new Date(probe.dataUpdatedAt)) : null,
+            onOpen: () => { checkOnReturn.current = true; },
+            onCheck: checkNow,
+          }}
+        />
+      )}
     </div>
   );
 }

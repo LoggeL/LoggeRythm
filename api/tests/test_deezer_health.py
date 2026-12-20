@@ -1,13 +1,14 @@
 """Provider health reports actionable failures within the proxy deadline."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers import browse
+from app.routers import admin, browse
 from app.services import deezer, deezer_client as dc
 
 
@@ -49,6 +50,40 @@ class DeezerHealthTests(unittest.TestCase):
                 dc.health()
         self.assertEqual(session.get.call_args.kwargs["timeout"], (3, 5))
         self.assertNotIn("private", str(error.exception))
+
+
+class AdminDeezerStatusTests(unittest.TestCase):
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(admin.router)
+        self.user = SimpleNamespace(is_admin=True)
+        app.dependency_overrides[admin.get_current_user] = lambda: self.user
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.enterContext(patch.object(admin.cfg, "DEEZER_ARL", "server-only"))
+        self.health = self.enterContext(patch.object(dc, "health"))
+
+    def test_denial_is_a_negative_login_status_and_next_check_is_fresh(self):
+        self.health.side_effect = [dc.AuthExpired("rejected"), True]
+        for expected in [False, True]:
+            response = self.client.get("/api/admin/status/deezer")
+            self.assertEqual(response.status_code, 200)
+            self.assertIs(response.json(), expected)
+            self.assertIn("no-store", response.headers["cache-control"])
+        self.assertEqual(self.health.call_count, 2)
+
+    def test_unreachable_provider_and_quota_are_not_reported_as_invalid_sessions(self):
+        self.health.side_effect = [dc.DeezerClientError("probe timeout"), dc.RateLimited("limit", retry_after_sec=42)]
+        failed = self.client.get("/api/admin/status/deezer")
+        self.assertEqual(failed.status_code, 500)
+        self.assertIn("probe timeout", failed.json()["detail"])
+        limited = self.client.get("/api/admin/status/deezer")
+        self.assertEqual((limited.status_code, limited.headers["Retry-After"]), (429, "42"))
+
+    def test_non_admin_cannot_probe_the_server_account(self):
+        self.user.is_admin = False
+        self.assertEqual(self.client.get("/api/admin/status/deezer").status_code, 403)
+        self.health.assert_not_called()
 
 
 class DeezerHealthRouteTests(unittest.TestCase):

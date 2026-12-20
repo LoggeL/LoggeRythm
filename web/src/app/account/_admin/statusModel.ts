@@ -134,8 +134,8 @@ function assertSystemStatus(value: unknown): asserts value is SystemStatus {
   requireBoolean(system.cookie_secure, "system.cookie_secure");
 }
 
-export async function fetchDeezerStatus(): Promise<boolean> {
-  const value = await api.adminDeezerStatus();
+export async function fetchDeezerStatus(signal?: AbortSignal): Promise<boolean> {
+  const value = await api.adminDeezerStatus(signal);
   requireBoolean(value, "deezer.arl_ok");
   return value;
 }

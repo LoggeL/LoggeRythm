@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { SystemStatus } from "@/types";
-import { ContentIcon, DiskIcon, KeyIcon, PlugIcon, ServerIcon, UsersIcon } from "./statusIcons";
+import { ContentIcon, DiskIcon, ExternalLinkIcon, KeyIcon, PlugIcon, RefreshIcon, ServerIcon, UsersIcon } from "./statusIcons";
 import { buildAdminSectionHref } from "./sections";
 import { formatBytes } from "./statusModel";
 import { formatNumber, Metric, MetricGrid, Panel, Pill, Row, Signal, TONE_FILL, ToneGlyph, type StatusTone } from "./statusParts";
@@ -10,7 +10,15 @@ const linkClass = "section-link inline-flex min-h-11 items-center";
 
 type Fault = { target: string; area: string; message: string };
 
-export function StatusBody({ status }: { status: SystemStatus }) {
+type DeezerCheck = {
+  busy: boolean;
+  error: Error | null;
+  checkedAt: string | null;
+  onOpen: () => void;
+  onCheck: () => void;
+};
+
+export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deezerCheck: DeezerCheck }) {
   const diskPct = (status.storage.disk_used / status.storage.disk_total) * 100;
   const diskShown = Math.floor(diskPct);
   const diskTone: StatusTone = diskPct >= DISK_CRITICAL_PCT ? "critical" : "ok";
@@ -25,8 +33,10 @@ export function StatusBody({ status }: { status: SystemStatus }) {
   const cookiesAreCritical = environmentIsProduction && !status.system.cookie_secure;
   const systemNeedsCheck = !status.system.jwt_secure || cookiesAreCritical;
   const unverified = status.deezer.arl_ok === null;
-  const deezerTone = unverified ? "neutral" : status.deezer.arl_ok ? "ok" : "critical";
-  const deezerLabel = unverified ? "Prüfung ausstehend" : status.deezer.arl_ok ? "Angemeldet" : status.deezer.arl_configured ? "ARL ungültig" : "Kein ARL";
+  const deezerTone = deezerCheck.error ? "critical" : unverified ? "neutral" : status.deezer.arl_ok ? "ok" : "critical";
+  const deezerLabel = deezerCheck.busy ? "Wird geprüft…" : deezerCheck.error ? "Prüfung fehlgeschlagen"
+    : unverified ? "Prüfung ausstehend" : status.deezer.arl_ok ? "Verbunden"
+      : status.deezer.arl_configured ? "Zugriff abgelehnt" : "Nicht eingerichtet";
   const diskUsage = `${formatBytes(status.storage.disk_used)} von ${formatBytes(status.storage.disk_total)} belegt`;
   const integrationsConfigured =
     Number(status.integrations.spotify_configured) +
@@ -35,11 +45,13 @@ export function StatusBody({ status }: { status: SystemStatus }) {
     Number(status.integrations.google_oauth_configured);
 
   const faults: Fault[] = [];
-  if (status.deezer.arl_ok === false) {
+  if (deezerCheck.error) {
+    faults.push({ target: "status-deezer", area: "Deezer", message: "Der Serverzugriff konnte nicht geprüft werden." });
+  } else if (status.deezer.arl_ok === false) {
     faults.push({
       target: "status-deezer",
       area: "Deezer",
-      message: status.deezer.arl_configured ? "Das ARL-Token ist ungültig oder abgelaufen." : "Es ist kein ARL-Token gesetzt.",
+      message: status.deezer.arl_configured ? "Deezer hat den Serverzugriff abgelehnt." : "Die Serversitzung fehlt.",
     });
   }
   if (diskTone === "critical") {
@@ -109,23 +121,48 @@ export function StatusBody({ status }: { status: SystemStatus }) {
         <Panel
           id="status-deezer"
           index="01"
-          title="Deezer-Authentifizierung"
+          title="Deezer"
           Icon={KeyIcon}
-          summary={<Pill tone={deezerTone}>{deezerLabel}</Pill>}
+          summary={<span role="status"><Pill tone={deezerTone}>{deezerLabel}</Pill></span>}
         >
-          <Row label="ARL-Token konfiguriert">
-            <Pill tone={status.deezer.arl_configured ? "ok" : "critical"}>{status.deezer.arl_configured ? "Ja" : "Nein"}</Pill>
-          </Row>
-          <Row label="Login funktioniert">
-            <Pill tone={deezerTone}>{unverified ? "Ausstehend" : status.deezer.arl_ok ? "Ja" : "Nein"}</Pill>
+          <Row label="Serverzugriff">
+            {deezerCheck.busy || deezerCheck.error || !deezerCheck.checkedAt
+              ? deezerLabel : `Geprüft um ${deezerCheck.checkedAt}`}
           </Row>
           <Row label="Audioqualität">{status.deezer.quality}</Row>
-          {status.deezer.arl_ok === false && (
-            <p className="error-panel mt-2">
-              Die Deezer-Anmeldung ist fehlgeschlagen, vollständige Titel können nicht geladen werden. Setze ein gültiges <code className="font-mono text-xs">DEEZER_ARL</code> in der
-              API-Konfiguration und starte den Dienst neu.
+          {deezerCheck.error && (
+            <p role="alert" className="error-panel mt-3 [overflow-wrap:anywhere]">
+              Die Prüfung ist fehlgeschlagen. {deezerCheck.error.message}
             </p>
           )}
+          {status.deezer.arl_ok === false && (
+            <p className="mt-3 text-sm leading-relaxed text-foreground">
+              Gespeicherte Titel bleiben verfügbar. Für neue Streams muss die Serversitzung
+              in der Konfiguration von LoggeRythm erneuert werden.
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a
+              href="https://www.deezer.com/login"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={deezerCheck.onOpen}
+              className={`${status.deezer.arl_ok === false ? "action-primary" : "action-secondary"} max-sm:w-full`}
+            >
+              Bei Deezer anmelden
+              <ExternalLinkIcon className="h-4 w-4" />
+              <span className="sr-only"> (neuer Tab)</span>
+            </a>
+            <button type="button" onClick={deezerCheck.onCheck} disabled={deezerCheck.busy}
+              className="action-secondary max-sm:w-full">
+              <RefreshIcon className={`h-4 w-4 ${deezerCheck.busy ? "animate-spin motion-reduce:animate-none" : ""}`} />
+              Zugriff prüfen
+            </button>
+          </div>
+          <p className="mt-3 text-sm leading-relaxed text-muted">
+            Anmeldung und CAPTCHA bleiben bei Deezer. Der Browser-Login ändert die Serversitzung nicht.
+            Wenn du zurückkehrst, prüft LoggeRythm den Serverzugriff erneut.
+          </p>
         </Panel>
 
         <Panel id="status-system" index="02" title="System" Icon={ServerIcon} summary={<Pill tone={systemNeedsCheck ? "critical" : "ok"}>{systemNeedsCheck ? "Prüfen" : "Sicher"}</Pill>}>

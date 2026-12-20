@@ -13,16 +13,15 @@ function colorFor(name: string): string {
 
 export default function Avatar({
   src,
-  name = "?",
+  name,
   size = 40,
   className = "",
 }: {
   src?: string | null;
-  name?: string;
+  name?: string | null;
   size?: number;
   className?: string;
 }) {
-  const initial = (name.trim().charAt(0) || "?").toUpperCase();
   if (src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -34,13 +33,16 @@ export default function Avatar({
       />
     );
   }
+  // UserOut explicitly allows accounts with no display name.
+  const label = name?.trim() || "?";
+  const initial = label.charAt(0).toUpperCase();
   return (
     <span
       aria-hidden
       style={{
         width: size,
         height: size,
-        background: colorFor(name),
+        background: colorFor(label),
         fontSize: Math.round(size * 0.42),
       }}
       className={`rounded-full inline-flex items-center justify-center font-bold text-foreground flex-shrink-0 ${className}`}
