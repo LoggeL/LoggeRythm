@@ -381,7 +381,9 @@ export default function LoginScreen() {
         );
       }
     } catch (cause) {
-      await clearPendingGoogleOAuth().catch(() => undefined);
+      await clearPendingGoogleOAuth().catch((cleanupCause) => {
+        console.error('[LoggeRythm] could not clear pending Google sign-in state', cleanupCause);
+      });
       setError(presentError(cause, strings.auth.googleSignInFailed).message);
     } finally {
       if (!authenticationCommitted) authRequestInFlightRef.current = false;
