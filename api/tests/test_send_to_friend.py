@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import InboxItem, Playlist, User, UserFollow
-from app.db.session import Base, get_db
 from app.main import app
 from app.services import connect_hub
 
@@ -31,11 +31,7 @@ class SendToFriendTests(unittest.TestCase):
     def setUp(self) -> None:
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'inbox.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "inbox.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -49,14 +45,7 @@ class SendToFriendTests(unittest.TestCase):
             db.add(self.public_pl)
             db.commit()
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.h = {
             u.id: {"Cookie": f"sf_session={create_token(u.id)}"}
@@ -64,7 +53,6 @@ class SendToFriendTests(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 

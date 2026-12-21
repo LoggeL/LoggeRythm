@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, get_current_user_optional
 from ..db.models import FollowedArtist, Like, Play, Playlist, PlaylistTrack, StoredTrack, User
-from ..db.session import get_db
+from ..db.session import get_db, release_connection
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
 from ..services.catalog_snapshot import CatalogResult, CatalogSnapshots
 from ..services import deezer_client as dc
@@ -416,6 +416,7 @@ def release_radar(
     # are filtered per request below, never inside the shared entry.
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
     key = (user_id, date.today(), tuple(artists))
+    release_connection(db)  # the Deezer fan-out below can take minutes
     radar = _radar_cache.get(
         key,
         lambda: _assemble_radar(user_id, artists, refresh, hidden=hidden),
@@ -667,6 +668,7 @@ def mood(
 ) -> list[dict]:
     tags = _MOODS.get(tag, [tag])
     hidden = _hidden_for(db, user)
+    release_connection(db)
     try:
         tracks = deezer_discovery.mood_tracks(tags, 40)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
@@ -718,6 +720,7 @@ def _because_you_listened_shelves(
     if key is not None:
         artists = [artist for artist in artists if _because_key(artist[0]) == key]
 
+    release_connection(db)
     try:
         results = run_jobs({
             name: lambda artist_id=artist_id: _dedupe(deezer_discovery.related_artists_tracks(artist_id))
@@ -809,6 +812,7 @@ def mixes(
         _personal_cache_owner(user) if user is not None else None,
         hidden_artist_ids,
     )
+    release_connection(db)  # may wait for another request's load
     try:
         shelves = _mixes_cache.get(
             cache_key, lambda: _build_mixes(user, db, hidden_artist_ids=hidden_artist_ids)
@@ -894,6 +898,7 @@ def _build_mixes(
         f"artist-{index}": lambda artist_id=artist_id: deezer_discovery.related_artists_tracks(artist_id)
         for index, (_name, artist_id) in enumerate(artists)
     })
+    release_connection(db)
     results = run_jobs(jobs)
     shelves: list[Shelf] = []
 
@@ -1014,6 +1019,7 @@ def section_items(group: ShelfGroup, key: str, user: User | None = Depends(get_c
     owner = _personal_cache_owner(user) if user and group != "charts" else None
     # Hidden artists change which artists seed a shelf, so they are part of the key.
     cache_key = (owner, group, key, date.today(), hidden_artist_ids)
+    release_connection(db)  # may wait for another request's load
     try:
         shelves = _section_cache.get(cache_key, load)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as error:
@@ -1377,6 +1383,7 @@ def daypart_mix(
     if len(usable) < dm.MIN_SEED_TRACKS:
         # Not cached: a few more plays at this daypart can make it available.
         return _daypart_response(dm.unavailable(slot), hidden)
+    release_connection(db)
     try:
         result, _revision = _daypart_cache.get(
             cache_key,

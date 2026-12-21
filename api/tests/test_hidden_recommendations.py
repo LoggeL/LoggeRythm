@@ -8,13 +8,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, memory_engine, use_sessions
 from app.auth import create_token
 from app.db.models import FollowedArtist, HiddenRecommendation, Play, Playlist, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import home, playlists, profile, radio
 from app.schemas.track import ArtistRef, Track
@@ -90,11 +90,7 @@ class HiddenApiTestCase(unittest.TestCase):
     def setUp(self) -> None:
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'hidden.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "hidden.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -104,14 +100,7 @@ class HiddenApiTestCase(unittest.TestCase):
             db.add_all([self.alice, self.bob])
             db.commit()
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.alice_h = {"Cookie": f"sf_session={create_token(self.alice.id)}"}
         self.bob_h = {"Cookie": f"sf_session={create_token(self.bob.id)}"}
@@ -126,7 +115,6 @@ class HiddenApiTestCase(unittest.TestCase):
                 cache.cache.clear()
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         with home._mixes_cache.lock:
             home._mixes_cache.cache.clear()
         with home._section_cache.lock:
@@ -492,8 +480,7 @@ class PlaylistRecommendationFilterTests(HiddenApiTestCase):
 
 class HiddenSchemaTests(unittest.TestCase):
     def test_table_has_unique_user_kind_item(self) -> None:
-        engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         Session = sessionmaker(bind=engine)
         with Session() as db:
             user = User(email="x@example.test", password_hash="x", is_approved=True)

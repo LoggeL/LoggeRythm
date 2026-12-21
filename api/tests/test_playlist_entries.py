@@ -6,9 +6,9 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from support import memory_engine
 from app.db.models import Playlist, PlaylistTrack, User
 from app.db.playlist_ids import migrate_playlist_ids
-from app.db.session import Base
 from app.routers import playlists
 from app.schemas.playlist import (
     PlaylistEntriesRemove,
@@ -83,10 +83,7 @@ class PlaylistIdentityMigrationTests(unittest.TestCase):
 
 class PlaylistStableEntryTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        with self.engine.connect() as connection:
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine(foreign_keys=True)
         self.db = Session(self.engine)
         self.owner = User(
             email="owner@example.test",

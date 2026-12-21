@@ -8,13 +8,13 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.auth import get_current_user
 from app.db.models import Like, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.routers import likes
 from app.services import deezer_client as dc
 
@@ -92,13 +92,7 @@ async def _asgi_put_like(api: FastAPI, track_id: str, payload: dict[str, object]
 
 class LikesApiContractTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = User(
             email="listener@example.test",

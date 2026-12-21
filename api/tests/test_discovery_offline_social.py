@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import (
     FollowedArtist,
@@ -26,7 +27,6 @@ from app.db.models import (
     StoredTrack,
     User,
 )
-from app.db.session import Base, get_db
 from app.main import _run_column_migrations, app
 from app.routers import playlists as playlists_router
 from app.routers import radio as radio_router
@@ -43,11 +43,7 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)
-        self.engine = create_engine(
-            f"sqlite:///{self.tmp_path / 'wave1.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(self.tmp_path / "wave1.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -69,14 +65,7 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
             db.refresh(self.alice)
             db.refresh(self.bob)
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.alice_headers = {"Cookie": f"sf_session={create_token(self.alice.id)}"}
         self.bob_headers = {"Cookie": f"sf_session={create_token(self.bob.id)}"}
@@ -88,7 +77,6 @@ class DiscoveryOfflineSocialTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._credits_patch.stop()
         self.client.close()
-        app.dependency_overrides.pop(get_db, None)
         connect_hub.hub.reset_for_tests()
         self.engine.dispose()
         self.tmp.cleanup()

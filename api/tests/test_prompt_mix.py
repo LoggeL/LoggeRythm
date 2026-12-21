@@ -9,12 +9,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import HiddenRecommendation, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.services import deezer_client as dc
 from app.services import prompt_mix
@@ -73,11 +72,7 @@ class PromptMixApiTestCase(unittest.TestCase):
     def setUp(self) -> None:
         prompt_mix.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'prompt_mix.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "prompt_mix.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -91,14 +86,7 @@ class PromptMixApiTestCase(unittest.TestCase):
             db.add_all([self.alice, self.bob])
             db.commit()
 
-        def override_db():
-            session = self.SessionFactory()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.alice_h = {"Cookie": f"sf_session={create_token(self.alice.id)}"}
         self.bob_h = {"Cookie": f"sf_session={create_token(self.bob.id)}"}
@@ -108,7 +96,6 @@ class PromptMixApiTestCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         prompt_mix.reset_for_tests()
         self.engine.dispose()
         self.tmp.cleanup()

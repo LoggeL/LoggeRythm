@@ -14,12 +14,12 @@ from jose import jwk, jwt
 from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app import config as cfg
 from app.auth import verify_password
 from app.db.models import InviteCode, OAuthExchangeCode, OAuthState, PasswordResetToken, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.main import _run_column_migrations
 from app.routers import admin as admin_router
 from app.routers import auth as auth_router
@@ -54,15 +54,7 @@ class GoogleOAuthTests(unittest.TestCase):
 
     def setUp(self) -> None:
         google_oauth.clear_jwks_cache()
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        with self.engine.connect() as conn:
-            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine(foreign_keys=True)
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, expire_on_commit=False
         )

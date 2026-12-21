@@ -56,10 +56,7 @@ class CatalogSearchProviderTests(unittest.TestCase):
         for kind, method, path, limit, entity, *_rest in _CATALOGS:
             with self.subTest(kind=kind):
                 dc.clear_search_caches()
-                with (
-                    patch.object(dc, "_public_get", return_value={"data": [entity]}) as get,
-                    patch.object(dc.deezer, "deezer_search", side_effect=AssertionError("Catalog search must use shared public transport")),
-                ):
+                with patch.object(dc, "_public_get", return_value={"data": [entity]}) as get:
                     self.assertEqual(len(getattr(dc, method)("  artist & title  ")), 1)
                 get.assert_called_once_with(f"{path}?q=artist+%26+title&limit={limit}", interactive=True)
 

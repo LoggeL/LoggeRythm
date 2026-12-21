@@ -12,9 +12,10 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.auth import get_current_user
 from app.db.models import Like, Playlist, PlaylistTrack, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.main import _run_column_migrations
 from app.routers import admin, home, likes, radio
 from app.schemas.track import Track
@@ -275,13 +276,7 @@ class DeezerCatalogDedupeTests(unittest.TestCase):
 
 class LikesDeduplicationDatabaseTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.SessionLocal = sessionmaker(
             bind=self.engine, autoflush=False, expire_on_commit=False
         )
@@ -581,7 +576,7 @@ class DiscoveryDedupeTests(unittest.TestCase):
         ):
             tracks = home.release_radar(
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
         self.assertEqual(len(tracks), 1)

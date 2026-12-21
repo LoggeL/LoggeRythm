@@ -13,13 +13,13 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from requests.structures import CaseInsensitiveDict
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.auth import get_current_user
 from app.db.models import Like, Playlist, PlaylistTrack, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.main import app as full_app
 from app.routers import browse, errors, likes, playlists
 from app.schemas.track import Track
@@ -503,13 +503,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
             isrc="USUM72409273",
         )
 
-        engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         try:
             with Session(engine) as db:
                 user = User(email="u@test.local", password_hash="x", is_approved=True)
@@ -573,13 +567,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                 return full_detail
             raise AssertionError(f"Unexpected upstream path {path}")
 
-        engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         try:
             with Session(engine) as db:
                 user = User(email="u@test.local", password_hash="x", is_approved=True)
@@ -663,13 +651,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
                 return full_detail
             raise AssertionError(f"Unexpected upstream path {path}")
 
-        engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         try:
             with Session(engine) as db:
                 user = User(email="u@test.local", password_hash="x", is_approved=True)
@@ -757,7 +739,7 @@ class LazyCreditsReuseAndEnrichedCallersTests(unittest.TestCase):
 
         _reset_all_deezer_state()
         with patch.object(dc, "_public_get", side_effect=fake_get):
-            resolved = recommend.resolve_queries(["Lady Gaga Die With A Smile"], limit=1)
+            resolved = recommend._resolve_queries(["Lady Gaga Die With A Smile"], 1)
         self.assertEqual(len(resolved), 1)
         self.assertEqual([a["name"] for a in resolved[0]["artists"]], ["Lady Gaga", "Bruno Mars"])
 

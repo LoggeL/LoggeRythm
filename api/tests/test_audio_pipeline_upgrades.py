@@ -11,12 +11,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import Like, Playlist, PlaylistTrack, StoredTrack, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.services import audio_analysis, deezer, playlist_export, storage
 from app.services.download_templates import TrackAlbumInfo
@@ -63,11 +62,7 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)
-        self.engine = create_engine(
-            f"sqlite:///{self.tmp_path / 'audio.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(self.tmp_path / "audio.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -82,14 +77,7 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
             db.commit()
             db.refresh(self.user)
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.patches = (
             patch.object(storage, "_storage_dir", return_value=str(self.tmp_path / "tracks")),
             patch.object(storage, "SessionLocal", self.SessionFactory),
@@ -115,7 +103,6 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.client.close()
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 
@@ -168,11 +155,9 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
             patch.object(deezer, "get_song_url", return_value="https://cdn.example/a"),
             patch.object(deezer, "session", _DummySession(len(mp3_body))),
             patch.object(deezer, "decryptfile", side_effect=fake_decrypt_mp3),
-            patch.object(deezer, "downloadpicture") as mock_cover,
         ):
             fmt = deezer.download_song(song, str(mp3_out))
         self.assertEqual(fmt, "MP3_320")
-        mock_cover.assert_not_called()
         raw_mp3 = mp3_out.read_bytes()
         self.assertTrue(raw_mp3.startswith(b"ID3"))
         self.assertNotIn(b"APIC", raw_mp3)

@@ -31,7 +31,7 @@ from ..db.models import (
     StoredTrack,
     User,
 )
-from ..db.session import SessionLocal, get_db
+from ..db.session import SessionLocal, get_db, release_connection
 from ..schemas.playlist import (
     OfflineLyricsEntry,
     PlaylistAddDuplicate,
@@ -86,7 +86,7 @@ from ..services.track_identity import (
     resolve_record_types_for_groups,
     same_recording,
 )
-from ..uploads import image_extension, save_image_upload
+from ..uploads import image_extension, remove_uploads, save_image_upload
 from .download_templates import resolve_patterns
 from .errors import to_http
 from ..http_failure import UPSTREAM_FAILURE_STATUS
@@ -118,13 +118,7 @@ def _as_utc(value: datetime | None) -> datetime | None:
 
 
 def _remove_cover_files(playlist_id: int, keep_path: str | None = None) -> None:
-    for f in glob.glob(os.path.join(_COVERS_DIR, f"{playlist_id}.*")):
-        if keep_path is not None and os.path.abspath(f) == os.path.abspath(keep_path):
-            continue
-        try:
-            os.remove(f)
-        except OSError:
-            pass
+    remove_uploads(_COVERS_DIR, str(playlist_id), keep_path)
 
 
 def _snapshot_revision(pl: Playlist, expected_revision: int | None) -> int:
@@ -1482,28 +1476,35 @@ async def export_playlist(
     db: Session = Depends(get_db),
 ) -> FileResponse:
     """Download all tracks in a visible playlist as an ordered MP3 ZIP."""
-    pl, _, _ = _load_access(db, playlist_id, user)
 
-    _track_pattern, entry_pattern = resolve_patterns(db, user, template_id)
-    tracks = [
-        PlaylistExportTrack(
-            deezer_id=track.deezer_id,
-            artist=track.artist,
-            title=track.title,
-            cover_url=track.cover_url,
-            album=track.album,
-            artists=tuple(
-                ref.name for ref in load_artists(track.artists_json, track.artist)
-            ),
-        )
-        for track in _ordered_tracks(pl)
-    ]
+    def load() -> tuple[str, str, list[PlaylistExportTrack], int]:
+        pl, _, _ = _load_access(db, playlist_id, user)
+        _track_pattern, entry_pattern = resolve_patterns(db, user, template_id)
+        tracks = [
+            PlaylistExportTrack(
+                deezer_id=track.deezer_id,
+                artist=track.artist,
+                title=track.title,
+                cover_url=track.cover_url,
+                album=track.album,
+                artists=tuple(
+                    ref.name for ref in load_artists(track.artists_json, track.artist)
+                ),
+            )
+            for track in _ordered_tracks(pl)
+        ]
+        loaded = pl.name, entry_pattern, tracks, user.id
+        # Building the archive can download every track; that takes minutes.
+        release_connection(db)
+        return loaded
+
+    playlist_name, entry_pattern, tracks, user_id = await run_in_threadpool(load)
     try:
         archive_path, archive_filename = await run_in_threadpool(
             build_playlist_archive,
-            pl.name,
+            playlist_name,
             tracks,
-            requested_by_user_id=user.id,
+            requested_by_user_id=user_id,
             entry_pattern=entry_pattern,
         )
     except PlaylistNamingError as exc:
@@ -1815,9 +1816,11 @@ def delete_playlist(
     # Owner and every collaborator lose the playlist, so nobody keeps its pin.
     pin_service.unpin(db, "playlist", [pl.id], user_id=None)
     db.delete(pl)
+    db.flush()
+    # Before the commit, so a failure means the playlist is still there.
+    _remove_cover_files(playlist_id)
     db.commit()
     playlist_bus.publish_deleted(playlist_id, next_rev)
-    _remove_cover_files(playlist_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

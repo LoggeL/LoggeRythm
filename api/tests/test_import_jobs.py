@@ -4,12 +4,11 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.db.models import ImportJob, Playlist, PlaylistTrack, User
-from app.db.session import Base
 from app.routers import resolve as resolve_router
 from app.services import import_jobs, spotify, spotify_import
 
@@ -29,13 +28,7 @@ def deezer_track(track_id: str) -> dict:
 
 class ImportJobTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.Session = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         self.submitted: list[str] = []
         patches = [
@@ -196,7 +189,8 @@ class ImportJobTests(unittest.TestCase):
             worker.join(5)
         self.assertFalse(worker.is_alive())
         self.assertIsNone(self.job(job.id))
-        self.assertLess(len(calls), 200)
+        # Only the lookups already running when the job was deleted may finish.
+        self.assertLessEqual(len(calls), spotify_import.MATCH_WORKERS)
         self.assertNotIn(job.id, import_jobs._cancelled)
 
     def test_cancel_after_final_lookup_cannot_create_or_append_to_a_playlist(self) -> None:

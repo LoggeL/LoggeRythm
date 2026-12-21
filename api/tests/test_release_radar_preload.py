@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app import main
 from app.db.models import Like, PlaylistTrack, StoredTrack, TrackRequest
@@ -451,7 +451,7 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
     def radar(self) -> list[dict]:
         return home.release_radar(
             user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-            db=object(),  # type: ignore[arg-type]
+            db=Session(),
         )
 
     def test_radar_answers_before_its_new_tracks_are_downloaded(self) -> None:
@@ -473,7 +473,7 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
             [track["id"] for track in home.release_radar(
                 refresh=True,
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )],
             ["801", "803", "802"],
         )

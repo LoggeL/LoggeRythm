@@ -8,12 +8,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import StoredLyrics, StoredLyricsTranslation, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import lyrics as lyrics_router
 from app.services import lyrics_translation
@@ -102,11 +101,7 @@ class TranslateLinesTests(unittest.TestCase):
 class LyricsTranslationEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'translation.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "translation.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -126,20 +121,12 @@ class LyricsTranslationEndpointTests(unittest.TestCase):
             db.refresh(user)
             self.user_id = user.id
 
-        def override_db():
-            session = self.SessionFactory()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.headers = {"Cookie": f"sf_session={create_token(self.user_id)}"}
 
     def tearDown(self) -> None:
         self.client.close()
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 

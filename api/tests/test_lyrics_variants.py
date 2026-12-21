@@ -7,14 +7,13 @@ import unittest
 from unittest import mock
 
 from fastapi import FastAPI
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app import main
 from app.auth import get_current_user
 from app.db.models import StoredLyrics, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.routers import lyrics as lyrics_router
 from app.services import groq
 
@@ -55,12 +54,7 @@ async def _asgi_get(api: FastAPI, path: str, query: str) -> tuple[int, bytes]:
 
 class LyricsVariantTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
 
         self.api = FastAPI()
         self.api.include_router(lyrics_router.router)

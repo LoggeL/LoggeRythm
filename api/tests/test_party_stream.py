@@ -10,11 +10,11 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from support import file_engine
 from app.db.models import PartyMember, PartySession, User
-from app.db.session import Base
 from app.party_auth import PartyActor
 from app.routers import party
 from app.services import party_bus
@@ -350,8 +350,7 @@ class PartyStreamTests(unittest.IsolatedAsyncioTestCase):
 class PartyCanonicalRevisionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
-        self.engine = create_engine(f"sqlite:///{Path(self.directory.name) / 'party.db'}")
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.directory.name) / "party.db")
         self.db = Session(self.engine, expire_on_commit=False)
         self.host = User(email="host@example.test", password_hash="unused")
         self.guest = User(email="guest@example.test", password_hash="unused")

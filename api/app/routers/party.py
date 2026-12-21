@@ -638,27 +638,32 @@ def _maybe_refill_auto_dj(
     if not force and not session.auto_dj:
         return 0
     ordered = _ordered_tracks(session)
-    if not ordered:
+    seed_track = _auto_dj_seed(ordered, session.current_index, force=force)
+    if seed_track is None:
         return 0
-    upcoming_count = (
-        (len(ordered) - 1 - session.current_index)
-        if 0 <= session.current_index < len(ordered)
-        else len(ordered)
-    )
-    if not force and upcoming_count > 1:
-        return 0
+    candidates = _auto_dj_candidates(seed_track.deezer_id)
+    return _append_auto_dj_candidates(db, session, ordered, candidates, count)
 
-    seed_track = (
-        ordered[session.current_index]
-        if 0 <= session.current_index < len(ordered)
-        else ordered[-1]
-    )
+
+def _auto_dj_seed(
+    ordered: list[PartyTrack], current_index: int, *, force: bool = False
+) -> PartyTrack | None:
+    """The track Auto-DJ continues from, or None while enough tracks are queued."""
+    if not ordered:
+        return None
+    selected = 0 <= current_index < len(ordered)
+    upcoming_count = len(ordered) - 1 - current_index if selected else len(ordered)
+    if not force and upcoming_count > 1:
+        return None
+    return ordered[current_index] if selected else ordered[-1]
+
+
+def _auto_dj_candidates(deezer_id: str) -> list[dict]:
+    """Radio picks for a seed. Slow network work: call it without pending writes."""
     try:
-        candidates = radio_router._radio(seed_track.deezer_id)
+        return radio_router._radio(deezer_id)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as exc:
         raise to_http(exc) from exc
-
-    return _append_auto_dj_candidates(db, session, ordered, candidates, count)
 
 
 def _append_auto_dj_candidates(db: Session, session: PartySession, ordered: list[PartyTrack],
@@ -1007,10 +1012,7 @@ def fill_party_auto_dj(
         if before is None:
             return PartyState(**{**_state_dict(db, session), **_viewer_fields(session.host_id, actor)})
         db.rollback()
-        try:
-            candidates = radio_router._radio(before[1])
-        except (dc.DeezerClientError, LastfmError, DiscoveryError) as exc:
-            raise to_http(exc) from exc
+        candidates = _auto_dj_candidates(before[1])
         session = _get_session(db, code)
         _require_participant(session, actor)
         _require_control(session, actor)
@@ -1098,8 +1100,9 @@ def vote_skip_party_track(
     if len(active_votes) >= votes_needed:
         skipped = True
         party_bus.clear_skip_votes(session.code)
+        refilled = 0
         if session.current_index + 1 >= len(tracks) and session.auto_dj:
-            _maybe_refill_auto_dj(db, session)
+            refilled = _maybe_refill_auto_dj(db, session)
             tracks = _ordered_tracks(session)
         if session.current_index + 1 < len(tracks):
             session.current_index += 1
@@ -1110,7 +1113,9 @@ def vote_skip_party_track(
         session.playback_updated_at = _utcnow()
         session.playback_changed_by = actor.key
         session.playback_revision = (session.playback_revision or 0) + 1
-        if session.auto_dj and session.current_index >= 0 and not defer_auto_dj:
+        # After a refill the new rows are flushed, so SQLite's write lock is
+        # held: do not go back to the network. The next advance refills again.
+        if session.auto_dj and session.current_index >= 0 and not defer_auto_dj and not refilled:
             _maybe_refill_auto_dj(db, session)
         returned_votes: list[str] = []
     else:
@@ -1309,23 +1314,43 @@ def remove_track(
     defer_auto_dj: bool = False,
 ) -> Response:
     """The host removes any track; participants remove own (or any upcoming when guests_can_control)."""
-    session = _get_session(db, code)
-    tracks = _ordered_tracks(session)
-    current = _current_track(session, tracks)
-    removed = next((track for track in tracks if track.id == item_id), None)
-    if removed is None:
-        raise HTTPException(status_code=404, detail="Party track not found")
-    if not _is_host(session, actor):
-        if removed is current:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Der Titel läuft gerade; nur der Host kann ihn jetzt entfernen.",
-            )
-        if not session.guests_can_control and removed.added_by_member != actor.key:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Du kannst nur Titel entfernen, die du selbst hinzugefügt hast.",
-            )
+
+    def load() -> tuple[PartySession, list[PartyTrack], PartyTrack, PartyTrack | None]:
+        session = _get_session(db, code)
+        tracks = _ordered_tracks(session)
+        current = _current_track(session, tracks)
+        removed = next((track for track in tracks if track.id == item_id), None)
+        if removed is None:
+            raise HTTPException(status_code=404, detail="Party track not found")
+        if not _is_host(session, actor):
+            if removed is current:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Der Titel läuft gerade; nur der Host kann ihn jetzt entfernen.",
+                )
+            if not session.guests_can_control and removed.added_by_member != actor.key:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Du kannst nur Titel entfernen, die du selbst hinzugefügt hast.",
+                )
+        return session, tracks, removed, current
+
+    session, tracks, removed, current = load()
+    candidates: list[dict] = []
+    if current is removed and session.auto_dj and not defer_auto_dj:
+        # Fetch the picks before writing anything: SQLite has one writer, and a
+        # radio lookup inside the transaction would block all others for seconds.
+        rest = [track for track in tracks if track.id != item_id]
+        seed = _auto_dj_seed(rest, min(session.current_index, len(rest) - 1))
+        if seed is not None:
+            seed_deezer_id = seed.deezer_id
+            before = session.current_index, [track.id for track in tracks]
+            db.rollback()
+            candidates = _auto_dj_candidates(seed_deezer_id)
+            session, tracks, removed, current = load()
+            if (session.current_index, [track.id for track in tracks]) != before:
+                # The queue moved on meanwhile; picks for the old one do not fit.
+                candidates = []
     remaining = [track for track in tracks if track.id != item_id]
     for position, track in enumerate(remaining):
         track.position = position
@@ -1341,10 +1366,10 @@ def remove_track(
         session.playback_revision = (session.playback_revision or 0) + 1
         if not remaining:
             session.is_playing = False
-        elif session.auto_dj and not defer_auto_dj:
+        elif candidates and session.auto_dj:
             db.flush()
             db.expire(session, ["tracks"])
-            _maybe_refill_auto_dj(db, session)
+            _append_auto_dj_candidates(db, session, _ordered_tracks(session), candidates, 5)
     elif current is not None:
         session.current_index = remaining.index(current)
     _touch_session(db, session)

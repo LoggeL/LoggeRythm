@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import ANY, patch
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
 from app.routers import home
 from app.services import deezer_client as dc
@@ -33,16 +34,12 @@ def setUpModule() -> None:
 
 class ReleaseRadarRefreshTests(unittest.TestCase):
     def setUp(self) -> None:
-        with dc._artist_albums_lock:
-            dc._artist_albums_cache.clear()
-        for cache in (home._radar_cache, home._radar_album_cache):
+        for cache in (dc._artist_albums_flights, home._radar_cache, home._radar_album_cache):
             with cache.lock:
                 cache.cache.clear()
 
     def tearDown(self) -> None:
-        with dc._artist_albums_lock:
-            dc._artist_albums_cache.clear()
-        for cache in (home._radar_cache, home._radar_album_cache):
+        for cache in (dc._artist_albums_flights, home._radar_cache, home._radar_album_cache):
             with cache.lock:
                 cache.cache.clear()
 
@@ -153,7 +150,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
             tracks = home.release_radar(
                 refresh=True,
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
         self.assertEqual(tracks, [])
@@ -168,7 +165,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
         ):
             return home.release_radar(
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
     def test_one_failing_artist_is_left_out_logged_and_not_cached(self) -> None:
@@ -261,7 +258,7 @@ class ReleaseRadarRefreshTests(unittest.TestCase):
             patch.object(home, "_artist_new_tracks", side_effect=artist_tracks),
         ):
             with self.assertRaises(HTTPException) as caught:
-                home.release_radar(user=SimpleNamespace(id=7), db=object())
+                home.release_radar(user=SimpleNamespace(id=7), db=Session())
 
         self.assertEqual(caught.exception.status_code, 429)
         self.assertIn("Quota limit exceeded", caught.exception.detail)
@@ -278,7 +275,7 @@ class ReleaseRadarCacheTests(unittest.TestCase):
         return home.release_radar(
             refresh=refresh,
             user=SimpleNamespace(id=user_id),  # type: ignore[arg-type]
-            db=object(),  # type: ignore[arg-type]
+            db=Session(),
         )
 
     def test_repeat_requests_reuse_the_assembled_radar_until_refresh(self) -> None:

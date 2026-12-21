@@ -3,19 +3,18 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import PartySession, PartyTrack, User
-from app.db.session import Base
+from support import memory_engine
+from app.db.models import PartyMember, PartySession, PartyTrack, User
 from app.party_auth import PartyActor
 from app.routers import party
 
 
 class PartyQueueTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:")
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.host = User(email="host@example.test", password_hash="unused")
         self.guest = User(email="guest@example.test", password_hash="unused")
@@ -111,6 +110,59 @@ class PartyQueueTests(unittest.TestCase):
         self.assertEqual(self.session.current_index, -1)
         self.assertFalse(self.session.is_playing)
         self.assertEqual(self.session.position_sec, 0.0)
+
+    def test_auto_dj_picks_are_fetched_before_the_removal_writes(self):
+        self.session.auto_dj = True
+        self.db.commit()
+
+        def fetch(seed: str) -> list[dict]:
+            self.assertEqual(seed, "77")
+            self.assertFalse(self.db.in_transaction(), "no transaction during the lookup")
+            return [{"id": "500", "title": "Pick", "artist": "DJ"}]
+
+        with patch.object(party.radio_router, "_radio", side_effect=fetch) as radio:
+            self.remove(self.current.id)
+        radio.assert_called_once()
+        self.assertEqual([row.deezer_id for row in self.rows()], ["42", "77", "500"])
+        self.assertEqual(self.rows()[self.session.current_index].deezer_id, "77")
+
+    def test_failed_auto_dj_lookup_removes_nothing(self):
+        self.session.auto_dj = True
+        self.db.commit()
+        failure = party.dc.DeezerClientError("radio down")
+        with patch.object(party.radio_router, "_radio", side_effect=failure):
+            with self.assertRaisesRegex(HTTPException, "radio down"):
+                self.remove(self.current.id)
+        self.assertEqual(len(self.rows()), 3)
+        self.publish.assert_not_called()
+
+    def test_auto_dj_picks_for_a_changed_queue_are_dropped(self):
+        self.session.auto_dj = True
+        self.db.commit()
+        first, current, last = self.first.id, self.current.id, self.last.id
+
+        def reorder_meanwhile(_seed: str) -> list[dict]:
+            self.reorder([last, first, current])
+            return [{"id": "500", "title": "Pick", "artist": "DJ"}]
+
+        with patch.object(party.radio_router, "_radio", side_effect=reorder_meanwhile):
+            self.remove(current)
+        self.assertEqual([row.id for row in self.rows()], [last, first])
+        self.assertEqual(self.rows()[self.session.current_index].id, first)
+
+    def test_vote_skip_does_not_return_to_the_network_after_writing_picks(self):
+        self.session.auto_dj = True
+        self.session.current_index = 2
+        self.db.add(PartyMember(session_code=self.session.code, user_id=self.host.id))
+        self.db.commit()
+        pick = [{"id": "500", "title": "Pick", "artist": "DJ"}]
+        with patch.object(party.radio_router, "_radio", return_value=pick) as radio:
+            result = party.vote_skip_party_track(
+                self.session.code, PartyActor(user=self.host), self.db
+            )
+        self.assertTrue(result.skipped)
+        self.assertEqual(result.state.current_index, 3)
+        radio.assert_called_once()
 
     def test_removing_foreign_or_unknown_track_fails_without_mutation(self):
         for item_id in (self.foreign.id, 99999):

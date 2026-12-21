@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
 from ..db.models import StoredTrack, User
-from ..db.session import get_db
+from ..db.session import get_db, release_connection
 from ..schemas.track import Track, TrackAudioMeta
 from ..services import audio_analysis, deezer, storage
 from ..services import deezer_client as dc
@@ -464,7 +464,13 @@ async def download_track(
     reusing a cached quality when available."""
     if not deezer_id.isdigit():
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
-    track_pattern, _playlist_pattern = resolve_patterns(db, user, template_id)
+
+    def load_pattern() -> str:
+        pattern, _playlist_pattern = resolve_patterns(db, user, template_id)
+        release_connection(db)
+        return pattern
+
+    track_pattern = await run_in_threadpool(load_pattern)
     try:
         meta = await run_in_threadpool(dc.track_public, deezer_id)
     except dc.DeezerClientError as exc:
@@ -558,8 +564,11 @@ async def stream(
     request: Request,
     quality: AudioQuality | None = Query(default=None),
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> Response:
     effective_quality = effective_stream_quality(quality, user)
+    # A cache miss waits for Deezer; the login's connection is not needed then.
+    release_connection(db)
     source = await _open_stream(
         deezer_id,
         requested_by_user_id=user.id,

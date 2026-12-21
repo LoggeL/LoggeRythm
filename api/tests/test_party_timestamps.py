@@ -1,18 +1,16 @@
 import unittest
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from support import memory_engine
 from app.db.models import PartySession, User
-from app.db.session import Base
 from app.routers.party import _state_dict
 
 
 class PartyTimestampTests(unittest.TestCase):
     def test_sqlite_playback_clock_is_returned_with_explicit_utc_offset(self):
-        engine = create_engine("sqlite://")
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         try:
             with Session(engine) as db:
                 host = User(email="host@example.org", password_hash="unused", display_name="Host")

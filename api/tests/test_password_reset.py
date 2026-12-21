@@ -1,3 +1,6 @@
+import contextlib
+import sqlite3
+import tempfile
 import unittest
 from datetime import timedelta
 from unittest.mock import Mock, patch
@@ -7,9 +10,9 @@ from fastapi import BackgroundTasks, HTTPException, Response
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from support import create_schema, memory_engine
 from app import config as cfg
 from app.db.models import PasswordResetToken, User
-from app.db.session import Base
 from app.routers import auth as auth_router
 from app.schemas.auth import PasswordForgotRequest, PasswordResetRequest, RegisterRequest
 from app.services import auth_mail, mail
@@ -17,8 +20,7 @@ from app.services import auth_mail, mail
 
 class PasswordResetTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = User(email="user@example.com", password_hash="old-hash", is_approved=True)
         self.db.add(self.user)
@@ -119,11 +121,65 @@ class PasswordResetTests(unittest.TestCase):
         self.assertIn("HTTP 403", ctx.exception.detail)
         self.assertEqual(self.tokens(), [])
 
+    def test_failed_delivery_keeps_the_previous_link_and_allows_a_retry(self) -> None:
+        self.forgot()
+        first = self.last_token()
+        [stored] = self.tokens()
+        stored.created_at -= timedelta(minutes=5)
+        self.db.commit()
+        for failure, expected in (
+            (mail.MailDeliveryError("HTTP 500"), HTTPException),
+            (RuntimeError("template is broken"), RuntimeError),
+        ):
+            self.sent.side_effect = failure
+            with self.assertRaises(expected):
+                self.forgot()
+            self.assertEqual(len(self.tokens()), 1)
+        self.reset(first)
+
+    def test_overlapping_requests_leave_the_newest_link_valid(self) -> None:
+        def second_request_meanwhile(_user, _token) -> None:
+            self.sent.side_effect = None
+            now = auth_router._utcnow_naive()
+            self.db.add(
+                PasswordResetToken(
+                    user_id=self.user.id,
+                    token_hash=auth_router._hash_reset_token("n" * 43),
+                    created_at=now,
+                    expires_at=now + timedelta(minutes=5),
+                )
+            )
+            self.db.commit()
+
+        self.sent.side_effect = second_request_meanwhile
+        self.forgot()
+        self.reset("n" * 43)
+
+    def test_other_writes_are_not_blocked_while_the_mail_is_sent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = f"{tmp}/reset.db"
+            engine = create_engine(f"sqlite+pysqlite:///{path}", future=True)
+            self.addCleanup(engine.dispose)
+            create_schema(engine)
+            with Session(engine, expire_on_commit=False) as db:
+                db.add(User(email="user@example.com", password_hash="x", is_approved=True))
+                db.commit()
+
+                def write_elsewhere(_user, _token) -> None:
+                    with contextlib.closing(sqlite3.connect(path, timeout=0)) as other:
+                        other.execute("UPDATE users SET display_name = 'written meanwhile'")
+                        other.commit()
+
+                self.sent.side_effect = write_elsewhere
+                auth_router.forgot_password(
+                    PasswordForgotRequest(email="user@example.com"), db=db
+                )
+            self.sent.assert_called_once()
+
 
 class PendingRegistrationNoticeTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
 
     def tearDown(self) -> None:

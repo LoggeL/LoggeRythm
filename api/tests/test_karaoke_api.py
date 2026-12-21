@@ -14,14 +14,12 @@ from pathlib import Path
 from unittest import mock
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import sessionmaker
 
+from support import memory_engine, use_sessions
 from app import config as app_config
 from app.auth import create_token
 from app.db.models import Like, Play, Playlist, PlaylistTrack, StoredLyrics, StoredTrack, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.schemas.admin_usage import AdminRecentTrackRequest, AdminRequestSourceStat
 from app.services import groq, storage
@@ -265,12 +263,7 @@ class KaraokeApiTests(unittest.TestCase):
         self.env_patch = mock.patch.dict(os.environ, {"STORAGE_DIR": str(self.storage_dir)})
         self.env_patch.start()
 
-        self.engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.SessionTesting = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
 
         with self.SessionTesting() as db:
@@ -293,11 +286,7 @@ class KaraokeApiTests(unittest.TestCase):
             self.approved_user_id = approved.id
             self.pending_user_id = pending.id
 
-        def override_db():
-            with self.SessionTesting() as session:
-                yield session
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionTesting)
         self.session_local_patch = mock.patch.object(karaoke_service, "SessionLocal", self.SessionTesting)
         self.session_local_patch.start()
         karaoke_service.reset_state_for_tests()
@@ -742,6 +731,27 @@ class KaraokeApiTests(unittest.TestCase):
         )
         self.assertEqual(res_stale.status_code, 200)
         self.assertEqual(res_stale.json()["status"], "not_prepared")
+
+    def test_another_stored_quality_keeps_the_prepared_karaoke(self) -> None:
+        track_id = "55556"
+        audio_path = self._seed_local_track(track_id)
+        out_dir = karaoke_service.track_dir(track_id, create=True)
+        _write_karaoke_artifacts(out_dir, track_id, audio_path)
+
+        def status() -> str:
+            res = self.client.get(
+                f"/api/karaoke/{track_id}", cookies={"sf_session": self.auth_cookie}
+            )
+            self.assertEqual(res.status_code, 200)
+            return res.json()["status"]
+
+        lossless = self.storage_dir / f"{track_id}.flac"
+        lossless.write_bytes(b"fLaC" + b"\x00" * 8192)
+        self.assertEqual(status(), "ready")
+
+        # The source itself was replaced: no stored quality matches any more.
+        audio_path.write_bytes(b"ID3" + b"\x01" * 4096)
+        self.assertEqual(status(), "not_prepared")
 
     def test_storage_eviction_cleans_karaoke_cache_dir(self) -> None:
         track_id = "66666"

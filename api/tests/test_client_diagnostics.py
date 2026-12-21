@@ -11,11 +11,11 @@ from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from support import memory_engine, use_sessions
 from app import main
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import DiagnosticEvent, User
-from app.db.session import Base, get_db
 from app.services import diagnostics as service
 
 NOW_MS = 1_790_000_000_000
@@ -40,23 +40,12 @@ def event(**overrides) -> dict:
 
 class ClientDiagnosticsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
+        self.engine = memory_engine()
         self.addCleanup(self.engine.dispose)
-        Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         self.enterContext(patch.object(service, "SessionLocal", self.sessions))
 
-        def override_db():
-            with self.sessions() as db:
-                yield db
-
-        main.app.dependency_overrides[get_db] = override_db
-        self.addCleanup(main.app.dependency_overrides.clear)
+        use_sessions(self, self.sessions)
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
 

@@ -8,12 +8,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import Play, PrivateSessionInterval, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import profile
 from app.schemas.connect import RegisterMessage
@@ -37,12 +37,8 @@ class PrivateSessionTests(unittest.TestCase):
         self.addCleanup(connect_hub.hub.reset_for_tests)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'private.db'}",
-            connect_args={"check_same_thread": False},
-        )
+        self.engine = file_engine(Path(self.tmp.name) / "private.db")
         self.addCleanup(self.engine.dispose)
-        Base.metadata.create_all(self.engine)
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -58,15 +54,7 @@ class PrivateSessionTests(unittest.TestCase):
             db.add_all([self.alice, self.bob])
             db.commit()
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
-        self.addCleanup(app.dependency_overrides.pop, get_db, None)
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.alice_headers = {"Cookie": f"sf_session={create_token(self.alice.id)}"}
         self.bob_headers = {"Cookie": f"sf_session={create_token(self.bob.id)}"}

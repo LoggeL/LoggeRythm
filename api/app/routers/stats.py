@@ -26,7 +26,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..auth import get_current_user
 from ..db.models import Play, User
-from ..db.session import SQLITE_CASEFOLD_FUNCTION, get_db
+from ..db.session import SQLITE_CASEFOLD_FUNCTION, begin_read_snapshot, get_db
 from ..schemas.stats import (
     DEEZER_ID_PATTERN,
     MAX_SAFE_WIRE_INTEGER,
@@ -292,6 +292,7 @@ def get_stats(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserStats:
+    begin_read_snapshot(db)
     total_plays = db.scalar(
         select(func.count()).select_from(Play).where(Play.user_id == user.id)
     ) or 0
@@ -528,6 +529,7 @@ def get_stats_insights(
     db: Session = Depends(get_db),
 ) -> UserStatsInsights:
     """Rich personal listening insights (hours, top albums, streaks, heatmaps, discovery)."""
+    begin_read_snapshot(db)
     now = datetime.now(timezone.utc)
     days = _INSIGHTS_RANGE_DAYS[range]
     cutoff = (now - timedelta(days=days)).replace(tzinfo=None) if days is not None else None
@@ -698,6 +700,7 @@ def get_personal_artist_stats(
     Insights top artists), so both screens report the same numbers. Never
     having played the artist is a valid state: zero, null dates, no tracks.
     """
+    begin_read_snapshot(db)
     where = and_(Play.user_id == user.id, Play.artist_id == artist_id)
     dur_expr = case((Play.duration_sec > 0, Play.duration_sec), else_=0)
     summary = db.execute(

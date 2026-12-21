@@ -3,16 +3,13 @@ from __future__ import annotations
 
 from ..config import LASTFM_API_KEY
 from .discovery import run_jobs
-from .lastfm_client import LastfmError, count_field, get_json, list_objects, object_field
+from .lastfm_client import count_field, get_json, object_field
 from .singleflight_cache import SingleFlightTtlCache
 
 _CACHE_TTL = 60 * 60 * 24
 _MAX_WORKERS = 6
 _track_cache = SingleFlightTtlCache[str, dict | None](
     ttl_seconds=_CACHE_TTL, max_entries=4096, max_inflight=_MAX_WORKERS,
-)
-_artist_cache = SingleFlightTtlCache[str, dict | None](
-    ttl_seconds=_CACHE_TTL, max_entries=1024, max_inflight=_MAX_WORKERS,
 )
 
 
@@ -70,43 +67,3 @@ def plays_for(items: list[dict]) -> dict[str, dict]:
 
     results = run_jobs({key: lambda key=key: lookup(key) for key in seeds}, max_workers=_MAX_WORKERS)
     return {tid: value for key, value in results.items() if value is not None for tid in ids[key]}
-
-
-def _clean_bio(raw: str) -> str:
-    marker = raw.find("<a href")
-    return (raw[:marker] if marker != -1 else raw).strip()
-
-
-def _fetch_artist(name: str) -> dict | None:
-    data = _get({"method": "artist.getInfo", "artist": name, "autocorrect": 1})
-    if data is None:
-        return None
-    context = f"Artist metadata for {name!r}"
-    artist = object_field(data, "artist", context=context)
-    stats = object_field(artist, "stats", context=context)
-    bio = object_field(artist, "bio", context=context).get("summary")
-    if not isinstance(bio, str):
-        raise LastfmError(f"{context}: Last.fm has no valid bio.summary text")
-    tags = list_objects(artist, "tags", "tag", context=context)
-    names: list[str] = []
-    for tag in tags:
-        value = tag.get("name")
-        if not isinstance(value, str) or not value.strip():
-            raise LastfmError(f"{context}: Last.fm tag has no valid name")
-        names.append(value.strip())
-    return {
-        "bio": _clean_bio(bio),
-        "listeners": count_field(stats, "listeners", context=context),
-        "playcount": count_field(stats, "playcount", context=context),
-        "tags": names[:5],
-    }
-
-
-def artist_info(name: str) -> dict | None:
-    """Unknown artists and disabled Last.fm are explicit missing enrichment."""
-    if not LASTFM_API_KEY:
-        return None
-    name = name.strip()
-    if not name:
-        return None
-    return _artist_cache.get(name.casefold(), lambda: _fetch_artist(name))

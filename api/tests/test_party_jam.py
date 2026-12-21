@@ -13,8 +13,9 @@ from unittest.mock import patch
 from fastapi import HTTPException, Response
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import (
     PartyGuest,
@@ -26,7 +27,6 @@ from app.db.models import (
     PlaylistTrack,
     User,
 )
-from app.db.session import Base, get_db
 from app.main import _run_column_migrations, app
 from app.party_auth import PartyActor, get_party_actor
 from app.routers import party
@@ -45,11 +45,7 @@ class PartyJamTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.db_path = Path(self.directory.name) / "jam.db"
-        self.engine = create_engine(
-            f"sqlite:///{self.db_path}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(self.db_path)
         self.session_factory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -185,25 +181,15 @@ class PartyJamTests(unittest.TestCase):
         self.assertEqual(missing.exception.status_code, 404)
 
         # End-to-end HTTP check including route ordering with /active
-        def override_db():
-            s = self.session_factory()
-            try:
-                yield s
-            finally:
-                s.close()
+        use_sessions(self, self.session_factory)
+        client = TestClient(app)
+        unauth = client.get(f"/api/party/{state.code}/cached-tracks")
+        self.assertEqual(unauth.status_code, 401)
 
-        app.dependency_overrides[get_db] = override_db
-        try:
-            client = TestClient(app)
-            unauth = client.get(f"/api/party/{state.code}/cached-tracks")
-            self.assertEqual(unauth.status_code, 401)
-
-            client.cookies.set("sf_party_guest", guest_token, path=f"/api/party/{state.code}")
-            guest_resp = client.get(f"/api/party/{state.code}/cached-tracks")
-            self.assertEqual(guest_resp.status_code, 200)
-            self.assertEqual(guest_resp.json(), {"ids": ["100"]})
-        finally:
-            app.dependency_overrides.pop(get_db, None)
+        client.cookies.set("sf_party_guest", guest_token, path=f"/api/party/{state.code}")
+        guest_resp = client.get(f"/api/party/{state.code}/cached-tracks")
+        self.assertEqual(guest_resp.status_code, 200)
+        self.assertEqual(guest_resp.json(), {"ids": ["100"]})
 
     def test_active_party_lookup_and_route_precedence(self) -> None:
         self.assertIsNone(party.get_active_party(self.host, self.db))
@@ -225,38 +211,23 @@ class PartyJamTests(unittest.TestCase):
         self.assertIsNone(party.get_active_party(self.member, self.db))
 
         # HTTP check confirms GET /api/party/active is NOT swallowed by /{code}
-        def override_db():
-            s = self.session_factory()
-            try:
-                yield s
-            finally:
-                s.close()
+        use_sessions(self, self.session_factory)
+        client = TestClient(app)
+        client.cookies.set("sf_session", create_token(self.host.id))
+        resp = client.get("/api/party/active")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["code"], state.code)
 
-        app.dependency_overrides[get_db] = override_db
-        try:
-            client = TestClient(app)
-            client.cookies.set("sf_session", create_token(self.host.id))
-            resp = client.get("/api/party/active")
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(resp.json()["code"], state.code)
-
-            client.cookies.set("sf_session", create_token(self.outsider.id))
-            resp_none = client.get("/api/party/active")
-            self.assertEqual(resp_none.status_code, 200)
-            self.assertIsNone(resp_none.json())
-        finally:
-            app.dependency_overrides.pop(get_db, None)
+        client.cookies.set("sf_session", create_token(self.outsider.id))
+        resp_none = client.get("/api/party/active")
+        self.assertEqual(resp_none.status_code, 200)
+        self.assertIsNone(resp_none.json())
 
     def test_read_only_refresh_cannot_rejoin_after_a_missed_removal(self) -> None:
         state = self._create_jam()
         party.join_party(state.code, self.member, self.db)
 
-        def override_db():
-            with self.session_factory() as db:
-                yield db
-
-        app.dependency_overrides[get_db] = override_db
-        self.addCleanup(app.dependency_overrides.pop, get_db)
+        use_sessions(self, self.session_factory)
         client = TestClient(app)
         client.cookies.set("sf_session", create_token(self.member.id))
         url = f"/api/party/{state.code}?require_member=true"

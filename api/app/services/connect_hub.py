@@ -1405,7 +1405,7 @@ class ConnectHub:
     ) -> None:
         """Evict a user's live Connect room, tickets, pending commands, and sockets.
 
-        Used when the account is deleted and when a password reset revokes its
+        Used when the account is deleted and when a password reset or change revokes its
         sessions (sockets authenticated by those sessions must not live on).
         """
         with self._lock:

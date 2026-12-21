@@ -10,6 +10,7 @@ import os
 import tempfile
 import threading
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -151,6 +152,66 @@ class OpenStreamTests(StorageTestCase):
         self.wait_until_done("307")
         self.assertTrue(storage.is_ready("307", "lossless"))
         self.assertFalse(storage.is_ready("307", "high"))
+
+    def store_high(self, track_id: str) -> str:
+        with patch.object(storage.deezer, "download_song") as download:
+            download.side_effect = lambda _song, path, **_options: Path(path).write_bytes(TRACK)
+            return storage.materialize(track_id)
+
+    def test_stored_quality_plays_while_another_quality_downloads(self) -> None:
+        stored = self.store_high("308")
+        download = self.use_download(GatedDownload(fmt="FLAC"))
+        storage.open_stream("308", quality="lossless")
+        self.assertTrue(download.half_written.wait(5))
+
+        opened: list[object] = []
+        listener = threading.Thread(target=lambda: opened.append(storage.open_stream("308")))
+        listener.start()
+        listener.join(2)
+        self.assertEqual(opened, [stored], "the cached file must not wait for the download")
+
+        second = threading.Thread(target=lambda: storage.materialize("308", quality="lossless"))
+        second.start()
+        download.release.set()
+        second.join(5)
+        self.wait_until_done("308")
+        self.assertEqual(download.calls, 1)
+        self.assertTrue(storage.is_ready("308", "lossless"))
+        self.assertTrue(storage.is_ready("308", "high"))
+        self.assertEqual(sorted(os.listdir(storage.storage_dir())), ["308.flac", "308.json", "308.mp3"])
+
+    def test_cleanup_keeps_a_track_whose_other_quality_is_downloading(self) -> None:
+        stored = self.store_high("309")
+        with self.sessions() as db:
+            db.get(StoredTrack, "309").last_accessed = storage._now() - timedelta(days=90)
+            db.commit()
+        download = self.use_download(GatedDownload(fmt="FLAC"))
+        storage.open_stream("309", quality="lossless")
+        self.assertTrue(download.half_written.wait(5))
+
+        results: list[dict] = []
+        cleanup = threading.Thread(target=lambda: results.append(storage.cleanup_old(30)))
+        cleanup.start()
+        cleanup.join(2)
+        self.assertEqual(results, [{"removed": 0, "freed_bytes": 0}])
+        download.release.set()
+        self.wait_until_done("309")
+        self.assertTrue(os.path.exists(stored))
+        self.assertEqual(storage.cleanup_old(30)["removed"], 0)
+
+    def test_failed_other_quality_leaves_the_stored_one_untouched(self) -> None:
+        stored = self.store_high("310")
+        meta = storage.get_meta("310")
+        download = self.use_download(
+            GatedDownload(fmt="FLAC", fail_after_first=deezer.DeezerApiException("dropped"))
+        )
+        with self.assertLogs(storage.logger, "ERROR"):
+            storage.open_stream("310", quality="lossless")
+            download.release.set()
+            self.wait_until_done("310")
+        self.assertEqual(Path(stored).read_bytes(), TRACK)
+        self.assertEqual(storage.get_meta("310"), meta)
+        self.assertEqual(sorted(os.listdir(storage.storage_dir())), ["310.json", "310.mp3"])
 
     def test_listeners_and_preloads_share_one_download(self) -> None:
         download = self.use_download(GatedDownload())

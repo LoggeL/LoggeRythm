@@ -13,9 +13,10 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateColumn
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import Play, Playlist, PlaylistCollaborator, User
-from app.db.session import Base, get_db
+from app.db.session import Base
 from app.main import _PORTABLE_COLUMN_BACKFILLS, _run_column_migrations, app
 from app.routers import playlists as playlists_router
 from app.services import connect_hub
@@ -51,11 +52,7 @@ class BlendMembersTests(unittest.TestCase):
         self.addCleanup(deezer_discovery.clear_caches)
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'blend.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "blend.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -95,14 +92,7 @@ class BlendMembersTests(unittest.TestCase):
             )
             db.commit()
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.headers = {
             user.id: {"Cookie": f"sf_session={create_token(user.id)}"}
@@ -110,7 +100,6 @@ class BlendMembersTests(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 

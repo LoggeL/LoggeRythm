@@ -1,13 +1,15 @@
 import json
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
 
 from pydantic import ValidationError
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from support import file_engine, memory_engine
 from app.db.models import Play, User
-from app.db.session import Base
 from app.openapi_contract import build_schema
 from app.routers import stats
 from app.schemas.stats import (
@@ -231,8 +233,7 @@ class StatsResponseModelTests(unittest.TestCase):
 
 class StatsRouterTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = User(
             email="stats@example.test",
@@ -366,6 +367,48 @@ class StatsRouterTests(unittest.TestCase):
             MAX_SAFE_WIRE_INTEGER,
         )
         self.assertEqual(len(recent["legacy-track"].artists), 100)
+
+
+class ConcurrentPlayTests(unittest.TestCase):
+    def test_a_play_stored_while_the_answer_is_built_does_not_break_it(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        engine = file_engine(Path(directory.name, "app.db"))
+        self.addCleanup(engine.dispose)
+        with engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA journal_mode=WAL")  # as in production
+
+        def store_play() -> None:
+            with Session(engine) as other:
+                other.add(Play(
+                    user_id=user.id, deezer_id="1", title="Song", artist="Ada", artist_id="5",
+                    played_at=datetime.now(timezone.utc),
+                ))
+                other.commit()
+
+        with Session(engine, expire_on_commit=False) as db:
+            user = User(email="user@example.com", password_hash="x", is_approved=True)
+            db.add(user)
+            db.commit()
+            store_play()
+
+            def interrupted(load):
+                def run(*args):
+                    store_play()
+                    return load(*args)
+                return run
+
+            with (
+                patch.object(stats, "_top_tracks", interrupted(stats._top_tracks)),
+                patch.object(stats, "_top_artists", interrupted(stats._top_artists)),
+            ):
+                during = stats.get_stats(user=user, db=db)
+            self.assertEqual(
+                (during.total_plays, during.top_tracks[0].count, during.top_artists_month[0].count, len(during.recent)),
+                (1, 1, 1, 1),
+            )
+            db.close()  # the end of the request
+            self.assertEqual(stats.get_stats(user=user, db=db).total_plays, 5)
 
 
 if __name__ == "__main__":

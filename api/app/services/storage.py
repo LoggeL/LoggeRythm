@@ -9,7 +9,10 @@ that any user has liked or put into a playlist.
 Correctness guarantees:
 - one in-flight download per (id, quality) (``_downloads``), shared by every
   caller
-- per-track lock -> quality variants, sidecar writes and eviction serialize
+- per-track lock -> sidecar writes, publishing a finished download and eviction
+  serialize; the transfer itself runs outside it, so one quality can be played
+  while another one downloads
+- a track with a download in flight is not evicted
 - atomic rename (.part -> final) -> the stored file is never half-written
 
 A cache miss on ``open_stream`` does not wait for the whole download: the
@@ -178,11 +181,8 @@ def _optional_float(value: object) -> float | None:
 def _looks_like_real_audio(path: str, size: int) -> bool:
     if size < 1024:
         return False
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(4)
-    except OSError:
-        return False
+    with open(path, "rb") as fh:
+        head = fh.read(4)
     if head[:3] == b"ID3" or head[:4] == b"fLaC":
         return True
     return len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
@@ -198,15 +198,12 @@ def looks_like_mp3(path: str) -> bool:
 
 def media_type_for_path(path: str) -> str:
     """Return authoritative audio MIME type by inspecting file header bytes."""
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(12)
-        if head[:4] == b"fLaC":
-            return "audio/flac"
-        if len(head) >= 8 and head[4:8] == b"ftyp":
-            return "audio/mp4"
-    except OSError:
-        pass
+    with open(path, "rb") as fh:
+        head = fh.read(12)
+    if head[:4] == b"fLaC":
+        return "audio/flac"
+    if len(head) >= 8 and head[4:8] == b"ftyp":
+        return "audio/mp4"
     lower = path.lower()
     if lower.endswith(".flac"):
         return "audio/flac"
@@ -232,13 +229,16 @@ def path_for_quality(deezer_id: str, quality: str = "high") -> str:
     return os.path.join(_storage_dir(), f"{deezer_id}.saver.mp3")
 
 
+def existing_audio_paths(deezer_id: str) -> list[str]:
+    """Every stored audio file of ``deezer_id``, best quality first."""
+    candidates = (path_for_quality(deezer_id, q) for q in ("lossless", "high", "saver"))
+    return [path for path in candidates if os.path.exists(path)]
+
+
 def existing_audio_path(deezer_id: str) -> str | None:
     """Return any cached audio path on disk for ``deezer_id``, preferring best quality."""
-    for quality in ("lossless", "high", "saver"):
-        candidate = path_for_quality(deezer_id, quality)
-        if os.path.exists(candidate):
-            return candidate
-    return None
+    paths = existing_audio_paths(deezer_id)
+    return paths[0] if paths else None
 
 
 def _upsert_record(
@@ -789,6 +789,11 @@ def _claim(deezer_id: str, quality: str) -> tuple[Download, bool]:
         return download, True
 
 
+def _is_downloading(deezer_id: str) -> bool:
+    with _downloads_guard:
+        return any(track_id == deezer_id for track_id, _quality in _downloads)
+
+
 def _stored_path(
     deezer_id: str,
     quality: str,
@@ -821,7 +826,7 @@ def _run(download: Download, request: dict) -> str:
     key = (download.deezer_id, download.quality)
     try:
         try:
-            path = _materialize_locked(download, **request)
+            path = _materialize_owned(download, **request)
             deferred = download._finish(path)
         except BaseException as exc:
             # Waiters block until one of _finish/_fail; never leave them hanging.
@@ -935,101 +940,126 @@ def open_stream(
     return download.wait_streamable()
 
 
-def _materialize_locked(
+def _materialize_owned(
     download: Download,
     *,
     requested_by_user_id: int | None,
     source: str | None,
     record_cache_hit: bool,
 ) -> str:
+    """Download and store the track. Only the owner of ``download`` calls this.
+
+    The CDN transfer runs without the per-track lock, so a quality that is
+    already stored keeps playing while another one downloads. The owner is the
+    only writer of its ``.part`` file; the sidecar, the final rename and the DB
+    row are shared between qualities and happen under the lock.
+    """
     deezer_id = download.deezer_id
     quality = download.quality
-    final = path_for_quality(deezer_id, quality)
-    # Serialize all quality variants, sidecar updates, and cleanup_old eviction
-    # on a single per-track lock so concurrent quality downloads cannot clobber
-    # each other's .json.part or race eviction.
-    lock = _lock_for(deezer_id)
-    with lock:
-        # Cleanup uses the same lock, so it cannot evict this track between the
-        # existence check and the retention update.
-        if os.path.exists(final):
-            _touch_record(
-                deezer_id,
-                requested_by_user_id=requested_by_user_id,
-                request_source=source,
-                record_request=record_cache_hit,
-            )
-            return final
+    stored = _stored_path(
+        deezer_id,
+        quality,
+        requested_by_user_id=requested_by_user_id,
+        source=source,
+        record_cache_hit=record_cache_hit,
+    )
+    if stored is not None:
+        return stored
 
-        deezer.prepare_download()
-        song = deezer.get_song_infos_from_deezer_website(deezer.TYPE_TRACK, deezer_id)
-        if not isinstance(song, dict):
-            raise ValueError(f"Deezer returned invalid metadata for track {deezer_id}")
-        tmp = final + ".part"
-        sidecar = meta_path_for(deezer_id)
-        tmp_meta = sidecar + ".part"
-        try:
-            if quality == "high":
-                deezer.download_song(song, tmp, progress=download)
-            else:
-                deezer.download_song(
-                    song,
-                    tmp,
-                    fmt_override=_QUALITY_TO_DEEZER_FORMAT[quality],
-                    progress=download,
-                )
-            size = os.path.getsize(tmp)
-            if size == 0:
-                raise RuntimeError(f"Deezer downloaded empty audio for track {deezer_id}")
-            detected_mime = media_type_for_path(tmp)
-            detected_format = "flac" if detected_mime == "audio/flac" else "mp3"
-            lufs, gain_db = _deezer_loudness(song)
-            raw_bpm = _optional_float(song.get("BPM"))
-            bpm = round(raw_bpm, 2) if raw_bpm is not None and raw_bpm > 0 else None
-            existing_meta = get_meta(deezer_id) if os.path.exists(sidecar) else None
-            meta = dict(existing_meta) if isinstance(existing_meta, dict) else {}
-            meta.update(
-                {
-                    "deezer_id": deezer_id,
-                    "title": song.get("SNG_TITLE", ""),
-                    "artist": song.get("ART_NAME", ""),
-                    "album": song.get("ALB_TITLE", ""),
-                    "cover": (
-                        f"https://e-cdns-images.dzcdn.net/images/cover/{song['ALB_PICTURE']}/500x500.jpg"
-                        if song.get("ALB_PICTURE")
-                        else ""
-                    ),
-                    "duration_sec": int(song.get("DURATION", 0) or 0),
-                    "size_bytes": size,
-                    "audio_format": detected_format,
-                }
+    deezer.prepare_download()
+    song = deezer.get_song_infos_from_deezer_website(deezer.TYPE_TRACK, deezer_id)
+    if not isinstance(song, dict):
+        raise ValueError(f"Deezer returned invalid metadata for track {deezer_id}")
+    tmp = path_for_quality(deezer_id, quality) + ".part"
+    try:
+        if quality == "high":
+            deezer.download_song(song, tmp, progress=download)
+        else:
+            deezer.download_song(
+                song,
+                tmp,
+                fmt_override=_QUALITY_TO_DEEZER_FORMAT[quality],
+                progress=download,
             )
-            if gain_db is not None:
-                meta["loudness_gain_db"] = gain_db
-                meta["loudness_lufs"] = lufs
-            if bpm is not None:
-                meta["bpm"] = bpm
-            with open(tmp_meta, "w", encoding="utf-8") as f:
-                json.dump(meta, f, ensure_ascii=False)
-            # Publish the complete sidecar before making the audio available.
-            os.replace(tmp_meta, sidecar)
-            os.replace(tmp, final)
-        finally:
-            # Include metadata/promotion failures and cancellations, not only
-            # download errors. A retry must never reuse an abandoned partial.
-            _remove_paths(deezer_id, (tmp, tmp_meta))
-        _upsert_record(
-            deezer_id,
-            song,
-            final,
-            requested_by_user_id=requested_by_user_id,
-            request_source=source,
-            audio_format=detected_format,
-            quality=quality,
+        with _lock_for(deezer_id):
+            return _publish_locked(
+                deezer_id,
+                quality,
+                song,
+                tmp,
+                requested_by_user_id=requested_by_user_id,
+                source=source,
+            )
+    finally:
+        # Include metadata/promotion failures and cancellations, not only
+        # download errors. A retry must never reuse an abandoned partial.
+        _remove_paths(deezer_id, (tmp,))
+
+
+def _publish_locked(
+    deezer_id: str,
+    quality: str,
+    song: dict,
+    tmp: str,
+    *,
+    requested_by_user_id: int | None,
+    source: str | None,
+) -> str:
+    """Turn a complete ``.part`` file into the stored track (track lock held)."""
+    final = path_for_quality(deezer_id, quality)
+    sidecar = meta_path_for(deezer_id)
+    tmp_meta = sidecar + ".part"
+    try:
+        size = os.path.getsize(tmp)
+        if size == 0:
+            raise RuntimeError(f"Deezer downloaded empty audio for track {deezer_id}")
+        detected_mime = media_type_for_path(tmp)
+        detected_format = "flac" if detected_mime == "audio/flac" else "mp3"
+        lufs, gain_db = _deezer_loudness(song)
+        raw_bpm = _optional_float(song.get("BPM"))
+        bpm = round(raw_bpm, 2) if raw_bpm is not None and raw_bpm > 0 else None
+        existing_meta = get_meta(deezer_id) if os.path.exists(sidecar) else None
+        meta = dict(existing_meta) if isinstance(existing_meta, dict) else {}
+        meta.update(
+            {
+                "deezer_id": deezer_id,
+                "title": song.get("SNG_TITLE", ""),
+                "artist": song.get("ART_NAME", ""),
+                "album": song.get("ALB_TITLE", ""),
+                "cover": (
+                    f"https://e-cdns-images.dzcdn.net/images/cover/{song['ALB_PICTURE']}/500x500.jpg"
+                    if song.get("ALB_PICTURE")
+                    else ""
+                ),
+                "duration_sec": int(song.get("DURATION", 0) or 0),
+                "size_bytes": size,
+                "audio_format": detected_format,
+            }
         )
-        if _looks_like_real_audio(final, size):
-            audio_analysis.schedule_analysis(deezer_id, final, sidecar)
-        return final
+        if gain_db is not None:
+            meta["loudness_gain_db"] = gain_db
+            meta["loudness_lufs"] = lufs
+        if bpm is not None:
+            meta["bpm"] = bpm
+        with open(tmp_meta, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        # Publish the complete sidecar before making the audio available.
+        os.replace(tmp_meta, sidecar)
+        os.replace(tmp, final)
+    finally:
+        _remove_paths(deezer_id, (tmp_meta,))
+    _upsert_record(
+        deezer_id,
+        song,
+        final,
+        requested_by_user_id=requested_by_user_id,
+        request_source=source,
+        audio_format=detected_format,
+        quality=quality,
+    )
+    if _looks_like_real_audio(final, size):
+        audio_analysis.schedule_analysis(deezer_id, final, sidecar)
+    return final
 
 
 def schedule_preload(
@@ -1176,7 +1206,9 @@ def cleanup_old(days: int | None = None) -> dict:
                     StoredTrack.deezer_id == deezer_id,
                     *_evictable(cutoff),
                 ).first()
-                if row is None:
+                # A download in flight means someone wants the track right now;
+                # storing it refreshes the retention.
+                if row is None or _is_downloading(deezer_id):
                     continue
                 track_freed = _remove_files(deezer_id)
                 db.delete(row)

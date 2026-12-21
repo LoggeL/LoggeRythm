@@ -9,12 +9,11 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import HiddenRecommendation, Play, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import home
 from app.schemas.track import Track
@@ -156,11 +155,7 @@ class DaypartMixEndpointTests(unittest.TestCase):
         self.addCleanup(deezer_discovery.clear_caches)
         self.addCleanup(home._daypart_cache.cache.clear)
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'daypart.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "daypart.db")
         self.SessionFactory = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         with self.SessionFactory() as db:
             self.user = User(email="day@example.test", password_hash="x", display_name="D", is_approved=True)
@@ -168,14 +163,7 @@ class DaypartMixEndpointTests(unittest.TestCase):
             db.commit()
             db.refresh(self.user)
 
-        def override_db():
-            session = self.SessionFactory()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
         self.headers = {"Cookie": f"sf_session={create_token(self.user.id)}"}
         now_patch = patch.object(home, "_daypart_now", return_value=FRIDAY_EVENING_UTC)
@@ -184,7 +172,6 @@ class DaypartMixEndpointTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.client.close()
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 

@@ -90,14 +90,17 @@ class DeezerPlaybackPageTests(unittest.TestCase):
                     deezer.get_song_infos_from_deezer_website("album", "5")
 
     def test_http_failures_are_not_misreported_as_an_expired_cookie(self):
-        for status, error in ((401, deezer.Deezer403Exception), (403, deezer.Deezer403Exception),
-                              (404, deezer.Deezer404Exception),
-                              (500, requests.HTTPError)):
-            with self.subTest(status=status):
+        # Only the server error is worth another request, after a short pause.
+        for status, error, pauses in ((401, deezer.Deezer403Exception, []),
+                                      (403, deezer.Deezer403Exception, []),
+                                      (404, deezer.Deezer404Exception, []),
+                                      (500, requests.HTTPError, [0.7])):
+            with self.subTest(status=status), patch.object(deezer.time, "sleep") as sleep:
                 self.response.status_code = status
                 self.html("<html>Upstream error</html>")
                 with self.assertRaises(error):
                     deezer.get_song_infos_from_deezer_website("track", "67238732")
+                self.assertEqual([call.args[0] for call in sleep.call_args_list], pauses)
 
     def test_health_uses_current_playback_metadata(self):
         self.html(page({"DATA": song("3135556")}))

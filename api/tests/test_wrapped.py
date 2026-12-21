@@ -11,14 +11,12 @@ from unittest.mock import MagicMock, patch
 import requests
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import Play, StoredTrack, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.openapi_contract import build_schema
 from app.schemas.stats import MAX_SAFE_WIRE_INTEGER
@@ -107,8 +105,7 @@ class WrappedSchemaTests(unittest.TestCase):
 
 class WrappedReportServiceTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = User(
             email="listener@example.test",
@@ -451,13 +448,7 @@ class WrappedReportServiceTests(unittest.TestCase):
 
 class WrappedApiAndSvgTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.SessionLocal = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         self.db = self.SessionLocal()
 
@@ -484,15 +475,8 @@ class WrappedApiAndSvgTests(unittest.TestCase):
         self.db.add_all([self.user, self.other, self.pending])
         self.db.commit()
 
-        def override_get_db():
-            db = self.SessionLocal()
-            try:
-                yield db
-            finally:
-                db.close()
-
         self._prev_overrides = dict(app.dependency_overrides)
-        app.dependency_overrides[get_db] = override_get_db
+        use_sessions(self, self.SessionLocal)
         self.client = TestClient(app)
         self.user_headers = {"Cookie": f"{SESSION_COOKIE}={create_token(self.user.id)}"}
         self.other_headers = {"Cookie": f"{SESSION_COOKIE}={create_token(self.other.id)}"}

@@ -7,14 +7,13 @@ from unittest.mock import patch
 
 from fastapi import Response
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import SavedAlbum, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import profile
 
@@ -34,13 +33,7 @@ def _album(title: str, artist: str = "Artist", **extra) -> dict:
 
 class SavedAlbumsTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            future=True,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.alice = self._user("alice@example.com", "Alice")
         self.bob = self._user("bob@example.com", "Bob")
@@ -48,18 +41,10 @@ class SavedAlbumsTests(unittest.TestCase):
 
         SessionTesting = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
 
-        def override_db():
-            session = SessionTesting()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, SessionTesting)
         self.client = TestClient(app)  # no context manager: skip app startup
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         self.db.close()
         self.engine.dispose()
 

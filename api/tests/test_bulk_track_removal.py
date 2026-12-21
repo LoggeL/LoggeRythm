@@ -7,13 +7,13 @@ from unittest.mock import patch
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.auth import get_current_user
 from app.db.models import Like, Playlist, PlaylistCollaborator, PlaylistTrack, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.routers import likes, playlists
 from app.schemas.like import LikesRemove
 from app.schemas.playlist import PlaylistEntriesRemove
@@ -28,8 +28,7 @@ def _user(db: Session, email: str) -> User:
 
 class PlaylistEntriesRemoveTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.owner = _user(self.db, "owner@example.test")
         self.stranger = _user(self.db, "stranger@example.test")
@@ -149,13 +148,7 @@ class PlaylistEntriesRemoveTests(unittest.TestCase):
 
 class LikesRemoveTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            future=True,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = _user(self.db, "liker@example.test")
         self.other = _user(self.db, "other@example.test")

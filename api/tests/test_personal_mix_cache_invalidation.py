@@ -12,12 +12,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import Play, User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import home, profile
 
@@ -39,12 +38,8 @@ class PersonalMixCacheInvalidationTests(unittest.TestCase):
         self.addCleanup(_clear_caches)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'mixes.db'}",
-            connect_args={"check_same_thread": False},
-        )
+        self.engine = file_engine(Path(self.tmp.name) / "mixes.db")
         self.addCleanup(self.engine.dispose)
-        Base.metadata.create_all(self.engine)
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -60,15 +55,7 @@ class PersonalMixCacheInvalidationTests(unittest.TestCase):
             db.commit()
             self.play_ids = [p.id for p in plays]
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
-        self.addCleanup(app.dependency_overrides.pop, get_db, None)
+        use_sessions(self, self.SessionFactory)
         self.client = TestClient(app)
 
     def _add_user(self, email: str) -> User:

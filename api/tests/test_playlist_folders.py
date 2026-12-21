@@ -4,10 +4,10 @@ from __future__ import annotations
 import unittest
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import (
@@ -17,19 +17,12 @@ from app.db.models import (
     PlaylistFolderEntry,
     User,
 )
-from app.db.session import Base, get_db
 from app.main import app
 
 
 class PlaylistFolderTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            future=True,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.owner = self._user("owner@example.com", "Owner")
         self.collab = self._user("collab@example.com", "Bob")
@@ -45,18 +38,10 @@ class PlaylistFolderTests(unittest.TestCase):
 
         SessionTesting = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
 
-        def override_db():
-            session = SessionTesting()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, SessionTesting)
         self.client = TestClient(app)  # no context manager: skip app startup
 
     def tearDown(self) -> None:
-        app.dependency_overrides.pop(get_db, None)
         self.db.close()
         self.engine.dispose()
 

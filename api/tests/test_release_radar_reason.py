@@ -15,13 +15,12 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.auth import get_current_user_optional
 from app.db.models import FollowedArtist, Play, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.openapi_contract import build_schema
 from app.routers import home
 from app.schemas.track import RadarReason, RadarTrack, Track
@@ -67,13 +66,7 @@ class RadarDatabaseTestCase(unittest.TestCase):
     def setUp(self) -> None:
         _clear_radar_caches()
         self.addCleanup(_clear_radar_caches)
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.user = User(
             email="listener@example.test",
@@ -265,7 +258,7 @@ class RadarReasonTests(unittest.TestCase):
         ):
             return home.release_radar(
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
     def test_every_track_names_the_watched_artist_that_produced_it(self) -> None:
@@ -340,7 +333,7 @@ class RadarReasonTests(unittest.TestCase):
         ):
             tracks = home.release_radar(
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
         self.assertEqual(len(tracks), 1)
@@ -359,7 +352,7 @@ class RadarReasonTests(unittest.TestCase):
         ):
             tracks = home.release_radar(
                 user=SimpleNamespace(id=1),  # type: ignore[arg-type]
-                db=object(),  # type: ignore[arg-type]
+                db=Session(),
             )
 
         self.assertIn("radar_reason", tracks[0])

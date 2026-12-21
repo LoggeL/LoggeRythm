@@ -83,7 +83,7 @@ def _decode_session(token: str) -> SessionClaims | None:
 
 
 def session_is_current(user: User, issued_at: int) -> bool:
-    """False for sessions issued before the account's last revocation (password reset)."""
+    """False for sessions issued before the account's last revocation (password reset or change)."""
     cutoff = user.sessions_valid_after
     if cutoff is None:
         return True

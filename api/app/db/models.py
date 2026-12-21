@@ -59,7 +59,7 @@ class User(Base):
     google_linked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Random WebAuthn user handle (base64url), assigned with the first passkey.
     webauthn_user_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Sessions (JWT iat) issued before this instant are revoked, e.g. by a password reset.
+    # Sessions (JWT iat) issued before this instant are revoked by a password reset or change.
     sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -194,8 +194,12 @@ class Playlist(Base):
 
 class PlaylistTrack(Base):
     __tablename__ = "playlist_tracks"
-    # A stale edit must never resolve to a newly added occurrence.
-    __table_args__ = {"sqlite_autoincrement": True}
+    __table_args__ = (
+        # Storage cleanup and loudness updates look tracks up across playlists.
+        Index("ix_playlist_tracks_deezer_id", "deezer_id"),
+        # A stale edit must never resolve to a newly added occurrence.
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     playlist_id: Mapped[int] = mapped_column(
@@ -328,6 +332,8 @@ class Like(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "deezer_id", name="uq_like_user_track"),
         Index("ix_likes_user_isrc", "user_id", "isrc"),
+        # Storage cleanup and loudness updates look tracks up across users.
+        Index("ix_likes_deezer_id", "deezer_id"),
         Index(
             "uq_like_user_isrc",
             "user_id",

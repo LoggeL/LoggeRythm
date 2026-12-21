@@ -14,12 +14,11 @@ from unittest.mock import patch
 
 import numpy as np
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import User
-from app.db.session import Base, get_db
 from app.main import app
 from app.services import storage
 from app.services.dj import analysis, planner, render, service, stretch
@@ -249,8 +248,7 @@ class DjApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)
-        self.engine = create_engine(f"sqlite:///{self.tmp_path / 'dj.db'}", connect_args={"check_same_thread": False})
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(self.tmp_path / "dj.db")
         self.SessionFactory = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False)
         with self.SessionFactory() as db:
             user = User(email="dj@example.test", password_hash="x", display_name="DJ", is_approved=True)
@@ -259,14 +257,7 @@ class DjApiTests(unittest.TestCase):
             db.refresh(user)
             self.user_id = user.id
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.storage_dir = self.tmp_path / "tracks"
         os.makedirs(self.storage_dir)
         for p in (
@@ -281,7 +272,6 @@ class DjApiTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.client.close()
-        app.dependency_overrides.pop(get_db, None)
         self.engine.dispose()
         self.tmp.cleanup()
 

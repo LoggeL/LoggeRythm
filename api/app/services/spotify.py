@@ -140,17 +140,27 @@ def get_album(spotify_id: str, limit: int = SPOTIFY_RESOLVE_LIMIT) -> dict:
     al = _api_get(f"/albums/{spotify_id}")
     image = _first_image(al.get("images"))
     album_stub = {"images": al.get("images") or []}
-    items = (al.get("tracks") or {}).get("items") or []
-    tracks = []
-    for it in items[:limit]:
-        it.setdefault("album", album_stub)
-        it.setdefault("external_ids", {})
-        tracks.append(_norm_track(it))
+    page = al.get("tracks") or {}
+    source_total = int(page.get("total", 0) or 0)
+    tracks: list[dict] = []
+    # The album itself lists only the first page of its tracks.
+    while True:
+        items = page.get("items") or []
+        for it in items[: limit - len(tracks)]:
+            it.setdefault("album", album_stub)
+            it.setdefault("external_ids", {})
+            tracks.append(_norm_track(it))
+        next_url = page.get("next")
+        if not next_url or len(tracks) >= limit:
+            break
+        if not items:
+            raise SpotifyError(f"Spotify album {spotify_id}: empty page before the last one")
+        page = _api_get(next_url.replace(_API, "", 1))
     return {
         "type": "album",
         "name": al.get("name", "") or "",
         "image": image,
-        "total": int((al.get("tracks") or {}).get("total", len(tracks)) or len(tracks)),
+        "total": source_total or len(tracks),
         "tracks": tracks,
     }
 

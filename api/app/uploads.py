@@ -1,9 +1,10 @@
 """Shared upload validation helpers."""
 from __future__ import annotations
 
+import contextlib
+import glob
 import os
 import tempfile
-from typing import BinaryIO
 
 from fastapi import HTTPException, UploadFile
 
@@ -67,17 +68,31 @@ def save_image_upload(file: UploadFile, destination: str, ext: str) -> None:
             )
         os.replace(tmp_path, destination)
     except Exception:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.remove(tmp_path)
-        except OSError:
-            pass
         raise
     finally:
-        _close_upload(file.file)
+        file.file.close()
 
 
-def _close_upload(stream: BinaryIO) -> None:
-    try:
-        stream.close()
-    except OSError:
-        pass
+def remove_uploads(directory: str, stem: str, keep_path: str | None = None) -> None:
+    """Delete every stored ``<stem>.<ext>`` in ``directory`` except ``keep_path``.
+
+    A file that is already gone is fine. Any other failure is raised after all
+    files were tried: ids are reused, so a leftover image would show up on
+    somebody else's profile or playlist.
+    """
+    failures: list[OSError] = []
+    for path in glob.glob(os.path.join(glob.escape(directory), f"{glob.escape(stem)}.*")):
+        if keep_path is not None and os.path.abspath(path) == os.path.abspath(keep_path):
+            continue
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            failures.append(exc)
+    if failures:
+        raise RuntimeError(
+            "Could not delete uploaded images: " + "; ".join(str(exc) for exc in failures)
+        ) from failures[0]

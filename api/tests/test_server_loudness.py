@@ -14,11 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine
 from app.db.models import Like, StoredTrack, User, UserPlaybackState
-from app.db.session import Base
 from app.schemas.track import Track
 from app.services import connect_hub, likes_dedup, storage
 from app.services import deezer_client as dc
@@ -32,9 +31,8 @@ class _DbTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        engine = create_engine(f"sqlite:///{self.tmp / 'loudness.db'}")
+        engine = file_engine(self.tmp / "loudness.db")
         self.addCleanup(engine.dispose)
-        Base.metadata.create_all(engine)
         self.Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
         self.db = self.Session()
         self.addCleanup(self.db.close)

@@ -22,9 +22,10 @@ from ..schemas.track import (
     Track,
 )
 from ..services import deezer_client as dc
-from ..services import deezer_discovery, lastfm
+from ..services import deezer, deezer_discovery, lastfm
 from ..services.discovery import DiscoveryError
 from ..services.lastfm_client import LastfmError
+from ..services.singleflight_cache import SingleFlightTtlCache
 from .errors import to_http
 
 router = APIRouter(prefix="/api", tags=["browse"])
@@ -57,10 +58,21 @@ async def track_plays(
         raise to_http(error) from error
 
 
+# Anyone may call this endpoint and each check is a request to Deezer with the
+# server's account. A success is reused briefly; failures are never cached, so
+# an outage shows at once and ends at once. The key is the Deezer session, so a
+# replaced ARL is checked anew.
+_health_checks = SingleFlightTtlCache[object, bool](
+    ttl_seconds=30, max_entries=1, max_inflight=1,
+)
+
+
 @router.get("/health/deezer")
 async def health_deezer() -> dict:
     try:
-        ok = await run_in_threadpool(dc.health)
+        ok = await run_in_threadpool(
+            lambda: _health_checks.get(deezer.session, dc.health)
+        )
     except dc.RateLimited as exc:
         raise to_http(exc) from exc
     except dc.DeezerClientError as exc:

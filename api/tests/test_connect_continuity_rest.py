@@ -8,12 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import User, UserPlaybackState
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import connect as connect_router
 from app.routers import profile as profile_router
@@ -38,11 +37,7 @@ class ConnectContinuityAndRestTests(unittest.TestCase):
     def setUp(self) -> None:
         connect_hub.hub.reset_for_tests()
         self.tmp = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.tmp.name) / 'connect_rest.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.tmp.name) / "connect_rest.db")
         self.SessionFactory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -57,14 +52,7 @@ class ConnectContinuityAndRestTests(unittest.TestCase):
             db.commit()
             db.refresh(self.alice)
 
-        def override_db():
-            s = self.SessionFactory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.SessionFactory)
         self.session_patch = patch.object(connect_router, "SessionLocal", self.SessionFactory)
         self.preload_patch = patch.object(connect_hub.storage, "schedule_preload")
         self.session_patch.start()
@@ -76,7 +64,6 @@ class ConnectContinuityAndRestTests(unittest.TestCase):
         self.client.close()
         self.preload_patch.stop()
         self.session_patch.stop()
-        app.dependency_overrides.pop(get_db, None)
         connect_hub.hub.reset_for_tests()
         self.engine.dispose()
         self.tmp.cleanup()

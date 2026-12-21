@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import create_schema, memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import (
@@ -22,7 +22,7 @@ from app.db.models import (
     PlaylistTrack,
     User,
 )
-from app.db.session import Base, get_db
+from app.db.session import Base
 from app.main import _run_column_migrations, app
 from app.routers import inbox, playlists, profile
 from app.schemas.playlist import (
@@ -161,15 +161,7 @@ class CollaborativePlaylistMigrationTests(unittest.TestCase):
 
 class CollaborativePlaylistTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            future=True,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
-        with self.engine.connect() as conn:
-            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine(foreign_keys=True)
         self.db = Session(self.engine)
 
         self.owner = self._add_user("owner@example.com", "Owner", avatar="/api/users/1/avatar")
@@ -775,14 +767,7 @@ class CollaborativePlaylistTests(unittest.TestCase):
             bind=self.engine, autoflush=False, expire_on_commit=False
         )
 
-        def override_db():
-            session = SessionTesting()
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, SessionTesting)
         # Instantiate without context manager to skip app startup (DB/Deezer).
         client = TestClient(app)
         try:
@@ -872,13 +857,12 @@ class CollaborativePlaylistTests(unittest.TestCase):
             self.assertEqual(left.status_code, 204)
         finally:
             client.close()
-            app.dependency_overrides.pop(get_db, None)
 
     def test_dangling_user_reference_fails_loudly(self) -> None:
         # Use an engine without FK enforcement to simulate pre-existing corrupt rows.
         raw_engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
         try:
-            Base.metadata.create_all(raw_engine)
+            create_schema(raw_engine)
             with Session(raw_engine) as raw_db:
                 owner = User(
                     email="o@example.com",

@@ -1,19 +1,18 @@
 import unittest
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from support import memory_engine
 from app.db.models import Playlist, PlaylistTrack, User
-from app.db.session import Base
 from app.routers import playlists
 from app.schemas.track import Track
 
 
 class PlaylistAddDuplicateCheckTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.owner = User(
             email="owner@example.test",

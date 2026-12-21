@@ -3,11 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from datetime import datetime, timezone
 
+from support import file_engine
 from app import main
 from app.db.models import (
     DataMigration,
@@ -19,7 +19,6 @@ from app.db.models import (
     StoredTrack,
     User,
 )
-from app.db.session import Base
 from app.routers import likes as likes_router
 from app.routers import playlists as playlists_router
 from app.schemas.track import Track
@@ -28,7 +27,6 @@ from app.services import storage
 from app.services.deezer_client import (
     normalize_public_track,
     normalize_public_tracks,
-    normalize_search_item,
 )
 
 
@@ -91,12 +89,20 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
         self.assertIs(public_detail["explicit"], True)
         self.assertEqual(public_detail["release_date"], "2025-05-01")
 
-        legacy = normalize_search_item({"id": "2", "title": "No Metadata"})
-        self.assertIsNone(legacy["loudness_gain_db"])
-        self.assertIsNone(legacy["loudness_lufs"])
-        self.assertIsNone(legacy["loudness_peak"])
-        self.assertIsNone(legacy["bpm"])
-        self.assertIsNone(legacy["explicit"])
+        bare = normalize_public_track(
+            {
+                "id": "2",
+                "title": "No Metadata",
+                "artist": {"id": "2", "name": "Artist"},
+                "album": {"id": "3", "title": "Album"},
+                "duration": 180,
+            }
+        )
+        self.assertIsNone(bare["loudness_gain_db"])
+        self.assertIsNone(bare["loudness_lufs"])
+        self.assertIsNone(bare["loudness_peak"])
+        self.assertIsNone(bare["bpm"])
+        self.assertIsNone(bare["explicit"])
 
     def test_normalize_public_tracks_merges_cached_track_detail_gain_bpm_explicit(self):
         # Search results omit `gain` and `bpm`, but _full_public_artist_refs fetches
@@ -192,8 +198,7 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
 
     def test_data_migration_converts_stored_deezer_gain_once(self):
         with tempfile.TemporaryDirectory() as tmp:
-            engine = create_engine(f"sqlite:///{Path(tmp) / 'migrate.db'}")
-            Base.metadata.create_all(engine)
+            engine = file_engine(Path(tmp) / "migrate.db")
             SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
             with SessionFactory() as db:
                 user = User(email="m@test.local", password_hash="x", is_approved=True)
@@ -258,8 +263,7 @@ class TrackLoudnessMetadataTests(unittest.TestCase):
 
     def test_likes_and_playlists_persist_and_enrich_loudness_from_stored_tracks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            engine = create_engine(f"sqlite:///{Path(tmp) / 'loudness.db'}")
-            Base.metadata.create_all(engine)
+            engine = file_engine(Path(tmp) / "loudness.db")
             SessionFactory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
             with SessionFactory() as db:
                 user = User(email="u@test.local", password_hash="x", is_approved=True)

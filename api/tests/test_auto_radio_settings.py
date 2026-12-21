@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import User
-from app.db.session import Base, get_db
 from app.main import _run_column_migrations, app
 
 
@@ -19,10 +19,7 @@ class AutoRadioSettingsTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         db_path = Path(self._tmp.name) / "test.db"
-        self.engine = create_engine(
-            f"sqlite:///{db_path}", connect_args={"check_same_thread": False}
-        )
-        Base.metadata.create_all(bind=self.engine)
+        self.engine = file_engine(db_path)
         self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
         with self.Session() as db:
             user = User(
@@ -37,23 +34,11 @@ class AutoRadioSettingsTests(unittest.TestCase):
             db.refresh(user)
             self.user_id = user.id
 
-        def _override_db():
-            db = self.Session()
-            try:
-                yield db
-            finally:
-                db.close()
-
-        self._prev_override = app.dependency_overrides.get(get_db)
-        app.dependency_overrides[get_db] = _override_db
+        use_sessions(self, self.Session)
         self.client = TestClient(app)
         self.headers = {"Cookie": f"sf_session={create_token(self.user_id)}"}
 
     def tearDown(self) -> None:
-        if self._prev_override is None:
-            app.dependency_overrides.pop(get_db, None)
-        else:
-            app.dependency_overrides[get_db] = self._prev_override
         self.engine.dispose()
         self._tmp.cleanup()
 

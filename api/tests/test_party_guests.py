@@ -6,13 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException, Response
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from support import file_engine
 from app import party_auth
 from app.auth import create_token
 from app.db.models import PartyGuest, PartySession, PartyTrack, User
-from app.db.session import Base
 from app.party_auth import PartyActor, get_party_actor
 from app.routers import party
 from app.schemas.party import PartyGuestJoin
@@ -31,8 +31,7 @@ def cookie_token(response: Response) -> tuple[str, str]:
 class PartyGuestTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
-        self.engine = create_engine(f"sqlite:///{Path(self.directory.name) / 'party.db'}")
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.directory.name) / "party.db")
         self.db = Session(self.engine, expire_on_commit=False)
         self.host = User(email="host@example.test", password_hash="x", is_approved=True)
         self.member = User(email="member@example.test", password_hash="x", is_approved=True)

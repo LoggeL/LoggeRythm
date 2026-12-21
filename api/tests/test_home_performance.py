@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
 from app.routers import home
 from app.services import deezer_client as dc
@@ -166,7 +167,7 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
             ThreadPoolExecutor(max_workers=3) as pool,
         ):
-            dbs = [object() for _ in range(3)]
+            dbs = [Session() for _ in range(3)]
             leader = pool.submit(home.mixes, _fake_user(7), dbs[0])
             self.assertTrue(entered.wait(timeout=3))
             waiters = [pool.submit(home.mixes, _fake_user(7), db) for db in dbs[1:]]
@@ -188,8 +189,8 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            one = pool.submit(home.mixes, _fake_user(1), object())
-            two = pool.submit(home.mixes, _fake_user(2), object())
+            one = pool.submit(home.mixes, _fake_user(1), Session())
+            two = pool.submit(home.mixes, _fake_user(2), Session())
             barrier.wait(timeout=3)
             self.assertEqual(one.result(timeout=3)[0].key, "1")
             self.assertEqual(two.result(timeout=3)[0].key, "2")
@@ -214,16 +215,16 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
             ThreadPoolExecutor(max_workers=3) as pool,
         ):
-            leader = pool.submit(home.mixes, _fake_user(7), object())
+            leader = pool.submit(home.mixes, _fake_user(7), Session())
             self.assertTrue(entered.wait(timeout=3))
-            waiters = [pool.submit(home.mixes, _fake_user(7), object()) for _ in range(2)]
+            waiters = [pool.submit(home.mixes, _fake_user(7), Session()) for _ in range(2)]
             self.assertTrue(CountingFuture.all_waiting.wait(timeout=3))
             release.set()
             for pending in [leader, *waiters]:
                 with self.assertRaises(ValueError) as caught:
                     pending.result(timeout=3)
                 self.assertIs(caught.exception, failure)
-            self.assertEqual(home.mixes(_fake_user(7), object()), [])
+            self.assertEqual(home.mixes(_fake_user(7), Session()), [])
 
         self.assertEqual(calls, 2)
 
@@ -242,11 +243,11 @@ class MixesSingleFlightTests(unittest.TestCase):
             patch.object(home, "_build_mixes", side_effect=build),
         ):
             user = _fake_user(7)
-            self.assertEqual(home.mixes(user, object())[0].key, "1")
+            self.assertEqual(home.mixes(user, Session())[0].key, "1")
             clock[0] = 200.0 + home._MIXES_TTL_SEC - 1
-            self.assertEqual(home.mixes(user, object())[0].key, "1")
+            self.assertEqual(home.mixes(user, Session())[0].key, "1")
             clock[0] = 200.0 + home._MIXES_TTL_SEC + 1
-            self.assertEqual(home.mixes(user, object())[0].key, "2")
+            self.assertEqual(home.mixes(user, Session())[0].key, "2")
 
         self.assertEqual(calls, 2)
 
@@ -257,7 +258,7 @@ class MixesSingleFlightTests(unittest.TestCase):
                 home._mixes_cache.cache[(_owner(index), frozenset())] = (now - 256 + index, [])
 
         with patch.object(home, "_build_mixes", return_value=[]):
-            home.mixes(_fake_user(999), object())
+            home.mixes(_fake_user(999), Session())
 
         with home._mixes_cache.lock:
             self.assertEqual(len(home._mixes_cache.cache), home._MIXES_CACHE_MAX)
@@ -272,7 +273,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
 
     def test_mix_database_reads_finish_on_caller_thread_before_provider_fanout(self) -> None:
         caller_thread = threading.get_ident()
-        user, db = _fake_user(7), object()
+        user, db = _fake_user(7), Session()
         reads: list[str] = []
         started: list[str] = []
         started_lock = threading.Lock()
@@ -370,7 +371,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
             ThreadPoolExecutor(max_workers=1) as caller,
         ):
-            pending = caller.submit(home.because_you_listened, _fake_user(7), object())
+            pending = caller.submit(home.because_you_listened, _fake_user(7), Session())
             try:
                 started.wait(timeout=3)  # All three rails are in flight at once.
                 for _name, artist_id in reversed(artists):
@@ -407,7 +408,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "related_artists_tracks", side_effect=related),
         ):
             with self.assertRaises(HTTPException) as caught:
-                home.because_you_listened(_fake_user(7), object())
+                home.because_you_listened(_fake_user(7), Session())
 
         self.assertCountEqual(calls, ["1", "2", "3"])
         self.assertEqual(caught.exception.status_code, 500)
@@ -429,13 +430,13 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
         ):
             user = _fake_user(7)
             with self.assertRaises(HTTPException) as caught:
-                home.mixes(user, object())
+                home.mixes(user, Session())
             self.assertEqual(caught.exception.status_code, 500)
             self.assertIn("Deezer track mix failed", caught.exception.detail)
             self.assertFalse(cache.cache)
             self.assertFalse(cache.inflight)
-            self.assertEqual(home.mixes(user, object()), success)
-            self.assertEqual(home.mixes(user, object()), success)
+            self.assertEqual(home.mixes(user, Session()), success)
+            self.assertEqual(home.mixes(user, Session()), success)
         self.assertEqual(build.call_count, 2)
 
     def test_signed_out_personalization_does_not_read_database_seeds(self) -> None:
@@ -447,8 +448,8 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "mood_tracks", return_value=[]) as mood,
             patch.object(home, "_chart_tracks", return_value=[]) as chart,
         ):
-            self.assertEqual(home.because_you_listened(None, object()), [])
-            self.assertEqual(home._build_mixes(None, object(), hidden_artist_ids=frozenset()), [])
+            self.assertEqual(home.because_you_listened(None, Session()), [])
+            self.assertEqual(home._build_mixes(None, Session(), hidden_artist_ids=frozenset()), [])
         seeds.assert_not_called()
         artists.assert_not_called()
         weekly.assert_not_called()
@@ -466,7 +467,7 @@ class PersonalizedDiscoveryConcurrencyTests(unittest.TestCase):
             patch.object(home, "_user_top_artists", return_value=[]),
             patch.object(home.deezer_discovery, "related_artists_tracks") as related,
         ):
-            self.assertEqual(home.because_you_listened(_fake_user(7), object()), [])
+            self.assertEqual(home.because_you_listened(_fake_user(7), Session()), [])
         related.assert_not_called()
 
 

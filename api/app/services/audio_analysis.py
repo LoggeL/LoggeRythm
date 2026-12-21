@@ -53,7 +53,7 @@ class AudioAnalysisUnavailableError(AudioAnalysisError):
     """Raised when ``ffmpeg`` is not installed on the server."""
 
 
-def _require_ffmpeg() -> str:
+def require_ffmpeg() -> str:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise AudioAnalysisUnavailableError(
@@ -234,7 +234,7 @@ def analyze_file(
     """Analyze an audio file on disk and return the canonical audio-meta dict."""
     if not os.path.isfile(file_path):
         raise AudioAnalysisError(f"Audio file does not exist for track {deezer_id}: {file_path}")
-    ffmpeg = _require_ffmpeg()
+    ffmpeg = require_ffmpeg()
     peaks, duration_sec, intro_end_sec, outro_start_sec = _compute_peaks_and_cues(
         ffmpeg, file_path
     )
@@ -361,8 +361,6 @@ def get_or_analyze(
 
 def schedule_analysis(deezer_id: str, file_path: str, sidecar_path: str) -> None:
     """Queue a single-flight background analysis pass after track materialization."""
-    if not shutil.which("ffmpeg"):
-        return
     with _inflight_lock:
         if deezer_id in _inflight:
             return

@@ -22,12 +22,12 @@ from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user_optional
 from ..db.models import Play, User
-from ..db.session import get_db
+from ..db.session import get_db, release_connection
 from ..schemas.track import Track
 from ..services import deezer_client as dc
 from ..services import deezer_discovery, recommend
 from ..services.discovery import DiscoveryError
-from ..services.hidden_recommendations import filter_tracks, hidden_sets
+from ..services.hidden_recommendations import HiddenSets, filter_tracks, hidden_sets
 from ..services.lastfm_client import LastfmError
 from ..services.track_identity import (
     TrackDescriptor,
@@ -80,20 +80,21 @@ def _deezer_mix(deezer_id: str, artist_id) -> list[dict]:
     pool: list[dict] = []
     seen: set[str] = {str(deezer_id)}
 
-    def add(items: list) -> None:
-        for t in items or []:
+    def add(path: str) -> None:
+        for t in dc._catalog_items(dc._public_get(path), path):
             tid = str(t.get("id", ""))
             if tid and tid not in seen:
                 seen.add(tid)
                 pool.append(t)
 
     if artist_id:
-        add(dc._public_get(f"/artist/{artist_id}/radio").get("data"))
-        related = dc._public_get(f"/artist/{artist_id}/related?limit=6").get("data") or []
+        add(f"/artist/{artist_id}/radio")
+        related_path = f"/artist/{artist_id}/related?limit=6"
+        related = dc._catalog_items(dc._public_get(related_path), related_path)
         for r in related[:6]:
             rid = r.get("id")
             if rid:
-                add(dc._public_get(f"/artist/{rid}/top?limit=5").get("data"))
+                add(f"/artist/{rid}/top?limit=5")
     return dc.normalize_public_tracks(pool)
 
 
@@ -107,19 +108,15 @@ def _genre_charts(album_id) -> list[dict]:
     if not album_id:
         return []
     album = dc._public_get(f"/album/{album_id}")
-    genre_ids = [
-        g.get("id")
-        for g in ((album.get("genres") or {}).get("data") or [])
-        if g.get("id")
-    ]
+    genre_ids = [genre["id"] for genre in dc._album_genres(album, str(album_id))]
     if not genre_ids and album.get("genre_id", -1) not in (None, -1):
         genre_ids = [album["genre_id"]]
 
     raw: list[dict] = []
     seen: set[str] = set()
     for gid in genre_ids[:3]:
-        items = dc._public_get(f"/chart/{gid}/tracks?limit=30").get("data") or []
-        for t in items:
+        path = f"/chart/{gid}/tracks?limit=30"
+        for t in dc._catalog_items(dc._public_get(path), path):
             tid = str(t.get("id", ""))
             if tid and tid not in seen:
                 seen.add(tid)
@@ -230,6 +227,22 @@ def _radio(deezer_id: str) -> list[dict]:
     return _diversify(pool)
 
 
+def _load_hidden(db: Session, user: User) -> HiddenSets:
+    hidden = hidden_sets(db, user.id)
+    release_connection(db)
+    return hidden
+
+
+def _load_recent_and_hidden(db: Session, user: User) -> tuple[list[str], HiddenSets]:
+    """The ids played in the last 7 days and the listener's hidden sets."""
+    recent_ids = db.scalars(
+        select(Play.deezer_id)
+        .where(Play.user_id == user.id, Play.played_at >= datetime.utcnow() - timedelta(days=7))
+        .distinct()
+    ).all()
+    return list(recent_ids), _load_hidden(db, user)
+
+
 @router.get("/radio/{deezer_id}", response_model=list[Track])
 async def radio(
     deezer_id: str,
@@ -237,7 +250,7 @@ async def radio(
     db: Session = Depends(get_db),
 ) -> list[dict]:
     """Song radio; signed-in listeners never get their hidden tracks/artists."""
-    hidden = hidden_sets(db, user.id) if user is not None else None
+    hidden = await run_in_threadpool(_load_hidden, db, user) if user is not None else None
     try:
         tracks = await run_in_threadpool(_radio, deezer_id)
     except (dc.DeezerClientError, LastfmError, DiscoveryError) as e:
@@ -336,14 +349,8 @@ async def seeded_radio(
     exclude_ids: set[str] = {tid.strip() for tid in body.exclude_ids if tid and tid.strip()}
     hidden = None
     if user is not None:
-        cutoff_7d = datetime.utcnow() - timedelta(days=7)
-        recent_ids = db.scalars(
-            select(Play.deezer_id)
-            .where(Play.user_id == user.id, Play.played_at >= cutoff_7d)
-            .distinct()
-        ).all()
+        recent_ids, hidden = await run_in_threadpool(_load_recent_and_hidden, db, user)
         exclude_ids.update(recent_ids)
-        hidden = hidden_sets(db, user.id)
         exclude_ids.update(hidden.track_ids)
 
     try:

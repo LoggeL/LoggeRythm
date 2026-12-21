@@ -309,9 +309,10 @@ def remove_deduped_like(
     user_id: int,
     deezer_id: str,
     *,
-    resolve_track: Callable[[str], dict] = dc.track_public,
+    resolve_track: Callable[[str], dict] | None = None,
 ) -> int:
     """Unlike a track by its Deezer ID or any alternate release of the same recording."""
+    track_resolver = dc.track_public if resolve_track is None else resolve_track
     direct = db.scalars(
         select(Like).where(Like.user_id == user_id, Like.deezer_id == deezer_id)
     ).all()
@@ -332,7 +333,7 @@ def remove_deduped_like(
         return 0
 
     try:
-        meta = resolve_track(deezer_id)
+        meta = track_resolver(deezer_id)
     except dc.TrackUnavailable:
         return 0
 
@@ -387,8 +388,8 @@ def likes_contains_deduped(
     user_id: int,
     wanted_ids: list[str],
     *,
-    resolve_isrc: Callable[[str], str] = dc.track_isrc,
-    resolve_track: Callable[[str], dict] = dc.track_public,
+    resolve_isrc: Callable[[str], str] | None = None,
+    resolve_track: Callable[[str], dict] | None = None,
 ) -> dict[str, bool]:
     """Return ``{id: bool}`` matching direct IDs and alternate releases of liked recordings."""
     if not wanted_ids:
@@ -404,6 +405,9 @@ def likes_contains_deduped(
     }
     like_descs = [like_descriptor(row) for row in user_likes]
     has_isrc_less_likes = any(not desc.isrc for desc in like_descs)
+
+    isrc_resolver = dc.track_isrc if resolve_isrc is None else resolve_isrc
+    track_resolver = dc.track_public if resolve_track is None else resolve_track
 
     result: dict[str, bool] = {}
     unresolved: list[str] = []
@@ -424,7 +428,7 @@ def likes_contains_deduped(
 
     def lookup_isrc(tid: str) -> tuple[str, str | None]:
         try:
-            return tid, normalize_isrc(resolve_isrc(tid))
+            return tid, normalize_isrc(isrc_resolver(tid))
         except dc.TrackUnavailable:
             return tid, None
 
@@ -445,7 +449,7 @@ def likes_contains_deduped(
 
     for tid in fallback_candidates:
         try:
-            meta = resolve_track(tid)
+            meta = track_resolver(tid)
         except dc.TrackUnavailable:
             continue
         desc = descriptor_from_mapping(meta)
@@ -522,8 +526,8 @@ def _has_pending_work(db: Session) -> bool:
 def merge_existing_library_duplicates(
     session_factory: Callable[[], Session] = SessionLocal,
     *,
-    resolve_track: Callable[[str], dict] = dc.track_public,
-    resolve_record_type: Callable[[str], str] = dc.album_record_type,
+    resolve_track: Callable[[str], dict] | None = None,
+    resolve_record_type: Callable[[str], str] | None = None,
     stop_event: threading.Event | None = None,
 ) -> DeduplicationReport:
     """Backfill ISRCs on existing likes/playlist tracks and merge duplicate likes.
@@ -532,6 +536,10 @@ def merge_existing_library_duplicates(
     ``compile``, tiebreak by highest Deezer popularity ``rank``, preserving the
     most recent ``created_at`` timestamp across the merged rows.
     """
+    if resolve_track is None:
+        resolve_track = dc.track_public
+    if resolve_record_type is None:
+        resolve_record_type = dc.album_record_type
     report = DeduplicationReport()
     with _merge_lock:
         with session_factory() as db:

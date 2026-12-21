@@ -71,6 +71,7 @@ from .routers import (
     stream,
 )
 from .services import (
+    audio_analysis,
     cover_repair,
     deezer_client,
     import_jobs,
@@ -289,12 +290,13 @@ _PORTABLE_INDEX_MIGRATIONS = (
     *(
         index
         for index in PlaylistTrack.__table__.indexes
-        if index.name == "ix_playlist_tracks_added_by_user_id"
+        if index.name
+        in {"ix_playlist_tracks_added_by_user_id", "ix_playlist_tracks_deezer_id"}
     ),
     *(
         index
         for index in Like.__table__.indexes
-        if index.name in {"ix_likes_user_isrc", "uq_like_user_isrc"}
+        if index.name in {"ix_likes_user_isrc", "uq_like_user_isrc", "ix_likes_deezer_id"}
     ),
     *(
         index
@@ -512,6 +514,7 @@ def _startup() -> None:
     import threading
 
     validate_runtime_config()
+    audio_analysis.require_ffmpeg()  # loudness, exports and DJ transitions need it
     init_db()
     _run_column_migrations()
     _run_data_migrations()

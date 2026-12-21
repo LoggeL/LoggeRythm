@@ -11,6 +11,8 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from sqlalchemy.orm import Session
+
 from app.routers import home
 
 
@@ -33,7 +35,7 @@ class WeeklyMixDrawTests(unittest.TestCase):
             patch.object(home.deezer_discovery, "track_mix_pool", return_value=pool),
             patch.object(home, "_dedupe", side_effect=lambda tracks: list(tracks)),
         ):
-            shelves = home._build_mixes(user, db=None, key="weekly", hidden_artist_ids=frozenset())  # type: ignore[arg-type]
+            shelves = home._build_mixes(user, db=Session(), key="weekly", hidden_artist_ids=frozenset())
         self.assertEqual([shelf.key for shelf in shelves], ["weekly"])
         return [track.id for track in shelves[0].tracks]
 

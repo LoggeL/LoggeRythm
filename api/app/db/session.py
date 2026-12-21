@@ -3,7 +3,7 @@ import sqlite3
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from ..config import DATABASE_URL
@@ -38,12 +38,25 @@ def _register_sqlite_functions(dbapi_connection, _connection_record) -> None:
         )
 
 
-engine = create_engine(DATABASE_URL, connect_args=_connect_args, future=True)
-
 
 def _sqlite_is_file_backed(database: str | None) -> bool:
     return bool(database) and database != ":memory:" and "mode=memory" not in database
 
+
+_url = make_url(DATABASE_URL)
+_SQLITE_FILE_BACKED = _url.get_backend_name() == "sqlite" and _sqlite_is_file_backed(_url.database)
+
+# A request keeps one pooled connection from its first query to its response.
+# FastAPI runs sync endpoints on up to 40 threads (anyio's default limiter),
+# storage bookkeeping opens a second session inside some of them, and async
+# endpoints and daemon threads add their own. SQLAlchemy's default of 15
+# connections is below that, so a few slow Deezer calls made unrelated requests
+# wait up to 30 s for a connection. SQLite connections are only file handles:
+# allow two per worker thread and keep a normal evening's worth open.
+# In-memory databases and other servers keep SQLAlchemy's defaults.
+_pool_args = {"pool_size": 20, "max_overflow": 60} if _SQLITE_FILE_BACKED else {}
+
+engine = create_engine(DATABASE_URL, connect_args=_connect_args, future=True, **_pool_args)
 
 # Production runs on a single SQLite file shared by threadpool request handlers,
 # Connect persistence and daemon threads. The default rollback journal lets one
@@ -52,11 +65,6 @@ def _sqlite_is_file_backed(database: str | None) -> bool:
 # (only an OS crash/power loss can drop the last commits); busy_timeout waits
 # instead of failing with "database is locked" after pysqlite's 5 s default.
 # Bound to the app engine only: test engines (often :memory:) keep their defaults.
-_SQLITE_FILE_BACKED = engine.dialect.name == "sqlite" and _sqlite_is_file_backed(
-    engine.url.database
-)
-
-
 @event.listens_for(engine, "connect")
 def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
     if not isinstance(dbapi_connection, sqlite3.Connection):
@@ -91,6 +99,34 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def release_connection(db: Session) -> None:
+    """Return the request's pooled connection before a slow external call.
+
+    Loaded objects stay usable, and the next query checks a connection out
+    again. That checkout can wait for the pool, so on the event loop call this
+    only when no query follows. Meant for the end of a read-only phase:
+    unsaved changes raise instead of being committed as a side effect.
+    """
+    if db.new or db.dirty or db.deleted:
+        raise RuntimeError("Cannot release a database connection with unsaved changes")
+    db.commit()
+
+
+def begin_read_snapshot(db: Session) -> None:
+    """Let all following reads of this session see one state of the database.
+
+    pysqlite opens a transaction only for writes, so every SELECT sees the
+    newest commit: a play stored between two queries made totals and their
+    breakdown disagree. For read-only requests; closing the session ends it.
+    """
+    connection = db.connection()
+    if connection.dialect.name != "sqlite":
+        raise RuntimeError(f"No read snapshot implemented for {connection.dialect.name}")
+    if connection.connection.driver_connection.in_transaction:
+        raise RuntimeError("Cannot start a read snapshot inside an open transaction")
+    connection.exec_driver_sql("BEGIN")
 
 
 def _ensure_columns() -> None:

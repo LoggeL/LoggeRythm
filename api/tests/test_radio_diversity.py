@@ -153,7 +153,7 @@ class RadioDiversityTests(unittest.TestCase):
                 radio._lastfm_similar("Artist", "Title")
 
     def test_genre_chart_failure_is_not_skipped(self):
-        album = {"genres": {"data": [{"id": 85}]}}
+        album = {"genres": {"data": [{"id": 85, "name": "Alternative"}]}}
         with mock.patch.object(
             radio.dc,
             "_public_get",

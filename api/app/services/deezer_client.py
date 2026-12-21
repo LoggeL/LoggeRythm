@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -73,8 +72,7 @@ logger = logging.getLogger(__name__)
 
 def init_session() -> None:
     """Configure the HTTP session locally. Provider health is checked separately."""
-    # Fail loud: an empty ARL means authenticated calls will silently break
-    # later (the legacy fallback warns-and-continues). Surface it here instead.
+    # Fail loud: with an empty ARL every authenticated call would break later.
     if not DEEZER_ARL.strip():
         raise RuntimeError(
             "DEEZER_ARL is empty — check api/.env (a UTF-8 BOM on the first line "
@@ -88,7 +86,7 @@ def init_session() -> None:
         deezer.install_session(None, DEEZER_QUALITY)
         logger.error("Deezer disabled: %s Re-enter the ARL in admin settings.", exc)
         return
-    deezer.init_deezer_session(quality=DEEZER_QUALITY, arl=value)
+    deezer.init_deezer_session(value, quality=DEEZER_QUALITY)
 
 
 def replace_arl(value: str) -> None:
@@ -205,24 +203,6 @@ def _extra_track_fields(item: dict) -> dict:
     return {
         "bpm": bpm,
         "explicit": explicit,
-    }
-
-
-def normalize_search_item(item: dict) -> dict:
-    """Map a legacy ``deezer_search`` item (img_url/...) to the Track shape."""
-    return {
-        "id": str(item.get("id", "")),
-        "title": item.get("title", "") or "",
-        "artist": item.get("artist", "") or "",
-        "artist_id": item.get("artist_id", "") or "",
-        "album": item.get("album", "") or "",
-        "album_id": item.get("album_id", "") or "",
-        "cover": item.get("img_url", "") or "",
-        "duration_sec": int(item.get("duration", 0) or 0),
-        "preview_url": item.get("preview_url") or None,
-        "isrc": normalize_isrc(item.get("isrc")),
-        **_loudness_fields(item),
-        **_extra_track_fields(item),
     }
 
 
@@ -422,52 +402,6 @@ def normalize_album_summary(a: dict) -> dict:
         "artist": artist.get("name", "") or "",
         "cover": a.get("cover_medium") or a.get("cover_big") or a.get("cover", "") or "",
         "release_date": a.get("release_date") or "",
-    }
-
-
-# --- authenticated operations (private gw / decryption) -------------------
-def search_tracks(query: str) -> list[dict]:
-    try:
-        items = deezer.deezer_search(query, deezer.TYPE_TRACK)
-    except deezer.Deezer403Exception as e:
-        raise AuthExpired(str(e)) from e
-    except deezer.Deezer404Exception as e:
-        raise TrackUnavailable(str(e)) from e
-    except deezer.DeezerApiException as e:
-        raise DeezerClientError(str(e)) from e
-    return [normalize_search_item(i) for i in items]
-
-
-def track_metadata(deezer_id: str) -> dict:
-    """Fetch a single track's metadata (private website gw)."""
-    try:
-        song = deezer.get_song_infos_from_deezer_website(deezer.TYPE_TRACK, deezer_id)
-    except deezer.Deezer403Exception as e:
-        raise AuthExpired(str(e)) from e
-    except deezer.Deezer404Exception as e:
-        raise TrackUnavailable(str(e)) from e
-    except deezer.DeezerApiException as e:
-        raise DeezerClientError(str(e)) from e
-    # The legacy gw returns None (not an exception) for an unknown track or a
-    # dead session — surface that clearly instead of crashing on ``None.get``.
-    if not song:
-        raise TrackUnavailable(
-            f"Deezer returned no metadata for track {deezer_id} "
-            "(unknown track id or expired ARL session)."
-        )
-    return {
-        "id": str(song.get("SNG_ID", deezer_id)),
-        "title": song.get("SNG_TITLE", "") or "",
-        "artist": song.get("ART_NAME", "") or "",
-        "artist_id": str(song.get("ART_ID", "") or ""),
-        "album": song.get("ALB_TITLE", "") or "",
-        "album_id": song.get("ALB_ID", "") or "",
-        "cover": _cover_from_picture(song.get("ALB_PICTURE")),
-        "duration_sec": int(song.get("DURATION", 0) or 0),
-        "preview_url": None,
-        "isrc": normalize_isrc(song.get("ISRC")),
-        **_loudness_fields(song),
-        **_extra_track_fields(song),
     }
 
 
@@ -1351,7 +1285,7 @@ def charts() -> list[dict]:
 
 def _load_charts() -> list[dict]:
     data = _public_get("/chart")
-    tracks = (data.get("tracks") or {}).get("data") or []
+    tracks = _catalog_items(data.get("tracks"), "/chart")
     return dedupe_public_tracks(normalize_public_tracks(tracks, enrich_missing_details=False), fetch_record_types=False)
 
 
@@ -1361,9 +1295,8 @@ def genres() -> list[dict]:
 
 def _load_genres() -> list[dict]:
     data = _public_get("/genre")
-    items = data.get("data") or []
     out = []
-    for g in items:
+    for g in _catalog_items(data, "/genre"):
         gid = str(g.get("id", ""))
         if gid == "0":  # "All" pseudo-genre
             continue
@@ -1582,8 +1515,9 @@ def genre_detail(genre_id: str, *, enrich: bool = True) -> dict:
 # the release-radar fan-out (one call per followed/top artist) doesn't hammer
 # the public API on every home-page load.
 _ARTIST_ALBUMS_TTL_SEC = 24 * 3600
-_artist_albums_cache: dict[str, tuple[float, list[dict]]] = {}
-_artist_albums_lock = threading.Lock()
+_artist_albums_flights = SingleFlightTtlCache[str, list[dict]](
+    ttl_seconds=_ARTIST_ALBUMS_TTL_SEC, max_entries=4096, max_inflight=16,
+)
 
 
 def artist_albums(artist_id: str, *, refresh: bool = False) -> list[dict]:
@@ -1592,20 +1526,11 @@ def artist_albums(artist_id: str, *, refresh: bool = False) -> list[dict]:
     ``refresh=True`` bypasses a cached value and replaces it with a fresh
     response. Release Radar uses this only for an explicit user refresh.
     """
-    now = time.monotonic()
-    with _artist_albums_lock:
-        hit = _artist_albums_cache.get(artist_id)
-        if (
-            not refresh
-            and hit is not None
-            and now - hit[0] < _ARTIST_ALBUMS_TTL_SEC
-        ):
-            return hit[1]
-    data = _public_get(f"/artist/{artist_id}/albums?limit=50")
-    albums = [normalize_album_summary(a) for a in (data.get("data") or [])]
-    with _artist_albums_lock:
-        _artist_albums_cache[artist_id] = (now, albums)
-    return albums
+    def load() -> list[dict]:
+        path = f"/artist/{artist_id}/albums?limit=50"
+        return [normalize_album_summary(a) for a in _catalog_items(_public_get(path), path)]
+
+    return _artist_albums_flights.get(artist_id, load, refresh=refresh)
 
 
 def related_artists(artist_id: str) -> list[dict]:
@@ -1689,7 +1614,7 @@ def album_detail(album_id: str, *, track_limit: int | None = None, enrich: bool 
             str(data["record_type"]).strip().lower(),
         )
     artist = data.get("artist") or {}
-    tracks = (data.get("tracks") or {}).get("data") or []
+    tracks = _catalog_items(data.get("tracks"), f"/album/{album_id}")
     if track_limit is not None:
         tracks = tracks[:track_limit]
     norm_tracks = []

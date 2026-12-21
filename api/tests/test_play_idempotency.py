@@ -16,13 +16,13 @@ from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 from sqlalchemy.schema import CreateColumn, CreateIndex
 
+from support import create_schema, memory_engine
 from app import main
 from app.auth import get_current_user
 from app.db.models import Play, User
-from app.db.session import Base, get_db
+from app.db.session import get_db
 from app.routers import stats
 from app.schemas.track import Track
 from app.services import cover_repair
@@ -108,13 +108,7 @@ class PlayIdempotencyApiTests(unittest.TestCase):
         lookups = patch.object(cover_repair, "repair_covers", autospec=True)
         lookups.start()
         self.addCleanup(lookups.stop)
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.db = Session(self.engine)
         self.first_user = self._add_user("first@example.test")
         self.second_user = self._add_user("second@example.test")
@@ -261,7 +255,7 @@ class PlayIdempotencyConcurrencyTests(unittest.TestCase):
                 connect_args={"check_same_thread": False, "timeout": 10},
                 future=True,
             )
-            Base.metadata.create_all(engine)
+            create_schema(engine)
             with Session(engine) as setup:
                 user = User(
                     email="race@example.test",

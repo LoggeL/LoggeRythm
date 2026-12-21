@@ -10,7 +10,15 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from ..auth import clear_session_cookie, get_current_user, has_password, hash_password
+from ..auth import (
+    clear_session_cookie,
+    create_token,
+    get_current_user,
+    has_password,
+    hash_password,
+    revoke_sessions,
+    set_session_cookie,
+)
 from ..config import STORAGE_DIR
 from ..db.models import (
     FollowedArtist,
@@ -50,7 +58,7 @@ from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services import private_session as private_session_service
 from ..services import prompt_mix as prompt_mix_service
-from ..uploads import image_extension, save_image_upload
+from ..uploads import image_extension, remove_uploads, save_image_upload
 from .playlists import build_playlist_summaries
 
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -180,13 +188,7 @@ def _playback_settings(user: User) -> PlaybackSettings:
 
 
 def _remove_avatar_files(user_id: int, keep_path: str | None = None) -> None:
-    for f in glob.glob(os.path.join(_AVATARS_DIR, f"{user_id}.*")):
-        if keep_path is not None and os.path.abspath(f) == os.path.abspath(keep_path):
-            continue
-        try:
-            os.remove(f)
-        except OSError:
-            pass
+    remove_uploads(_AVATARS_DIR, str(user_id), keep_path)
 
 
 @router.put("/me/avatar", response_model=UserOut)
@@ -209,6 +211,7 @@ def set_avatar(
 @router.patch("/me", response_model=UserOut)
 def update_me(
     body: MeUpdate,
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserOut:
@@ -226,8 +229,18 @@ def update_me(
         user.email = normalized_email
     if body.password:
         user.password_hash = hash_password(body.password)
+        # Whoever still holds an older session must not outlive the new password.
+        revoke_sessions(user)
     db.commit()
     db.refresh(user)
+    if body.password:
+        connect_hub.hub.evict_user(
+            user.id,
+            close_reason="Sessions revoked",
+            command_error="The account's sessions were revoked by a password change",
+        )
+        # The client that changed the password stays signed in.
+        set_session_cookie(response, create_token(user.id))
     return _user_out(user)
 
 
@@ -355,6 +368,23 @@ def purge_user_account(db: Session, user: User) -> None:
         .values(used_by=None)
     )
     db.delete(user)
+    db.flush()
+    # Before the commit: if an image cannot be deleted, the error must mean
+    # "account still there, try again", not a half-deleted account whose image
+    # the next user with this id would inherit.
+    failures: list[RuntimeError] = []
+    for remove, owner_id in (
+        *((_remove_playlist_cover_files, pid) for pid, _rev in playlist_revs),
+        (_remove_avatar_files, user_id),
+    ):
+        try:
+            remove(owner_id)
+        except RuntimeError as exc:
+            failures.append(exc)
+    if failures:
+        raise ExceptionGroup(
+            f"Account {user_id} was not deleted: its images could not be removed", failures
+        )
     db.commit()
 
     # Evict live in-memory state after commit so no zombie WS/SSE state lingers.
@@ -372,16 +402,10 @@ def purge_user_account(db: Session, user: User) -> None:
         party_bus.publish(code, terminal_frame)
     for pid, next_rev in playlist_revs:
         playlist_bus.publish_deleted(pid, next_rev)
-        _remove_playlist_cover_files(pid)
-    _remove_avatar_files(user_id)
 
 
 def _remove_playlist_cover_files(playlist_id: int) -> None:
-    for f in glob.glob(os.path.join(STORAGE_DIR, "covers", f"{playlist_id}.*")):
-        try:
-            os.remove(f)
-        except OSError:
-            pass
+    remove_uploads(os.path.join(STORAGE_DIR, "covers"), str(playlist_id))
 
 
 @router.get("/me/settings", response_model=PlaybackSettings)

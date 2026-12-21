@@ -4,9 +4,10 @@ import uuid
 from unittest.mock import patch
 
 from fastapi import HTTPException, Response
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from support import memory_engine
 from app.db.models import (
     DiagnosticEvent,
     FollowedArtist,
@@ -26,16 +27,12 @@ from app.db.models import (
     User,
     WrappedSnapshot,
 )
-from app.db.session import Base
 from app.routers import profile
 
 
 class AccountDeletionTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine("sqlite+pysqlite:///:memory:", future=True)
-        with self.engine.connect() as connection:
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine(foreign_keys=True)
         self.db = Session(self.engine)
 
     def tearDown(self) -> None:

@@ -241,10 +241,12 @@ def _load_ready_manifest(track_id: str) -> dict[str, Any] | None:
     if manifest.get("version") != KARAOKE_VERSION:
         return None
 
-    audio_path = storage.existing_audio_path(track_id)
+    # The stems belong to the quality they were separated from. Another quality
+    # stored later is the same recording and must not discard them.
+    stored_paths = storage.existing_audio_paths(track_id)
     stored_binding = manifest.get("source_binding")
-    if audio_path is not None and isinstance(stored_binding, dict):
-        if stored_binding != _binding(audio_path):
+    if stored_paths and isinstance(stored_binding, dict):
+        if all(stored_binding != _binding(path) for path in stored_paths):
             return None
 
     # A valid manifest must have every companion artifact present and non-empty.

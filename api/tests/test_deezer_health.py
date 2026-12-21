@@ -100,6 +100,24 @@ class DeezerHealthRouteTests(unittest.TestCase):
         app.include_router(browse.router)
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
+        browse._health_checks.discard_where(lambda _key: True)
+        self.addCleanup(browse._health_checks.discard_where, lambda _key: True)
+
+    def test_repeated_checks_ask_deezer_once_until_the_session_changes(self):
+        with patch.object(dc, "health", return_value=True) as health:
+            for _ in range(5):
+                self.assertEqual(self.client.get("/api/health/deezer").status_code, 200)
+            health.assert_called_once()
+            with patch.object(deezer, "session", object()):
+                self.client.get("/api/health/deezer")
+            self.assertEqual(health.call_count, 2)
+
+    def test_failures_are_never_cached_and_recovery_shows_at_once(self):
+        answers = [dc.DeezerClientError("down"), dc.DeezerClientError("still down"), True]
+        with patch.object(dc, "health", side_effect=answers) as health:
+            statuses = [self.client.get("/api/health/deezer").status_code for _ in range(4)]
+        self.assertEqual(statuses, [500, 500, 200, 200])
+        self.assertEqual(health.call_count, 3)
 
     def test_success_preserves_health_response_shape(self):
         with patch.object(dc, "health", return_value=True):

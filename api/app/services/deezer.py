@@ -5,28 +5,20 @@ import logging
 import math
 import threading
 import time
-from typing import Optional, Sequence
 
 from Crypto.Hash import MD5
-from Crypto.Cipher import AES, Blowfish
+from Crypto.Cipher import Blowfish
 import struct
-import urllib.parse
 import html.parser
 import requests
 from binascii import a2b_hex, b2a_hex
-import os
 
-# env
-from dotenv import load_dotenv
 from .deezer_rate_limit import DeezerRateLimiter, RateLimited, parse_retry_after
-
-load_dotenv()
 
 # BEGIN TYPES
 TYPE_TRACK = "track"
 TYPE_ALBUM = "album"
 TYPE_PLAYLIST = "playlist"
-TYPE_ALBUM_TRACK = "album_track"  # used for listing songs of an album
 # END TYPES
 
 session = None
@@ -158,21 +150,6 @@ def set_song_quality(quality_config: str, web_sound_quality: dict):
         sound_format = "MP3_128"
 
 
-def get_file_extension() -> str:
-    return "flac" if sound_format == "FLAC" else "mp3"
-
-
-def get_deezer_arl() -> str:
-    try:
-        from src.services.app_config import get_config_value
-        configured = get_config_value("deezer_arl")
-        if configured:
-            return configured
-    except Exception as e:
-        print(f"WARNING: Could not read configured Deezer ARL: {e}")
-    return os.getenv("DEEZER_ARL", "")
-
-
 def create_session(arl: str, proxy_server: str = "") -> requests.Session:
     header = {
         "Pragma": "no-cache",
@@ -213,10 +190,12 @@ def install_session(client: requests.Session | None, quality: str) -> None:
         _pending_quality = quality
 
 
-def init_deezer_session(proxy_server: str = "", quality: str = "mp3", arl: str | None = None):
+def init_deezer_session(arl: str, *, proxy_server: str = "", quality: str = "mp3") -> None:
     # No provider request on the API startup path. The first cold request validates
     # the account under _quality_lock. On failure it stays pending and raises.
-    install_session(create_session(arl or get_deezer_arl(), proxy_server), quality)
+    if not arl.strip():
+        raise ValueError("Cannot create a Deezer session: the ARL is empty")
+    install_session(create_session(arl, proxy_server), quality)
 
 
 def _initialize_account_quality() -> None:
@@ -319,29 +298,6 @@ def md5hex(data):
     return b2a_hex(h.digest())
 
 
-def hexaescrypt(data, key):
-    """returns hex string of aes encrypted data"""
-    c = AES.new(key.encode(), AES.MODE_ECB)
-    return b2a_hex(c.encrypt(data))
-
-
-def genurlkey(songid, md5origin, mediaver=4, fmt=1):
-    """Calculate the deezer download url given the songid, origin and media+format"""
-    data_concat = b"\xa4".join(
-        _
-        for _ in [
-            md5origin.encode(),
-            str(fmt).encode(),
-            str(songid).encode(),
-            str(mediaver).encode(),
-        ]
-    )
-    data = b"\xa4".join([md5hex(data_concat), data_concat]) + b"\xa4"
-    if len(data) % 16 != 0:
-        data += b"\0" * (16 - len(data) % 16)
-    return hexaescrypt(data, "jo6aey6haid2Teih")
-
-
 def calcbfkey(songid):
     """Calculate the Blowfish decrypt key for a given songid"""
     key = b"g4el58wc0zvf9na1"
@@ -395,59 +351,58 @@ def decryptfile(fh, key, fo, on_progress=None):
     return written
 
 
-def _int_or_zero(raw) -> int:
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
+def _tag_text(song: dict, key: str, *, album: bool = False) -> str:
+    """The text of one ID3 field; "" when Deezer has no value for it.
+
+    A value of an unexpected type is a provider or parser error. It is logged
+    and left out: one unreadable tag is no reason to refuse to play the track.
+    """
+    source = (song.get("_ALBUM_DATA") or song) if album else song
+    value = source.get(key)
+    if value is None:
+        return ""
+    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+        return str(value)
+    logger.error(
+        "Track %s: Deezer sent an unreadable %s for the ID3 tag: %r",
+        song.get("SNG_ID"), key, value,
+    )
+    return ""
+
+
+def _track_number_byte(song: dict) -> int:
+    """ID3v1.1 stores the track number in one byte; 0 means unknown."""
+    text = _tag_text(song, "TRACK_NUMBER")
+    if not text:
         return 0
+    if not text.isdigit():
+        logger.error("Track %s: invalid TRACK_NUMBER %r", song.get("SNG_ID"), text)
+        return 0
+    number = int(text)
+    return number if number <= 255 else 0
 
 
 def writeid3v1_1(fo, song):
-
-    # Bugfix changed song["SNG_TITLE... to song.get("SNG_TITLE... to avoid 'key-error' in case the key does not exist
-    def song_get(song, key):
-        try:
-            return song.get(key).encode("utf-8")
-        except:
-            return b""
-
-    def album_get(key):
-        try:
-            return ((song.get("_ALBUM_DATA") or song).get(key) or "").encode("utf-8")
-        except:
-            return b""
-
     # what struct.pack expects
     # B => int
     # s => bytes
     data = struct.pack(
         "3s" "30s" "30s" "30s" "4s" "28sB" "B" "B",
         b"TAG",  # header
-        song_get(song, "SNG_TITLE"),  # title
-        song_get(song, "ART_NAME"),  # artist
-        song_get(song, "ALB_TITLE"),  # album
-        album_get("PHYSICAL_RELEASE_DATE"),  # year
-        album_get("LABEL_NAME"),
+        _tag_text(song, "SNG_TITLE").encode("utf-8"),  # title
+        _tag_text(song, "ART_NAME").encode("utf-8"),  # artist
+        _tag_text(song, "ALB_TITLE").encode("utf-8"),  # album
+        _tag_text(song, "PHYSICAL_RELEASE_DATE", album=True).encode("utf-8"),  # year
+        _tag_text(song, "LABEL_NAME", album=True).encode("utf-8"),
         0,  # comment
-        _int_or_zero(song_get(song, "TRACK_NUMBER")),  # tracknum
+        _track_number_byte(song),  # tracknum
         255,  # genre
     )
 
     fo.write(data)
 
 
-def downloadpicture(pic_idid):
-    resp = _active_session().get(get_picture_link(pic_idid), timeout=REQUEST_TIMEOUT)
-    return resp.content
-
-
-def get_picture_link(pic_idid):
-    setting_domain_img = "https://e-cdns-images.dzcdn.net/images"
-    url = setting_domain_img + "/cover/" + pic_idid + "/1200x1200.jpg"
-    return url
-
-
-def writeid3v2(fo, song, *, embed_cover: bool = False):
+def writeid3v2(fo, song):
 
     def make28bit(x):
         return (
@@ -460,81 +415,46 @@ def writeid3v2(fo, song, *, embed_cover: bool = False):
     def maketag(tag, content):
         return struct.pack(">4sLH", tag.encode("ascii"), len(content), 0) + content
 
-    def album_get(key):
-        try:
-            return (song.get("_ALBUM_DATA") or song).get(key) or ""
-        except:
-            # raise
-            return ""
-
-    def song_get(song, key):
-        try:
-            return song[key]
-        except:
-            # raise
-            return ""
-
     def makeutf8(txt):
-        # return b"\x03" + txt.encode('utf-8')
         return "\x03{}".format(txt).encode()
 
-    def makepic(data):
-        imgframe = (
-            b"\x00",  # text encoding
-            b"image/jpeg",
-            b"\0",  # mime type
-            b"\x03",  # picture type: 'Cover (front)'
-            b""[:64],
-            b"\0",  # description
-            data,
-        )
-
-        return b"".join(imgframe)
-
     # get Data as DDMM
-    try:
-        phyDate_YYYYMMDD = album_get("PHYSICAL_RELEASE_DATE").split("-")  #'2008-11-21'
-        phyDate_DDMM = phyDate_YYYYMMDD[2] + phyDate_YYYYMMDD[1]
-    except:
-        phyDate_DDMM = ""
+    physical_release = _tag_text(song, "PHYSICAL_RELEASE_DATE", album=True)  # '2008-11-21'
+    date_parts = physical_release.split("-")
+    phyDate_DDMM = date_parts[2] + date_parts[1] if len(date_parts) >= 3 else ""
 
-    # get size of first item in the list that is not 0
-    try:
-        FileSize = [
-            song_get(song, i)
-            for i in (
-                "FILESIZE_AAC_64",
-                "FILESIZE_MP3_320",
-                "FILESIZE_MP3_256",
-                "FILESIZE_MP3_64",
-                "FILESIZE",
-            )
-            if song_get(song, i)
-        ][0]
-    except:
-        FileSize = 0
+    # The first size Deezer knows, else 0.
+    sizes = (
+        song.get(key)
+        for key in (
+            "FILESIZE_AAC_64",
+            "FILESIZE_MP3_320",
+            "FILESIZE_MP3_256",
+            "FILESIZE_MP3_64",
+            "FILESIZE",
+        )
+    )
+    FileSize = next((size for size in sizes if size), 0)
 
     track = ""
-    try:
-        track = "%02s" % song["TRACK_NUMBER"]
-        track += "/%02s" % album_get("TRACKS")
-    except:
-        pass
+    track_number = _tag_text(song, "TRACK_NUMBER")
+    if track_number:
+        track = "%2s/%2s" % (track_number, _tag_text(song, "TRACKS", album=True))
 
     # http://id3.org/id3v2.3.0#Attached_picture
     id3 = [
         maketag("TRCK", makeutf8(track)),
         maketag("TLEN", makeutf8(str(int(song["DURATION"]) * 1000))),
-        maketag("TORY", makeutf8(str(album_get("PHYSICAL_RELEASE_DATE")[:4]))),
-        maketag("TYER", makeutf8(str(album_get("DIGITAL_RELEASE_DATE")[:4]))),
-        maketag("TDAT", makeutf8(str(phyDate_DDMM))),
-        maketag("TPUB", makeutf8(album_get("LABEL_NAME"))),
+        maketag("TORY", makeutf8(physical_release[:4])),
+        maketag("TYER", makeutf8(_tag_text(song, "DIGITAL_RELEASE_DATE", album=True)[:4])),
+        maketag("TDAT", makeutf8(phyDate_DDMM)),
+        maketag("TPUB", makeutf8(_tag_text(song, "LABEL_NAME", album=True))),
         maketag("TSIZ", makeutf8(str(FileSize))),
         maketag("TFLT", makeutf8("MPG/3")),
     ]
     id3.extend(
         [
-            maketag(ID_id3_frame, makeutf8(song_get(song, ID_song)))
+            maketag(ID_id3_frame, makeutf8(_tag_text(song, ID_song)))
             for (ID_id3_frame, ID_song) in (
                 ("TALB", "ALB_TITLE"),
                 ("TPE1", "ART_NAME"),
@@ -545,12 +465,6 @@ def writeid3v2(fo, song, *, embed_cover: bool = False):
             )
         ]
     )
-
-    if embed_cover and song.get("ALB_PICTURE"):
-        try:
-            id3.append(maketag("APIC", makepic(downloadpicture(song["ALB_PICTURE"]))))
-        except Exception as e:
-            print("ERROR: no album cover?", e)
 
     id3data = b"".join(id3)
 
@@ -725,7 +639,6 @@ def _fetch_to_file(
     fmt: str,
     output_file: str,
     *,
-    embed_cover: bool = False,
     progress=None,
 ) -> None:
     """Stream + decrypt one CDN URL to disk, then verify it isn't truncated.
@@ -766,7 +679,7 @@ def _fetch_to_file(
 
         with open(output_file, "w+b") as fo:
             if not is_flac:
-                writeid3v2(fo, song, embed_cover=embed_cover)
+                writeid3v2(fo, song)
             header_size = fo.tell()
             total = header_size + audio_size + (0 if is_flac else _ID3V1_SIZE)
             on_progress = None
@@ -795,7 +708,6 @@ def download_song(
     output_file: str,
     *,
     fmt_override: str | None = None,
-    embed_cover: bool = False,
     progress=None,
 ) -> str:
     """Download + decrypt a Deezer track to ``output_file`` and return the format used.
@@ -842,7 +754,6 @@ def download_song(
                         cand,
                         fmt,
                         output_file,
-                        embed_cover=embed_cover,
                         progress=progress,
                     )
                 )
@@ -960,115 +871,6 @@ def get_song_infos_from_deezer_website(search_type, id):
             song["_ALBUM_DATA"] = page_data
 
     return songs[0] if search_type == TYPE_TRACK else songs
-
-
-def deezer_search(search, search_type):
-    # search: string (What are you looking for?)
-    # search_type: either one of the constants: TYPE_TRACK|TYPE_ALBUM|TYPE_ALBUM_TRACK (TYPE_PLAYLIST is not supported)
-    # return: list of dicts (keys depend on search_type)
-
-    if search_type not in [TYPE_TRACK, TYPE_ALBUM, TYPE_ALBUM_TRACK]:
-        print("ERROR: search_type is wrong: {}".format(search_type))
-        return []
-    search = urllib.parse.quote_plus(search)
-    if search_type == TYPE_ALBUM_TRACK:
-        resp = get_song_infos_from_deezer_website(TYPE_ALBUM, search)
-    else:
-        try:
-            resp = _active_session().get(
-                "https://api.deezer.com/search/{}?q={}".format(search_type, search),
-                timeout=REQUEST_TIMEOUT,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            resp = data["data"]
-        except (requests.exceptions.RequestException, KeyError) as e:
-            raise DeezerApiException(
-                f"Could not search for track '{search}': {e}"
-            ) from e
-    return_nice = []
-    for item in resp:
-        i = {}
-        if search_type == TYPE_ALBUM:
-            i["id"] = str(item["id"])
-            i["id_type"] = TYPE_ALBUM
-            i["album"] = item["title"]
-            i["album_id"] = item["id"]
-            i["img_url"] = item["cover_small"]
-            i["artist"] = item["artist"]["name"]
-            i["title"] = ""
-            i["preview_url"] = ""
-
-        if search_type == TYPE_TRACK:
-            i["id"] = str(item["id"])
-            i["id_type"] = TYPE_TRACK
-            i["title"] = item["title"]
-            i["img_url"] = item["album"]["cover_small"]
-            i["album"] = item["album"]["title"]
-            i["album_id"] = item["album"]["id"]
-            i["artist"] = item["artist"]["name"]
-            i["preview_url"] = item["preview"]
-
-        if search_type == TYPE_ALBUM_TRACK:
-            i["id"] = str(item["SNG_ID"])
-            i["id_type"] = TYPE_TRACK
-            i["title"] = item["SNG_TITLE"]
-            i["img_url"] = ""  # item['album']['cover_small']
-            i["album"] = item["ALB_TITLE"]
-            i["album_id"] = item["ALB_ID"]
-            i["artist"] = item["ART_NAME"]
-            i["preview_url"] = next(
-                media["HREF"] for media in item["MEDIA"] if media["TYPE"] == "preview"
-            )
-
-        return_nice.append(i)
-    return return_nice
-
-
-def parse_deezer_playlist(playlist_id):
-    # playlist_id: id of the playlist or the url of it
-    # e.g. https://www.deezer.com/de/playlist/6046721604 or 6046721604
-    # return (playlist_name, list of songs) (song is a dict with information about the song)
-    # raises DeezerApiException if something with the Deezer API is broken
-
-    try:
-        playlist_id = re.search(r"\d+", playlist_id).group(0)
-    except AttributeError:
-        raise DeezerApiException(
-            "ERROR: Regex (\\d+) for playlist_id failed. You gave me '{}'".format(
-                playlist_id
-            )
-        )
-
-    url_get_csrf_token = "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token="
-    client = _active_session()
-    req = client.post(url_get_csrf_token, timeout=REQUEST_TIMEOUT)
-    csrf_token = req.json()["results"]["checkForm"]
-
-    url_get_playlist_songs = "https://www.deezer.com/ajax/gw-light.php?method=deezer.pagePlaylist&input=3&api_version=1.0&api_token={}".format(
-        csrf_token
-    )
-    data = {
-        "playlist_id": int(playlist_id),
-        "start": 0,
-        "tab": 0,
-        "header": True,
-        "lang": "de",
-        "nb": 500,
-    }
-    req = client.post(url_get_playlist_songs, json=data, timeout=REQUEST_TIMEOUT)
-    json = req.json()
-
-    if len(json["error"]) > 0:
-        raise DeezerApiException("ERROR: deezer api said {}".format(json["error"]))
-    json_data = json["results"]
-
-    playlist_name = json_data["DATA"]["TITLE"]
-    number_songs = json_data["DATA"]["NB_SONG"]
-    print("Playlist '{}' has {} songs".format(playlist_name, number_songs))
-
-    print("Got {} songs from API".format(json_data["SONGS"]["count"]))
-    return playlist_name, json_data["SONGS"]["data"]
 
 
 _GW_URL = "https://www.deezer.com/ajax/gw-light.php"
@@ -1207,46 +1009,6 @@ def get_playlist_songs(playlist_id: str, nb: int = 100, lang: str = "de") -> lis
                 f"deezer.pagePlaylist for {playlist_id} returned a non-object song at {index}"
             )
     return data
-
-
-def get_deezer_favorites(user_id: str) -> Optional[Sequence[int]]:
-    if not user_id.isnumeric():
-        raise Exception(f"User id '{user_id}' must be numeric")
-    client = _active_session()
-    resp = client.get(
-        f"https://api.deezer.com/user/{user_id}/tracks?limit=10000000000",
-        timeout=REQUEST_TIMEOUT,
-    )
-    assert (
-        resp.status_code == 200
-    ), f"got invalid status asking for favorite song\n{resp.text}s"
-    resp_json = resp.json()
-    if "error" in resp_json.keys():
-        raise Exception(
-            f"Upstream api error getting favorite songs for user {user_id}:\n{resp_json['error']}"
-        )
-    # check is set next
-
-    while "next" in resp_json.keys():
-        resp = client.get(resp_json["next"], timeout=REQUEST_TIMEOUT)
-        assert (
-            resp.status_code == 200
-        ), f"got invalid status asking for favorite song\n{resp.text}s"
-        resp_json_next = resp.json()
-        if "error" in resp_json_next.keys():
-            raise Exception(
-                f"Upstream api error getting favorite songs for user {user_id}:\n{resp_json_next['error']}"
-            )
-        resp_json["data"] += resp_json_next["data"]
-
-        if "next" in resp_json_next.keys():
-            resp_json["next"] = resp_json_next["next"]
-        else:
-            del resp_json["next"]
-
-    print(f"Got {resp_json['total']} favorite songs for user {user_id} from the api")
-    songs = [song["id"] for song in resp_json["data"]]
-    return songs
 
 
 def test_deezer_login():

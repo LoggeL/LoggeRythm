@@ -4,12 +4,11 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import BackgroundTasks
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine
 from app.db.models import Like, Play, User
-from app.db.session import Base
 from app.routers import stats
 from app.schemas.track import Track
 from app.services import cover_repair, deezer_client
@@ -21,13 +20,8 @@ _KEPT = "https://cdn.example.test/kept.jpg"
 
 class CoverRepairTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-        )
+        self.engine = memory_engine()
         self.addCleanup(self.engine.dispose)
-        Base.metadata.create_all(self.engine)
         self.db = Session(self.engine, expire_on_commit=False)
         self.addCleanup(self.db.close)
         self.user = User(email="cover@example.test", password_hash="x", is_approved=True)

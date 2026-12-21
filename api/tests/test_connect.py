@@ -10,13 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.websockets import WebSocketDisconnect
 
+from support import file_engine, use_sessions
 from app.auth import create_token
 from app.db.models import User
-from app.db.session import Base, get_db
 from app.main import app
 from app.routers import connect as connect_router
 from app.services import connect_hub
@@ -75,11 +74,7 @@ class ConnectModeTests(unittest.TestCase):
     def setUp(self) -> None:
         connect_hub.hub.reset_for_tests()
         self.directory = tempfile.TemporaryDirectory()
-        self.engine = create_engine(
-            f"sqlite:///{Path(self.directory.name) / 'connect.db'}",
-            connect_args={"check_same_thread": False},
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = file_engine(Path(self.directory.name) / "connect.db")
         self.session_factory = sessionmaker(
             bind=self.engine, autoflush=False, autocommit=False, expire_on_commit=False
         )
@@ -108,14 +103,7 @@ class ConnectModeTests(unittest.TestCase):
             db.refresh(self.bob)
             db.refresh(self.pending)
 
-        def override_db():
-            s = self.session_factory()
-            try:
-                yield s
-            finally:
-                s.close()
-
-        app.dependency_overrides[get_db] = override_db
+        use_sessions(self, self.session_factory)
         self.session_patch = patch.object(connect_router, "SessionLocal", self.session_factory)
         self.session_patch.start()
         self.client = TestClient(app)
@@ -123,7 +111,6 @@ class ConnectModeTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.client.close()
         self.session_patch.stop()
-        app.dependency_overrides.pop(get_db, None)
         connect_hub.hub.reset_for_tests()
         self.engine.dispose()
         self.directory.cleanup()

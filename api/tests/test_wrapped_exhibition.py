@@ -16,10 +16,10 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine, delete, func, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from support import memory_engine, use_sessions
 from app.auth import create_token
 from app.config import SESSION_COOKIE
 from app.db.models import (
@@ -32,7 +32,6 @@ from app.db.models import (
     User,
     WrappedSnapshot,
 )
-from app.db.session import Base, get_db
 from app.main import app
 from app.openapi_contract import build_schema
 from app.schemas.wrapped_exhibition import EXHIBIT_ORDER, EXHIBITION_REVISION, WrappedExhibition
@@ -92,13 +91,7 @@ class _Base(unittest.TestCase):
     """In-memory SQLite, one approved user, mocked network."""
 
     def setUp(self) -> None:
-        self.engine = create_engine(
-            "sqlite+pysqlite:///:memory:",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
-        Base.metadata.create_all(self.engine)
+        self.engine = memory_engine()
         self.SessionLocal = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         self.db = self.SessionLocal()
         self.user = User(
@@ -160,12 +153,24 @@ class _Base(unittest.TestCase):
 
 
 class FullYearTests(_Base):
-    """A realistic, seeded listening year (~2 700 plays)."""
+    """A realistic, seeded listening year (~2 700 plays), built once: these tests only read it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.year = year = cls()
+        cls.addClassCleanup(year.doCleanups)
+        _Base.setUp(year)
+        cls.addClassCleanup(_Base.tearDown, year)
+        year.rows = seed_year(year.db, year.user.id)
+        year.ex = year.build()
 
     def setUp(self) -> None:
-        super().setUp()
-        self.rows = seed_year(self.db, self.user.id)
-        self.ex = self.build()
+        self.db, self.user = self.year.db, self.year.user
+        self.rows, self.ex = self.year.rows, self.year.ex
+
+    def tearDown(self) -> None:
+        """The shared year is closed with the class."""
 
     def test_every_exhibit_is_available_in_order_and_refs_are_valid(self) -> None:
         ex = self.ex
@@ -904,14 +909,7 @@ class EndpointTests(_Base):
         self.db.commit()
         prev = dict(app.dependency_overrides)
 
-        def override_get_db():
-            db = self.SessionLocal()
-            try:
-                yield db
-            finally:
-                db.close()
-
-        app.dependency_overrides[get_db] = override_get_db
+        use_sessions(self, self.SessionLocal)
         self.addCleanup(lambda: setattr(app, "dependency_overrides", prev))
         self.client = TestClient(app)
         self.headers = {"Cookie": f"{SESSION_COOKIE}={create_token(self.user.id)}"}
@@ -1091,9 +1089,7 @@ class SwatchTests(unittest.TestCase):
 
         from app.services import wrapped_enrichment as enrichment
 
-        engine = create_engine("sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False},
-                               poolclass=StaticPool, future=True)
-        Base.metadata.create_all(engine)
+        engine = memory_engine()
         db = sessionmaker(bind=engine)()
         self.addCleanup(engine.dispose)
         self.addCleanup(db.close)
@@ -1145,14 +1141,15 @@ class PerformanceTests(_Base):
         self.cover_fetch.side_effect = AssertionError("network during a warm build")
         self.picture_fetch.side_effect = AssertionError("network during a warm build")
         self.album_fetch.side_effect = AssertionError("network during a warm build")
-        started = time.perf_counter()
+        # CPU time: waiting for a core on a busy machine says nothing about the build.
+        started = time.process_time()
         body, _ = svc.get_wrapped_exhibition_json(self.db, self.user, 2026, TZ, now=NOW)
-        cold = time.perf_counter() - started
+        cold = time.process_time() - started
         self.assertFalse(json.loads(body)["diagnostics"]["snapshot"]["cache_hit"])
         self.assertLess(cold, 1.5)
-        started = time.perf_counter()
+        started = time.process_time()
         body, _ = svc.get_wrapped_exhibition_json(self.db, self.user, 2026, TZ, now=NOW)
-        hit = time.perf_counter() - started
+        hit = time.process_time() - started
         self.assertTrue(json.loads(body)["diagnostics"]["snapshot"]["cache_hit"])
         self.assertLess(hit, 0.06)
 

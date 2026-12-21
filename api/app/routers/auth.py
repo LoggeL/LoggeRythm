@@ -243,30 +243,44 @@ def forgot_password(body: PasswordForgotRequest, db: Session = Depends(get_db)) 
     )
     if recent is not None:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    # Only the newest link stays valid.
-    db.execute(
-        update(PasswordResetToken)
-        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
-        .values(used_at=now)
-    )
     token = secrets.token_urlsafe(32)
-    db.add(
-        PasswordResetToken(
-            user_id=user.id,
-            token_hash=_hash_reset_token(token),
-            created_at=now,
-            expires_at=now + timedelta(minutes=auth_mail.RESET_LINK_VALID_MINUTES),
-        )
+    row = PasswordResetToken(
+        user_id=user.id,
+        token_hash=_hash_reset_token(token),
+        created_at=now,
+        expires_at=now + timedelta(minutes=auth_mail.RESET_LINK_VALID_MINUTES),
     )
+    db.add(row)
     db.flush()
+    row_id, user_id = row.id, user.id
+    # Commit before talking to the mail provider: SQLite has one writer, and an
+    # open write transaction would block every other write for as long as the
+    # provider takes to answer.
+    db.commit()
     try:
         auth_mail.send_password_reset(user, token)
-    except mail.MailDeliveryError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=UPSTREAM_FAILURE_STATUS,
-            detail=f"Die Mail konnte nicht verschickt werden: {exc}",
-        ) from exc
+    except BaseException as exc:
+        # The link never reached the user: drop it, keep earlier links usable
+        # and do not let the resend cooldown block the next attempt.
+        db.execute(delete(PasswordResetToken).where(PasswordResetToken.id == row_id))
+        db.commit()
+        if isinstance(exc, mail.MailDeliveryError):
+            raise HTTPException(
+                status_code=UPSTREAM_FAILURE_STATUS,
+                detail=f"Die Mail konnte nicht verschickt werden: {exc}",
+            ) from exc
+        raise
+    # Only the newest link stays valid. Comparing ids (not "every other link")
+    # keeps one link valid when two requests get here at the same time.
+    db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user_id,
+            PasswordResetToken.id < row_id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

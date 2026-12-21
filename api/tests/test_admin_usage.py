@@ -11,9 +11,9 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import sessionmaker
 
+from support import memory_engine, use_sessions
 from app import main
 from app.auth import create_token
 from app.config import SESSION_COOKIE
@@ -31,7 +31,6 @@ from app.db.models import (
     TrackRequest,
     User,
 )
-from app.db.session import Base, get_db
 from app.routers import lyrics as lyrics_router
 from app.routers import party as party_router
 from app.schemas.connect import (
@@ -63,26 +62,15 @@ class AdminUsageTests(unittest.TestCase):
         os.makedirs(self.storage_dir, exist_ok=True)
         self.enterContext(patch.dict(os.environ, {"STORAGE_DIR": self.storage_dir}))
 
-        self.engine = create_engine(
-            "sqlite://",
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool,
-            future=True,
-        )
+        self.engine = memory_engine()
         self.addCleanup(self.engine.dispose)
-        Base.metadata.create_all(self.engine)
         self.sessions = sessionmaker(bind=self.engine, autoflush=False, expire_on_commit=False)
         self.enterContext(patch.object(storage, "SessionLocal", self.sessions))
 
         connect_hub.hub.reset_for_tests()
         self.addCleanup(connect_hub.hub.reset_for_tests)
 
-        def override_db():
-            with self.sessions() as db:
-                yield db
-
-        main.app.dependency_overrides[get_db] = override_db
-        self.addCleanup(main.app.dependency_overrides.clear)
+        use_sessions(self, self.sessions)
         self.client = TestClient(main.app)
 
     def _create_user(

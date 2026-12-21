@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
 from app.routers import browse, home, radio
 from app.services import deezer, deezer_discovery
@@ -27,16 +28,6 @@ def _response(payload: object) -> Mock:
 
 def _track_metadata() -> dict:
     return {"track": {"playcount": "120", "listeners": "45"}}
-
-
-def _artist_metadata() -> dict:
-    return {
-        "artist": {
-            "stats": {"playcount": "120", "listeners": "45"},
-            "bio": {"summary": 'Artist biography. <a href="https://last.fm">Read more</a>'},
-            "tags": {"tag": [{"name": "rock"}, {"name": "indie"}]},
-        }
-    }
 
 
 class LastfmTransportTests(unittest.TestCase):
@@ -111,10 +102,7 @@ class RecommendationFailureTests(unittest.TestCase):
             patch.object(lastfm_client.requests, "get") as request,
         ):
             self.assertEqual(recommend.similar_tracks("Artist", "Track"), [])
-            self.assertEqual(recommend.similar_artists("Artist"), [])
-            self.assertEqual(recommend.tag_top_tracks(["rock"]), [])
             self.assertEqual(lastfm.plays_for([{"id": "1", "artist": "Artist", "title": "Track"}]), {})
-            self.assertIsNone(lastfm.artist_info("Artist"))
         request.assert_not_called()
 
     def test_configured_provider_network_failure_propagates(self) -> None:
@@ -122,14 +110,8 @@ class RecommendationFailureTests(unittest.TestCase):
             patch.object(recommend, "LASTFM_API_KEY", "test-key"),
             patch.object(lastfm_client.requests, "get", side_effect=requests.Timeout("provider timed out")),
         ):
-            for operation in (
-                lambda: recommend.similar_tracks("Artist", "Track"),
-                lambda: recommend.similar_artists("Artist"),
-                lambda: recommend.tag_top_tracks(["rock", "indie"]),
-            ):
-                with self.subTest(operation=operation):
-                    with self.assertRaises(LastfmError):
-                        operation()
+            with self.assertRaises(LastfmError):
+                recommend.similar_tracks("Artist", "Track")
 
     def test_true_empty_similar_tracks_are_valid(self) -> None:
         for payload in ({"similartracks": {"track": []}},):
@@ -143,18 +125,12 @@ class RecommendationFailureTests(unittest.TestCase):
                 search.assert_not_called()
 
     def test_unknown_similarity_seed_is_a_valid_empty_result(self) -> None:
-        def missing(_url: str, *, params: dict, timeout: int) -> Mock:
-            message = "Artist not found" if params["method"] == "artist.getsimilar" else "Track not found"
-            return _response({"error": 6, "message": message})
-
+        missing = _response({"error": 6, "message": "Track not found"})
         with (
             patch.object(recommend, "LASTFM_API_KEY", "test-key"),
-            patch.object(lastfm_client.requests, "get", side_effect=missing),
+            patch.object(lastfm_client.requests, "get", return_value=missing),
         ):
             self.assertEqual(recommend.similar_tracks("Unknown", "Track"), [])
-            self.assertEqual(recommend.similar_artists("Unknown"), [])
-            with self.assertRaises(LastfmError):
-                recommend.tag_top_tracks(["rock"])
 
     def test_malformed_similar_track_list_is_not_empty_success(self) -> None:
         payloads = [
@@ -177,13 +153,13 @@ class RecommendationFailureTests(unittest.TestCase):
         failure = dc.DeezerClientError("search upstream unavailable")
         with patch.object(dc, "search_tracks_public", side_effect=failure):
             with self.assertRaises(discovery.DiscoveryError) as caught:
-                recommend.resolve_queries(["Artist Track"])
+                recommend._resolve_queries(["Artist Track"], 24)
         self.assertIs(caught.exception.__cause__, failure)
         self.assertIn("Artist Track", str(caught.exception))
 
     def test_empty_deezer_search_remains_legitimate(self) -> None:
         with patch.object(dc, "search_tracks_public", return_value=[]):
-            self.assertEqual(recommend.resolve_queries(["Unknown Artist Track"]), [])
+            self.assertEqual(recommend._resolve_queries(["Unknown Artist Track"], 24), [])
 
 
 class LastfmMetadataCacheTests(unittest.TestCase):
@@ -195,7 +171,7 @@ class LastfmMetadataCacheTests(unittest.TestCase):
         self.addCleanup(self._clear_caches)
 
     def _clear_caches(self) -> None:
-        for cache in (lastfm._track_cache, lastfm._artist_cache):
+        for cache in (lastfm._track_cache,):
             with cache.lock:
                 self.assertFalse(cache.inflight)
                 cache.cache.clear()
@@ -245,17 +221,12 @@ class LastfmMetadataCacheTests(unittest.TestCase):
                 self.assertFalse(lastfm._track_cache.cache)
 
     def test_explicit_unknown_metadata_is_cached_as_absence(self) -> None:
-        def missing(_url: str, *, params: dict, timeout: int) -> Mock:
-            message = "Artist not found" if params["method"] == "artist.getInfo" else "Track not found"
-            return _response({"error": 6, "message": message})
-
-        with patch.object(lastfm_client.requests, "get", side_effect=missing) as request:
+        missing = _response({"error": 6, "message": "Track not found"})
+        with patch.object(lastfm_client.requests, "get", return_value=missing) as request:
             items = [{"id": "11", "artist": "Unknown", "title": "Unknown"}]
             self.assertEqual(lastfm.plays_for(items), {})
             self.assertEqual(lastfm.plays_for(items), {})
-            self.assertIsNone(lastfm.artist_info("Unknown"))
-            self.assertIsNone(lastfm.artist_info("unknown"))
-        self.assertEqual(request.call_count, 2)
+        request.assert_called_once()
 
     def test_valid_zero_counts_are_cached_as_no_listen_data(self) -> None:
         payload = {"track": {"playcount": "0", "listeners": "0"}}
@@ -302,10 +273,9 @@ class LastfmMetadataCacheTests(unittest.TestCase):
         request.assert_called_once()
         self.assertEqual(results, [{str(index): {"plays": 120, "listeners": 45}} for index in range(1, 5)])
 
-    def test_track_and_artist_caches_keep_configured_entry_bounds(self) -> None:
+    def test_track_cache_keeps_its_configured_entry_bound(self) -> None:
         with (
             patch.object(lastfm._track_cache, "max_entries", 2),
-            patch.object(lastfm._artist_cache, "max_entries", 2),
             patch.object(lastfm_client.requests, "get") as request,
         ):
             request.return_value = _response(_track_metadata())
@@ -313,26 +283,6 @@ class LastfmMetadataCacheTests(unittest.TestCase):
                 lastfm.plays_for([{"id": str(index + 1), "artist": "Artist", "title": f"Track {index}"}])
             self.assertEqual(len(lastfm._track_cache.cache), 2)
             self.assertNotIn(lastfm._key("Artist", "Track 0"), lastfm._track_cache.cache)
-
-            request.return_value = _response(_artist_metadata())
-            for index in range(3):
-                lastfm.artist_info(f"Artist {index}")
-            self.assertEqual(len(lastfm._artist_cache.cache), 2)
-            self.assertNotIn("artist 0", lastfm._artist_cache.cache)
-
-    def test_artist_metadata_failure_is_not_cached(self) -> None:
-        with patch.object(lastfm_client.requests, "get", side_effect=[_response({"error": 29, "message": "Rate limit exceeded"}), _response(_artist_metadata())]) as request:
-            with self.assertRaises(LastfmError):
-                lastfm.artist_info("Artist")
-            self.assertFalse(lastfm._artist_cache.cache)
-            self.assertEqual(lastfm.artist_info("Artist"), {
-                "bio": "Artist biography.",
-                "listeners": 45,
-                "playcount": 120,
-                "tags": ["rock", "indie"],
-            })
-        self.assertEqual(request.call_count, 2)
-
 
 class DiscoveryBatchTests(unittest.TestCase):
     def test_sources_load_concurrently_and_keep_declared_result_order(self) -> None:
@@ -437,7 +387,7 @@ class DiscoveryHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(dc, "_public_get", side_effect=public_get) as request,
         ):
             with self.assertRaises(HTTPException) as caught:
-                home.because_you_listened(SimpleNamespace(id=1), object())
+                home.because_you_listened(SimpleNamespace(id=1), Session())
         self.assertEqual(caught.exception.status_code, 429)
         self.assertEqual(caught.exception.headers, {"Retry-After": "17"})
         self.assertIn("Artist", caught.exception.detail)
