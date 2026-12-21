@@ -218,6 +218,7 @@ internal class World(val rate: Int) {
 
 /** The output: [advance] plays queued frames into [heard] like the hardware clock would. */
 internal class MemorySink(override val sampleRate: Int) : LoggeRythmMixerSink {
+  override val startThresholdFrames = 1
   val heard = ArrayList<Float>()
   private val queue = ArrayList<Float>()
   private var queueRead = 0

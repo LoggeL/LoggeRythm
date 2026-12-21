@@ -2,6 +2,7 @@ package top.logge.loggerythm.player
 
 import android.content.Context
 import android.media.AudioDeviceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -335,6 +336,22 @@ internal class LoggeRythmMixer(
     private fun live(): AudioTrackAudioOutput =
       output ?: throw LoggeRythmMixerOutputException("Mixer AudioTrack ($sampleRate Hz) is gone after a failed rebuild")
 
+    // AudioTrack can enlarge the requested buffer when routing to Bluetooth. Its start
+    // threshold can change again on a route switch, even without reopening the track.
+    override val startThresholdFrames: Int
+      get() {
+        val track = live().audioTrack
+        val frames = try {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) track.startThresholdInFrames else track.bufferSizeInFrames
+        } catch (error: IllegalStateException) {
+          throw LoggeRythmMixerOutputException("Cannot read the $sampleRate Hz AudioTrack start threshold", error)
+        }
+        if (frames <= 0) {
+          throw LoggeRythmMixerOutputException("Invalid $sampleRate Hz AudioTrack start threshold: $frames frames")
+        }
+        return frames
+      }
+
     fun setPreferredDevice(device: AudioDeviceInfo?) {
       output?.setPreferredDevice(device)
     }
@@ -452,7 +469,7 @@ internal class LoggeRythmMixer(
   companion object {
     private const val TAG = "LoggeRythmMixer"
     private const val TICK_MS = 10L
-    /** Must hold the core's maxQueuedMs (200 ms) so the mixer can keep that much queued. */
+    /** Requested buffer size. Android may allocate a larger buffer for the selected route. */
     private const val TRACK_BUFFER_MS = 200L
     private const val FRAME_BYTES = 8
     private const val UNDERRUN_LOW_WATER_MS = 30L

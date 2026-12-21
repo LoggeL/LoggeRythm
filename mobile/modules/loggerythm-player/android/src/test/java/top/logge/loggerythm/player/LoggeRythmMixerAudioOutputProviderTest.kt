@@ -309,6 +309,7 @@ class LoggeRythmMixerAudioOutputProviderTest {
   }
 
   private class TestSink(override val sampleRate: Int) : LoggeRythmMixerSink {
+    override val startThresholdFrames = 1
     private var queued = 0L
     private var played = 0L
     private var playing = false

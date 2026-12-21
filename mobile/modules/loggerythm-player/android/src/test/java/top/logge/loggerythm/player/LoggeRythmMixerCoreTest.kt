@@ -832,6 +832,40 @@ class LoggeRythmMixerCoreTest {
   }
 
   @Test
+  fun bluetoothOutputStartsEvenWhenItsThresholdExceedsTheNormalQueueBudget() {
+    // Pixel 10, BLE headset: AudioFlinger waited for 10,608 or 12,376 frames at 44.1 kHz.
+    for (threshold in listOf(10_608, 12_376)) {
+      val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+      val segment = rig.core.addChannel("primary").openSegment(44_100, 2)
+      val pcm = ramp(22_050)
+      assertEquals(22_050, segment.write(pcm, 0, 22_050))
+      segment.stop()
+      segment.play()
+      rig.step(441)
+      rig.core.tick()
+      assertEquals("playback head at threshold $threshold", 441L, segment.positionFrames())
+      rig.drain()
+      assertEquals(pcm.map { it / 32768f }, rig.sink.heard)
+    }
+  }
+
+  @Test
+  fun routeChangeDuringStartupUsesTheNewThresholdAndKeepsTheNormalSpeakerBudget() {
+    val rig = Rig(rate = 44_100, sinkCapacity = 12_376)
+    val segment = rig.core.addChannel("primary").openSegment(44_100, 2)
+    segment.write(ramp(22_050), 0, 22_050)
+    segment.play()
+    rig.core.tick()
+    assertEquals(8_820, rig.sink.queuedFrames())
+    rig.sink.startThresholdFrames = 12_376
+    rig.step(4_410)
+    rig.sink.startThresholdFrames = 8_820
+    rig.core.tick()
+    assertEquals(4_410L, segment.positionFrames())
+    assertEquals(8_820, rig.sink.queuedFrames())
+  }
+
+  @Test
   fun theQueueBudgetCountsWhatLeftTheSinkNotWhatWasHeard() {
     // 150 frames of downstream latency (a Bluetooth link): heard lags the track's head
     val rig = Rig(rate = rate, latencyFrames = 150)
@@ -1377,6 +1411,7 @@ class LoggeRythmMixerCoreTest {
     override val sampleRate: Int,
     private val capacityFrames: Int,
     private val latencyFrames: Long = 0,
+    override var startThresholdFrames: Int = 1,
   ) : LoggeRythmMixerSink {
     val heard = ArrayList<Float>()
     private val queue = ArrayList<Float>()
@@ -1396,6 +1431,7 @@ class LoggeRythmMixerCoreTest {
     /** Plays up to [frames] queued frames, like the hardware clock running while the track plays. */
     fun advance(frames: Long) {
       if (!playing) return
+      if (consumed == 0L && queuedFrames() < startThresholdFrames) return
       val n = minOf(frames, queuedFrames().toLong()).toInt()
       for (i in 0 until n * 2) heard += queue[queueRead + i]
       queueRead += n * 2
@@ -1441,6 +1477,7 @@ class LoggeRythmMixerCoreTest {
     rate: Int,
     sinkCapacity: Int = Int.MAX_VALUE / 4,
     latencyFrames: Long = 0,
+    startThresholdFrames: Int = 1,
     sinkFactoryGate: () -> Unit = {},
     reporterThrowsFor: String? = null,
   ) {
@@ -1453,7 +1490,7 @@ class LoggeRythmMixerCoreTest {
     val core = LoggeRythmMixerCore(
       sinkFactory = { r ->
         sinkFactoryGate()
-        MemorySink(r, sinkCapacity, latencyFrames).also { sinks += it }
+        MemorySink(r, sinkCapacity, latencyFrames, startThresholdFrames).also { sinks += it }
       },
       log = object : LoggeRythmMixerLog {
         override fun error(message: String) {

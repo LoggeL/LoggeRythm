@@ -27,6 +27,9 @@ import kotlin.math.sqrt
 internal interface LoggeRythmMixerSink {
   val sampleRate: Int
 
+  /** Frames the current output must hold before it will begin consuming PCM. */
+  val startThresholdFrames: Int
+
   /** Accepts up to [frameCount] frames starting at [offsetFrames]; returns frames taken (0 = full). */
   fun writeFloat(interleaved: FloatArray, offsetFrames: Int, frameCount: Int): Int
 
@@ -197,7 +200,7 @@ internal class LoggeRythmMixerCore(
 ) {
   data class Config(
     val ringMs: Int = 500,
-    /** Mixed-but-unplayed frames are capped here; the real sink buffer must be at least this big. */
+    /** Normal queue budget. A larger hardware start threshold takes precedence. */
     val maxQueuedMs: Int = 200,
     val blockMs: Int = 10,
     val declickMs: Int = 10,
@@ -872,7 +875,9 @@ internal class LoggeRythmMixerCore(
   private fun fillSink(s: LoggeRythmMixerSink): Int {
     updatePlayed()
     var mixedThisTick = 0
-    val maxQueued = framesFor(s.sampleRate, config.maxQueuedMs)
+    // AudioTrack cannot advance its head until the current route's start threshold is met.
+    // A lower cap would wait forever for the very first frame to leave the buffer (P1003).
+    val maxQueued = max(framesFor(s.sampleRate, config.maxQueuedMs), s.startThresholdFrames)
     while (true) {
       if (pendingCount > 0) {
         val accepted = s.writeFloat(mixBuffer, pendingOffset, pendingCount)
