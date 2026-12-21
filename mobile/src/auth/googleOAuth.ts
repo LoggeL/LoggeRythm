@@ -244,7 +244,7 @@ export function isGoogleCallbackHandled(url: string): boolean {
 
 /**
  * Synchronously claim in-process ownership of a callback URL so two near-simultaneous
- * deliveries (e.g. getInitialURL plus a Linking url event)
+ * deliveries (e.g. Auth Tab result plus Linking event, or getInitialURL plus url event)
  * never race on single-use SecureStore consumption.
  */
 export function tryBeginGoogleCallback(url: string): boolean {

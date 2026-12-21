@@ -169,6 +169,8 @@ jobs:
           export ANDROID_VERSION_CODE=$((11000 + GITHUB_RUN_NUMBER))
           chmod +x ./gradlew
           ./gradlew --no-daemon --build-cache -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" \
+            :loggerythm_auth-browser-native:testReleaseUnitTest \
+            :loggerythm_auth-browser-native:lintRelease \
             :loggerythm_player-native:testReleaseUnitTest \
             :loggerythm_player-native:lintRelease \
             :loggerythm_player-hostile-controller:lintDebug \

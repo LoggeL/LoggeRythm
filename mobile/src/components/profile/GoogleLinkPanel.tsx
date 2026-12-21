@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react';
-import { Linking } from 'react-native';
+import { openGoogleAuthSession } from '../../auth/authBrowser';
 import { useAuth } from '../../auth/AuthContext';
 import {
   getGoogleLinkStatus,
@@ -22,7 +22,7 @@ export interface GoogleLinkSectionProps {
  * added here, by the signed-in user; afterwards Google signs in to this account.
  */
 export function GoogleLinkSection({ apiBase }: GoogleLinkSectionProps) {
-  const { user, startGoogleLink } = useAuth();
+  const { user, startGoogleLink, completeGoogleLink } = useAuth();
   const lookup = useAuthProviderLookup(apiBase, 'google', strings.auth.googleLinkProvidersFailed);
   const status = useSyncExternalStore(
     subscribeGoogleLinkStatus,
@@ -47,8 +47,9 @@ export function GoogleLinkSection({ apiBase }: GoogleLinkSectionProps) {
       onLink={() =>
         void startGoogleLinkFlow({
           startGoogleLink,
+          completeGoogleLink,
           sessionApiBase: () => apiBase,
-          openUrl: (url) => Linking.openURL(url),
+          openAuthSession: openGoogleAuthSession,
         })}
     />
   );

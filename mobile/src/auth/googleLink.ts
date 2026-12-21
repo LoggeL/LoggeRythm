@@ -2,6 +2,7 @@ import { ApiError } from '../api/error';
 import type { GoogleMobileStartResponse, User } from '../api/types';
 import { normalizeSignInApiBase } from '../config';
 import { strings } from '../localization';
+import type { AuthBrowserOutcome } from './authBrowser';
 import {
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
@@ -104,11 +105,13 @@ export interface GoogleLinkStartDeps {
   startGoogleLink: () => Promise<GoogleMobileStartResponse>;
   /** Origin of the signed-in session; the callback must come back to it. */
   sessionApiBase: () => string;
-  openUrl: (url: string) => Promise<void>;
+  openAuthSession: (url: string) => Promise<AuthBrowserOutcome>;
+  /** Exchanges the callback code immediately when an in-app Auth Tab returns it directly. */
+  completeGoogleLink: (code: string, handoffSecret: string) => Promise<User>;
   now?: () => number;
 }
 
-/** Start the link: store pending `link` state, then open Google in the browser. */
+/** Start the link: store pending `link` state, then open Google in the auth browser. */
 export async function startGoogleLinkFlow(deps: GoogleLinkStartDeps): Promise<void> {
   if (status.kind === 'starting' || status.kind === 'completing') return;
   const flow = generation;
@@ -124,7 +127,33 @@ export async function startGoogleLinkFlow(deps: GoogleLinkStartDeps): Promise<vo
       handoffSecret: started.handoff_secret,
       expiresAt: now() + started.expires_in_sec * 1000,
     });
-    await deps.openUrl(authUrl);
+    const outcome = await deps.openAuthSession(authUrl);
+    if (outcome.type === 'cancel') {
+      try {
+        await clearPendingGoogleOAuth();
+      } catch (cleanupCause) {
+        console.error('[LoggeRythm] could not clear pending Google link state', cleanupCause);
+      }
+      publish({ kind: 'error', message: strings.auth.googleLinkCancelled }, flow);
+      return;
+    }
+    if (outcome.type === 'success') {
+      const handled = await handleGoogleLinkCallback(outcome.url, {
+        completeGoogleLink: deps.completeGoogleLink,
+        sessionApiBase: deps.sessionApiBase,
+        now: deps.now,
+      });
+      if (handled === 'not-a-callback') {
+        try {
+          await clearPendingGoogleOAuth();
+        } catch (cleanupCause) {
+          console.error('[LoggeRythm] could not clear pending Google link state', cleanupCause);
+        }
+        console.error('[LoggeRythm] Auth browser returned an unexpected Google link callback URI');
+        publish({ kind: 'error', message: strings.auth.googleLinkFailed }, flow);
+      }
+      return;
+    }
     publish({ kind: 'browser' }, flow);
   } catch (cause) {
     const message = failureMessage(cause);

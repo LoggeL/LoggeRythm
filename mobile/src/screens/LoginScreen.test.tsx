@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   announce: vi.fn(),
   linkingAddEventListener: vi.fn(),
   linkingGetInitialURL: vi.fn(),
-  linkingOpenURL: vi.fn(),
+  openGoogleAuthSession: vi.fn(),
   consumePendingGoogleOAuth: vi.fn(),
   savePendingGoogleOAuth: vi.fn(),
   clearPendingGoogleOAuth: vi.fn(),
@@ -37,7 +37,6 @@ vi.mock('react-native', () => ({
   Linking: {
     addEventListener: mocks.linkingAddEventListener,
     getInitialURL: mocks.linkingGetInitialURL,
-    openURL: mocks.linkingOpenURL,
   },
   Platform: { OS: 'android' },
   Pressable: 'Pressable',
@@ -54,6 +53,9 @@ vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(),
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
+}));
+vi.mock('../auth/authBrowser', () => ({
+  openGoogleAuthSession: mocks.openGoogleAuthSession,
 }));
 vi.mock('../auth/AuthContext', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../auth/googleOAuth', async (importOriginal) => {
@@ -156,7 +158,7 @@ describe('LoginScreen action feedback', () => {
     vi.clearAllMocks();
     mocks.linkingGetInitialURL.mockResolvedValue(null);
     mocks.linkingAddEventListener.mockReturnValue({ remove: vi.fn() });
-    mocks.linkingOpenURL.mockResolvedValue(undefined);
+    mocks.openGoogleAuthSession.mockResolvedValue({ type: 'opened-custom-tab' });
     mocks.consumePendingGoogleOAuth.mockResolvedValue({ kind: 'none' });
     mocks.savePendingGoogleOAuth.mockResolvedValue(undefined);
     mocks.clearPendingGoogleOAuth.mockResolvedValue(undefined);
@@ -533,7 +535,7 @@ describe('LoginScreen action feedback', () => {
     (googleButton.props.onPress as () => void)();
 
     await vi.waitFor(() =>
-      expect(mocks.linkingOpenURL).toHaveBeenCalledExactlyOnceWith(
+      expect(mocks.openGoogleAuthSession).toHaveBeenCalledExactlyOnceWith(
         'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
       ),
     );
@@ -550,6 +552,85 @@ describe('LoginScreen action feedback', () => {
     });
     expect(rendered.authRequestInFlightRef.current).toBe(false);
     expect(rendered.setBusy.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('completes Google sign-in immediately when Auth Tab returns the callback URL', async () => {
+    const startGoogleLogin = vi.fn(async () => ({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
+      handoff_secret: 'handoff-secret-1234567890',
+      expires_in_sec: 600,
+    }));
+    const completeGoogleLogin = vi.fn(async () => undefined);
+    mocks.openGoogleAuthSession.mockResolvedValueOnce({
+      type: 'success',
+      url: 'loggerythm://auth/google/callback?code=auth-tab-code-12345',
+    });
+    mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
+      kind: 'claimed',
+      pending: {
+        version: 2,
+        purpose: 'signin',
+        serverUrl: 'https://loggerythm.logge.top',
+        handoffSecret: 'handoff-secret-1234567890',
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+    mocks.useAuth.mockReturnValue({
+      login: vi.fn(),
+      register: vi.fn(),
+      startGoogleLogin,
+      completeGoogleLogin,
+    });
+    const rendered = render();
+    const [googleButton] = byType(rendered.tree, 'GoogleAuthButton');
+
+    (googleButton.props.onPress as () => void)();
+
+    await vi.waitFor(() => expect(completeGoogleLogin).toHaveBeenCalledOnce());
+    expect(completeGoogleLogin).toHaveBeenCalledWith(
+      'auth-tab-code-12345',
+      'handoff-secret-1234567890',
+      'https://loggerythm.logge.top',
+    );
+    expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(strings.auth.signedIn);
+    expect(rendered.authRequestInFlightRef.current).toBe(true);
+    expect(rendered.setBusy.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('clears pending state when Auth Tab is cancelled or returns an unexpected URI', async () => {
+    const startGoogleLogin = vi.fn(async () => ({
+      auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=123',
+      handoff_secret: 'handoff-secret-1234567890',
+      expires_in_sec: 600,
+    }));
+    mocks.useAuth.mockReturnValue({
+      login: vi.fn(),
+      register: vi.fn(),
+      startGoogleLogin,
+      completeGoogleLogin: vi.fn(),
+    });
+
+    mocks.openGoogleAuthSession.mockResolvedValueOnce({ type: 'cancel' });
+    const cancelled = render();
+    (byType(cancelled.tree, 'GoogleAuthButton')[0].props.onPress as () => void)();
+    await vi.waitFor(() =>
+      expect(cancelled.setError).toHaveBeenCalledWith(strings.auth.googleSignInCancelled),
+    );
+    expect(mocks.clearPendingGoogleOAuth).toHaveBeenCalledOnce();
+    expect(cancelled.authRequestInFlightRef.current).toBe(false);
+
+    mocks.clearPendingGoogleOAuth.mockClear();
+    mocks.openGoogleAuthSession.mockResolvedValueOnce({
+      type: 'success',
+      url: 'loggerythm://unexpected-route',
+    });
+    const badUri = render();
+    (byType(badUri.tree, 'GoogleAuthButton')[0].props.onPress as () => void)();
+    await vi.waitFor(() =>
+      expect(badUri.setError).toHaveBeenCalledWith(strings.auth.googleSignInFailed),
+    );
+    expect(mocks.clearPendingGoogleOAuth).toHaveBeenCalledOnce();
+    expect(badUri.authRequestInFlightRef.current).toBe(false);
   });
 
   it('ignores a Google launch callback that a flow already took (sign-out after a cold start)', async () => {
@@ -678,6 +759,7 @@ describe('LoginScreen action feedback', () => {
     const [googleButton] = byType(rendered.tree, 'GoogleAuthButton');
     for (let attempt = 1; attempt <= 2; attempt++) {
       rendered.setError.mockClear();
+      mocks.openGoogleAuthSession.mockResolvedValueOnce({ type: 'success', url });
       mocks.consumePendingGoogleOAuth.mockResolvedValueOnce({
         kind: 'claimed',
         pending: {
@@ -687,10 +769,7 @@ describe('LoginScreen action feedback', () => {
       });
       (googleButton.props.onPress as () => void)();
       await vi.waitFor(() => expect(rendered.authRequestInFlightRef.current).toBe(false));
-      listener({ url });
-      listener({ url });
-      await vi.waitFor(() => expect(rendered.setError).toHaveBeenCalledWith(message));
-      listener({ url });
+      listener({ url }); // Android also delivers the Auth Tab result via Linking.
       await Promise.resolve();
       expect(rendered.setError.mock.calls).toEqual([[null], [message]]);
       expect(mocks.consumePendingGoogleOAuth).toHaveBeenCalledTimes(attempt);

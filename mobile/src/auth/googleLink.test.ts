@@ -81,22 +81,26 @@ describe('Google link flow', () => {
       handoff_secret: 'link-secret-1234567890',
       expires_in_sec: 600,
     }));
-    const openUrl = vi.fn(async () => {
+    const openAuthSession = vi.fn(async () => {
       // The pending state is written before the browser can come back.
       expect(mocks.store.has(PENDING_GOOGLE_OAUTH_KEY)).toBe(true);
       expect(getGoogleLinkStatus()).toEqual({ kind: 'starting' });
+      return { type: 'opened-custom-tab' as const };
     });
+    const completeGoogleLink = vi.fn(async () => linkedUser);
     const listener = vi.fn();
     const unsubscribe = subscribeGoogleLinkStatus(listener);
 
     await startGoogleLinkFlow({
       startGoogleLink,
+      completeGoogleLink,
       sessionApiBase: () => `${SESSION}/`,
-      openUrl,
+      openAuthSession,
       now: () => 1_000,
     });
 
-    expect(openUrl).toHaveBeenCalledExactlyOnceWith(AUTH_URL);
+    expect(openAuthSession).toHaveBeenCalledExactlyOnceWith(AUTH_URL);
+    expect(completeGoogleLink).not.toHaveBeenCalled();
     expect(JSON.parse(mocks.store.get(PENDING_GOOGLE_OAUTH_KEY)!)).toEqual({
       version: 2,
       purpose: 'link',
@@ -109,18 +113,68 @@ describe('Google link flow', () => {
     unsubscribe();
   });
 
+  it('completes directly when Auth Tab returns the callback URL, and handles cancel or unexpected URIs', async () => {
+    const startGoogleLink = vi.fn(async () => ({
+      auth_url: AUTH_URL,
+      handoff_secret: 'link-secret-1234567890',
+      expires_in_sec: 600,
+    }));
+    const completeGoogleLink = vi.fn(async () => linkedUser);
+
+    await startGoogleLinkFlow({
+      startGoogleLink,
+      completeGoogleLink,
+      sessionApiBase: () => SESSION,
+      openAuthSession: async () => ({
+        type: 'success',
+        url: 'loggerythm://auth/google/callback?code=auth-tab-link-code',
+      }),
+      now: () => 1_000,
+    });
+    expect(completeGoogleLink).toHaveBeenCalledExactlyOnceWith(
+      'auth-tab-link-code',
+      'link-secret-1234567890',
+    );
+    expect(getGoogleLinkStatus()).toEqual({ kind: 'linked' });
+    expect(mocks.store.has(PENDING_GOOGLE_OAUTH_KEY)).toBe(false);
+
+    resetGoogleLinkStatus();
+    await startGoogleLinkFlow({
+      startGoogleLink,
+      completeGoogleLink,
+      sessionApiBase: () => SESSION,
+      openAuthSession: async () => ({ type: 'cancel' }),
+      now: () => 1_000,
+    });
+    expect(getGoogleLinkStatus()).toEqual({ kind: 'error', message: strings.auth.googleLinkCancelled });
+    expect(mocks.store.has(PENDING_GOOGLE_OAUTH_KEY)).toBe(false);
+
+    resetGoogleLinkStatus();
+    await startGoogleLinkFlow({
+      startGoogleLink,
+      completeGoogleLink,
+      sessionApiBase: () => SESSION,
+      openAuthSession: async () => ({ type: 'success', url: 'loggerythm://not-a-callback' }),
+      now: () => 1_000,
+    });
+    expect(getGoogleLinkStatus()).toEqual({ kind: 'error', message: strings.auth.googleLinkFailed });
+    expect(mocks.store.has(PENDING_GOOGLE_OAUTH_KEY)).toBe(false);
+  });
+
   it('fails the start visibly and leaves no pending state behind', async () => {
-    const openUrl = vi.fn(async () => undefined);
+    const openAuthSession = vi.fn(async () => ({ type: 'opened-custom-tab' as const }));
+    const completeGoogleLink = vi.fn(async () => linkedUser);
     await startGoogleLinkFlow({
       startGoogleLink: async () => ({
         auth_url: 'https://evil.example/o/oauth2/v2/auth',
         handoff_secret: 'link-secret',
         expires_in_sec: 600,
       }),
+      completeGoogleLink,
       sessionApiBase: () => SESSION,
-      openUrl,
+      openAuthSession,
     });
-    expect(openUrl).not.toHaveBeenCalled();
+    expect(openAuthSession).not.toHaveBeenCalled();
     expect(getGoogleLinkStatus()).toEqual({ kind: 'error', message: strings.auth.googleLinkFailed });
     expect(mocks.secureStore.deleteItemAsync).toHaveBeenCalledWith(PENDING_GOOGLE_OAUTH_KEY);
 
@@ -128,15 +182,17 @@ describe('Google link flow', () => {
       startGoogleLink: async () => {
         throw new ApiError(503, '{"detail":"nicht eingerichtet"}', 'POST link/start returned 503');
       },
+      completeGoogleLink,
       sessionApiBase: () => SESSION,
-      openUrl,
+      openAuthSession,
     });
     expect(getGoogleLinkStatus()).toEqual({ kind: 'error', message: strings.auth.googleNotConfigured });
 
     await startGoogleLinkFlow({
       startGoogleLink: async () => ({ auth_url: AUTH_URL, handoff_secret: 's', expires_in_sec: 600 }),
+      completeGoogleLink,
       sessionApiBase: () => SESSION,
-      openUrl: async () => {
+      openAuthSession: async () => {
         throw new Error('No activity found to handle Intent');
       },
     });

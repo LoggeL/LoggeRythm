@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import html
 import json
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -499,8 +501,8 @@ class GoogleOAuthTests(unittest.TestCase):
             query["state"][0],
             self.sign_id_token(sub="sub-mobile-link", email="x@gmail.example", nonce=query["nonce"][0]),
         )
-        self.assertTrue(cb.headers["location"].startswith("loggerythm://auth/google/callback?code="))
-        code = parse_qs(urlparse(cb.headers["location"]).query)["code"][0]
+        self.assertTrue(self._extract_mobile_handoff_url(cb).startswith("loggerythm://auth/google/callback?code="))
+        code = parse_qs(urlparse(self._extract_mobile_handoff_url(cb)).query)["code"][0]
         with self.db_session() as db:
             self.assertIsNone(db.get(User, existing_id).google_sub)  # not before the exchange
 
@@ -534,7 +536,7 @@ class GoogleOAuthTests(unittest.TestCase):
             q2["state"][0],
             self.sign_id_token(sub="sub-other", email="y@gmail.example", nonce=q2["nonce"][0]),
         )
-        code2 = parse_qs(urlparse(cb2.headers["location"]).query)["code"][0]
+        code2 = parse_qs(urlparse(self._extract_mobile_handoff_url(cb2)).query)["code"][0]
         second = self.client.post(
             "/api/auth/google/mobile/link/exchange",
             json={"code": code2, "handoff_secret": started2["handoff_secret"]},
@@ -550,7 +552,7 @@ class GoogleOAuthTests(unittest.TestCase):
             q3["state"][0],
             self.sign_id_token(sub="sub-mobile-link", email="x@gmail.example", nonce=q3["nonce"][0]),
         )
-        login_code = parse_qs(urlparse(cb3.headers["location"]).query)["code"][0]
+        login_code = parse_qs(urlparse(self._extract_mobile_handoff_url(cb3)).query)["code"][0]
         self._password_login()
         as_link = self.client.post(
             "/api/auth/google/mobile/link/exchange",
@@ -694,6 +696,33 @@ class GoogleOAuthTests(unittest.TestCase):
         )
         self.assertEqual(ok_login.status_code, 200)
 
+    def _extract_mobile_handoff_url(self, response) -> str:
+        self.assertEqual(response.status_code, 200)
+        headers = {k.lower(): v for k, v in response.headers.items()}
+        self.assertNotIn("set-cookie", headers)
+        self.assertNotIn("location", headers)
+        self.assertTrue(headers.get("content-type", "").startswith("text/html"))
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        self.assertEqual(headers.get("referrer-policy"), "no-referrer")
+        self.assertEqual(headers.get("x-frame-options"), "DENY")
+        csp = headers.get("content-security-policy", "")
+        nonce_match = re.search(r"script-src 'nonce-([^']+)'", csp)
+        self.assertIsNotNone(nonce_match, f"Missing CSP nonce in {csp!r}")
+        nonce = nonce_match.group(1)
+
+        href_match = re.search(r'<a id="open-app"[^>]*href="([^"]+)"', response.text)
+        self.assertIsNotNone(href_match, f"Missing open-app button in {response.text!r}")
+        href_url = html.unescape(href_match.group(1))
+
+        script_match = re.search(
+            rf'<script nonce="{re.escape(nonce)}">window\.location\.replace\(("[^"]+")\);</script>',
+            response.text,
+        )
+        self.assertIsNotNone(script_match, f"Missing nonced redirect script in {response.text!r}")
+        script_url = json.loads(script_match.group(1))
+        self.assertEqual(script_url, href_url)
+        return href_url
+
     def test_mobile_google_oauth_flow_start_callback_exchange_and_errors(self) -> None:
         with patch.object(cfg, "GOOGLE_CLIENT_SECRET", ""):
             disabled = self.client.post("/api/auth/google/mobile/start", json={"invite": None})
@@ -716,13 +745,24 @@ class GoogleOAuthTests(unittest.TestCase):
                 params={"code": tok, "state": state},
                 follow_redirects=False,
             )
-        self.assertEqual(cb.status_code, 303)
-        self.assertNotIn("set-cookie", {k.lower(): v for k, v in cb.headers.items()})
-        cb_url = urlparse(cb.headers["location"])
+        cb_target = self._extract_mobile_handoff_url(cb)
+        cb_url = urlparse(cb_target)
         self.assertEqual(cb_url.scheme, "loggerythm")
         self.assertEqual(cb_url.netloc, "auth")
         self.assertEqual(cb_url.path, "/google/callback")
         exchange_code = parse_qs(cb_url.query)["code"][0]
+
+        # Reloading/replaying the already-used mobile callback must stay in the
+        # mobile handoff (error=invalid_state) instead of opening the web /login page.
+        replayed_cb = self.client.get(
+            "/api/auth/google/callback",
+            params={"code": tok, "state": state},
+            follow_redirects=False,
+        )
+        self.assertEqual(
+            self._extract_mobile_handoff_url(replayed_cb),
+            "loggerythm://auth/google/callback?error=invalid_state",
+        )
 
         # Wrong handoff secret fails without consuming or leaking session.
         bad_secret = self.client.post(
@@ -748,7 +788,7 @@ class GoogleOAuthTests(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 400)
 
-        # Mobile cancel redirects to app scheme with error.
+        # Mobile cancel returns the mobile handoff page with error=access_denied.
         started2 = self.client.post("/api/auth/google/mobile/start", json={"invite": None}).json()
         state2 = parse_qs(urlparse(started2["auth_url"]).query)["state"][0]
         cancel_cb = self.client.get(
@@ -756,10 +796,30 @@ class GoogleOAuthTests(unittest.TestCase):
             params={"state": state2, "error": "access_denied"},
             follow_redirects=False,
         )
-        self.assertEqual(cancel_cb.status_code, 303)
         self.assertEqual(
-            cancel_cb.headers["location"],
+            self._extract_mobile_handoff_url(cancel_cb),
             "loggerythm://auth/google/callback?error=access_denied",
+        )
+
+        # Expired mobile state returns mobile handoff with error=invalid_state, never web /login.
+        expired_start = self.client.post("/api/auth/google/mobile/start", json={"invite": None}).json()
+        expired_state = parse_qs(urlparse(expired_start["auth_url"]).query)["state"][0]
+        with self.db_session() as db:
+            row = db.scalar(
+                select(OAuthState).where(
+                    OAuthState.state_hash == google_oauth.hash_secret(expired_state)
+                )
+            )
+            row.expires_at = auth_router._utcnow_naive() - timedelta(seconds=1)
+            db.commit()
+        expired_cb = self.client.get(
+            "/api/auth/google/callback",
+            params={"state": expired_state, "code": "abc"},
+            follow_redirects=False,
+        )
+        self.assertEqual(
+            self._extract_mobile_handoff_url(expired_cb),
+            "loggerythm://auth/google/callback?error=invalid_state",
         )
 
         # Expired exchange code returns 400.
@@ -773,7 +833,7 @@ class GoogleOAuthTests(unittest.TestCase):
                 params={"code": tok3, "state": q3["state"][0]},
                 follow_redirects=False,
             )
-        exp_code = parse_qs(urlparse(cb3.headers["location"]).query)["code"][0]
+        exp_code = parse_qs(urlparse(self._extract_mobile_handoff_url(cb3)).query)["code"][0]
         with self.db_session() as db:
             row = db.scalar(
                 select(OAuthExchangeCode).where(
@@ -787,6 +847,16 @@ class GoogleOAuthTests(unittest.TestCase):
             json={"code": exp_code, "handoff_secret": started3["handoff_secret"]},
         )
         self.assertEqual(exp_exchange.status_code, 400)
+
+        # Helpers fail loudly on invalid arguments.
+        with self.assertRaises(ValueError):
+            google_oauth.build_mobile_callback_url()
+        with self.assertRaises(ValueError):
+            google_oauth.build_mobile_callback_url(code="abc", error="err")
+        with self.assertRaises(ValueError):
+            google_oauth.build_mobile_callback_url(code="   ")
+        with self.assertRaises(ValueError):
+            google_oauth.render_mobile_callback_html("https://evil.example/cb?code=1")
 
     def test_legacy_sqlite_migration_adds_google_sub_and_partial_unique_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

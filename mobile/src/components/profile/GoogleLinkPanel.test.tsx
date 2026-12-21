@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   useAuthProviderLookup: vi.fn(),
   status: { kind: 'idle' } as GoogleLinkStatus,
   startGoogleLinkFlow: vi.fn(),
-  openURL: vi.fn(),
+  openGoogleAuthSession: vi.fn(),
 }));
 
 vi.mock('react', async (importOriginal) => {
@@ -22,7 +22,6 @@ vi.mock('react', async (importOriginal) => {
   };
 });
 vi.mock('react-native', () => ({
-  Linking: { openURL: mocks.openURL },
   StyleSheet: { create: <T,>(styles: T): T => styles },
   View: 'View',
 }));
@@ -30,6 +29,9 @@ vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(),
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
+}));
+vi.mock('../../auth/authBrowser', () => ({
+  openGoogleAuthSession: mocks.openGoogleAuthSession,
 }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../useAuthProviderLookup', () => ({ useAuthProviderLookup: mocks.useAuthProviderLookup }));
@@ -50,15 +52,16 @@ const user: User = {
   avatar_url: null,
 };
 const startGoogleLink = vi.fn();
+const completeGoogleLink = vi.fn();
 
 describe('GoogleLinkSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.status = { kind: 'idle' };
-    mocks.useAuth.mockReturnValue({ user, startGoogleLink });
+    mocks.useAuth.mockReturnValue({ user, startGoogleLink, completeGoogleLink });
     mocks.useAuthProviderLookup.mockReturnValue({ server: 'https://music.example.test', kind: 'ready' });
     mocks.startGoogleLinkFlow.mockResolvedValue(undefined);
-    mocks.openURL.mockResolvedValue(undefined);
+    mocks.openGoogleAuthSession.mockResolvedValue({ type: 'opened-custom-tab' });
   });
 
   it('asks the session origin whether it offers Google and hides itself otherwise', () => {
@@ -92,13 +95,17 @@ describe('GoogleLinkSection', () => {
     expect(mocks.startGoogleLinkFlow).toHaveBeenCalledOnce();
     const deps = mocks.startGoogleLinkFlow.mock.calls[0]?.[0] as {
       startGoogleLink: unknown;
+      completeGoogleLink: unknown;
       sessionApiBase: () => string;
-      openUrl: (url: string) => Promise<void>;
+      openAuthSession: (url: string) => Promise<unknown>;
     };
     expect(deps.startGoogleLink).toBe(startGoogleLink);
+    expect(deps.completeGoogleLink).toBe(completeGoogleLink);
     expect(deps.sessionApiBase()).toBe('https://music.example.test');
-    await deps.openUrl('https://accounts.google.com/o/oauth2/v2/auth');
-    expect(mocks.openURL).toHaveBeenCalledExactlyOnceWith('https://accounts.google.com/o/oauth2/v2/auth');
+    await deps.openAuthSession('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(mocks.openGoogleAuthSession).toHaveBeenCalledExactlyOnceWith(
+      'https://accounts.google.com/o/oauth2/v2/auth',
+    );
   });
 
   it('shows the linked state without the action once google_linked is true', () => {

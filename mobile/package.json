@@ -3,6 +3,7 @@
   "version": "1.0.68",
   "main": "index.ts",
   "dependencies": {
+    "@loggerythm/auth-browser-native": "file:modules/loggerythm-auth-browser",
     "@loggerythm/passkeys-native": "file:modules/loggerythm-passkeys",
     "@loggerythm/player-native": "file:modules/loggerythm-player",
     "@loggerythm/updater-native": "file:modules/loggerythm-updater",

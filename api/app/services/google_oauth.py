@@ -6,10 +6,13 @@ from dataclasses import dataclass
 from datetime import timedelta
 import hashlib
 import hmac
+import html
+import json
 import re
+import secrets
 import threading
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from jose import JWTError, jwt
 import requests
@@ -113,6 +116,150 @@ def sanitize_next_path(raw: str | None) -> str:
 
 def sanitize_origin_path(raw: str | None) -> str:
     return "/register" if raw == "/register" else "/login"
+
+
+def build_mobile_callback_url(*, code: str | None = None, error: str | None = None) -> str:
+    """Build the app-scheme callback URI carrying either an exchange code or an error code."""
+    has_code = code is not None
+    has_error = error is not None
+    if has_code == has_error:
+        raise ValueError("build_mobile_callback_url requires exactly one of code or error.")
+    if code is not None:
+        cleaned = code.strip()
+        if not cleaned:
+            raise ValueError("Mobile OAuth callback code must not be empty.")
+        return f"{MOBILE_CALLBACK_URI}?code={quote(cleaned, safe='')}"
+    assert error is not None
+    cleaned = error.strip()
+    if not cleaned:
+        raise ValueError("Mobile OAuth callback error must not be empty.")
+    return f"{MOBILE_CALLBACK_URI}?error={quote(cleaned, safe='')}"
+
+
+def render_mobile_callback_html(
+    target_url: str, *, is_error: bool = False, is_link: bool = False
+) -> tuple[str, str]:
+    """Render an HTML handoff page that returns the browser to the mobile app.
+
+    Android Chrome often blocks automatic HTTP 303 redirects to custom schemes
+    when the OAuth redirect chain drops the user gesture. Returning an HTML
+    handoff page lets Auth Tabs intercept the immediate navigation automatically
+    while keeping a real user-gesture button for standard Custom Tabs and
+    external browsers.
+    """
+    if not target_url.startswith(f"{MOBILE_CALLBACK_URI}?"):
+        raise ValueError(
+            f"Mobile callback handoff target must start with {MOBILE_CALLBACK_URI}?."
+        )
+    nonce = secrets.token_urlsafe(16)
+    escaped_href = html.escape(target_url, quote=True)
+    js_target = (
+        json.dumps(target_url)
+        .replace("<", "\\u003c")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+    if is_error:
+        heading = "Zurück zu LoggeRythm"
+        body = (
+            "Der Google-Vorgang konnte nicht abgeschlossen werden. "
+            "Tippe auf den Button, um zu LoggeRythm zurückzukehren."
+        )
+        button_label = "Zurück zu LoggeRythm"
+    elif is_link:
+        heading = "Zurück zu LoggeRythm"
+        body = (
+            "Die Google-Verknüpfung wird in der App abgeschlossen. "
+            "Falls sich LoggeRythm nicht automatisch öffnet, tippe auf den Button."
+        )
+        button_label = "In LoggeRythm öffnen"
+    else:
+        heading = "Zurück zu LoggeRythm"
+        body = (
+            "Die Google-Anmeldung wird in der App abgeschlossen. "
+            "Falls sich LoggeRythm nicht automatisch öffnet, tippe auf den Button."
+        )
+        button_label = "In LoggeRythm öffnen"
+
+    document = f"""<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{heading}</title>
+  <noscript><meta http-equiv="refresh" content="0;url={escaped_href}"></noscript>
+  <style>
+    :root {{ color-scheme: dark; }}
+    body {{
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      box-sizing: border-box;
+      background: #0f0e11;
+      color: #f5f4f7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 380px;
+      padding: 28px 24px;
+      border-radius: 20px;
+      background: #18171c;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: center;
+      box-sizing: border-box;
+    }}
+    h1 {{
+      margin: 0 0 12px;
+      font-size: 22px;
+      line-height: 1.25;
+      font-weight: 700;
+    }}
+    p {{
+      margin: 0 0 24px;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #b4b0be;
+    }}
+    .button {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 20px;
+      box-sizing: border-box;
+      border-radius: 999px;
+      background: #d6ff4b;
+      color: #0f0e11;
+      font-size: 15px;
+      font-weight: 700;
+      text-decoration: none;
+    }}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>{heading}</h1>
+    <p>{body}</p>
+    <a id="open-app" class="button" href="{escaped_href}">{button_label}</a>
+  </main>
+  <script nonce="{nonce}">window.location.replace({js_target});</script>
+</body>
+</html>
+"""
+    csp = (
+        "default-src 'none'; "
+        "style-src 'unsafe-inline'; "
+        f"script-src 'nonce-{nonce}'; "
+        "base-uri 'none'; "
+        "frame-ancestors 'none'"
+    )
+    return document, csp
 
 
 def build_authorization_url(*, state: str, code_challenge: str, nonce: str) -> str:

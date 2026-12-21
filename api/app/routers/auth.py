@@ -3,10 +3,10 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -357,6 +357,21 @@ def _normalize_invite(raw: str | None) -> str | None:
         return None
     cleaned = raw.strip()
     return cleaned or None
+
+
+def _mobile_callback_response(
+    target: str, *, is_error: bool = False, is_link: bool = False
+) -> HTMLResponse:
+    body, csp = google_oauth.render_mobile_callback_html(
+        target, is_error=is_error, is_link=is_link
+    )
+    resp = HTMLResponse(content=body, status_code=200)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Content-Security-Policy"] = csp
+    return resp
 
 
 def _web_error_url(
@@ -722,6 +737,12 @@ def google_callback(
         or row.used_at is not None
         or _as_naive_utc(row.expires_at) <= now
     ):
+        if row is not None and row.flow == "mobile":
+            return _mobile_callback_response(
+                google_oauth.build_mobile_callback_url(error="invalid_state"),
+                is_error=True,
+                is_link=row.link_user_id is not None,
+            )
         resp = RedirectResponse("/login?oauth_error=invalid_state", status_code=303)
         resp.headers["Cache-Control"] = "no-store"
         _clear_oauth_state_cookie(resp)
@@ -734,18 +755,24 @@ def google_callback(
     )
     if claimed.rowcount != 1:
         db.rollback()
+        if row.flow == "mobile":
+            return _mobile_callback_response(
+                google_oauth.build_mobile_callback_url(error="invalid_state"),
+                is_error=True,
+                is_link=row.link_user_id is not None,
+            )
         resp = RedirectResponse("/login?oauth_error=invalid_state", status_code=303)
         resp.headers["Cache-Control"] = "no-store"
         _clear_oauth_state_cookie(resp)
         return resp
     db.commit()
 
-    def fail_redirect(err_code: str) -> RedirectResponse:
+    def fail_redirect(err_code: str) -> Response:
         if row.flow == "mobile":
-            target = f"{google_oauth.MOBILE_CALLBACK_URI}?error={quote(err_code, safe='')}"
-            resp = RedirectResponse(target, status_code=303)
-            resp.headers["Cache-Control"] = "no-store"
-            return resp
+            target = google_oauth.build_mobile_callback_url(error=err_code)
+            return _mobile_callback_response(
+                target, is_error=True, is_link=row.link_user_id is not None
+            )
         target = _web_error_url(
             row.origin_path,
             err_code,
@@ -829,10 +856,10 @@ def google_callback(
         )
     )
     db.commit()
-    target = f"{google_oauth.MOBILE_CALLBACK_URI}?code={quote(exchange_code, safe='')}"
-    resp = RedirectResponse(target, status_code=303)
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+    target = google_oauth.build_mobile_callback_url(code=exchange_code)
+    return _mobile_callback_response(
+        target, is_error=False, is_link=row.link_user_id is not None
+    )
 
 
 @router.post("/google/mobile/exchange", response_model=UserOut)

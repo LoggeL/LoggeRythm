@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openGoogleAuthSession } from '../auth/authBrowser';
 import { useAuth } from '../auth/AuthContext';
 import { isValidEmail, normalizeEmail } from '../auth/email';
 import {
@@ -17,9 +18,9 @@ import {
   clearPendingGoogleOAuth,
   consumePendingGoogleOAuth,
   endGoogleCallbackAttempt,
+  googleOAuthErrorMessage,
   isGoogleCallbackHandled,
   markGoogleCallbackHandled,
-  googleOAuthErrorMessage,
   parseGoogleCallbackUrl,
   savePendingGoogleOAuth,
   tryBeginGoogleCallback,
@@ -66,6 +67,84 @@ const FORM_MAX_WIDTH = layout.artwork.hero * 2;
 /** Android TV: one centred column that is quick to read from the sofa. */
 const TV_FORM_MAX_WIDTH = 440;
 
+interface GoogleSignInCallbackContext {
+  authRequestInFlightRef: { current: boolean };
+  completeGoogleLogin: (code: string, handoffSecret: string, apiBase: string) => Promise<void>;
+  setBusy: (busy: boolean) => void;
+  setError: (error: string | null) => void;
+  isActive: () => boolean;
+  /** True when the caller (`onStartGoogle`) already holds `authRequestInFlightRef` and `busy`. */
+  fromAuthBrowser?: boolean;
+}
+
+async function completeGoogleSignInCallback(
+  url: string,
+  callback: NonNullable<ReturnType<typeof parseGoogleCallbackUrl>>,
+  ctx: GoogleSignInCallbackContext,
+): Promise<boolean> {
+  const fromAuthBrowser = ctx.fromAuthBrowser === true;
+  if (!fromAuthBrowser && ctx.authRequestInFlightRef.current) return false;
+  if (!tryBeginGoogleCallback(url)) return false;
+
+  try {
+    let claim: Awaited<ReturnType<typeof consumePendingGoogleOAuth>>;
+    try {
+      claim = await consumePendingGoogleOAuth('signin');
+    } catch (cause) {
+      if (ctx.isActive()) ctx.setError(presentError(cause, strings.auth.googleSignInFailed).message);
+      return false;
+    }
+    if (!ctx.isActive()) return false;
+    // A profile link callback reaching the sign-in screen means the session
+    // ended while the browser was open: the link cannot finish any more.
+    if (claim.kind === 'other-purpose') {
+      markGoogleCallbackHandled(url);
+      try {
+        await clearPendingGoogleOAuth();
+      } catch (cause) {
+        if (ctx.isActive()) ctx.setError(presentError(cause, strings.auth.googleLinkSignedOut).message);
+        return false;
+      }
+      if (ctx.isActive()) ctx.setError(strings.auth.googleLinkSignedOut);
+      return false;
+    }
+    if (claim.kind !== 'none') markGoogleCallbackHandled(url);
+    if (claim.kind !== 'claimed') {
+      ctx.setError(strings.auth.googleSessionExpired);
+      return false;
+    }
+    const pending = claim.pending;
+    if (callback.kind === 'error') {
+      ctx.setError(googleOAuthErrorMessage(callback.error));
+      return false;
+    }
+    let authenticationCommitted = false;
+    if (!fromAuthBrowser) {
+      ctx.authRequestInFlightRef.current = true;
+      ctx.setBusy(true);
+    }
+    ctx.setError(null);
+    try {
+      await ctx.completeGoogleLogin(callback.code, pending.handoffSecret, pending.serverUrl);
+      authenticationCommitted = true;
+      AccessibilityInfo.announceForAccessibility(strings.auth.signedIn);
+      return true;
+    } catch (cause) {
+      if (ctx.isActive()) {
+        ctx.setError(presentError(cause, strings.auth.googleSignInFailed).message);
+      }
+      return false;
+    } finally {
+      if (!fromAuthBrowser) {
+        if (!authenticationCommitted) ctx.authRequestInFlightRef.current = false;
+        if (ctx.isActive()) ctx.setBusy(false);
+      }
+    }
+  } finally {
+    endGoogleCallbackAttempt(url);
+  }
+}
+
 export default function LoginScreen() {
   const {
     login,
@@ -95,65 +174,17 @@ export default function LoginScreen() {
 
   useEffect(() => {
     let active = true;
-    const applyGoogleCallback = async (
-      url: string,
-      callback: NonNullable<ReturnType<typeof parseGoogleCallbackUrl>>,
-    ) => {
-      if (authRequestInFlightRef.current) return;
-      let claim: Awaited<ReturnType<typeof consumePendingGoogleOAuth>>;
-      try {
-        claim = await consumePendingGoogleOAuth('signin');
-      } catch (cause) {
-        if (active) setError(presentError(cause, strings.auth.googleSignInFailed).message);
-        return;
-      }
-      if (!active) return;
-      // A profile link callback reaching the sign-in screen means the session
-      // ended while the browser was open: the link cannot finish any more.
-      if (claim.kind === 'other-purpose') {
-        markGoogleCallbackHandled(url);
-        try {
-          await clearPendingGoogleOAuth();
-        } catch (cause) {
-          if (active) setError(presentError(cause, strings.auth.googleLinkSignedOut).message);
-          return;
-        }
-        if (active) setError(strings.auth.googleLinkSignedOut);
-        return;
-      }
-      if (claim.kind !== 'none') markGoogleCallbackHandled(url);
-      if (claim.kind !== 'claimed') {
-        setError(strings.auth.googleSessionExpired);
-        return;
-      }
-      const pending = claim.pending;
-      if (callback.kind === 'error') {
-        setError(googleOAuthErrorMessage(callback.error));
-        return;
-      }
-      let authenticationCommitted = false;
-      authRequestInFlightRef.current = true;
-      setBusy(true);
-      setError(null);
-      try {
-        await completeGoogleLogin(callback.code, pending.handoffSecret, pending.serverUrl);
-        authenticationCommitted = true;
-        AccessibilityInfo.announceForAccessibility(strings.auth.signedIn);
-      } catch (cause) {
-        if (active) {
-          setError(presentError(cause, strings.auth.googleSignInFailed).message);
-        }
-      } finally {
-        if (!authenticationCommitted) authRequestInFlightRef.current = false;
-        if (active) setBusy(false);
-      }
-    };
     const applyUrl = (url: string | null) => {
       if (!active || url === null) return;
       const googleCallback = parseGoogleCallbackUrl(url);
       if (googleCallback !== null) {
-        if (!tryBeginGoogleCallback(url)) return;
-        void applyGoogleCallback(url, googleCallback).finally(() => endGoogleCallbackAttempt(url));
+        void completeGoogleSignInCallback(url, googleCallback, {
+          authRequestInFlightRef,
+          completeGoogleLogin,
+          setBusy,
+          setError,
+          isActive: () => active,
+        });
         return;
       }
       const registrationLink = registrationLinkFromUrl(url);
@@ -301,6 +332,7 @@ export default function LoginScreen() {
     }
     serverUrlRef.current = normalizedServer;
     setServerUrl(normalizedServer);
+    let authenticationCommitted = false;
     authRequestInFlightRef.current = true;
     setBusy(true);
     try {
@@ -317,12 +349,42 @@ export default function LoginScreen() {
         expiresAt: Date.now() + started.expires_in_sec * 1000,
       });
       beginGoogleSignInAttempt();
-      await Linking.openURL(validatedAuthUrl);
+      const outcome = await openGoogleAuthSession(validatedAuthUrl);
+      if (outcome.type === 'cancel') {
+        await clearPendingGoogleOAuth().catch((cleanupCause) => {
+          console.error('[LoggeRythm] could not clear pending Google sign-in state', cleanupCause);
+        });
+        setError(strings.auth.googleSignInCancelled);
+        return;
+      }
+      if (outcome.type === 'success') {
+        const parsedCallback = parseGoogleCallbackUrl(outcome.url);
+        if (parsedCallback === null) {
+          await clearPendingGoogleOAuth().catch((cleanupCause) => {
+            console.error('[LoggeRythm] could not clear pending Google sign-in state', cleanupCause);
+          });
+          console.error('[LoggeRythm] Auth browser returned an unexpected Google sign-in callback URI');
+          setError(strings.auth.googleSignInFailed);
+          return;
+        }
+        authenticationCommitted = await completeGoogleSignInCallback(
+          outcome.url,
+          parsedCallback,
+          {
+            authRequestInFlightRef,
+            completeGoogleLogin,
+            setBusy,
+            setError,
+            isActive: () => true,
+            fromAuthBrowser: true,
+          },
+        );
+      }
     } catch (cause) {
       await clearPendingGoogleOAuth().catch(() => undefined);
       setError(presentError(cause, strings.auth.googleSignInFailed).message);
     } finally {
-      authRequestInFlightRef.current = false;
+      if (!authenticationCommitted) authRequestInFlightRef.current = false;
       setBusy(false);
     }
   };
