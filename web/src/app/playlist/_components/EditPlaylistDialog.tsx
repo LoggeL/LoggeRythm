@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useUpdatePlaylist } from "@/hooks/useLibrary";
 import Modal from "@/components/Modal";
 import type { Playlist } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * Rename a playlist and edit its description. Mount it only while open, so
@@ -82,7 +83,7 @@ export default function EditPlaylistDialog({ id, playlist, onClose }: { id: stri
         </label>
         {update.isError && (
           <p role="alert" className="error-panel">
-            Playlist konnte nicht gespeichert werden: {update.error.message}
+            Playlist konnte nicht gespeichert werden: {userMessage(update.error)}
           </p>
         )}
       </form>

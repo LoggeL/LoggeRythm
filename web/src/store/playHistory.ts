@@ -7,6 +7,7 @@ import { privateSessionRemainingMs } from "@/lib/privateSession";
 import { assertStoredTracks, currentTrack, usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import type { PlaybackSettings, Track, User } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 const RECENT_MAX = 30;
 const EMPTY_RECENT: Track[] = [];
@@ -93,7 +94,7 @@ export function createPlayRecorder(client: QueryClient) {
     retry = false;
     if (settings.status === "error") {
       if (!settings.error) throw new Error("Privatsphäre nicht prüfbar: Fehlerdetails der Wiedergabeeinstellungen fehlen.");
-      toast.error(`Hörverlauf nicht gespeichert. Privatsphäre konnte nicht geprüft werden: ${settings.error.message}`);
+      toast.error(`Hörverlauf nicht gespeichert. Privatsphäre konnte nicht geprüft werden: ${userMessage(settings.error)}`);
       return;
     }
     if (!settings.data) throw new Error("Privatsphäre nicht prüfbar: Wiedergabeeinstellungen fehlen.");
@@ -126,7 +127,7 @@ export function createPlayRecorder(client: QueryClient) {
     }).catch((error: unknown) => {
       if (pending === request) retry = true;
       if (usePlayerStore.getState().accountId === owner) {
-        toast.error(`Hörverlauf konnte nicht gespeichert werden: ${error instanceof Error ? error.message : String(error)}`);
+        toast.error(`Hörverlauf konnte nicht gespeichert werden: ${userMessage(error)}`);
       }
     });
   };

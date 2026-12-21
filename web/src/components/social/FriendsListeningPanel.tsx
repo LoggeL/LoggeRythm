@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSocialActivity } from "@/hooks/useSocialActivity";
 import { usePlayerStore } from "@/store/player";
 import { trackArtistLabel } from "@/lib/trackArtists";
+import { userMessage } from "@/lib/userMessage";
 import Avatar from "@/components/Avatar";
 import EqualizerBars from "@/components/EqualizerBars";
 import Cover from "@/components/ui/Cover";
@@ -33,7 +34,7 @@ export default function FriendsListeningPanel() {
         <div role="alert" className="error-panel mb-4 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span>
             Freunde-Aktivität konnte nicht geladen werden:{" "}
-            {error instanceof Error ? error.message : streamError ?? String(error)}
+            {error instanceof Error ? userMessage(error) : streamError ?? String(error)}
           </span>
           <button type="button" onClick={() => void refetch()} className="action-secondary min-h-8 px-3 text-xs">
             Erneut versuchen

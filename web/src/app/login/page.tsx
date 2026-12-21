@@ -23,6 +23,7 @@ import {
   signInWithPasskey,
 } from "@/lib/passkeys";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
+import { userMessage } from "@/lib/userMessage";
 import type { User } from "@/types";
 
 type FieldErrors = { email: string | null; password: string | null };
@@ -140,7 +141,7 @@ function LoginForm() {
     try {
       finishSignIn(await api.login(email, password));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(userMessage(err));
     } finally {
       inFlight.current = false;
       setLoading(false);

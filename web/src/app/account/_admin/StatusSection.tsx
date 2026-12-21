@@ -6,6 +6,7 @@ import type { SystemStatus } from "@/types";
 import { RefreshIcon } from "./statusIcons";
 import { fetchSystemStatus, fetchDeezerStatus } from "./statusModel";
 import { StatusBody } from "./StatusOverview";
+import { userMessage } from "@/lib/userMessage";
 
 const timeFormatter = new Intl.DateTimeFormat("de-DE", {
   hour: "2-digit",
@@ -138,7 +139,7 @@ export default function StatusSection() {
                 ? "Der Status konnte nicht aktualisiert werden."
                 : "Der Status konnte nicht geladen werden."}
             </strong>
-            <p className="mt-1 [overflow-wrap:anywhere]">{error.message}</p>
+            <p className="mt-1 [overflow-wrap:anywhere]">{userMessage(error)}</p>
           </div>
           <button
             type="button"

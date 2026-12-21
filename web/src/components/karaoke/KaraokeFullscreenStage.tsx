@@ -5,7 +5,7 @@ import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
-import { CloseIcon, SparklesIcon } from "@/components/icons";
+import { CloseIcon } from "@/components/icons";
 import KaraokeStage, { type KaraokeStageHandle } from "./KaraokeStage";
 
 /**
@@ -42,9 +42,9 @@ export default function KaraokeFullscreenStage() {
       role="dialog"
       aria-modal="true"
       aria-label={`Karaoke-Studio: ${stageTrack.title}`}
-      className="fixed inset-0 z-[85] flex h-dvh flex-col bg-[#09090b]/98 text-foreground backdrop-blur-2xl"
+      className="fixed inset-0 z-[85] flex h-dvh flex-col bg-backdrop text-foreground"
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0f0e11]/95 px-4 py-2.5 sm:px-6">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Cover
             src={stageTrack.cover}
@@ -62,10 +62,7 @@ export default function KaraokeFullscreenStage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden items-center gap-1.5 rounded-full border border-accent/40 bg-accent/12 px-2.5 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-accent sm:inline-flex">
-            <SparklesIcon width={11} height={11} aria-hidden="true" />
-            Karaoke · Studio
-          </span>
+          <span className="hidden rounded-full border border-accent/35 bg-accent/10 px-2 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-accent sm:inline">Beta</span>
           <button
             data-dialog-autofocus
             type="button"

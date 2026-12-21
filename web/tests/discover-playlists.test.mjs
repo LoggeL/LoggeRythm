@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { discoverPlaylistsQuery, mergeDiscoverPlaylists } from "../src/app/genre/discoverPlaylists.ts";
+import { compileSource } from "./support/compile.mjs";
+
+const { discoverPlaylistsQuery, mergeDiscoverPlaylists } = await import(await compileSource("src/app/genre/discoverPlaylists.ts", {}));
 
 const playlist = (id, overrides = {}) => ({ id, name: `Playlist ${id}`, track_count: 3, is_public: true, owner_name: null, ...overrides });
 const source = (overrides = {}) => {

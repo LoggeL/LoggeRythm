@@ -132,7 +132,7 @@ function AlbumView({ album }: { album: Album }) {
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
             label="In diesem Album suchen"
-            placeholder="Nach Titel oder Interpret suchen…"
+            placeholder="Titel oder Interpret"
             value={filterTerm}
             onChange={setFilterTerm}
             className="flex-1 sm:max-w-72"

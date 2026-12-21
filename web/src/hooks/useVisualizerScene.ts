@@ -10,6 +10,7 @@ import {
   type MetadataState, type SceneDecision, type SceneKey, type ScenePreference,
 } from "@/lib/visualizerScenes";
 import type { Track } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 /** How often the listener re-evaluates its guess. */
 const EVALUATE_MS = 500;
@@ -47,7 +48,7 @@ export function useVisualizerScene({ track, preference, listening }: {
   const metadata = useMemo<MetadataState>(() => {
     if (albumId === null) return { kind: "none", names: [] };
     if (genres.isPending) return { kind: "loading" };
-    if (genres.isError) return { kind: "error", message: genres.error.message };
+    if (genres.isError) return { kind: "error", message: userMessage(genres.error) };
     const match = metadataScene(genres.data);
     return match ? { kind: "genre", ...match } : { kind: "none", names: genres.data.map((genre) => genre.name) };
   }, [albumId, genres.isPending, genres.isError, genres.error, genres.data]);

@@ -3,6 +3,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PhoneIcon, StatusIcon, UsersIcon, VisualizerIcon } from "@/components/icons";
+import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import { DiskIcon } from "./_admin/statusIcons";
 import { ADMIN_SECTIONS, parseAdminSection, type AdminSection } from "./_admin/sections";
 import UsageSection from "./_admin/UsageSection";
@@ -28,6 +29,7 @@ export default function AdministrationTab() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const section = parseAdminSection(searchParams.get("section"));
+  const tabStrip = useActiveTabScroll(section);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function selectSection(next: AdminSection) {
@@ -58,9 +60,10 @@ export default function AdministrationTab() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div
+        ref={tabStrip}
         role="tablist"
         aria-label="Verwaltungsbereiche"
-        className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-hairline px-4 sm:mx-0 sm:px-0"
+        className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-hairline px-4 motion-safe:scroll-smooth sm:mx-0 sm:px-0"
       >
         {ADMIN_SECTIONS.map((item, index) => {
           const active = section === item.key;
@@ -71,6 +74,7 @@ export default function AdministrationTab() {
                 tabRefs.current[index] = element;
               }}
               id={`admin-section-tab-${item.key}`}
+              data-tab={item.key}
               type="button"
               role="tab"
               aria-selected={active}

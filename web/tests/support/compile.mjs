@@ -7,12 +7,17 @@ const webRoot = new URL("../../", import.meta.url);
 export const moduleUrl = (source) =>
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 
+/** Pure one-function modules used all over the interface: real everywhere, never worth a stub. */
+const REAL_MODULES = { "@/lib/userMessage": "src/lib/userMessage.ts" };
+
 /**
  * Compiles a real source file (path relative to web/) into an importable
  * module. Every import must be listed in `stubs`, so a test names exactly
  * which collaborators are real and which are replaced.
  */
-export async function compileSource(path, stubs, label = "route") {
+export async function compileSource(path, givenStubs, label = "route") {
+  const stubs = { ...givenStubs };
+  for (const [name, file] of Object.entries(REAL_MODULES)) if (file !== path) stubs[name] ??= await compileSource(file, {}, label);
   const source = await readFile(new URL(path, webRoot), "utf8");
   const compiled = ts
     .transpileModule(source, {

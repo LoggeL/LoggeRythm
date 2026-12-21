@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
 import type { ImportJobState, ImportJobStatus } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 export const IMPORT_JOBS_KEY = ["import-jobs"] as const;
 /** How often the job list refreshes while an import is still working. */
@@ -95,7 +96,7 @@ export function ImportJobWatcher() {
 
   const { isError, error, errorUpdatedAt } = jobs;
   useEffect(() => {
-    if (isError) toast.error(`Spotify-Importe konnten nicht abgefragt werden: ${error.message}`);
+    if (isError) toast.error(`Spotify-Importe konnten nicht abgefragt werden: ${userMessage(error)}`);
   }, [isError, error, errorUpdatedAt]);
 
   return null;

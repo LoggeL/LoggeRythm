@@ -13,8 +13,10 @@ import { EyeIcon, EyeOffIcon } from "@/components/feedbackIcons";
 import { CloseIcon, DownloadIcon, EditIcon, UserIcon, UsersIcon } from "@/components/icons";
 import { GOOGLE_LINK_START_HREF } from "@/lib/googleAuth";
 import type { PlaybackSettings, User } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 import PasskeysCard from "./PasskeysCard";
-import { errorMessage, SectionError, SettingsCard, SettingsRow, Switch } from "./presentation";
+import Switch from "@/components/ui/Switch";
+import { SectionError, SettingsCard, SettingsRow } from "./presentation";
 
 const FORM_ID = "edit-profile-form";
 const LATEST_RELEASE_API = "https://api.github.com/repos/LoggeL/LoggeRythm/releases/latest";
@@ -73,7 +75,7 @@ function AndroidAppCard() {
       )}
       {apk.error && (
         <p role="alert" className="error-panel">
-          APK-Download nicht verfügbar: {errorMessage(apk.error)}
+          APK-Download nicht verfügbar: {userMessage(apk.error)}
         </p>
       )}
     </SettingsCard>
@@ -195,7 +197,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
         </div>
         {save.error && (
           <p role="alert" className="error-panel">
-            Speichern fehlgeschlagen: {errorMessage(save.error)}
+            Speichern fehlgeschlagen: {userMessage(save.error)}
           </p>
         )}
       </form>
@@ -250,7 +252,7 @@ function PrivacyCard() {
           : "Höraktivität ist jetzt privat.",
       );
     },
-    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${userMessage(err)}`),
   });
 
   const updateDiagnostics = useMutation({
@@ -260,7 +262,7 @@ function PrivacyCard() {
       if (!saveSettings(next)) return;
       toast.success(DIAGNOSTICS_PRIVACY_TOASTS[field][next.privacy[field] ? 0 : 1]);
     },
-    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Einstellung konnte nicht gespeichert werden: ${userMessage(err)}`),
   });
 
   const deleteDiagnostics = useMutation({
@@ -273,7 +275,7 @@ function PrivacyCard() {
           : `${result.deleted} ${result.deleted === 1 ? "Diagnoseereignis" : "Diagnoseereignisse"} gelöscht.`,
       );
     },
-    onError: (err) => toast.error(`Diagnosedaten konnten nicht gelöscht werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Diagnosedaten konnten nicht gelöscht werden: ${userMessage(err)}`),
   });
 
   const busy = updateShare.isPending || updateDiagnostics.isPending;
@@ -367,7 +369,7 @@ function GoogleAccountRow({ linked }: { linked: boolean }) {
         linked
           ? "Du kannst dich mit Google bei diesem Konto anmelden."
           : providers.isError
-            ? `Ob Google angeboten wird, konnte nicht geprüft werden: ${errorMessage(providers.error)}`
+            ? `Ob Google angeboten wird, konnte nicht geprüft werden: ${userMessage(providers.error)}`
             : canLink
               ? "Danach meldest du dich mit Google ebenfalls bei diesem Konto an."
               : undefined
@@ -403,7 +405,7 @@ export default function ProfileTab({
 
   const signOut = useMutation({
     mutationFn: logout,
-    onError: (err) => toast.error(`Abmelden fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Abmelden fehlgeschlagen: ${userMessage(err)}`),
   });
 
   const deleteAccount = useMutation({
@@ -414,7 +416,7 @@ export default function ProfileTab({
       // Reload the document to dispose playback and in-memory account state.
       window.location.replace(new URL("/", window.location.origin).href);
     },
-    onError: (err) => toast.error(`Konto konnte nicht gelöscht werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Konto konnte nicht gelöscht werden: ${userMessage(err)}`),
   });
 
   return (

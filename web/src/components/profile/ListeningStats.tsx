@@ -14,6 +14,7 @@ import {
   formatListeningHours,
 } from "@/lib/statsInsights";
 import { trackArtistLabel } from "@/lib/trackArtists";
+import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { toast } from "@/store/toast";
@@ -263,7 +264,7 @@ function TrackRanking({
         resolved.push(result.value);
       } else {
         const entry = list[idx];
-        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        const reason = userMessage(result.reason);
         failures.push(`„${entry.label}“ (${reason})`);
       }
     });
@@ -281,7 +282,7 @@ function TrackRanking({
       const tracks = await resolveTracks(entries);
       playQueue(tracks, Math.max(0, startIndex), `Top-Titel (${periodLabel})`);
     } catch (cause) {
-      toast.error(`Top-Titel konnten nicht abgespielt werden: ${cause instanceof Error ? cause.message : String(cause)}`);
+      toast.error(`Top-Titel konnten nicht abgespielt werden: ${userMessage(cause)}`);
     } finally {
       setLoadingKey(null);
     }
@@ -298,7 +299,7 @@ function TrackRanking({
         tracks,
       });
     } catch (cause) {
-      toast.error(`Top-Titel konnten nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`);
+      toast.error(`Top-Titel konnten nicht geladen werden: ${userMessage(cause)}`);
     } finally {
       setLoadingKey(null);
     }
@@ -504,7 +505,7 @@ export default function ListeningStats() {
       ) : error && !data ? (
         <div role="alert" className="error-panel flex flex-col items-start gap-3">
           <p className="font-semibold text-foreground">Dein Hörprofil konnte nicht geladen werden.</p>
-          <p className="text-sm [overflow-wrap:anywhere]">{error instanceof Error ? error.message : String(error)}</p>
+          <p className="text-sm [overflow-wrap:anywhere]">{userMessage(error)}</p>
           <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
             {isFetching ? "Wird geladen…" : "Erneut versuchen"}
           </button>
@@ -525,7 +526,7 @@ export default function ListeningStats() {
         <>
           {error && (
             <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
-              <p className="min-w-0 [overflow-wrap:anywhere]">Aktualisierung fehlgeschlagen: {error instanceof Error ? error.message : String(error)}</p>
+              <p className="min-w-0 [overflow-wrap:anywhere]">Aktualisierung fehlgeschlagen: {userMessage(error)}</p>
               <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
                 Erneut versuchen
               </button>

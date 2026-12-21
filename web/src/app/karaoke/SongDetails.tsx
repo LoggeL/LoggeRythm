@@ -7,6 +7,7 @@ import { formatTime } from "@/lib/format";
 import { formatKaraokeStorageBytes, KARAOKE_LIBRARY_QUERY_KEY, vocalRange } from "@/lib/karaoke/library";
 import { midiToNoteName } from "@/lib/karaoke/scoring";
 import { trackArtistLabel } from "@/lib/trackArtists";
+import { userMessage } from "@/lib/userMessage";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import Modal from "@/components/Modal";
 import { RefreshIcon, TrashIcon } from "@/components/icons";
@@ -35,7 +36,7 @@ export default function SongDetails({ entry, onClose }: {
       void queryClient.invalidateQueries({ queryKey: KARAOKE_LIBRARY_QUERY_KEY });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(userMessage(cause));
       setBusy(false);
     }
   }

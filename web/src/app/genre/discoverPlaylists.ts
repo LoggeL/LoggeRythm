@@ -1,4 +1,5 @@
 import type { PlaylistSummary } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 /** One card of the Discover playlists row. */
 export interface DiscoverPlaylist {
@@ -64,7 +65,7 @@ export function discoverPlaylistsQuery(own: PlaylistsSource, community: Playlist
         ? null
         : failed.length === 1
           ? failed[0].query.error
-          : new Error(failed.map(({ label, query }) => `${label}: ${query.error?.message}`).join(" · ")),
+          : new Error(failed.map(({ label, query }) => `${label}: ${userMessage(query.error)}`).join(" · ")),
     isError: failed.length > 0,
     isLoading: !hasRows && (own.isLoading || community.isLoading),
     isFetching: own.isFetching || community.isFetching,

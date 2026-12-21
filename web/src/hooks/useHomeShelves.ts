@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { userMessage } from "@/lib/userMessage";
 
 export type ShelfGroup = "charts" | "mixes" | "because";
 
@@ -25,7 +26,7 @@ export function useHomeShelves(group: ShelfGroup, owner: string | null, enabled 
   const active = needsTop ? [...sections, top] : sections;
   const rows = active.flatMap((section) => section.data ?? []);
   const queries = [index, ...active];
-  const errors = queries.flatMap((query, i) => query.error ? [new Error(`${i === 0 ? "Übersicht" : (keys[i - 1] ?? "Top Hits")}: ${query.error.message}`)] : []);
+  const errors = queries.flatMap((query, i) => query.error ? [new Error(`${i === 0 ? "Übersicht" : (keys[i - 1] ?? "Top Hits")}: ${userMessage(query.error)}`)] : []);
   const complete = index.isSuccess && active.every((section) => section.isSuccess);
   const data = rows.length || complete ? rows : undefined;
   return {

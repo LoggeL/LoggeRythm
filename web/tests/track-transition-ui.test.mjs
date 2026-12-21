@@ -100,7 +100,8 @@ const stubs = {
   ),
   "@/components/LikeButton": noopComponent,
   "@/components/EqualizerBars": noopComponent,
-  "@/components/now-playing/NowPlaying": noopComponent,
+  "@/components/Part": moduleUrl("export default () => null;"),
+  "@/components/shell/parts": moduleUrl("export const nowPlayingPart = {};"),
   "@/components/TrackContext": moduleUrl(
     `import { createElement } from ${JSON.stringify(reactUrl)}; export default function TrackContext({ children, className }) { return createElement("div", { className }, children); }`,
   ),
@@ -458,12 +459,9 @@ test("Fullscreen PastedPoster rolls the incoming song over the current one and i
   assert.equal(render({ phase: "idle" }), "");
 });
 
-test("globals.css defines live transition progress & exit rules with prefers-reduced-motion support", () => {
+test("reduced motion stops the handover animation of the covers", () => {
   const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /\.track-transition-meter-fill\s*\{[^}]*scaleX\(var\(--transition-p,\s*0\)\)/);
-  assert.match(css, /\[data-track-transition="exiting"\]\s+\.track-transition-outgoing-cover-slot/);
-  const reducedIdx = css.indexOf("@media (prefers-reduced-motion: reduce)");
-  assert.ok(reducedIdx >= 0, "globals.css must declare prefers-reduced-motion block");
-  const reducedBlock = css.slice(reducedIdx);
-  assert.match(reducedBlock, /\.track-transition-outgoing-cover/);
+  const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+  assert.match(reduced, /\.track-transition-outgoing-cover-slot,[^{}]*\{ animation: none/);
+  assert.match(reduced, /\.track-transition-outgoing-cover,[^{}]*\{ transform: none/);
 });

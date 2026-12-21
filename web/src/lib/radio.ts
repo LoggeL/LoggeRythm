@@ -1,13 +1,15 @@
 import type { Track } from "@/types";
 import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
+import { toastUnlessInline } from "@/lib/toastUnlessInline";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * Start an endless song-radio seeded by a single track: the seed plays first,
  * then a similar-tracks mix, and PlayerBar keeps topping the queue up while
- * `radioActive` is set. Surfaces a clear error toast on failure — never fails
- * silently.
+ * `radioActive` is set. A failure rejects and gets a toast, unless the caller
+ * shows the message in the player.
  */
 export async function startTrackRadio(track: Track): Promise<void> {
   const store = usePlayerStore.getState();
@@ -32,8 +34,9 @@ export async function startTrackRadio(track: Track): Promise<void> {
     toast.info("Radio gestartet…");
   } catch (cause) {
     if (usePlayerStore.getState().radioSession !== session) return;
-    const error = new Error(`Ähnliche Titel konnten nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-    toast.error(error.message);
+    const error = new Error(`Ähnliche Titel konnten nicht geladen werden: ${userMessage(cause)}`, { cause });
+    // The song menu puts this into the player as well.
+    toastUnlessInline(error.message);
     throw error;
   }
 }
@@ -84,7 +87,7 @@ export async function startSeededRadio(
     store.setRadioActive(true);
     toast.info(`${context} gestartet…`);
   } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
+    const detail = userMessage(cause);
     const error = new Error(`${context} konnte nicht gestartet werden: ${detail}`, { cause });
     toast.error(error.message);
     throw error;

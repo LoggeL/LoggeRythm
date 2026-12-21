@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { startTrackListRadio } from "@/lib/radio";
 import { formatCompact } from "@/lib/format";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { RadioIcon, SpinnerIcon } from "@/components/icons";
 import QueryError from "@/components/ui/QueryError";
@@ -57,7 +58,7 @@ export default function ArtistAbout({
       startTrackListRadio(tracks, `${tag}-Radio`);
     } catch (cause) {
       toast.error(
-        `${tag}-Radio konnte nicht gestartet werden: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `${tag}-Radio konnte nicht gestartet werden: ${userMessage(cause)}`,
       );
     } finally {
       setStartingTag(null);

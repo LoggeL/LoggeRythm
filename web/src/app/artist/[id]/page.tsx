@@ -17,7 +17,7 @@ import { PlayCollectionButton, ShuffleCollectionButton } from "@/app/playlist/_c
 import { formatCompact } from "@/lib/format";
 import { useMe } from "@/hooks/useAuth";
 import { useLikes } from "@/hooks/useLibrary";
-import QueryError from "@/components/ui/QueryError";
+import QueryError, { QueryErrors } from "@/components/ui/QueryError";
 import { useMorphSeed } from "@/components/motion/Morph";
 import ArtistHero, { ArtistEyebrowPlaceholder, ArtistNamePlaceholder, ArtistPortraitPlaceholder, type ArtistFigure } from "./ArtistHero";
 import { FollowButton, FollowErrors } from "./FollowButton";
@@ -90,6 +90,20 @@ function ArtistView({ id }: { id: string }) {
   const figures: ArtistFigure[] = [];
   if (fans > 0) figures.push({ value: formatCompact(fans), label: "Fans" });
   if (profile.data?.albums_count) figures.push({ value: String(profile.data.albums_count), label: "Releases" });
+
+  // Without the artist there is no page to place the section errors in: name them all at once.
+  if (!identity && profile.isError && [top, discography, similar].every((query) => query.data === undefined)) {
+    return (
+      <QueryErrors
+        sources={[
+          { label: "Künstlerdaten", query: profile },
+          { label: "Top-Titel", query: top },
+          { label: "Alben", query: discography },
+          { label: "Ähnliche Künstler", query: similar },
+        ]}
+      />
+    );
+  }
 
   return (
     <>

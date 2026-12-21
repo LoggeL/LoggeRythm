@@ -35,6 +35,7 @@ import {
   SpinnerIcon,
   TrashIcon,
 } from "@/components/icons";
+import { userMessage } from "@/lib/userMessage";
 import styles from "./karaoke.module.css";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -78,13 +79,13 @@ function formatShortEta(etaSec: number | null): string | null {
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
-  if (cause instanceof Error && cause.message.trim()) return cause.message;
+  if (cause instanceof Error && cause.message.trim()) return userMessage(cause);
   return fallback;
 }
 
 /**
  * Shared personal On-Demand Karaoke Queue & 3-Source Composer used in BOTH:
- * - `/karaoke` dedicated Karaoke Studio (with Suche / Favoriten / Playlists tabs)
+ * - `/karaoke` dedicated Karaoke Studio (with Suche / Lieblingssongs / Playlists tabs)
  * - `KaraokeQueueDrawer` (slide-over inside the standalone Karaoke Stage)
  *
  * Strictly on-demand: never auto-prepares full playlists or liked libraries.
@@ -135,7 +136,7 @@ export default function KaraokeQueueManager({
   const activeTab: ComposerSourceTab = showSourceTabs ? sourceTab : "search";
   const trimmed = query.trim();
 
-  // Lazy-loaded library sources for Favoriten & Playlists tabs (strictly read-only).
+  // Lazy-loaded library sources for the Lieblingssongs & Playlists tabs (strictly read-only).
   const likesQuery = useLikes(active && activeTab === "liked");
   const playlistsQuery = usePlaylists(active && activeTab === "playlists");
   const selectedPlaylistId =
@@ -268,7 +269,7 @@ export default function KaraokeQueueManager({
     if (!force && Boolean(readyIds[id])) {
       const added = enqueueReadyTracks([track]);
       if (added > 0) {
-        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Queue.`);
+        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Warteschlange.`);
       }
       return;
     }
@@ -277,7 +278,7 @@ export default function KaraokeQueueManager({
     try {
       const status = await enqueue(track, { force });
       if (status.status === "ready") {
-        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Queue.`);
+        toast.success(`„${track.title}“ ist bereit und in der Karaoke-Warteschlange.`);
       } else {
         toast.info(`„${track.title}“ wird für Karaoke vorbereitet…`);
       }
@@ -383,7 +384,7 @@ export default function KaraokeQueueManager({
               className={styles.enqueueBtn}
               title={
                 isReady
-                  ? `„${result.title}“ zur Karaoke-Queue hinzufügen`
+                  ? `„${result.title}“ zur Karaoke-Warteschlange hinzufügen`
                   : `„${result.title}“ für Karaoke vorbereiten & einreihen`
               }
             >
@@ -392,7 +393,7 @@ export default function KaraokeQueueManager({
               ) : (
                 <PlusIcon width={12} height={12} />
               )}
-              {isReady ? "Queue" : "Einreihen"}
+              Einreihen
             </button>
           )}
         </div>
@@ -509,7 +510,7 @@ export default function KaraokeQueueManager({
         <div className="flex min-w-0 items-center gap-2">
           <QueueIcon width={17} height={17} className="shrink-0 text-accent" />
           <h2 className="font-display truncate text-base font-bold">
-            {embedded ? "Queue & Vorbereitung" : "Karaoke-Warteschlange"}
+            {embedded ? "Songs & Warteschlange" : "Karaoke-Warteschlange"}
           </h2>
           <span className={styles.queueCountPill}>
             {items.length}/{KARAOKE_QUEUE_MAX_ITEMS}
@@ -562,12 +563,12 @@ export default function KaraokeQueueManager({
         </div>
       )}
 
-      {/* 3-Source On-Demand Queue Composer (Suche / Favoriten / Playlists on /karaoke) */}
+      {/* 3-Source On-Demand Queue Composer (Suche / Lieblingssongs / Playlists on /karaoke) */}
       <div className={styles.drawerSearchSection}>
         {showSourceTabs && (
           <div
             role="tablist"
-            aria-label="Song-Quelle für Karaoke-Queue"
+            aria-label="Song-Quelle für die Karaoke-Warteschlange"
             className={styles.composerTabs}
           >
             <button
@@ -588,7 +589,7 @@ export default function KaraokeQueueManager({
               className={styles.composerTab}
             >
               <HeartIcon width={13} height={13} aria-hidden="true" />
-              Favoriten
+              Lieblingssongs
             </button>
             <button
               type="button"
@@ -741,7 +742,7 @@ export default function KaraokeQueueManager({
           </>
         )}
 
-        {/* Source Tab 2: Liked Songs (Favoriten) */}
+        {/* Source Tab 2: liked songs (Lieblingssongs) */}
         {activeTab === "liked" && (
           <>
             <div className={styles.drawerSearchBox}>
@@ -753,8 +754,8 @@ export default function KaraokeQueueManager({
                   setLikedFilter(event.target.value);
                   setLikedLimit(SOURCE_TRACK_PAGE_SIZE);
                 }}
-                placeholder="Favoriten nach Titel oder Interpret filtern…"
-                aria-label="Favoriten nach Titel oder Interpret filtern"
+                placeholder="Lieblingssongs nach Titel oder Interpret filtern…"
+                aria-label="Lieblingssongs nach Titel oder Interpret filtern"
                 className={styles.drawerSearchInput}
               />
               {likedFilter && (
@@ -773,12 +774,12 @@ export default function KaraokeQueueManager({
               {likesQuery.isLoading ? (
                 <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-muted">
                   <SpinnerIcon width={14} height={14} className="animate-spin text-accent" />
-                  Gelikte Titel werden geladen…
+                  Lieblingssongs werden geladen…
                 </div>
               ) : likesQuery.isError ? (
                 <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-danger">
                   <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {errorMessage(likesQuery.error, "Gelikte Titel konnten nicht geladen werden.")}
+                    {errorMessage(likesQuery.error, "Lieblingssongs konnten nicht geladen werden.")}
                   </span>
                   <button
                     type="button"
@@ -790,11 +791,11 @@ export default function KaraokeQueueManager({
                 </div>
               ) : (likesQuery.data?.length ?? 0) === 0 ? (
                 <p className="px-2.5 py-2 text-xs text-muted">
-                  Du hast noch keine Favoriten gespeichert.
+                  Du hast noch keine Lieblingssongs gespeichert.
                 </p>
               ) : filteredLikes.length === 0 ? (
                 <p className="px-2.5 py-2 text-xs text-muted">
-                  Keine Favoriten passend zu „{likedFilter.trim()}“.
+                  Keine Lieblingssongs passend zu „{likedFilter.trim()}“.
                 </p>
               ) : (
                 <>
@@ -811,7 +812,7 @@ export default function KaraokeQueueManager({
                       onClick={() => setLikedLimit((n) => n + SOURCE_TRACK_PAGE_SIZE)}
                       className="mt-1.5 w-full rounded-md border border-hairline py-1.5 text-[11px] font-semibold text-muted hover:bg-white/[0.05] hover:text-foreground"
                     >
-                      Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredLikes.length - likedLimit)} Favoriten anzeigen
+                      Weitere {Math.min(SOURCE_TRACK_PAGE_SIZE, filteredLikes.length - likedLimit)} Lieblingssongs anzeigen
                     </button>
                   )}
                 </>
@@ -1026,8 +1027,10 @@ export default function KaraokeQueueManager({
               Deine Karaoke-Warteschlange ist leer
             </p>
             <p className="max-w-[20rem] text-xs leading-relaxed text-muted">
-              Songs werden erst auf Anfrage vorbereitet, um Rechenleistung zu sparen.
-              Wähle oben über Suche, Favoriten oder Playlists einzelne Songs zum Einreihen.
+              Songs werden erst auf Anfrage vorbereitet, um Rechenleistung zu sparen.{" "}
+              {showSourceTabs
+                ? "Wähle oben über Suche, Lieblingssongs oder Playlists einzelne Songs zum Einreihen."
+                : "Suche oben nach einem Song und reihe ihn ein."}
             </p>
           </div>
         ) : (

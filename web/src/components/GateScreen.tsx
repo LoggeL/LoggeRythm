@@ -8,6 +8,7 @@ import GoogleAuthButton from "@/components/GoogleAuthButton";
 import { ClockIcon, SpinnerIcon } from "@/components/icons";
 import { CheckCircleIcon } from "@/components/feedbackIcons";
 import { buildAuthHref } from "@/lib/authRedirect";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 
 /** Shown to logged-out visitors — the app is otherwise fully locked. */
@@ -49,7 +50,7 @@ export function PendingScreen() {
     try {
       await logout();
     } catch (error) {
-      toast.error(`Abmelden fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`Abmelden fehlgeschlagen: ${userMessage(error)}`);
       setLoggingOut(false);
     }
   }
@@ -80,7 +81,7 @@ export function PendingScreen() {
           </dl>
           {me.isError && (
             <p role="alert" className="error-panel mt-5">
-              Status konnte nicht geprüft werden: {me.error.message}
+              Status konnte nicht geprüft werden: {userMessage(me.error)}
             </p>
           )}
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">

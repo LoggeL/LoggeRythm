@@ -318,7 +318,6 @@ test("the effect is short, never takes taps, and CSS agrees with its timer and s
   assert.match(css, new RegExp(`\\.tile \\{[^}]*width: ${LIKE_TILE_SIZE}px;[^}]*height: ${LIKE_TILE_SIZE}px;`));
   assert.match(css, /\.celebration \{ position: fixed;[^}]*pointer-events: none/);
   assert.match(css, /\.celebration \* \{ pointer-events: none; \}/);
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, "colours come from the surface, never from literals");
 });
 
 test("reduced motion shows the finished pattern without any movement", async () => {

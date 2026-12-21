@@ -9,6 +9,7 @@ import { useFollowing } from "@/hooks/useFollows";
 import { RowListSkeleton } from "@/components/Skeleton";
 import EmptyState from "@/components/ui/EmptyState";
 import QueryError from "@/components/ui/QueryError";
+import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import { LibraryIcon, PlusIcon } from "@/components/icons";
 import CreatePlaylistDialog from "./CreatePlaylistDialog";
 import { libraryTabFromParam, libraryTabHref, type LibraryTab } from "./navigation";
@@ -21,7 +22,7 @@ import DownloadsTab from "./_tabs/DownloadsTab";
 
 const TABS: { key: LibraryTab; label: string }[] = [
   { key: "playlists", label: "Playlists" },
-  { key: "liked", label: "Gelikte Titel" },
+  { key: "liked", label: "Lieblingssongs" },
   { key: "following", label: "Künstler" },
   { key: "recent", label: "Verlauf" },
   { key: "downloads", label: "Downloads" },
@@ -45,6 +46,7 @@ function LibraryContent() {
   const likesQuery = useLikes(!!me && tab === "liked");
   const playlistsQuery = usePlaylists(!!me && tab === "playlists");
   const followingQuery = useFollowing(!!me && tab === "following");
+  const tabStrip = useActiveTabScroll(tab);
   const [creating, setCreating] = useState(false);
 
   if (meQuery.isLoading) return <LibraryLoading />;
@@ -62,7 +64,7 @@ function LibraryContent() {
             </Link>
           }
         >
-          Melde dich an, um deine gelikten Titel und Playlists zu sehen.
+          Melde dich an, um deine Lieblingssongs und Playlists zu sehen.
         </EmptyState>
       </div>
     );
@@ -71,18 +73,19 @@ function LibraryContent() {
   return (
     <div className="flex flex-col gap-7">
       <header className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 sm:items-end">
           <h1 className="page-title">Bibliothek</h1>
-          <button type="button" className="action-primary" onClick={() => setCreating(true)}>
+          <button type="button" aria-label="Playlist erstellen" title="Playlist erstellen" className="action-primary shrink-0 max-sm:w-11 max-sm:px-0" onClick={() => setCreating(true)}>
             <PlusIcon width={18} height={18} />
-            Playlist erstellen
+            <span className="max-sm:hidden">Playlist erstellen</span>
           </button>
         </div>
         <QueryError label="Deine Kontodaten" query={meQuery} />
-        <nav aria-label="Bibliotheksbereiche" className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 py-1">
+        <nav ref={tabStrip} aria-label="Bibliotheksbereiche" className="no-scrollbar motion-safe:scroll-smooth -mx-1 flex gap-2 overflow-x-auto px-1 py-1">
           {TABS.map((item) => (
             <Link
               key={item.key}
+              data-tab={item.key}
               href={tabHref(item.key)}
               scroll={false}
               aria-current={tab === item.key ? "page" : undefined}

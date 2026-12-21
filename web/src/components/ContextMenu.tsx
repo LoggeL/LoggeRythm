@@ -43,18 +43,19 @@ export default function ContextMenu({
   const [pos, setPos] = useState({ left: x, top: y });
   useDialogFocus(true, ref, onClose, false);
 
-  // Clamp to viewport once the menu has measured its real size.
+  // Clamp to viewport once the menu has measured its real size, and again when
+  // entries arrive while it is open (download templates load on first use).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    const maxLeft = window.innerWidth - width - VIEWPORT_PADDING;
-    const maxTop = window.innerHeight - height - VIEWPORT_PADDING;
+    // Layout size: the bounding box is still shrunk by the opening animation.
+    const maxLeft = window.innerWidth - el.offsetWidth - VIEWPORT_PADDING;
+    const maxTop = window.innerHeight - el.offsetHeight - VIEWPORT_PADDING;
     setPos({
       left: Math.max(VIEWPORT_PADDING, Math.min(x, maxLeft)),
       top: Math.max(VIEWPORT_PADDING, Math.min(y, maxTop)),
     });
-  }, [x, y]);
+  }, [x, y, items.length]);
 
   useEffect(() => {
     function onOutside(e: MouseEvent) {

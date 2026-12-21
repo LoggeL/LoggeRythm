@@ -251,7 +251,7 @@
 
 @media (min-width: 1024px) {
   .wash {
-    --gutter: 2rem;
+    --gutter: 2.5rem;
   }
 }
 

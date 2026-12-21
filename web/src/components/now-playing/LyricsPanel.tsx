@@ -13,6 +13,7 @@ import InkedWord from "./InkedWord";
 import LyricsStatus from "./LyricsStatus";
 import { useActiveLineScroll } from "./useActiveLineScroll";
 import styles from "./fullscreen.module.css";
+import { userMessage } from "@/lib/userMessage";
 
 const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px]";
 
@@ -77,7 +78,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
               type="button"
               role="alert"
               onClick={translation.retry}
-              title={`${translation.error?.message ?? ""} – erneut versuchen`}
+              title={translation.error ? `${userMessage(translation.error)} – erneut versuchen` : "Erneut versuchen"}
               className="rounded-full bg-[#1a1114]/88 px-2.5 py-0.5 text-[11px] text-danger underline-offset-2 hover:underline"
             >
               {translationNotice} · Erneut versuchen

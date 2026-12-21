@@ -23,6 +23,7 @@ import { dateOfLocal, editionLabel, exhibitNo, fmtDateMono, fmtInt, fmtListening
 import { availableExhibits, displayNumber, isShown, SHOWN_HALLS } from "@/lib/exhibition/timeline";
 import type { Scene } from "@/lib/exhibition/scene";
 import { EXHIBIT_PLAIN, EXHIBIT_TITLES, t, tn } from "@/lib/exhibition/strings";
+import { userMessage } from "@/lib/userMessage";
 
 type Mode = "story" | "rundgang" | "studio";
 const MODES: readonly Mode[] = ["story", "rundgang", "studio"];
@@ -100,13 +101,6 @@ function ErrorPanel({ title, message, onRetry, retrying }: { title: string; mess
   );
 }
 
-function detailOf(error: Error): string {
-  if (error instanceof ApiError && error.body && typeof error.body === "object" && "detail" in error.body && typeof error.body.detail === "string") {
-    return error.body.detail;
-  }
-  return error.message;
-}
-
 function HeroPoster({ scene }: { scene: Scene }) {
   const [state, setState] = useState<{ scene: Scene; url: string } | { scene: Scene; error: string } | null>(null);
   useEffect(() => {
@@ -117,7 +111,7 @@ function HeroPoster({ scene }: { scene: Scene }) {
       },
       (error: unknown) => {
         console.error("Hörjahr: Übersichts-Poster konnte nicht gerendert werden:", error);
-        if (!cancelled) setState({ scene, error: error instanceof Error ? error.message : String(error) });
+        if (!cancelled) setState({ scene, error: userMessage(error) });
       },
     );
     return () => {
@@ -174,8 +168,10 @@ function Catalogue({ data, onOpen }: { data: WrappedExhibition; onOpen: (id: Exh
                       className="group flex w-full items-baseline gap-2 border-b border-hairline py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <span className="font-mono text-[11px] tabular-nums text-muted">{exhibitNo(displayNumber(id))}</span>
-                      <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_PLAIN[id]}</span>
-                      <span className="truncate font-mono text-[9px] uppercase tracking-[0.12em] text-muted">{EXHIBIT_TITLES[id]}</span>
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <span className={state.available ? "text-foreground group-hover:underline" : "text-muted line-through decoration-hairline"}>{EXHIBIT_PLAIN[id]}</span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">{EXHIBIT_TITLES[id]}</span>
+                      </span>
                       {!state.available && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-muted">Fehlt</span>}
                     </button>
                   </li>
@@ -224,7 +220,7 @@ function HoerjahrContent() {
 
   if (meLoading || tz === null || currentYear === null) return <PageSkeleton />;
   if (meError && !me) {
-    return <ErrorPanel title="Konto konnte nicht geladen werden" message={meError.message} onRetry={() => void refetchMe()} retrying={meFetching} />;
+    return <ErrorPanel title="Konto konnte nicht geladen werden" message={userMessage(meError)} onRetry={() => void refetchMe()} retrying={meFetching} />;
   }
   if (!me) {
     return (
@@ -276,7 +272,7 @@ function HoerjahrContent() {
       ))}
       {yearsQuery.isError && (
         <span role="alert" className="text-xs text-danger [overflow-wrap:anywhere]">
-          Jahre nicht ladbar: {yearsQuery.error.message}{" "}
+          Jahre nicht ladbar: {userMessage(yearsQuery.error)}{" "}
           <button type="button" className="underline" onClick={() => void yearsQuery.refetch()}>
             Erneut versuchen
           </button>
@@ -303,7 +299,7 @@ function HoerjahrContent() {
     body = (
       <EmptyState
         icon={<MusicNoteIcon />}
-        title={detailOf(error)}
+        title={userMessage(error)}
         action={
           <Link href="/search" className="action-primary">
             Musik entdecken
@@ -314,9 +310,9 @@ function HoerjahrContent() {
       </EmptyState>
     );
   } else if (error) {
-    body = <ErrorPanel title="Die Ausstellung konnte nicht geladen werden" message={error.message} onRetry={() => void exhibitionQuery.refetch()} retrying={exhibitionQuery.isFetching} />;
+    body = <ErrorPanel title="Die Ausstellung konnte nicht geladen werden" message={userMessage(error)} onRetry={() => void exhibitionQuery.refetch()} retrying={exhibitionQuery.isFetching} />;
   } else if (sceneError) {
-    body = <ErrorPanel title="Die Ausstellung konnte nicht aufgebaut werden" message={sceneError.message} onRetry={() => setSceneAttempt((n) => n + 1)} />;
+    body = <ErrorPanel title="Die Ausstellung konnte nicht aufgebaut werden" message={userMessage(sceneError)} onRetry={() => setSceneAttempt((n) => n + 1)} />;
   } else if (!data || !scene) body = <PageSkeleton />;
   else {
     const availableCount = availableExhibits(data).length;
@@ -366,18 +362,6 @@ function HoerjahrContent() {
                   {t("overview.headline", { amount: fmtListening(data.totals.listening_sec), times: tn("count.times", data.totals.play_count, { n: fmtInt(data.totals.play_count) }) })}
                 </p>
                 <p className="max-w-xl text-[15px] leading-relaxed text-muted">{t("overview.body", { n: availableCount })}</p>
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                <button type="button" onClick={() => openMode("story")} className="action-primary gap-2">
-                  <PlayIcon width={15} height={15} />
-                  {t("overview.open")}
-                </button>
-                <button type="button" onClick={() => openMode("rundgang")} className="action-secondary">
-                  {t("finissage.actionRundgang")}
-                </button>
-                <button type="button" onClick={() => openMode("studio")} className="action-secondary">
-                  Druckstudio
-                </button>
               </div>
               <Catalogue data={data} onOpen={(id) => openMode(data.exhibits.find((s) => s.id === id)?.available ? "story" : "rundgang", id)} />
             </div>

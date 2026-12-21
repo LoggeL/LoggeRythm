@@ -113,6 +113,7 @@ export function ShuffleCollectionButton({
       </button>
       {smart && (
         <button
+          data-action="smart-shuffle"
           type="button"
           onClick={smart.start}
           disabled={tracks.length === 0 || smart.pending}
@@ -148,7 +149,7 @@ export function ShuffleCollectionButton({
 export function useQueueAllItem(tracks: Track[]): ContextMenuItem {
   const addManyToQueue = usePlayerStore((state) => state.addManyToQueue);
   return {
-    label: "Zur Warteschlange hinzufügen",
+    label: "Zur Warteschlange",
     icon: <QueueIcon width={18} height={18} />,
     disabled: tracks.length === 0,
     onClick: () => {
@@ -172,14 +173,23 @@ export function useSaveAsPlaylistItem(
   };
 }
 
+export interface CollectionMenuItem extends ContextMenuItem {
+  /** `data-action` of the toolbar button that does the same; the entry is left out while that button is on screen. */
+  toolbarAction?: string;
+}
+
 /** "…" button holding the rare and destructive actions of a collection. */
-export function CollectionMenu({ label, items }: { label: string; items: ContextMenuItem[] }) {
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+export function CollectionMenu({ label, items }: { label: string; items: CollectionMenuItem[] }) {
+  const [position, setPosition] = useState<{ x: number; y: number; inToolbar: ReadonlySet<string | undefined> } | null>(null);
   if (items.length === 0) return null;
 
   function open(event: MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    setPosition({ x: rect.left, y: rect.bottom + 6 });
+    // Which toolbar buttons fit is up to CSS (viewport and container queries), so look at the
+    // rendered result. The menu closes on resize, so this stays true while it is open.
+    const toolbar = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[data-action]") ?? [];
+    const inToolbar = new Set(Array.from(toolbar).filter((button) => button.getClientRects().length > 0).map((button) => button.dataset.action));
+    setPosition({ x: rect.left, y: rect.bottom + 6, inToolbar });
   }
 
   return (
@@ -187,7 +197,7 @@ export function CollectionMenu({ label, items }: { label: string; items: Context
       <button type="button" onClick={open} aria-label={label} aria-haspopup="menu" aria-expanded={position !== null} title={label} className="action-icon h-11 w-11">
         <MoreIcon width={22} height={22} />
       </button>
-      {position && <ContextMenu x={position.x} y={position.y} items={items} onClose={() => setPosition(null)} />}
+      {position && <ContextMenu x={position.x} y={position.y} items={items.filter((item) => !item.toolbarAction || !position.inToolbar.has(item.toolbarAction))} onClose={() => setPosition(null)} />}
     </>
   );
 }

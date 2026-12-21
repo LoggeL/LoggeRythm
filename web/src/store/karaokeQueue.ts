@@ -6,13 +6,15 @@ import type {
   Track,
 } from "@/types";
 import { api } from "@/lib/api";
+import { changedOnlyStorage } from "@/lib/changedOnlyStorage";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 export const KARAOKE_QUEUE_STORAGE_KEY = "loggerythm_karaoke_queue_v1";
 export const KARAOKE_QUEUE_MAX_ITEMS = 50;
 
 function errorText(cause: unknown, fallback: string): string {
-  if (cause instanceof Error && cause.message.trim()) return cause.message;
+  if (cause instanceof Error && cause.message.trim()) return userMessage(cause);
   return fallback;
 }
 
@@ -519,7 +521,7 @@ export const useKaraokeQueueStore = create<KaraokeQueueState>()(
       // AppShell selects and restores the account key before opening Karaoke.
       skipHydration: true,
       name: KARAOKE_QUEUE_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(changedOnlyStorage),
       partialize: (state) => ({
         items: state.items,
       }),

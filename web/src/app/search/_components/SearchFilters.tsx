@@ -33,7 +33,7 @@ export default function SearchFilters({
 }) {
   return (
     <>
-      <nav aria-label="Suchbereiche" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 max-md:basis-full overflow-x-auto px-1 py-1">
+      <nav aria-label="Suchbereiche" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1">
         {TABS.map((item) => (
           <button
             key={item.key}
@@ -47,18 +47,22 @@ export default function SearchFilters({
         ))}
       </nav>
       {showSort && (
-        <select
-          aria-label="Titel sortieren"
-          value={sort}
-          onChange={(event) => onSort(event.target.value as SearchSort)}
-          className="field-input w-auto shrink-0 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-9"
-        >
-          {SORTS.map((item) => (
-            <option key={item.key} value={item.key}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+        <>
+          {/* Phones: the sort order takes a second line below the chips and the import button. */}
+          <span aria-hidden="true" className="basis-full max-md:order-2 md:hidden" />
+          <select
+            aria-label="Titel sortieren"
+            value={sort}
+            onChange={(event) => onSort(event.target.value as SearchSort)}
+            className="field-input w-auto shrink-0 max-md:order-3 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-9"
+          >
+            {SORTS.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </>
       )}
     </>
   );

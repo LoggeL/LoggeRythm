@@ -21,6 +21,7 @@ import { useMe } from "@/hooks/useAuth";
 import { useLikedTrack, useToggleLike } from "@/hooks/useLibrary";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 const APP_TITLE = "LoggeRythm";
 
@@ -104,10 +105,7 @@ function useAutoRadio(offlineOnly: boolean) {
 
   useEffect(() => {
     if (!radioActive && settingsQuery.isError && awaitingAutoRadio) {
-      const detail =
-        settingsQuery.error instanceof Error
-          ? settingsQuery.error.message
-          : String(settingsQuery.error);
+      const detail = userMessage(settingsQuery.error);
       const message = `Auto-Radio-Einstellung konnte nicht geladen werden: ${detail}`;
       usePlayerStore.getState()._setAutoRadioStatus({ loading: false, error: message });
       toast.error(message);
@@ -186,7 +184,7 @@ function useAutoRadio(offlineOnly: boolean) {
       .catch((error: unknown) => {
         if (usePlayerStore.getState().radioSession !== requestSession) return;
         failedKey.current = attemptKey;
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = userMessage(error);
         const prefix = radioActive
           ? "Song-Radio konnte nicht erweitert werden"
           : "Auto-Radio konnte keine ähnlichen Titel laden";

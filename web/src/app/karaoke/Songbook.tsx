@@ -69,7 +69,7 @@ export default function Songbook({ entries, queuePositions, onSing }: SongbookPr
   function addToQueue(tracks: readonly Track[]) {
     const count = enqueueReadyTracks(tracks);
     if (count !== tracks.length) {
-      const message = `Nur ${count} von ${tracks.length} Songs konnten eingereiht werden. Bitte prüfe die Karaoke-Queue.`;
+      const message = `Nur ${count} von ${tracks.length} Songs konnten eingereiht werden. Bitte prüfe die Karaoke-Warteschlange.`;
       toast.error(message);
       throw new Error(message);
     }
@@ -166,13 +166,13 @@ export default function Songbook({ entries, queuePositions, onSing }: SongbookPr
       </div>
       {plan && plan.count < matches.length && (
         <p className={styles.hint}>
-          {maxed ? "Deine Queue ist voll." : `Die Queue fasst ${KARAOKE_QUEUE_MAX_ITEMS} Songs.`} Du kannst mit „{plan.first.title}“ starten.
+          {maxed ? "Deine Warteschlange ist voll." : `Die Warteschlange fasst ${KARAOKE_QUEUE_MAX_ITEMS} Songs.`} Du kannst mit „{plan.first.title}“ starten.
           {plan.append.length > 0 && ` Für ${plan.append.length} weitere Songs ist Platz.`}
         </p>
       )}
       {!plan && (
         <p className={styles.hint}>
-          {filter.queuedOnly ? "Keine passenden Songs in der Queue sind singbereit." : "Kein Song passt zu deiner Auswahl."}
+          {filter.queuedOnly ? "Keine passenden Songs in der Warteschlange sind singbereit." : "Kein Song passt zu deiner Auswahl."}
         </p>
       )}
       <ul className={styles.songs} aria-labelledby="karaoke-ready-heading">
@@ -221,7 +221,7 @@ export default function Songbook({ entries, queuePositions, onSing }: SongbookPr
                 <span>Singen</span>
               </button>
               {position !== undefined ? (
-                <span className={styles.queued} title={`Karaoke-Queue, Platz ${position}`}>
+                <span className={styles.queued} title={`Karaoke-Warteschlange, Platz ${position}`}>
                   <CheckIcon width={13} height={13} aria-hidden />
                   <span className="sr-only">Queueplatz </span>{position}
                 </span>
@@ -231,8 +231,8 @@ export default function Songbook({ entries, queuePositions, onSing }: SongbookPr
                   disabled={maxed}
                   className="action-icon"
                   onClick={() => addToQueue([track])}
-                  aria-label={`${track.title} zur Karaoke-Queue hinzufügen`}
-                  title={maxed ? "Karaoke-Queue voll" : "Zur Karaoke-Queue hinzufügen"}
+                  aria-label={`${track.title} zur Karaoke-Warteschlange hinzufügen`}
+                  title={maxed ? "Karaoke-Warteschlange voll" : "Zur Karaoke-Warteschlange hinzufügen"}
                 >
                   <PlusIcon width={18} height={18} aria-hidden />
                 </button>

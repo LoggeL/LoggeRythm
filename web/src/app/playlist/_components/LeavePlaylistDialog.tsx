@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useLeavePlaylist } from "@/hooks/useLibrary";
 import Modal from "@/components/Modal";
+import { userMessage } from "@/lib/userMessage";
 
 /** Confirms leaving a shared/collaborative playlist, then returns to the library. */
 export default function LeavePlaylistDialog({
@@ -69,7 +70,7 @@ export default function LeavePlaylistDialog({
     >
       {leave.isError ? (
         <p role="alert" className="error-panel">
-          Playlist konnte nicht verlassen werden: {leave.error.message}
+          Playlist konnte nicht verlassen werden: {userMessage(leave.error)}
         </p>
       ) : null}
     </Modal>

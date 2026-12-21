@@ -2,12 +2,11 @@
 
 import { useState } from "react";
 import type { Track } from "@/types";
-import { useTrackMenuItems } from "@/components/TrackMenu";
-import ContextMenu from "@/components/ContextMenu";
+import { TrackActionsMenu } from "@/components/TrackMenu";
 
 /**
- * Wraps children with a right-click track context menu. Rendered per-track,
- * so the useTrackMenuItems hook is always called for a concrete track.
+ * Wraps children with a right-click track context menu. Rendered per track,
+ * e.g. for every row of the queue; the menu itself exists only while open.
  */
 export default function TrackContext({
   track,
@@ -23,7 +22,6 @@ export default function TrackContext({
   className?: string;
 }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const items = useTrackMenuItems(track, onRemove, removeLabel);
   return (
     <div
       className={className}
@@ -34,10 +32,12 @@ export default function TrackContext({
     >
       {children}
       {pos && (
-        <ContextMenu
+        <TrackActionsMenu
+          track={track}
+          onRemove={onRemove}
+          removeLabel={removeLabel}
           x={pos.x}
           y={pos.y}
-          items={items}
           onClose={() => setPos(null)}
         />
       )}

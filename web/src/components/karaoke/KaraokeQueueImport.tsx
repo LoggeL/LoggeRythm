@@ -6,6 +6,7 @@ import { useMe } from "@/hooks/useAuth";
 import { KARAOKE_QUEUE_STORAGE_KEY } from "@/store/karaokeQueue";
 import { importDeviceQueue, storedKaraokeItems } from "@/store/karaokeAccount";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 /** Older versions saved a device queue without identifying its owner. */
 export default function KaraokeQueueImport() {
@@ -20,7 +21,7 @@ export default function KaraokeQueueImport() {
       setDismissed(true);
       toast.success(added === 0 ? "Alle Titel sind bereits in deiner Warteschlange." : "Karaoke-Warteschlange übernommen.");
     } catch (error) {
-      toast.error(`Übernahme fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`Übernahme fehlgeschlagen: ${userMessage(error)}`);
     }
   }
 

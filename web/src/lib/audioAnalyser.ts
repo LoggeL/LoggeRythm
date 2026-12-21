@@ -104,29 +104,81 @@ function ensureMasterChain(audioCtx: AudioContext): GainNode {
   return masterBus;
 }
 
+export interface AudioGraphFailure {
+  message: string;
+  cause: unknown;
+  /** The song is routed through a graph that does not run: it plays unheard. */
+  silent: boolean;
+}
+type FailureListener = (failure: AudioGraphFailure) => void;
+
+let effectsFailureReported = false;
+/** Without the graph the element still plays by itself, so say this once, not per song. */
+function reportWithoutEffects(cause: unknown, onFailure: FailureListener): void {
+  if (effectsFailureReported) return;
+  effectsFailureReported = true;
+  onFailure({ message: `Equalizer und Visualizer sind nicht verfügbar: ${describe(cause)}`, cause, silent: false });
+}
+
+function describe(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+let awaitingGesture: AbortController | null = null;
+function forgetGesture(): void {
+  awaitingGesture?.abort();
+  awaitingGesture = null;
+}
+
+/**
+ * Start a suspended context (or one iOS interrupted for a phone call). Before
+ * the first click or key press a browser may refuse: that is its autoplay
+ * rule, not a fault. The attempt is then repeated on the next gesture.
+ */
+function startContext(target: AudioContext, onFailure: FailureListener): void {
+  if (target.state === "running" || target.state === "closed") return;
+  target.resume().then(forgetGesture, (cause: unknown) => {
+    if (target !== ctx) return; // closed and replaced in the meantime
+    if (!(cause instanceof DOMException) || cause.name !== "NotAllowedError") {
+      onFailure({ message: `Tonausgabe konnte nicht gestartet werden: ${describe(cause)}`, cause, silent: decks.size > 0 });
+      return;
+    }
+    if (awaitingGesture) return;
+    awaitingGesture = new AbortController();
+    const retry = () => {
+      forgetGesture();
+      if (target === ctx) startContext(target, onFailure);
+    };
+    for (const gesture of ["pointerup", "keydown"]) {
+      window.addEventListener(gesture, retry, { capture: true, signal: awaitingGesture.signal });
+    }
+  });
+}
+
 /**
  * Wire the given audio element into the shared analyser + effects graph (once
- * per element) and resume the AudioContext.
+ * per element) and start the AudioContext. Failures go to `onFailure`.
  */
-export function ensureAnalyser(el: HTMLAudioElement | null): AnalyserNode | null {
+export function ensureAnalyser(el: HTMLAudioElement, onFailure: FailureListener): void {
   const Ctor = getCtor();
-  if (!Ctor) return analyser;
-  if (el) {
-    const releaseTimer = pendingRelease.get(el);
-    if (releaseTimer !== undefined) {
-      window.clearTimeout(releaseTimer);
-      pendingRelease.delete(el);
-    }
+  if (!Ctor) {
+    reportWithoutEffects("Der Browser unterstützt keine Web-Audio-Ausgabe.", onFailure);
+    return;
+  }
+  const releaseTimer = pendingRelease.get(el);
+  if (releaseTimer !== undefined) {
+    window.clearTimeout(releaseTimer);
+    pendingRelease.delete(el);
   }
 
   if (!ctx) {
     try {
       ctx = new Ctor();
-    } catch {
-      return null;
+    } catch (cause) {
+      reportWithoutEffects(cause, onFailure);
+      return;
     }
   }
-  if (ctx.state === "suspended") ctx.resume().catch(() => {});
 
   if (!analyser) {
     analyser = ctx.createAnalyser();
@@ -136,27 +188,29 @@ export function ensureAnalyser(el: HTMLAudioElement | null): AnalyserNode | null
     analyser.maxDecibels = -8;
   }
 
-  const bus = ensureMasterChain(ctx);
-
-  if (el && !decks.has(el)) {
+  if (!decks.has(el)) {
+    const bus = ensureMasterChain(ctx);
+    const outputGain = ctx.createGain();
+    const analysisGain = ctx.createGain();
+    let source: MediaElementAudioSourceNode;
     try {
-      const source = ctx.createMediaElementSource(el);
-      const outputGain = ctx.createGain();
-      const analysisGain = ctx.createGain();
-      outputGain.gain.value = el.volume;
-      analysisGain.gain.value = 1;
-      el.volume = 1;
-      source.connect(analysisGain);
-      analysisGain.connect(analyser);
-      source.connect(outputGain);
-      outputGain.connect(bus);
-      decks.set(el, { source, outputGain, analysisGain });
-    } catch {
-      // Element already routed elsewhere (or unsupported) — leave it be.
+      // From here on the element is heard only through the graph.
+      source = ctx.createMediaElementSource(el);
+    } catch (cause) {
+      reportWithoutEffects(cause, onFailure);
+      return;
     }
+    outputGain.gain.value = el.volume;
+    analysisGain.gain.value = 1;
+    el.volume = 1;
+    source.connect(analysisGain);
+    analysisGain.connect(analyser);
+    source.connect(outputGain);
+    outputGain.connect(bus);
+    decks.set(el, { source, outputGain, analysisGain });
   }
-
-  return analyser;
+  effectsFailureReported = false;
+  startContext(ctx, onFailure);
 }
 
 /** Apply EQ bands + Late-Night compressor live to the master audio chain. */
@@ -300,9 +354,4 @@ export function perceptualVolume(position: number): number {
 /** The analyser node, if it has been initialised. */
 export function getAnalyser(): AnalyserNode | null {
   return analyser;
-}
-
-/** Resume the AudioContext if it was suspended (e.g. on a fresh user gesture). */
-export function resumeAudioContext(): void {
-  if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
 }

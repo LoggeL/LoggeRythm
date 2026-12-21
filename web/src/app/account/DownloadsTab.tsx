@@ -8,7 +8,9 @@ import { DownloadIcon, EditIcon, PlusIcon, TrashIcon } from "@/components/icons"
 import { DOWNLOAD_TEMPLATES_KEY, useDownloadTemplates } from "@/hooks/useDownloadTemplates";
 import { JELLYFIN_PRESET, previewFilename } from "@/lib/downloadTemplates";
 import type { DownloadPlaceholder, DownloadTemplate, DownloadTemplateInput, DownloadTemplateList } from "@/types";
-import { Badge, errorMessage, RowsSkeleton, SectionError, SettingsCard, Switch } from "./presentation";
+import { userMessage } from "@/lib/userMessage";
+import Switch from "@/components/ui/Switch";
+import { Badge, RowsSkeleton, SectionError, SettingsCard } from "./presentation";
 
 type Field = "track_pattern" | "playlist_pattern";
 
@@ -269,7 +271,7 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
       setEditing(null);
       toast.success(`Vorlage „${saved.name}“ gespeichert.`);
     },
-    onError: (err) => toast.error(`Vorlage konnte nicht gespeichert werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Vorlage konnte nicht gespeichert werden: ${userMessage(err)}`),
   });
 
   const makeDefault = useMutation({
@@ -278,7 +280,7 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
       await refresh();
       toast.success(`„${saved.name}“ ist jetzt die Standard-Vorlage.`);
     },
-    onError: (err) => toast.error(`Standard konnte nicht gesetzt werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Standard konnte nicht gesetzt werden: ${userMessage(err)}`),
   });
 
   const remove = useMutation({
@@ -287,7 +289,7 @@ function TemplateEditor({ data }: { data: DownloadTemplateList }) {
       await refresh();
       toast.success(`Vorlage „${template.name}“ gelöscht.`);
     },
-    onError: (err) => toast.error(`Vorlage konnte nicht gelöscht werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Vorlage konnte nicht gelöscht werden: ${userMessage(err)}`),
   });
 
   const busy = save.isPending || makeDefault.isPending || remove.isPending;

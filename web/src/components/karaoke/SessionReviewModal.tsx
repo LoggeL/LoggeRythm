@@ -24,7 +24,6 @@ import {
   PauseIcon,
   PlayIcon,
   QualityHighIcon,
-  StatusIcon,
   VolumeIcon,
 } from "@/components/icons";
 import styles from "./karaoke.module.css";
@@ -57,23 +56,23 @@ const REVIEW_MODES: readonly {
 }[] = [
   {
     id: "mic_only",
-    label: "Nur dein Mikro",
-    hint: "Trockene Rohaufnahme direkt vom Mikrofon – entlarvt Rauschen, Brummen, AEC-Artefakte & Übersprechen.",
+    label: "Nur deine Stimme",
+    hint: "Die Aufnahme, wie sie vom Mikrofon kam. So hörst du Rauschen und Aussetzer am besten.",
   },
   {
     id: "mic_inst",
-    label: "Du + Instrumental",
-    hint: "Dein Live-Gesang gemischt mit dem BS-RoFormer-Instrumental.",
+    label: "Mit Begleitung",
+    hint: "Deine Stimme zusammen mit der Begleitung.",
   },
   {
     id: "mic_orig",
-    label: "Du + Original-Vocals",
-    hint: "Direkter A/B-Vergleich von Timing und Tonhöhe gegen die Original-Gesangsspur.",
+    label: "Mit Original",
+    hint: "Beide Stimmen zugleich, um Einsätze und Tonhöhe zu vergleichen.",
   },
   {
     id: "orig_only",
-    label: "Nur Original-Vocals",
-    hint: "Isolierte BS-RoFormer-Gesangsspur zur direkten Qualitätskontrolle.",
+    label: "Nur Original",
+    hint: "Der Gesang des Originals ohne Begleitung.",
   },
 ];
 
@@ -511,7 +510,7 @@ export default function SessionReviewModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Aufnahme & Akustik-Diagnose"
+      aria-label="Aufnahme anhören und auswerten"
       className={styles.reviewOverlay}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -521,22 +520,18 @@ export default function SessionReviewModal({
         {/* Header */}
         <div className={styles.reviewHeader}>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={styles.betaBadge}>
-                <StatusIcon width={12} height={12} />
-                Aufnahme &amp; Diagnose
-              </span>
+            <h2 className="font-display truncate text-lg font-extrabold tracking-tight text-foreground">
+              {track.title} <span className="font-normal text-muted">· {trackArtistLabel(track)}</span>
+            </h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <span className={styles.metaPill}>
                 {recording.recordedSec.toFixed(1)} s aufgenommen · {Math.round(recording.sampleRate / 100) / 10} kHz
               </span>
               <span className={styles.metaPill}>
                 <QualityHighIcon width={11} height={11} aria-hidden="true" />
-                {headphoneMode ? "Kopfhörer-Modus (AEC aus)" : "Lautsprecher-Modus (AEC an)"}
+                {headphoneMode ? "Mit Kopfhörern" : "Über Lautsprecher"}
               </span>
             </div>
-            <h2 className="font-display mt-1.5 truncate text-lg font-extrabold tracking-tight text-foreground">
-              {track.title} <span className="font-normal text-muted">· {trackArtistLabel(track)}</span>
-            </h2>
           </div>
 
           <button
@@ -622,9 +617,9 @@ export default function SessionReviewModal({
               </div>
             </div>
 
-            <div className={styles.sliderBlock}>
+            <div className={styles.volumeBlock}>
               <VolumeIcon width={15} height={15} className="text-muted" aria-hidden="true" />
-              <label htmlFor="review-vocal-vol" className={styles.sliderLabel}>
+              <label htmlFor="review-vocal-vol" className={styles.presetLabel}>
                 Deine Stimme
               </label>
               <input
@@ -637,7 +632,7 @@ export default function SessionReviewModal({
                 onChange={(e) => setVocalVol(Number(e.target.value))}
                 className="w-20 sm:w-24"
               />
-              <span className={styles.sliderPct}>{Math.round(vocalVol * 100)}%</span>
+              <span className={styles.popoverValue}>{Math.round(vocalVol * 100)}%</span>
             </div>
           </div>
         </section>
@@ -648,12 +643,12 @@ export default function SessionReviewModal({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="font-mono text-xs font-extrabold uppercase tracking-[0.1em] text-danger">
-                  Audio-Gate / AEC-Aussetzer erkannt ({diagnostics.gateCliffCount} Abbrüche ·{" "}
+                  Aussetzer im Mikrofonton ({diagnostics.gateCliffCount} Abbrüche ·{" "}
                   {diagnostics.gateCliffsPerMinute.toFixed(1)}/Min)
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-foreground/90">
-                  Plötzliche digitale Stummschaltungen schneiden gehaltene Töne mitten im Gesang ab
-                  und erzeugen falsche Oktavsprünge (+12/+19 Halbtöne).
+                  Die Echo-Unterdrückung schaltet das Mikrofon mitten in gehaltenen Tönen kurz stumm. Dadurch
+                  werden falsche Tonsprünge erkannt.
                 </p>
               </div>
               {!headphoneMode && onEnableHeadphoneMode ? (
@@ -693,7 +688,7 @@ export default function SessionReviewModal({
           {/* Card 1: Microphone Quality */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverTitle}>Mikrofon-Qualität</h3>
+              <h3 className={styles.popoverLabel}>Mikrofon-Qualität</h3>
               <span className={styles.diagBadge} data-tone={healthMeta.tone}>
                 {healthMeta.label}
               </span>
@@ -724,9 +719,9 @@ export default function SessionReviewModal({
           {/* Card 2: Pitch Stability */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverTitle}>Pitch-Stabilität</h3>
+              <h3 className={styles.popoverLabel}>Tonhöhe</h3>
               <span className={styles.diagBadge} data-tone={diagnostics.largeJumpCount <= 4 ? "good" : diagnostics.largeJumpCount <= 10 ? "warn" : "bad"}>
-                {scoreSnapshot.score.toLocaleString("de-DE")} Pkt · {Math.round(scoreSnapshot.accuracy * 100)}%
+                {scoreSnapshot.score.toLocaleString("de-DE")} Punkte · {Math.round(scoreSnapshot.accuracy * 100)}%
               </span>
             </div>
             <dl className={styles.diagMetrics}>
@@ -772,7 +767,7 @@ export default function SessionReviewModal({
           {/* Card 3: Latency / Timing Offset */}
           <article className={styles.diagCard}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className={styles.popoverTitle}>Geschätzte Latenz</h3>
+              <h3 className={styles.popoverLabel}>Verzögerung</h3>
               <span
                 className={styles.diagBadge}
                 data-tone={diagnostics.offsetConfidence >= 0.5 ? "good" : diagnostics.offsetConfidence >= 0.35 ? "warn" : "bad"}
@@ -820,7 +815,7 @@ export default function SessionReviewModal({
         {/* Recommendations */}
         {diagnostics.recommendations.length > 0 && (
           <div className={styles.diagTips}>
-            <span className={styles.popoverTitle}>Empfehlungen</span>
+            <span className={styles.popoverLabel}>Empfehlungen</span>
             <ul className="mt-1.5 flex flex-col gap-1 text-xs leading-relaxed text-foreground/90">
               {diagnostics.recommendations.map((tip) => (
                 <li key={tip} className="flex items-start gap-2">

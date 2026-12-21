@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import type { Track } from "@/types";
 import { usePlayerStore, currentTrack } from "@/store/player";
@@ -13,8 +13,8 @@ import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import ArtistLinks from "@/components/ArtistLinks";
 import LikeButton from "@/components/LikeButton";
 import EqualizerBars from "@/components/EqualizerBars";
-import TrackMenu, { useTrackMenuItems } from "@/components/TrackMenu";
-import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
+import TrackMenu, { TrackActionsMenu } from "@/components/TrackMenu";
+import type { ContextMenuItem } from "@/components/ContextMenu";
 import Cover from "@/components/ui/Cover";
 import styles from "./trackList.module.css";
 
@@ -59,7 +59,7 @@ interface TrackRowProps {
  * double-click plays, like and overflow menu appear on hover/focus. Phone:
  * cover, title and menu — a tap anywhere on the row plays.
  */
-export default function TrackRow({
+function TrackRow({
   track,
   index,
   onPlay,
@@ -73,8 +73,10 @@ export default function TrackRow({
   plays,
   note,
 }: TrackRowProps) {
-  const cur = usePlayerStore(currentTrack);
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  // Two booleans instead of the track itself: a song change then renders the
+  // row it leaves and the row it reaches, not the whole list.
+  const isCurrent = usePlayerStore((s) => currentTrack(s)?.id === track.id);
+  const playingThis = usePlayerStore((s) => s.isPlaying && currentTrack(s)?.id === track.id);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggle = usePlayerStore((s) => s.toggle);
 
@@ -83,10 +85,6 @@ export default function TrackRow({
   if (onMoveDown) moveItems.push({ label: "Nach unten verschieben", onClick: onMoveDown });
 
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const menuItems = useTrackMenuItems(track, onRemove, undefined, moveItems);
-
-  const isCurrent = cur?.id === track.id;
-  const playingThis = isCurrent && isPlaying;
   const titleClass = `block truncate text-[0.9375rem] font-medium leading-snug ${isCurrent ? "text-accent" : "text-foreground"}`;
 
   function start() {
@@ -226,7 +224,9 @@ export default function TrackRow({
         </span>
       </div>
 
-      {menuPos && <ContextMenu x={menuPos.x} y={menuPos.y} items={menuItems} onClose={() => setMenuPos(null)} />}
+      {menuPos && <TrackActionsMenu track={track} onRemove={onRemove} extraItems={moveItems} x={menuPos.x} y={menuPos.y} onClose={() => setMenuPos(null)} />}
     </div>
   );
 }
+
+export default memo(TrackRow);

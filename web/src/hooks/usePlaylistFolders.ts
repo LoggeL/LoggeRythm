@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
 import type { PlaylistFolder, User } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 export function usePlaylistFoldersKey() {
   const { data: me } = useMe();
@@ -21,10 +22,6 @@ function useFolderMutationScope() {
     return Boolean(me?.is_approved && String(me.id) === key[1]);
   };
   return { qc, key, current };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The user's playlist folders, each with its playlist ids in folder order. */
@@ -48,7 +45,7 @@ export function useCreatePlaylistFolder() {
       qc.invalidateQueries({ queryKey: key });
       toast.success(`Ordner „${folder.name}“ erstellt.`);
     },
-    onError: (err) => toast.error(`Ordner konnte nicht erstellt werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Ordner konnte nicht erstellt werden: ${userMessage(err)}`),
   });
 }
 
@@ -62,7 +59,7 @@ export function useRenamePlaylistFolder() {
       qc.invalidateQueries({ queryKey: key });
       toast.success("Ordner umbenannt.");
     },
-    onError: (err) => toast.error(`Ordner konnte nicht umbenannt werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Ordner konnte nicht umbenannt werden: ${userMessage(err)}`),
   });
 }
 
@@ -76,7 +73,7 @@ export function useDeletePlaylistFolder() {
       qc.invalidateQueries({ queryKey: key });
       toast.success("Ordner gelöscht. Seine Playlists liegen wieder in der Mediathek.");
     },
-    onError: (err) => toast.error(`Ordner konnte nicht gelöscht werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Ordner konnte nicht gelöscht werden: ${userMessage(err)}`),
   });
 }
 
@@ -111,6 +108,6 @@ export function useMovePlaylistToFolder() {
       qc.invalidateQueries({ queryKey: key });
       toast.success(folderId === null ? "Playlist liegt wieder in der Mediathek." : `In „${targetName}“ verschoben.`);
     },
-    onError: (err) => toast.error(`Playlist konnte nicht verschoben werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Playlist konnte nicht verschoben werden: ${userMessage(err)}`),
   });
 }

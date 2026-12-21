@@ -15,6 +15,7 @@ import { openAddToPlaylist } from "@/store/addToPlaylist";
 import { DownloadIcon, MicrophoneIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
+import { userMessage } from "@/lib/userMessage";
 
 const ICON = { width: 17, height: 17 } as const;
 
@@ -71,7 +72,7 @@ export function useTrackMenuItems(
       icon: <RadioIcon {...ICON} />,
       onClick: () => {
         void startTrackRadio(track).catch((error: Error) => {
-          usePlayerStore.getState()._setError(error.message);
+          usePlayerStore.getState()._setError(userMessage(error));
         });
       },
     },
@@ -96,7 +97,7 @@ export function useTrackMenuItems(
     } else if (karaokeStatusKind === "queued") {
       const pos = karaokeServerPos ?? karaokeLocalPos;
       items.push({
-        label: pos !== null ? `In Karaoke-Queue (#${pos})` : "In Karaoke-Queue",
+        label: pos !== null ? `Karaoke-Warteschlange (Platz ${pos})` : "In der Karaoke-Warteschlange",
         icon: <MicrophoneIcon {...ICON} />,
         separated: true,
         onClick: () => openKaraokeQueueDrawer(),
@@ -110,7 +111,7 @@ export function useTrackMenuItems(
       });
       if (karaokeLocalPos === null) {
         items.push({
-          label: "In Karaoke-Queue einreihen",
+          label: "Zur Karaoke-Warteschlange",
           icon: <QueueIcon {...ICON} />,
           onClick: () => {
             void useKaraokeQueueStore
@@ -171,18 +172,33 @@ export function useTrackMenuItems(
   return items;
 }
 
+interface TrackActionsMenuProps {
+  track: Track;
+  onRemove?: () => void;
+  removeLabel?: string;
+  extraItems?: ContextMenuItem[];
+  x: number;
+  y: number;
+  onClose: () => void;
+}
+
+/**
+ * The open track menu. Mount it only while it is open: a list has one closed
+ * menu per row, and the actions follow the account, the download templates and
+ * the karaoke queue.
+ */
+export function TrackActionsMenu({ track, onRemove, removeLabel, extraItems, x, y, onClose }: TrackActionsMenuProps) {
+  const items = useTrackMenuItems(track, onRemove, removeLabel, extraItems);
+  return <ContextMenu x={x} y={y} items={items} onClose={onClose} />;
+}
+
 /** "…" button that opens the track's action menu below itself. */
 export default function TrackMenu({
   track,
   onRemove,
   extraItems,
-}: {
-  track: Track;
-  onRemove?: () => void;
-  extraItems?: ContextMenuItem[];
-}) {
+}: Pick<TrackActionsMenuProps, "track" | "onRemove" | "extraItems">) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const items = useTrackMenuItems(track, onRemove, undefined, extraItems);
 
   function openMenu(e: React.MouseEvent<HTMLButtonElement>) {
     e.stopPropagation();
@@ -204,7 +220,7 @@ export default function TrackMenu({
       >
         <MoreIcon />
       </button>
-      {pos && <ContextMenu x={pos.x} y={pos.y} items={items} onClose={() => setPos(null)} />}
+      {pos && <TrackActionsMenu track={track} onRemove={onRemove} extraItems={extraItems} x={pos.x} y={pos.y} onClose={() => setPos(null)} />}
     </>
   );
 }

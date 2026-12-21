@@ -17,7 +17,7 @@ import Shelf, { ShelfSkeleton } from "@/components/browse/Shelf";
 import QuickTile from "@/components/browse/QuickTile";
 import BrowseTile from "@/components/browse/BrowseTile";
 import QueryState from "@/components/browse/QueryState";
-import QueryError from "@/components/ui/QueryError";
+import QueryError, { QueryErrors } from "@/components/ui/QueryError";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
 import type { HomeShelf, Track } from "@/types";
@@ -143,8 +143,13 @@ export default function HomePage() {
             href="/radar"
             linkLabel="Release Radar"
           />
-          <QueryError label="Deine Mixe" query={mixes} className="mb-4" />
-          <QueryError label="Dein Release Radar" query={radar} className="mb-4" />
+          <QueryErrors
+            className="mb-4"
+            sources={[
+              { label: "Deine Mixe", query: mixes },
+              { label: "Dein Release Radar", query: radar },
+            ]}
+          />
           {personalLoading ? (
             <div role="status" aria-label="Persönliche Musik wird geladen">
               <ShelfSkeleton />

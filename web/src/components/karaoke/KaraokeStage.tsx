@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import Modal from "@/components/Modal";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { createFramePacer } from "@/lib/karaoke/framePacer";
 import { practiceSelection, timedPhrases, type PracticeRange } from "@/lib/karaoke/practice";
 import { PracticeSession, type PracticeView } from "@/lib/karaoke/practiceSession";
 import { PracticePicker, PracticeStrip, PracticeCountdown } from "./PracticeTools";
 import PhraseFeedback from "./PhraseFeedback";
-import type { KaraokeStage as KaraokePipelineStage, Track } from "@/types";
+import type { Track } from "@/types";
 import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
@@ -31,46 +32,27 @@ import {
   type SessionTelemetryFrame,
 } from "@/lib/karaoke/sessionRecorder";
 import { formatTime } from "@/lib/format";
-import { trackArtistLabel } from "@/lib/trackArtists";
-import Cover from "@/components/ui/Cover";
+import { userMessage } from "@/lib/userMessage";
 import {
-  CheckIcon,
   CloseIcon,
   LyricsIcon,
   RepeatIcon,
   MicrophoneIcon,
   MicrophoneOffIcon,
-  NextIcon,
-  PauseIcon,
-  PlayIcon,
-  QualityHighIcon,
   QueueIcon,
-  RefreshIcon,
   SlidersIcon,
-  SparklesIcon,
   SpinnerIcon,
   StatusIcon,
-  VolumeIcon,
 } from "@/components/icons";
 import PitchHighway, { type PitchHighwayHandle } from "./PitchHighway";
 import KaraokeLyrics, { type KaraokeLyricsHandle } from "./KaraokeLyrics";
 import KaraokeQueueDrawer from "./KaraokeQueueDrawer";
 import SessionReviewModal from "./SessionReviewModal";
+import StageConsole from "./StageConsole";
+import StageResults from "./StageResults";
+import StageSettings from "./StageSettings";
+import StageStatus from "./StageStatus";
 import styles from "./karaoke.module.css";
-
-const PIPELINE_STEPS = [
-  { key: "downloading", label: "Audio laden" },
-  { key: "separating", label: "Stems trennen" },
-  { key: "transcribing", label: "Lyrics ausrichten" },
-  { key: "encoding", label: "Tonhöhen & Encoding" },
-] as const;
-
-const VOCAL_PRESETS = [
-  { label: "Rein 0%", vocals: 0, instrumental: 1, solo: false },
-  { label: "Hilfe 25%", vocals: 0.25, instrumental: 1, solo: false },
-  { label: "Original 100%", vocals: 1, instrumental: 1, solo: false },
-  { label: "Nur Vocals", vocals: 1, instrumental: 0, solo: true },
-] as const;
 
 const STORAGE_HEADPHONE_MODE = "loggerythm:karaoke:headphoneMode";
 const STORAGE_LATENCY_OFFSET = "loggerythm:karaoke:latencyOffsetMs";
@@ -109,46 +91,6 @@ interface ReviewModalState {
   buffers: { instrumental: AudioBuffer; vocals: AudioBuffer } | null;
   diagnostics: SessionDiagnostics;
   scoreSnapshot: KaraokeScoreSnapshot;
-}
-
-function stepIndexForStage(stage: KaraokePipelineStage): number {
-  switch (stage) {
-    case "downloading":
-      return 0;
-    case "separating":
-      return 1;
-    case "transcribing":
-      return 2;
-    case "extracting_pitch":
-    case "encoding":
-      return 3;
-    case "ready":
-      return 4;
-    default:
-      return -1;
-  }
-}
-
-function formatEta(etaSec: number | null): string | null {
-  if (etaSec === null || !Number.isFinite(etaSec) || etaSec < 0) return null;
-  if (etaSec < 1) return "gleich fertig";
-  return `ca. ${formatTime(Math.ceil(etaSec))} verbleibend`;
-}
-
-function lyricsQualityLabel(
-  source: string | null,
-  wordAlignment?: { aligned_lines: number; text_lines: number } | null,
-): string {
-  const base =
-    source === "karaoke-ref-aligned" || source?.includes("ref")
-      ? "Vocal-Alignment"
-      : source
-        ? "Vocal-ASR"
-        : "Songtext";
-  if (wordAlignment && wordAlignment.text_lines > 0) {
-    return `${base} · ${wordAlignment.aligned_lines}/${wordAlignment.text_lines} Zeilen`;
-  }
-  return base;
 }
 
 const INITIAL_ENGINE_STATE: StemEngineState = {
@@ -211,7 +153,6 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const notePillRef = useRef<HTMLDivElement>(null);
   const noteLabelRef = useRef<HTMLSpanElement>(null);
   const rmsFillRef = useRef<HTMLDivElement>(null);
-  const recTimeRef = useRef<HTMLSpanElement>(null);
   const elapsedRef = useRef<HTMLSpanElement>(null);
   const scrubberFillRef = useRef<HTMLDivElement>(null);
   const scrubberInputRef = useRef<HTMLInputElement>(null);
@@ -346,7 +287,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         if (opts?.automatic) {
           micRetryOnPlayRef.current = true;
           setMicError(
-            `${message} Klicke auf „Mikrofon an“ oder starte die Wiedergabe zum erneuten Versuch.`,
+            `${/[.!?]$/.test(message) ? message : `${message}.`} Tippe auf „Mikrofon an“ oder starte die Wiedergabe, um es erneut zu versuchen.`,
           );
         } else {
           setMicError(message);
@@ -484,6 +425,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     if (!payload) return;
 
     let rafId = 0;
+    const mustDraw = createFramePacer();
     let lastHudUpdateMs = 0;
     let lastTimeText = "";
     let lastScoreText = "";
@@ -511,6 +453,10 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         sample !== undefined &&
         sample.timestampMs > 0 &&
         nowMs - sample.timestampMs <= MIC_STALE_MS;
+      if (!mustDraw(nowMs, t, state.playing || freshMic)) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       const sungMidi = freshMic ? sample.midi : null;
       const sungRms = freshMic ? sample.rms : 0;
       const noiseRms = freshMic ? sample.noiseRms : undefined;
@@ -636,17 +582,6 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         }
 
         const recordedSec = recorderRef.current?.getRecordedDurationSec() ?? 0;
-        if (recTimeRef.current) {
-          const recText =
-            loop ? "REC pausiert" : recordingEnabledRef.current && recordedSec >= 0.5
-              ? `REC · ${Math.floor(recordedSec)}s`
-              : recordingEnabledRef.current
-                ? "REC"
-                : "Aufnahme aus";
-          if (recTimeRef.current.textContent !== recText) {
-            recTimeRef.current.textContent = recText;
-          }
-        }
         if (recordedSec >= MIN_RECORDING_FOR_REVIEW_SEC) {
           setRecordedTrackId((prev) =>
             prev === trackIdRef.current ? prev : trackIdRef.current,
@@ -717,7 +652,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     try {
       await engine.play();
     } catch (cause) {
-      setMicError(cause instanceof Error ? cause.message : String(cause));
+      setMicError(userMessage(cause));
     }
   }, [startMic]);
 
@@ -755,7 +690,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     try {
       await engine.toggle();
     } catch (cause) {
-      setMicError(cause instanceof Error ? cause.message : String(cause));
+      setMicError(userMessage(cause));
     }
   }, [startMic, handleRestart]);
 
@@ -813,7 +748,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   const handleEnableHeadphoneMode = useCallback(async () => {
     if (headphoneModeRef.current) return;
     if (!await handleToggleHeadphoneMode()) return;
-    toast.success("Kopfhörer-Modus aktiviert (Browser-AEC deaktiviert).");
+    toast.success("Kopfhörer-Modus aktiviert (Echo-Unterdrückung aus).");
   }, [handleToggleHeadphoneMode]);
 
   const handleToggleRecordingEnabled = useCallback(() => {
@@ -830,7 +765,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     engine?.pause();
     const recording = recorder.getAudioData();
     if (!recording || recording.recordedSec < MIN_RECORDING_FOR_REVIEW_SEC) {
-      setMicError("Bitte singe mindestens 1,0 Sekunde mit aktivem Mikrofon für Aufnahme & Diagnose.");
+      setMicError("Die Aufnahme ist zu kurz. Singe mindestens eine Sekunde bei eingeschaltetem Mikrofon.");
       return;
     }
     const telemetry = recorder.getTelemetry().slice();
@@ -868,7 +803,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           }
         : null,
     );
-    toast.success(`Latenz-Offset auf ${clamped > 0 ? `+${clamped}` : clamped} ms gesetzt.`);
+    toast.success(`Verzögerung auf ${clamped > 0 ? `+${clamped}` : clamped} ms gesetzt.`);
   }, []);
 
   const handleCalibrationTone = useCallback(async () => {
@@ -916,7 +851,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           .catch((cause: unknown) => {
             toast.error(
               cause instanceof Error
-                ? cause.message
+                ? userMessage(cause)
                 : `Priorität für „${nextTrack.title}“ konnte nicht aktualisiert werden.`,
             );
           });
@@ -957,7 +892,6 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
   }, [payload, drawerOpen, reviewModal, handleTogglePlay, pendingAction, calibrationOpen, picker, results, practice]);
 
   const status = karaoke.status;
-  const activeStepIdx = status ? stepIndexForStage(status.stage) : -1;
   const durationSec = engineState.duration > 0 ? engineState.duration : payload?.duration_s ?? track.duration_sec;
 
   const hasPreparingInQueue = queueItems.some((item) => {
@@ -984,7 +918,7 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
       title="Persönliche Karaoke-Warteschlange öffnen"
     >
       <QueueIcon width={15} height={15} />
-      <span>Queue{queueItems.length > 0 ? ` (${queueItems.length})` : ""}</span>
+      <span>Warteschlange{queueItems.length > 0 ? ` (${queueItems.length})` : ""}</span>
       {(hasPreparingInQueue || hasReadyInQueue) && (
         <span
           className={styles.queueBtnDot}
@@ -993,13 +927,6 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         />
       )}
     </button>
-  );
-
-  const stateHeader = (
-    <div className={styles.stateTopBar}>
-      <span className={styles.betaBadge}>Karaoke · Beta</span>
-      {queueButton}
-    </div>
   );
 
   const queueDrawer = (
@@ -1011,291 +938,26 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     />
   );
 
-  // ---- State 1: Initial Status Probe --------------------------------------
-  if (karaoke.isCheckingStatus && !status && !karaoke.error) {
+  if (
+    status?.status !== "ready" ||
+    !payload ||
+    karaoke.isLoadingPayload ||
+    engineState.status !== "ready"
+  ) {
     return (
       <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard} role="status" aria-label="Karaoke-Status wird geprüft">
-            <span className={styles.betaBadge}>Karaoke · Beta</span>
-            <SpinnerIcon width={28} height={28} className="animate-spin text-accent" />
-            <p className="text-sm text-muted">Karaoke-Status für „{track.title}“ wird geprüft…</p>
-          </div>
-        </div>
+        <StageStatus
+          track={track}
+          karaoke={karaoke}
+          engine={engineState}
+          onReloadStems={() => setStemLoadAttempt((attempt) => attempt + 1)}
+          queueButton={queueButton}
+        />
         {queueDrawer}
       </div>
     );
   }
 
-  // ---- State 2: Queued / Preparing (Live SSE 4-Step Pipeline) -------------
-  if (status && (status.status === "queued" || status.status === "preparing")) {
-    const pct = Math.max(0, Math.min(100, Math.round((status.progress || 0) * 100)));
-    const etaText = formatEta(status.eta_s);
-
-    return (
-      <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard}>
-            <span className={styles.betaBadge}>
-              <SpinnerIcon width={12} height={12} className="animate-spin" />
-              Karaoke wird vorbereitet
-            </span>
-
-            <div className={styles.heroTrackRow}>
-              <Cover src={track.cover} className={styles.heroCover} eager />
-              <div className="min-w-0 flex-1">
-                <p className="font-display truncate text-base font-bold">{track.title}</p>
-                <p className="truncate text-xs text-muted">{trackArtistLabel(track)}</p>
-              </div>
-              <span className="font-mono text-sm font-bold text-accent tabular-nums">{pct}%</span>
-            </div>
-
-            <div className={styles.stepList} aria-label="Fortschrittsschritte">
-              {PIPELINE_STEPS.map((step, idx) => {
-                const state =
-                  activeStepIdx > idx
-                    ? "done"
-                    : activeStepIdx === idx
-                      ? "active"
-                      : "pending";
-                return (
-                  <div key={step.key} className={styles.stepItem} data-state={state}>
-                    <span className={styles.stepNum}>
-                      {state === "done" ? <CheckIcon width={13} height={13} /> : `0${idx + 1}`}
-                    </span>
-                    <span className="font-semibold">{step.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className={styles.progressTrack} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-              <div className={styles.progressBar} style={{ width: `${Math.max(4, pct)}%` }} />
-            </div>
-
-            <div className={styles.progressMeta}>
-              <span className="truncate">
-                {status.detail || (status.status === "queued" ? "In der Warteschlange…" : "Verarbeitung läuft…")}
-              </span>
-              <span className="shrink-0">
-                {etaText ?? (status.status === "queued" ? "Wartet auf Worker…" : "Berechnung…")}
-              </span>
-            </div>
-
-            {karaoke.error && (
-              <div role="alert" className="error-panel w-full text-left">
-                {karaoke.error}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void karaoke.cancel()}
-              disabled={karaoke.isCancelling}
-              className="action-secondary min-h-10 px-5 text-xs"
-            >
-              {karaoke.isCancelling ? "Wird abgebrochen…" : "Abbrechen"}
-            </button>
-          </div>
-        </div>
-        {queueDrawer}
-      </div>
-    );
-  }
-
-  // ---- State 3: Failed (Loud Error + Retry with force=true) ---------------
-  if (status?.status === "failed" || (!status && karaoke.error)) {
-    const failureText = status?.error || karaoke.error || "Unbekannter Fehler bei der Karaoke-Vorbereitung.";
-    return (
-      <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard}>
-            <span className={styles.betaBadge}>Karaoke · Beta</span>
-            <h2 className={styles.heroTitle}>Vorbereitung fehlgeschlagen</h2>
-            <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
-              {failureText}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => void karaoke.prepare(true)}
-                disabled={karaoke.isSubmitting}
-                className={styles.ctaPrimary}
-              >
-                {karaoke.isSubmitting ? (
-                  <SpinnerIcon width={16} height={16} className="animate-spin" />
-                ) : (
-                  <RefreshIcon width={16} height={16} />
-                )}
-                Erneut versuchen
-              </button>
-              <button
-                type="button"
-                onClick={() => void karaoke.refresh()}
-                className="action-secondary min-h-11 px-4 text-xs"
-              >
-                Status prüfen
-              </button>
-            </div>
-          </div>
-        </div>
-        {queueDrawer}
-      </div>
-    );
-  }
-
-  // ---- State 4: Not Prepared Yet (On-Demand Hero CTA) ---------------------
-  if (!status || status.status === "not_prepared") {
-    return (
-      <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard}>
-            <span className={styles.betaBadge}>
-              <SparklesIcon width={12} height={12} />
-              Karaoke · Web Beta
-            </span>
-
-            <div className={styles.heroTrackRow}>
-              <Cover src={track.cover} className={styles.heroCover} eager />
-              <div className="min-w-0 flex-1">
-                <p className="font-display truncate text-lg font-bold">{track.title}</p>
-                <p className="truncate text-sm text-muted">{trackArtistLabel(track)}</p>
-              </div>
-            </div>
-
-            <p className={styles.heroDesc}>
-              Trennt Instrumental und Gesang in Studio-Qualität, synchronisiert jedes einzelne Wort
-              direkt auf der isolierten Gesangsspur und analysiert die Melodie für Live-Tonhöhen-Feedback.
-            </p>
-
-            <div className={styles.featureRow}>
-              <span className={styles.featurePill}>BS-RoFormer Stems</span>
-              <span className={styles.featurePill}>Vocal-Wort-Sync</span>
-              <span className={styles.featurePill}>SingStar-Tonhöhe</span>
-            </div>
-
-            {karaoke.error && (
-              <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
-                {karaoke.error}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void karaoke.prepare(false)}
-              disabled={karaoke.isSubmitting}
-              className={styles.ctaPrimary}
-            >
-              {karaoke.isSubmitting ? (
-                <SpinnerIcon width={18} height={18} className="animate-spin" />
-              ) : (
-                <MicrophoneIcon width={18} height={18} />
-              )}
-              {karaoke.isSubmitting
-                ? "Vorbereitung wird gestartet…"
-                : "Song für Karaoke vorbereiten"}
-            </button>
-          </div>
-        </div>
-        {queueDrawer}
-      </div>
-    );
-  }
-
-  // ---- State 5: Ready -> Loading Payload or Decoding Stems ----------------
-  if (!payload || karaoke.isLoadingPayload || engineState.status === "loading" || engineState.status === "idle") {
-    const loadError = karaoke.error || engineState.error;
-    return (
-      <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard}>
-            <span className={styles.betaBadge}>Karaoke · Beta</span>
-            {loadError ? (
-              <>
-                <h2 className={styles.heroTitle}>Stems konnten nicht geladen werden</h2>
-                <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
-                  {loadError}
-                </div>
-                <div className="flex flex-wrap justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!payload) void karaoke.refresh();
-                      else setStemLoadAttempt((n) => n + 1);
-                    }}
-                    className={styles.ctaPrimary}
-                  >
-                    <RefreshIcon width={16} height={16} />
-                    Erneut laden
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void karaoke.prepare(true)}
-                    className="action-secondary min-h-11 px-4 text-xs"
-                  >
-                    Neu berechnen
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <SpinnerIcon width={28} height={28} className="animate-spin text-accent" />
-                <p className="text-sm text-muted">
-                  {!payload
-                    ? "Karaoke-Daten und Tonhöhen werden geladen…"
-                    : "Instrumental- & Gesangs-Stems werden in Web Audio dekodiert…"}
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-        {queueDrawer}
-      </div>
-    );
-  }
-
-  // ---- State 6: Stem Engine Decode Failure --------------------------------
-  if (engineState.status === "error") {
-    return (
-      <div className={styles.shell}>
-        {stateHeader}
-        <div className={styles.centerState}>
-          <div className={styles.heroCard}>
-            <span className={styles.betaBadge}>Karaoke · Beta</span>
-            <h2 className={styles.heroTitle}>Audio-Wiedergabe fehlgeschlagen</h2>
-            <div role="alert" className="error-panel w-full text-left [overflow-wrap:anywhere]">
-              {engineState.error || "Karaoke-Stems konnten nicht dekodiert werden."}
-            </div>
-            <div className="flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setStemLoadAttempt((n) => n + 1)}
-                className={styles.ctaPrimary}
-              >
-                <RefreshIcon width={16} height={16} />
-                Stems neu laden
-              </button>
-              <button
-                type="button"
-                onClick={() => void karaoke.prepare(true)}
-                className="action-secondary min-h-11 px-4 text-xs"
-              >
-                Neu berechnen
-              </button>
-            </div>
-          </div>
-        </div>
-        {queueDrawer}
-      </div>
-    );
-  }
-
-  // ---- State 7: Full Interactive SingStar Karaoke Stage -------------------
   const nextQueuedTrack =
     queueItems.find((item) => String(item.id) !== trackIdStr) ??
     queueItems[0] ??
@@ -1306,6 +968,9 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
     nextQueuedId !== null &&
     (nextQueuedStatus?.status === "ready" ||
       (!nextQueuedStatus && Boolean(readyIds[nextQueuedId])));
+  const recording = recordingEnabled && micActive && engineState.playing && !practice;
+  const playing = practice ? !practice.paused : engineState.playing;
+
   return (
     <div className={`${styles.shell} ${styles.studio}`} data-lyrics-only={lyricsOnly} data-practicing={!!practice}>
       {/* Top Studio HUD */}
@@ -1360,7 +1025,8 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               type="button"
               onClick={handleOpenReview}
               className={styles.reviewBtn}
-              title="Aufnahme anhören, A/B-Vergleich & Mikrofon-Diagnose öffnen" aria-label="Aufnahme & Diagnose"
+              title="Aufnahme anhören und auswerten"
+              aria-label="Aufnahme anhören"
             >
               <StatusIcon width={14} height={14} />
               <span>Aufnahme</span>
@@ -1371,8 +1037,9 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
             type="button"
             onClick={() => void handleToggleMic()}
             aria-label={micStarting ? "Mikrofonstart abbrechen" : micActive ? "Mikrofon ausschalten" : "Mikrofon einschalten"}
-            title={micStarting ? "Start abbrechen" : micActive ? "Mikrofon ausschalten" : "Mikrofon einschalten"}
+            title={micStarting ? "Start abbrechen" : micActive ? `Mikrofon ausschalten${recording ? " (Aufnahme läuft)" : ""}` : "Mikrofon einschalten"}
             aria-pressed={micActive}
+            data-recording={recording || undefined}
             className={styles.micBtn}
           >
             {micStarting ? (
@@ -1382,27 +1049,8 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
             ) : (
               <MicrophoneOffIcon width={15} height={15} />
             )}
+            {recording && <i className={styles.recDot} aria-hidden="true" />}
             <span>{micStarting ? "Abbrechen" : micActive ? "Mikro an" : "Mikro aus"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleRecordingEnabled}
-            aria-label="Aufnahme"
-            aria-pressed={recordingEnabled && !practice}
-            disabled={!!practice}
-            data-recording={!practice && recordingEnabled && micActive && engineState.playing ? "true" : "false"}
-            className={styles.recToggleBtn}
-            title={
-              practice ? "Die Aufnahme pausiert während der Übung" : recordingEnabled
-                ? "Session-Aufnahme ist aktiv – klicken zum Pausieren"
-                : "Session-Aufnahme ist aus – klicken zum Aufnehmen"
-            }
-          >
-            <span className={styles.recDot} aria-hidden="true" />
-            <span ref={recTimeRef} className="font-mono tabular-nums">
-              {recordingEnabled ? "REC" : "Aufnahme aus"}
-            </span>
           </button>
 
           <div className={styles.popoverAnchor}>
@@ -1412,158 +1060,41 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
               aria-expanded={calibrationOpen}
               aria-haspopup="dialog"
               className={styles.toolBtn}
-              title="Mikrofon-Kalibrierung & Einstellungen" aria-label="Karaoke-Einstellungen"
+              title="Karaoke-Einstellungen"
+              aria-label="Karaoke-Einstellungen"
             >
               <SlidersIcon width={15} height={15} />
               <span>Einstellungen</span>
             </button>
 
             {calibrationOpen && (
-              <div ref={settingsRef} role="dialog" aria-label="Mikrofon-Kalibrierung" className={styles.popover}>
-                <div className={styles.popoverRowInline}>
-                  <span className={styles.popoverTitle}>Mikrofon & Bewertung</span>
-                  <button
-                    type="button"
-                    onClick={() => setCalibrationOpen(false)}
-                    aria-label="Kalibrierung schließen"
-                    className="text-muted hover:text-foreground"
-                  >
-                    <CloseIcon width={15} height={15} />
-                  </button>
-                </div>
-
-                <div className={styles.popoverRowInline}>
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">
-                      Aufnahme und Export
-                    </p>
-                    <p className={styles.popoverHint}>
-                      {practice ? "Während der Übung pausiert die Aufnahme." : "Speichert Stimme und Tonhöhen nur für diese Sitzung im Browser. Export als WAV oder JSON."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    disabled={!!practice}
-                    aria-checked={recordingEnabled && !practice}
-                    aria-label="Session aufnehmen (Debug & Export)"
-                    onClick={handleToggleRecordingEnabled}
-                    className={styles.toggleSwitch}
-                  >
-                    <span className={styles.toggleThumb} />
-                  </button>
-                </div>
-
-                <div className={styles.popoverRowInline}>
-                  <div>
-                    <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <QualityHighIcon width={13} height={13} className="text-accent" aria-hidden="true" />
-                      Kopfhörer-Modus
-                    </p>
-                    <p className={styles.popoverHint}>
-                      Schaltet die Echo-Unterdrückung für Kopfhörer aus. Bei Lautsprechern bitte deaktivieren.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={headphoneMode}
-                    aria-label="Kopfhörer-Modus"
-                    onClick={() => void handleToggleHeadphoneMode()}
-                    disabled={micStarting}
-                    className={styles.toggleSwitch}
-                  >
-                    <span className={styles.toggleThumb} />
-                  </button>
-                </div>
-
-                <div className={styles.popoverRow}>
-                  <div className={styles.popoverRowInline}>
-                    <label htmlFor="karaoke-latency" className="text-xs font-semibold text-foreground">
-                      Latenz-Offset
-                    </label>
-                    <span className="font-mono text-xs text-accent tabular-nums">
-                      {latencyOffsetMs > 0 ? `+${latencyOffsetMs}` : latencyOffsetMs} ms
-                    </span>
-                  </div>
-                  <input
-                    id="karaoke-latency"
-                    type="range"
-                    min={-300}
-                    max={300}
-                    step={5}
-                    value={latencyOffsetMs}
-                    onChange={(e) => setLatencyOffsetMs(Number(e.target.value))}
-                    className="w-full"
-                  />
-                  <p className={styles.popoverHint}>
-                    Erhöhe den Wert, wenn deine Stimme auf der Spur leicht verzögert ankommt.
-                  </p>
-                </div>
-
-                <div className={styles.popoverRowInline}>
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">Oktav-Toleranz</p>
-                    <p className={styles.popoverHint}>
-                      Bariton & Sopran treffen dieselbe Melodie oktavunabhängig.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={octaveTolerant}
-                    aria-label="Oktav-Toleranz"
-                    onClick={() => setOctaveTolerant((v) => !v)}
-                    className={styles.toggleSwitch}
-                  >
-                    <span className={styles.toggleThumb} />
-                  </button>
-                </div>
-
-                <div className={styles.popoverRow}>
-                  <button
-                    type="button"
-                    onClick={() => void handleCalibrationTone()}
-                    disabled={testingTone}
-                    className="action-secondary min-h-9 w-full justify-center text-xs"
-                  >
-                    {testingTone ? (
-                      <SpinnerIcon width={14} height={14} className="animate-spin" />
-                    ) : (
-                      <VolumeIcon width={14} height={14} />
-                    )}
-                    {testingTone ? "Testton (440 Hz / A4) läuft…" : "Kalibrierungs-Testton (440 Hz / A4)"}
-                  </button>
-                  {toneCheck && (
-                    <p className="font-mono text-[11px] text-success">
-                      Detektor-Check: {toneCheck.detectedHz.toFixed(2)} Hz (A4 ·{" "}
-                      {toneCheck.centsError >= 0 ? "+" : ""}
-                      {toneCheck.centsError.toFixed(1)}¢ · Klarheit {Math.round(toneCheck.clarity * 100)}%)
-                    </p>
-                  )}
-                  {toneError && (
-                    <p role="alert" className="text-xs text-danger">
-                      {toneError}
-                    </p>
-                  )}
-                </div>
-                <div className={styles.popoverRowInline}>
-                  <span className={styles.popoverHint}>{lyricsQualityLabel(payload.lyrics.source, payload.lyrics.word_alignment)}</span>
-                  <button type="button"
-                    onClick={() => {
-                      setCalibrationOpen(false);
-                      confirmDiscard(() => {
-                        if (practiceRef.current) exitPractice();
-                        void karaoke.prepare(true);
-                      });
-                    }}
-                    disabled={karaoke.isSubmitting}
-                    className={styles.toolBtn}
-                    title="Begleitung, Gesang und Tonhöhen neu berechnen">
-                    <RefreshIcon width={14} height={14} /> Neu berechnen
-                  </button>
-                </div>
-              </div>
+              <StageSettings
+                ref={settingsRef}
+                lyrics={payload.lyrics}
+                practicing={practice !== null}
+                recordingEnabled={recordingEnabled}
+                onToggleRecording={handleToggleRecordingEnabled}
+                headphoneMode={headphoneMode}
+                headphoneDisabled={micStarting}
+                onToggleHeadphoneMode={() => void handleToggleHeadphoneMode()}
+                octaveTolerant={octaveTolerant}
+                onToggleOctaveTolerant={() => setOctaveTolerant((value) => !value)}
+                latencyOffsetMs={latencyOffsetMs}
+                onLatencyChange={setLatencyOffsetMs}
+                vocalsGain={engineState.vocalsGain}
+                vocalsDisabled={practice?.demonstration === true}
+                onVocalsGainChange={(gain) => engineRef.current?.setVocalsGain(gain)}
+                tone={{ running: testingTone, result: toneCheck, error: toneError, start: () => void handleCalibrationTone() }}
+                recomputing={karaoke.isSubmitting}
+                onRecompute={() => {
+                  setCalibrationOpen(false);
+                  confirmDiscard(() => {
+                    if (practiceRef.current) exitPractice();
+                    void karaoke.prepare(true);
+                  });
+                }}
+                onClose={() => setCalibrationOpen(false)}
+              />
             )}
           </div>
 
@@ -1607,282 +1138,55 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         {practice && <PracticeCountdown view={practice} />}
       </div>
 
-      {/* Bottom Transport & Guide-Vocals Mixer */}
-      <div className={styles.console}>
-        <div className={styles.timelineRow}>
-          <span ref={elapsedRef} className={styles.timeReadout}>
-            0:00
-          </span>
-          <div className={styles.scrubberWrap}>
-            <div className={styles.scrubberTrack}>
-              <div ref={scrubberFillRef} className={styles.scrubberFill} />
-            </div>
-            <input
-              ref={scrubberInputRef}
-              type="range"
-              min={0}
-              max={durationSec > 0 ? durationSec : 1}
-              step={0.05}
-              defaultValue={0}
-              disabled={!!practice}
-              aria-label="Karaoke-Position"
-              onChange={(e) => handleSeek(Number(e.target.value))}
-              className={styles.scrubberInput}
-            />
-          </div>
-          <span className={`${styles.timeReadout} ${styles.timeReadoutRight}`}>
-            {formatTime(durationSec)}
-          </span>
-        </div>
+      <StageConsole
+        elapsedRef={elapsedRef}
+        scrubberFillRef={scrubberFillRef}
+        scrubberInputRef={scrubberInputRef}
+        durationSec={durationSec}
+        engine={engineState}
+        playing={playing}
+        practicing={practice !== null}
+        mixLocked={practice?.demonstration === true}
+        onSeek={handleSeek}
+        onTogglePlay={() => void handleTogglePlay()}
+        onRestart={handleRestart}
+        onMix={(vocals, instrumental) => {
+          engineRef.current?.setInstrumentalVolume(instrumental);
+          engineRef.current?.setVocalsGain(vocals);
+        }}
+        onVolumeChange={(volume) => engineRef.current?.setMasterVolume(volume)}
+      />
 
-        <div className={styles.controlsRow}>
-          <div className={styles.transportGroup}>
-            <button
-              type="button"
-              onClick={() => void handleTogglePlay()}
-              aria-label={(practice ? !practice.paused : engineState.playing) ? "Karaoke pausieren" : "Karaoke abspielen"}
-              title={(practice ? !practice.paused : engineState.playing) ? "Pause (Leertaste)" : "Abspielen (Leertaste)"}
-              className={styles.playBtn}
-            >
-              {(practice ? !practice.paused : engineState.playing) ? <PauseIcon width={20} height={20} /> : <PlayIcon width={20} height={20} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRestart()}
-              className={styles.toolBtn}
-              title={practice ? "Abschnitt wiederholen" : "Song von vorn starten"}
-            >
-              <RefreshIcon width={14} height={14} />
-              {practice ? "Wiederholen" : "Von vorn"}
-            </button>
-          </div>
-
-          <div className={styles.mixerGroup}>
-            <div className={styles.sliderBlock}>
-              <label htmlFor="karaoke-guide-vocals" className={styles.sliderLabel}>
-                Guide-Gesang{engineState.instrumentalGain < 0.05 ? " (Solo)" : ""}
-              </label>
-              <input
-                id="karaoke-guide-vocals"
-                disabled={practice?.demonstration}
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={engineState.vocalsGain}
-                onChange={(e) => engineRef.current?.setVocalsGain(Number(e.target.value))}
-                className="w-24 sm:w-28"
-              />
-              <span className={styles.sliderPct}>
-                {Math.round(engineState.vocalsGain * 100)}%
-              </span>
-            </div>
-
-            <div className={styles.presetGroup} role="group" aria-label="Guide-Gesang Voreinstellungen">
-              {VOCAL_PRESETS.map((preset) => {
-                const active =
-                  Math.abs(engineState.vocalsGain - preset.vocals) < 0.03 &&
-                  Math.abs(engineState.instrumentalGain - preset.instrumental) < 0.05;
-                return (
-                  <button
-                    key={preset.label}
-                    disabled={practice?.demonstration}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      engineRef.current?.setInstrumentalVolume(preset.instrumental);
-                      engineRef.current?.setVocalsGain(preset.vocals);
-                    }}
-                    title={
-                      preset.solo
-                        ? "Instrumental stummschalten und nur die isolierte BS-RoFormer-Gesangsspur anhören"
-                        : undefined
-                    }
-                    className={
-                      preset.solo ? `${styles.presetBtn} ${styles.presetBtnSolo}` : styles.presetBtn
-                    }
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className={styles.sliderBlock}>
-              <VolumeIcon width={15} height={15} className="text-muted" aria-hidden="true" />
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                aria-label="Karaoke-Lautstärke"
-                value={engineState.masterVolume}
-                onChange={(e) => engineRef.current?.setMasterVolume(Number(e.target.value))}
-                className="w-20"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* End-of-Song SingStar Results Overlay */}
       {results && resultsState && !practice && picker === null && (
-        <div ref={resultsRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Karaoke-Auswertung" className={styles.resultsOverlay}>
-          <div className={styles.resultsCard}>
-            <span className={styles.betaBadge}>Auswertung</span>
-            {resultsState.evaluated ? <>
-            <div className={styles.gradeBadge} data-grade={results.rating} aria-label={`Bewertung ${results.rating}`}>
-              {results.rating}
-            </div>
-            <div>
-              <p className="font-mono text-3xl font-extrabold text-accent tabular-nums">
-                {results.score.toLocaleString("de-DE")}{" "}
-                <span className="text-sm font-normal text-muted">/ 10.000</span>
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                {track.title} · {trackArtistLabel(track)}
-              </p>
-            </div>
-
-            <div className={styles.statsGrid}>
-              <div className={styles.statTile}>
-                <span className={styles.scoreLabel}>Treffergenauigkeit</span>
-                <span className={styles.statTileValue}>{Math.round(results.accuracy * 100)}%</span>
-              </div>
-              <div className={styles.statTile}>
-                <span className={styles.scoreLabel}>Beste Combo</span>
-                <span className={styles.statTileValue}>{results.maxCombo} Noten</span>
-              </div>
-              <div className={styles.statTile}>
-                <span className={styles.scoreLabel}>Noten getroffen</span>
-                <span className={styles.statTileValue}>
-                  {results.notesHit} / {results.totalNotes}
-                </span>
-              </div>
-              <div className={styles.statTile}>
-                <span className={styles.scoreLabel}>Gold-Noten</span>
-                <span className={styles.statTileValue} style={{ color: "#ffd166" }}>
-                  {results.goldenHits} / {results.totalGolden}
-                </span>
-              </div>
-            </div>
-
-            {phrases.length > 0 && (
-              <PhraseFeedback lyrics={payload.lyrics} pitch={payload.pitch} duration={engineState.duration}
-                scorer={resultsState.scorer} onPractice={choosePractice} />
-            )}
-            </> : (
-              <div>
-                <h2 className="text-xl font-semibold">{track.title}</h2>
-                <p className="mt-2 text-sm text-muted">Ohne Wertung. Während der Gesangspassagen lagen keine Mikrofonwerte vor.</p>
-              </div>
-            )}
-
-            {nextQueuedTrack && (
-              <div className={styles.resultsNextCard}>
-                <Cover
-                  src={nextQueuedTrack.cover}
-                  className="h-11 w-11 shrink-0 rounded-md"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
-                    Als Nächstes
-                  </p>
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {nextQueuedTrack.title}
-                  </p>
-                  <p className="truncate text-xs text-muted">
-                    {trackArtistLabel(nextQueuedTrack)}
-                  </p>
-                </div>
-                {nextQueuedReady ? (
-                  <span className={`${styles.queuePill} ${styles.queuePillReady}`}>
-                    <CheckIcon width={11} height={11} />
-                    Bereit
-                  </span>
-                ) : nextQueuedStatus?.status === "preparing" ? (
-                  <span className={`${styles.queuePill} ${styles.queuePillPreparing}`}>
-                    {Math.max(
-                      0,
-                      Math.min(100, Math.round((nextQueuedStatus.progress || 0) * 100)),
-                    )}{" "}
-                    %
-                  </span>
-                ) : nextQueuedStatus?.status === "queued" ? (
-                  <span className={`${styles.queuePill} ${styles.queuePillQueued}`}>
-                    Wartet
-                  </span>
-                ) : null}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              {hasRecording && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResultsState(null);
-                    handleOpenReview();
-                  }}
-                  className={styles.reviewBtn}
-                >
-                  <StatusIcon width={15} height={15} />
-                  Aufnahme &amp; Diagnose
-                </button>
-              )}
-              {nextQueuedTrack ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchToQueuedTrack(nextQueuedTrack)}
-                    className={styles.ctaPrimary}
-                  >
-                    <NextIcon width={16} height={16} />
-                    Nächsten Song singen
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRestart()}
-                    className="action-secondary min-h-11 px-4 text-sm"
-                  >
-                    <RefreshIcon width={15} height={15} />
-                    Nochmal singen
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleRestart()}
-                    className={styles.ctaPrimary}
-                  >
-                    <RefreshIcon width={16} height={16} />
-                    Nochmal singen
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResultsState(null);
-                      setDrawerOpen(true);
-                    }}
-                    className="action-secondary min-h-11 px-4 text-sm"
-                  >
-                    <QueueIcon width={15} height={15} />
-                    Queue öffnen
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                data-dialog-autofocus
-                onClick={() => setResultsState(null)}
-                className="action-secondary min-h-11 px-5 text-sm"
-              >
-                Schließen
-              </button>
-            </div>
-          </div>
-        </div>
+        <StageResults
+          ref={resultsRef}
+          track={track}
+          results={results}
+          evaluated={resultsState.evaluated}
+          next={nextQueuedTrack && { track: nextQueuedTrack, status: nextQueuedStatus, ready: nextQueuedReady }}
+          hasRecording={hasRecording}
+          onReview={() => {
+            setResultsState(null);
+            handleOpenReview();
+          }}
+          onNext={handleSwitchToQueuedTrack}
+          onRestart={handleRestart}
+          onOpenQueue={() => {
+            setResultsState(null);
+            setDrawerOpen(true);
+          }}
+          onClose={() => setResultsState(null)}
+        >
+          {phrases.length > 0 && (
+            <PhraseFeedback
+              lyrics={payload.lyrics}
+              pitch={payload.pitch}
+              duration={engineState.duration}
+              scorer={resultsState.scorer}
+              onPractice={choosePractice}
+            />
+          )}
+        </StageResults>
       )}
 
       {picker !== null && (

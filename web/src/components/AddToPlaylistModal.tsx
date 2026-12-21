@@ -12,6 +12,7 @@ import { useMe } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import { canEditPlaylistTracks, isOwnedLibraryPlaylist } from "@/lib/playlistPermissions";
 import { isSameRecording } from "@/lib/trackIdentity";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { CheckIcon, PlusIcon, UsersIcon } from "@/components/icons";
 import Cover from "@/components/ui/Cover";
@@ -108,7 +109,7 @@ export default function AddToPlaylistModal() {
     } catch (error) {
       if (current()) {
         setActionError(
-          `Prüfung auf Duplikate fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+          `Prüfung auf Duplikate fehlgeschlagen: ${userMessage(error)}`,
         );
       }
       return;
@@ -139,7 +140,7 @@ export default function AddToPlaylistModal() {
         if (useAddToPlaylistStore.getState().session === session) close();
       },
       onError: (error) => {
-        if (useAddToPlaylistStore.getState().session === session) setActionError(error.message);
+        if (useAddToPlaylistStore.getState().session === session) setActionError(userMessage(error));
       },
       onSettled: () => { submitting.current = false; },
     });
@@ -161,7 +162,7 @@ export default function AddToPlaylistModal() {
       const succeeded = results.length - failures.length;
       if (failures.length > 0) {
         const msg = failures
-          .map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason)))
+          .map((f) => (userMessage(f.reason)))
           .join("; ");
         if (useAddToPlaylistStore.getState().session === session) {
           select(targets.filter((_, index) => results[index].status === "rejected"));
@@ -197,13 +198,13 @@ export default function AddToPlaylistModal() {
             if (useAddToPlaylistStore.getState().session === session) close();
           },
           onError: (error) => {
-            if (useAddToPlaylistStore.getState().session === session) setActionError(error.message);
+            if (useAddToPlaylistStore.getState().session === session) setActionError(userMessage(error));
           },
           onSettled: () => { submitting.current = false; },
         });
       },
       onError: (error) => {
-        if (useAddToPlaylistStore.getState().session === session) setActionError(error.message);
+        if (useAddToPlaylistStore.getState().session === session) setActionError(userMessage(error));
         submitting.current = false;
       },
     });

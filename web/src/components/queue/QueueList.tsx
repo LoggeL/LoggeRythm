@@ -187,7 +187,7 @@ export default function QueueList({
           <p className="text-sm font-semibold">{cur ? "Danach ist Stille" : "Bereit für Musik"}</p>
           <p className="mt-1 max-w-[16rem] text-sm leading-relaxed text-muted">
             {cur
-              ? "Füge Titel über das Titelmenü („Zur Warteschlange hinzufügen“) hinzu oder starte ein Album oder eine Playlist."
+              ? "Füge Titel über das Titelmenü („Zur Warteschlange“) hinzu oder starte ein Album oder eine Playlist."
               : "Wähle einen Titel – hier siehst du dann, was als Nächstes läuft."}
           </p>
         </div>

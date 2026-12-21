@@ -14,6 +14,7 @@ import type {
   KaraokeStatusResponse,
   Track,
 } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 const MAX_CONSECUTIVE_SSE_ERRORS = 3;
 
@@ -34,7 +35,7 @@ function navigateToKaraokeHub(): void {
 }
 
 function errorText(cause: unknown, fallback: string): string {
-  if (cause instanceof Error && cause.message.trim()) return cause.message;
+  if (cause instanceof Error && cause.message.trim()) return userMessage(cause);
   return fallback;
 }
 

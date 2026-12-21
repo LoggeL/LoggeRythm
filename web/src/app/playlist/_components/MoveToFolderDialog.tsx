@@ -10,6 +10,7 @@ import {
   usePlaylistFolders,
 } from "@/hooks/usePlaylistFolders";
 import { folderCountLabel, folderOfPlaylist } from "@/lib/playlistFolders";
+import { userMessage } from "@/lib/userMessage";
 
 const ROW =
   "flex min-h-12 w-full items-center gap-3 rounded-[var(--radius-control)] px-3 py-2 text-left text-sm transition-colors hover:bg-foreground/[0.06] disabled:opacity-60";
@@ -135,8 +136,8 @@ export default function MoveToFolderDialog({
         {(move.isError || create.isError) && (
           <p role="alert" className="error-panel">
             {move.isError
-              ? `Die Playlist konnte nicht verschoben werden: ${move.error.message}`
-              : `Der Ordner konnte nicht erstellt werden: ${create.error?.message}`}
+              ? `Die Playlist konnte nicht verschoben werden: ${userMessage(move.error)}`
+              : `Der Ordner konnte nicht erstellt werden: ${userMessage(create.error)}`}
           </p>
         )}
       </div>

@@ -8,17 +8,14 @@ import EmptyState from "@/components/ui/EmptyState";
 import { DownloadIcon, DownloadedIcon, PlayIcon, ShuffleIcon } from "@/components/icons";
 import { useDownloads } from "@/hooks/useDownloads";
 import { legacyPlaylistTracks, type DownloadEntry, type DownloadKind } from "@/lib/offlineDownloads";
+import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import TabHeader from "./TabHeader";
 
-function detail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 const KIND_LABELS: Record<DownloadKind, string> = {
   playlist: "Playlist",
-  liked: "Gelikte Titel",
+  liked: "Lieblingssongs",
   album: "Album",
 };
 
@@ -68,7 +65,7 @@ export default function DownloadsTab({
       }
       toast.info("Offline-Download entfernt.");
     } catch (error) {
-      toast.error(`Download konnte nicht entfernt werden: ${detail(error)}`);
+      toast.error(`Download konnte nicht entfernt werden: ${userMessage(error)}`);
     } finally {
       removeRequest.current = null;
       setRemoving(null);
@@ -85,7 +82,7 @@ export default function DownloadsTab({
       setConfirmClear(false);
       toast.info("Alle Offline-Downloads auf diesem Gerät wurden gelöscht.");
     } catch (error) {
-      setClearError(`Offline-Downloads konnten nicht gelöscht werden: ${detail(error)}`);
+      setClearError(`Offline-Downloads konnten nicht gelöscht werden: ${userMessage(error)}`);
     } finally {
       removeRequest.current = null;
       setRemoving(null);
@@ -126,7 +123,7 @@ export default function DownloadsTab({
             )
           }
         >
-          Öffne eine Playlist, ein Album oder deine gelikten Titel und wähle „Offline verfügbar machen“.
+          Öffne eine Playlist, ein Album oder deine Lieblingssongs und wähle „Offline verfügbar machen“.
         </EmptyState>
       ) : (
         <ul className="flex flex-col divide-y divide-hairline">

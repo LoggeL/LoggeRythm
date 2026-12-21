@@ -6,6 +6,7 @@ import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import { PlayIcon, SpinnerIcon } from "@/components/icons";
 import styles from "./cards.module.css";
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * Round play button floating on a card's artwork. `load` resolves the tracks
@@ -37,7 +38,7 @@ export default function CardPlayButton({
       playQueue(tracks, 0, context);
       onPlayed?.();
     } catch (error) {
-      toast.error(`Wiedergabe konnte nicht gestartet werden: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`Wiedergabe konnte nicht gestartet werden: ${userMessage(error)}`);
     } finally {
       setBusy(false);
     }

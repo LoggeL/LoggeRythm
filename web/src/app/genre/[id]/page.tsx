@@ -16,7 +16,7 @@ import CollectionHero from "@/app/playlist/_components/CollectionHero";
 import CollectionPageState from "@/app/playlist/_components/CollectionPageState";
 import CollectionTracks from "@/app/playlist/_components/CollectionTracks";
 import { PlayCollectionButton, ShuffleCollectionButton } from "@/app/playlist/_components/CollectionActions";
-import QueryError from "@/components/ui/QueryError";
+import QueryError, { QueryErrors } from "@/components/ui/QueryError";
 import { RowListSkeleton } from "@/components/Skeleton";
 
 const TOP_TRACK_LIMIT = 10;
@@ -42,6 +42,11 @@ function GenreView({ id }: { id: string }) {
     .filter(Boolean)
     .join(" · ");
   const empty = tracks.length === 0 && albums.length === 0 && artists.length === 0;
+
+  // The whole page failed: one notice with both causes.
+  if (profile.isError && !profile.data && chart.isError && !chart.data) {
+    return <QueryErrors sources={[{ label: "Genredaten", query: profile }, { label: "Genre-Charts", query: chart }]} />;
+  }
 
   return (
     <>

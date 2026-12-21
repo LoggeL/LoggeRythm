@@ -40,7 +40,7 @@ function LikedRadioButton({ tracks }: { tracks: Track[] }) {
 }
 
 function LikedOfflineButton({ tracks }: { tracks: Track[] }) {
-  const offline = usePlaylistOffline("liked", "Gelikte Titel", tracks, { kind: "liked" });
+  const offline = usePlaylistOffline("liked", "Lieblingssongs", tracks, { kind: "liked" });
   if (!offline.supported || tracks.length === 0) return null;
   const label =
     offline.pending === "remove"
@@ -84,7 +84,7 @@ export default function LikedTab({ query }: { query: StatefulQuery<Track[]> }) {
   const tracks = query.data ?? [];
   return (
     <section aria-labelledby="liked-heading">
-      <TabHeader id="liked-heading" title="Gelikte Titel" meta={query.data ? `${query.data.length} Titel` : undefined}>
+      <TabHeader id="liked-heading" title="Lieblingssongs" meta={query.data ? `${query.data.length} Titel` : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <LikedRadioButton tracks={tracks} />
           <LikedOfflineButton tracks={tracks} />
@@ -92,12 +92,12 @@ export default function LikedTab({ query }: { query: StatefulQuery<Track[]> }) {
       </TabHeader>
       <QueryState
         query={query}
-        label="Deine gelikten Titel"
+        label="Deine Lieblingssongs"
         skeleton={<RowListSkeleton />}
         empty={
           <EmptyState
             icon={<HeartIcon width={24} height={24} />}
-            title="Du hast noch keine Titel geliked."
+            title="Du hast noch keine Lieblingssongs."
             action={
               <Link href="/search" className="action-secondary">
                 Lieblingsmusik suchen
@@ -108,7 +108,7 @@ export default function LikedTab({ query }: { query: StatefulQuery<Track[]> }) {
           </EmptyState>
         }
       >
-        {(items) => <TrackCollection tracks={items} context="Gelikte Titel" filterLabel="In gelikten Titeln suchen" sortable />}
+        {(items) => <TrackCollection tracks={items} context="Lieblingssongs" filterLabel="In Lieblingssongs suchen" sortable />}
       </QueryState>
     </section>
   );

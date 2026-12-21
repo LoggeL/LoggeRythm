@@ -1,3 +1,4 @@
+import { userMessage } from "@/lib/userMessage";
 /** Only the newest search may update the party search UI. */
 export function createPartySearchRequests() {
   let current: AbortController | null = null;
@@ -20,7 +21,7 @@ export function createPartySearchRequests() {
 }
 
 export function partyFailureMessage(action: string, error: unknown): string {
-  return `${action}: ${error instanceof Error ? error.message : String(error)}`;
+  return `${action}: ${userMessage(error)}`;
 }
 
 /** Stay in the party until the server has confirmed leaving it. */

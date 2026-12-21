@@ -11,7 +11,8 @@ import { api } from "@/lib/api";
 import { addPasskey, passkeyErrorMessage, suggestPasskeyName } from "@/lib/passkeys";
 import { toast } from "@/store/toast";
 import type { Passkey } from "@/types";
-import { Badge, errorMessage, RowsSkeleton, SectionError, SettingsCard, SettingsRow } from "./presentation";
+import { userMessage } from "@/lib/userMessage";
+import { Badge, RowsSkeleton, SectionError, SettingsCard, SettingsRow } from "./presentation";
 
 const NAME_FORM_ID = "passkey-name-form";
 const DATE_FORMAT = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" });
@@ -202,7 +203,7 @@ export default function PasskeysCard() {
         {removing && <>Mit „{removing.name}“ kannst du dich danach nicht mehr anmelden. Lösche ihn zusätzlich in deinem Passwortmanager, damit er dort nicht mehr angeboten wird.</>}
         {remove.error && (
           <span role="alert" className="error-panel mt-3 block">
-            Entfernen fehlgeschlagen: {errorMessage(remove.error)}
+            Entfernen fehlgeschlagen: {userMessage(remove.error)}
           </span>
         )}
       </ConfirmDialog>

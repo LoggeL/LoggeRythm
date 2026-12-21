@@ -8,6 +8,7 @@ import {
   useRenamePlaylistFolder,
 } from "@/hooks/usePlaylistFolders";
 import type { PlaylistFolder } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 const FOLDER_NAME_MAX_LENGTH = 120;
 
@@ -72,7 +73,7 @@ export function FolderNameDialog({ folder, onClose }: { folder?: PlaylistFolder;
         </div>
         {mutation.isError && (
           <p role="alert" className="error-panel">
-            {folder ? "Der Ordner konnte nicht umbenannt werden" : "Der Ordner konnte nicht erstellt werden"}: {mutation.error.message}
+            {folder ? "Der Ordner konnte nicht umbenannt werden" : "Der Ordner konnte nicht erstellt werden"}: {userMessage(mutation.error)}
           </p>
         )}
       </form>
@@ -122,7 +123,7 @@ export function DeleteFolderDialog({ folder, onClose }: { folder: PlaylistFolder
     >
       {remove.isError ? (
         <p role="alert" className="error-panel">
-          Der Ordner konnte nicht gelöscht werden: {remove.error.message}
+          Der Ordner konnte nicht gelöscht werden: {userMessage(remove.error)}
         </p>
       ) : null}
     </Modal>

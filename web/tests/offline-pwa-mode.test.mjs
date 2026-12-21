@@ -1,17 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 import vm from "node:vm";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 
 const saved = new Map();
 globalThis.window = {
@@ -85,6 +78,7 @@ function bootServiceWorker({ fetchImpl }) {
     Response,
     Request,
     Headers,
+    console,
     Uint8Array,
     ArrayBuffer,
   };
@@ -223,6 +217,70 @@ test("sw.js rangeFrom preserves original Content-Type (e.g. audio/flac) for 200,
 });
 
 const ORIGIN = "https://music.example";
+const STREAM = `${ORIGIN}/api/tracks/77/stream`;
+const SONG = Uint8Array.from({ length: 1000 }, (_, index) => index % 251);
+
+/** Requests `range` from a downloaded song of 1000 bytes; the network is off. */
+async function downloadedRange(range, headers = { "content-type": "audio/mpeg" }) {
+  const sw = bootServiceWorker({ fetchImpl: async () => { throw new Error("must not reach the network"); } });
+  await (await sw.caches.open("sf-audio")).put(STREAM, new Response(SONG, { headers }));
+  return sw.dispatchFetch(new Request(STREAM, { headers: { range } }));
+}
+
+test("sw.js answers the ranges browsers ask for with exactly those bytes", async () => {
+  const cases = {
+    "bytes=0-1": [0, 1], // Safari's first request decides whether it plays at all
+    "bytes=0-": [0, 999],
+    "bytes=990-": [990, 999],
+    "bytes=990-5000": [990, 999],
+    "bytes=-10": [990, 999],
+    "bytes=-5000": [0, 999],
+  };
+  for (const [range, [start, end]] of Object.entries(cases)) {
+    const response = await downloadedRange(range);
+    assert.equal(response.status, 206, range);
+    assert.equal(response.headers.get("content-range"), `bytes ${start}-${end}/1000`, range);
+    assert.equal(response.headers.get("content-length"), String(end - start + 1), range);
+    assert.equal(response.headers.get("content-type"), "audio/mpeg", range);
+    assert.equal(response.headers.get("accept-ranges"), "bytes", range);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), SONG.slice(start, end + 1), range);
+  }
+});
+
+test("sw.js rejects malformed and unsatisfiable ranges instead of sending the whole song", async () => {
+  for (const range of ["bytes=5-2", "bytes=1000-", "bytes=-0", "bytes=-", "bytes=a-b", "bytes=1-2x", "seconds=0-1", "nonsense"]) {
+    const response = await downloadedRange(range);
+    assert.equal(response.status, 416, range);
+    assert.equal(response.headers.get("content-range"), "bytes */1000", range);
+    assert.equal((await response.arrayBuffer()).byteLength, 0, range);
+  }
+});
+
+test("sw.js names a download without an audio format instead of guessing one", async () => {
+  const response = await downloadedRange("bytes=0-1", {});
+  assert.equal(response.status, 500);
+  assert.match((await response.json()).detail, /keine Angabe zum Audioformat/);
+});
+
+test("sw.js does not read the whole song for a small range", async () => {
+  const read = [];
+  const part = (from, to) => ({
+    size: to - from,
+    slice: (start, end) => { read.push(end - start); return new Blob([SONG.slice(from + start, from + end)]); },
+  });
+  const stored = {
+    headers: new Headers({ "content-type": "audio/mpeg" }),
+    clone: () => stored,
+    blob: async () => part(0, 1000),
+    arrayBuffer: () => { throw new Error("read the whole song into memory"); },
+  };
+  const sw = bootServiceWorker({ fetchImpl: async () => { throw new Error("must not reach the network"); } });
+  await (await sw.caches.open("sf-audio")).put(STREAM, stored);
+  const response = await sw.dispatchFetch(new Request(STREAM, { headers: { range: "bytes=500-599" } }));
+  assert.equal((await response.arrayBuffer()).byteLength, 100);
+  assert.deepEqual(read, [100]);
+});
+
 const navReq = (path) => ({
   url: ORIGIN + path,
   method: "GET",
@@ -313,6 +371,91 @@ test("failed asset preparation blocks readiness and preserves the previous worki
   assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v1"));
   version = "v2";
   assert.equal((await sw.prepare()).ready, true);
+  assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v2"));
+});
+
+/** A site whose build can be exchanged: every file is served as long as it is deployed. */
+function deployments() {
+  const site = { online: true, files: {}, asked: [] };
+  site.deploy = (version, scripts) => {
+    site.files = { "/": anonymousShell(version), "/Logo.svg": "logo", "/_next/static/font.woff2": "font", "/_next/static/chunks/base.css": "css" };
+    for (const [name, source] of Object.entries(scripts)) site.files[`/_next/static/chunks/${name}`] = source;
+  };
+  site.fetchImpl = async (req) => {
+    if (!site.online) throw new TypeError("Failed to fetch");
+    const path = new URL(req.url).pathname;
+    site.asked.push(path);
+    if (!(path in site.files)) return new Response(null, { status: 404 });
+    const type = { "/": "text/html", svg: "image/svg+xml", woff2: "font/woff2", css: "text/css", js: "text/javascript" }[path === "/" ? "/" : path.split(".").pop()];
+    return new Response(site.files[path], { headers: { "content-type": type } });
+  };
+  return site;
+}
+const chunk = (name) => new Request(`${ORIGIN}/_next/static/chunks/${name}`);
+const storedChunks = async (sw) => (await stored(sw, "sf-v4-static")).filter((url) => url.endsWith(".js")).map((url) => url.split("/").pop()).sort();
+
+test("the offline start includes every file its scripts load on demand", async () => {
+  const site = deployments();
+  site.deploy("app", {
+    "app.js": 'e.v(t=>Promise.all(["static/chunks/player.js","static/chunks/player.css"].map(t=>e.l(t))))',
+    "player.js": 'Promise.all(["static/chunks/scenes.js"].map(t=>e.l(t)))',
+    "player.css": "css",
+    "scenes.js": "scenes",
+  });
+  const sw = bootServiceWorker({ fetchImpl: site.fetchImpl });
+  await sw.lifecycle("install");
+  site.online = false;
+  for (const name of ["player.js", "player.css", "scenes.js"]) {
+    assert.equal(await (await sw.dispatchFetch(chunk(name))).text(), site.files[`/_next/static/chunks/${name}`]);
+  }
+});
+
+test("a missing on-demand file fails the installation and names itself", async () => {
+  const site = deployments();
+  site.deploy("app", { "app.js": '["static/chunks/gone.js"]' });
+  const sw = bootServiceWorker({ fetchImpl: site.fetchImpl });
+  await assert.rejects(sw.lifecycle("install"), /gone\.js \(HTTP 404\)/);
+});
+
+test("installing a build removes the files of the build before the previous one", async () => {
+  const site = deployments();
+  site.deploy("v1", { "v1.js": "", "page1.js": "", "shared.js": "" });
+  const sw = bootServiceWorker({ fetchImpl: site.fetchImpl });
+  await sw.lifecycle("install");
+  await sw.dispatchFetch(chunk("page1.js"));
+  await sw.dispatchFetch(chunk("shared.js"));
+
+  site.deploy("v2", { "v2.js": '["static/chunks/shared.js"]', "shared.js": "", "page2.js": "" });
+  await sw.lifecycle("install");
+  await sw.prepare(); // a download rechecks the same build: nothing may move on
+  await sw.prepare();
+  assert.deepEqual(await storedChunks(sw), ["page1.js", "shared.js", "v1.js", "v2.js"], "tabs of v1 may still be open");
+
+  site.deploy("broken", { "broken.js": '["static/chunks/gone.js"]' });
+  assert.equal((await sw.prepare()).ready, false);
+  assert.ok((await storedChunks(sw)).includes("v1.js"), "a failed installation removes nothing");
+
+  site.deploy("v3", { "v3.js": '["static/chunks/shared.js"]', "shared.js": "" });
+  assert.equal((await sw.prepare()).ready, true);
+  const left = await storedChunks(sw);
+  assert.ok(["shared.js", "v2.js", "v3.js"].every((name) => left.includes(name)), left.join());
+  assert.ok(!left.includes("v1.js") && !left.includes("page1.js"), left.join());
+  site.online = false;
+  assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v3"));
+});
+
+test("a deploy without a new worker still moves the offline copy along, once", async () => {
+  const site = deployments();
+  site.deploy("v1", { "v1.js": "", "page1.js": "" });
+  const sw = bootServiceWorker({ fetchImpl: site.fetchImpl });
+  await sw.lifecycle("install");
+  await sw.dispatchFetch(chunk("page1.js"));
+  site.deploy("v2", { "v2.js": "" });
+  await sw.dispatchFetch(chunk("v2.js"));
+  site.asked.length = 0;
+  await sw.dispatchFetch(chunk("v2.js"));
+  assert.deepEqual(site.asked, [], "a stored file asks nothing");
+  site.online = false;
   assert.equal(await (await sw.dispatchFetch(navReq("/"))).text(), anonymousShell("v2"));
 });
 

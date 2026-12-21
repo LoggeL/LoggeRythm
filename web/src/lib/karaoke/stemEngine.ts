@@ -46,40 +46,48 @@ function getAudioContextCtor(): typeof AudioContext {
   return Ctor;
 }
 
-async function fetchStemBuffer(
-  url: string,
-  label: string,
-  signal: AbortSignal,
-): Promise<ArrayBuffer> {
-  const response = await fetch(url, {
-    credentials: "include",
-    signal,
-  });
-  if (!response.ok) {
-    let detail = "";
-    try {
-      const contentType = response.headers.get("content-type") ?? "";
-      if (contentType.includes("application/json")) {
-        const parsed = (await response.json()) as { detail?: unknown; message?: unknown };
-        if (typeof parsed.detail === "string") detail = parsed.detail;
-        else if (typeof parsed.message === "string") detail = parsed.message;
-      } else {
-        detail = (await response.text()).trim().slice(0, 200);
-      }
-    } catch (cause) {
-      throw new Error(
-        `${label}-Stem konnte nicht geladen werden (HTTP ${response.status}). Fehlerantwort ist nicht lesbar.`,
-        { cause },
-      );
+/** The `detail` a JSON error response names, or null when there is none to show. */
+function serverDetail(body: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null; // Not JSON, e.g. a proxy page: the caller has logged the full body.
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { detail, message } = parsed as { detail?: unknown; message?: unknown };
+  return [detail, message].find((value): value is string => typeof value === "string" && value.trim() !== "") ?? null;
+}
+
+/** Downloads one track. Messages name `track` for the listener; status and body go to the log. */
+async function fetchTrack(url: string, track: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  let response: Response;
+  let body: string;
+  try {
+    response = await fetch(url, { credentials: "include", signal });
+    if (response.ok) {
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength > 0) return buffer;
+      throw new Error("Die Datei ist leer.");
     }
-    throw new Error(
-      `${label}-Stem konnte nicht geladen werden (HTTP ${response.status}${detail ? `: ${detail}` : ""}).`,
-    );
+    body = await response.text();
+  } catch (cause) {
+    if (signal.aborted) throw cause;
+    const reason = cause instanceof TypeError ? "Die Verbindung zum Server ist abgebrochen." : cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`Die ${track} konnte nicht geladen werden: ${reason}`, { cause });
   }
-  const buffer = await response.arrayBuffer();
-  if (buffer.byteLength === 0) {
-    throw new Error(`${label}-Stem ist leer.`);
+  console.error(`[karaoke] ${track}: HTTP ${response.status} ${url}`, body.slice(0, 500));
+  throw new Error(`Die ${track} konnte nicht geladen werden: ${serverDetail(body) ?? `Der Server meldet Fehler ${response.status}.`}`);
+}
+
+async function decodeTrack(ctx: AudioContext, data: ArrayBuffer, track: string): Promise<AudioBuffer> {
+  let buffer: AudioBuffer;
+  try {
+    buffer = await ctx.decodeAudioData(data);
+  } catch (cause) {
+    throw new Error(`Die ${track} ist beschädigt oder dieser Browser kann sie nicht abspielen.`, { cause });
   }
+  if (!Number.isFinite(buffer.duration) || buffer.duration <= 0) throw new Error(`Die ${track} enthält keinen Ton.`);
   return buffer;
 }
 
@@ -206,7 +214,7 @@ export class KaraokeStemEngine {
   /** Select a practice phrase while paused. All positions remain in absolute song seconds. */
   setPlaybackRange(range: PlaybackRange | null): void {
     if (this.disposed || this.status !== "ready" || this.playing) {
-      throw new Error("Der Übungsabschnitt kann nur bei geladenen, pausierten Karaoke-Stems geändert werden.");
+      throw new Error("Der Übungsabschnitt kann nur geändert werden, wenn der Song geladen und pausiert ist.");
     }
     if (range !== null) {
       const { start, end } = range;
@@ -270,23 +278,16 @@ export class KaraokeStemEngine {
     try {
       const ctx = this.ensureGraph();
       const [instRaw, vocalsRaw] = await Promise.all([
-        fetchStemBuffer(instrumentalUrl, "Instrumental", controller.signal),
-        fetchStemBuffer(vocalsUrl, "Gesang", controller.signal),
+        fetchTrack(instrumentalUrl, "Instrumentalspur", controller.signal),
+        fetchTrack(vocalsUrl, "Gesangsspur", controller.signal),
       ]);
       if (controller.signal.aborted || this.disposed) return;
 
       const [instBuf, vocalsBuf] = await Promise.all([
-        ctx.decodeAudioData(instRaw.slice(0)),
-        ctx.decodeAudioData(vocalsRaw.slice(0)),
+        decodeTrack(ctx, instRaw, "Instrumentalspur"),
+        decodeTrack(ctx, vocalsRaw, "Gesangsspur"),
       ]);
       if (controller.signal.aborted || this.disposed) return;
-
-      if (
-        !Number.isFinite(instBuf.duration) || !Number.isFinite(vocalsBuf.duration) ||
-        instBuf.duration <= 0 || vocalsBuf.duration <= 0
-      ) {
-        throw new Error("Dekodierte Karaoke-Stems enthalten keine Audiodaten.");
-      }
 
       this.instBuffer = instBuf;
       this.vocalsBuffer = vocalsBuf;
@@ -296,8 +297,8 @@ export class KaraokeStemEngine {
       this.emitState();
     } catch (cause) {
       if (controller.signal.aborted || this.disposed) return;
-      const message =
-        cause instanceof Error ? cause.message : "Karaoke-Stems konnten nicht geladen werden.";
+      console.error("[karaoke] loading the instrumental and vocal tracks failed", cause);
+      const message = cause instanceof Error ? cause.message : String(cause);
       this.status = "error";
       this.error = message;
       this.playing = false;
@@ -316,7 +317,7 @@ export class KaraokeStemEngine {
 
   private startFromOffset(offsetSec: number): void {
     if (!this.instBuffer || !this.vocalsBuffer || !this.ctx || !this.instGain || !this.vocalsGainNode) {
-      throw new Error("Karaoke-Stems sind noch nicht bereit.");
+      throw new Error("Instrumental- und Gesangsspur sind noch nicht bereit.");
     }
     this.teardownSources();
 
@@ -357,7 +358,7 @@ export class KaraokeStemEngine {
       this.playing = false;
       this.pausedOffset = offset;
       this.emitState();
-      throw new Error("Die Karaoke-Spuren konnten nicht synchron gestartet werden.", { cause });
+      throw new Error("Instrumental- und Gesangsspur konnten nicht gemeinsam gestartet werden.", { cause });
     }
 
     this.startedAtCtxTime = when;
@@ -369,7 +370,7 @@ export class KaraokeStemEngine {
 
   async play(): Promise<void> {
     if (this.status !== "ready" || !this.instBuffer || !this.vocalsBuffer) {
-      throw new Error("Karaoke-Stems sind noch nicht geladen.");
+      throw new Error("Instrumental- und Gesangsspur sind noch nicht geladen.");
     }
     const ctx = this.ensureGraph();
     if (ctx.state === "suspended") {
@@ -534,7 +535,9 @@ export class KaraokeStemEngine {
     const closing = this.ctx;
     this.ctx = null;
     if (closing && closing.state !== "closed") {
-      void closing.close();
+      closing.close().catch((error) => {
+        console.error("[karaoke] failed to close AudioContext", error);
+      });
     }
   }
 }

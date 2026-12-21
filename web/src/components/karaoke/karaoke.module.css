@@ -1,37 +1,10 @@
 /*
- * Karaoke Web Beta — dark hi-fi studio surface inside NowPlaying.
- * Strictly obeys LoggeRythm's "ink, paper, signal" palette:
- *   ink: #0f0e11 / #151418 / #1a191e
- *   paper: #f4f0e6
- *   signal lime: #d6ff4b
- *   golden notes: #ffd166
+ * Karaoke stage, queue and review. Colours come from the tokens in globals.css;
+ * the frame loop in KaraokeStage.tsx writes transforms and text into the marked
+ * elements (score, notePill, rmsFill, scrubberFill, wordSweep) at 60 fps.
  */
 
 .shell {
-  --k-bg: #0f0e11;
-  --k-elevated: #151418;
-  --k-panel: #1a191e;
-  --k-border: rgb(244 240 230 / 0.12);
-  --k-hairline: rgb(244 240 230 / 0.08);
-  --k-fg: #f4f0e6;
-  --k-muted: #a9a59c;
-  --k-subtle: #6f6b66;
-  --k-accent: #d6ff4b;
-  --k-on-accent: #10140a;
-  --k-gold: #ffd166;
-  --k-success: #6fe0a8;
-  --k-danger: #ff7a6b;
-
-  /* Override inherited NowPlaying poster tokens so inner controls keep studio contrast. */
-  --foreground: var(--k-fg);
-  --muted: var(--k-muted);
-  --subtle: var(--k-subtle);
-  --accent: var(--k-accent);
-  --accent-soft: var(--k-accent);
-  --accent-solid: #c9f53c;
-  --accent-hover: #e3ff7d;
-  --on-accent: var(--k-on-accent);
-
   position: relative;
   flex: 1;
   min-height: 0;
@@ -40,12 +13,12 @@
   gap: 0.75rem;
   padding: 0.9rem 1.1rem 1rem;
   border-radius: var(--radius-panel);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background:
-    radial-gradient(120% 80% at 15% 0%, rgb(214 255 75 / 0.08), transparent 55%),
+    radial-gradient(120% 80% at 15% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 55%),
     radial-gradient(90% 70% at 85% 100%, rgb(var(--ambient) / 0.12), transparent 60%),
-    linear-gradient(180deg, rgb(15 14 17 / 0.95), rgb(9 9 11 / 0.98));
-  color: var(--k-fg);
+    linear-gradient(180deg, color-mix(in srgb, var(--background) 95%, transparent), color-mix(in srgb, var(--backdrop) 98%, transparent));
+  color: var(--foreground);
   font-size: 1rem;
   overflow: hidden;
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
@@ -57,9 +30,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem 1rem;
   padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
+  flex-shrink: 0;
+  gap: 0.55rem;
 }
 
 .hudLeft,
@@ -67,24 +41,9 @@
 .hudRight {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
   flex-wrap: wrap;
-}
-
-.betaBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.22rem 0.6rem;
-  border-radius: 999px;
-  border: 1px solid rgb(214 255 75 / 0.4);
-  background: rgb(214 255 75 / 0.12);
-  color: var(--k-accent);
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .metaPill {
@@ -93,18 +52,12 @@
   gap: 0.35rem;
   padding: 0.22rem 0.65rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.04);
-  color: var(--k-muted);
+  color: var(--muted);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.6875rem;
   letter-spacing: 0.08em;
-}
-
-.metaPillAccent {
-  border-color: rgb(111 224 168 / 0.35);
-  color: var(--k-success);
-  background: rgb(111 224 168 / 0.08);
 }
 
 /* ---- SingStar Score Cluster --------------------------------------------- */
@@ -114,8 +67,8 @@
   gap: 0.85rem;
   padding: 0.32rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
-  background: rgb(21 20 24 / 0.88);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background-elevated) 88%, transparent);
 }
 
 .scoreMetric {
@@ -126,10 +79,10 @@
 
 .scoreLabel {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.65rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--k-subtle);
+  color: var(--muted);
 }
 
 .scoreValue {
@@ -137,29 +90,29 @@
   font-size: 1.05rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .scoreValueAccent {
-  color: var(--k-accent);
+  color: var(--accent);
 }
 
 .comboPill {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   background: rgb(244 240 230 / 0.08);
-  color: var(--k-muted);
+  color: var(--muted);
   transition: background 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
 .comboPill[data-hot="true"] {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  box-shadow: 0 0 14px rgb(214 255 75 / 0.45);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* ---- Mic Pill & RMS Meter ----------------------------------------------- */
@@ -170,18 +123,18 @@
   min-width: 7.4rem;
   padding: 0.32rem 0.7rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
-  background: rgb(21 20 24 / 0.9);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background-elevated) 90%, transparent);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--k-muted);
+  color: var(--muted);
 }
 
 .notePill[data-voiced="true"] {
-  border-color: rgb(214 255 75 / 0.5);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--accent);
 }
 
 .rmsTrack {
@@ -197,7 +150,7 @@
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--k-success), var(--k-accent));
+  background: linear-gradient(90deg, var(--success), var(--accent));
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
@@ -210,11 +163,11 @@
   min-height: 36px;
   padding: 0.38rem 0.85rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.06);
-  color: var(--k-fg);
+  color: var(--foreground);
   font-size: 0.8125rem;
-  font-weight: 650;
+  font-weight: 600;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
@@ -224,9 +177,9 @@
 }
 
 .micBtn[aria-pressed="true"] {
-  background: var(--k-accent);
-  border-color: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .toolBtn {
@@ -236,46 +189,48 @@
   min-height: 36px;
   padding: 0.35rem 0.7rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--k-muted);
-  font-size: 0.78rem;
+  color: var(--muted);
+  font-size: 0.75rem;
   font-weight: 600;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .toolBtn:hover {
-  color: var(--k-fg);
+  color: var(--foreground);
   background: rgb(244 240 230 / 0.08);
   border-color: rgb(244 240 230 / 0.25);
 }
 
 .toolBtn[aria-expanded="true"] {
-  color: var(--k-accent);
-  border-color: rgb(214 255 75 / 0.45);
-  background: rgb(214 255 75 / 0.08);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 /* ---- Calibration Popover ------------------------------------------------ */
 .popoverAnchor {
-  position: relative;
+  position: static;
 }
 
 .popover {
   position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
   z-index: 30;
   width: min(21rem, 88vw);
   padding: 1rem;
   border-radius: var(--radius-panel);
   border: 1px solid rgb(244 240 230 / 0.16);
-  background: rgb(21 20 24 / 0.97);
+  background: color-mix(in srgb, var(--background-elevated) 97%, transparent);
   backdrop-filter: blur(22px);
   box-shadow: 0 22px 55px rgb(0 0 0 / 0.75);
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  max-height: calc(100dvh - 11.5rem);
+  overflow-y: auto;
+  top: 3.8rem;
+  right: 1rem;
 }
 
 .popoverRow {
@@ -291,50 +246,23 @@
   gap: 0.75rem;
 }
 
-.popoverTitle {
+.popoverLabel {
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.popoverValue {
+  color: var(--muted);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.6875rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--k-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .popoverHint {
   font-size: 0.75rem;
   line-height: 1.45;
-  color: var(--k-muted);
-}
-
-.toggleSwitch {
-  position: relative;
-  width: 40px;
-  height: 22px;
-  border-radius: 999px;
-  border: 1px solid var(--k-border);
-  background: rgb(244 240 230 / 0.12);
-  transition: background 150ms ease, border-color 150ms ease;
-  flex-shrink: 0;
-}
-
-.toggleSwitch[aria-checked="true"] {
-  background: var(--k-accent);
-  border-color: var(--k-accent);
-}
-
-.toggleThumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--k-fg);
-  transition: transform 150ms ease, background 150ms ease;
-}
-
-.toggleSwitch[aria-checked="true"] .toggleThumb {
-  transform: translateX(18px);
-  background: var(--k-on-accent);
+  color: var(--muted);
 }
 
 /* ---- Main Stage Layout (Pitch Highway + Lyrics) ------------------------- */
@@ -342,18 +270,20 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(170px, 1.05fr) minmax(140px, 0.95fr);
-  gap: 0.75rem;
+  position: relative;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
 }
 
 .highwayCard {
   position: relative;
   min-height: 0;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background:
-    radial-gradient(70% 100% at 26% 50%, rgb(214 255 75 / 0.045), transparent 70%),
-    linear-gradient(180deg, rgb(12 11 15 / 0.92), rgb(18 17 22 / 0.96));
+    radial-gradient(70% 100% at 26% 50%, color-mix(in srgb, var(--accent) 4.5%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--backdrop) 92%, transparent), color-mix(in srgb, var(--background-elevated) 96%, transparent));
   overflow: hidden;
 }
 
@@ -372,9 +302,9 @@
   gap: 0.6rem;
   pointer-events: none;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.65rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.08em;
-  color: var(--k-subtle);
+  color: var(--muted);
 }
 
 .legendDot {
@@ -394,22 +324,24 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
   padding: 0.75rem 1.25rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
-  background: linear-gradient(180deg, rgb(18 17 22 / 0.72), rgb(12 11 15 / 0.82));
+  border: 1px solid var(--hairline);
   overflow: hidden;
   text-align: center;
+  container: lyric / size;
+  border-color: transparent;
+  gap: clamp(0.38rem, 1dvh, 0.8rem);
+  background: transparent;
 }
 
 .countInRow {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  min-height: 1.1rem;
   opacity: 0;
   transition: opacity 160ms ease;
+  min-height: 0.65rem;
 }
 
 .countInRow[data-visible="true"] {
@@ -426,19 +358,19 @@
 }
 
 .countInDot[data-lit="true"] {
-  background: var(--k-accent);
+  background: var(--accent);
   transform: scale(1.15);
-  box-shadow: 0 0 12px rgb(214 255 75 / 0.7);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .linePast {
   max-width: 58rem;
   font-size: clamp(0.95rem, 1.3vw, 1.15rem);
   font-weight: 600;
-  color: rgb(244 240 230 / 0.32);
   line-height: 1.3;
   cursor: pointer;
   transition: color 140ms ease;
+  color: var(--muted);
 }
 
 .linePast:hover {
@@ -446,14 +378,14 @@
 }
 
 .lineActive {
-  max-width: 64rem;
   font-family: var(--font-display-face), var(--font-sans), sans-serif;
-  font-size: clamp(1.5rem, 3vw, 2.75rem);
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.16;
-  color: var(--k-fg);
+  color: var(--foreground);
   text-wrap: balance;
+  font-size: clamp(1.4rem, min(4.3cqw, 18cqh), 3.5rem);
+  line-height: 1.18;
+  max-width: 100%;
 }
 
 .wordBtn {
@@ -466,21 +398,19 @@
   letter-spacing: inherit;
   line-height: inherit;
   cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .wordSweep {
   display: inline-block;
-  background-image: linear-gradient(
-    90deg,
-    var(--k-accent) 0%,
-    var(--k-accent) var(--p, 0%),
-    rgb(244 240 230 / 0.34) var(--p, 0%),
-    rgb(244 240 230 / 0.34) 100%
-  );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   transition: transform 110ms ease;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  background-image: linear-gradient(90deg, var(--accent) var(--p, 0%), color-mix(in srgb, var(--foreground) 80%, transparent) var(--p, 0%));
 }
 
 .wordBtn:hover .wordSweep {
@@ -490,15 +420,15 @@
 .lineNext {
   max-width: 58rem;
   font-size: clamp(1rem, 1.55vw, 1.35rem);
-  font-weight: 650;
-  color: rgb(244 240 230 / 0.56);
+  font-weight: 600;
   line-height: 1.32;
   cursor: pointer;
   transition: color 140ms ease;
+  color: color-mix(in srgb, var(--foreground) 84%, transparent);
 }
 
 .lineNext:hover {
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .lineNextFar {
@@ -516,7 +446,8 @@
   flex-direction: column;
   gap: 0.6rem;
   padding-top: 0.55rem;
-  border-top: 1px solid var(--k-hairline);
+  border-top: 1px solid var(--hairline);
+  flex-shrink: 0;
 }
 
 .timelineRow {
@@ -530,7 +461,7 @@
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-  color: var(--k-muted);
+  color: var(--muted);
 }
 
 .timeReadoutRight {
@@ -559,7 +490,7 @@
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: var(--k-accent);
+  background: var(--accent);
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
@@ -592,54 +523,27 @@
 .playBtn {
   width: 44px;
   height: 44px;
-  border-radius: 999px;
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 8px 24px rgb(214 255 75 / 0.25);
-  transition: transform 150ms ease, background 140ms ease;
 }
 
-.playBtn:hover:not(:disabled) {
-  background: var(--accent-hover);
-  transform: scale(1.06);
-}
-
-.playBtn:disabled {
-  opacity: 0.45;
-  transform: none;
-}
-
-.mixerGroup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.65rem 1rem;
-}
-
-.sliderBlock {
+.presetBlock,
+.volumeBlock {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
 
-.sliderLabel {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.6875rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--k-muted);
+.presetLabel {
+  color: var(--muted);
   white-space: nowrap;
+  font-size: 0.8125rem;
 }
 
-.sliderPct {
-  min-width: 2.6rem;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--k-fg);
-  text-align: right;
+.volumeBlock input[type="range"] {
+  --thumb-scale: 1;
+  width: 7rem;
+  min-width: 2rem;
+  height: 1.75rem;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 4px no-repeat;
 }
 
 .presetGroup {
@@ -648,26 +552,26 @@
   gap: 0.25rem;
   padding: 0.18rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.03);
 }
 
 .presetBtn {
   padding: 0.26rem 0.55rem;
   border-radius: 0.42rem;
-  font-size: 0.72rem;
-  font-weight: 650;
-  color: var(--k-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
   transition: background 140ms ease, color 140ms ease;
 }
 
 .presetBtn:hover {
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .presetBtn[aria-pressed="true"] {
-  background: var(--k-fg);
-  color: #0c0b0d;
+  background: var(--foreground);
+  color: var(--on-light);
 }
 
 /* ---- Hero / Prep / Failed States --------------------------------------- */
@@ -684,10 +588,10 @@
   width: min(38rem, 100%);
   padding: 1.75rem;
   border-radius: var(--radius-panel);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background:
-    radial-gradient(90% 80% at 50% 0%, rgb(214 255 75 / 0.08), transparent 70%),
-    rgb(21 20 24 / 0.94);
+    radial-gradient(90% 80% at 50% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%),
+    color-mix(in srgb, var(--background-elevated) 94%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -704,7 +608,7 @@
   width: 100%;
   padding: 0.7rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.03);
 }
 
@@ -725,30 +629,10 @@
 }
 
 .heroDesc {
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   line-height: 1.55;
-  color: var(--k-muted);
+  color: var(--muted);
   max-width: 31rem;
-}
-
-.featureRow {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
-}
-
-.featurePill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.32rem 0.72rem;
-  border-radius: 999px;
-  border: 1px solid var(--k-border);
-  background: rgb(244 240 230 / 0.04);
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.7rem;
-  color: var(--k-fg);
 }
 
 .ctaPrimary {
@@ -759,11 +643,11 @@
   min-height: 46px;
   padding: 0.7rem 1.5rem;
   border-radius: var(--radius-control);
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  font-size: 0.9375rem;
-  font-weight: 750;
-  box-shadow: 0 10px 30px rgb(214 255 75 / 0.24);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 24%, transparent);
   transition: transform 150ms ease, background 140ms ease;
 }
 
@@ -792,28 +676,28 @@
   gap: 0.35rem;
   padding: 0.6rem 0.4rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.025);
-  font-size: 0.72rem;
-  color: var(--k-subtle);
+  font-size: 0.75rem;
+  color: var(--subtle);
   text-align: center;
 }
 
 .stepItem[data-state="active"] {
-  border-color: rgb(214 255 75 / 0.5);
-  background: rgb(214 255 75 / 0.09);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
 }
 
 .stepItem[data-state="done"] {
-  border-color: rgb(111 224 168 / 0.35);
-  background: rgb(111 224 168 / 0.07);
-  color: var(--k-success);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: color-mix(in srgb, var(--success) 7%, transparent);
+  color: var(--success);
 }
 
 .stepNum {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   font-weight: 700;
 }
 
@@ -828,7 +712,7 @@
 .progressBar {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--k-success), var(--k-accent));
+  background: linear-gradient(90deg, var(--success), var(--accent));
   transition: width 260ms ease;
 }
 
@@ -839,8 +723,8 @@
   justify-content: space-between;
   gap: 0.75rem;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.72rem;
-  color: var(--k-muted);
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 /* ---- Results Modal Overlay --------------------------------------------- */
@@ -850,54 +734,58 @@
   z-index: 40;
   display: grid;
   place-items: center;
-  padding: 1.25rem;
-  background: rgb(9 9 11 / 0.82);
+  background: color-mix(in srgb, var(--backdrop) 82%, transparent);
   backdrop-filter: blur(18px);
+  padding: clamp(0.45rem, 2vw, 1.35rem);
+  grid-template-rows: minmax(0,1fr);
 }
 
 .resultsCard {
-  width: min(32rem, 100%);
-  padding: 1.75rem;
   border-radius: var(--radius-panel);
-  border: 1px solid rgb(214 255 75 / 0.35);
-  background:
-    radial-gradient(100% 70% at 50% 0%, rgb(214 255 75 / 0.14), transparent 70%),
-    rgb(21 20 24 / 0.98);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: radial-gradient(100% 70% at 50% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), color-mix(in srgb, var(--background-elevated) 98%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 1.1rem;
   box-shadow: 0 28px 70px rgb(0 0 0 / 0.75);
+  width: min(36rem, 100%);
+  max-width: 100%;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 1rem;
+  padding: clamp(0.9rem, 2vw, 1.6rem);
 }
 
 .gradeBadge {
-  width: 78px;
-  height: 78px;
   border-radius: 999px;
   display: grid;
   place-items: center;
   font-family: var(--font-display-face), var(--font-sans), sans-serif;
-  font-size: 2.6rem;
   font-weight: 900;
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  box-shadow: 0 0 32px rgb(214 255 75 / 0.45);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 45%, transparent);
+  width: 4.25rem;
+  height: 4.25rem;
+  font-size: 2rem;
 }
 
 .gradeBadge[data-grade="A"] {
-  background: var(--k-success);
-  box-shadow: 0 0 28px rgb(111 224 168 / 0.4);
+  background: var(--success);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--success) 40%, transparent);
 }
 
 .gradeBadge[data-grade="B"] {
-  background: var(--k-gold);
-  box-shadow: 0 0 24px rgb(255 209 102 / 0.35);
+  background: var(--golden-note);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--golden-note) 35%, transparent);
 }
 
 .gradeBadge[data-grade="C"] {
   background: rgb(244 240 230 / 0.16);
-  color: var(--k-fg);
+  color: var(--foreground);
   box-shadow: none;
 }
 
@@ -911,7 +799,7 @@
 .statTile {
   padding: 0.7rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.035);
   display: flex;
   flex-direction: column;
@@ -923,7 +811,11 @@
   font-size: 1.2rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--k-fg);
+  color: var(--foreground);
+}
+
+.statTileValue[data-golden] {
+  color: var(--golden-note);
 }
 
 .inlineAlert {
@@ -933,10 +825,11 @@
   gap: 0.75rem;
   padding: 0.55rem 0.85rem;
   border-radius: var(--radius-control);
-  border: 1px solid rgb(255 122 107 / 0.35);
-  background: rgb(255 122 107 / 0.1);
-  color: #ffb4a8;
-  font-size: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger-soft);
+  font-size: 0.8125rem;
+  flex-shrink: 0;
 }
 
 @media (max-width: 720px) {
@@ -948,20 +841,16 @@
   .stepList {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .stageMain {
-    grid-template-rows: minmax(145px, 1fr) minmax(120px, 0.9fr);
-  }
 }
 
 /* ---- Stage Header Bar for Non-Ready States ------------------------------ */
 .stateTopBar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 0.75rem;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .queueBtn {
@@ -971,11 +860,11 @@
   min-height: 36px;
   padding: 0.35rem 0.75rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.05);
-  color: var(--k-fg);
-  font-size: 0.78rem;
-  font-weight: 650;
+  color: var(--foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
@@ -985,17 +874,17 @@
 }
 
 .queueBtn[aria-expanded="true"] {
-  border-color: rgb(214 255 75 / 0.5);
-  background: rgb(214 255 75 / 0.12);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
 
 .queueBtnDot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: var(--k-accent);
-  box-shadow: 0 0 10px rgb(214 255 75 / 0.75);
+  background: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 75%, transparent);
 }
 
 .queueBtnDot[data-pulse="true"] {
@@ -1021,7 +910,7 @@
   z-index: 50;
   display: flex;
   justify-content: flex-end;
-  background: rgb(9 9 11 / 0.62);
+  background: color-mix(in srgb, var(--backdrop) 62%, transparent);
   backdrop-filter: blur(8px);
 }
 
@@ -1032,8 +921,8 @@
   flex-direction: column;
   border-left: 1px solid rgb(244 240 230 / 0.15);
   background:
-    radial-gradient(90% 45% at 85% 0%, rgb(214 255 75 / 0.08), transparent 65%),
-    rgb(18 17 22 / 0.98);
+    radial-gradient(90% 45% at 85% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 65%),
+    color-mix(in srgb, var(--background-elevated) 98%, transparent);
   box-shadow: -20px 0 60px rgb(0 0 0 / 0.65);
   overflow: hidden;
 }
@@ -1044,19 +933,19 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.95rem 1rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .queueCountPill {
   padding: 0.12rem 0.45rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.05);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.68rem;
+  font-size: 0.6875rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--k-muted);
+  color: var(--muted);
 }
 
 .drawerGhostBtn {
@@ -1066,18 +955,18 @@
   min-height: 30px;
   padding: 0.25rem 0.6rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: transparent;
-  color: var(--k-muted);
-  font-size: 0.74rem;
+  color: var(--muted);
+  font-size: 0.75rem;
   font-weight: 600;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .drawerGhostBtn:hover:not(:disabled) {
-  color: var(--k-danger);
-  border-color: rgb(255 122 107 / 0.4);
-  background: rgb(255 122 107 / 0.08);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .drawerGhostBtn:disabled {
@@ -1091,14 +980,14 @@
   height: 28px;
   border-radius: 0.45rem;
   border: 1px solid transparent;
-  color: var(--k-muted);
+  color: var(--muted);
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .drawerIconBtn:hover:not(:disabled) {
-  color: var(--k-fg);
+  color: var(--foreground);
   background: rgb(244 240 230 / 0.08);
-  border-color: var(--k-hairline);
+  border-color: var(--hairline);
 }
 
 .drawerIconBtn:disabled {
@@ -1112,16 +1001,16 @@
   margin: 0.75rem 1rem 0;
   padding: 0.55rem 0.75rem;
   border-radius: var(--radius-control);
-  border: 1px solid rgb(255 122 107 / 0.4);
-  background: rgb(255 122 107 / 0.11);
-  color: #ffb4a8;
-  font-size: 0.76rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+  color: var(--danger-soft);
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
 .drawerSearchSection {
   padding: 0.85rem 1rem 0.75rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -1133,13 +1022,13 @@
   gap: 0.5rem;
   padding: 0.45rem 0.75rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
-  background: rgb(15 14 17 / 0.85);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 85%, transparent);
   transition: border-color 140ms ease;
 }
 
 .drawerSearchBox:focus-within {
-  border-color: rgb(214 255 75 / 0.55);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .drawerSearchInput {
@@ -1147,21 +1036,21 @@
   min-width: 0;
   border: 0;
   background: transparent;
-  color: var(--k-fg);
-  font-size: 0.84rem;
+  color: var(--foreground);
+  font-size: 0.8125rem;
   outline: none;
 }
 
 .drawerSearchInput::placeholder {
-  color: var(--k-subtle);
+  color: var(--subtle);
 }
 
 .drawerSearchResults {
   max-height: 14.5rem;
   overflow-y: auto;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
-  background: rgb(15 14 17 / 0.88);
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
   padding: 0.35rem;
 }
 
@@ -1185,17 +1074,17 @@
   flex-shrink: 0;
   padding: 0.3rem 0.6rem;
   border-radius: var(--radius-control);
-  border: 1px solid rgb(214 255 75 / 0.42);
-  background: rgb(214 255 75 / 0.12);
-  color: var(--k-accent);
-  font-size: 0.72rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 0.75rem;
   font-weight: 700;
   transition: background 140ms ease, color 140ms ease;
 }
 
 .enqueueBtn:hover:not(:disabled) {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .enqueueBtn:disabled {
@@ -1218,7 +1107,7 @@
   text-align: center;
   padding: 2.5rem 1rem;
   border-radius: var(--radius-card);
-  border: 1px dashed var(--k-border);
+  border: 1px dashed var(--border);
   background: rgb(244 240 230 / 0.02);
 }
 
@@ -1228,8 +1117,8 @@
   width: 48px;
   height: 48px;
   border-radius: 999px;
-  background: rgb(214 255 75 / 0.1);
-  color: var(--k-accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
 }
 
 .queueRow {
@@ -1238,27 +1127,27 @@
   gap: 0.65rem;
   padding: 0.65rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.03);
   transition: border-color 140ms ease, background 140ms ease;
 }
 
 .queueRow:hover {
-  border-color: var(--k-border);
+  border-color: var(--border);
   background: rgb(244 240 230 / 0.055);
 }
 
 .queueRow[data-current="true"] {
-  border-color: rgb(214 255 75 / 0.35);
-  background: rgb(214 255 75 / 0.055);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 5.5%, transparent);
 }
 
 .queuePos {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--k-subtle);
+  color: var(--subtle);
   padding-top: 0.2rem;
   min-width: 1.55rem;
 }
@@ -1278,15 +1167,15 @@
   gap: 0.3rem;
   padding: 0.3rem 0.6rem;
   border-radius: var(--radius-control);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .singNowBtn {
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.06);
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .singNowBtn:hover {
@@ -1294,9 +1183,9 @@
 }
 
 .singNowBtnReady {
-  border: 1px solid var(--k-accent);
-  background: var(--k-accent);
-  color: var(--k-on-accent);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .singNowBtnReady:hover {
@@ -1309,36 +1198,36 @@
   gap: 0.25rem;
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.05);
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.66rem;
+  font-size: 0.6875rem;
   font-weight: 700;
-  color: var(--k-muted);
+  color: var(--muted);
 }
 
 .queuePillReady {
-  border-color: rgb(111 224 168 / 0.42);
-  background: rgb(111 224 168 / 0.12);
-  color: var(--k-success);
+  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
 }
 
 .queuePillPreparing {
-  border-color: rgb(214 255 75 / 0.45);
-  background: rgb(214 255 75 / 0.12);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
 }
 
 .queuePillQueued {
   border-color: rgb(244 240 230 / 0.16);
   background: rgb(244 240 230 / 0.06);
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .queuePillFailed {
-  border-color: rgb(255 122 107 / 0.45);
-  background: rgb(255 122 107 / 0.12);
-  color: var(--k-danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
 }
 
 .queueInlineRetry {
@@ -1347,16 +1236,16 @@
   gap: 0.25rem;
   padding: 0.12rem 0.45rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.06);
-  color: var(--k-fg);
-  font-size: 0.68rem;
-  font-weight: 650;
+  color: var(--foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
 }
 
 .queueInlineRetry:hover:not(:disabled) {
-  border-color: rgb(214 255 75 / 0.45);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
 }
 
 .queueProgressBlock {
@@ -1383,7 +1272,7 @@
 .queueMiniBar {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--k-success), var(--k-accent));
+  background: linear-gradient(90deg, var(--success), var(--accent));
   transition: width 240ms ease;
 }
 
@@ -1395,35 +1284,21 @@
   gap: 0.75rem;
   padding: 0.65rem 0.75rem;
   border-radius: var(--radius-card);
-  border: 1px solid rgb(214 255 75 / 0.25);
-  background: rgb(214 255 75 / 0.06);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   text-align: left;
 }
 
 /* ---- Embedded Queue Panel (Karaoke Hub) & Artist Search Chips ----------- */
 .embeddedQueueCard {
-  --k-bg: #0f0e11;
-  --k-elevated: #151418;
-  --k-panel: #1a191e;
-  --k-border: rgb(244 240 230 / 0.12);
-  --k-hairline: rgb(244 240 230 / 0.08);
-  --k-fg: #f4f0e6;
-  --k-muted: #a9a59c;
-  --k-subtle: #6f6b66;
-  --k-accent: #d6ff4b;
-  --k-on-accent: #10140a;
-  --k-gold: #ffd166;
-  --k-success: #6fe0a8;
-  --k-danger: #ff7a6b;
-
   display: flex;
   flex-direction: column;
   max-height: min(48rem, calc(100dvh - 7rem));
   border-radius: var(--radius-panel);
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background:
-    radial-gradient(90% 45% at 85% 0%, rgb(214 255 75 / 0.07), transparent 65%),
-    rgb(21 20 24 / 0.88);
+    radial-gradient(90% 45% at 85% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 65%),
+    color-mix(in srgb, var(--background-elevated) 88%, transparent);
   overflow: hidden;
 }
 
@@ -1433,8 +1308,8 @@
   gap: 0.25rem;
   padding: 0.2rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-hairline);
-  background: rgb(15 14 17 / 0.72);
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
 }
 
 .composerTab {
@@ -1445,20 +1320,20 @@
   min-height: 30px;
   padding: 0.25rem 0.5rem;
   border-radius: 0.42rem;
-  font-size: 0.74rem;
-  font-weight: 650;
-  color: var(--k-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
   transition: background 130ms ease, color 130ms ease;
 }
 
 .composerTab:hover {
-  color: var(--k-fg);
+  color: var(--foreground);
   background: rgb(244 240 230 / 0.06);
 }
 
 .composerTab[aria-selected="true"] {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .artistChipSection {
@@ -1467,16 +1342,16 @@
   gap: 0.35rem;
   padding: 0.35rem 0.45rem 0.55rem;
   margin-bottom: 0.25rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .artistChipLabel {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--k-subtle);
+  color: var(--subtle);
 }
 
 .artistChipRow {
@@ -1491,18 +1366,18 @@
   gap: 0.4rem;
   padding: 0.2rem 0.6rem 0.2rem 0.25rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.05);
-  color: var(--k-fg);
-  font-size: 0.72rem;
+  color: var(--foreground);
+  font-size: 0.75rem;
   font-weight: 600;
   transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
 }
 
 .artistChip:hover {
-  border-color: rgb(214 255 75 / 0.45);
-  background: rgb(214 255 75 / 0.1);
-  color: var(--k-accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
 }
 
 .artistDrillHeader {
@@ -1511,7 +1386,7 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.25rem 0.4rem 0.45rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .artistBackBtn {
@@ -1520,27 +1395,22 @@
   gap: 0.2rem;
   padding: 0.2rem 0.55rem 0.2rem 0.35rem;
   border-radius: 999px;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.05);
-  color: var(--k-muted);
-  font-size: 0.7rem;
-  font-weight: 650;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
   flex-shrink: 0;
   transition: color 130ms ease, border-color 130ms ease, background 130ms ease;
 }
 
 .artistBackBtn:hover {
-  color: var(--k-fg);
+  color: var(--foreground);
   border-color: rgb(244 240 230 / 0.3);
   background: rgb(244 240 230 / 0.1);
 }
 
 /* ---- Nur-Vocals Stem-Check Pill & Top-HUD Review Button ---------------- */
-.presetBtnSolo[aria-pressed="true"] {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  box-shadow: 0 0 12px rgb(214 255 75 / 0.35);
-}
 
 .reviewBtn {
   display: inline-flex;
@@ -1549,96 +1419,28 @@
   min-height: 36px;
   padding: 0.35rem 0.78rem;
   border-radius: var(--radius-control);
-  border: 1px solid rgb(214 255 75 / 0.45);
-  background: rgb(214 255 75 / 0.11);
-  color: var(--k-accent);
-  font-size: 0.78rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--accent);
+  font-size: 0.75rem;
   font-weight: 700;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .reviewBtn:hover {
-  background: var(--k-accent);
-  border-color: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
-.recToggleBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-height: 36px;
-  padding: 0.35rem 0.72rem;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--k-border);
-  background: rgb(244 240 230 / 0.04);
-  color: var(--k-muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.recToggleBtn:hover {
-  background: rgb(244 240 230 / 0.1);
-  border-color: rgb(244 240 230 / 0.28);
-  color: var(--k-fg);
-}
-
-.recToggleBtn[aria-pressed="true"] {
-  border-color: rgb(255 122 107 / 0.45);
-  background: rgb(255 122 107 / 0.11);
-  color: #ffb4a8;
-}
-
+/* The microphone button carries this dot while its sound is being recorded. */
 .recDot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: var(--k-subtle);
-  flex-shrink: 0;
-}
-
-.recToggleBtn[aria-pressed="true"] .recDot {
-  background: var(--k-danger);
-  box-shadow: 0 0 10px rgb(255 122 107 / 0.75);
-}
-
-.recToggleBtn[data-recording="true"] .recDot {
+  background: #c3341f;
   animation: kQueuePulse 1.15s ease-in-out infinite;
-}
-
-.headphoneQuickBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-height: 36px;
-  padding: 0.35rem 0.72rem;
-  border-radius: var(--radius-control);
-  border: 1px solid rgb(255 209 102 / 0.42);
-  background: rgb(255 209 102 / 0.09);
-  color: var(--k-gold);
-  font-size: 0.75rem;
-  font-weight: 700;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.headphoneQuickBtn:hover:not(:disabled) {
-  background: rgb(255 209 102 / 0.17);
-  border-color: rgb(255 209 102 / 0.65);
-}
-
-.headphoneQuickBtn[aria-pressed="true"] {
-  border-color: rgb(111 224 168 / 0.48);
-  background: rgb(111 224 168 / 0.13);
-  color: var(--k-success);
-}
-
-.headphoneQuickBtn[aria-pressed="true"]:hover:not(:disabled) {
-  background: rgb(111 224 168 / 0.22);
-}
-
-.headphoneQuickBtn:disabled {
-  opacity: 0.55;
 }
 
 /* ---- Session Review & Acoustic Diagnostics Modal ----------------------- */
@@ -1649,7 +1451,7 @@
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgb(9 9 11 / 0.84);
+  background: color-mix(in srgb, var(--backdrop) 84%, transparent);
   backdrop-filter: blur(18px);
   overflow-y: auto;
 }
@@ -1662,8 +1464,8 @@
   border-radius: var(--radius-panel);
   border: 1px solid rgb(244 240 230 / 0.16);
   background:
-    radial-gradient(95% 55% at 15% 0%, rgb(214 255 75 / 0.09), transparent 65%),
-    rgb(18 17 22 / 0.98);
+    radial-gradient(95% 55% at 15% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%),
+    color-mix(in srgb, var(--background-elevated) 98%, transparent);
   box-shadow: 0 30px 80px rgb(0 0 0 / 0.8);
   display: flex;
   flex-direction: column;
@@ -1676,7 +1478,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .reviewPlayerBox {
@@ -1685,8 +1487,8 @@
   gap: 0.7rem;
   padding: 0.9rem 1rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-border);
-  background: rgb(15 14 17 / 0.88);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
 }
 
 .reviewModeGrid {
@@ -1695,7 +1497,7 @@
   gap: 0.35rem;
   padding: 0.22rem;
   border-radius: var(--radius-control);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.03);
 }
 
@@ -1704,19 +1506,19 @@
   padding: 0.32rem 0.55rem;
   border-radius: 0.45rem;
   font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--k-muted);
+  font-weight: 600;
+  color: var(--muted);
   transition: background 140ms ease, color 140ms ease;
 }
 
 .reviewModeBtn:hover:not(:disabled) {
-  color: var(--k-fg);
+  color: var(--foreground);
   background: rgb(244 240 230 / 0.06);
 }
 
 .reviewModeBtn[aria-checked="true"] {
-  background: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .reviewModeBtn:disabled {
@@ -1735,7 +1537,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgb(214 255 75 / 0.26);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
   pointer-events: none;
 }
 
@@ -1751,7 +1553,7 @@
   gap: 0.6rem;
   padding: 0.85rem 0.95rem;
   border-radius: var(--radius-card);
-  border: 1px solid var(--k-hairline);
+  border: 1px solid var(--hairline);
   background: rgb(244 240 230 / 0.03);
 }
 
@@ -1761,30 +1563,30 @@
   padding: 0.14rem 0.5rem;
   border-radius: 999px;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.66rem;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  border: 1px solid var(--k-border);
+  border: 1px solid var(--border);
   background: rgb(244 240 230 / 0.06);
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .diagBadge[data-tone="good"] {
-  border-color: rgb(111 224 168 / 0.42);
-  background: rgb(111 224 168 / 0.12);
-  color: var(--k-success);
+  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
 }
 
 .diagBadge[data-tone="warn"] {
-  border-color: rgb(255 209 102 / 0.45);
-  background: rgb(255 209 102 / 0.12);
-  color: var(--k-gold);
+  border-color: color-mix(in srgb, var(--golden-note) 45%, transparent);
+  background: color-mix(in srgb, var(--golden-note) 12%, transparent);
+  color: var(--golden-note);
 }
 
 .diagBadge[data-tone="bad"] {
-  border-color: rgb(255 122 107 / 0.45);
-  background: rgb(255 122 107 / 0.12);
-  color: var(--k-danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
 }
 
 .diagMetrics {
@@ -1795,19 +1597,19 @@
 
 .diagMetrics dt {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--k-subtle);
+  color: var(--subtle);
 }
 
 .diagMetrics dd {
   margin: 0.1rem 0 0;
   font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.82rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .diagApplyBtn {
@@ -1819,10 +1621,10 @@
   min-height: 36px;
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-control);
-  background: var(--k-accent);
-  color: var(--k-on-accent);
-  font-size: 0.74rem;
-  font-weight: 750;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
   transition: background 140ms ease, transform 140ms ease;
 }
 
@@ -1840,26 +1642,26 @@
   min-height: 36px;
   padding: 0.4rem 0.7rem;
   border-radius: var(--radius-control);
-  border: 1px solid rgb(111 224 168 / 0.42);
-  background: rgb(111 224 168 / 0.12);
-  color: var(--k-success);
-  font-size: 0.74rem;
+  border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
 .diagTips {
   padding: 0.75rem 0.9rem;
   border-radius: var(--radius-card);
-  border: 1px solid rgb(214 255 75 / 0.22);
-  background: rgb(214 255 75 / 0.05);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .gateCliffBanner {
   padding: 0.85rem 1rem;
   border-radius: var(--radius-card);
-  border: 1px solid rgb(255 122 107 / 0.48);
+  border: 1px solid color-mix(in srgb, var(--danger) 48%, transparent);
   background:
-    radial-gradient(90% 80% at 0% 0%, rgb(255 122 107 / 0.14), transparent 70%),
+    radial-gradient(90% 80% at 0% 0%, color-mix(in srgb, var(--danger) 14%, transparent), transparent 70%),
     rgb(32 18 20 / 0.92);
 }
 
@@ -1870,10 +1672,10 @@
   min-height: 36px;
   padding: 0.4rem 0.8rem;
   border-radius: var(--radius-control);
-  background: var(--k-accent);
-  color: var(--k-on-accent);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 0.75rem;
-  font-weight: 750;
+  font-weight: 700;
   flex-shrink: 0;
   transition: background 140ms ease, transform 140ms ease;
 }
@@ -1890,7 +1692,7 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding-top: 0.6rem;
-  border-top: 1px solid var(--k-hairline);
+  border-top: 1px solid var(--hairline);
 }
 
 @media (max-width: 820px) {
@@ -1903,206 +1705,378 @@
   }
 }
 
-/* Singing, lyrics-only and phrase practice share the same audio transport. */
-.studio {
-  --k-subtle: #a7a49e;
-  gap: clamp(.42rem, 1.4dvh, .85rem);
-  min-width: 0;
+/* ---- Stage: shared rules ------------------------------------------------- */
+.hudLeft {
+  flex-wrap: nowrap;
+  gap: 0.45rem;
 }
-.studio .stageMain {
-  position: relative;
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  gap: .55rem;
+
+.hudCenter {
+  flex-wrap: nowrap;
+  gap: 0.45rem;
 }
-.studio .hudBar, .studio .console, .studio .inlineAlert { flex-shrink: 0 }
-.studio .hudBar { gap: .55rem; }
-.studio .hudRight { justify-content: flex-end; gap: .5rem; }
-.studio .hudLeft, .studio .hudCenter { flex-wrap: nowrap; gap: .45rem }
-.practiceBtn, .studio .toolBtn[aria-pressed=true] {
-  border-radius: var(--radius-control);
-  background: rgb(214 255 75 / .09);
-  color: var(--k-accent);
-  border: 1px solid rgb(214 255 75 / .32);
-}
+
 .practiceBtn {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
   display: inline-flex;
   align-items: center;
-  font-size: .82rem;
-  font-weight: 670;
-  gap: .42rem;
-  padding: .35rem .85rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  gap: 0.42rem;
+  padding: 0.35rem 0.85rem;
   min-height: 36px;
 }
-.practiceBtn:not(:disabled):hover, .practiceBtn:focus-visible {
-  border-color: var(--k-accent);
-  background: rgb(214 255 75 / .15);
+
+.studio {
+  gap: clamp(0.42rem, 1.4dvh, 0.85rem);
+  min-width: 0;
 }
-.studio button:disabled { cursor: default }
-.studio .practiceBtn:disabled, .recToggleBtn:disabled { opacity: .58 }
-.studio .popover { max-height: calc(100dvh - 11.5rem); overflow-y: auto }
-.studio .popoverAnchor { position: static }
-.studio .popover { top: 3.8rem; right: 1rem }
-.studio .wordSweep {
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  background-image: linear-gradient(90deg, var(--k-accent) var(--p, 0%), #c9c6c1 var(--p, 0%));
+
+.toolBtn[aria-pressed=true] {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
 }
-.studio .wordBtn { max-width: 100%; overflow-wrap:anywhere; }
-.studio .lyricsBox {
-  container: lyric / size;
-  border-color: transparent;
-  gap: clamp(.38rem, 1dvh, .8rem);
-  background: transparent;
+
+.practiceBtn:not(:disabled):hover,
+.practiceBtn:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
-.studio .countInRow { min-height: .65rem }
-.studio .linePast { color: #a09d96 }
-.studio .lineNext { color: #ccc9c3 }
-.studio .lineActive {
-  font-size: clamp(1.4rem, min(4.3cqw, 18cqh), 3.5rem);
-  line-height: 1.18;
-  max-width: 100%;
+
+.practiceBtn:disabled {
+  opacity: 0.58;
 }
-.studio[data-lyrics-only=true] .stageMain { grid-template-rows: minmax(0, 1fr) }
+
+.studio[data-lyrics-only=true] .stageMain {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .studio[data-lyrics-only=true] .lyricsBox {
-  gap: clamp(.65rem, 3dvh, 2rem);
-  background: radial-gradient(ellipse at 50% 70%,rgb(214 255 75 / .05), transparent 70%);
+  gap: clamp(0.65rem, 3dvh, 2rem);
+  background: radial-gradient(ellipse at 50% 70%,color-mix(in srgb, var(--accent) 5%, transparent), transparent 70%);
 }
+
 .studio[data-lyrics-only=true] .lineActive {
   font-size: clamp(1.9rem, min(6.6cqw, 13cqh), 5.2rem);
 }
-.studio[data-lyrics-only=true] .lineNext { font-size: clamp(1.15rem, 3cqw, 2.4rem) }
-.studio[data-lyrics-only=true] .linePast { font-size: clamp(1rem, 2cqw, 1.5rem) }
-.studio .resultsOverlay { padding: clamp(.45rem, 2vw, 1.35rem); grid-template-rows: minmax(0,1fr) }
-.studio .resultsCard {
-  width: min(36rem, 100%);
+
+.studio[data-lyrics-only=true] .lineNext {
+  font-size: clamp(1.15rem, 3cqw, 2.4rem);
+}
+
+.studio[data-lyrics-only=true] .linePast {
+  font-size: clamp(1rem, 2cqw, 1.5rem);
+}
+
+.resultsCard > * {
+  flex-shrink: 0;
   max-width: 100%;
+}
+
+.resultsCard .scoreLabel {
+  overflow-wrap: anywhere;
+  letter-spacing: 0.05em;
+}
+
+.resultsCard .statTile {
   min-width: 0;
-  max-height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  gap: 1rem;
-  padding: clamp(.9rem, 2vw, 1.6rem);
 }
-.studio .resultsCard > * { flex-shrink: 0; max-width: 100%; }
-.studio .gradeBadge { width: 4.25rem; height: 4.25rem; font-size: 2rem }
-.studio .resultsCard .scoreLabel { overflow-wrap: anywhere; letter-spacing: .05em }
-.studio .resultsCard .statTile { min-width: 0 }
-.studio .resultsCard .statTileValue { font-size: clamp(.95rem, 3.3vw, 1.3rem) }
-.studio .scrubberInput:disabled { cursor: default; opacity: 0 }
-.studio .sliderBlock input[type="range"] {
-  --thumb-scale: 1;
-  height: 1.75rem;
-  background: linear-gradient(var(--k-border), var(--k-border)) center / 100% 4px no-repeat;
+
+.resultsCard .statTileValue {
+  font-size: clamp(0.95rem, 3.3vw, 1.3rem);
 }
+
+/* Two classes: the global input[type="range"]:disabled would show the thumb again. */
+.scrubberWrap .scrubberInput:disabled {
+  cursor: default;
+  opacity: 0;
+}
+
+/* ---- Stage: narrow and low viewports ----------------------------------- */
 @container lyric (max-height: 225px) {
-  .studio .lineNextFar { display: none }
+  .lineNextFar {
+    display: none;
+  }
 }
+
 @container lyric (max-height: 170px) {
-  .studio .linePast, .studio .countInRow[data-visible=false] { display: none }
-  .studio .lineActive { font-size: clamp(1.1rem, min(4.7cqw,18cqh), 2rem) }
-  .studio .lineNext { font-size: clamp(.9rem, 11cqh, 1.25rem) }
+  .linePast,
+  .countInRow[data-visible=false] {
+    display: none;
+  }
+
+  .lineActive {
+    font-size: clamp(1.1rem, min(4.7cqw,18cqh), 2rem);
+  }
+
+  .lineNext {
+    font-size: clamp(0.9rem, 11cqh, 1.25rem);
+  }
 }
+
 @container lyric (max-height: 95px) {
-  .studio .lineNext, .studio .countInRow { display: none }
+  .lineNext,
+  .countInRow {
+    display: none;
+  }
 }
+
 @media (max-width: 1240px) {
-  .studio .hudRight > .micBtn span, .studio .hudRight > .reviewBtn span,
-  .studio .popoverAnchor > .toolBtn span { display:none }
-  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn {
+  .hudRight > .micBtn span,
+  .hudRight > .reviewBtn span,
+  .popoverAnchor > .toolBtn span {
+    display: none;
+  }
+
+  .hudRight > .micBtn,
+  .hudRight > .reviewBtn,
+  .popoverAnchor > .toolBtn {
     justify-content: center;
     width: 39px;
     padding: 0;
   }
 }
+
 @media (max-width: 1030px) {
-  .studio .mixerGroup { gap: .45rem; justify-content: center }
-  .studio .sliderLabel { font-size: .6rem; letter-spacing: .04em }
-  .studio .controlsRow { gap: .55rem }
-  .studio .presetBtn { font-size: .68rem; padding: .3rem .45rem }
-  .studio .hudRight .queueBtn span:not(.queueBtnDot), .studio .hudLeft .toolBtn span { display:none }
-  .studio .hudRight .queueBtn { padding: .35rem .55rem }
-  .studio .hudCenter .scoreLabel { letter-spacing: .04em }
+  .hudRight .queueBtn span:not(.queueBtnDot),
+  .hudLeft .toolBtn span {
+    display: none;
+  }
+
+  .hudRight .queueBtn {
+    padding: 0.35rem 0.55rem;
+  }
+
+  .hudCenter .scoreLabel {
+    letter-spacing: 0.04em;
+  }
 }
+
 @media (max-width: 855px) {
-  .studio .hudCenter { order: -1; width: 100%; justify-content: center }
-  .studio .hudBar { gap: .42rem; padding-bottom: .48rem }
-  .studio .hudRight, .studio .hudLeft { gap: .35rem }
-  .studio .popover { top: 6rem; right: .6rem; max-height: calc(100dvh - 13rem) }
-  .studio .scoreCluster, .studio .notePill { padding: .25rem .55rem }
-  .studio .controlsRow { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: .6rem }
-  .studio .transportGroup { grid-area: 1 / 1 }
-  .studio .mixerGroup { display: contents }
-  .studio .presetGroup { grid-column: 1 / -1; grid-row: 2; justify-self: center }
-  .studio .sliderBlock { justify-content: end }
-  .studio .sliderBlock:last-child { grid-area: 1 / 3 }
-  .studio .sliderBlock:first-child { grid-area: 1 / 2; justify-content: center }
+  .hudCenter {
+    order: -1;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .hudBar {
+    gap: 0.42rem;
+    padding-bottom: 0.48rem;
+  }
+
+  .hudRight,
+  .hudLeft {
+    gap: 0.35rem;
+  }
+
+  .popover {
+    top: 6rem;
+    right: 0.6rem;
+    max-height: calc(100dvh - 13rem);
+  }
+
+  .scoreCluster,
+  .notePill {
+    padding: 0.25rem 0.55rem;
+  }
 }
+
 @media (max-width: 665px) {
-  .studio .controlsRow { display: flex; gap: .5rem; justify-content: space-between }
-  .studio .sliderBlock:first-child { margin-left: 0; flex: 1 }
-  .studio .sliderBlock:last-child { flex: 1; justify-content: center }
-  .studio .presetGroup { order: 4; width: 100%; justify-content: space-around; gap: .1rem }
-  .studio .presetBtn { padding: .36rem .24rem; letter-spacing: -.025em }
-  .studio .sliderBlock input { min-width: 2rem; width: 4.7rem }
-  .studio .sliderBlock { gap: .22rem }
-  .studio .sliderPct { min-width: 2rem; font-size: .67rem }
-  .studio .sliderLabel { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%) }
-  .studio .sliderBlock:first-child::before { content:"Hilfe"; font-size:.75rem; color:var(--k-muted) }
-  .studio .transportGroup { gap: .45rem }
-  .studio .transportGroup .toolBtn { font-size:0; padding:0; width:2.4rem; justify-content:center; gap:0 }
-  .studio .notePill { min-width: 0; flex:1; justify-content:center; font-size: .67rem }
-  .studio .rmsTrack { width: 24px }
-  .studio .hudCenter .scoreLabel { font-size: .56rem }
-  .studio .hudCenter .scoreValue { font-size: .8rem }
-  .studio .scoreCluster { gap: .45rem }
-  .studio .hudBar { gap: .36rem }
-  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn, .studio .hudRight .queueBtn, .studio .hudLeft .toolBtn {
-    width: 36px;
+  .transportGroup {
+    gap: 0.45rem;
+  }
+
+  .notePill {
+    min-width: 0;
+    flex: 1;
+    justify-content: center;
+    font-size: 0.67rem;
+  }
+
+  .rmsTrack {
+    width: 24px;
+  }
+
+  .hudCenter .scoreLabel {
+    font-size: 0.56rem;
+  }
+
+  .hudCenter .scoreValue {
+    font-size: 0.8rem;
+  }
+
+  .scoreCluster {
+    gap: 0.45rem;
+  }
+
+  .hudBar {
+    gap: 0.36rem;
+  }
+
+  .hudRight > .micBtn,
+  .hudRight > .reviewBtn,
+  .popoverAnchor > .toolBtn,
+  .hudRight .queueBtn,
+  .hudLeft .toolBtn {
+    width: 40px;
+    min-height: 40px;
     justify-content: center;
     padding: 0;
   }
-  .studio .recToggleBtn { justify-content: center; padding: .3rem .5rem; font-size: .66rem }
-  .studio .practiceBtn { padding: .35rem .55rem }
-  .studio .lyricsBox { padding: .3rem }
-  .studio .console { gap:.4rem }
-  .studio .resultsCard { gap:.6rem }
+
+  .practiceBtn {
+    min-height: 40px;
+    padding: 0.35rem 0.7rem;
+  }
+
+  .lyricsBox {
+    padding: 0.3rem;
+  }
+
+  .console {
+    gap: 0.4rem;
+  }
+
+  .resultsCard {
+    gap: 0.6rem;
+  }
+
+  /* Transport and volume share a line, the vocals choice takes its own below. */
+  .controlsRow {
+    gap: 0.55rem;
+  }
+
+  .presetBlock {
+    order: 1;
+    width: 100%;
+  }
+
+  .presetGroup {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .presetBtn {
+    min-height: 36px;
+  }
+
+  .controlsRow .volumeBlock {
+    flex: 1 1 4rem;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .controlsRow .volumeBlock input[type="range"] {
+    flex: 1;
+    width: 0;
+    max-width: 10rem;
+  }
 }
+
 @media (max-width: 430px) {
-  .studio { padding: .55rem; gap:.45rem }
-  .studio .recToggleBtn span:last-child, .studio .hudRight .queueBtnDot { display:none }
-  .studio .recToggleBtn { width: 36px }
-  .studio .hudLeft, .studio .hudRight { gap:.24rem }
-  .studio .notePill { letter-spacing:0; white-space:nowrap; padding:.25rem .3rem }
-  .studio .rmsTrack { display:none }
+  .studio {
+    padding: 0.55rem;
+    gap: 0.45rem;
+  }
+
+  .hudRight .queueBtnDot {
+    display: none;
+  }
+
+  .hudLeft,
+  .hudRight {
+    gap: 0.24rem;
+  }
+
+  .notePill {
+    letter-spacing: 0;
+    white-space: nowrap;
+    padding: 0.25rem 0.3rem;
+  }
+
+  .rmsTrack {
+    display: none;
+  }
 }
+
 @media (max-width: 365px) {
-  .studio .scoreMetric:first-child .scoreLabel, .studio .hudLeft .practiceBtn svg { display: none }
-  .studio .hudLeft, .studio .hudRight { gap:.17rem }
-  .studio .hudRight > .micBtn, .studio .hudRight > .reviewBtn, .studio .popoverAnchor > .toolBtn, .studio .hudRight .queueBtn, .studio .hudLeft .toolBtn, .studio .recToggleBtn { width: 32px }
-  .studio .practiceBtn { padding: .3rem .45rem }
-  .studio .controlsRow { gap: .25rem }
-  .studio .sliderBlock input { width: 3rem }
-  .studio .presetBtn { font-size: .61rem }
+  .scoreMetric:first-child .scoreLabel,
+  .presetLabel {
+    display: none;
+  }
 }
+
 @media (max-height: 540px) and (orientation: landscape) {
-  .studio { padding: .32rem .55rem; gap: .24rem }
-  .studio .hudBar { flex-wrap: nowrap; padding-bottom: .25rem; gap: .3rem }
-  .studio .hudCenter { width: auto; order:0 }
-  .studio .popover { top: 3rem; max-height: calc(100dvh - 9rem) }
-  .studio .hudCenter .notePill, .studio .hudCenter .scoreLabel, .studio .presetGroup { display:none }
-  .studio .scoreCluster { gap: .3rem }
-  .studio .stageMain { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0,1fr) }
-  .studio[data-lyrics-only=true] .stageMain { grid-template-columns: 1fr }
-  .studio .lyricsBox { padding: .25rem; gap:.3rem }
-  .studio .console { gap:.2rem }
-  .studio .playBtn { width:36px; height:36px }
-  .studio .transportGroup { gap: .4rem }
-  .studio .sliderBlock:first-child { margin-left:0 }
-  .studio .controlsRow { display:flex }
-  .studio .hudRight .recToggleBtn span:last-child { display:none }
-  .studio .recToggleBtn { width: 36px; justify-content: center }
+  .studio {
+    padding: 0.32rem 0.55rem;
+    gap: 0.24rem;
+  }
+
+  .hudBar {
+    flex-wrap: nowrap;
+    padding-bottom: 0.25rem;
+    gap: 0.3rem;
+  }
+
+  .hudCenter {
+    width: auto;
+    order: 0;
+  }
+
+  .popover {
+    top: 3rem;
+    max-height: calc(100dvh - 9rem);
+  }
+
+  .hudCenter .notePill,
+  .hudCenter .scoreLabel,
+  .presetBlock {
+    display: none;
+  }
+
+  .scoreCluster {
+    gap: 0.3rem;
+  }
+
+  .stageMain {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(0,1fr);
+  }
+
+  .studio[data-lyrics-only=true] .stageMain {
+    grid-template-columns: 1fr;
+  }
+
+  .lyricsBox {
+    padding: 0.25rem;
+    gap: 0.3rem;
+  }
+
+  .console {
+    gap: 0.2rem;
+  }
+
+  .playBtn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .transportGroup {
+    gap: 0.4rem;
+  }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .studio *, .studio *::before, .studio *::after { animation: none !important; transition: none !important; }
+  .studio *,
+  .studio *::before,
+  .studio *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

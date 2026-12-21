@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { useMe } from "@/hooks/useAuth";
 import { usePlayerStore } from "@/store/player";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import Modal from "@/components/Modal";
 import PartyScreenKiosk, { PARTY_REACTION_EMOJIS } from "@/components/party/PartyScreenKiosk";
 import { CheckCircleIcon, CopyIcon, InfoCircleIcon } from "@/components/feedbackIcons";
 import { CinemaIcon, EditIcon, NextIcon, SavePlaylistIcon, SparklesIcon } from "@/components/icons";
+import Switch from "@/components/ui/Switch";
 import MembersCard from "./MembersCard";
 import PartyQueue from "./PartyQueue";
 import PartySearch from "./PartySearch";
@@ -140,7 +142,7 @@ function MemberParty({ code }: { code: string }) {
       router.push(playlistPath(created));
     } catch (cause) {
       toast.error(
-        `Playlist konnte nicht gespeichert werden: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `Playlist konnte nicht gespeichert werden: ${userMessage(cause)}`,
       );
     } finally {
       setSavingPlaylist(false);
@@ -342,33 +344,17 @@ function MemberParty({ code }: { code: string }) {
               <p className="text-sm font-semibold text-foreground">Gäste dürfen Wiedergabe steuern</p>
               <p className="text-xs leading-relaxed text-muted">Abspielen, pausieren, überspringen und Reihenfolge ändern.</p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={guestsCanControl}
+            <Switch
+              label="Gäste dürfen Wiedergabe steuern"
+              checked={guestsCanControl}
               disabled={session.settingsPending}
-              onClick={() =>
+              onChange={(checked) =>
                 void session.saveSettings(
-                  { guests_can_control: !guestsCanControl },
-                  !guestsCanControl ? "Teilnehmer dürfen jetzt steuern." : "Nur noch du steuerst die Wiedergabe.",
+                  { guests_can_control: checked },
+                  checked ? "Teilnehmer dürfen jetzt steuern." : "Nur noch du steuerst die Wiedergabe.",
                 )
               }
-              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
-                guestsCanControl
-                  ? "border-accent bg-accent"
-                  : "border-border bg-white/10"
-              }`}
-            >
-              <span className="sr-only">Gäste dürfen Wiedergabe steuern</span>
-              <span
-                aria-hidden="true"
-                className={`h-5 w-5 rounded-full transition-transform ${
-                  guestsCanControl
-                    ? "translate-x-6 bg-on-accent"
-                    : "translate-x-1 bg-foreground"
-                }`}
-              />
-            </button>
+            />
           </>
         ) : (
           <>

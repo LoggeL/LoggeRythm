@@ -141,7 +141,8 @@ const stubs = {
   `),
   "@/components/LikeButton": noopComponent,
   "@/components/EqualizerBars": noopComponent,
-  "@/components/now-playing/NowPlaying": noopComponent,
+  "@/components/Part": moduleUrl("export default () => null;"),
+  "@/components/shell/parts": moduleUrl("export const nowPlayingPart = {};"),
   "@/components/TrackContext": moduleUrl(
     `import { createElement } from ${JSON.stringify(reactUrl)}; export default function TrackContext({ children, className }) { return createElement("div", { className }, children); }`,
   ),
@@ -175,6 +176,7 @@ await compileInto(
     ["@/lib/trackSwap", "src/lib/trackSwap.ts"],
     ["@/components/icons", "src/components/icons.tsx"],
     ["@/components/ui/Tooltip", "src/components/ui/Tooltip.tsx"],
+    ["@/components/ui/Switch", "src/components/ui/Switch.tsx"],
     ["@/components/player/TrackSwap", "src/components/player/TrackSwap.tsx"],
     ["@/components/player/SleepTimerControl", "src/components/player/SleepTimerControl.tsx"],
     ["@/components/player/AudioEffectsControl", "src/components/player/AudioEffectsControl.tsx"],

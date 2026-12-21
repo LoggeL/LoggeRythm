@@ -21,7 +21,9 @@ import {
 
 import { buildSmartShuffleQueue, SmartShuffleUnavailableError } from "@/lib/smartShuffle";
 import { isAutoRadioTrack } from "@/lib/autoRadio";
+import { changedOnlyStorage } from "@/lib/changedOnlyStorage";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 export type { QueueOrigin } from "./queuePolicy";
 export type {
@@ -108,7 +110,7 @@ function reportQueueFailure(edit: () => void): void {
   try {
     edit();
   } catch (cause) {
-    toast.error(`Warteschlange nicht geändert: ${cause instanceof Error ? cause.message : String(cause)}`);
+    toast.error(`Warteschlange nicht geändert: ${userMessage(cause)}`);
     throw cause;
   }
 }
@@ -1487,7 +1489,7 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: "sf_player",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(changedOnlyStorage),
       partialize: (s) => ({
         volume: s.volume,
         muted: s.muted,

@@ -22,7 +22,7 @@
   /* Paper: warm whites for type. */
   --foreground: #f4f0e6;
   --muted: #a9a59c;
-  --subtle: #6f6b66;
+  --subtle: #8b867f; /* 4.5:1 on every resting surface; on --panel-hover use --muted. */
 
   /* Signal: the one loud colour — playback, progress, "now". */
   --accent: #d6ff4b;
@@ -35,6 +35,8 @@
   --danger: #ff7a6b;
   --danger-soft: #ffb4a8;
   --success: #6fe0a8;
+  /* Karaoke: notes that count double. */
+  --golden-note: #ffd166;
   /* Ink on the light (foreground-coloured) and on the accent-coloured controls. */
   --on-light: #0c0b0d;
   --on-accent: #10140a;

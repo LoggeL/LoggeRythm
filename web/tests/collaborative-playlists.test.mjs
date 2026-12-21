@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,24 +17,9 @@ import {
   playlistMemberCount,
   sidebarPlaylistMeta,
 } from "../src/lib/playlistPermissions.ts";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const apiResolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@/lib/searchDecoders") {
-      return nextResolve(new URL("../src/lib/searchDecoders.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/releaseRadar") {
-      return nextResolve(new URL("../src/lib/releaseRadar.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/sendToFriend") {
-      return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/exhibition/contract") {
-      return nextResolve(new URL("../src/lib/exhibition/contract.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const apiResolver = resolveSourceImports();
 const { api, ApiError } = await import("../src/lib/api.ts");
 apiResolver.deregister();
 
@@ -262,6 +246,7 @@ await compileInto(
     ["@/components/Avatar", "src/components/Avatar.tsx"],
     ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
     ["@/components/ui/QueryError", "src/components/ui/QueryError.tsx"],
+    ["@/components/ui/Switch", "src/components/ui/Switch.tsx"],
     ["@/components/ui/EmptyState", "src/components/ui/EmptyState.tsx"],
     ["./TabHeader", "src/app/library/_tabs/TabHeader.tsx"],
     ["./collectionPlayback", "src/app/playlist/_components/collectionPlayback.ts"],

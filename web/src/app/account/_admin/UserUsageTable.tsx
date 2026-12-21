@@ -404,14 +404,14 @@ export default function UserUsageTable({
                     <dd className="mt-1 font-semibold text-foreground">
                       {formatCount(user.plays)} · {formatDuration(user.listening_sec)}
                     </dd>
-                    <dd className="text-[11px] text-subtle">{formatCount(user.unique_tracks)} Titel</dd>
+                    <dd className="text-[11px] text-muted">{formatCount(user.unique_tracks)} Titel</dd>
                   </div>
                   <div>
                     <dt className="label-mono">Angefordert</dt>
                     <dd className="mt-1 font-semibold text-foreground">
                       {formatCount(user.tracks_requested)} ({formatCount(user.tracks_materialized)} neu)
                     </dd>
-                    <dd className="text-[11px] text-subtle">{formatBytes(user.materialized_bytes)}</dd>
+                    <dd className="text-[11px] text-muted">{formatBytes(user.materialized_bytes)}</dd>
                   </div>
                 </dl>
 

@@ -1,5 +1,6 @@
 import type { LyricsData } from "@/hooks/useLyrics";
 import { useLyricsWait } from "@/components/LyricsRetry";
+import { userMessage } from "@/lib/userMessage";
 
 const PILL = "label-mono rounded-full border bg-[#0f0e11]/80 px-2.5 py-0.5 text-[10px]";
 
@@ -17,7 +18,7 @@ export default function WordTimingStatus({ lyrics, quiet = false }: { lyrics: Ly
         type="button"
         onClick={lyrics.retryWords}
         disabled={!!wait}
-        title={wordsError.message}
+        title={userMessage(wordsError)}
         className="rounded-full bg-[#1a1114]/88 px-2.5 py-0.5 text-[11px] text-danger underline-offset-2 hover:underline"
       >
         {wait ? `Wortzeiten · Erneut in ${wait}` : "Wortzeiten fehlgeschlagen · Erneut versuchen"}

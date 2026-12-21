@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { SEARCH_MIN_LENGTH, searchTracksOptions } from "@/lib/catalogQueries";
 import { isRateLimitError } from "@/lib/rateLimit";
+import { userMessage } from "@/lib/userMessage";
 import { useSearchInput } from "@/hooks/useSearchInput";
 import SearchField from "@/components/SearchField";
 import SearchRateLimitAlert from "@/components/SearchRateLimitAlert";
@@ -40,7 +41,7 @@ export default function ArtistSongSearch({ artistId, artistName }: { artistId: s
           />
         ) : (
           <div role="alert" className="error-panel mb-4 flex flex-wrap items-center justify-between gap-3">
-            Songs konnten nicht geladen werden: {result.error.message}
+            Songs konnten nicht geladen werden: {userMessage(result.error)}
             <button type="button" className="action-secondary min-h-9 px-4 text-xs" disabled={result.isFetching} onClick={() => void result.refetch()}>{result.isFetching ? "Wird geladen…" : "Erneut versuchen"}</button>
           </div>
         )

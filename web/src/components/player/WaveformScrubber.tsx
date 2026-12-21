@@ -8,6 +8,7 @@ import { formatTime } from "@/lib/format";
 import Scrubber from "@/components/player/Scrubber";
 import { heldPosition, progressRatio, scrubTrackKey, type ScrubDrag } from "./scrubState";
 import { formatTransitionRemaining, transitionKindLabel } from "./transitionDisplay";
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * The waveform as the skyline of the fullscreen poster, drawn in the poster's
@@ -53,7 +54,7 @@ export default function WaveformScrubber({
       <div className={`rounded-lg bg-[var(--dark)] px-3 py-2 text-[#f4f0e6] [--foreground:#f4f0e6] [--accent-soft:var(--light)] ${className}`}>
         {metaQuery.isError && (
           <p role="status" className="mb-1.5 font-mono text-[10px] text-[#ffb4a8]">
-            Wellenform nicht verfügbar: {metaQuery.error instanceof Error ? metaQuery.error.message : String(metaQuery.error)}
+            Wellenform nicht verfügbar: {userMessage(metaQuery.error)}
           </p>
         )}
         <Scrubber showTimes disabled={disabled} />

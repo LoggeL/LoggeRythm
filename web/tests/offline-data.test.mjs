@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 import { readLocalJsonSnapshot, writeLocalJsonValue } from "../src/hooks/useLocalJson.ts";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const { assertDownloadEntries, cachePlaylistTracks, clearOfflineCaches, legacyPlaylistTracks, pruneDownloadCovers, removePlaylistAudio, resolveLegacyDownloadEntries, withDownloadLock } = await import("../src/lib/offlineDownloads.ts");
 const { useDownloadedTracks, reportTrackCacheFailure } = await import("../src/store/downloads.ts");
 const { api, ApiError } = await import("../src/lib/api.ts");

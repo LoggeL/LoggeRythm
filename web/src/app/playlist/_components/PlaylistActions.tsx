@@ -5,7 +5,6 @@ import { playlistExportUrl } from "@/lib/api";
 import { canEditPlaylistTracks, playlistMemberCount } from "@/lib/playlistPermissions";
 import { startSeededRadio } from "@/lib/radio";
 import { usePlayerStore } from "@/store/player";
-import type { ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 import {
   DedupIcon,
@@ -26,7 +25,7 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import type { Playlist } from "@/types";
-import { CollectionMenu, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem } from "./CollectionActions";
+import { CollectionMenu, type CollectionMenuItem, PlayCollectionButton, ShuffleCollectionButton, useQueueAllItem } from "./CollectionActions";
 import { usePlaylistOffline } from "./usePlaylistOffline";
 import { useSmartShuffle } from "./useSmartShuffle";
 import { usePlaylistVisibility } from "./usePlaylistSettings";
@@ -157,7 +156,7 @@ export default function PlaylistActions({
     }
   }
 
-  const items: ContextMenuItem[] = [];
+  const items: CollectionMenuItem[] = [];
   if (filtered) {
     items.push({
       label: tracks.length === 1 ? "Ganze Playlist abspielen" : `Alle ${tracks.length} Titel abspielen`,
@@ -166,11 +165,12 @@ export default function PlaylistActions({
     });
   }
   if (displayedTracks.length > 0) {
-    items.push(filtered ? { ...queueAll, label: "Treffer zur Warteschlange hinzufügen" } : queueAll);
+    items.push(filtered ? { ...queueAll, label: "Treffer zur Warteschlange" } : queueAll);
     items.push({
-      label: smartShuffle.pending ? "Smart Shuffle startet…" : "Smart Shuffle – mit passenden Titeln",
+      label: smartShuffle.pending ? "Smart Shuffle startet…" : "Smart Shuffle",
       icon: <SparklesIcon width={18} height={18} />,
       disabled: smartShuffle.pending,
+      toolbarAction: "smart-shuffle",
       onClick: smartShuffle.start,
     });
   }
@@ -179,6 +179,7 @@ export default function PlaylistActions({
       label: startingRadio ? "Playlist-Radio startet…" : "Playlist-Radio starten",
       icon: <RadioIcon width={18} height={18} />,
       disabled: startingRadio,
+      toolbarAction: "radio",
       onClick: () => void handleStartRadio(),
     });
   }
@@ -194,7 +195,7 @@ export default function PlaylistActions({
     items.push(
       { label: "Details bearbeiten", icon: <EditIcon />, separated: items.length > 0, onClick: onEdit },
       { label: coverUploading ? "Cover wird hochgeladen…" : "Cover ändern", icon: <ImageIcon />, disabled: coverUploading, onClick: onPickCover },
-      { label: "Mitwirkende & Einladungen", icon: <UsersIcon />, onClick: onManageCollaborators },
+      { label: "Mitwirkende & Einladungen", icon: <UsersIcon />, toolbarAction: "collaborators", onClick: onManageCollaborators },
       {
         label: visibility.pending ? "Sichtbarkeit wird geändert…" : playlist.is_public ? "Privat machen" : "Öffentlich machen",
         icon: playlist.is_public ? <LockIcon /> : <GlobeIcon />,
@@ -206,6 +207,7 @@ export default function PlaylistActions({
     items.push({
       label: "Mitwirkende anzeigen",
       icon: <UsersIcon />,
+      toolbarAction: "collaborators",
       separated: items.length > 0,
       onClick: onManageCollaborators,
     });
@@ -230,6 +232,7 @@ export default function PlaylistActions({
       <ShuffleCollectionButton tracks={displayedTracks} context={playbackContext} smart={smartShuffle} />
       {tracks.length > 0 && (
         <button
+          data-action="radio"
           type="button"
           onClick={() => void handleStartRadio()}
           disabled={startingRadio}
@@ -243,6 +246,7 @@ export default function PlaylistActions({
       {offline.supported && tracks.length > 0 && <OfflineButton offline={offline} filtered={filtered} />}
       {(isOwner || isCollaborator) && (
         <button
+          data-action="collaborators"
           type="button"
           onClick={onManageCollaborators}
           data-shared={isCollaborative || isCollaborator}

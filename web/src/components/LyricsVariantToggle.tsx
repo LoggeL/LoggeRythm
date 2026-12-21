@@ -2,6 +2,7 @@
 
 import type { LyricsData } from "@/hooks/useLyrics";
 import { useLyricsWait } from "@/components/LyricsRetry";
+import { userMessage } from "@/lib/userMessage";
 
 const BADGE = "rounded-full px-2 py-0.5 text-[10px] font-bold";
 
@@ -27,7 +28,7 @@ export default function LyricsVariantToggle({ lyrics }: { lyrics: LyricsData }) 
 
   const showingAi = variant === "ai";
   const title = aiError
-    ? aiError.message
+    ? userMessage(aiError)
     : aiLoading
       ? "KI-Transkription wird erstellt…"
       : showingAi

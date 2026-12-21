@@ -58,6 +58,11 @@
   transition: background 0.12s ease;
   -webkit-user-select: none;
   user-select: none;
+  /* The browser skips layout and paint of rows away from the viewport. They
+     stay in the document for find-in-page, tabbing and screen readers. Until a
+     row was drawn once it counts as tall as its cover (padding comes on top). */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2.75rem;
 }
 
 .row:focus-within {
@@ -92,6 +97,12 @@
   z-index: 1;
   border-radius: inherit;
   color: var(--foreground);
+}
+
+/* A row clips what is drawn outside it (content-visibility): keep the focus
+   ring of the row-wide button inside. */
+.play:focus-visible {
+  outline-offset: -2px;
 }
 
 .play > svg {
@@ -186,6 +197,10 @@
     place-items: center;
     border-radius: 0.5rem;
     opacity: 0;
+  }
+
+  .play:focus-visible {
+    outline-offset: 2px;
   }
 
   .play > svg {

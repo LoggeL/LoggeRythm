@@ -1,25 +1,10 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@/lib/searchDecoders") {
-      return nextResolve(new URL("../src/lib/searchDecoders.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/releaseRadar") {
-      return nextResolve(new URL("../src/lib/releaseRadar.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/sendToFriend") {
-      return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/exhibition/contract") {
-      return nextResolve(new URL("../src/lib/exhibition/contract.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const { api, ApiError, parseRetryAfterHeader, parseRetryAfterBody } = await import("../src/lib/api.ts");
+const { userMessage } = await import("../src/lib/userMessage.ts");
 resolver.deregister();
 
 test("JSON endpoints reject HTML and malformed success responses", async (t) => {
@@ -32,6 +17,17 @@ test("JSON endpoints reject HTML and malformed success responses", async (t) => 
 test("HTTP failures retain status and server detail", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Session expired" }, { status: 401 }));
   await assert.rejects(api.me(), (error) => error instanceof ApiError && error.status === 401 && error.message.includes("Session expired"));
+});
+
+test("the interface names the cause without the request path, the message keeps it for logs", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: "Der Dienst antwortet nicht." }, { status: 503 }));
+  await assert.rejects(api.me(), (error) => {
+    assert.match(error.message, /^API \/\S+: Der Dienst antwortet nicht\.$/);
+    assert.equal(userMessage(error), "Der Dienst antwortet nicht.");
+    return true;
+  });
+  assert.equal(userMessage(new Error("Mikrofon gesperrt")), "Mikrofon gesperrt");
+  assert.equal(userMessage("abgebrochen"), "abgebrochen");
 });
 
 test("proxy HTML error pages become a short message and keep the page on body", async (t) => {

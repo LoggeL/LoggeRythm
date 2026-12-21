@@ -1,19 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
 import { QueryClient } from "@tanstack/react-query";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    if (specifier === "./queuePolicy" || specifier === "./player") {
-      return nextResolve(new URL(`${specifier}.ts`, context.parentURL).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const saved = new Map();
 globalThis.localStorage = {
   getItem: (key) => saved.get(key) ?? null,

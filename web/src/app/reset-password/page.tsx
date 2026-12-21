@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import AuthCard from "@/components/AuthCard";
 import { PasswordField, SubmitButton } from "@/components/AuthFields";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
+import { userMessage } from "@/lib/userMessage";
 
 type FieldErrors = { password: string | null; confirm: string | null };
 const NO_ERRORS: FieldErrors = { password: null, confirm: null };
@@ -64,7 +65,7 @@ function ResetPasswordForm({ token }: { token: string }) {
       qc.setQueryData(["me"], user);
       router.push("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(userMessage(err));
     } finally {
       inFlight.current = false;
       setLoading(false);

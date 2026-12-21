@@ -13,6 +13,7 @@ import {
   radarTrackIds,
 } from "@/lib/releaseRadar";
 import type { Track, User } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 export const RADAR_TITLE = "Dein Release Radar";
 
@@ -29,7 +30,7 @@ function seenStorageKey(userId: User["id"] | undefined): string | null {
 }
 
 function storageFailure(action: string, key: string, cause: unknown): Error {
-  const detail = cause instanceof Error ? cause.message : String(cause);
+  const detail = userMessage(cause);
   return new Error(
     `Release-Radar-Status konnte in localStorage["${key}"] nicht ${action} werden: ${detail}`,
     { cause },

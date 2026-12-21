@@ -7,6 +7,7 @@ const fixture = {};
 globalThis.__artistSearchFixture = fixture;
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const stubs = {
+  "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href,
   react: moduleUrl("export const useCallback = (fn) => fn; export const useSyncExternalStore = (_sub, _client, server) => server();"),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "@tanstack/react-query": moduleUrl("export function useQuery(options) {globalThis.__artistSearchFixture.options = options; return globalThis.__artistSearchFixture.result;}"),

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useDeletePlaylist } from "@/hooks/useLibrary";
 import Modal from "@/components/Modal";
+import { userMessage } from "@/lib/userMessage";
 
 /** Confirms deleting a playlist, then returns to the library. */
 export default function DeletePlaylistDialog({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
@@ -38,7 +39,7 @@ export default function DeletePlaylistDialog({ id, name, onClose }: { id: string
     >
       {remove.isError ? (
         <p role="alert" className="error-panel">
-          Playlist konnte nicht gelöscht werden: {remove.error.message}
+          Playlist konnte nicht gelöscht werden: {userMessage(remove.error)}
         </p>
       ) : null}
     </Modal>

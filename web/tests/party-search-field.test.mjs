@@ -85,7 +85,8 @@ const cacheMarkerStub = moduleUrl(
   `export default function CacheMarker(props) { return { $$typeof: Symbol.for("react.transitional.element"), type: "cache-marker", props }; }`,
 );
 
-async function compile(path, substitutions) {
+async function compile(path, given) {
+  const substitutions = { "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href, ...given };
   const source = await readFile(new URL(path, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext },
@@ -105,7 +106,7 @@ const { default: SearchField } = await import(fieldUrl);
 
 const party = (file) => `../src/app/party/[code]/${file}`;
 const jsxRuntime = import.meta.resolve("react/jsx-runtime");
-const requestsUrl = new URL("../src/app/party/requests.ts", import.meta.url).href;
+const requestsUrl = await compile("../src/app/party/requests.ts", {});
 const toastStub = moduleUrl("export const toast = {error() {}, success() {}};");
 const playerStub = moduleUrl(
   "export const usePlayerStore = Object.assign((selector) => selector({followHostPlayback() {}, isBuffering: false}), { getState: () => ({ toggle() {}, currentTime: 0 }) });",
@@ -237,6 +238,7 @@ const pageUrl = await compile(party("page.tsx"), {
   "next/navigation": moduleUrl("export function useRouter() { return {push() {}}; }"),
   "@tanstack/react-query": moduleUrl("export const useIsMutating = () => 0;"),
   "@/components/ConfirmDialog": nullStub,
+  "@/components/ui/Switch": nullStub,
   "@/components/Modal": nullStub,
   "@/components/party/PartyScreenKiosk": moduleUrl("export const PARTY_REACTION_EMOJIS = ['🔥']; export default function PartyScreenKiosk() { return null; }"),
   "@/components/feedbackIcons": feedbackIconStub,

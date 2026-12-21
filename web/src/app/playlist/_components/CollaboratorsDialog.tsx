@@ -19,11 +19,13 @@ import {
   inviteSearchQuery,
   playlistMemberCount,
 } from "@/lib/playlistPermissions";
+import { userMessage } from "@/lib/userMessage";
 import Avatar from "@/components/Avatar";
 import Modal from "@/components/Modal";
 import QueryError from "@/components/ui/QueryError";
 import { InfoCircleIcon } from "@/components/feedbackIcons";
 import { CloseIcon, LogOutIcon, SearchIcon, UserPlusIcon } from "@/components/icons";
+import Switch from "@/components/ui/Switch";
 import type { Playlist } from "@/types";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -151,7 +153,7 @@ function InviteSearch({ id, playlistName }: { id: string; playlistName: string }
       {invite.isError && (
         <p role="alert" className="error-panel">
           {invite.variables?.name} konnte nicht eingeladen werden:{" "}
-          {invite.error.message}
+          {userMessage(invite.error)}
         </p>
       )}
     </section>
@@ -225,7 +227,7 @@ function PendingInvitations({ id }: { id: string }) {
       {withdraw.isError && (
         <p role="alert" className="error-panel">
           Einladung an {withdraw.variables?.name} konnte nicht zurückgezogen werden:{" "}
-          {withdraw.error.message}
+          {userMessage(withdraw.error)}
         </p>
       )}
     </>
@@ -287,7 +289,7 @@ export default function CollaboratorsDialog({
       <div className="flex flex-col gap-6">
         {isOwner && (
           <div className="rounded-[var(--radius-control)] border border-hairline bg-foreground/[0.03] p-4">
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-foreground">
                   Gemeinsame Bearbeitung
@@ -298,33 +300,17 @@ export default function CollaboratorsDialog({
                     : "Aktiviere die Zusammenarbeit, um Personen mit Konto einzuladen."}
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isCollaborative}
+              <Switch
+                label="Gemeinsame Bearbeitung"
+                checked={isCollaborative}
                 disabled={toggleCollaborative.isPending}
-                onClick={() => toggleCollaborative.mutate(!isCollaborative)}
-                className={`relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
-                  isCollaborative
-                    ? "border-accent bg-accent"
-                    : "border-border bg-white/10"
-                }`}
-              >
-                <span className="sr-only">Gemeinsame Bearbeitung</span>
-                <span
-                  aria-hidden="true"
-                  className={`h-5 w-5 rounded-full transition-transform ${
-                    isCollaborative
-                      ? "translate-x-6 bg-on-accent"
-                      : "translate-x-1 bg-foreground"
-                  }`}
-                />
-              </button>
+                onChange={(checked) => toggleCollaborative.mutate(checked)}
+              />
             </div>
             {toggleCollaborative.isError && (
               <p role="alert" className="error-panel mt-3">
                 Einstellung konnte nicht geändert werden:{" "}
-                {toggleCollaborative.error.message}
+                {userMessage(toggleCollaborative.error)}
               </p>
             )}
           </div>
@@ -449,7 +435,7 @@ export default function CollaboratorsDialog({
           {removeCollaborator.isError && (
             <p role="alert" className="error-panel">
               Mitwirkende:r konnte nicht entfernt werden:{" "}
-              {removeCollaborator.error.message}
+              {userMessage(removeCollaborator.error)}
             </p>
           )}
         </section>

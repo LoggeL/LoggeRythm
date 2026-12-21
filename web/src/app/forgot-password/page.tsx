@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { userMessage } from "@/lib/userMessage";
 import AuthCard from "@/components/AuthCard";
 import { SubmitButton, TextField, emailError } from "@/components/AuthFields";
 
@@ -27,7 +28,7 @@ export default function ForgotPasswordPage() {
       await api.forgotPassword(email);
       setSentTo(email.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(userMessage(err));
     } finally {
       inFlight.current = false;
       setLoading(false);

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import Modal from "@/components/Modal";
 import QueryError from "@/components/ui/QueryError";
@@ -106,7 +107,7 @@ export default function DeduplicatePlaylistDialog({
           <p role="alert" className="error-panel">
             {conflict
               ? "Die Playlist oder die Auswahl hat sich geändert. Es wurde nichts entfernt. Bitte prüfe die neue Vorschau."
-              : `Duplikate konnten nicht entfernt werden: ${runDedupe.error.message}`}
+              : `Duplikate konnten nicht entfernt werden: ${userMessage(runDedupe.error)}`}
           </p>
         )}
         {!conflict && openedRevision !== playlist.revision && (

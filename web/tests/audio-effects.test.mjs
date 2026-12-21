@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 
 const saved = new Map();
 globalThis.localStorage = {

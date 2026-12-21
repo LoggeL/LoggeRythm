@@ -1,28 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@/lib/api") {
-      return nextResolve(new URL("../src/lib/api.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/searchDecoders") {
-      return nextResolve(new URL("../src/lib/searchDecoders.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/releaseRadar") {
-      return nextResolve(new URL("../src/lib/releaseRadar.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/sendToFriend") {
-      return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/exhibition/contract") {
-      return nextResolve(new URL("../src/lib/exhibition/contract.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const {
   catalogSearchKey,
   normalizeCatalogQuery,

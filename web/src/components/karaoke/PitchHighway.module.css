@@ -23,13 +23,13 @@
   justify-content: space-between;
   padding: 0 0.85rem;
   background: rgb(244 240 230 / 0.025);
-  border-bottom: 1px solid var(--k-hairline);
+  border-bottom: 1px solid var(--hairline);
   line-height: 1.15;
 }
 
 .header .legend {
   position: static;
-  color: var(--k-muted);
+  color: var(--muted);
   letter-spacing: 0.025em;
 }
 
@@ -43,18 +43,18 @@
 .target {
   min-width: 9ch;
   font-weight: 650;
-  color: var(--k-fg);
+  color: var(--foreground);
 }
 
 .cue {
   font-size: 0.9375rem;
   font-weight: 750;
-  color: var(--k-accent);
+  color: var(--accent);
 }
 
 .cue[data-cue="higher"],
 .cue[data-cue="lower"] {
-  color: var(--k-gold);
+  color: var(--golden-note);
 }
 
 .cue[data-cue="rhythm"],
@@ -69,7 +69,7 @@
 
 .detail {
   font-size: 0.75rem;
-  color: var(--k-muted);
+  color: var(--muted);
 }
 
 @container (max-width: 630px) {

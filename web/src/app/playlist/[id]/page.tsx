@@ -13,6 +13,7 @@ import {
   playlistHeroEyebrow,
   playlistMemberCount,
 } from "@/lib/playlistPermissions";
+import { userMessage } from "@/lib/userMessage";
 import Avatar from "@/components/Avatar";
 import EmptyState from "@/components/ui/EmptyState";
 import { InfoCircleIcon } from "@/components/feedbackIcons";
@@ -244,12 +245,12 @@ function PlaylistView({ id, slug, playlist }: { id: string; slug: string; playli
 
       {reorder.isError && (
         <p role="alert" className="error-panel mb-4">
-          Die neue Reihenfolge konnte nicht gespeichert werden und wurde zurückgesetzt: {reorder.error.message}
+          Die neue Reihenfolge konnte nicht gespeichert werden und wurde zurückgesetzt: {userMessage(reorder.error)}
         </p>
       )}
       {removeTrack.isError && (
         <p role="alert" className="error-panel mb-4">
-          Der Titel konnte nicht entfernt werden: {removeTrack.error.message}
+          Der Titel konnte nicht entfernt werden: {userMessage(removeTrack.error)}
         </p>
       )}
 

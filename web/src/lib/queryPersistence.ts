@@ -12,6 +12,11 @@ export const QUERY_CACHE_BUSTER = "loggerhythm-ui-v3";
 const QUERY_CACHE_STORAGE_KEY = "loggerhythm:query-cache";
 const PERSIST_THROTTLE_MS = 1_000;
 
+/** One entry per visited page, unlike the home page's fixed set of shelves. */
+const DETAIL_PAGE_ROOTS = new Set<unknown>(["genre", "album", "artist", "artist-about"]);
+/** An artist page takes some 20 KB; browsers grant the whole site 2.5 to 5 million characters. */
+export const MAX_PERSISTED_DETAIL_PAGES = 60;
+
 export const PERSISTED_QUERY_ROOTS = [
   "home-shelf",
   "home-shelf-index",
@@ -161,13 +166,48 @@ export function keepLastGoodQueryData(
   };
 }
 
+/** Keeps the most recently loaded detail pages; everything else always stays. */
+export function limitDetailPages(client: PersistedClient): PersistedClient {
+  const { queries } = client.clientState;
+  const loadedAt = new Map<string, number>();
+  const pageOf = ({ queryKey }: (typeof queries)[number]) =>
+    DETAIL_PAGE_ROOTS.has(queryKey[0]) ? JSON.stringify(queryKey.slice(0, 2)) : null;
+  for (const query of queries) {
+    const page = pageOf(query);
+    if (page !== null) loadedAt.set(page, Math.max(loadedAt.get(page) ?? 0, query.state.dataUpdatedAt));
+  }
+  if (loadedAt.size <= MAX_PERSISTED_DETAIL_PAGES) return client;
+  const kept = new Set(
+    [...loadedAt].sort(([, a], [, b]) => b - a).slice(0, MAX_PERSISTED_DETAIL_PAGES).map(([page]) => page),
+  );
+  return {
+    ...client,
+    clientState: {
+      ...client.clientState,
+      queries: queries.filter((query) => {
+        const page = pageOf(query);
+        return page === null || kept.has(page);
+      }),
+    },
+  };
+}
+
+function isQuotaError(cause: unknown): boolean {
+  return cause instanceof DOMException && cause.name === "QuotaExceededError";
+}
+
 /**
- * A strict localStorage persister. Cache corruption and storage/quota errors
- * are reported to React and then crash through the nearest error boundary.
+ * A strict localStorage persister. Cache corruption and storage errors are
+ * reported to React and then crash through the nearest error boundary. A full
+ * storage is different: this cache only saves loading time, so it gives its
+ * space back (the download index needs it), says so once through `reportFull`
+ * and writes nothing more until the next start.
  */
 export function createBrowserQueryPersister(
   reportError: (error: Error) => void,
+  reportFull: (error: Error) => void,
 ): Persister {
+  let full = false;
   let pendingClient: PersistedClient | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -190,16 +230,20 @@ export function createBrowserQueryPersister(
     try {
       browserStorage().setItem(
         QUERY_CACHE_STORAGE_KEY,
-        JSON.stringify(client),
+        JSON.stringify(limitDetailPages(keepLastGoodQueryData(client))),
       );
     } catch (cause) {
-      fail("gespeichert", cause);
+      if (!isQuotaError(cause)) fail("gespeichert", cause);
+      full = true;
+      browserStorage().removeItem(QUERY_CACHE_STORAGE_KEY);
+      reportFull(failure("gespeichert", cause));
     }
   }
 
   return {
     persistClient(client) {
-      pendingClient = keepLastGoodQueryData(client);
+      if (full) return;
+      pendingClient = client;
       if (timer !== undefined) return;
       timer = setTimeout(writePendingClient, PERSIST_THROTTLE_MS);
     },

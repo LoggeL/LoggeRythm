@@ -7,11 +7,13 @@ import { usePlayerStore } from "@/store/player";
 import { useConnectStore } from "@/store/connect";
 import { api } from "@/lib/api";
 import { AUDIO_QUALITY_META, AUDIO_QUALITY_ORDER } from "@/lib/audioIntelligence";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { AudioQualityIcon, ClockIcon, DevicesIcon, RadioIcon, RefreshIcon, SlidersIcon, VisualizerIcon } from "@/components/icons";
 import { useToggleAutoRadio } from "@/hooks/useAutoRadioSetting";
 import type { AudioQuality, PlaybackSettings } from "@/types";
-import { errorMessage, SectionError, SettingsCard, SettingsRow, Switch } from "./presentation";
+import Switch from "@/components/ui/Switch";
+import { SectionError, SettingsCard, SettingsRow } from "./presentation";
 
 const SLEEP_PRESETS = [15, 30, 45, 60];
 const MAX_CROSSFADE_SEC = 12;
@@ -31,7 +33,7 @@ function CrossfadeSettings() {
       if (patch.crossfade_duration_sec !== undefined) setDraftDuration(null);
       toast.success("Wiedergabe aktualisiert.");
     },
-    onError: (err) => toast.error(`Wiedergabe konnte nicht aktualisiert werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Wiedergabe konnte nicht aktualisiert werden: ${userMessage(err)}`),
   });
 
   const duration = draftDuration ?? data?.crossfade_duration_sec ?? 0;
@@ -207,7 +209,7 @@ function ConnectSettings() {
       setDraftName(null);
       toast.success("Gerätename aktualisiert.");
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(userMessage(cause));
     }
   };
 
@@ -298,7 +300,7 @@ function AudioQualitySettings() {
       if (!saveSettings(next)) return;
       toast.success(`Audioqualität auf ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label} umgestellt.`);
     },
-    onError: (err) => toast.error(`Audioqualität konnte nicht geändert werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Audioqualität konnte nicht geändert werden: ${userMessage(err)}`),
   });
 
   const current: AudioQuality = data?.preferred_quality ?? "high";

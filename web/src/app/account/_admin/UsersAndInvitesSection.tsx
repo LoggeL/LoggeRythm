@@ -10,15 +10,8 @@ import EmptyState from "@/components/ui/EmptyState";
 import { CopyIcon } from "@/components/feedbackIcons";
 import { UserIcon } from "@/components/icons";
 import type { AdminUser, InviteInfo } from "@/types";
-import {
-  Badge,
-  errorMessage,
-  formatCount,
-  RowsSkeleton,
-  SectionError,
-  SettingsCard,
-  StatusBadge,
-} from "@/app/account/presentation";
+import { Badge, formatCount, RowsSkeleton, SectionError, SettingsCard, StatusBadge } from "@/app/account/presentation";
+import { userMessage } from "@/lib/userMessage";
 
 const subscribeNever = () => () => undefined;
 
@@ -37,7 +30,7 @@ function UsersCard() {
       qc.invalidateQueries({ queryKey: ["admin-users"] });
       qc.invalidateQueries({ queryKey: ["admin-usage"] });
     },
-    onError: (err) => toast.error(`Freigabe fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Freigabe fehlgeschlagen: ${userMessage(err)}`),
   });
 
   const remove = useMutation({
@@ -49,7 +42,7 @@ function UsersCard() {
       qc.invalidateQueries({ queryKey: ["admin-usage"] });
       qc.invalidateQueries({ queryKey: ["admin-usage-user"] });
     },
-    onError: (err) => toast.error(`Entfernen fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Entfernen fehlgeschlagen: ${userMessage(err)}`),
   });
 
   const pendingCount = data?.filter((user) => !user.is_approved).length ?? 0;
@@ -152,7 +145,7 @@ function InvitesCard() {
       toast.success("Einladungslink erstellt.");
       qc.invalidateQueries({ queryKey: ["admin-invites"] });
     },
-    onError: (err) => toast.error(`Einladungslink konnte nicht erstellt werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Einladungslink konnte nicht erstellt werden: ${userMessage(err)}`),
   });
 
   function inviteUrl(code: string): string {
@@ -165,7 +158,7 @@ function InvitesCard() {
       await navigator.clipboard.writeText(inviteUrl(code));
       toast.success("Link kopiert.");
     } catch (err) {
-      toast.error(`Link konnte nicht kopiert werden: ${errorMessage(err)}`);
+      toast.error(`Link konnte nicht kopiert werden: ${userMessage(err)}`);
     }
   }
 

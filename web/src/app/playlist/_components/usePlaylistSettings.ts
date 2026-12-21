@@ -3,9 +3,8 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
-
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Switches a playlist between public and private. */
 export function usePlaylistVisibility(id: string, isPublic: boolean) {
@@ -26,7 +25,7 @@ export function usePlaylistVisibility(id: string, isPublic: boolean) {
       ]);
       toast.success(next ? "Playlist ist jetzt öffentlich." : "Playlist ist jetzt privat.");
     } catch (error) {
-      toast.error(`Sichtbarkeit konnte nicht geändert werden: ${message(error)}`);
+      toast.error(`Sichtbarkeit konnte nicht geändert werden: ${userMessage(error)}`);
     } finally {
       running.current = false;
       setPending(false);
@@ -51,7 +50,7 @@ export function usePlaylistCoverUpload(id: string) {
       ]);
       toast.success("Cover aktualisiert.");
     } catch (error) {
-      toast.error(`Cover-Upload fehlgeschlagen: ${message(error)}`);
+      toast.error(`Cover-Upload fehlgeschlagen: ${userMessage(error)}`);
     } finally {
       setUploading(false);
     }

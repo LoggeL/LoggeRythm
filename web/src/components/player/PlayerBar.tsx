@@ -15,12 +15,13 @@ import { useUiModalsStore } from "@/store/uiModals";
 import Tooltip from "@/components/ui/Tooltip";
 import LikeButton from "@/components/LikeButton";
 import EqualizerBars from "@/components/EqualizerBars";
-import NowPlaying from "@/components/now-playing/NowPlaying";
+import PartView from "@/components/Part";
 import TrackContext from "@/components/TrackContext";
 import CacheMarker from "@/components/CacheMarker";
 import ArtistLinks from "@/components/ArtistLinks";
 import CoverPlaceholder from "@/components/CoverPlaceholder";
 import Scrubber, { ProgressLine, rangeFill } from "@/components/player/Scrubber";
+import { nowPlayingPart } from "@/components/shell/parts";
 import { DeviceSelectorTrigger } from "@/components/player/DeviceSelector";
 import { useSleepTimerStatus } from "@/components/player/SleepTimerControl";
 import PictureInPictureButton from "@/components/player/PictureInPictureButton";
@@ -382,7 +383,7 @@ function PlayerErrors() {
   const message = error || preloadError;
   if (!message) return null;
   return (
-    <div role="alert" className="error-panel mx-2 mb-2 py-2 text-xs" title={message}>
+    <div role="alert" data-player-error className="error-panel mx-2 mb-2 py-2 text-xs" title={message}>
       {message}
     </div>
   );
@@ -399,13 +400,13 @@ function DesktopBar({ track, offlineOnly = false }: { track: Track | null; offli
       <div className="seek-edge absolute inset-x-0 top-0 z-10 -translate-y-1/2">
         <Scrubber showTimes={false} disabled={lock.locked} />
       </div>
-      <div className="grid h-[84px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 px-5">
+      <div className="grid h-[84px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-6 px-5 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
         {track ? <TrackSummary track={track} offlineOnly={offlineOnly} /> : <p className="label-mono">Wähle einen Titel zum Abspielen.</p>}
         <div className="flex items-center gap-5">
           <Transport />
           <TimeReadout />
         </div>
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-1 xl:gap-3">
           <PanelToggles offlineOnly={offlineOnly} />
         </div>
       </div>
@@ -510,7 +511,11 @@ export default function PlayerBar({ offlineOnly = false }: { offlineOnly?: boole
   const miniEntered = useCallback(() => setEnterMini(false), []);
   return (
     <>
-      {nowPlayingOpen && track && <NowPlaying onClose={closeNowPlaying} offlineOnly={offlineOnly} />}
+      {nowPlayingOpen && track && (
+        <PartView part={nowPlayingPart} onDismiss={closeNowPlaying}>
+          {(NowPlaying) => <NowPlaying onClose={closeNowPlaying} offlineOnly={offlineOnly} />}
+        </PartView>
+      )}
       <footer aria-label="Musikplayer" className="relative z-20 shrink-0 bg-backdrop">
         <PlayerErrors />
         <DesktopBar track={track} offlineOnly={offlineOnly} />

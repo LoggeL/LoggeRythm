@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
 // genreListener imports "./visualizerScenes" without an extension, like the app's bundler expects.
-const resolver = registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === "./visualizerScenes" && context.parentURL?.endsWith("/genreListener.ts")) {
-      return next(new URL("../src/lib/visualizerScenes.ts", import.meta.url).href, context);
-    }
-    return next(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const scenes = await import("../src/lib/visualizerScenes.ts");
 const { classifyFeatures, createGenreListener, SCENE_REFERENCES } = await import("../src/lib/genreListener.ts");
 resolver.deregister();

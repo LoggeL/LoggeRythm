@@ -6,12 +6,15 @@ import { usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { api } from "@/lib/api";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import { CloseIcon, SavePlaylistIcon, UsersIcon } from "@/components/icons";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import QueueList, { useUpcomingQueue } from "@/components/queue/QueueList";
 import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo";
 
+/** Longer than the panel's closing transition below. */
+const CLOSED_AFTER_MS = 300;
 const DOCK_QUERY = "(min-width: 1280px)";
 function subscribeDock(listener: () => void) {
   const media = window.matchMedia(DOCK_QUERY);
@@ -24,7 +27,8 @@ const serverDockSnapshot = () => false;
 /**
  * Queue panel: docked beside the main panel from 1280px, a slide-over sheet
  * below that. It stays mounted while closed (and `inert`) so opening and
- * closing can animate.
+ * closing can animate. Its list does not: a queue of a thousand songs would
+ * otherwise be rendered again, unseen, on every song change.
  */
 export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: boolean }) {
   const open = usePlayerStore((s) => s.queueOpen);
@@ -53,6 +57,14 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
     return () => window.clearTimeout(t);
   }, []);
 
+  const [listed, setListed] = useState(open);
+  if (open && !listed) setListed(true);
+  useEffect(() => {
+    if (open) return;
+    const t = window.setTimeout(() => setListed(false), CLOSED_AFTER_MS);
+    return () => window.clearTimeout(t);
+  }, [open]);
+
   const startParty = async () => {
     setStartingParty(true);
     try {
@@ -69,7 +81,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
         router.push(`/party/${party.code}`);
       }
     } catch (error) {
-      toast.error(`Jam konnte nicht gestartet werden: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(`Jam konnte nicht gestartet werden: ${userMessage(error)}`);
     } finally {
       setStartingParty(false);
     }
@@ -203,7 +215,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
           </div>
 
           <div className="scroll-area min-h-0 flex-1 overflow-y-auto px-2 pb-[calc(1rem+env(safe-area-inset-bottom))] [scrollbar-gutter:stable]">
-            <QueueList offlineOnly={offlineOnly} onNavigate={!docked ? closeQueue : undefined} />
+            {listed && <QueueList offlineOnly={offlineOnly} onNavigate={!docked ? closeQueue : undefined} />}
           </div>
 
           {clearing.undo && (

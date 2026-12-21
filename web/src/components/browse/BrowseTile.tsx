@@ -51,7 +51,7 @@ export default function BrowseTile({
   icon?: ReactNode;
   tone?: number;
 }) {
-  const className = `group hover-lift relative block h-24 w-full overflow-hidden rounded-[var(--radius-card)] p-3.5 text-left sm:h-32 sm:p-4 ${BROWSE_TONES[tone % BROWSE_TONES.length]}`;
+  const className = `group hover-lift relative flex h-24 w-full flex-col items-start overflow-hidden rounded-[var(--radius-card)] p-3.5 text-left sm:h-32 sm:p-4 ${BROWSE_TONES[tone % BROWSE_TONES.length]}`;
   const content = (
     <>
       <span title={title} className="font-display relative z-10 line-clamp-2 max-w-full text-[17px] font-extrabold leading-tight tracking-[-0.03em] sm:text-xl">

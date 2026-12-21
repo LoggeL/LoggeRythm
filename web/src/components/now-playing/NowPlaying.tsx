@@ -248,7 +248,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
 
       <footer className={styles.deck}>
         {error && (
-          <p role="alert" className={styles.alert}>
+          <p role="alert" data-player-error className={styles.alert}>
             {error}
           </p>
         )}

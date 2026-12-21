@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, karaokeEventsUrl } from "@/lib/api";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import type { KaraokePayloadResponse, KaraokeStatusResponse, Track } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 export interface UseKaraokeResult {
   status: KaraokeStatusResponse | null;
@@ -25,7 +26,7 @@ interface ScopedState<T> {
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
-  if (cause instanceof Error && cause.message.trim()) return cause.message;
+  if (cause instanceof Error && cause.message.trim()) return userMessage(cause);
   return fallback;
 }
 

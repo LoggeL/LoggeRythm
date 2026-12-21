@@ -1,6 +1,7 @@
 import { ApiError, api, streamUrl } from "@/lib/api";
 import { clearOfflineLyricsCache, deleteOfflineLyrics } from "@/lib/offlineLyrics";
 import type { Track } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 const AUDIO_CACHE = "sf-audio";
 const IMG_CACHE = "sf-img";
@@ -137,10 +138,6 @@ export async function legacyPlaylistTracks(id: string, name: string): Promise<Tr
   return tracks;
 }
 
-function detail(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
 function requireCacheStorage() {
   if (typeof caches === "undefined") {
     throw new Error("Dieser Browser unterstützt keine Offline-Downloads.");
@@ -181,7 +178,7 @@ export async function resolveLegacyDownloadEntries(
     if (result.status === "fulfilled") resolved[result.value.id] = result.value.entry;
     else {
       const [id, entry] = legacy[index];
-      failures.push(new Error(`"${entry.name}" (${id}): ${detail(result.reason)}`, { cause: result.reason }));
+      failures.push(new Error(`"${entry.name}" (${id}): ${userMessage(result.reason)}`, { cause: result.reason }));
     }
   });
   if (failures.length > 0) {
@@ -196,14 +193,14 @@ export async function clearOfflineCaches(onAudioRemoved: () => void): Promise<vo
   try {
     await storage.delete(AUDIO_CACHE);
   } catch (cause) {
-    throw new Error(`Offline-Audio konnte nicht entfernt werden: ${detail(cause)}`, { cause });
+    throw new Error(`Offline-Audio konnte nicht entfernt werden: ${userMessage(cause)}`, { cause });
   }
   onAudioRemoved();
   try {
     await storage.delete(IMG_CACHE);
     await clearOfflineLyricsCache();
   } catch (cause) {
-    throw new Error(`Audio-Downloads wurden entfernt; Offline-Cover/Songtexte konnten nicht entfernt werden: ${detail(cause)}`, { cause });
+    throw new Error(`Audio-Downloads wurden entfernt; Offline-Cover/Songtexte konnten nicht entfernt werden: ${userMessage(cause)}`, { cause });
   }
 }
 
@@ -237,7 +234,7 @@ export async function cachePlaylistTracks(
       }
       if (track.cover) await cacheCover(track.cover);
     } catch (cause) {
-      failures.push(new Error(`"${track.title}" (${ids[index]}): ${detail(cause)}`, { cause }));
+      failures.push(new Error(`"${track.title}" (${ids[index]}): ${userMessage(cause)}`, { cause }));
     }
     onProgress(index + 1);
   }
@@ -246,7 +243,7 @@ export async function cachePlaylistTracks(
     try {
       await cacheCover(collectionCover);
     } catch (cause) {
-      failures.push(new Error(`Cover der Sammlung: ${detail(cause)}`, { cause }));
+      failures.push(new Error(`Cover der Sammlung: ${userMessage(cause)}`, { cause }));
     }
   }
   if (failures.length > 0) {
@@ -290,7 +287,7 @@ export async function removePlaylistAudio(
     try {
       if (await audio.delete(streamUrl(track))) deleted.push(track);
     } catch (cause) {
-      failures.push(new Error(`Titel ${track}: ${detail(cause)}`, { cause }));
+      failures.push(new Error(`Titel ${track}: ${userMessage(cause)}`, { cause }));
     }
   }
   if (failures.length > 0) {
@@ -300,7 +297,7 @@ export async function removePlaylistAudio(
       try {
         await audio.put(streamUrl(track), response);
       } catch (cause) {
-        failures.push(new Error(`Titel ${track} konnte nicht wiederhergestellt werden: ${detail(cause)}`, { cause }));
+        failures.push(new Error(`Titel ${track} konnte nicht wiederhergestellt werden: ${userMessage(cause)}`, { cause }));
       }
     }
     throw new AggregateError(failures, `Offline-Playlist "${entry.name}" konnte nicht vollständig entfernt werden: ${failures.map((error) => error.message).join("; ")}`);

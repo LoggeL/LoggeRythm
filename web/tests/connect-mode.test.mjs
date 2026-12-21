@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    if (specifier === "./queuePolicy" && context.parentURL?.endsWith("/store/player.ts")) {
-      return nextResolve(new URL("../src/store/queuePolicy.ts", import.meta.url).href, context);
-    }
-    if (specifier === "./player" && context.parentURL?.endsWith("/store/playerSession.ts")) {
-      return nextResolve(new URL("../src/store/player.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 
 const localMap = new Map();
 const sessionMap = new Map();
@@ -722,8 +709,68 @@ test("remote volume capability blocks remoteBridge setVolume/toggleMute on mobil
   assert.equal(usePlayerStore.getState().muted, false);
 });
 
-test("createCustomServer blocks Next.js lazy duplicate upgrade listener so /api/connect/ws succeeds after a page request", async () => {
+/** Requests a WebSocket upgrade and returns everything received until the server closes. */
+function rawUpgrade(port, path) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => client.destroy(new Error(`Upgrade ${path} was never answered`)), 3000);
+    const client = net.connect({ host: "127.0.0.1", port }, () => {
+      client.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`);
+    });
+    let received = "";
+    client.on("data", (chunk) => { received += chunk; });
+    client.on("error", reject);
+    client.on("close", () => { clearTimeout(timer); resolve(received); });
+  });
+}
+
+/** An API that starts an answer and then behaves as `finish(res)` says, behind the real proxy. */
+async function brokenApi(t, finish) {
+  const api = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.write('[{"id":1},', () => finish(res, req));
+  });
+  await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
+  const origin = new URL(`http://127.0.0.1:${api.address().port}`);
+  const proxy = http.createServer((req, res) => proxyApiHttp(req, res, origin));
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    for (const server of [proxy, api]) {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+  return `http://127.0.0.1:${proxy.address().port}/api/me/likes`;
+}
+
+test("an API answer that breaks off reaches the browser as a failure, not as a complete or endless one", { timeout: 5000 }, async (t) => {
+  const logged = Promise.withResolvers();
+  const log = t.mock.method(console, "error", () => logged.resolve());
+  const url = await brokenApi(t, (res) => res.destroy());
+  const response = await fetch(url);
+  assert.equal(response.status, 200);
+  await assert.rejects(response.text(), TypeError);
+  await logged.promise; // the client can see the reset before the server reports it
+  assert.equal(log.mock.callCount(), 1);
+  assert.match(log.mock.calls[0].arguments[0], /API answer broke off \(GET \/api\/me\/likes\): /);
+});
+
+test("a browser that leaves ends the API request without an error report", { timeout: 5000 }, async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  const ended = Promise.withResolvers();
+  const url = await brokenApi(t, (res) => res.on("close", ended.resolve));
+  const abort = new AbortController();
+  const response = await fetch(url, { signal: abort.signal });
+  await response.body.getReader().read();
+  abort.abort();
+  await ended.promise;
+  await new Promise(setImmediate);
+  assert.equal(log.mock.callCount(), 0);
+});
+
+test("Next answers its own upgrades and never sees /api/connect/ws, before and after its first page request", async (t) => {
   const { createHash } = await import("node:crypto");
+  const { EventEmitter } = await import("node:events");
+  const { default: next } = await import("next");
   const sockets = new Set();
 
   // Upstream API on a non-8000 ephemeral port performing a real RFC 6455 WS handshake + welcome JSON frame.
@@ -752,34 +799,38 @@ test("createCustomServer blocks Next.js lazy duplicate upgrade listener so /api/
   assert.notEqual(upstreamPort, 8000);
   const upstreamOrigin = resolveApiOrigin({ LR_API_PROXY: `http://127.0.0.1:${upstreamPort}/api/:path*` });
 
-  let nextUpgradeCalls = 0;
-  let duplicateUpgradeCalls = 0;
-  const server = createCustomServer({
-    upstream: upstreamOrigin,
-    handleRequest: (req, res) => {
-      // Simulate Next.js 16's lazy `setupWebSocketHandler`: attaches a second `upgrade` listener on first page GET.
-      req.socket.server.on("upgrade", () => {
-        duplicateUpgradeCalls += 1;
-      });
+  // Next's real custom-server wrapper, with its prepared handlers replaced: the
+  // registration under test is Next's own and may change with an update.
+  const nextUpgrades = new EventEmitter();
+  const app = next({ dev: false, httpServer: nextUpgrades });
+  const nextUpgradeUrls = [];
+  app.init = {
+    requestHandler: async (_req, res) => {
       res.writeHead(200, { "Content-Type": "text/html", Connection: "close" });
       res.end("<html>ok</html>");
     },
-    handleUpgrade: (_req, socket) => {
-      nextUpgradeCalls += 1;
-      socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
-      socket.end();
+    upgradeHandler: async (req, socket) => {
+      nextUpgradeUrls.push(req.url);
+      socket.end("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
     },
-  });
+  };
+  const server = createCustomServer({ upstream: upstreamOrigin, handleRequest: app.getRequestHandler(), nextUpgrades });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const serverPort = server.address().port;
 
   try {
-    // 1. First page request tries to register a second upgrade listener (like Next.js 16 does).
+    // Before any page request Next has no listener: answered, not left hanging.
+    const log = t.mock.method(console, "error", () => {});
+    assert.match(await rawUpgrade(serverPort, "/_next/hmr?id=0"), /^HTTP\/1\.1 503 /);
+    assert.match(log.mock.calls[0].arguments[0], /No upgrade listener yet for \/_next\/hmr\?id=0/);
+
+    // 1. The first page request makes Next register its upgrade listener.
     const pageRes = await fetch(`http://127.0.0.1:${serverPort}/playlist/1`, {
       headers: { Connection: "close" },
     });
     assert.equal(pageRes.status, 200);
     assert.equal(server.listenerCount("upgrade"), 1);
+    assert.equal(nextUpgrades.listenerCount("upgrade"), 1);
 
     // 2. Subsequent WS /api/connect/ws receives a single clean 101 + welcome JSON frame with Cookie preserved.
     const wsBytes = await new Promise((resolve, reject) => {
@@ -825,29 +876,11 @@ test("createCustomServer blocks Next.js lazy duplicate upgrade listener so /api/
     const payloadLen = wsBytes[sep + 5] & 0x7f;
     const payload = JSON.parse(wsBytes.subarray(sep + 6, sep + 6 + payloadLen).toString("utf8"));
     assert.deepEqual(payload, { type: "welcome", self_device_id: "web-1", cookie: "sf_session=real-cookie" });
-    assert.equal(duplicateUpgradeCalls, 0);
-    assert.equal(nextUpgradeCalls, 0);
+    assert.deepEqual(nextUpgradeUrls, []);
 
-    // 3. Non-API upgrade (e.g. HMR) routes to Next's handleUpgrade exactly once.
-    await new Promise((resolve, reject) => {
-      const client = net.connect({ host: "127.0.0.1", port: serverPort }, () => {
-        client.write(
-          "GET /_next/webpack-hmr HTTP/1.1\r\n" +
-            `Host: 127.0.0.1:${serverPort}\r\n` +
-            "Upgrade: websocket\r\n" +
-            "Connection: Upgrade\r\n\r\n",
-        );
-      });
-      client.resume();
-      client.on("end", () => {
-        client.destroy();
-        resolve();
-      });
-      client.on("close", resolve);
-      client.on("error", reject);
-    });
-    assert.equal(nextUpgradeCalls, 1);
-    assert.equal(duplicateUpgradeCalls, 0);
+    // 3. A hot-reload connection reaches the listener Next registered, once.
+    assert.match(await rawUpgrade(serverPort, "/_next/hmr?id=1"), /^HTTP\/1\.1 101 /);
+    assert.deepEqual(nextUpgradeUrls, ["/_next/hmr?id=1"]);
   } finally {
     for (const sock of sockets) sock.destroy();
     server.closeAllConnections();
@@ -910,7 +943,7 @@ test("the output banner keeps the disconnected target visible, protects transfer
 test("multiple DeviceSelectorTrigger instances never duplicate dialogs — only single DeviceSelectorHost renders popover", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { compileSource, moduleUrl } = await import("./support/compile.mjs");
+  const { compileInto, compileSource, moduleUrl } = await import("./support/compile.mjs");
 
   const iconsStub = moduleUrl(`
     export function DevicesIcon() { return null; }
@@ -960,28 +993,26 @@ test("multiple DeviceSelectorTrigger instances never duplicate dialogs — only 
       export function activeRemoteDevice(s) { return isControllingRemoteDevice(s) ? s.devices.find((d) => d.device_id === s.activeDeviceId) ?? null : null; }
       export function shouldShowPlayerBarDeviceSelector(s, partyActive) { return partyActive || s.devices.length > 1 || isControllingRemoteDevice(s); }
     `);
-    const deviceSelectorUrl = await compileSource(
-      "src/components/player/DeviceSelector.tsx",
-      {
-        react: import.meta.resolve("react"),
-        "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
-        "react-dom": moduleUrl("export function createPortal(children) { return children; }"),
-        "next/navigation": moduleUrl("export function useRouter() { return { push() {} }; }"),
-        "@tanstack/react-query": moduleUrl("export function useQueryClient() { return {}; }"),
-        "@/lib/api": moduleUrl("export const api = {};"),
-        "@/lib/partyExit": moduleUrl("export async function exitPartySession() {}"),
-        "@/hooks/useDialogFocus": moduleUrl("export function useDialogFocus() {}"),
-        "@/components/ConfirmDialog": nullStub,
-        "@/components/EqualizerBars": nullStub,
-        "@/components/icons": iconsStub,
-        "@/store/connect": connectStub,
-        "@/store/party": moduleUrl("export const usePartyStore = (s) => s({ active: false, code: null, name: '', isHost: false, members: [] });"),
-        "@/store/player": moduleUrl("export const usePlayerStore = (s) => s({ isPlaying: true });"),
-        "@/store/toast": moduleUrl("export const toast = { info() {}, error() {}, success() {} };"),
-      },
-      "device-selector",
-    );
-    const { DeviceSelectorTrigger, DeviceSelectorHost } = await import(deviceSelectorUrl);
+    const stubs = {
+      react: import.meta.resolve("react"),
+      "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
+      "react-dom": moduleUrl("export function createPortal(children) { return children; }"),
+      "next/navigation": moduleUrl("export function useRouter() { return { push() {} }; }"),
+      "@tanstack/react-query": moduleUrl("export function useQueryClient() { return {}; }"),
+      "@/lib/api": moduleUrl("export const api = {};"),
+      "@/lib/partyExit": moduleUrl("export async function exitPartySession() {}"),
+      "@/hooks/useDialogFocus": moduleUrl("export function useDialogFocus() {}"),
+      "@/components/ConfirmDialog": nullStub,
+      "@/components/EqualizerBars": nullStub,
+      "@/components/icons": iconsStub,
+      "@/store/connect": connectStub,
+      "@/store/party": moduleUrl("export const usePartyStore = (s) => s({ active: false, code: null, name: '', isHost: false, members: [] });"),
+      "@/store/player": moduleUrl("export const usePlayerStore = (s) => s({ isPlaying: true });"),
+      "@/store/toast": moduleUrl("export const toast = { info() {}, error() {}, success() {} };"),
+    };
+    await compileInto(stubs, [["@/components/ui/Switch", "src/components/ui/Switch.tsx"], ["@/components/player/DeviceSelector", "src/components/player/DeviceSelector.tsx"]], "device-selector");
+    const { DeviceSelectorTrigger } = await import(stubs["@/components/player/DeviceSelector"]);
+    const { DeviceSelectorHost } = await import(await compileSource("src/components/player/DeviceSelectorPopover.tsx", stubs, "device-selector"));
 
     // Simulate DesktopBar + MiniPlayer + NowPlaying all mounting triggers alongside ONE DeviceSelectorHost.
     const html = renderToStaticMarkup(

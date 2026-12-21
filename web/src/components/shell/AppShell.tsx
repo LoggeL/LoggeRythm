@@ -11,17 +11,12 @@ import MobileNav from "@/components/shell/MobileNav";
 import PlayerBar from "@/components/player/PlayerBar";
 import PlaybackEngine from "@/components/player/PlaybackEngine";
 import ConnectEngine from "@/components/player/ConnectEngine";
-import { DeviceSelectorHost } from "@/components/player/DeviceSelector";
 import { SleepTimerHost } from "@/components/player/SleepTimerControl";
-import { AudioEffectsHost } from "@/components/player/AudioEffectsControl";
 import PartySessionManager from "@/components/party/PartySessionManager";
 import Toaster from "@/components/Toast";
 import PwaBanner from "@/components/PwaBanner";
 import QueueSidebar from "@/components/QueueSidebar";
-import CommandPalette from "@/components/CommandPalette";
-import AddToPlaylistModal from "@/components/AddToPlaylistModal";
-import SaveAsPlaylistModal from "@/components/SaveAsPlaylistModal";
-import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
+import { PlayerOverlays, WorkspaceOverlays } from "@/components/shell/Overlays";
 import Lyrics from "@/components/Lyrics";
 import Logo, { Wordmark } from "@/components/Logo";
 import { AuthShell } from "@/components/AuthCard";
@@ -36,6 +31,7 @@ import { KaraokeQueueWatcher } from "@/hooks/useKaraokeQueueSync";
 import { useAmbientColor } from "@/hooks/useAmbientColor";
 import { SearchProvider } from "@/hooks/useSearchNavigation";
 import { PageTransition, usePageMotion, useTraversalMorph } from "@/components/motion/Morph";
+import { userMessage } from "@/lib/userMessage";
 
 function SplashScreen() {
   return (
@@ -162,8 +158,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
       <PlaybackEngine offlineOnly />
       <PlayerBar offlineOnly />
       <SleepTimerHost />
-      <AudioEffectsHost />
-      <KeyboardShortcutsModal />
+      <PlayerOverlays />
       <Toaster />
     </div>
   );
@@ -208,13 +203,9 @@ function Workspace({ children }: { children: React.ReactNode }) {
           <ConnectEngine />
           <PlayerBar />
           <MobileNav />
-          <CommandPalette />
-          <AddToPlaylistModal />
-          <SaveAsPlaylistModal />
-          <DeviceSelectorHost />
+          <WorkspaceOverlays />
           <SleepTimerHost />
-          <AudioEffectsHost />
-          <KeyboardShortcutsModal />
+          <PlayerOverlays />
           <Toaster />
           <ImportJobWatcher />
           <KaraokeQueueWatcher />
@@ -278,7 +269,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     }
     return (
       <SessionError
-        message={isError ? error.message : "Die Anmeldung wartet auf eine Internetverbindung."}
+        message={isError ? userMessage(error) : "Die Anmeldung wartet auf eine Internetverbindung."}
         offlineError={offline.offlineError}
         retrying={isFetching}
         canOpenOffline={offline.available}

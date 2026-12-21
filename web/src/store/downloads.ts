@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
+import { userMessage } from "@/lib/userMessage";
 
 const AUDIO_CACHE = "sf-audio";
 // Stream URLs look like `.../tracks/{id}/stream` — pull the id back out.
@@ -92,7 +93,7 @@ export const useDownloadedTracks = create<DownloadedState>((set) => ({
         }
         set({ serverIds: new Set(ids.map(String)), serverLoaded: true });
       } catch (cause) {
-        const serverError = new Error(`Server-Cache konnte nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+        const serverError = new Error(`Server-Cache konnte nicht geladen werden: ${userMessage(cause)}`, { cause });
         set({ serverError });
         throw serverError;
       }

@@ -26,6 +26,7 @@ const moduleUrl = (source) =>
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const reactUrl = import.meta.resolve("react");
 const stubs = {
+  "@/components/ui/useActiveTabScroll": moduleUrl("export function useActiveTabScroll() { return () => {}; }"),
   react: reactUrl,
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "next/link": moduleUrl(
@@ -212,7 +213,7 @@ test("failed likes and follows never appear as successful empty collections", ()
   fixture.likes = failure("Likes: HTTP 503");
   let html = screen("tab=liked");
   assert.match(html, /Likes: HTTP 503/);
-  assert.doesNotMatch(html, /Du hast noch keine Titel geliked/);
+  assert.doesNotMatch(html, /Du hast noch keine Lieblingssongs/);
   fixture.following = failure("Künstler: HTTP 502");
   html = screen("tab=following");
   assert.match(html, /Künstler: HTTP 502/);
@@ -227,7 +228,7 @@ test("an account refresh failure stays visible without hiding cached library con
   };
   const html = screen("tab=liked");
   assert.match(html, /Profilaktualisierung: HTTP 503/);
-  assert.match(html, /Du hast noch keine Titel geliked/);
+  assert.match(html, /Du hast noch keine Lieblingssongs/);
   assert.doesNotMatch(html, /href="\/login"/);
 });
 
@@ -296,7 +297,7 @@ test("the library exposes playlist creation on every screen including mobile", (
   ]) {
     assert.match(
       screen(`tab=${tab}`),
-      /<button[^>]*>Playlist erstellen<\/button>/,
+      /<button[^>]*aria-label="Playlist erstellen"/,
     );
   }
 });
@@ -329,7 +330,7 @@ test("playlists form a grid with the liked-songs tile, covers and a create tile"
   const html = screen();
   assert.match(html, /1 Playlist</);
   assert.match(html, /<a[^>]*href="\/playlist\/road"[^>]*>[\s\S]*?<img src="road.jpg"/);
-  assert.match(html, /<a[^>]*href="\/library\?tab=liked"[^>]*>.*?Gelikte Titel/);
+  assert.match(html, /<a[^>]*href="\/library\?tab=liked"[^>]*>.*?Lieblingssongs/);
   assert.match(html, /Neue Playlist/);
   assert.doesNotMatch(html, /Playlists filtern/);
   fixture.playlists = success([]);
@@ -393,13 +394,13 @@ test("liked songs offer play-all and shuffle, and long lists add a filter and so
   reset();
   fixture.likes = success(songs(3));
   let html = screen("tab=liked");
-  assert.match(html, /<button[^>]*class="play-fab[^"]*"[^>]*aria-label="Gelikte Titel abspielen"/);
-  assert.match(html, /aria-label="Gelikte Titel zufällig abspielen"/);
+  assert.match(html, /<button[^>]*class="play-fab[^"]*"[^>]*aria-label="Lieblingssongs abspielen"/);
+  assert.match(html, /aria-label="Lieblingssongs zufällig abspielen"/);
   assert.equal(html.match(/data-track=/g).length, 3);
-  assert.doesNotMatch(html, /In gelikten Titeln suchen/);
+  assert.doesNotMatch(html, /In Lieblingssongs suchen/);
   fixture.likes = success(songs(11));
   html = screen("tab=liked");
-  assert.match(html, /aria-label="In gelikten Titeln suchen"/);
+  assert.match(html, /aria-label="In Lieblingssongs suchen"/);
   assert.match(html, /aria-label="Titel sortieren"/);
   fixture.likes = success([]);
   assert.doesNotMatch(screen("tab=liked"), /class="play-fab/);

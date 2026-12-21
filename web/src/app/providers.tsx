@@ -12,6 +12,7 @@ import {
   QUERY_CACHE_MAX_AGE,
 } from "@/lib/queryPersistence";
 import { shouldRetryQuery } from "@/lib/rateLimit";
+import { toast } from "@/store/toast";
 
 const STALE_TIME_BY_ROOT: Record<(typeof PERSISTED_QUERY_ROOTS)[number], number> = {
   "home-shelf": 60 * 60_000,
@@ -55,6 +56,11 @@ function createQueryClient() {
   return client;
 }
 
+function reportFullStorage(error: Error) {
+  console.error("[cache] browser storage is full", error);
+  toast.error("Der Browser-Speicher ist voll. Zwischengespeicherte Seiten wurden entfernt und laden beim nächsten Start neu.");
+}
+
 export default function Providers({
   children,
 }: {
@@ -63,7 +69,7 @@ export default function Providers({
   const [cacheError, setCacheError] = useState<Error | null>(null);
   const [client] = useState(createQueryClient);
   const [persister] = useState(() =>
-    createBrowserQueryPersister(setCacheError),
+    createBrowserQueryPersister(setCacheError, reportFullStorage),
   );
 
   if (cacheError) throw cacheError;

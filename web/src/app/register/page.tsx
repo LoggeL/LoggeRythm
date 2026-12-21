@@ -16,6 +16,7 @@ import { buildAuthHref, sanitizeNextPath } from "@/lib/authRedirect";
 import { googleOAuthErrorMessage } from "@/lib/googleAuth";
 import { passkeyErrorMessage, signUpWithPasskey } from "@/lib/passkeys";
 import { shouldRemoveQueryForUserChange } from "@/lib/queryPersistence";
+import { userMessage } from "@/lib/userMessage";
 
 const PASSWORD_MIN = 8;
 type FieldErrors = { displayName: string | null; email: string | null; password: string | null };
@@ -72,7 +73,7 @@ function RegisterForm() {
       qc.setQueryData(["me"], user);
       router.push(nextPath ?? "/");
     } catch (err) {
-      setError(method === "passkey" ? passkeyErrorMessage(err) : err instanceof Error ? err.message : String(err));
+      setError(method === "passkey" ? passkeyErrorMessage(err) : userMessage(err));
     } finally {
       inFlight.current = false;
       setLoading(false);

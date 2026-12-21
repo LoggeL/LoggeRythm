@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadTemplates } from "@/hooks/useDownloadTemplates";
 import { downloadChoices } from "@/lib/downloadTemplates";
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * Download links for every template of the signed-in user. Until the list has
@@ -27,7 +28,7 @@ export function useDownloadMenuItems(
   }));
   if (error) {
     items.push({
-      label: `Download-Vorlagen nicht geladen: ${error.message}`,
+      label: `Download-Vorlagen nicht geladen: ${userMessage(error)}`,
       disabled: true,
       onClick: () => undefined,
     });

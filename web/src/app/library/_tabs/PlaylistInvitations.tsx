@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useLibrary";
 import { invitationUserName } from "@/lib/playlistPermissions";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import Avatar from "@/components/Avatar";
 import Cover from "@/components/ui/Cover";
@@ -157,13 +158,13 @@ export default function PlaylistInvitations() {
       </ul>
       {accept.isError && (
         <p role="alert" className="error-panel mt-3">
-          Einladung konnte nicht angenommen werden: {accept.error.message}
+          Einladung konnte nicht angenommen werden: {userMessage(accept.error)}
         </p>
       )}
       {decline.isError && (
         <p role="alert" className="error-panel mt-3">
           Einladung zu „{decline.variables?.playlistName}“ konnte nicht abgelehnt werden:{" "}
-          {decline.error.message}
+          {userMessage(decline.error)}
         </p>
       )}
     </section>

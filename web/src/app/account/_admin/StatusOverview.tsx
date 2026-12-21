@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { SystemStatus } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 import { ContentIcon, DiskIcon, ExternalLinkIcon, KeyIcon, PlugIcon, RefreshIcon, ServerIcon, UsersIcon } from "./statusIcons";
 import { buildAdminSectionHref } from "./sections";
 import { DeezerArlForm } from "./DeezerArlForm";
@@ -134,7 +135,7 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
           <Row label="Audioqualität">{status.deezer.quality}</Row>
           {deezerCheck.error && (
             <p role="alert" className="error-panel mt-3 [overflow-wrap:anywhere]">
-              Die Prüfung ist fehlgeschlagen. {deezerCheck.error.message}
+              Die Prüfung ist fehlgeschlagen. {userMessage(deezerCheck.error)}
             </p>
           )}
           {status.deezer.arl_ok === false && (
@@ -224,7 +225,7 @@ export function StatusBody({ status, deezerCheck }: { status: SystemStatus; deez
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-hairline pt-2">
             <span className="text-sm text-muted">
               {status.storage.retention_days > 0
-                ? `Automatische Löschung nach ${status.storage.retention_days} inaktiven Tagen, außer gelikten Titeln und Titeln in Playlists`
+                ? `Automatische Löschung nach ${status.storage.retention_days} inaktiven Tagen, außer Lieblingssongs und Titeln in Playlists`
                 : "Keine automatische Löschung"}
             </span>
             <Link href={buildAdminSectionHref("storage")} className={linkClass}>

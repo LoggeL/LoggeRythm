@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import { useSaveAsPlaylistStore } from "@/store/saveAsPlaylist";
 import { toast } from "@/store/toast";
 import Modal from "@/components/Modal";
@@ -58,7 +59,7 @@ export default function SaveAsPlaylistModal() {
       close();
       router.push(playlistPath(playlist));
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
+      const detail = userMessage(cause);
       setError(`Playlist konnte nicht gespeichert werden: ${detail}`);
     } finally {
       setSaving(false);

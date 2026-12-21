@@ -6,10 +6,7 @@ import { api } from "@/lib/api";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import type { PlaybackSettings } from "@/types";
-
-function detailMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { userMessage } from "@/lib/userMessage";
 
 /**
  * Persists the account's Auto-Radio preference (`PATCH /api/me/settings`) and
@@ -30,7 +27,7 @@ export function useToggleAutoRadio() {
       );
     },
     onError: (err) => {
-      toast.error(`Auto-Radio konnte nicht geändert werden: ${detailMessage(err)}`);
+      toast.error(`Auto-Radio konnte nicht geändert werden: ${userMessage(err)}`);
     },
   });
 }

@@ -10,7 +10,8 @@ async function studio(t) {
     outputLatency: 0.1,
     destination: {},
     createGain: () => ({ connect() {}, disconnect() {}, gain: { setTargetAtTime() {} } }),
-    decodeAudioData: async (bytes) => ({ duration: new Uint8Array(bytes)[0] }),
+    decoded: [],
+    decodeAudioData: async (bytes) => { ctx.decoded.push(bytes); return { duration: new Uint8Array(bytes)[0] }; },
     createBufferSource() {
       const source = {
         stopped: false,
@@ -23,7 +24,7 @@ async function studio(t) {
       sources.push(source);
       return source;
     },
-    close() { this.state = "closed"; },
+    async close() { this.state = "closed"; },
   };
   const oldWindow = globalThis.window;
   globalThis.window = { AudioContext: function () { return ctx; } };
@@ -103,7 +104,7 @@ test("reject invalid ranges without changing playback and forget the range on re
     assert.throws(() => engine.setPlaybackRange({ start, end }), /Ungültiger Übungsabschnitt/);
   }
   await engine.play();
-  assert.throws(() => engine.setPlaybackRange(null), /pausierten/);
+  assert.throws(() => engine.setPlaybackRange(null), /geladen und pausiert/);
   assert.deepEqual(sources.at(-1).args.slice(1), [2, 2]);
   await engine.load("instrumental", "vocals");
   await engine.play();
@@ -111,7 +112,7 @@ test("reject invalid ranges without changing playback and forget the range on re
   engine.pause();
   engine.setPlaybackRange({ start: 1, end: 2 });
   engine.unload();
-  assert.throws(() => engine.setPlaybackRange({ start: 1, end: 2 }), /geladenen/);
+  assert.throws(() => engine.setPlaybackRange({ start: 1, end: 2 }), /geladen und pausiert/);
   engine.seek(5);
   assert.equal(engine.getCurrentTime(), 5);
 });
@@ -158,8 +159,56 @@ test("a rejected second source cannot leave the instrumental playing alone", asy
     if (sources.length === 2) source.start = () => { throw new Error("vocals failed"); };
     return source;
   };
-  await assert.rejects(engine.play(), /nicht synchron gestartet/);
+  await assert.rejects(engine.play(), /nicht gemeinsam gestartet/);
   assert.equal(sources[0].stopped, true);
   assert.ok(sources.every((s) => s.disconnected));
   assert.equal(engine.getState().playing, false);
+});
+
+test("the downloaded stems are decoded without copying them, and a context that cannot close is reported", async (t) => {
+  const downloaded = [];
+  const read = Response.prototype.arrayBuffer;
+  t.mock.method(Response.prototype, "arrayBuffer", async function () {
+    const bytes = await read.call(this);
+    downloaded.push(bytes);
+    return bytes;
+  });
+  const log = t.mock.method(console, "error", () => {});
+  const { ctx, engine } = await studio(t);
+  assert.equal(ctx.decoded.length, 2);
+  assert.ok(ctx.decoded.every((bytes) => downloaded.includes(bytes)), "both decodes read the download itself");
+  const cause = new Error("device lost");
+  ctx.close = async () => { throw cause; };
+  engine.dispose();
+  await new Promise(setImmediate);
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [["[karaoke] failed to close AudioContext", cause]]);
+});
+
+test("a track that cannot be loaded is named for the listener, while status and body go to the log", async (t) => {
+  const { engine, ctx } = await studio(t);
+  const log = t.mock.method(console, "error", () => {});
+  const good = () => new Response(Uint8Array.of(60));
+  const failing = (answer) => async (url) => (url === "vocals" ? answer() : good());
+  const cases = [
+    [() => Response.json({ detail: "Der Song wird gerade neu berechnet." }, { status: 409 }), "Die Gesangsspur konnte nicht geladen werden: Der Song wird gerade neu berechnet."],
+    [() => new Response("<html>Bad gateway</html>", { status: 502 }), "Die Gesangsspur konnte nicht geladen werden: Der Server meldet Fehler 502."],
+    [() => { throw new TypeError("Failed to fetch"); }, "Die Gesangsspur konnte nicht geladen werden: Die Verbindung zum Server ist abgebrochen."],
+    [() => new Response(new Uint8Array()), "Die Gesangsspur konnte nicht geladen werden: Die Datei ist leer."],
+  ];
+  for (const [answer, message] of cases) {
+    globalThis.fetch.mock.mockImplementation(failing(answer));
+    await assert.rejects(engine.load("instrumental", "vocals"), { message });
+    assert.equal(engine.getState().error, message);
+  }
+  const logged = log.mock.calls.map(({ arguments: args }) => args.map(String).join(" ")).join("\n");
+  assert.match(logged, /HTTP 502 vocals <html>Bad gateway/);
+
+  globalThis.fetch.mock.mockImplementation(async () => good());
+  const cause = new DOMException("Unable to decode audio data", "EncodingError");
+  ctx.decodeAudioData = async () => { throw cause; };
+  await assert.rejects(engine.load("instrumental", "vocals"), (error) => {
+    assert.match(error.message, /^Die Instrumentalspur ist beschädigt/);
+    assert.equal(error.cause.cause, cause);
+    return true;
+  });
 });

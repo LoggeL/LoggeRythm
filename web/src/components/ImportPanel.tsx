@@ -9,6 +9,7 @@ import { playlistPath } from "@/lib/slugs";
 import { usePlayerStore } from "@/store/player";
 import { useCreatePlaylist, usePlaylists } from "@/hooks/useLibrary";
 import { canEditPlaylistTracks } from "@/lib/playlistPermissions";
+import { userMessage } from "@/lib/userMessage";
 import {
   IMPORT_JOBS_KEY,
   importJobSummary,
@@ -50,7 +51,7 @@ type SaveOperations = {
 };
 
 function errorDetail(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+  return userMessage(error);
 }
 
 function assertValidResult(result: ResolveResult) {

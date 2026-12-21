@@ -32,6 +32,7 @@ import {
   userDisplayName,
 } from "@/lib/adminUsage";
 import { formatTime } from "@/lib/format";
+import { userMessage } from "@/lib/userMessage";
 import type {
   AdminConnectDevice,
   AdminUsageRange,
@@ -575,7 +576,7 @@ export default function UserUsageDrawer({
                   {data ? "Details veraltet" : "Fehler"}
                 </p>
                 <p className="mt-1 [overflow-wrap:anywhere]">
-                  Benutzerdetails konnten nicht geladen werden: {error.message}
+                  Benutzerdetails konnten nicht geladen werden: {userMessage(error)}
                 </p>
               </div>
               <button

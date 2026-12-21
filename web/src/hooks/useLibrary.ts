@@ -1,8 +1,8 @@
 "use client";
 
+import { useMemo, useSyncExternalStore } from "react";
 import {
   keepPreviousData,
-  useIsMutating,
   useQuery,
   useMutation,
   useQueryClient,
@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { usePlaylistFoldersKey } from "@/hooks/usePlaylistFolders";
 import { api } from "@/lib/api";
+import { LIKE_MUTATION_ROOT, pendingLikes } from "@/lib/pendingLikes";
 import { withoutPlaylist } from "@/lib/playlistFolders";
 import {
   findLikedTrack,
@@ -17,6 +18,7 @@ import {
   isSameRecording,
   trackLikeIdentityKey,
 } from "@/lib/trackIdentity";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import type {
   Track,
@@ -53,37 +55,27 @@ export function useLikedTrack(track: Track, enabled = true): Track | undefined {
   return findLikedTrack(getLikedTrackIndex(data), track);
 }
 
-function toggleLikeMutationKey(trackOrId: Track | Track["id"]) {
-  return ["toggle-like", trackLikeIdentityKey(trackOrId)] as const;
+export function useLikePending(trackOrId: Track | Track["id"]): boolean {
+  const likes = pendingLikes(useQueryClient().getMutationCache());
+  const identity = trackLikeIdentityKey(trackOrId);
+  return useSyncExternalStore(likes.subscribe, () => likes.has(identity), () => false);
 }
 
-export function useLikePending(trackOrId: Track | Track["id"]) {
-  return (
-    useIsMutating({
-      mutationKey: toggleLikeMutationKey(trackOrId),
-      exact: true,
-    }) > 0
-  );
+interface ToggleLike {
+  track: Track;
+  liked: boolean;
+  matchedLikeId?: Track["id"];
 }
 
-export function useToggleLike(trackOrId: Track | Track["id"]) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationKey: toggleLikeMutationKey(trackOrId),
-    mutationFn: async ({
-      track,
-      liked,
-      matchedLikeId,
-    }: {
-      track: Track;
-      liked: boolean;
-      matchedLikeId?: Track["id"];
-    }) => {
+function toggleLikeOptions(qc: QueryClient, identity: string) {
+  return {
+    mutationKey: [LIKE_MUTATION_ROOT, identity] as const,
+    mutationFn: async ({ track, liked, matchedLikeId }: ToggleLike) => {
       if (liked) await api.unlike(String(matchedLikeId ?? track.id));
       else await api.like(track);
       return { track, liked };
     },
-    onMutate: async ({ track, liked }) => {
+    onMutate: async ({ track, liked }: ToggleLike) => {
       await qc.cancelQueries({ queryKey: ["likes"] });
       const prev = qc.getQueryData<Track[]>(["likes"]);
       qc.setQueryData<Track[]>(["likes"], (old = []) =>
@@ -93,14 +85,23 @@ export function useToggleLike(trackOrId: Track | Track["id"]) {
       );
       return { prev };
     },
-    onError: (_err, _vars, ctx) => {
+    onError: (error: Error, { liked }: ToggleLike, ctx: { prev: Track[] | undefined } | undefined) => {
       if (ctx?.prev) qc.setQueryData(["likes"], ctx.prev);
-      toast.error("Aktion fehlgeschlagen.");
+      toast.error(`${liked ? "Like konnte nicht entfernt werden" : "Like konnte nicht gespeichert werden"}: ${userMessage(error)}`);
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["likes"] });
     },
-  });
+  };
+}
+
+export function useToggleLike(trackOrId: Track | Track["id"]) {
+  const qc = useQueryClient();
+  const identity = trackLikeIdentityKey(trackOrId);
+  // Stable options: a list renders one of these per row, and changed options
+  // are broadcast to every subscriber of the mutation cache.
+  const options = useMemo(() => toggleLikeOptions(qc, identity), [qc, identity]);
+  return useMutation(options);
 }
 
 export function usePlaylists(enabled = true) {
@@ -121,10 +122,6 @@ export function usePlaylist(id: string) {
   });
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function useCreatePlaylist() {
   const qc = useQueryClient();
   return useMutation({
@@ -141,7 +138,7 @@ export function useCreatePlaylist() {
       qc.invalidateQueries({ queryKey: ["playlists"] });
       toast.success("Playlist erstellt.");
     },
-    onError: (err) => toast.error(`Playlist konnte nicht erstellt werden: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Playlist konnte nicht erstellt werden: ${userMessage(err)}`),
   });
 }
 
@@ -160,7 +157,7 @@ export function useUpdatePlaylist() {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
       toast.success("Playlist aktualisiert.");
     },
-    onError: (err) => toast.error(`Aktualisierung fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Aktualisierung fehlgeschlagen: ${userMessage(err)}`),
   });
 }
 
@@ -187,7 +184,7 @@ export function useDeletePlaylist() {
       qc.invalidateQueries({ queryKey: ["public-playlists"] });
       toast.success("Playlist gelöscht.");
     },
-    onError: (err) => toast.error(`Löschen fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Löschen fehlgeschlagen: ${userMessage(err)}`),
   });
 }
 
@@ -210,7 +207,7 @@ export function useAddToPlaylist() {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
       qc.invalidateQueries({ queryKey: ["playlists"] });
     },
-    onError: (err) => toast.error(`Zur Playlist hinzufügen fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Zur Playlist hinzufügen fehlgeschlagen: ${userMessage(err)}`),
   });
 }
 
@@ -251,7 +248,7 @@ export function useRemoveFromPlaylist() {
     }),
     onError: (err, _vars, rollback) => {
       rollback?.();
-      toast.error(`Entfernen fehlgeschlagen: ${errorMessage(err)}`);
+      toast.error(`Entfernen fehlgeschlagen: ${userMessage(err)}`);
     },
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
@@ -278,7 +275,7 @@ export function useReorderPlaylist() {
     }),
     onError: (err, _vars, rollback) => {
       rollback?.();
-      toast.error(`Sortieren fehlgeschlagen: ${errorMessage(err)}`);
+      toast.error(`Sortieren fehlgeschlagen: ${userMessage(err)}`);
     },
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: ["playlist", vars.id] });
@@ -306,7 +303,7 @@ export function useSetPlaylistCollaborative(id: string) {
     },
     onError: (err) =>
       toast.error(
-        `Gemeinsame Bearbeitung konnte nicht geändert werden: ${errorMessage(err)}`,
+        `Gemeinsame Bearbeitung konnte nicht geändert werden: ${userMessage(err)}`,
       ),
   });
 }
@@ -376,7 +373,7 @@ export function useRemovePlaylistCollaborator(id: string) {
       );
     },
     onError: (err) =>
-      toast.error(`Entfernen fehlgeschlagen: ${errorMessage(err)}`),
+      toast.error(`Entfernen fehlgeschlagen: ${userMessage(err)}`),
   });
 }
 
@@ -393,7 +390,7 @@ export function useLeavePlaylist() {
       toast.success("Playlist verlassen.");
     },
     onError: (err) =>
-      toast.error(`Playlist konnte nicht verlassen werden: ${errorMessage(err)}`),
+      toast.error(`Playlist konnte nicht verlassen werden: ${userMessage(err)}`),
   });
 }
 

@@ -16,6 +16,7 @@ import {
   type UsageSortDirection,
   type UsageSortKey,
 } from "@/lib/adminUsage";
+import { userMessage } from "@/lib/userMessage";
 import type { AdminUsageOverviewResponse, AdminUsageRange } from "@/types";
 import UsageOverviewKpis from "./UsageOverviewKpis";
 import UserUsageTable from "./UserUsageTable";
@@ -235,7 +236,7 @@ export default function UsageSection() {
                 ? "Die Nutzungsdaten konnten nicht aktualisiert werden."
                 : "Die Nutzungsdaten konnten nicht geladen werden."}
             </strong>
-            <p className="mt-1 [overflow-wrap:anywhere]">{usageQuery.error.message}</p>
+            <p className="mt-1 [overflow-wrap:anywhere]">{userMessage(usageQuery.error)}</p>
           </div>
           <button
             type="button"

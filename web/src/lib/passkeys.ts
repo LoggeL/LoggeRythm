@@ -8,6 +8,7 @@ import {
 } from "@simplewebauthn/browser";
 import { api } from "@/lib/api";
 import type { Passkey, User } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 export { browserSupportsWebAuthn, browserSupportsWebAuthnAutofill };
 
@@ -43,7 +44,7 @@ export function passkeyErrorMessage(error: unknown): string {
         return error.message;
     }
   }
-  return error instanceof Error ? error.message : String(error);
+  return userMessage(error);
 }
 
 /** Sign in with a discoverable passkey; `autofill` waits for the email field's suggestion. */

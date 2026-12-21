@@ -157,6 +157,9 @@ export default function SearchPage() {
   };
   const showAll = (next: SearchTab) => (combined ? () => setTab(next) : undefined);
 
+  // Beside the result filters there is no room for its label on phones.
+  const compactImport = !idle && !importing;
+
   return (
     <div className="flex flex-col gap-7 md:gap-9">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -166,13 +169,15 @@ export default function SearchPage() {
         )}
         <button
           type="button"
-          className="action-secondary shrink-0"
+          aria-label={compactImport ? "Spotify-Import" : undefined}
+          title={compactImport ? "Spotify-Import" : undefined}
+          className={`action-secondary shrink-0 ${compactImport ? "max-md:order-1 max-md:w-11 max-md:px-0" : ""}`}
           onClick={() => setImporting((current) => !current)}
           aria-expanded={importing}
           aria-controls="search-import"
         >
           <ImportIcon width={17} height={17} />
-          {importing ? "Import schließen" : "Spotify-Import"}
+          <span className={compactImport ? "max-md:hidden" : undefined}>{importing ? "Import schließen" : "Spotify-Import"}</span>
         </button>
       </div>
 

@@ -67,7 +67,7 @@ function DeezerPlaylistView({ playlist }: { playlist: DeezerPlaylistDetail }) {
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <ListFilter
             label="In dieser Playlist suchen"
-            placeholder="Nach Titel oder Interpret suchen…"
+            placeholder="Titel oder Interpret"
             value={filterTerm}
             onChange={setFilterTerm}
             className="flex-1 sm:max-w-72"

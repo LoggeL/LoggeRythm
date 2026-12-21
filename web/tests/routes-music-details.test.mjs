@@ -30,7 +30,8 @@ const styleUrl = moduleUrl(
   })};`,
 );
 
-async function compileRoute(path, imports) {
+async function compileRoute(path, givenImports) {
+  const imports = { "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href, ...givenImports };
   const source = await readFile(new URL(path, import.meta.url), "utf8");
   const compiled = ts
     .transpileModule(source, {

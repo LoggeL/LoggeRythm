@@ -6,9 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "@/hooks/useAuth";
 import EmptyState from "@/components/ui/EmptyState";
+import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import { ClockIcon, DownloadIcon, LockIcon, StatusIcon, UserIcon, VisualizerIcon } from "@/components/icons";
 import ListeningStats from "@/components/profile/ListeningStats";
 import { handleGoogleLinkReturn, readGoogleLinkReturn } from "@/lib/googleAuth";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import AdministrationTab from "./AdministrationTab";
 import DownloadsTab from "./DownloadsTab";
@@ -29,11 +31,11 @@ const TABS: { key: AccountTab; label: string; icon: ReactNode; adminOnly?: boole
 function AccountSkeleton() {
   return (
     <div role="status" aria-label="Konto wird geladen" className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-      <div className="flex items-end gap-5">
-        <span className="skeleton h-28 w-28 shrink-0 rounded-full" />
+      <div className="flex items-center gap-4 sm:items-end sm:gap-5">
+        <span className="skeleton h-16 w-16 shrink-0 rounded-full sm:h-28 sm:w-28" />
         <span className="flex-1">
-          <span className="skeleton mb-3 block h-3 w-16 rounded" />
-          <span className="skeleton mb-3 block h-10 w-2/3 max-w-sm rounded-lg" />
+          <span className="skeleton mb-3 hidden h-3 w-16 rounded sm:block" />
+          <span className="skeleton mb-2 block h-7 w-2/3 max-w-sm rounded-lg sm:mb-3 sm:h-10" />
           <span className="skeleton block h-4 w-1/3 max-w-48 rounded" />
         </span>
       </div>
@@ -70,13 +72,23 @@ function AccountContent() {
     if (handled) handledLinkReturn.current = query;
   }, [query, qc, router]);
 
+  const tabs = TABS.filter((item) => !item.adminOnly || me?.is_admin);
+  const requested = searchParams.get("tab");
+  const deniedAdmin = requested === "admin" && !me?.is_admin;
+  const tab: AccountTab = deniedAdmin
+    ? "admin"
+    : linkReturn
+      ? "profile"
+      : (tabs.find((item) => item.key === requested)?.key ?? "stats");
+  const tabStrip = useActiveTabScroll(deniedAdmin ? null : tab);
+
   if (isLoading) return <AccountSkeleton />;
 
   if (error && !me) {
     return (
       <section role="alert" className="error-panel mx-auto flex max-w-xl flex-col items-start gap-3">
         <h1 className="text-xl font-semibold text-foreground">Konto konnte nicht geladen werden</h1>
-        <p className="[overflow-wrap:anywhere]">{error.message}</p>
+        <p className="[overflow-wrap:anywhere]">{userMessage(error)}</p>
         <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary">
           {isFetching ? "Wird geladen…" : "Erneut versuchen"}
         </button>
@@ -107,15 +119,6 @@ function AccountContent() {
     );
   }
 
-  const tabs = TABS.filter((item) => !item.adminOnly || me.is_admin);
-  const requested = searchParams.get("tab");
-  const deniedAdmin = requested === "admin" && !me.is_admin;
-  const tab: AccountTab = deniedAdmin
-    ? "admin"
-    : linkReturn
-      ? "profile"
-      : (tabs.find((item) => item.key === requested)?.key ?? "stats");
-
   function selectTab(next: AccountTab) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", next);
@@ -139,19 +142,19 @@ function AccountContent() {
   const wideLayout = tab === "admin" && !deniedAdmin;
 
   return (
-    <div className={`mx-auto flex w-full min-w-0 flex-col gap-7 ${wideLayout ? "max-w-6xl" : "max-w-5xl"}`}>
-      <ProfileHeader me={me} />
+    <div className={`mx-auto flex w-full min-w-0 flex-col gap-5 sm:gap-7 ${wideLayout ? "max-w-6xl" : "max-w-5xl"}`}>
+      <ProfileHeader me={me} listeningTab={!deniedAdmin && tab === "stats"} />
 
       {error && (
         <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 [overflow-wrap:anywhere]">Dein Profil konnte nicht aktualisiert werden: {error.message}</p>
+          <p className="min-w-0 [overflow-wrap:anywhere]">Dein Profil konnte nicht aktualisiert werden: {userMessage(error)}</p>
           <button type="button" onClick={() => void refetch()} disabled={isFetching} className="action-secondary min-h-9 px-4 text-xs">
             {isFetching ? "Wird geladen…" : "Erneut versuchen"}
           </button>
         </div>
       )}
 
-      <div role="tablist" aria-label="Kontobereiche" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <div ref={tabStrip} role="tablist" aria-label="Kontobereiche" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 motion-safe:scroll-smooth">
         {tabs.map((item, index) => {
           const selected = !deniedAdmin && tab === item.key;
           return (
@@ -161,6 +164,7 @@ function AccountContent() {
                 tabRefs.current[index] = element;
               }}
               id={`account-tab-${item.key}`}
+              data-tab={item.key}
               type="button"
               role="tab"
               aria-selected={selected}
@@ -182,7 +186,7 @@ function AccountContent() {
         role={deniedAdmin ? undefined : "tabpanel"}
         aria-labelledby={deniedAdmin ? undefined : `account-tab-${tab}`}
         tabIndex={-1}
-        className="min-w-0 outline-none"
+        className="order-2 min-w-0 outline-none sm:order-none"
       >
         <div key={tab} className="animate-in">
           {deniedAdmin ? (

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  createPartySearchRequests,
-  leavePartyAndNavigate,
-  partyFailureMessage,
-} from "../src/app/party/requests.ts";
+import { compileSource } from "./support/compile.mjs";
+
+const { createPartySearchRequests, leavePartyAndNavigate, partyFailureMessage } = await import(
+  await compileSource("src/app/party/requests.ts", {})
+);
 
 test("a failed party leave preserves the route and reports the server failure", async () => {
   const failure = new Error("Host cannot leave while guests remain");

@@ -31,6 +31,7 @@ import {
   libraryPlaylistSubtitle,
 } from "@/lib/playlistPermissions";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import type { PlaylistFolder, PlaylistSummary } from "@/types";
 import ListFilter, { NoFilterMatch } from "./ListFilter";
 import { DeleteFolderDialog, FolderNameDialog } from "./PlaylistFolderDialogs";
@@ -271,7 +272,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                 if (query.isFetching || foldersQuery.isFetching) return <CardGridSkeleton count={5} />;
                 return (
                   <FolderMismatch
-                    message={error instanceof Error ? error.message : String(error)}
+                    message={userMessage(error)}
                     onRetry={() => {
                       void query.refetch();
                       void foldersQuery.refetch();
@@ -356,7 +357,7 @@ export default function PlaylistsTab({ query, likedHref, onCreate }: { query: St
                               <span className="mb-3 grid aspect-square w-full place-items-center rounded-xl bg-gradient-to-br from-brand to-like text-on-light">
                                 <HeartIcon filled width={44} height={44} />
                               </span>
-                              <span className="block truncate text-sm font-semibold">Gelikte Titel</span>
+                              <span className="block truncate text-sm font-semibold">Lieblingssongs</span>
                             </Link>
                           </li>
                         )}

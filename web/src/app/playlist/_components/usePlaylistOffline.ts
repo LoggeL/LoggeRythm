@@ -6,6 +6,7 @@ import { useMe } from "@/hooks/useAuth";
 import { useDownloads } from "@/hooks/useDownloads";
 import { api } from "@/lib/api";
 import type { DownloadKind } from "@/lib/offlineDownloads";
+import { userMessage } from "@/lib/userMessage";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
 
@@ -58,7 +59,7 @@ export function usePlaylistOffline(
       }
     } catch (error) {
       toast.error(
-        `Offline-Download konnte nicht ${removing ? "entfernt" : "gespeichert"} werden: ${error instanceof Error ? error.message : String(error)}`,
+        `Offline-Download konnte nicht ${removing ? "entfernt" : "gespeichert"} werden: ${userMessage(error)}`,
       );
     } finally {
       running.current = false;

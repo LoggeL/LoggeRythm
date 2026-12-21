@@ -92,6 +92,8 @@ function playlistRevision(revision: number): number {
 type ApiErrorMeta = {
   retryAfterSec?: number | null;
   retryAfterAt?: number | null;
+  /** Names the request in `message` ("API /path: "); left out of `userMessage`. */
+  prefix?: string;
 };
 
 /**
@@ -131,14 +133,17 @@ export function parseRetryAfterBody(body: unknown): number | null {
 
 class ApiError extends Error {
   status: number;
+  /** The cause alone, for the interface. `message` also names the request, for logs. */
+  userMessage: string;
   /** Full parsed error body from the server (may carry error_type/traceback). */
   body?: unknown;
   /** Server-requested wait in seconds (from `Retry-After` header or 429 payload). */
   retryAfterSec: number | null;
   /** Epoch ms when the server-requested `Retry-After` cooldown expires. */
   retryAfterAt: number | null;
-  constructor(status: number, message: string, body?: unknown, meta?: ApiErrorMeta) {
-    super(message);
+  constructor(status: number, detail: string, body?: unknown, meta?: ApiErrorMeta) {
+    super(`${meta?.prefix ?? ""}${detail}`);
+    this.userMessage = detail;
     this.status = status;
     this.body = body;
     this.retryAfterSec = meta?.retryAfterSec ?? null;
@@ -154,7 +159,7 @@ function decodeOrThrow<T>(path: string, payload: unknown, decode: (raw: unknown)
   try {
     return decode(payload);
   } catch (cause) {
-    const error = new ApiError(200, `API ${path}: ${cause instanceof Error ? cause.message : String(cause)}`, payload);
+    const error = new ApiError(200, cause instanceof Error ? cause.message : String(cause), payload, { prefix: `API ${path}: ` });
     error.cause = cause;
     throw error;
   }
@@ -170,6 +175,8 @@ async function req<T>(
   path: string,
   { timeoutMs = 30_000, errorPrefix = `API ${path}: `, ...options }: ApiRequestOptions = {},
 ): Promise<T> {
+  const failure = (status: number, detail: string, body?: unknown, meta?: ApiErrorMeta) =>
+    new ApiError(status, detail, body, { ...meta, prefix: errorPrefix });
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", abortFromCaller, { once: true });
@@ -210,7 +217,7 @@ async function req<T>(
           const retryMeta = headerRetryAfter !== null
             ? { retryAfterSec: headerRetryAfter, retryAfterAt: nowMs + headerRetryAfter * 1000 }
             : undefined;
-          throw new ApiError(res.status, `${errorPrefix}HTTP ${res.status} mit ungültiger JSON-Fehlerantwort`, text, retryMeta);
+          throw failure(res.status, `HTTP ${res.status} mit ungültiger JSON-Fehlerantwort`, text, retryMeta);
         }
         if (body && typeof body === "object") {
           if ("detail" in body && typeof body.detail === "string") message = body.detail;
@@ -221,24 +228,24 @@ async function req<T>(
       const retryMeta = retryAfterSec !== null
         ? { retryAfterSec, retryAfterAt: nowMs + retryAfterSec * 1000 }
         : undefined;
-      throw new ApiError(res.status, `${errorPrefix}${message}`, body, retryMeta);
+      throw failure(res.status, message, body, retryMeta);
     }
     if (res.status === 204) return undefined as T;
     if (!res.headers.get("content-type")?.includes("application/json")) {
-      throw new ApiError(res.status, `${errorPrefix}JSON erwartet, aber ${res.headers.get("content-type") || "kein Content-Type"} erhalten.`, text);
+      throw failure(res.status, `JSON erwartet, aber ${res.headers.get("content-type") || "kein Content-Type"} erhalten.`, text);
     }
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new ApiError(res.status, `${errorPrefix}ungültige oder leere JSON-Antwort.`, text);
+      throw failure(res.status, "ungültige oder leere JSON-Antwort.", text);
     }
   } catch (error) {
     if (timedOut) {
-      throw new ApiError(0, `${errorPrefix}Zeitüberschreitung nach ${timeoutMs / 1000} Sekunden.`);
+      throw failure(0, `Zeitüberschreitung nach ${timeoutMs / 1000} Sekunden.`);
     }
     if (options.signal?.aborted) throw error;
     if (error instanceof ApiError) throw error;
-    throw new ApiError(0, `${errorPrefix}Netzwerkfehler (${error instanceof Error ? error.message : String(error)}).`);
+    throw failure(0, `Netzwerkfehler (${error instanceof Error ? error.message : String(error)}).`);
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", abortFromCaller);
@@ -250,7 +257,7 @@ async function searchReq<T>(path: string, decode: (value: unknown) => T, signal?
   try {
     return decode(payload);
   } catch (cause) {
-    const error = new ApiError(200, `API ${path}: ${cause instanceof Error ? cause.message : "Ungültige Suchantwort."}`);
+    const error = new ApiError(200, cause instanceof Error ? cause.message : "Ungültige Suchantwort.", undefined, { prefix: `API ${path}: ` });
     error.cause = cause;
     throw error;
   }
@@ -286,7 +293,7 @@ export const api = {
     try {
       return decodeReleaseRadar(payload);
     } catch (cause) {
-      const error = new ApiError(200, `API ${path}: ${cause instanceof Error ? cause.message : String(cause)}`);
+      const error = new ApiError(200, cause instanceof Error ? cause.message : String(cause), undefined, { prefix: `API ${path}: ` });
       error.cause = cause;
       throw error;
     }

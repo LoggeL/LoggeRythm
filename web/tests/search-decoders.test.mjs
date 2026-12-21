@@ -1,25 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks } from "../src/lib/searchDecoders.ts";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@/lib/searchDecoders") {
-      return nextResolve(new URL("../src/lib/searchDecoders.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/releaseRadar") {
-      return nextResolve(new URL("../src/lib/releaseRadar.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/sendToFriend") {
-      return nextResolve(new URL("../src/lib/sendToFriend.ts", import.meta.url).href, context);
-    }
-    if (specifier === "@/lib/exhibition/contract") {
-      return nextResolve(new URL("../src/lib/exhibition/contract.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const { api, ApiError } = await import("../src/lib/api.ts");
 resolver.deregister();
 

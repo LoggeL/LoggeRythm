@@ -6,16 +6,10 @@ import { api } from "@/lib/api";
 import { toast } from "@/store/toast";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import type { StorageInfo } from "@/types";
-import {
-  errorMessage,
-  formatBytes,
-  formatCount,
-  Metric,
-  SectionError,
-  SettingsCard,
-} from "@/app/account/presentation";
+import { formatBytes, formatCount, Metric, SectionError, SettingsCard } from "@/app/account/presentation";
 import { HeartIcon } from "@/components/icons";
 import type { LikesDeduplicationResult } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 import { DiskIcon } from "./statusIcons";
 
 /** "Speicher" admin section: cache metrics, disk utilization and manual cleanup. */
@@ -38,7 +32,7 @@ export default function StorageSection() {
       qc.invalidateQueries({ queryKey: ["admin-storage"] });
       qc.invalidateQueries({ queryKey: ["admin-usage"] });
     },
-    onError: (err) => toast.error(`Aufräumen fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Aufräumen fehlgeschlagen: ${userMessage(err)}`),
   });
   const usedPct = data && data.disk_total > 0 ? (data.disk_used / data.disk_total) * 100 : null;
 
@@ -48,7 +42,7 @@ export default function StorageSection() {
       description={
         data
           ? data.retention_days > 0
-            ? `Titel, die ${data.retention_days} Tage nicht gespielt wurden, werden automatisch gelöscht. Gelikte Titel und Titel in Playlists bleiben erhalten.`
+            ? `Titel, die ${data.retention_days} Tage nicht gespielt wurden, werden automatisch gelöscht. Lieblingssongs und Titel in Playlists bleiben erhalten.`
             : "Es ist keine automatische Löschung eingerichtet."
           : "Belegung des Titel-Caches auf dem Server."
       }
@@ -147,7 +141,7 @@ export function LikesDeduplicationSection() {
         toast.success("Keine doppelten Likes gefunden.");
       }
     },
-    onError: (err) => toast.error(`Zusammenführen fehlgeschlagen: ${errorMessage(err)}`),
+    onError: (err) => toast.error(`Zusammenführen fehlgeschlagen: ${userMessage(err)}`),
   });
 
   return (

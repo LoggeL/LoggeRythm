@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test, { beforeEach } from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
 // The application uses Next's source aliases and extensionless TS imports.
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    if (specifier === "./queuePolicy" && context.parentURL?.endsWith("/store/player.ts")) {
-      return nextResolve(new URL("../src/store/queuePolicy.ts", import.meta.url).href, context);
-    }
-    if (specifier === "./player" && context.parentURL?.endsWith("/store/playerSession.ts")) {
-      return nextResolve(new URL("../src/store/player.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 
 const saved = new Map();
 globalThis.localStorage = {
@@ -34,6 +21,7 @@ const { usePlayerStore } = await import("../src/store/player.ts");
 const { getRecentTracks, pushRecent } = await import("../src/store/playHistory.ts");
 const { readLocalJsonSnapshot } = await import("../src/hooks/useLocalJson.ts");
 const { api } = await import("../src/lib/api.ts");
+const { reportGraphFailure } = await import("../src/lib/reportGraphFailure.ts");
 const { startTrackRadio } = await import("../src/lib/radio.ts");
 const { useToastStore } = await import("../src/store/toast.ts");
 const { clearQueueForUndo, restoreClearedQueue } = await import("../src/components/queue/clearedQueue.ts");
@@ -197,8 +185,22 @@ test("advancing within an active station keeps its top-up session valid", () => 
 
 test("radio start reports the upstream cause and rejects instead of succeeding silently", async (t) => {
   t.mock.method(api, "radio", async () => { throw new Error("Deezer unavailable"); });
-  await assert.rejects(startTrackRadio(track(1)), /Deezer unavailable/);
-  assert.match(useToastStore.getState().toasts.at(-1).message, /Deezer unavailable/);
+  const pending = [];
+  t.mock.method(window, "setTimeout", (callback) => pending.push(callback));
+  let inline = [];
+  globalThis.document = { querySelectorAll: () => inline, elementFromPoint: () => inline[0] ?? null };
+  t.after(() => { delete globalThis.document; });
+  const report = async () => {
+    await assert.rejects(startTrackRadio(track(1)), /Deezer unavailable/);
+    pending.splice(0).forEach((callback) => callback());
+    return useToastStore.getState().toasts.map(({ message }) => message);
+  };
+  assert.match((await report()).at(-1), /Deezer unavailable/);
+
+  // The song menu shows the message in the player: no second one on top.
+  useToastStore.setState({ toasts: [] });
+  inline = [{ textContent: "Ähnliche Titel konnten nicht geladen werden: Deezer unavailable", contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 9, height: 9 }) }];
+  assert.deepEqual(await report(), []);
   assert.equal(state().radioActive, false);
 });
 
@@ -525,4 +527,36 @@ test("a corrupt stored session fails loudly and names what is wrong", () => {
   assert.throws(() => parsePlayerSession({ ...valid(), index: 2 }), /sf_player_session.*"index" 2/);
   assert.throws(() => parsePlayerSession({ ...valid(), currentTime: -1 }), /sf_player_session.*"currentTime"/);
   assert.throws(() => parsePlayerSession({ ...valid(), shuffle: "yes" }), /sf_player_session.*Wahrheitswerte/);
+});
+
+test("a playing song saves the player settings only when one of them changes", (t) => {
+  const write = t.mock.method(globalThis.localStorage, "setItem");
+  const writes = () => write.mock.calls.filter(({ arguments: [key] }) => key === "sf_player").length;
+  state().playTrack(track(1));
+  state().setVolume(0.4);
+  const before = writes();
+  for (let second = 0; second < 100; second++) state()._setCurrentTime(second);
+  assert.equal(writes(), before);
+  state().setVolume(0.6);
+  assert.equal(writes(), before + 1);
+  assert.equal(JSON.parse(saved.get("sf_player")).state.volume, 0.6);
+  saved.clear(); // site data deleted while the app is open
+  state()._setCurrentTime(101);
+  assert.equal(JSON.parse(saved.get("sf_player")).state.volume, 0.6);
+});
+
+test("silent playback stops with its cause and one notice, missing effects keep playing", (t) => {
+  t.mock.method(console, "error", () => {});
+  const toasts = () => useToastStore.getState().toasts.map(({ message }) => message);
+  const cause = new Error("device busy");
+  state().playTrack(track(1));
+  for (let start = 0; start < 2; start++) reportGraphFailure({ message: "Kein Ton: device busy", cause, silent: true });
+  assert.equal(state().isPlaying, false);
+  assert.equal(state().error, "Kein Ton: device busy");
+  assert.deepEqual(toasts(), ["Kein Ton: device busy"]);
+
+  state().playTrack(track(2));
+  reportGraphFailure({ message: "Equalizer fehlt", cause, silent: false });
+  assert.equal(state().isPlaying, true);
+  assert.equal(toasts().at(-1), "Equalizer fehlt");
 });

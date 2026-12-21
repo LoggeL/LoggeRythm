@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import test from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
 // Resolve `@/…` and extensionless relative imports to the TypeScript sources (Node type stripping).
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("@/")) {
-      return nextResolve(new URL(`../src/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    if ((specifier.startsWith("./") || specifier.startsWith("../")) && !/\.[a-z]+$/i.test(specifier) && context.parentURL) {
-      const file = new URL(`${specifier}.ts`, context.parentURL);
-      const target = existsSync(file) ? file : new URL(`${specifier}/index.ts`, context.parentURL);
-      return nextResolve(target.href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 
 const contract = await import("../src/lib/exhibition/contract.ts");
 const format = await import("../src/lib/exhibition/format.ts");

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { userMessage } from "@/lib/userMessage";
 
 export function formatBytes(bytes: number): string {
   if (!Number.isSafeInteger(bytes) || bytes < 0) {
@@ -91,39 +92,6 @@ export function SettingsRow({
   );
 }
 
-/** Accessible on/off switch. The whole 44px-high label is the hit target. */
-export function Switch({
-  checked,
-  onChange,
-  label,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  /** Accessible name; the visible text shows the current state. */
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <label className={`inline-flex min-h-11 items-center gap-3 text-sm text-muted ${disabled ? "opacity-50" : "cursor-pointer"}`}>
-      <span aria-hidden="true" className="min-w-8 text-right">{checked ? "An" : "Aus"}</span>
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={label}
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-        className="peer sr-only"
-      />
-      <span
-        aria-hidden="true"
-        className="relative h-6 w-11 shrink-0 rounded-full bg-white/15 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-foreground after:transition-transform peer-checked:bg-accent peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-soft motion-reduce:transition-none motion-reduce:after:transition-none"
-      />
-    </label>
-  );
-}
-
 /**
  * Figure with a mono caption. Cells are separated by hairlines: by default a
  * rule above each cell, or the caller's own cell classes via `className`.
@@ -164,7 +132,7 @@ export function SectionError({ label, error, retrying, onRetry }: { label: strin
   return (
     <div role="alert" className="error-panel flex flex-wrap items-center justify-between gap-3">
       <p className="min-w-0 [overflow-wrap:anywhere]">
-        {label} konnten nicht geladen werden: {error.message}
+        {label} konnten nicht geladen werden: {userMessage(error)}
       </p>
       <button type="button" onClick={onRetry} disabled={retrying} className="action-secondary min-h-9 px-4 text-xs">
         {retrying ? "Wird geladen…" : "Erneut versuchen"}
@@ -188,8 +156,4 @@ export function RowsSkeleton({ rows = 3, label }: { rows?: number; label: string
       ))}
     </div>
   );
-}
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

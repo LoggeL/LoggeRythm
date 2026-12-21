@@ -33,6 +33,7 @@ import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import { canEditPlaylistTracks, isOwnedLibraryPlaylist, sidebarPlaylistMeta } from "@/lib/playlistPermissions";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import type { PlaylistSummary, Track } from "@/types";
 
 const FILTER_THRESHOLD = 8;
@@ -58,7 +59,7 @@ function PrimaryNav() {
   const karaokeQueuedCount = useKaraokeQueueStore((s) => s.queuedTrackIds.length);
   const karaokeLiveLabel =
     karaokeQueuedCount > 0
-      ? `${karaokeActiveCount + karaokeQueuedCount} Queue`
+      ? `${karaokeActiveCount + karaokeQueuedCount} in Arbeit`
       : karaokeActiveCount > 0
         ? "1 läuft"
         : null;
@@ -114,11 +115,10 @@ function Shortcut({ href, label, icon }: { href: string; label: string; icon: Re
     <Link
       href={href}
       transitionTypes={NAV_LATERAL}
-      title={label}
-      className="flex min-w-0 flex-1 flex-col gap-2 rounded-[var(--radius-control)] border border-hairline px-2.5 py-2.5 text-muted transition-colors hover:border-foreground/25 hover:text-foreground"
+      className="flex min-h-9 items-center gap-3.5 rounded-[var(--radius-control)] px-2 text-sm font-semibold text-muted transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
     >
-      {icon}
-      <span className="truncate text-[11.5px] font-semibold leading-none">{label}</span>
+      <span aria-hidden="true" className="grid w-[21px] shrink-0 place-items-center">{icon}</span>
+      {label}
     </Link>
   );
 }
@@ -164,7 +164,7 @@ function PlaylistRow({
       const track = parseDraggedTrack(raw);
       if (track) onDropTrack(playlist, track);
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : String(cause));
+      toast.error(userMessage(cause));
     }
   }
 
@@ -239,7 +239,7 @@ function LibrarySection() {
       player.playQueue(tracks, mode === "shuffle" ? "shuffle" : 0, playlist.name);
     } catch (cause) {
       toast.error(
-        `„${playlist.name}“ konnte nicht geladen werden: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `„${playlist.name}“ konnte nicht geladen werden: ${userMessage(cause)}`,
       );
     }
   }
@@ -267,10 +267,10 @@ function LibrarySection() {
         </button>
       </div>
 
-      <div className="flex gap-1.5 px-3 pb-3 pt-1">
-        <Shortcut href="/library?tab=liked" label="Favoriten" icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-accent" />} />
+      <div className="flex flex-col px-3 pb-2">
+        <Shortcut href="/library?tab=liked" label="Lieblingssongs" icon={<HeartIcon width={17} height={17} fill="currentColor" className="text-accent" />} />
         <Shortcut href="/library?tab=recent" label="Verlauf" icon={<ClockIcon width={17} height={17} />} />
-        <Shortcut href="/library?tab=downloads" label="Offline" icon={<DownloadedIcon width={17} height={17} className="text-success" />} />
+        <Shortcut href="/library?tab=downloads" label="Downloads" icon={<DownloadedIcon width={17} height={17} className="text-success" />} />
       </div>
 
       <div className="scroll-area min-h-0 flex-1 overflow-y-auto px-3 pb-3">
@@ -286,7 +286,7 @@ function LibrarySection() {
         )}
         {playlistQuery.isError && (
           <div role="alert" className="px-2 py-3 text-xs text-danger">
-            {playlistQuery.error.message}
+            {userMessage(playlistQuery.error)}
             <button type="button" disabled={playlistQuery.isFetching} onClick={() => void playlistQuery.refetch()} className="mt-2 block underline">
               Erneut versuchen
             </button>
@@ -359,7 +359,7 @@ function LibrarySection() {
           });
         }}
       >
-        „{deleting?.name}“ wird dauerhaft gelöscht. Deine gelikten Titel bleiben erhalten.
+        „{deleting?.name}“ wird dauerhaft gelöscht. Deine Lieblingssongs bleiben erhalten.
       </ConfirmDialog>
       {menu && (
         <ContextMenu

@@ -3,6 +3,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { formatTime } from "@/lib/format";
 import { retryAfterSeconds, subscribeCountdown, type RateLimitErrorLike } from "@/lib/rateLimit";
+import { userMessage } from "@/lib/userMessage";
 import type { LyricsData } from "@/hooks/useLyrics";
 
 /** Use the original deadline, including after switching between lyrics views. */
@@ -28,7 +29,7 @@ export default function LyricsRetry({
 
   return (
     <>
-      <span role="alert" className="min-w-0 break-words">{lyrics.error.message}</span>
+      <span role="alert" className="min-w-0 break-words">{userMessage(lyrics.error)}</span>
       <button
         type="button"
         className={`tabular-nums disabled:opacity-80 ${buttonClassName ?? ""}`}

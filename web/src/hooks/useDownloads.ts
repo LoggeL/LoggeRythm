@@ -19,6 +19,7 @@ import { api } from "@/lib/api";
 import { refreshDownloadedTracks } from "@/store/downloads";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
+import { userMessage } from "@/lib/userMessage";
 
 const NUMERIC_ID_RE = /^\d+$/;
 
@@ -28,7 +29,7 @@ async function refreshAfterFailure(cause: unknown): Promise<never> {
   try {
     await refreshDownloadedTracks();
   } catch (refreshError) {
-    throw new AggregateError([cause, refreshError], `${cause instanceof Error ? cause.message : String(cause)}; ${refreshError instanceof Error ? refreshError.message : String(refreshError)}`);
+    throw new AggregateError([cause, refreshError], `${userMessage(cause)}; ${userMessage(refreshError)}`);
   }
   throw cause;
 }

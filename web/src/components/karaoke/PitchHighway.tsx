@@ -15,6 +15,10 @@ import {
 import styles from "./karaoke.module.css";
 import coachStyles from "./PitchHighway.module.css";
 
+/** `--accent` for the canvas, which cannot read CSS variables without a style lookup per frame. */
+const SIGNAL = "#d6ff4b";
+const SIGNAL_RGB = "214, 255, 75";
+
 export interface PitchHighwayFrame {
   timeSec: number;
   compensatedTimeSec: number;
@@ -177,7 +181,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
         vy: 0,
         life: 0,
         maxLife: 1,
-        color: "#d6ff4b",
+        color: SIGNAL,
         gold: false,
         scale: 1,
       })),
@@ -429,7 +433,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 `×${frame.multiplier} COMBO`,
                 playheadX + 10,
                 calloutY,
-                "#d6ff4b",
+                SIGNAL,
                 false,
                 1.12,
               );
@@ -446,7 +450,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                   spawnCallout("TIMING!", playheadX + 8, calloutY, "#6fe0a8", false, 0.92);
                 }
               } else if (completedCov >= 0.85) {
-                spawnCallout("PERFEKT!", playheadX + 8, calloutY, "#d6ff4b", false, 1.0);
+                spawnCallout("PERFEKT!", playheadX + 8, calloutY, SIGNAL, false, 1.0);
               } else {
                 spawnCallout("STARK!", playheadX + 8, calloutY, "#6fe0a8", false, 0.94);
               }
@@ -672,7 +676,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 fillGrad.addColorStop(1, "#fff3b8");
               } else {
                 fillGrad.addColorStop(0, "#6fe0a8");
-                fillGrad.addColorStop(1, "#d6ff4b");
+                fillGrad.addColorStop(1, SIGNAL);
               }
               ctx.fillStyle = fillGrad;
               ctx.fillRect(x1, y, fillW, barHeight);
@@ -687,7 +691,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                   ? "rgba(125, 211, 252, 0.88)"
                   : isGolden
                     ? "rgba(255, 209, 102, 0.9)"
-                    : "rgba(214, 255, 75, 0.88)";
+                    : `rgba(${SIGNAL_RGB}, 0.88)`;
                 ctx.shadowBlur = 16;
                 drawRoundedRect(ctx, x1, y, barW, barHeight, isRap ? Math.min(4, halfBar) : halfBar);
                 ctx.strokeStyle = isRap ? "#bae6fd" : isGolden ? "#fff1a8" : "#e3ff7d";
@@ -734,7 +738,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ? "125, 211, 252"
               : frame.hitNow && frame.goldenNow
                 ? "255, 209, 102"
-                : "214, 255, 75";
+                : SIGNAL_RGB;
           const centerAlpha = streakHot
             ? (frame.hitNow ? 0.24 : 0.14) + streakPulse * 0.08
             : frame.hitNow
@@ -751,7 +755,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ? "#7dd3fc"
               : frame.hitNow && frame.goldenNow
                 ? "#ffd166"
-                : "#d6ff4b";
+                : SIGNAL;
           ctx.strokeStyle = playheadColor;
           ctx.lineWidth = streakHot ? 2.4 : 2;
           ctx.beginPath();
@@ -794,7 +798,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 if (!reduceMotion) {
                   const ringR = 17 + beatProgress * 18;
                   const ringAlpha = Math.max(0, 0.72 * (1 - beatProgress));
-                  ctx.strokeStyle = `rgba(214, 255, 75, ${ringAlpha.toFixed(3)})`;
+                  ctx.strokeStyle = `rgba(${SIGNAL_RGB}, ${ringAlpha.toFixed(3)})`;
                   ctx.lineWidth = 2.2;
                   ctx.beginPath();
                   ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
@@ -802,19 +806,19 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 }
 
                 // Dark studio disc with lime halo
-                ctx.shadowColor = "rgba(214, 255, 75, 0.55)";
+                ctx.shadowColor = `rgba(${SIGNAL_RGB}, 0.55)`;
                 ctx.shadowBlur = 14;
                 ctx.fillStyle = "rgba(15, 14, 17, 0.92)";
                 ctx.beginPath();
                 ctx.arc(cx, cy, 17, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = "#d6ff4b";
+                ctx.strokeStyle = SIGNAL;
                 ctx.lineWidth = 1.8;
                 ctx.stroke();
 
                 // Crisp countdown digit
                 ctx.shadowBlur = 0;
-                ctx.fillStyle = "#d6ff4b";
+                ctx.fillStyle = SIGNAL;
                 ctx.font = '800 17px ui-monospace, SFMono-Regular, Menlo, monospace';
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
@@ -878,7 +882,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                   ? `rgba(125, 211, 252, ${0.28 + age * 0.72})`
                   : cur.golden
                     ? `rgba(255, 209, 102, ${0.28 + age * 0.72})`
-                    : `rgba(214, 255, 75, ${0.28 + age * 0.72})`
+                    : `rgba(${SIGNAL_RGB}, ${0.28 + age * 0.72})`
                 : `rgba(244, 240, 230, ${0.18 + age * 0.55})`;
               ctx.lineWidth = cur.hit ? 4.2 : 2.8;
               ctx.beginPath();
@@ -899,7 +903,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
                 ? "#7dd3fc"
                 : frame.goldenNow
                   ? "#ffd166"
-                  : "#d6ff4b"
+                  : SIGNAL
               : !frame.rapNow && frame.comparison && frame.comparison.quality === "miss"
                 ? "#ff7a6b"
                 : "#f4f0e6";
@@ -961,7 +965,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               ? `rgba(125, 211, 252, ${alpha})`
               : p.gold
                 ? `rgba(255, 209, 102, ${alpha})`
-                : `rgba(214, 255, 75, ${alpha})`;
+                : `rgba(${SIGNAL_RGB}, ${alpha})`;
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
             ctx.fill();
@@ -988,7 +992,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
               : '800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
-            ctx.shadowColor = c.gold ? "rgba(255, 209, 102, 0.7)" : "rgba(214, 255, 75, 0.55)";
+            ctx.shadowColor = c.gold ? "rgba(255, 209, 102, 0.7)" : `rgba(${SIGNAL_RGB}, 0.55)`;
             ctx.shadowBlur = 10;
             ctx.fillStyle = c.color;
             ctx.fillText(c.text, 0, 0);
@@ -1011,7 +1015,7 @@ const PitchHighway = forwardRef<PitchHighwayHandle, { pitch: KaraokePitchData }>
           </div>
           <div className={`${styles.highwayLegend} ${coachStyles.legend}`} aria-hidden="true">
             <span>
-              <span className={styles.legendDot} style={{ background: "#d6ff4b" }} />
+              <span className={styles.legendDot} style={{ background: SIGNAL }} />
               Treffer
             </span>
             {hasRapNotes && (

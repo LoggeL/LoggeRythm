@@ -19,6 +19,7 @@ import {
   rampOutputGain,
   perceptualVolume,
 } from "@/lib/audioAnalyser";
+import { reportGraphFailure } from "@/lib/reportGraphFailure";
 import {
   buildEqualPowerCrossfadeCurves,
   computeCrossfadeWallDuration,
@@ -41,6 +42,8 @@ import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
 import { usePlayerSideEffects } from "@/components/player/usePlayerSideEffects";
 import type { TrackTransitionKind } from "@/types";
+import { userMessage } from "@/lib/userMessage";
+import { toastUnlessInline } from "@/lib/toastUnlessInline";
 
 const MEDIA_ERROR_LABELS: Record<number, string> = {
   1: "Wiedergabe abgebrochen",
@@ -329,7 +332,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       console.error(`[player] play() rejected for track ${expectedId}`, reason);
       state.pause();
       state._setError(message);
-      toast.error(message);
+      toastUnlessInline(message);
     },
     [],
   );
@@ -428,12 +431,12 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         );
       })
       .catch((reason: unknown) => {
-        const detail = reason instanceof Error ? reason.message : String(reason);
+        const detail = userMessage(reason);
         const message = `„${nextTrackTitle}“ konnte nicht vorgeladen werden: ${detail}`;
         console.error(`[player] next-track preload failed (${preloadKey})`, reason);
         if (!relevant) return;
         setPreloadFailure({ key: preloadKey, message });
-        toast.error(message);
+        toastUnlessInline(message);
       });
 
     return () => {
@@ -472,7 +475,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       pendingRetrySeekCancel.current?.();
       pendingRetrySeekCancel.current = null;
       if (id) {
-        ensureAnalyser(el);
+        ensureAnalyser(el, reportGraphFailure);
         el.src = streamUrl(id, preferredQuality);
         el.dataset.trackId = id;
         el.dataset.gapless = "";
@@ -516,7 +519,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     if (isPlaying) {
       // Lazily wire the analyser on play (a user gesture, so the AudioContext
       // may start) — powers the visualizers.
-      ensureAnalyser(el);
+      ensureAnalyser(el, reportGraphFailure);
       if (!crossfadeRun.current) {
         const state = usePlayerStore.getState();
         applyVolume(el, state.muted ? 0 : perceptualVolume(state.volume) * trackLoudnessGain);
@@ -672,7 +675,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       idle.dataset.gapless = prebufferMode === "gapless" ? "1" : "";
       return;
     }
-    ensureAnalyser(idle);
+    ensureAnalyser(idle, reportGraphFailure);
     idle.src = streamUrl(nextTrackId, preferredQuality);
     idle.dataset.trackId = nextTrackId;
     idle.dataset.prebuffer = prebufferMode;
@@ -786,7 +789,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       cancelled: false,
     };
     crossfadeRun.current = run;
-    ensureAnalyser(incoming);
+    ensureAnalyser(incoming, reportGraphFailure);
     if (incoming.dataset.trackId !== incomingId || incoming.error) {
       incoming.src = streamUrl(incomingId, preferredQuality);
       incoming.dataset.trackId = incomingId;
@@ -1074,7 +1077,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
           const message = `Wiedergabeposition konnte nicht gesetzt werden: ${detail}`;
           console.error(`[player] seek failed for track ${expectedId}`, reason);
           usePlayerStore.getState()._setError(message);
-          toast.error(message);
+          toastUnlessInline(message);
         }
       };
       if (el.readyState >= 1) {
@@ -1298,7 +1301,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
               const message = `Wiedergabeposition konnte nach dem erneuten Laden nicht wiederhergestellt werden: ${detail}`;
               console.error(`[player] retry seek failed for track ${id}`, reason);
               usePlayerStore.getState()._setError(message);
-              toast.error(message);
+              toastUnlessInline(message);
             }
           };
           el.addEventListener("loadedmetadata", onMeta);
@@ -1358,9 +1361,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         ) {
           const msg = `Titel konnte nicht geladen werden — ${detail}`;
           _setError(msg);
-          // Also toast: the inline player-bar text is easy to miss in
-          // fullscreen or on mobile.
-          toast.error(msg);
+          toastUnlessInline(msg);
         }
       },
     );

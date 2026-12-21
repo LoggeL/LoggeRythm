@@ -63,6 +63,7 @@ const iconStub = moduleUrl(`
 `);
 
 const stubs = {
+  "@/components/ui/useActiveTabScroll": moduleUrl("export function useActiveTabScroll() { return () => {}; }"),
   react: reactUrl,
   "react-dom": moduleUrl("export function createPortal(children) { return children; }"),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
@@ -874,7 +875,7 @@ test("Sidebar Karaoke nav item shows Beta when idle and live job badge while pre
 
     fixture.karaokeState = { activeTrackId: "101", queuedTrackIds: ["202"] };
     const queuedHtml = renderToStaticMarkup(createElement(Sidebar));
-    assert.match(queuedHtml, /href="\/karaoke"[^>]*>[\s\S]*?2 Queue/);
+    assert.match(queuedHtml, /href="\/karaoke"[^>]*>[\s\S]*?2 in Arbeit/);
   } finally {
     fixture.karaokeState = undefined;
   }

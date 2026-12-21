@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { startTrackListRadio } from "@/lib/radio";
+import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import type { Genre, Track } from "@/types";
 
@@ -108,7 +109,7 @@ export function useRadioStations(): RadioStations {
     try {
       await run(session);
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
+      const detail = userMessage(cause);
       setStartError({ shelf, key, message: `${label} konnte nicht gestartet werden: ${detail}` });
     } finally {
       startingRef.current = null;

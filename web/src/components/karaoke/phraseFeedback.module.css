@@ -11,21 +11,21 @@
   align-items: center;
   gap: 0.18rem 0.75rem;
   padding-block: 0.45rem;
-  border-top: 1px solid var(--k-border);
+  border-top: 1px solid var(--border);
 }
 
 .row:last-child {
-  border-bottom: 1px solid var(--k-border);
+  border-bottom: 1px solid var(--border);
 }
 
 .metric {
-  color: var(--k-success);
+  color: var(--success);
   font: 700 0.95rem/1.35 var(--font-geist-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
 
 .row[data-practice="true"] .metric {
-  color: var(--k-gold);
+  color: var(--golden-note);
 }
 
 .meter,
@@ -37,7 +37,7 @@
 
 .meter {
   margin-top: 0.25rem;
-  background-color: var(--k-border);
+  background-color: var(--border);
 }
 
 .meter > span {
@@ -54,7 +54,7 @@
 
 .label,
 .tip {
-  color: var(--k-muted);
+  color: var(--muted);
   font-size: 0.77rem;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
@@ -81,18 +81,18 @@
   gap: 0.4rem;
   padding-inline: 0.8rem;
   border-radius: var(--radius-control);
-  background-color: rgb(214 255 75 / 0.1);
-  color: var(--k-accent);
+  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
   font-size: 0.82rem;
   font-weight: 650;
 }
 
 .practice:hover {
-  background-color: rgb(214 255 75 / 0.2);
+  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .practice:focus-visible {
-  outline: 2px solid var(--k-accent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

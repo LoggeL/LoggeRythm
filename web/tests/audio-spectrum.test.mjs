@@ -1,18 +1,8 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, next) {
-    if ((specifier === "./audioAnalyser" || specifier === "./visualizerSignal") && context.parentURL.endsWith('/audioSpectrum.ts')) {
-      return next(new URL(`../src/lib/${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    if (specifier === "./audioEffects" && context.parentURL.endsWith('/audioAnalyser.ts')) {
-      return next(new URL("../src/lib/audioEffects.ts", import.meta.url).href, context);
-    }
-    return next(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const { createAudioSpectrumSource, getAudioSpectrum } = await import('../src/lib/audioSpectrum.ts');
 resolver.deregister();
 

@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
+import { resolveSourceImports } from "./support/resolve.mjs";
 
-const resolver = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@/components/artistSearchModel") {
-      return nextResolve(new URL("../src/components/artistSearchModel.ts", import.meta.url).href, context);
-    }
-    return nextResolve(specifier, context);
-  },
-});
+const resolver = resolveSourceImports();
 const { likedTracksByArtist } = await import("../src/lib/likedByArtist.ts");
 resolver.deregister();
 

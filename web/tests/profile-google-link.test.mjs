@@ -45,6 +45,7 @@ await compileInto(stubs, [
   ["@/lib/playbackSettings", "src/lib/playbackSettings.ts"],
   ["./authRedirect", "src/lib/authRedirect.ts"],
   ["@/lib/googleAuth", "src/lib/googleAuth.ts"],
+  ["@/components/ui/Switch", "src/components/ui/Switch.tsx"],
   ["./presentation", "src/app/account/presentation.tsx"],
 ]);
 const { default: ProfileTab } = await import(await compileSource("src/app/account/ProfileTab.tsx", stubs));

@@ -3,9 +3,11 @@
 // to the FastAPI backend. Next.js `rewrites()` alone cannot proxy WebSocket
 // upgrades in single-container production (`docker/start.sh`).
 
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import { pipeline } from "node:stream";
 import tls from "node:tls";
 import { pathToFileURL } from "node:url";
 
@@ -89,6 +91,9 @@ export function isApiPath(urlPath) {
 
 /** Stream an HTTP `/api/*` request directly to FastAPI with zero response buffering (SSE/Range safe). */
 export function proxyApiHttp(req, res, upstream) {
+  const label = `${req.method} ${req.url}`;
+  let clientLeft = false;
+  let answer = null;
   const isHttps = upstream.protocol === "https:";
   const transport = isHttps ? https : http;
   const headers = { ...req.headers, host: upstream.host };
@@ -111,8 +116,13 @@ export function proxyApiHttp(req, res, upstream) {
       timeout: API_PROXY_TIMEOUT_MS,
     },
     (proxyRes) => {
+      answer = proxyRes;
       res.writeHead(proxyRes.statusCode ?? 502, proxyRes.statusMessage, proxyRes.headers);
-      proxyRes.pipe(res);
+      // An answer that breaks off must not look complete: pipeline then resets
+      // the client's connection, which browsers report as a failed request.
+      pipeline(proxyRes, res, (err) => {
+        if (err && !clientLeft) console.error(`[web/server] API answer broke off (${label}): ${err.message}`);
+      });
     },
   );
 
@@ -121,18 +131,22 @@ export function proxyApiHttp(req, res, upstream) {
   });
 
   proxyReq.on("error", (err) => {
-    const detail = `API proxy failed (${req.method} ${req.url}): ${err.message}`;
+    if (clientLeft) return;
+    const detail = `API proxy failed (${label}): ${err.message}`;
     console.error(`[web/server] ${detail}`);
-    if (!res.headersSent) {
-      res.writeHead(502, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ detail }));
-    } else if (!res.writableEnded) {
-      res.end();
+    if (res.headersSent) {
+      res.destroy(err);
+      return;
     }
+    res.writeHead(502, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ detail }));
   });
 
   res.on("close", () => {
-    if (!res.writableEnded) proxyReq.destroy();
+    // Also emitted when a broken upstream made pipeline reset the response.
+    if (res.writableFinished || answer?.errored) return;
+    clientLeft = true;
+    proxyReq.destroy();
   });
 
   req.pipe(proxyReq);
@@ -203,13 +217,15 @@ export function proxyApiUpgrade(req, socket, head, upstream) {
 
 /**
  * Create the HTTP + WebSocket server that owns `/api/*` proxying and delegates
- * everything else to Next.js. Locks the `"upgrade"` event to a single
- * dispatcher so Next.js 16's lazy `setupWebSocketHandler` (which calls
- * `req.socket.server.on("upgrade", ...)` on the first page request) cannot
- * attach a duplicate listener that collides with `/api/*` WebSocket tunnels or
- * double-handles `/_next/webpack-hmr`.
+ * everything else to Next.js.
+ *
+ * `nextUpgrades` is the emitter Next.js was given as its `httpServer`: on the
+ * first page request it registers its `"upgrade"` listener there (hot reload in
+ * development, rewrites to WebSocket servers). The real server keeps a single
+ * listener, so an `/api/*` tunnel is never answered twice. `getUpgradeHandler()`
+ * is no alternative: in Next.js 16 it resolves to an empty function.
  */
-export function createCustomServer({ handleRequest, handleUpgrade, upstream }) {
+export function createCustomServer({ handleRequest, nextUpgrades, upstream }) {
   const server = http.createServer((req, res) => {
     if (isProxiedHttpPath(req.url)) {
       proxyApiHttp(req, res, upstream);
@@ -224,29 +240,17 @@ export function createCustomServer({ handleRequest, handleUpgrade, upstream }) {
     });
   });
 
-  const onUpgrade = (req, socket, head) => {
+  server.on("upgrade", (req, socket, head) => {
     if (isApiPath(req.url)) {
       proxyApiUpgrade(req, socket, head, upstream);
       return;
     }
-    void Promise.resolve(handleUpgrade(req, socket, head)).catch((err) => {
-      console.error("[web/server] Next upgrade failed:", err);
-      if (!socket.destroyed) {
-        socket.write("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n");
-        socket.destroy();
-      }
-    });
-  };
-
-  server.on("upgrade", onUpgrade);
-
-  for (const method of ["on", "addListener", "prependListener"]) {
-    const original = server[method].bind(server);
-    server[method] = (event, listener) => {
-      if (event === "upgrade") return server;
-      return original(event, listener);
-    };
-  }
+    if (nextUpgrades.emit("upgrade", req, socket, head)) return;
+    // A tab from before a restart reconnects earlier than any page is served.
+    // Its hot-reload client tries again.
+    console.error(`[web/server] No upgrade listener yet for ${req.url}; Next.js has not served a page.`);
+    socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+  });
 
   return server;
 }
@@ -256,12 +260,12 @@ async function start() {
   const { hostname, port, dev } = parseServerArgs();
   const upstream = resolveApiOrigin();
 
-  const app = next({ dev, hostname, port });
+  const nextUpgrades = new EventEmitter();
+  const app = next({ dev, hostname, port, httpServer: nextUpgrades });
   const handleRequest = app.getRequestHandler();
   await app.prepare();
-  const handleUpgrade = app.getUpgradeHandler();
 
-  const server = createCustomServer({ handleRequest, handleUpgrade, upstream });
+  const server = createCustomServer({ handleRequest, nextUpgrades, upstream });
 
   server.listen(port, hostname, () => {
     console.log(

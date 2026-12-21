@@ -24,6 +24,8 @@ import { SleepTimerSection, useSleepTimerStatus } from "@/components/player/Slee
 import Tooltip from "@/components/ui/Tooltip";
 import { AudioQualityIcon, CloseIcon, SlidersIcon } from "@/components/icons";
 import type { AudioQuality, PlaybackSettings } from "@/types";
+import { userMessage } from "@/lib/userMessage";
+import Switch from "@/components/ui/Switch";
 
 const PRESET_ORDER: Exclude<EqPresetKey, "custom">[] = ["flat", "bass", "vocal", "late_night"];
 
@@ -49,7 +51,7 @@ function PrivateSessionSection({ settings, owner }: { settings: PlaybackSettings
       toast.success(next.private_session_until ? "Private Sitzung gestartet" : "Private Sitzung beendet");
     },
     onError: (cause) =>
-      toast.error(`Private Sitzung konnte nicht geändert werden: ${cause instanceof Error ? cause.message : String(cause)}`),
+      toast.error(`Private Sitzung konnte nicht geändert werden: ${userMessage(cause)}`),
   });
   const remainingMs = privateSessionRemainingMs(until, nowMs);
   const active = remainingMs !== null;
@@ -63,24 +65,7 @@ function PrivateSessionSection({ settings, owner }: { settings: PlaybackSettings
             : "Wiedergaben landen nicht im Verlauf, in Statistiken oder Mixen; Freunde sehen nicht, was du hörst. Endet nach 6 Stunden."}
         </p>
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={active}
-        disabled={toggle.isPending}
-        onClick={() => toggle.mutate(!active)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-60 ${
-          active ? "border-accent bg-accent" : "border-border bg-white/10"
-        }`}
-      >
-        <span className="sr-only">Private Sitzung umschalten</span>
-        <span
-          aria-hidden="true"
-          className={`h-4 w-4 rounded-full transition-transform ${
-            active ? "translate-x-5 bg-on-accent" : "translate-x-1 bg-foreground"
-          }`}
-        />
-      </button>
+      <Switch label="Private Sitzung" checked={active} disabled={toggle.isPending} onChange={(checked) => toggle.mutate(checked)} />
     </div>
   );
 }
@@ -225,7 +210,7 @@ function AudioEffectsPopover({
       toast.success(`Audioqualität: ${AUDIO_QUALITY_META[next.preferred_quality ?? "high"].label}`);
     },
     onError: (cause) =>
-      toast.error(`Audioqualität konnte nicht geändert werden: ${cause instanceof Error ? cause.message : String(cause)}`),
+      toast.error(`Audioqualität konnte nicht geändert werden: ${userMessage(cause)}`),
   });
   const panelRef = useRef<HTMLDivElement>(null);
   const sleep = useSleepTimerStatus();
@@ -302,23 +287,7 @@ function AudioEffectsPopover({
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-semibold text-foreground">Equalizer</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={eqEnabled}
-              onClick={() => setEqEnabled(!eqEnabled)}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-                eqEnabled ? "border-accent bg-accent" : "border-border bg-white/10"
-              }`}
-            >
-              <span className="sr-only">Equalizer umschalten</span>
-              <span
-                aria-hidden="true"
-                className={`h-4 w-4 rounded-full transition-transform ${
-                  eqEnabled ? "translate-x-5 bg-on-accent" : "translate-x-1 bg-foreground"
-                }`}
-              />
-            </button>
+            <Switch label="Equalizer" checked={eqEnabled} onChange={setEqEnabled} />
           </div>
 
           <div role="group" aria-label="EQ-Presets" className="flex flex-wrap gap-1.5">
@@ -375,23 +344,7 @@ function AudioEffectsPopover({
             <p className="text-sm font-semibold text-foreground">Nachtmodus-Kompressor</p>
             <p className="text-xs text-muted">Gleicht laute Spitzen und leise Passagen sanft an.</p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={compressorEnabled}
-            onClick={() => setCompressorEnabled(!compressorEnabled)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-              compressorEnabled ? "border-accent bg-accent" : "border-border bg-white/10"
-            }`}
-          >
-            <span className="sr-only">Nachtmodus-Kompressor umschalten</span>
-            <span
-              aria-hidden="true"
-              className={`h-4 w-4 rounded-full transition-transform ${
-                compressorEnabled ? "translate-x-5 bg-on-accent" : "translate-x-1 bg-foreground"
-              }`}
-            />
-          </button>
+          <Switch label="Nachtmodus-Kompressor" checked={compressorEnabled} onChange={setCompressorEnabled} />
         </div>
 
         {me?.is_approved && settingsQuery.data && settingsQuery.data.private_session_until !== undefined && (

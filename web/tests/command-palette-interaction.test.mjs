@@ -7,6 +7,7 @@ const fixture = { hooks: [], effects: [], cursor: 0, nextEffects: [] };
 globalThis.__paletteFixture = fixture;
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const stubs = {
+  "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href,
   react: moduleUrl(`
     export function useRef(value) { const f = globalThis.__paletteFixture; const index = f.cursor++; return f.hooks[index] ??= {current: value}; }
     export function useId() { return useRef('palette-list').current; }

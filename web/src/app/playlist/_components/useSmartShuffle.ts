@@ -8,6 +8,7 @@ import {
   smartShuffleSuggestions,
   SmartShuffleUnavailableError,
 } from "@/lib/smartShuffle";
+import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { toast } from "@/store/toast";
 import type { Track } from "@/types";
@@ -49,7 +50,7 @@ export function useSmartShuffle(playlistId: string, tracks: Track[], context: st
       playSmartShuffle(tracks, smartShuffleSuggestions(fetched, tracks), context);
     } catch (cause) {
       console.error("[LoggeRythm] Smart Shuffle fehlgeschlagen:", cause);
-      const detail = cause instanceof Error ? cause.message : String(cause);
+      const detail = userMessage(cause);
       toast.error(`Smart Shuffle konnte nicht starten. ${detail}`);
     } finally {
       setPending(false);

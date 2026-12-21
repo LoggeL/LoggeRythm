@@ -11,6 +11,7 @@ import { deezerPlaylistPath, playlistPath } from "@/lib/slugs";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { matchLibraryTracks } from "@/lib/libraryMatch";
 import { partitionRateLimitFailures } from "@/lib/rateLimit";
+import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
@@ -51,7 +52,7 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
   { id: "cycle-visualizer", label: "Visualizer-Szene wechseln", detail: "Nächste audio-reaktive Szene im Vollbildplayer", keywords: ["visualizer", "szene", "aura", "laser"], shortcut: "V" },
   { id: "toggle-lyrics", label: "Songtext umschalten", keywords: ["lyrics", "songtext", "text", "karaoke"], shortcut: "T" },
   { id: "toggle-queue", label: "Warteschlange umschalten", keywords: ["queue", "warteschlange", "jam"], shortcut: "Q" },
-  { id: "nav-liked", label: "Gelikte Titel öffnen", keywords: ["likes", "favoriten", "gelikte", "lieblingssongs"] },
+  { id: "nav-liked", label: "Lieblingssongs öffnen", keywords: ["likes", "favoriten", "gelikte", "lieblingssongs"] },
   { id: "nav-radar", label: "Release Radar öffnen", detail: "Neue Releases deiner Künstler", keywords: ["radar", "release", "neu"] },
   { id: "nav-discover", label: "Entdecken öffnen", detail: "Radios, Charts, Neuerscheinungen und Playlists", keywords: ["entdecken", "radio", "mood", "stimmung", "chill", "fokus", "genre", "charts"] },
   { id: "nav-stats", label: "Hörprofil & Statistiken", detail: "Deine Top-Titel, Top-Künstler und Verlauf", keywords: ["stats", "statistik", "hörprofil", "konto", "account"] },
@@ -59,26 +60,6 @@ const PALETTE_COMMANDS: readonly PaletteCommand[] = [
 ];
 
 /** Keyboard search + command palette sharing catalog requests and history with the search route. */
-export default function CommandPalette() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    function onKey(event: globalThis.KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setOpen((value) => !value);
-      }
-    }
-    function onOpenEvent() { setOpen(true); }
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("open-command-palette", onOpenEvent);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("open-command-palette", onOpenEvent);
-    };
-  }, []);
-  return open ? <PaletteDialog onClose={() => setOpen(false)} /> : null;
-}
-
 // Closing removes these observers, cancelling requests exclusive to this dialog.
 export function PaletteDialog({ onClose }: { onClose: () => void }) {
   const navigation = useSearchNavigation();
@@ -390,7 +371,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
             />
           )}
           {otherFailures.map(({ label, result }) => <div key={label} role="alert" className="error-panel mx-3 mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 [overflow-wrap:anywhere]">{label} konnten nicht geladen werden: {result.error?.message}</p>
+            <p className="min-w-0 [overflow-wrap:anywhere]">{label} konnten nicht geladen werden: {userMessage(result.error)}</p>
             <button type="button" className="action-secondary min-h-9 px-4 text-xs max-sm:min-h-11" disabled={result.isFetching} onClick={() => void result.refetch()}>Erneut versuchen</button>
           </div>)}
           <div id={listId} role="listbox" aria-label="Suchergebnisse" aria-busy={search.preparing || fetching} className="px-2">

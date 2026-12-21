@@ -12,6 +12,7 @@ import { trackArtistLabel } from "@/lib/trackArtists";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
+import QueryError from "@/components/ui/QueryError";
 import { RowListSkeleton } from "@/components/Skeleton";
 import KaraokeQueueManager from "@/components/karaoke/KaraokeQueueManager";
 import KaraokeQueueImport from "@/components/karaoke/KaraokeQueueImport";
@@ -87,7 +88,7 @@ export default function KaraokeHubPage() {
             <button type="button" className={styles.next} onClick={() => selectSong(next)}>
               <Cover src={next.cover} className="h-12 w-12 rounded-md" />
               <span className="min-w-0 flex-1">
-                <span className={styles.nextLabel}>Aus der Queue singen</span>
+                <span className={styles.nextLabel}>Als Nächstes singen</span>
                 <span className="block truncate text-base font-semibold">{next.title}</span>
                 <span className="block truncate text-xs text-muted">{trackArtistLabel(next)}</span>
               </span>
@@ -115,7 +116,7 @@ export default function KaraokeHubPage() {
           </button>
           <button type="button" aria-controls="karaoke-composer" aria-pressed={composerOpen} onClick={() => showComposer(true)}>
             <QueueIcon width={16} height={16} aria-hidden />
-            Suche &amp; Queue{queueItems.length > 0 && ` · ${queueItems.length}`}
+            Warteschlange{queueItems.length > 0 && ` · ${queueItems.length}`}
           </button>
         </div>
 
@@ -124,19 +125,13 @@ export default function KaraokeHubPage() {
             {streamError && (
               <div role="alert" className={`error-panel ${styles.streamError}`}>
                 <p className="break-words">{streamError}</p>
-                <button type="button" className="mt-2 underline" onClick={() => showComposer(true)}>Queue öffnen</button>
+                <button type="button" className="mt-2 underline" onClick={() => showComposer(true)}>Warteschlange öffnen</button>
               </div>
             )}
             {library.isPending ? (
               <RowListSkeleton count={6} />
             ) : library.isError ? (
-              <div role="alert" className="error-panel flex flex-col items-start gap-3">
-                <p className="label-mono text-danger">Fehler beim Laden</p>
-                <p className="text-sm font-medium [overflow-wrap:anywhere]">{library.error.message}</p>
-                <button type="button" onClick={() => void library.refetch()} className="action-secondary">
-                  Erneut versuchen
-                </button>
-              </div>
+              <QueryError label="Deine Karaoke-Songs" query={library} />
             ) : entries && entries.length > 0 ? (
               <Songbook entries={entries} queuePositions={queuePositions} onSing={selectSong} />
             ) : (
@@ -144,7 +139,7 @@ export default function KaraokeHubPage() {
                 icon={<MicrophoneIcon width={24} height={24} />}
                 title={activeJobs > 0 ? "Deine Songs werden vorbereitet" : "Noch keine Songs bereit"}
               >
-                Wähle in der Queue einen Song aus der Suche, deinen Favoriten oder einer Playlist.
+                Wähle in der Warteschlange einen Song aus der Suche, deinen Lieblingssongs oder einer Playlist.
                 Sobald er bereit ist, kannst du hier singen.
               </EmptyState>
             )}
@@ -153,7 +148,7 @@ export default function KaraokeHubPage() {
             </button>
           </section>
 
-          <section id="karaoke-composer" aria-label="Queue und Vorbereitung" className={styles.composer}>
+          <section id="karaoke-composer" aria-label="Warteschlange und Vorbereitung" className={styles.composer}>
             <KaraokeQueueManager
               embedded
               activeStageTrackId={stageTrack ? String(stageTrack.id) : null}

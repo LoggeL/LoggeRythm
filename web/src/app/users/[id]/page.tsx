@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { playlistPath } from "@/lib/slugs";
+import { userMessage } from "@/lib/userMessage";
 import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
 import ArtistCard from "@/components/ArtistCard";
@@ -118,7 +119,7 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
     },
     onError: (cause) => {
       toast.error(
-        `Blend konnte nicht erstellt werden: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `Blend konnte nicht erstellt werden: ${userMessage(cause)}`,
       );
     },
   });
@@ -206,7 +207,7 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
               </div>
               <div className="text-right text-xs text-muted">
                 <p className="font-semibold text-foreground">{blendResult.playlist.tracks.length} Titel im Blend</p>
-                <p className="mt-0.5">{blendResult.shared_tracks_count} gemeinsame Favoriten</p>
+                <p className="mt-0.5">{blendResult.shared_tracks_count} gemeinsame Lieblingssongs</p>
               </div>
             </div>
             {blendResult.shared_artists.length > 0 && (
