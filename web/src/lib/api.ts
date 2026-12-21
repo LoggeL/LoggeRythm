@@ -370,6 +370,8 @@ export const api = {
     display_name?: string;
     email?: string;
     password?: string;
+    /** Required with a new email or password unless the account has none. */
+    current_password?: string;
   }) => req<User>(`/me`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteMe: () => req<void>(`/me`, { method: "DELETE" }),
   settings: () => req<PlaybackSettings>(`/me/settings`),

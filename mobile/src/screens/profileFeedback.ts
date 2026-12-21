@@ -1,3 +1,4 @@
+import { ApiError } from '../api/error';
 import type { ProfileValidationCode } from './profileModel';
 import type { SleepTimerOperationErrorCode } from './profileSleepTimer';
 
@@ -15,6 +16,8 @@ interface ProfileFeedbackCopy {
     passwordTooShort: string;
     passwordTooLong: string;
     passwordMismatch: string;
+    currentPasswordRequired: string;
+    currentPasswordWrong: string;
   };
 }
 
@@ -33,6 +36,7 @@ function profileValidationCode(value: unknown): ProfileValidationCode | null {
     case 'password_too_short':
     case 'password_too_long':
     case 'password_mismatch':
+    case 'current_password_required':
       return code;
     default:
       return null;
@@ -52,6 +56,7 @@ function validationMessage(code: ProfileValidationCode, copy: ProfileFeedbackCop
     case 'password_too_short': return copy.validation.passwordTooShort;
     case 'password_too_long': return copy.validation.passwordTooLong;
     case 'password_mismatch': return copy.validation.passwordMismatch;
+    case 'current_password_required': return copy.validation.currentPasswordRequired;
   }
 }
 
@@ -67,8 +72,14 @@ export function profileSaveFailureMessage(
   if (failure instanceof Error && failure.name === 'SessionReplacementError') {
     return copy.passwordChangedSignInAgain;
   }
+  if (isWrongCurrentPassword(failure)) return copy.validation.currentPasswordWrong;
   const code = profileValidationCode(failure);
   return code === null ? copy.saveFailed : validationMessage(code, copy);
+}
+
+/** The server refuses a profile change with 403 for this reason only. */
+export function isWrongCurrentPassword(failure: unknown): boolean {
+  return failure instanceof ApiError && failure.status === 403;
 }
 
 /** Preserve only the two expected local precondition failures from Media3. */

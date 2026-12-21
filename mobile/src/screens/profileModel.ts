@@ -10,11 +10,14 @@ export interface ProfileForm {
   email: string;
   password: string;
   confirmPassword: string;
+  currentPassword: string;
 }
 
 export interface CurrentProfile {
   displayName: string | null;
   email: string;
+  /** False for accounts that only sign in with Google or a passkey. */
+  hasPassword: boolean;
 }
 
 export type ProfileValidationCode =
@@ -23,7 +26,8 @@ export type ProfileValidationCode =
   | 'email_invalid'
   | 'password_too_short'
   | 'password_too_long'
-  | 'password_mismatch';
+  | 'password_mismatch'
+  | 'current_password_required';
 
 export class ProfileValidationError extends Error {
   constructor(readonly code: ProfileValidationCode) {
@@ -48,7 +52,14 @@ export function initialProfileForm(current: CurrentProfile): ProfileForm {
     email: current.email,
     password: '',
     confirmPassword: '',
+    currentPassword: '',
   };
+}
+
+/** Whether the server asks for the current password before it accepts this form. */
+export function needsCurrentPassword(form: ProfileForm, current: CurrentProfile): boolean {
+  return current.hasPassword
+    && (form.email.trim() !== current.email || form.password.length > 0 || form.confirmPassword.length > 0);
 }
 
 /**
@@ -90,6 +101,13 @@ export function buildProfilePatch(
       throw new ProfileValidationError('password_mismatch');
     }
     patch.password = form.password;
+  }
+
+  if (needsCurrentPassword(form, current)) {
+    if (form.currentPassword.length === 0) {
+      throw new ProfileValidationError('current_password_required');
+    }
+    patch.current_password = form.currentPassword;
   }
 
   return patch;

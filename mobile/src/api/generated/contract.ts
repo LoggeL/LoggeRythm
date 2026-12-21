@@ -5,7 +5,7 @@
 export const GENERATED_API_VERSION = "1.1.0" as const;
 export const GENERATED_OPENAPI_CONTRACT_VERSION = "v2" as const;
 export const GENERATED_COMPATIBLE_CONTRACT_VERSIONS = ["v1", "v2"] as const;
-export const GENERATED_OPENAPI_SHA256 = "44b95dcc73b53d7de4e1baf2edf6b03fbe2681c2ad110ecb5e5a2bfae891488f" as const;
+export const GENERATED_OPENAPI_SHA256 = "46a2edc1bf76924fd54a36d5ac6808e0abf78c9f7332990c625d02d2540b790e" as const;
 
 export interface AdminConnectDeviceWire {
   connected_at: string;
@@ -1366,6 +1366,7 @@ export interface LyricsTranslationResponseWire {
   variant: "default" | "ai";
 }
 export interface MeUpdateWire {
+  current_password?: string | null;
   display_name?: string | null;
   email?: string | null;
   password?: string | null;
@@ -4885,6 +4886,8 @@ export interface GeneratedApiOperations {
     };
     responses: {
       "200": ResolveResultWire;
+      "401": AuthErrorWire;
+      "403": AuthErrorWire;
       "422": HTTPValidationErrorWire;
     };
     response: ResolveResultWire;
@@ -6805,7 +6808,7 @@ export const GENERATED_API_OPERATIONS = {
   "resolve_api_resolve_get": {
     method: "GET",
     path: "/api/resolve",
-    auth: "none",
+    auth: "required",
     requestMediaTypes: [],
     successStatuses: [200],
   },

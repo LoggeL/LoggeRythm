@@ -82,23 +82,68 @@ function AndroidAppCard() {
   );
 }
 
+function PasswordInput({ id, label, autoComplete, value, onChange, hint, error = null }: {
+  id: string;
+  label: string;
+  autoComplete: "new-password" | "current-password";
+  value: string;
+  onChange: (value: string) => void;
+  hint: string;
+  error?: string | null;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5 text-sm font-medium">
+      <label htmlFor={id}>{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          type={visible ? "text" : "password"}
+          autoComplete={autoComplete}
+          value={value}
+          maxLength={128}
+          aria-invalid={!!error}
+          aria-describedby={`${id}-hint`}
+          onChange={(event) => onChange(event.target.value)}
+          className="field-input pr-12 font-normal"
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={visible ? "Passwort verbergen" : "Passwort anzeigen"}
+          aria-pressed={visible}
+          className="action-icon absolute right-0.5 top-1/2 h-10 min-h-10 w-10 -translate-y-1/2"
+        >
+          {visible ? <EyeOffIcon /> : <EyeIcon />}
+        </button>
+      </div>
+      <span id={`${id}-hint`} className={`text-xs font-normal ${error ? "text-danger" : "text-muted"}`}>
+        {error ?? hint}
+      </span>
+    </div>
+  );
+}
+
 function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ display_name: me.display_name ?? "", email: me.email, password: "" });
-  const [showPassword, setShowPassword] = useState(false);
+  const [form, setForm] = useState({ display_name: me.display_name ?? "", email: me.email, password: "", current_password: "" });
 
   const displayName = form.display_name.trim();
   const email = form.email.trim();
   const emailError = email ? null : "Die E-Mail darf nicht leer sein.";
   const passwordError = form.password && form.password.length < 8 ? "Das Passwort braucht mindestens 8 Zeichen." : null;
   const changed = displayName !== (me.display_name ?? "") || email !== me.email || form.password !== "";
+  const hasPassword = me.has_password !== false;
+  const needsCurrentPassword = hasPassword && (email !== me.email || form.password !== "");
+  const incomplete = !changed || !!emailError || !!passwordError || (needsCurrentPassword && !form.current_password);
 
   const save = useMutation({
     mutationFn: () => {
-      const patch: { display_name?: string; email?: string; password?: string } = {};
+      const patch: Parameters<typeof api.updateMe>[0] = {};
       if (displayName !== (me.display_name ?? "")) patch.display_name = displayName;
       if (email !== me.email) patch.email = email;
       if (form.password) patch.password = form.password;
+      if (needsCurrentPassword) patch.current_password = form.current_password;
       return api.updateMe(patch);
     },
     onSuccess: () => {
@@ -118,7 +163,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
           <button type="button" onClick={onClose} disabled={save.isPending} className="action-secondary">
             Abbrechen
           </button>
-          <button type="submit" form={FORM_ID} disabled={save.isPending || !changed || !!emailError || !!passwordError} className="action-primary">
+          <button type="submit" form={FORM_ID} disabled={save.isPending || incomplete} className="action-primary">
             {save.isPending ? "Speichert…" : "Speichern"}
           </button>
         </>
@@ -129,7 +174,7 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (emailError || passwordError || !changed) return;
+          if (incomplete) return;
           save.mutate();
         }}
         className="flex flex-col gap-4 pt-1"
@@ -163,38 +208,29 @@ function EditProfileDialog({ me, onClose }: { me: User; onClose: () => void }) {
             </span>
           )}
         </label>
-        <div className="flex flex-col gap-1.5 text-sm font-medium">
-          <label htmlFor="edit-profile-password">Neues Passwort</label>
-          <div className="relative">
-            <input
-              id="edit-profile-password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
-              value={form.password}
-              minLength={8}
-              maxLength={128}
-              aria-invalid={!!passwordError}
-              aria-describedby="edit-profile-password-hint"
-              onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
-              className="field-input pr-12 font-normal"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((value) => !value)}
-              aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
-              aria-pressed={showPassword}
-              className="action-icon absolute right-0.5 top-1/2 h-10 min-h-10 w-10 -translate-y-1/2"
-            >
-              {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-            </button>
-          </div>
-          <span id="edit-profile-password-hint" className={`text-xs font-normal ${passwordError ? "text-danger" : "text-muted"}`}>
-            {passwordError ??
-              (me.has_password === false
-                ? "Optional – legt zusätzlich ein Passwort für die E-Mail-Anmeldung fest."
-                : "Leer lassen, um dein Passwort zu behalten.")}
-          </span>
-        </div>
+        <PasswordInput
+          id="edit-profile-password"
+          label="Neues Passwort"
+          autoComplete="new-password"
+          value={form.password}
+          onChange={(password) => setForm((current) => ({ ...current, password }))}
+          error={passwordError}
+          hint={
+            hasPassword
+              ? "Leer lassen, um dein Passwort zu behalten."
+              : "Optional – legt zusätzlich ein Passwort für die E-Mail-Anmeldung fest."
+          }
+        />
+        {needsCurrentPassword && (
+          <PasswordInput
+            id="edit-profile-current-password"
+            label="Aktuelles Passwort"
+            autoComplete="current-password"
+            value={form.current_password}
+            onChange={(current_password) => setForm((current) => ({ ...current, current_password }))}
+            hint="Nötig, um E-Mail oder Passwort zu ändern."
+          />
+        )}
         {save.error && (
           <p role="alert" className="error-panel">
             Speichern fehlgeschlagen: {userMessage(save.error)}

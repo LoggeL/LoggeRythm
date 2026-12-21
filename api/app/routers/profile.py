@@ -18,6 +18,7 @@ from ..auth import (
     hash_password,
     revoke_sessions,
     set_session_cookie,
+    verify_password,
 )
 from ..config import STORAGE_DIR
 from ..db.models import (
@@ -78,6 +79,12 @@ class MeUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=120)
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    current_password: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Required to change `email` or `password` when the account has a password "
+        "(`has_password`); a missing or wrong one is answered with 403.",
+    )
 
 
 class PrivacySettings(BaseModel):
@@ -208,6 +215,27 @@ def set_avatar(
     return _user_out(user)
 
 
+def _require_current_password(user: User, given: str | None) -> None:
+    """An open session alone must not be enough to take an account over.
+
+    Accounts that sign in with Google or a passkey only have nothing to ask for.
+    403, not 401: clients end their session on a 401.
+    """
+    if not has_password(user.password_hash):
+        return
+    if not given:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bitte gib dein aktuelles Passwort ein. "
+            "Fehlt das Feld dafür, aktualisiere die App.",
+        )
+    if not verify_password(given, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Das aktuelle Passwort stimmt nicht.",
+        )
+
+
 @router.patch("/me", response_model=UserOut)
 def update_me(
     body: MeUpdate,
@@ -215,10 +243,13 @@ def update_me(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserOut:
+    normalized_email = normalize_email(str(body.email if body.email is not None else user.email))
+    email_changes = normalized_email != normalize_email(user.email)
+    if body.password or email_changes:
+        _require_current_password(user, body.current_password)
     if body.display_name is not None:
         user.display_name = body.display_name.strip() or user.display_name
-    if body.email is not None:
-        normalized_email = normalize_email(str(body.email))
+    if email_changes:
         taken = find_user_by_email(
             db,
             normalized_email,

@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import type { MeUpdateRequest } from '../../api/endpoints';
 import type { User } from '../../api/types';
 import { strings } from '../../localization';
-import { profileSaveFailureMessage } from '../../screens/profileFeedback';
+import { isWrongCurrentPassword, profileSaveFailureMessage } from '../../screens/profileFeedback';
 import {
   ProfileValidationError,
   buildProfilePatch,
   initialProfileForm,
+  needsCurrentPassword,
   profilePatchHasChanges,
   type ProfileForm,
   type ProfileValidationCode,
@@ -26,7 +27,7 @@ type FormStatus =
   | { kind: 'idle' }
   | { kind: 'saving' }
   | { kind: 'success'; message: string }
-  /** `field` is set for a local validation failure, which is shown under that input. */
+  /** `field` is set when the failure belongs to one input and is shown under it. */
   | { kind: 'error'; message: string; field: keyof ProfileForm | null };
 
 const validationField: Record<ProfileValidationCode, keyof ProfileForm> = {
@@ -36,24 +37,28 @@ const validationField: Record<ProfileValidationCode, keyof ProfileForm> = {
   password_too_short: 'password',
   password_too_long: 'password',
   password_mismatch: 'confirmPassword',
+  current_password_required: 'currentPassword',
 };
 
 /**
  * ProfileEditForm edits display name, email and password. Account & App
- * mounts it on request, so it starts from the current account data. Validation
- * failures appear under the offending field; a rejected save and the success
+ * mounts it on request, so it starts from the current account data. A new email
+ * or password also asks for the current password. Validation failures and a
+ * wrong current password appear under their field; any other rejected save and the success
  * confirmation appear above the save button.
  */
 export function ProfileEditForm({ user, onSave, onClose }: ProfileEditFormProps) {
-  const [form, setForm] = useState<ProfileForm>(() => initialProfileForm({
+  const current = {
     displayName: user.display_name,
     email: user.email,
-  }));
+    hasPassword: user.has_password !== false,
+  };
+  const [form, setForm] = useState<ProfileForm>(() => initialProfileForm(current));
   const [status, setStatus] = useState<FormStatus>({ kind: 'idle' });
   const saving = status.kind === 'saving';
 
   const update = (field: keyof ProfileForm, value: string) => {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((previous) => ({ ...previous, [field]: value }));
     setStatus({ kind: 'idle' });
   };
 
@@ -61,7 +66,7 @@ export function ProfileEditForm({ user, onSave, onClose }: ProfileEditFormProps)
     if (saving) return;
     let patch: MeUpdateRequest;
     try {
-      patch = buildProfilePatch(form, { displayName: user.display_name, email: user.email });
+      patch = buildProfilePatch(form, current);
     } catch (error) {
       setStatus({
         kind: 'error',
@@ -77,13 +82,13 @@ export function ProfileEditForm({ user, onSave, onClose }: ProfileEditFormProps)
     setStatus({ kind: 'saving' });
     try {
       await onSave(patch);
-      setForm((current) => ({ ...current, password: '', confirmPassword: '' }));
+      setForm((previous) => ({ ...previous, password: '', confirmPassword: '', currentPassword: '' }));
       setStatus({ kind: 'success', message: strings.profile.saved });
     } catch (error) {
       setStatus({
         kind: 'error',
         message: profileSaveFailureMessage(error, strings.profile),
-        field: null,
+        field: isWrongCurrentPassword(error) ? 'currentPassword' : null,
       });
     }
   };
@@ -155,6 +160,20 @@ export function ProfileEditForm({ user, onSave, onClose }: ProfileEditFormProps)
         errorTestID="profile-save-error"
         onChangeText={(value) => update('confirmPassword', value)}
       />
+      {needsCurrentPassword(form, current) ? (
+        <PasswordField
+          testID="profile-current-password"
+          label={strings.profile.currentPassword}
+          labelNativeID="profile-current-password-label"
+          value={form.currentPassword}
+          autoComplete="current-password"
+          editable={!saving}
+          error={fieldError('currentPassword')}
+          errorTestID="profile-save-error"
+          hint={strings.profile.currentPasswordHint}
+          onChangeText={(value) => update('currentPassword', value)}
+        />
+      ) : null}
       {formError !== null ? (
         <AppText
           testID="profile-save-error"

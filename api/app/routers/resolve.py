@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user
 from ..config import SPOTIFY_RESOLVE_LIMIT
 from ..db.models import ImportJob, User
-from ..db.session import get_db
+from ..db.session import get_db, release_connection
 from ..schemas.resolve import (
     ImportJobCreate,
     ImportJobDetail,
@@ -51,7 +51,12 @@ def _result_model(data: dict) -> ResolveResult:
 
 
 @router.get("/resolve", response_model=ResolveResult)
-async def resolve(url: str = Query(..., description="Spotify playlist/album/track link")) -> ResolveResult:
+async def resolve(
+    url: str = Query(..., description="Spotify playlist/album/track link"),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ResolveResult:
+    release_connection(db)  # Matching a playlist takes many Deezer calls.
     try:
         resolved = await run_in_threadpool(resolve_link, url, limit=SPOTIFY_RESOLVE_LIMIT)
     except spotify.SpotifyError as e:

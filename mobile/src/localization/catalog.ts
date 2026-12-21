@@ -325,6 +325,8 @@ export interface StringCatalog {
     newPassword: string;
     confirmPassword: string;
     passwordHint: string;
+    currentPassword: string;
+    currentPasswordHint: string;
     save: string;
     saving: string;
     saved: string;
@@ -338,6 +340,8 @@ export interface StringCatalog {
       passwordTooShort: string;
       passwordTooLong: string;
       passwordMismatch: string;
+      currentPasswordRequired: string;
+      currentPasswordWrong: string;
     };
     statsTitle: string;
     allTime: string;
@@ -1826,6 +1830,8 @@ export const de: StringCatalog = {
     newPassword: 'Neues Passwort',
     confirmPassword: 'Neues Passwort bestätigen',
     passwordHint: 'Leer lassen, um das aktuelle Passwort zu behalten.',
+    currentPassword: 'Aktuelles Passwort',
+    currentPasswordHint: 'Nötig, um E-Mail oder Passwort zu ändern.',
     save: 'Änderungen speichern',
     saving: 'Wird gespeichert…',
     saved: 'Änderungen wurden gespeichert.',
@@ -1840,6 +1846,8 @@ export const de: StringCatalog = {
       passwordTooShort: 'Das Passwort muss mindestens 8 Zeichen lang sein.',
       passwordTooLong: 'Das Passwort darf höchstens 128 Zeichen lang sein.',
       passwordMismatch: 'Die Passwörter stimmen nicht überein.',
+      currentPasswordRequired: 'Bitte gib dein aktuelles Passwort ein.',
+      currentPasswordWrong: 'Das aktuelle Passwort stimmt nicht.',
     },
     statsTitle: 'Hörstatistik',
     allTime: 'Gesamt',
@@ -3301,7 +3309,9 @@ export const en: StringCatalog = {
     accountSection: 'Account', appSection: 'App',
     displayName: 'Display name', email: 'Email address',
     newPassword: 'New password', confirmPassword: 'Confirm new password',
-    passwordHint: 'Leave blank to keep your current password.', save: 'Save changes',
+    passwordHint: 'Leave blank to keep your current password.',
+    currentPassword: 'Current password', currentPasswordHint: 'Needed to change your email or password.',
+    save: 'Save changes',
     saving: 'Saving…', saved: 'Your changes were saved.', noChanges: 'There are no changes to save.',
     saveFailed: 'Your changes could not be saved',
     passwordChangedSignInAgain:
@@ -3313,6 +3323,8 @@ export const en: StringCatalog = {
       passwordTooShort: 'Password must be at least 8 characters.',
       passwordTooLong: 'Password must be 128 characters or fewer.',
       passwordMismatch: 'The passwords do not match.',
+      currentPasswordRequired: 'Enter your current password.',
+      currentPasswordWrong: 'The current password is wrong.',
     },
     statsTitle: 'Listening stats', allTime: 'All time', lastThirtyDays: 'Last 30 days', plays: 'Plays',
     playCount: (count) => `${count} ${count === 1 ? 'play' : 'plays'}`, topTracks: 'Top tracks',

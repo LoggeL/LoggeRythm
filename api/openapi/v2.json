@@ -8511,6 +8511,19 @@
       },
       "MeUpdate": {
         "properties": {
+          "current_password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required to change `email` or `password` when the account has a password (`has_password`); a missing or wrong one is answered with 403.",
+            "title": "Current Password"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -27508,6 +27521,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The session cookie is missing, invalid, expired, or no longer identifies a user."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            },
+            "description": "The authenticated account is pending approval or lacks permission for this operation."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -27519,6 +27552,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "sf_session": []
+          }
+        ],
         "summary": "Resolve",
         "tags": [
           "resolve"

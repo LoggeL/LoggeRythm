@@ -672,7 +672,16 @@ async function handle(req, res) {
   const publicWhenLoggedOut = is("GET", "/search") || (seg[0] === "party" && seg[1]);
   if (!loggedIn && !publicWhenLoggedOut) return fail(res, 401, "Nicht angemeldet");
 
-  if (is("PATCH", "/me")) { Object.assign(me, await readJson(req)); delete me.password; return send(res, 200, me); }
+  if (is("PATCH", "/me")) {
+    const { password, current_password, ...profile } = await readJson(req);
+    // Every current password is right except "falsch".
+    if (password || (profile.email && profile.email !== me.email)) {
+      if (!current_password) return fail(res, 403, "Bitte gib dein aktuelles Passwort ein.");
+      if (current_password === "falsch") return fail(res, 403, "Das aktuelle Passwort stimmt nicht.");
+    }
+    Object.assign(me, profile);
+    return send(res, 200, me);
+  }
   if (is("GET", "/me/settings")) return send(res, 200, settings);
   if (is("PATCH", "/me/settings")) return send(res, 200, patchSettings(await readJson(req)));
   if (is("DELETE", "/diagnostics/events")) return send(res, 200, { deleted: 0 });

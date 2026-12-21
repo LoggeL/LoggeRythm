@@ -7,12 +7,14 @@ import {
   buildProfilePatch,
   currentTrackRemainingSeconds,
   formatTimerRemaining,
+  initialProfileForm,
+  needsCurrentPassword,
   profileInitials,
   profileServerHost,
   profilePatchHasChanges,
 } from './profileModel';
 
-const current = { displayName: 'Ada Lovelace', email: 'ada@example.com' };
+const current = { displayName: 'Ada Lovelace', email: 'ada@example.com', hasPassword: false };
 
 describe('buildProfilePatch', () => {
   it('trims changed identity fields and emits only changes', () => {
@@ -20,7 +22,7 @@ describe('buildProfilePatch', () => {
       displayName: '  Ada Byron  ',
       email: '  ada@history.example  ',
       password: '',
-      confirmPassword: '',
+      confirmPassword: '', currentPassword: '',
     }, current)).toEqual({ display_name: 'Ada Byron', email: 'ada@history.example' });
   });
 
@@ -29,7 +31,7 @@ describe('buildProfilePatch', () => {
       displayName: current.displayName,
       email: current.email,
       password: '',
-      confirmPassword: '',
+      confirmPassword: '', currentPassword: '',
     }, current);
     expect(patch).toEqual({});
     expect(profilePatchHasChanges(patch)).toBe(false);
@@ -37,23 +39,23 @@ describe('buildProfilePatch', () => {
 
   it('rejects a blank replacement name instead of pretending the backend clears it', () => {
     expect(() => buildProfilePatch({
-      displayName: '   ', email: current.email, password: '', confirmPassword: '',
+      displayName: '   ', email: current.email, password: '', confirmPassword: '', currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'display_name_required' }));
   });
 
   it('accepts a 120-code-point name and rejects 121', () => {
     const accepted = '🎵'.repeat(DISPLAY_NAME_MAX_LENGTH);
     expect(buildProfilePatch({
-      displayName: accepted, email: current.email, password: '', confirmPassword: '',
+      displayName: accepted, email: current.email, password: '', confirmPassword: '', currentPassword: '',
     }, current)).toEqual({ display_name: accepted });
     expect(() => buildProfilePatch({
-      displayName: `${accepted}🎵`, email: current.email, password: '', confirmPassword: '',
+      displayName: `${accepted}🎵`, email: current.email, password: '', confirmPassword: '', currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'display_name_too_long' }));
   });
 
   it('rejects malformed changed email addresses', () => {
     expect(() => buildProfilePatch({
-      displayName: current.displayName, email: 'not-an-email', password: '', confirmPassword: '',
+      displayName: current.displayName, email: 'not-an-email', password: '', confirmPassword: '', currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'email_invalid' }));
   });
 
@@ -63,26 +65,42 @@ describe('buildProfilePatch', () => {
       displayName: current.displayName,
       email: current.email,
       password: accepted,
-      confirmPassword: accepted,
+      confirmPassword: accepted, currentPassword: '',
     }, current)).toEqual({ password: accepted });
 
     expect(() => buildProfilePatch({
       displayName: current.displayName, email: current.email,
-      password: 'p'.repeat(PASSWORD_MIN_LENGTH - 1), confirmPassword: 'p'.repeat(PASSWORD_MIN_LENGTH - 1),
+      password: 'p'.repeat(PASSWORD_MIN_LENGTH - 1), confirmPassword: 'p'.repeat(PASSWORD_MIN_LENGTH - 1), currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'password_too_short' }));
     expect(() => buildProfilePatch({
       displayName: current.displayName, email: current.email,
-      password: 'p'.repeat(PASSWORD_MAX_LENGTH + 1), confirmPassword: 'p'.repeat(PASSWORD_MAX_LENGTH + 1),
+      password: 'p'.repeat(PASSWORD_MAX_LENGTH + 1), confirmPassword: 'p'.repeat(PASSWORD_MAX_LENGTH + 1), currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'password_too_long' }));
     expect(() => buildProfilePatch({
       displayName: current.displayName, email: current.email,
-      password: accepted, confirmPassword: `${accepted}!`,
+      password: accepted, confirmPassword: `${accepted}!`, currentPassword: '',
     }, current)).toThrowError(expect.objectContaining({ code: 'password_mismatch' }));
+  });
+
+  it('asks for the current password before a new email or password, not for a new name', () => {
+    const withPassword = { ...current, hasPassword: true };
+    const form = initialProfileForm(withPassword);
+    expect(buildProfilePatch({ ...form, displayName: 'Ada B.' }, withPassword)).toEqual({ display_name: 'Ada B.' });
+    for (const change of [
+      { email: 'new@example.com' },
+      { password: 'new-password', confirmPassword: 'new-password' },
+    ]) {
+      expect(() => buildProfilePatch({ ...form, ...change }, withPassword))
+        .toThrowError(expect.objectContaining({ code: 'current_password_required' }));
+      expect(buildProfilePatch({ ...form, ...change, currentPassword: 'old one' }, withPassword))
+        .toMatchObject({ current_password: 'old one' });
+      expect(needsCurrentPassword({ ...form, ...change }, current)).toBe(false);
+    }
   });
 
   it('uses a typed validation error', () => {
     expect(() => buildProfilePatch({
-      displayName: current.displayName, email: '', password: '', confirmPassword: '',
+      displayName: current.displayName, email: '', password: '', confirmPassword: '', currentPassword: '',
     }, current)).toThrow(ProfileValidationError);
   });
 });

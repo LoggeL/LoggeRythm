@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SessionReplacementError } from '../api/client';
+import { ApiError, SessionReplacementError } from '../api/client';
 import { ProfileValidationError } from './profileModel';
 import { SleepTimerOperationError } from './profileSleepTimer';
 import {
@@ -26,6 +26,8 @@ const copy = {
     passwordTooShort: 'Use a longer password.',
     passwordTooLong: 'Use a shorter password.',
     passwordMismatch: 'The passwords do not match.',
+    currentPasswordRequired: 'Enter your current password.',
+    currentPasswordWrong: 'The current password is wrong.',
   },
 };
 
@@ -44,11 +46,17 @@ describe('safe Profile feedback', () => {
       ['password_too_short', copy.validation.passwordTooShort],
       ['password_too_long', copy.validation.passwordTooLong],
       ['password_mismatch', copy.validation.passwordMismatch],
+      ['current_password_required', copy.validation.currentPasswordRequired],
     ] as const;
 
     for (const [code, expected] of cases) {
       expect(profileSaveFailureMessage(new ProfileValidationError(code), copy)).toBe(expected);
     }
+  });
+
+  it('names a refused current password, and only that server answer', () => {
+    expect(profileSaveFailureMessage(new ApiError(403, '{}', 'refused'), copy)).toBe(copy.validation.currentPasswordWrong);
+    expect(profileSaveFailureMessage(new ApiError(409, '{}', 'taken'), copy)).toBe(copy.saveFailed);
   });
 
   it('keeps expected local sleep-timer preconditions actionable', () => {

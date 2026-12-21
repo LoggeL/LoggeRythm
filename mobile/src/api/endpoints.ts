@@ -188,6 +188,8 @@ export interface MeUpdateRequest {
   display_name?: string | null;
   email?: string | null;
   password?: string | null;
+  /** Required with a new email or password unless the account has none. */
+  current_password?: string | null;
 }
 
 /** Partial privacy update; omitted or null fields stay unchanged on the server. */
