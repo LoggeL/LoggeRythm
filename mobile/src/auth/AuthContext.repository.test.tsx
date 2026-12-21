@@ -307,6 +307,22 @@ describe('AuthProvider repository injection', () => {
     expect(mocks.persistOfflineIdentity).not.toHaveBeenCalled();
   });
 
+  it('keeps a Google sign-in that was open when Android ended the signed-out app', async () => {
+    mocks.hasSession.mockResolvedValue(false);
+    await renderProvider(injectedRepository()).retryBootstrap();
+    expect(mocks.clearOfflineDownloads).toHaveBeenCalledOnce();
+    expect(mocks.clearPendingGoogleOAuth).not.toHaveBeenCalled();
+  });
+
+  it('drops a pending Google handoff together with a rejected session', async () => {
+    const repository = injectedRepository();
+    const unauthorized = new ApiError(401, '', 'signed out');
+    unauthorized.status = 401;
+    repository.me.mockRejectedValueOnce(unauthorized);
+    await renderProvider(repository).retryBootstrap();
+    expect(mocks.clearPendingGoogleOAuth).toHaveBeenCalledOnce();
+  });
+
   it('routes logout and remote account deletion through distinct repository methods', async () => {
     const logoutRepository = injectedRepository();
     await renderProvider(logoutRepository).logout();

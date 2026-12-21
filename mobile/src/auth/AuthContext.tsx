@@ -123,7 +123,7 @@ export function AuthProvider({
 
   const clearAccountStorageBoundary = useCallback(async (
     scope: string | null,
-    includeOfflineIdentity = true,
+    { offlineIdentity = true, pendingGoogleOAuth = true } = {},
   ) => {
     const failures: string[] = [];
     const failedBoundaries: string[] = [];
@@ -133,7 +133,7 @@ export function AuthProvider({
       failedBoundaries.push('offline-audio');
       failures.push(`offline audio: ${(error as Error).message}`);
     }
-    if (includeOfflineIdentity) {
+    if (offlineIdentity) {
       try {
         await clearOfflineIdentity();
       } catch (error) {
@@ -141,11 +141,13 @@ export function AuthProvider({
         failures.push(`offline identity: ${(error as Error).message}`);
       }
     }
-    try {
-      await clearPendingGoogleOAuth();
-    } catch (error) {
-      failedBoundaries.push('pending-google-oauth');
-      failures.push(`pending Google OAuth: ${(error as Error).message}`);
+    if (pendingGoogleOAuth) {
+      try {
+        await clearPendingGoogleOAuth();
+      } catch (error) {
+        failedBoundaries.push('pending-google-oauth');
+        failures.push(`pending Google OAuth: ${(error as Error).message}`);
+      }
     }
     try {
       await clearAccountScopedStorage(AsyncStorage, scope);
@@ -175,6 +177,7 @@ export function AuthProvider({
 
   const enterSignedOutState = useCallback(async (
     invalidationAuthority?: SessionInvalidationAuthority,
+    { keepPendingGoogleOAuth = false } = {},
   ): Promise<void> => {
     authCommitBarrier.invalidate();
     const cleanupScope = cacheScope.current ?? cleanupBarrier.accountScope;
@@ -194,7 +197,10 @@ export function AuthProvider({
     }
     try {
       // The shared authority boundary already erased the offline identity.
-      await clearAccountStorageBoundary(cleanupScope, false);
+      await clearAccountStorageBoundary(cleanupScope, {
+        offlineIdentity: false,
+        pendingGoogleOAuth: !keepPendingGoogleOAuth,
+      });
     } catch (error) {
       failures.push((error as Error).message);
     }
@@ -320,14 +326,22 @@ export function AuthProvider({
     setBootstrapping(true);
     setBootstrapError(null);
     let identityRevision = authCommitBarrier.capture();
+    // Android may end the app while Google is open. The callback then starts it
+    // again without a session, and the sign-in it belongs to must still be there.
+    let keepPendingGoogleOAuth = false;
     try {
       const result = await restoreSession({
-        hasStoredSession: async () => !cleanupBarrier.needsCleanup && await hasSession(),
+        hasStoredSession: async () => {
+          if (cleanupBarrier.needsCleanup) return false;
+          const stored = await hasSession();
+          keepPendingGoogleOAuth = !stored;
+          return stored;
+        },
         readCurrentUser: async () => {
           identityRevision = authCommitBarrier.capture();
           return persistValidatedIdentity(await repository.me(), identityRevision);
         },
-        enterSignedOutState,
+        enterSignedOutState: () => enterSignedOutState(undefined, { keepPendingGoogleOAuth }),
         enterAuthenticatedState: (authenticated) =>
           enterAuthenticatedState(authenticated, identityRevision),
         enterOfflineAuthenticatedState: (authenticated) =>
