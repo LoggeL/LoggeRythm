@@ -98,6 +98,8 @@ internal object LoggeRythmUriCacheKeyFactory : CacheKeyFactory {
 
 internal interface LoggeRythmCacheServiceControl {
   fun onQueueGenerationChanged(generation: Long)
+  /** Main thread. A preload that ran into the revoked Cookie is started again. */
+  fun onSessionCookieRotated() = Unit
   fun cancelPreloadAndAwait(callback: (Result<Unit>) -> Unit)
   fun clearCache(callback: (Result<LoggeRythmCacheClearResult>) -> Unit)
   fun clearRollingCacheOnly(callback: (Result<LoggeRythmCacheClearResult>) -> Unit)
@@ -119,6 +121,10 @@ internal object LoggeRythmCacheServiceBridge {
 
   fun queueChanged(generation: Long) {
     synchronized(lock) { control }?.onQueueGenerationChanged(generation)
+  }
+
+  fun sessionCookieRotated() {
+    synchronized(lock) { control }?.onSessionCookieRotated()
   }
 
   fun cancelPreloadAndAwait(callback: (Result<Unit>) -> Unit) {
@@ -246,11 +252,18 @@ public object LoggeRythmRollingCacheBridge {
 internal class LoggeRythmPlayerCache(
   context: Context,
   onPreloadFailed: (Throwable) -> Unit,
+  private val onCacheDisabled: (Throwable) -> Unit,
+  private val onCacheBypassed: (stage: String, fault: LoggeRythmCacheFault, cause: Throwable) -> Unit,
 ) : LoggeRythmCacheServiceControl {
   private val appContext = context.applicationContext
   private val mainHandler = Handler(Looper.getMainLooper())
   private val ownsProcessSlot = ACTIVE_OWNER.compareAndSet(false, true)
-  private val cache: SimpleCache? = if (ownsProcessSlot) createCacheOrNull() else null
+  private val cache: SimpleCache? = if (ownsProcessSlot) {
+    createCacheOrNull()
+  } else {
+    onCacheDisabled(LoggeRythmCacheException("player-cache-already-open"))
+    null
+  }
   private val operationState = LoggeRythmCacheOperationState(cache != null)
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
     Thread(
@@ -270,7 +283,7 @@ internal class LoggeRythmPlayerCache(
 
   fun playbackDataSourceFactory(): DataSource.Factory =
     cacheDataSourceFactory?.let { factory ->
-      LoggeRythmFailSafeCacheDataSourceFactory(factory, secureUpstreamFactory)
+      LoggeRythmFailSafeCacheDataSourceFactory(factory, secureUpstreamFactory, onCacheBypassed)
     } ?: secureUpstreamFactory
 
   fun scheduleNext(generation: Long, rawUrl: String?) {
@@ -352,6 +365,7 @@ internal class LoggeRythmPlayerCache(
       .setCacheKeyFactory(LoggeRythmUriCacheKeyFactory)
       .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+  /** Playback must work without the cache, so a failure only disables it, and is reported. */
   private fun createCacheOrNull(): SimpleCache? {
     var candidate: SimpleCache? = null
     return try {
@@ -363,8 +377,9 @@ internal class LoggeRythmPlayerCache(
       )
       candidate.checkInitialization()
       candidate
-    } catch (_: Exception) {
-      runCatching { candidate?.release() }
+    } catch (error: Exception) {
+      runCatching { candidate?.release() }.exceptionOrNull()?.let(error::addSuppressed)
+      onCacheDisabled(error)
       null
     }
   }

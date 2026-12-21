@@ -13,7 +13,12 @@ import {
   queryCacheStorageKey,
 } from './queryPersistence';
 import { navigationStateStorageKey } from '../navigationPersistence';
-import { offlineLyricsStorageKey, saveOfflineLyrics } from '../offline/lyricsCache';
+import {
+  legacyOfflineLyricsStorageKey,
+  offlineLyricsIndexKey,
+  offlineLyricsTrackKey,
+  saveOfflineLyrics,
+} from '../offline/lyricsCache';
 
 describe('account-scoped persisted storage', () => {
   it('uses an origin-and-user-safe recent-search key', () => {
@@ -28,7 +33,7 @@ describe('account-scoped persisted storage', () => {
       'lr.inbox-notify.v1:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
       navigationStateStorageKey('https://music.test::user:7'),
       queryCacheStorageKey('https://music.test::user:7'),
-      offlineLyricsStorageKey('https://music.test::user:7'),
+      legacyOfflineLyricsStorageKey('https://music.test::user:7'),
       'lr.query-cache.v1:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
       'lr.query-cache.v2:https%3A%2F%2Fmusic.test%3A%3Auser%3A7',
     ]);
@@ -53,14 +58,17 @@ describe('account-scoped persisted storage', () => {
       navigationStateStorageKey('origin::user:1'),
       navigationStateStorageKey('origin::user:2'),
       queryCacheStorageKey('origin::user:1'),
-      offlineLyricsStorageKey('origin::user:1'),
+      legacyOfflineLyricsStorageKey('origin::user:1'),
+      offlineLyricsIndexKey('origin::user:1'),
+      offlineLyricsTrackKey('origin::user:1', '11'),
+      offlineLyricsTrackKey('origin::user:12', '12'),
       'lr.release-notify.v1:origin%3A%3Auser%3A2',
       'lr.inbox-notify.v1:origin%3A%3Auser%3A2',
       ...legacyQueryCacheStorageKeys('origin::user:2'),
     ]);
     await clearAccountScopedStorage({ getAllKeys, removeItem }, null);
     expect(getAllKeys).toHaveBeenCalledOnce();
-    expect(removeItem).toHaveBeenCalledTimes(12);
+    expect(removeItem).toHaveBeenCalledTimes(15);
     expect(removeItem).toHaveBeenCalledWith('lr.release-notify.v1:origin%3A%3Auser%3A2');
     expect(removeItem).toHaveBeenCalledWith('lr.inbox-notify.v1:origin%3A%3Auser%3A2');
     expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v1:origin%3A%3Auser%3A2');
@@ -69,8 +77,7 @@ describe('account-scoped persisted storage', () => {
 
     removeItem.mockClear();
     await clearAccountScopedStorage({ getAllKeys, removeItem }, 'origin::user:1');
-    expect(getAllKeys).toHaveBeenCalledOnce();
-    expect(removeItem).toHaveBeenCalledTimes(9);
+    expect(removeItem).toHaveBeenCalledTimes(11);
     expect(removeItem).toHaveBeenCalledWith('lr.release-notify.v1:origin%3A%3Auser%3A1');
     expect(removeItem).toHaveBeenCalledWith('lr.inbox-notify.v1:origin%3A%3Auser%3A1');
     expect(removeItem).toHaveBeenCalledWith('lr.query-cache.v1:origin%3A%3Auser%3A1');
@@ -79,7 +86,11 @@ describe('account-scoped persisted storage', () => {
     expect(removeItem).toHaveBeenCalledWith(releaseRadarSeenStorageKey('origin::user:1'));
     expect(removeItem).toHaveBeenCalledWith(navigationStateStorageKey('origin::user:1'));
     expect(removeItem).toHaveBeenCalledWith(queryCacheStorageKey('origin::user:1'));
-    expect(removeItem).toHaveBeenCalledWith(offlineLyricsStorageKey('origin::user:1'));
+    expect(removeItem).toHaveBeenCalledWith(legacyOfflineLyricsStorageKey('origin::user:1'));
+    expect(removeItem).toHaveBeenCalledWith(offlineLyricsIndexKey('origin::user:1'));
+    expect(removeItem).toHaveBeenCalledWith(offlineLyricsTrackKey('origin::user:1', '11'));
+    // user:12 shares the text prefix of user:1 but is another account.
+    expect(removeItem).not.toHaveBeenCalledWith(offlineLyricsTrackKey('origin::user:12', '12'));
   });
 
   it('waits for an in-flight radar acknowledgement before logout removes its key', async () => {
@@ -136,14 +147,17 @@ describe('account-scoped persisted storage', () => {
           order.push('query-write-start');
           await queryGate;
           order.push('query-write-end');
-        } else if (key === offlineLyricsStorageKey(scope)) {
+        } else if (key === offlineLyricsTrackKey(scope, '1')) {
           order.push('lyrics-write-start');
           await lyricsGate;
           order.push('lyrics-write-end');
         }
       }),
       getAllKeys: vi.fn(async () => []),
-      removeItem: vi.fn(async () => { order.push('remove'); }),
+      removeItem: vi.fn(async (key: string) => {
+        // The save itself deletes the unreadable v1 row first.
+        if (key !== legacyOfflineLyricsStorageKey(scope)) order.push('remove');
+      }),
     };
 
     const client = createMusicQueryClient();
@@ -155,11 +169,13 @@ describe('account-scoped persisted storage', () => {
       { lines: [{ t: 1, text: 'Hello' }], synced: true, source: 'lrclib', ai_generated: false },
       storage,
     );
-    await vi.waitFor(() => expect(storage.setItem).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => {
+      expect(order).toEqual(expect.arrayContaining(['query-write-start', 'lyrics-write-start']));
+    });
 
     const cleanup = clearAccountScopedStorage(storage, scope);
     await Promise.resolve();
-    expect(storage.removeItem).not.toHaveBeenCalled();
+    expect(order).not.toContain('remove');
 
     releaseQueryWrite?.();
     releaseLyricsWrite?.();

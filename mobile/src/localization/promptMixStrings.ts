@@ -40,6 +40,7 @@ export interface PromptMixStrings {
   retry: string;
   /** Inline error headings by server status. */
   errorTitle: string;
+  unexpected: string;
   notConfiguredTitle: string;
   tooFewTitle: string;
   tooFewHint: string;
@@ -92,6 +93,7 @@ const catalogs: Record<AppLocale, PromptMixStrings> = {
     saveFailed: 'Die Playlist konnte nicht gespeichert werden.',
     retry: 'Erneut versuchen',
     errorTitle: 'Mix konnte nicht erstellt werden',
+    unexpected: 'Dabei ist ein unerwarteter Fehler aufgetreten. Versuche es noch einmal.',
     notConfiguredTitle: 'KI-Mix nicht verfügbar',
     tooFewTitle: 'Zu wenige Titel gefunden',
     tooFewHint: 'Beschreibe den Mix etwas allgemeiner oder würfle neu.',
@@ -143,6 +145,7 @@ const catalogs: Record<AppLocale, PromptMixStrings> = {
     saveFailed: 'The playlist could not be saved.',
     retry: 'Try again',
     errorTitle: 'The mix could not be created',
+    unexpected: 'Something unexpected went wrong. Try again.',
     notConfiguredTitle: 'AI mix unavailable',
     tooFewTitle: 'Too few tracks found',
     tooFewHint: 'Describe the mix a little more broadly or reroll.',

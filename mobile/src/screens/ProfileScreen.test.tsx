@@ -93,7 +93,6 @@ vi.mock('../components/profile/ProfileSections', () => ({
   ListeningStatsPanel: 'ListeningStatsPanel',
   ProfileIdentityCard: 'ProfileIdentityCard',
 }));
-vi.mock('../components/profile/AdminHubPanel', () => ({ default: 'AdminHubPanel' }));
 vi.mock('../components/profile/ProfileOverviewNavigation', () => ({
   ProfileQuickActions: 'ProfileQuickActions',
   ProfileSettingsMenu: 'ProfileSettingsMenu',
@@ -161,6 +160,7 @@ function renderOverview() {
     onOpenDevicesStorageSettings: vi.fn(),
     onOpenAccountAppSettings: vi.fn(),
     onOpenInsights: vi.fn(),
+    onOpenAdministration: vi.fn(),
   };
   return {
     tree: ProfileScreen(callbacks),
@@ -259,15 +259,15 @@ describe('ProfileScreen overview', () => {
     expect(elements(tree).some((el) => el.type === ProfileBackgroundUpdateCheck)).toBe(false);
   });
 
-  it('exposes the administration panel only to administrators, and never on TV', () => {
+  it('offers the administration page only to administrators, and never on TV', () => {
     const auth = mocks.useAuth();
     for (const isTv of [false, true]) {
       mocks.tvEnv.isTv = isTv;
       for (const isAdmin of [false, true]) {
         mocks.useAuth.mockReturnValue({ ...auth, user: { ...auth.user, is_admin: isAdmin } });
-        const panel = elements(renderOverview().tree).find((el) => el.type === 'AdminHubPanel');
-        expect(Boolean(panel)).toBe(isAdmin && !isTv);
-        if (panel) expect(panel.props.currentUserId).toBe(auth.user.id);
+        const { tree, callbacks } = renderOverview();
+        expect(byType(tree, 'ProfileSettingsMenu').props.onOpenAdministration)
+          .toBe(isAdmin && !isTv ? callbacks.onOpenAdministration : undefined);
       }
     }
   });

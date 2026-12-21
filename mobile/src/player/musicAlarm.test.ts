@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('react-native', () => ({ NativeModules: {} }));
-
 import {
   decodeMusicAlarmStatus,
   formatAlarmTime,
@@ -9,6 +7,8 @@ import {
   stepAlarmTime,
   toggleWeekday,
 } from './musicAlarm';
+
+vi.mock('react-native', () => ({ NativeModules: {} }));
 
 const config = {
   hour: 6,

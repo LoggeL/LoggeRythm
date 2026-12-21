@@ -27,6 +27,7 @@ import {
   recommendationsQueueContext,
   visibleRecommendations,
 } from './playlistRecommendationsModel';
+import { type Failure, failure } from '../ui/failure';
 
 export interface PlaylistRecommendationsProps {
   playlistId: number;
@@ -57,7 +58,7 @@ export function PlaylistRecommendations({
   const queryClient = useQueryClient();
   const [seed, setSeed] = useState(() => newRecommendationSeed());
   const [addingId, setAddingId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<Failure | null>(null);
   const [duplicate, setDuplicate] = useState<{ track: Track; prompt: DuplicateAddPrompt } | null>(
     null,
   );
@@ -82,8 +83,7 @@ export function PlaylistRecommendations({
       prompt = singleTrackPrompt(track, [{ playlistName, check }]);
     } catch (cause) {
       console.error('[LoggeRythm] Duplicate check before adding a recommended song failed:', cause);
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setActionError(`${duplicateAddStrings.checkFailed} (${detail})`);
+      setActionError(failure(duplicateAddStrings.checkFailed, cause));
       setAddingId(null);
       return;
     }
@@ -104,14 +104,12 @@ export function PlaylistRecommendations({
         ? musicRepository.addToPlaylist(playlistId, track, { allowDuplicates: true })
         : musicRepository.addToPlaylist(playlistId, track));
       AccessibilityInfo.announceForAccessibility(copy.quickAddAdded(track.title));
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope, playlistId),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, scope, playlistId);
     } catch (cause) {
       console.error('[LoggeRythm] Adding a recommended song to the playlist failed:', cause);
       restorePlaylistCache(queryClient, scope, playlistId, snapshot);
-      setActionError(copy.quickAddFailed);
+      setActionError(failure(copy.quickAddFailed, cause));
     } finally {
       setAddingId(null);
     }
@@ -121,7 +119,8 @@ export function PlaylistRecommendations({
     setActionError(null);
     playTrackRow(tracks, index, {
       context: recommendationsQueueContext(playlistId, copy.recommendationsTitle),
-    }).catch((cause: unknown) => setActionError(playlistFailureMessage('playback', cause)));
+    }).catch((cause: unknown) =>
+      setActionError(failure(playlistFailureMessage('playback', cause), cause)));
   };
 
   const loading = query.isPending || (query.isFetching && query.data === undefined);
@@ -141,7 +140,8 @@ export function PlaylistRecommendations({
           testID="playlist-recommendations-action-error"
           tone="danger"
           live="assertive"
-          message={actionError}
+          message={actionError.message}
+          detail={actionError.detail}
           style={styles.notice}
         />
       ) : null}

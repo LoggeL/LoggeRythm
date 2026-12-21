@@ -46,7 +46,7 @@ import {
 import { useCreatePlaylist } from '../components/library/useCreatePlaylist';
 import StandardTrackRow from '../components/track/StandardTrackRow';
 import { showTrackActions } from '../components/trackActions';
-import { ActionButton, IconButton, ScreenHeader } from '../components/ui';
+import { ActionButton, errorDetail, IconButton, ScreenHeader } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries, queryKeys } from '../data';
 import { libraryPinRef, pinnedItemIds, type LibraryPin } from '../data/libraryPinsModel';
@@ -80,6 +80,7 @@ import {
 } from './offlineScreenModel';
 import { playlistFailureMessage } from './playlistFeedback';
 import { TabRootProfileAction } from '../navigation/headerChrome';
+import { type Failure, failure } from '../components/ui/failure';
 
 export {
   LibraryDownloadsList,
@@ -238,7 +239,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
   const folderForm = useFolderNameForm();
   const [createMenuVisible, setCreateMenuVisible] = useState(false);
   const [folderOrderVisible, setFolderOrderVisible] = useState(false);
-  const [folderOrderError, setFolderOrderError] = useState<string | null>(null);
+  const [folderOrderError, setFolderOrderError] = useState<Failure | null>(null);
   const pins = useLibraryPins(scope);
   const [pinOrderVisible, setPinOrderVisible] = useState(false);
   const [pinOrderError, setPinOrderError] = useState<string | null>(null);
@@ -311,8 +312,7 @@ export default function LibraryScreen(props: LibraryScreenProps) {
     reorderFolders.mutate(folderIds, {
       onSuccess: () => AccessibilityInfo.announceForAccessibility(folderStrings.reorderSaved),
       onError: (cause) => {
-        const detail = cause instanceof Error ? ` (${cause.message})` : '';
-        setFolderOrderError(`${folderStrings.reorderFailed}${detail}`);
+        setFolderOrderError(failure(folderStrings.reorderFailed, cause));
         AccessibilityInfo.announceForAccessibility(folderStrings.reorderFailed);
       },
     });
@@ -980,9 +980,11 @@ export default function LibraryScreen(props: LibraryScreenProps) {
               {tv.isTv ? null : <LibraryFilterBar filter={filter} onChange={setFilter} />}
               {folders.query.error !== null ? (
                 <InlineNotice
+                  compact
                   testID="library-folders-error"
                   tone="danger"
                   message={folderStrings.loadFailed}
+                  detail={errorDetail(folders.query.error)}
                   style={styles.gutter}
                   retry={{
                     onRetry: () => void folders.query.refetch(),
@@ -992,9 +994,11 @@ export default function LibraryScreen(props: LibraryScreenProps) {
               ) : null}
               {pins.error !== null ? (
                 <InlineNotice
+                  compact
                   testID="library-pins-error"
                   tone="danger"
                   message={libraryStrings.pins.loadFailed}
+                  detail={errorDetail(pins.error)}
                   style={styles.gutter}
                   retry={{
                     onRetry: () => void pins.refetch(),

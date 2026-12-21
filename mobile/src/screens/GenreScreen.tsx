@@ -19,7 +19,7 @@ import {
   CatalogSection,
 } from '../components/catalog/CatalogStates';
 import { showTrackActions } from '../components/trackActions';
-import { AppText, EmptyState, PlayButton } from '../components/ui';
+import { AppText, EmptyState } from '../components/ui';
 import { findCachedGenre, musicQueries } from '../data';
 import { catalogQueryFlags } from '../components/catalog/catalogQueryState';
 import { useBottomInset } from '../hooks/useBottomInset';
@@ -106,9 +106,7 @@ export default function GenreScreen(props: GenreScreenProps) {
     </AppText>
   ) : null;
 
-  // The compact row (cover beside copy) has no room in the TV hero column, so
-  // TV uses the stacked hero of the other detail pages.
-  const hero = tv.isTv ? (
+  const hero = (
     <CatalogDetailHero
       tv={tv}
       artwork={<CatalogHeroArtwork uri={genrePicture} />}
@@ -118,40 +116,17 @@ export default function GenreScreen(props: GenreScreenProps) {
         testID: 'genre-play-all',
         accessibilityLabel: catalogStrings.common.playAll,
         disabled: !playable,
-        hasTVPreferredFocus: isFocused && playable ? true : undefined,
+        hasTVPreferredFocus: tv.isTv && isFocused && playable ? true : undefined,
         onPress: () => startGenrePlayback(0, 'context'),
       }}
     >
-      {trackCountLine}
-    </CatalogDetailHero>
-  ) : (
-    <CatalogDetailHero
-      artwork={<CatalogHeroArtwork uri={genrePicture} compact />}
-      actions={
-        <PlayButton
-          testID="genre-play-all"
-          size="lg"
-          accessibilityLabel={catalogStrings.common.playAll}
-          disabled={!playable}
-          onPress={() => startGenrePlayback(0, 'context')}
-        />
-      }
-    >
-      <AppText
-        testID="genre-title"
-        accessibilityRole="header"
-        variant="title"
-        numberOfLines={2}
-      >
-        {genreName}
-      </AppText>
       {trackCountLine}
     </CatalogDetailHero>
   );
 
   const heroBlock = (
     <View style={styles.heroBlock}>
-      {genreName ? hero : <CatalogPageGate id="genre" variant="compact" hasData={false} {...catalogQueryFlags(genre)}
+      {genreName ? hero : <CatalogPageGate id="genre" hasData={false} {...catalogQueryFlags(genre)}
         loadingLabel={catalogStrings.genre.loading} onRetry={refetch} />}
       <CatalogRuntimeError id="genre" message={runtimeError} />
       {genreName ? (

@@ -74,7 +74,7 @@ vi.mock('../data', () => ({
   musicRepository: {},
 }));
 vi.mock('../data/libraryPinsModel', () => ({ libraryPinRef: () => 'ref' }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: () => ({ hydrated: true }) }));
+vi.mock('../offline/hooks', () => ({ useOfflinePlaylistState: () => ({ hydrated: true }) }));
 vi.mock('../offline/useTrackCollectionOffline', () => ({
   useTrackCollectionOffline: () => ({
     phase: 'idle',

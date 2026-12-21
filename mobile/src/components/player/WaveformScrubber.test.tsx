@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { wave2Strings } from '../../localization/wave2Strings';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
 import {
+  createWaveformResponder,
   isExpectedAudioMetaAbsence,
   sampleWaveformPeaks,
-  unexpectedAudioMetaErrorMessage,
+  unexpectedAudioMetaFailure,
   WaveformScrubberView,
 } from './WaveformScrubber';
 
@@ -51,6 +53,7 @@ describe('WaveformScrubber', () => {
       duration: 180,
       onPositionChange: vi.fn(),
       onSeek: vi.fn(),
+      onSeekCancel: vi.fn(),
     });
     expect(emptyTree).toBeNull();
 
@@ -71,6 +74,7 @@ describe('WaveformScrubber', () => {
       duration: 180,
       onPositionChange: vi.fn(),
       onSeek: vi.fn(),
+      onSeekCancel: vi.fn(),
     });
     expect(queryByTestId(tree, 'now-playing-waveform')).not.toBeNull();
     // The bars must never be the touch target: Android reports locationX
@@ -78,7 +82,25 @@ describe('WaveformScrubber', () => {
     expect(byTestId(tree, 'now-playing-waveform').props.pointerEvents).toBe('box-only');
     const metaText = textContent(byTestId(tree, 'now-playing-waveform-meta')).join(' ');
     expect(metaText).toContain('124 BPM');
-    expect(metaText).toContain('-9.4 LUFS');
+    expect(metaText).toContain('-9,4 LUFS');
+  });
+
+  it('seeks on release, but not when the touch was a scroll of the page', () => {
+    const params = { width: 200, duration: 100, onPreview: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn() };
+    const pan = createWaveformResponder(params).panHandlers as unknown as Record<
+      'onPanResponderRelease' | 'onPanResponderTerminate',
+      (event: unknown, gesture: unknown) => void
+    >;
+    const event = { nativeEvent: { locationX: 50 } };
+
+    pan.onPanResponderRelease(event, { dx: 40, dy: 10 });
+    expect(params.onCommit).toHaveBeenLastCalledWith(25);
+    expect(params.onCancel).not.toHaveBeenCalled();
+
+    pan.onPanResponderRelease(event, { dx: 5, dy: -60 });
+    pan.onPanResponderTerminate(event, { dx: 0, dy: -20 });
+    expect(params.onCancel).toHaveBeenCalledTimes(2);
+    expect(params.onCommit).toHaveBeenCalledOnce();
   });
 
   it('seeks in 10 second steps for screen readers, clamped to the track', () => {
@@ -102,6 +124,7 @@ describe('WaveformScrubber', () => {
         duration: 180,
         onPositionChange: vi.fn(),
         onSeek,
+        onSeekCancel: vi.fn(),
       });
       const waveform = byTestId(tree, 'now-playing-waveform');
       expect(waveform.props.accessibilityActions).toEqual([
@@ -126,10 +149,14 @@ describe('WaveformScrubber', () => {
     expect(isExpectedAudioMetaAbsence({ status: 500 })).toBe(false);
     expect(isExpectedAudioMetaAbsence(new Error('Invalid audio meta shape'))).toBe(false);
 
-    expect(unexpectedAudioMetaErrorMessage({ status: 404 })).toBeNull();
-    expect(unexpectedAudioMetaErrorMessage({ status: 503 })).toBeNull();
-    expect(unexpectedAudioMetaErrorMessage(new Error('HTTP 502 Bad Gateway'))).toContain(
-      'HTTP 502 Bad Gateway',
-    );
+    expect(unexpectedAudioMetaFailure({ status: 404 })).toBeNull();
+    expect(unexpectedAudioMetaFailure({ status: 503 })).toBeNull();
+    expect(unexpectedAudioMetaFailure({ status: 0 })).toEqual({
+      message: wave2Strings.waveform.metaOffline,
+    });
+    expect(unexpectedAudioMetaFailure(new Error('HTTP 502 Bad Gateway'))).toEqual({
+      message: wave2Strings.waveform.metaFailed,
+      detail: 'HTTP 502 Bad Gateway',
+    });
   });
 });

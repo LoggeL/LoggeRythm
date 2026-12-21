@@ -10,6 +10,7 @@ import { promptMixStrings } from '../localization/promptMixStrings';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
 import { playlistCreateRequest } from './libraryModel';
 import { playlistNameValidation } from './playlistFeedback';
+import { errorDetail, type Failure, failure } from '../components/ui/failure';
 
 export type PromptMixFailureKind =
   | 'not-configured'
@@ -24,6 +25,8 @@ export interface PromptMixFailure {
   title: string;
   /** The server's own message when it sent one, so the cause stays visible. */
   message: string;
+  /** The technical cause; absent when the message already names it. */
+  detail?: string;
   /** Whether pressing retry can help (a missing server key cannot). */
   retryable: boolean;
   /** Retry by asking for a different selection instead of the same request. */
@@ -54,14 +57,21 @@ function minutesFromSeconds(seconds: number): number {
 export function promptMixFailure(error: unknown): PromptMixFailure {
   const copy = promptMixStrings;
   if (!(error instanceof ApiError)) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { kind: 'error', title: copy.errorTitle, message, retryable: true, retryWithReroll: false };
+    return {
+      kind: 'error',
+      title: copy.errorTitle,
+      message: copy.unexpected,
+      detail: errorDetail(error),
+      retryable: true,
+      retryWithReroll: false,
+    };
   }
   if (error.status === 0) {
     return {
       kind: 'offline',
       title: copy.errorTitle,
-      message: `${copy.offline} (${error.message})`,
+      message: copy.offline,
+      detail: error.message,
       retryable: true,
       retryWithReroll: false,
     };
@@ -101,7 +111,14 @@ export function promptMixFailure(error: unknown): PromptMixFailure {
       retryWithReroll: true,
     };
   }
-  return { kind: 'error', title: copy.errorTitle, message, retryable: true, retryWithReroll: false };
+  return {
+    kind: 'error',
+    title: copy.errorTitle,
+    // The server's own reason is readable; without one the raw response goes into the detail.
+    ...(detail === null ? { message: copy.unexpected, detail: error.message } : { message: detail }),
+    retryable: true,
+    retryWithReroll: false,
+  };
 }
 
 export type PromptMixStatus = 'idle' | 'loading' | 'result' | 'error';
@@ -185,8 +202,7 @@ export async function savePromptMixAsPlaylist(
   };
 }
 
-/** Save-form failure copy: the localized lead plus the real cause. */
-export function promptMixSaveError(cause: unknown): string {
-  const detail = cause instanceof Error ? cause.message : String(cause);
-  return `${promptMixStrings.saveFailed} (${detail})`;
+/** Save-form failure: the localized lead, with the real cause one tap away. */
+export function promptMixSaveError(cause: unknown): Failure {
+  return failure(promptMixStrings.saveFailed, cause);
 }

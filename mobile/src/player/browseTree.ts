@@ -1,3 +1,4 @@
+import type { FetchQueryOptions, QueryKey } from '@tanstack/react-query';
 import Player, { type BrowseCategory, type BrowseItem, type BrowseCatalogSession } from './player';
 import { authenticatedHeadersFor } from '../api/client';
 import { resolveServerUrl } from '../api/url';
@@ -6,16 +7,14 @@ import { groupPlaylistsByFolder } from '../components/library/playlistFolderGrou
 import { trackArtistLabel } from '../api/trackArtists';
 import { getApiBase } from '../config';
 import { getConnectivitySnapshot } from '../connectivity/store';
-import { currentDaypart, daypartRailShelves, deviceTimeZone, fetchDaypartMixFor } from '../data/daypart';
-import { musicRepository } from '../data/repositories';
+import { currentDaypart, daypartRailShelves, deviceTimeZone } from '../data/daypart';
+import { musicQueryClient } from '../data/queryClient';
+import { musicQueries } from '../data/queryOptions';
 import { strings } from '../localization';
 import { offlineScopeOrigin } from '../offline/scope';
 import { offlineMixShelvesForScope } from '../offline/autoMixDownloads';
 import { clearPlayerNotice, getPlayerNotice } from './notices';
-import {
-  getOfflinePlaylistBrowseDetail,
-  listOfflinePlaylistSummaries,
-} from '../offline/browse';
+import { listOfflinePlaylistsWithOccurrences } from '../offline/browse';
 import {
   getOfflineSnapshot,
   offlineUriForTrack,
@@ -151,7 +150,7 @@ export function buildOfflineDownloadsBrowseCategory(
     return null;
   }
 
-  const summaries = listOfflinePlaylistSummaries(manifest, scope);
+  const playlists = listOfflinePlaylistsWithOccurrences(manifest, scope);
   const origin = offlineScopeOrigin(scope);
   // "Heruntergeladene Songs": explicit downloads plus songs kept only by "Lieblingstitel
   // automatisch offline" (they belong to no playlist folder and would be unreachable otherwise).
@@ -231,28 +230,15 @@ export function buildOfflineDownloadsBrowseCategory(
       children,
     }];
   });
-  if (summaries.length === 0 && individualItems.length === 0 && mixItems.length === 0) return null;
+  if (playlists.length === 0 && individualItems.length === 0 && mixItems.length === 0) return null;
 
-  const items: BrowseItem[] = summaries.map((summary): BrowseItem => {
-      const detail = getOfflinePlaylistBrowseDetail(manifest, scope, summary.id);
-      if (detail === null) {
-        throw new Error(`Offline playlist ${summary.id} disappeared while building browse tree`);
-      }
-      const children = detail.occurrences.flatMap(({ position, track, availability }) => {
+  const items: BrowseItem[] = playlists.map(({ summary, occurrences }): BrowseItem => {
+      const children = occurrences.flatMap(({ position, track, availability }) => {
         if (availability !== 'downloaded') return [];
-        const uri = resolveTrackUri(track.id);
-        const entry = manifest.tracks[track.id];
-        if (
-          uri === null
-          || entry === undefined
-          || uri !== snapshot.trackUris[track.id]
-          || uri !== `${snapshot.directoryUri}${entry.fileName}`
-          || !uri.startsWith('file://')
-        ) {
-          // A manifest ownership claim without matching native file evidence is
-          // never exposed as playable, even during a concurrent remove/reconcile.
-          return [];
-        }
+        // A manifest ownership claim without matching native file evidence is
+        // never exposed as playable, even during a concurrent remove/reconcile.
+        const uri = verifiedUri(track);
+        if (uri === null) return [];
         return [{
           mediaId: `download:${summary.id}:${position}:${track.id}`,
           title: track.title,
@@ -393,8 +379,45 @@ export function playlistBrowseItems(
   return [...folderItems, ...grouped.topLevel.map(playlistItem)];
 }
 
-/** Only the index is fetched on the phone. Media3 loads a remote folder when opened. */
-export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChange = 'all'): Promise<void> {
+/** How long the car waits for every section before it gets the ones that have arrived. */
+export const PARTIAL_PUBLICATION_WAIT_MS = 1_500;
+
+/** Settles with `work`, or rejects as soon as `signal` aborts; `work` itself keeps running. */
+function unlessAborted<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return work;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(new BrowseTreePublicationCancelledError());
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+/** Whether `work` settled within `ms`; its rejection is passed on. */
+async function settledWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Only the index is fetched on the phone. Media3 loads a remote folder when opened. The lists come
+ * from the app's query cache: a request a screen has in flight is joined, not repeated. With
+ * `acceptCached` a list that is still fresh is taken as it is; after a library change it is not.
+ */
+export async function publishBrowseTree(
+  signal?: AbortSignal,
+  change: BrowseChange = 'all',
+  acceptCached = change === 'all',
+): Promise<void> {
   const revision = ++publicationRevision;
   const publicationScope = getOfflineSnapshot().scope;
   const failures: string[] = [];
@@ -455,8 +478,10 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
     let invalidate: string | undefined = {
       all: 'catalog:', likes: 'catalog:likes:', playlists: 'catalog:playlist:', radar: 'catalog:radar', mixes: 'catalog:mix:',
     }[change];
+    let unpublished = false;
     const commit = () => commitPublication(async () => {
       assertCurrent(revision, signal);
+      unpublished = false;
       const downloads = offlineCategoryForScope(publicationScope);
       const remote = ['library:home', 'library:liked', 'library:playlists', 'library:radio']
         .flatMap((id) => categories.has(id) ? [categories.get(id)!] : []);
@@ -479,20 +504,26 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       };
     };
 
-    await commit();
-    const update = async (label: string, load: () => Promise<void>) => {
+    // Folders the car can open right away, before any list has loaded.
+    if (retained.length === 0) await commit();
+    // Drops the native pages of what changed, even if its list then fails to load.
+    else unpublished = true;
+    const freshness = acceptCached ? {} : { staleTime: 0 };
+    const load = <T, K extends QueryKey>(query: FetchQueryOptions<T, Error, T, K>): Promise<T> =>
+      unlessAborted(musicQueryClient.fetchQuery({ ...query, ...freshness }), signal);
+    const update = async (label: string, apply: () => Promise<void>) => {
       try {
-        await load();
+        await apply();
       } catch (error) {
         assertCurrent(revision, signal);
         failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
         return;
       }
-      await commit();
+      unpublished = true;
     };
     const pending: Promise<void>[] = [];
     if (change === 'all' || change === 'likes') pending.push(update('Liked songs', async () => {
-      const likes = await musicRepository.getLikes(signal);
+      const likes = await load(musicQueries.likes(publicationScope));
       if (!likes.length) categories.delete('library:liked');
       else categories.set('library:liked', {
         mediaId: 'library:liked', title: strings.player.autoLikedSongs, mediaType: 'playlist', contentStyle: 'list',
@@ -500,15 +531,11 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       });
     }));
     if (change === 'all' || change === 'playlists') pending.push(update('Playlists', async () => {
-      const getPlaylistFolders = musicRepository.getPlaylistFolders?.bind(musicRepository);
-      if (!getPlaylistFolders) {
-        throw new Error('PlaylistsRepository.getPlaylistFolders is not configured');
-      }
       // Both lists or neither: a failed folder read must never publish the
       // playlists as if they were unfiled (the node keeps its last good state).
       const [summaries, folders] = await Promise.all([
-        musicRepository.getPlaylists(signal),
-        getPlaylistFolders(signal),
+        load(musicQueries.playlists(publicationScope)),
+        load(musicQueries.playlistFolders(publicationScope)),
       ]);
       const items = playlistBrowseItems(summaries, folders, (cover) => browseArtworkUrl(cover, base));
       if (!items.length) categories.delete('library:playlists');
@@ -518,7 +545,7 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       });
     }));
     if (change === 'all') pending.push(update('Recent plays', async () => {
-      const stats = await musicRepository.getStats(signal);
+      const stats = await load(musicQueries.stats(publicationScope));
       const children = stats.recent.map((play, i) =>
         toItem({ ...play, preview_url: null, rank: 0, release_date: '' }, `recent:${i}:${play.id}`));
       recentItem = children.length ? {
@@ -528,34 +555,27 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
       setHome();
     }));
     if (change === 'all' || change === 'mixes') pending.push(update('Personal mixes', async () => {
-      if (!musicRepository.getPersonalMixes) {
-        throw new Error('HomeRepository.getPersonalMixes is not configured');
-      }
-      const shelves = await musicRepository.getPersonalMixes(signal);
+      const shelves = await load(musicQueries.personalMixes(publicationScope));
       personalMixItems = personalMixBrowseItems(shelves, toItem, (cover) => browseArtworkUrl(cover, base));
       setHome();
     }));
     // Its own update: a Deezer failure keeps the last Tagesmix and never drops the personal mixes.
     if (change === 'all' || change === 'mixes') pending.push(update('Daypart mix', async () => {
-      if (!musicRepository.getDaypartMix) {
-        throw new Error('HomeRepository.getDaypartMix is not configured');
-      }
-      const getDaypartMix = musicRepository.getDaypartMix;
       const zone = deviceTimeZone();
       // The car keeps this node until the device's next daypart: it must be that daypart's mix,
       // not the previous one a server clock behind the device still builds at the boundary.
-      const mix = await fetchDaypartMixFor(
-        (requestSignal) => getDaypartMix(zone, requestSignal),
-        currentDaypart(new Date(), zone),
-        { signal },
-      );
+      const query = musicQueries.daypartMix(publicationScope, zone, currentDaypart(new Date(), zone).id);
+      const mix = await load(query);
       daypartMixItems = daypartMixBrowseItems(mix, toItem, (cover) => browseArtworkUrl(cover, base));
       setHome();
     }));
-    const outcomes = await Promise.allSettled(pending);
-    for (const result of outcomes) {
-      if (result.status === 'rejected') throw result.reason;
+    // At most three native publications per refresh, however many sections it loads.
+    const settled = Promise.all(pending);
+    if (!await settledWithin(settled, PARTIAL_PUBLICATION_WAIT_MS)) {
+      if (unpublished) await commit();
+      await settled;
     }
+    if (unpublished) await commit();
   } catch (error) {
     if (signal?.aborted || revision !== publicationRevision) {
       if (error instanceof BrowseTreePublicationCancelledError) throw error;
@@ -577,12 +597,15 @@ export async function publishBrowseTree(signal?: AbortSignal, change: BrowseChan
 }
 
 export async function refreshBrowseTree(change: BrowseChange = 'all'): Promise<void> {
-  if (activeController) change = 'all';
+  // The refresh this one replaces may have been loading another section.
+  const replacesAnother = activeController !== null;
+  const acceptCached = change === 'all' && !replacesAnother;
+  if (replacesAnother) change = 'all';
   activeController?.abort();
   const controller = new AbortController();
   activeController = controller;
   try {
-    await publishBrowseTree(controller.signal, change);
+    await publishBrowseTree(controller.signal, change, acceptCached);
     if (controller.signal.aborted) return;
     const notice = getPlayerNotice();
     if (notice?.dedupeKey === 'auto-library-refresh') clearPlayerNotice(notice.id);

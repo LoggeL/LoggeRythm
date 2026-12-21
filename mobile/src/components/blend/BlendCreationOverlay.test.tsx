@@ -97,6 +97,7 @@ vi.mock('../ui', async () => {
     AppText: 'AppText',
     Artwork: 'Artwork',
     BlendCover: 'BlendCover',
+    ErrorDetail: 'ErrorDetail',
     IconButton: 'IconButton',
     blendHues: cover.blendHues,
     blendInitials: cover.blendInitials,
@@ -108,6 +109,9 @@ vi.mock('../../hooks/useReducedMotion', () => ({
   getReducedMotionSnapshot: () => mocks.reducedMotion,
 }));
 vi.mock('../../hooks/useHaptics', () => ({ triggerHaptic: mocks.haptic }));
+vi.mock('../../hooks/useWindowInsets', () => ({
+  useWindowInsets: () => ({ top: 24, right: 0, bottom: 24, left: 0 }),
+}));
 
 import type React from 'react';
 import type { PlaylistBlendResult } from '../../api/types';
@@ -336,7 +340,8 @@ describe('BlendCreationOverlay', () => {
     ]);
     expect(settleTimings[1].target).not.toBe(backdropOpacity);
     const error = byTestId(tree, 'blend-overlay-error');
-    expect(error.props.children).toBe(`${wave2Strings.blend.failed} (HTTP 502: upstream down)`);
+    expect(error.props.children).toBe(wave2Strings.blend.failed);
+    expect(byTestId(tree, 'blend-overlay-error-detail').props.detail).toBe('HTTP 502: upstream down');
     expect(error.props.accessibilityRole).toBe('alert');
     expect(has(tree, 'blend-overlay-mixing')).toBe(false);
 

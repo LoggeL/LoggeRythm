@@ -35,13 +35,14 @@ import {
   requireFinitePosition,
   requireMediaId,
   requireQueueIndex,
+  publicViewOfValidated,
   sanitizeMediaItemForPublic,
-  sanitizeMediaItemsForPublic,
   validateBrowseTree,
   validateMediaItem,
   validateMediaItems,
   validateQueuePersistenceState,
 } from './playerState';
+import { reportPlayerFault, type PlayerFault } from './playerFaults';
 import { reasonCodeOf } from './reasonCode';
 
 export const NATIVE_SNAPSHOT_EVENT = 'LoggeRythmPlayerSnapshot';
@@ -56,6 +57,7 @@ export type NativePlayerCommandName =
   | 'replaceQueue'
   | 'addQueueItems'
   | 'moveQueueItem'
+  | 'reorderUpcomingItems'
   | 'removeQueueItems'
   | 'replaceQueueItem'
   | 'skipToIndex'
@@ -99,6 +101,7 @@ export const NATIVE_COMMAND_TRANSLATION = deepFreeze({
   removeMediaItems: { nativeName: 'removeQueueItems', support: 'vertical-slice' },
   replaceMediaItem: { nativeName: 'replaceQueueItem', support: 'vertical-slice' },
   moveMediaItem: { nativeName: 'moveQueueItem', support: 'vertical-slice' },
+  reorderUpcomingItems: { nativeName: 'reorderUpcomingItems', support: 'vertical-slice' },
   replaceQueue: { nativeName: 'replaceQueue', support: 'vertical-slice' },
   clear: { nativeName: 'clearQueue', support: 'vertical-slice' },
   setRepeatMode: { nativeName: 'setRepeatMode', support: 'vertical-slice' },
@@ -123,6 +126,7 @@ export interface LoggeRythmPlayerNativeModule {
   setup(optionsJson: string): Promise<unknown>;
   command(name: string, payloadJson: string): Promise<unknown>;
   setBrowseTree(treeJson: string): Promise<unknown>;
+  rotateSessionCookie(sessionJson: string): Promise<unknown>;
   clearPersistedState(): Promise<unknown>;
   clearCache(): Promise<unknown>;
   /** Full `{ snapshotJson }`, read when a progress payload shows the held queue is stale. */
@@ -164,6 +168,8 @@ export interface NativePlayerPortDependencies {
   nativeModule: LoggeRythmPlayerNativeModule;
   emitter: NativePlayerEventEmitter;
   now?: () => number;
+  /** Receives every native message this port cannot read, with its cause. */
+  reportFault: (fault: PlayerFault) => void;
 }
 
 interface PendingCommand {
@@ -324,8 +330,11 @@ function nullableString(value: unknown, label: string): string | null {
   return value;
 }
 
-function copyMediaItem(item: MediaItem): QueueMediaItem {
-  validateMediaItem(item);
+/**
+ * Private copy for the source vault, headers included. Callers validate first: every item is
+ * checked exactly once where it enters the port, because each check parses its URLs.
+ */
+function copyValidatedItem(item: Readonly<QueueMediaItem>): QueueMediaItem {
   return JSON.parse(JSON.stringify(item)) as QueueMediaItem;
 }
 
@@ -552,6 +561,16 @@ function unavailableSourceUrl(mediaId: string): string {
   return `file:///__loggerythm_source_unavailable__/${encodeURIComponent(mediaId)}`;
 }
 
+function requireAbsentFromQueue(
+  added: readonly Readonly<QueueMediaItem>[],
+  queue: readonly Readonly<QueueMediaItem>[],
+): void {
+  const queued = new Set(queue.map((item) => item.mediaId));
+  for (const { mediaId } of added) {
+    if (queued.has(mediaId)) throw new Error(`mediaItems contains duplicate mediaId ${mediaId}`);
+  }
+}
+
 function isUnavailableSourcePlaceholder(item: QueueMediaItem): boolean {
   const uri = typeof item.url === 'string'
     ? item.url
@@ -561,14 +580,9 @@ function isUnavailableSourcePlaceholder(item: QueueMediaItem): boolean {
   return uri === unavailableSourceUrl(item.mediaId);
 }
 
-function sourceUrl(item: MediaItem): { url: string; headers?: { Cookie: string } } {
-  const source = item.url;
-  if (typeof source === 'number') throw new TypeError('Playback assets are not native queue URLs');
-  if (typeof source === 'string') return { url: source };
-  if (typeof source.uri !== 'string') throw new TypeError('Playback asset URI is not supported');
-  if (source.headers === undefined) return { url: source.uri };
-  const names = Object.keys(source.headers);
-  const cookie = source.headers.Cookie;
+function requireSafeCookie(headers: Readonly<Record<string, string>>): string {
+  const names = Object.keys(headers);
+  const cookie = headers.Cookie;
   if (
     names.length !== 1
     || names[0] !== 'Cookie'
@@ -579,6 +593,23 @@ function sourceUrl(item: MediaItem): { url: string; headers?: { Cookie: string }
   ) {
     throw new TypeError('Playback headers may contain only one safe Cookie value');
   }
+  return cookie;
+}
+
+function withCookie(item: QueueMediaItem, cookie: string): QueueMediaItem {
+  const source = item.url;
+  return typeof source === 'object' && source !== null && source.headers !== undefined
+    ? { ...item, url: { ...source, headers: { Cookie: cookie } } }
+    : item;
+}
+
+function sourceUrl(item: MediaItem): { url: string; headers?: { Cookie: string } } {
+  const source = item.url;
+  if (typeof source === 'number') throw new TypeError('Playback assets are not native queue URLs');
+  if (typeof source === 'string') return { url: source };
+  if (typeof source.uri !== 'string') throw new TypeError('Playback asset URI is not supported');
+  if (source.headers === undefined) return { url: source.uri };
+  const cookie = requireSafeCookie(source.headers);
   if (source.uri.startsWith('file:')) {
     throw new TypeError('Local file playback must not carry Cookie headers');
   }
@@ -595,9 +626,15 @@ function artworkUrl(item: MediaItem): string | undefined {
 }
 
 export function mapMediaItemToNativeQueueItem(item: MediaItem): NativeQueueWireItem {
-  validateMediaItem(item);
+  return wireItemOf(item as QueueMediaItem, sanitizeMediaItemForPublic(item));
+}
+
+/** `publicItem` is the validated public view of `item`; only its URL and cookie come from `item`. */
+function wireItemOf(
+  item: Readonly<QueueMediaItem>,
+  publicItem: Readonly<QueueMediaItem>,
+): NativeQueueWireItem {
   const source = sourceUrl(item);
-  const publicItem = sanitizeMediaItemForPublic(item);
   const artwork = artworkUrl(item);
   return {
     id: item.mediaId,
@@ -649,7 +686,7 @@ export function mapBrowseTreeToNative(
       const source = sourceUrl({ mediaId: item.mediaId, url: item.url });
       const privateExtras = item.extras === undefined
         ? undefined
-        : sanitizeMediaItemForPublic({
+        : publicViewOfValidated({
           mediaId: item.mediaId,
           url: item.url,
           extras: item.extras,
@@ -945,14 +982,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
     startIndex = 0,
     logicalName: 'setMediaItems' | 'setMediaItem' = 'setMediaItems',
   ): void {
-    validateMediaItems(mediaItems);
     if (mediaItems.length === 0) {
       if (startIndex !== 0) throw new RangeError('Empty queue startIndex must be 0');
       this.clear();
       return;
     }
-    requireQueueIndex(startIndex, mediaItems.length, 'Queue start');
-    this.enqueueQueue(logicalName, mediaItems, startIndex, 0, false, mediaItems);
+    this.enqueueQueue(logicalName, mediaItems, startIndex, 0, false);
   }
 
   async startQueue(mediaItems: readonly MediaItem[], startIndex: number): Promise<void> {
@@ -964,7 +999,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       );
     }
     return new Promise<void>((resolve, reject) => {
-      this.enqueueQueue('replaceQueue', mediaItems, startIndex, 0, true, mediaItems, (failure) => {
+      this.enqueueQueue('replaceQueue', mediaItems, startIndex, 0, true, (failure) => {
         if (failure !== undefined) reject(failure);
         else resolve();
       });
@@ -983,7 +1018,6 @@ export class NativeBackedPlayerPort implements PlayerPort {
   }
 
   insertMediaItem(index: number, mediaItem: MediaItem): void {
-    validateMediaItem(mediaItem);
     this.enqueueInsertQueueItems('insertMediaItem', index, [mediaItem]);
   }
 
@@ -1051,16 +1085,16 @@ export class NativeBackedPlayerPort implements PlayerPort {
   replaceMediaItem(index: number, mediaItem: MediaItem): void {
     validateMediaItem(mediaItem);
     requireQueueIndex(index, this.visible.queue.length, 'Replace');
-    const safeItem = sanitizeMediaItemForPublic(mediaItem);
-    const target = [...this.visible.queue];
-    target[index] = safeItem;
-    validateMediaItems(target as MediaItem[]);
-    const copy = copyMediaItem(mediaItem);
-    const source = isUnavailableSourcePlaceholder(copy) ? null : copy;
-    if (source === null) {
+    requireAbsentFromQueue(
+      [mediaItem],
+      this.visible.queue.filter((_item, position) => position !== index),
+    );
+    if (isUnavailableSourcePlaceholder(mediaItem)) {
       this.enqueueSourceUnavailable('replaceMediaItem');
       return;
     }
+    const safeItem = publicViewOfValidated(mediaItem);
+    const source = copyValidatedItem(mediaItem);
     const expected = queueIds(this.visible);
     const updates = new Map<string, QueueMediaItem>([[source.mediaId, source]]);
     this.enqueue(
@@ -1082,7 +1116,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       },
       {
         index,
-        item: mapMediaItemToNativeQueueItem(source),
+        item: wireItemOf(source, safeItem),
       },
       expected,
       updates,
@@ -1118,19 +1152,65 @@ export class NativeBackedPlayerPort implements PlayerPort {
     );
   }
 
+  async reorderUpcomingItems(upcomingMediaIds: readonly string[]): Promise<void> {
+    const { queue, activeIndex } = this.visible;
+    if (activeIndex === null) throw new Error('Reordering upcoming items needs an active item');
+    const activeId = queue[activeIndex].mediaId;
+    const expectedUpcomingIds = queue.slice(activeIndex + 1).map((item) => item.mediaId);
+    const expected = new Set(expectedUpcomingIds);
+    const order = [...upcomingMediaIds];
+    if (
+      order.length !== expectedUpcomingIds.length
+      || new Set(order).size !== order.length
+      || order.some((id) => !expected.has(id))
+    ) {
+      throw new Error('Reordering must name every upcoming queue item exactly once');
+    }
+    return new Promise<void>((resolve, reject) => {
+      this.enqueue(
+        'reorderUpcomingItems',
+        (snapshot) => {
+          if (
+            snapshot.activeIndex === null
+            || snapshot.queue[snapshot.activeIndex].mediaId !== activeId
+          ) {
+            throw new Error('The active item changed before the queue was reordered');
+          }
+          const byId = new Map(snapshot.queue.map((item) => [item.mediaId, item] as const));
+          return nextSnapshot(snapshot, {
+            queue: [
+              ...snapshot.queue.slice(0, snapshot.activeIndex + 1),
+              ...order.map((id) => {
+                const item = byId.get(id);
+                if (item === undefined) throw new Error(`Reordered item ${id} left the queue`);
+                return item;
+              }),
+            ],
+          });
+        },
+        { activeId, expectedUpcomingIds, upcomingIds: order },
+        queueIds(this.visible),
+        undefined,
+        (failure) => {
+          if (failure !== undefined) reject(failure);
+          else resolve();
+        },
+      );
+    });
+  }
+
   replaceQueue(
     mediaItems: readonly MediaItem[],
     activeIndex: number,
     position: number,
     resume: boolean,
   ): void {
-    validateMediaItems(mediaItems);
     if (mediaItems.length === 0) throw new RangeError('replaceQueue needs items; use clear for an empty queue');
     requireQueueIndex(activeIndex, mediaItems.length, 'Queue replace');
     if (!Number.isFinite(position) || position < 0) {
       throw new RangeError(`Queue replace position must be finite and non-negative, got ${position}`);
     }
-    this.enqueueQueue('replaceQueue', mediaItems, activeIndex, position, resume, mediaItems);
+    this.enqueueQueue('replaceQueue', mediaItems, activeIndex, position, resume);
   }
 
   clear(): void {
@@ -1262,12 +1342,37 @@ export class NativeBackedPlayerPort implements PlayerPort {
   }
 
   setBrowseTree(categories: readonly BrowseCategory[], catalog?: BrowseCatalogSession, invalidate?: string): Promise<void> {
-    validateBrowseTree(categories);
-    this.rememberBrowseSources(categories);
     const nativeTree = mapBrowseTreeToNative(categories);
+    this.rememberBrowseSources(categories);
     return this.scheduleAwaitable(
       'setBrowseTree',
       () => this.dependencies.nativeModule.setBrowseTree(safeJson(catalog ? { ...nativeTree, catalog, invalidate } : nativeTree)),
+      () => undefined,
+      false,
+    );
+  }
+
+  async rotateSessionCookie(session: BrowseCatalogSession): Promise<void> {
+    const binding = requirePlayerSessionBinding({
+      accountScope: session.accountScope,
+      origin: session.origin,
+    });
+    if (this.sessionBinding === null || !sameSessionBinding(this.sessionBinding, binding)) {
+      throw new PlayerNativeCommandError('rotateSessionCookie', 'reconciliation-conflict');
+    }
+    const cookie = requireSafeCookie(session.headers);
+    // Sources are sent again from here (undo, reorder, restored removals): renew them first, so a
+    // command queued behind the native call never brings the old cookie back.
+    const renew = (sources: ReadonlyMap<string, QueueMediaItem>): Map<string, QueueMediaItem> =>
+      new Map([...sources].map(([id, item]) => [id, withCookie(item, cookie)]));
+    renew(this.sourceVault).forEach((item, id) => this.sourceVault.set(id, item));
+    renew(this.browseSourceVault).forEach((item, id) => this.browseSourceVault.set(id, item));
+    this.pending.forEach((entry) => { entry.sourceUpdates = renew(entry.sourceUpdates); });
+    await this.scheduleAwaitable(
+      'rotateSessionCookie',
+      () => this.dependencies.nativeModule.rotateSessionCookie(
+        safeJson({ ...binding, headers: { Cookie: cookie } }),
+      ),
       () => undefined,
       false,
     );
@@ -1372,15 +1477,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
       ?? null;
   }
 
-  private sourceFor(item: Readonly<QueueMediaItem>): QueueMediaItem | null {
-    return this.sourceById(item.mediaId);
-  }
-
+  /** `categories` has passed `validateBrowseTree`. */
   private rememberBrowseSources(categories: readonly BrowseCategory[]): void {
     this.browseSourceVault.clear();
     const visit = (item: BrowseItem): void => {
       if (item.url !== undefined) {
-        this.browseSourceVault.set(item.mediaId, copyMediaItem({
+        this.browseSourceVault.set(item.mediaId, copyValidatedItem({
           mediaId: item.mediaId,
           url: item.url,
           title: item.title,
@@ -1406,22 +1508,16 @@ export class NativeBackedPlayerPort implements PlayerPort {
     validateMediaItems(mediaItems);
     if (mediaItems.length === 0) return;
     requireQueueIndex(index, this.visible.queue.length, 'Insert', true);
-    const safeAdded = sanitizeMediaItemsForPublic(mediaItems);
-    const target = [...this.visible.queue];
-    target.splice(index, 0, ...safeAdded);
-    validateMediaItems(target as MediaItem[]);
-    const expected = queueIds(this.visible);
-    const updates = new Map<string, QueueMediaItem>();
-    const rawAdded: QueueMediaItem[] = [];
-    for (const item of mediaItems) {
-      const copy = copyMediaItem(item);
-      if (isUnavailableSourcePlaceholder(copy)) {
-        this.enqueueSourceUnavailable(logicalName);
-        return;
-      }
-      updates.set(copy.mediaId, copy);
-      rawAdded.push(copy);
+    // What is already queued was validated when it came in.
+    requireAbsentFromQueue(mediaItems, this.visible.queue);
+    if (mediaItems.some(isUnavailableSourcePlaceholder)) {
+      this.enqueueSourceUnavailable(logicalName);
+      return;
     }
+    const safeAdded = mediaItems.map(publicViewOfValidated);
+    const rawAdded = mediaItems.map(copyValidatedItem);
+    const expected = queueIds(this.visible);
+    const updates = new Map(rawAdded.map((item) => [item.mediaId, item] as const));
     this.enqueue(
       logicalName,
       (snapshot) => {
@@ -1447,7 +1543,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
       },
       {
         index,
-        items: rawAdded.map(mapMediaItemToNativeQueueItem),
+        items: rawAdded.map((item, position) => wireItemOf(item, safeAdded[position])),
       },
       expected,
       updates,
@@ -1460,32 +1556,32 @@ export class NativeBackedPlayerPort implements PlayerPort {
     activeIndex: number,
     startPosition: number,
     resume: boolean,
-    sourceUpdates: readonly MediaItem[] = [],
     complete?: PendingCommand['complete'],
   ): void {
     validateMediaItems(targetItems);
-    validateMediaItems(sourceUpdates, 'queue source updates');
     if (targetItems.length === 0) throw new Error('Use clear for an empty native queue');
     requireQueueIndex(activeIndex, targetItems.length, 'Queue start');
     const expected = queueIds(this.visible);
-    const safeItems = sanitizeMediaItemsForPublic(targetItems);
-    const visibleQueueRefs = new Set<MediaItem>(this.visible.queue);
-    const updates = new Map(
-      sourceUpdates
-        .filter((item) => !isUnavailableSourcePlaceholder(item) && !visibleQueueRefs.has(item))
-        .map((item) => [item.mediaId, copyMediaItem(item)] as const),
-    );
-    const rawItems: QueueMediaItem[] = [];
-    for (const item of safeItems) {
-      const source = updates.get(item.mediaId) ?? this.sourceFor(item);
+    // Items handed back from our own public queue carry no headers: their source is the vault's.
+    const visibleQueueRefs = new Set<Readonly<QueueMediaItem>>(this.visible.queue);
+    const updates = new Map<string, QueueMediaItem>();
+    const safeItems: Readonly<QueueMediaItem>[] = [];
+    const wireItems: NativeQueueWireItem[] = [];
+    for (const item of targetItems) {
+      const isPublicRef = visibleQueueRefs.has(item);
+      const isUpdate = !isPublicRef && !isUnavailableSourcePlaceholder(item);
+      const source = isUpdate ? copyValidatedItem(item) : this.sourceById(item.mediaId);
       if (source === null) {
         this.enqueueSourceUnavailable(logicalName, complete);
         return;
       }
-      rawItems.push(source);
+      if (isUpdate) updates.set(item.mediaId, source);
+      const safeItem = isPublicRef ? item : publicViewOfValidated(item);
+      safeItems.push(safeItem);
+      wireItems.push(wireItemOf(source, isUpdate ? safeItem : publicViewOfValidated(source)));
     }
     const basePayload = {
-      items: rawItems.map(mapMediaItemToNativeQueueItem),
+      items: wireItems,
       startIndex: activeIndex,
       startPositionMs: secondsToMilliseconds(startPosition, 'queue start position'),
     };
@@ -1601,13 +1697,14 @@ export class NativeBackedPlayerPort implements PlayerPort {
   private settleCommand(entry: PendingCommand, result: unknown): void {
     this.removePending(entry);
     entry.sourceUpdates.forEach((item, id) => {
-      this.sourceVault.set(id, copyMediaItem(item));
+      this.sourceVault.set(id, item);
       this.unavailableSourceIds.delete(id);
     });
     let fromNative: Readonly<PlayerSnapshot> | null;
     try {
       fromNative = this.snapshotFromResult(result, this.authoritative);
-    } catch {
+    } catch (error) {
+      this.dependencies.reportFault({ source: 'command-result', error });
       // Native acknowledged the mutation, so rolling it back locally would be
       // less safe than retaining the validated optimistic state until the next
       // authoritative snapshot event.
@@ -1754,7 +1851,12 @@ export class NativeBackedPlayerPort implements PlayerPort {
     this.tail = this.tail.then(async () => {
       try {
         const result = await task();
-        onSuccess(result);
+        try {
+          onSuccess(result);
+        } catch (error) {
+          this.dependencies.reportFault({ source: 'command-result', error });
+          throw error;
+        }
         resolveResult();
       } catch (error) {
         const failure = this.recordFailure(
@@ -1807,6 +1909,11 @@ export class NativeBackedPlayerPort implements PlayerPort {
       throw new TypeError('Native queue is invalid');
     }
     const seen = new Set<string>();
+    // A started or reordered queue moves items to other positions; reuse them all the same.
+    const known = new Map<string, Readonly<QueueMediaItem>>();
+    for (const held of [this.visible.queue, fallback.queue]) {
+      for (const item of held) known.set(item.mediaId, item);
+    }
     const queue = raw.queue.map((entry, index): Readonly<QueueMediaItem> => {
       if (!isRecord(entry)) throw new TypeError(`Native queue item ${index} is invalid`);
       const id = requireMediaId(entry.id, `Native queue item ${index}.id`);
@@ -1841,7 +1948,7 @@ export class NativeBackedPlayerPort implements PlayerPort {
           : { duration: millisecondsToSeconds(nativeItem.durationMs) }),
         extras,
       };
-      const previousItem = fallback.queue[index];
+      const previousItem = known.get(id);
       if (previousItem !== undefined && matchesSanitizedQueueItem(item, previousItem)) {
         return previousItem;
       }
@@ -1938,8 +2045,8 @@ export class NativeBackedPlayerPort implements PlayerPort {
       if (snapshotJson === null) throw new TypeError('Native snapshot event is invalid');
       this.authoritative = this.decodeNativeV1(snapshotJson, this.authoritative);
       this.recomputeVisible();
-    } catch {
-      this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
+    } catch (error) {
+      this.dependencies.reportFault({ source: 'snapshot', error });
     }
   }
 
@@ -2023,8 +2130,8 @@ export class NativeBackedPlayerPort implements PlayerPort {
           : decodedSleepTimer,
       });
       this.recomputeVisible();
-    } catch {
-      this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
+    } catch (error) {
+      this.dependencies.reportFault({ source: 'progress', error });
     }
   }
 
@@ -2074,12 +2181,18 @@ export class NativeBackedPlayerPort implements PlayerPort {
         this.recomputeVisible();
         const wait = event.retryAfterSeconds;
         const kind = event.category;
-        const { errorCode, errorName } = event;
-        if (errorCode !== undefined && !Number.isSafeInteger(errorCode)) {
-          throw new TypeError('Native player error code is invalid');
-        }
-        if (errorName !== undefined && typeof errorName !== 'string') {
-          throw new TypeError('Native player error name is invalid');
+        let { errorCode, errorName } = event;
+        // The stream did fail, so recovery still runs; only the unreadable detail is dropped.
+        if (
+          (errorCode !== undefined && !Number.isSafeInteger(errorCode))
+          || (errorName !== undefined && typeof errorName !== 'string')
+        ) {
+          this.dependencies.reportFault({
+            source: 'event',
+            error: new TypeError('Native player error code or name is invalid'),
+          });
+          errorCode = undefined;
+          errorName = undefined;
         }
         const safe = {
           code: kind === 'network' || kind === 'source' || kind === 'renderer' ? kind : 'unknown' as const,
@@ -2131,12 +2244,14 @@ export class NativeBackedPlayerPort implements PlayerPort {
         throw new TypeError('Native player event type is invalid');
       }
       if (wrapper.background === true && this.backgroundFactory !== null) {
-        void this.backgroundFactory()(deepFreeze(backgroundEvent)).catch(() => undefined);
+        void this.backgroundFactory()(deepFreeze(backgroundEvent)).catch((error: unknown) => {
+          this.dependencies.reportFault({ source: 'background-handler', error });
+        });
       } else {
         dispatchForeground();
       }
-    } catch {
-      this.dispatch(Event.PlaybackError, { code: 'unknown', message: 'Playback failed' });
+    } catch (error) {
+      this.dependencies.reportFault({ source: 'event', error });
     }
   }
 }
@@ -2181,6 +2296,7 @@ function nativeDependencies(): NativePlayerPortDependencies {
   return {
     nativeModule,
     emitter: new NativeEventEmitter(nativeModule as never),
+    reportFault: reportPlayerFault,
   };
 }
 

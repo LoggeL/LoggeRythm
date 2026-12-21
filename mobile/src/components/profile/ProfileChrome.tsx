@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomInset } from '../../hooks/useBottomInset';
 import { colors, layout, spacing } from '../../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../../tv';
+import { KeyboardSpacer } from '../KeyboardSpacer';
 
 /**
  * Clips a non-tab profile/settings scroll viewport above Android's bottom
@@ -95,6 +96,7 @@ export function ProfileSettingsShell({
       >
         {children}
       </ScrollView>
+      <KeyboardSpacer />
       <ProfileBottomSafeSpacer />
       {overlay}
     </View>

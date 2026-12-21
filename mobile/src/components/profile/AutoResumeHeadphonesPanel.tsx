@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Switch } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import { wave2Strings } from '../../localization/wave2Strings';
 import {
   getAutoResumeOnHeadphones,
   isAutoResumeOnHeadphonesAvailable,
   setAutoResumeOnHeadphones,
 } from '../../player/nativeAudioCraft';
-import { colors } from '../../theme';
 import { AppText } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 /**
  * - `unavailable`: the native build lacks the methods; the row stays visible with an error.
@@ -23,7 +24,7 @@ export type AutoResumeHeadphonesState =
 export interface AutoResumeHeadphonesPanelViewProps {
   state: AutoResumeHeadphonesState;
   busy: boolean;
-  error: string | null;
+  error: Failure | null;
   onChange(enabled: boolean): void;
 }
 
@@ -34,54 +35,43 @@ export interface AutoResumeHeadphonesPanelViewProps {
 export function AutoResumeHeadphonesPanelView({ state, busy, error, onChange }: AutoResumeHeadphonesPanelViewProps) {
   const copy = wave2Strings.autoResumeHeadphones;
   const enabled = state.kind === 'ready' && state.enabled;
-  const disabled = state.kind !== 'ready' || busy;
-  const message = state.kind === 'unavailable' ? copy.nativeUnavailable : error;
+  const problem: Failure | null = state.kind === 'unavailable' ? { message: copy.nativeUnavailable } : error;
   return (
     <ProfileGroup
       testID="profile-auto-resume"
       icon="headphones"
       title={copy.title}
       description={copy.subtitle}
-      trailing={
-        <Switch
-          testID="profile-auto-resume-switch"
-          accessibilityLabel={copy.toggle}
-          accessibilityState={{ disabled, busy, checked: enabled }}
-          disabled={disabled}
-          value={enabled}
-          onValueChange={onChange}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={enabled ? colors.accentSoft : colors.textSecondary}
-        />
-      }
+      toggle={{
+        testID: 'profile-auto-resume-switch',
+        accessibilityLabel: copy.toggle,
+        value: enabled,
+        disabled: state.kind !== 'ready',
+        busy,
+        onValueChange: onChange,
+      }}
     >
       <AppText testID="profile-auto-resume-scope" variant="caption" color="secondary">
         {copy.scopeHint}
       </AppText>
-      {message !== null ? (
-        <AppText
+      {problem !== null ? (
+        <InlineNotice
           testID={state.kind === 'unavailable' ? 'profile-auto-resume-unavailable' : 'profile-auto-resume-error'}
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          {message}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={problem.message}
+          detail={problem.detail}
+        />
       ) : null}
     </ProfileGroup>
   );
-}
-
-function describe(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 export default function AutoResumeHeadphonesPanel() {
   const available = isAutoResumeOnHeadphonesAvailable();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const locked = useRef(false);
 
   useEffect(() => {
@@ -93,7 +83,7 @@ export default function AutoResumeHeadphonesPanel() {
       },
       (cause: unknown) => {
         console.error('[LoggeRythm] Reading the auto-resume-on-headphones setting failed:', cause);
-        if (active) setError(wave2Strings.autoResumeHeadphones.loadFailed(describe(cause)));
+        if (active) setError(failure(wave2Strings.autoResumeHeadphones.loadFailed, cause));
       },
     );
     return () => {
@@ -113,7 +103,7 @@ export default function AutoResumeHeadphonesPanel() {
       );
     } catch (cause) {
       console.error('[LoggeRythm] Saving the auto-resume-on-headphones setting failed:', cause);
-      setError(wave2Strings.autoResumeHeadphones.saveFailed(describe(cause)));
+      setError(failure(wave2Strings.autoResumeHeadphones.saveFailed, cause));
     } finally {
       locked.current = false;
       setBusy(false);

@@ -5,6 +5,7 @@ import OfflinePlaylistControl, {
   type OfflinePlaylistControlCopy,
   type OfflinePlaylistControlProps,
 } from './OfflinePlaylistControl';
+import { type TestElement, elements } from '../../test/render';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -15,20 +16,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  if (typeof element.type === 'function') {
-    const rendered = (element.type as (props: ElementProps) => React.ReactNode)(element.props);
-    return [element, ...elements(rendered)];
-  }
-  return [element, ...elements(element.props.children)];
-}
-
-function byTestID(node: React.ReactNode, testID: string): React.ReactElement<ElementProps> | null {
+function byTestID(node: React.ReactNode, testID: string): TestElement | null {
   return elements(node).find((element) => (
     element.props.testID === testID && typeof element.type !== 'function'
   )) ?? null;
@@ -38,7 +26,7 @@ function textContent(node: React.ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textContent).join('');
   if (node === null || typeof node !== 'object' || !('props' in node)) return '';
-  return textContent((node as React.ReactElement<ElementProps>).props.children);
+  return textContent((node as TestElement).props.children);
 }
 
 const englishCopy: OfflinePlaylistControlCopy = {

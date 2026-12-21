@@ -1,9 +1,8 @@
 import React from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { catalogStrings } from '../../screens/catalogStrings';
-import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
-import AppIcon from '../AppIcon';
-import { IconButton, SectionHeader } from '../ui';
+import { layout } from '../../theme';
+import { SearchField, SectionHeader } from '../ui';
 import { CatalogQueryBoundary } from './CatalogStates';
 import { catalogQueryFlags, type CatalogQueryFlags } from './catalogQueryState';
 
@@ -35,32 +34,16 @@ export function ArtistSongSearchHeader({
   return (
     <View testID="artist-song-search" style={styles.section}>
       <SectionHeader title={catalogStrings.artist.searchSongs} />
-      <View style={styles.field}>
-        <AppIcon name="magnify" color={colors.textMuted} size={typography.title.fontSize} />
-        <TextInput
-          testID="artist-song-search-input"
-          accessibilityLabel={catalogStrings.artist.searchSongsLabel(artistName)}
-          value={input}
-          onChangeText={onChangeInput}
-          onSubmitEditing={onSubmit}
-          placeholder={catalogStrings.artist.searchSongsPlaceholder(artistName)}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.accent}
-          returnKeyType="search"
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={styles.input}
-        />
-        {input.length > 0 ? (
-          <IconButton
-            testID="artist-song-search-clear"
-            icon="close"
-            size="sm"
-            accessibilityLabel={catalogStrings.artist.clearSongSearch}
-            onPress={() => onChangeInput('')}
-          />
-        ) : null}
-      </View>
+      <SearchField
+        testID="artist-song-search-input"
+        clearTestID="artist-song-search-clear"
+        label={catalogStrings.artist.searchSongsLabel(artistName)}
+        placeholder={catalogStrings.artist.searchSongsPlaceholder(artistName)}
+        value={input}
+        onChangeText={onChangeInput}
+        onSubmitEditing={onSubmit}
+        style={styles.field}
+      />
       {query.length === 0 ? null : (
         <CatalogQueryBoundary
           id="artist-song-search-state"
@@ -85,25 +68,5 @@ export function ArtistSongSearchHeader({
 
 const styles = StyleSheet.create({
   section: { gap: layout.headerGap },
-  field: {
-    minHeight: metrics.minimumTouchTarget,
-    marginHorizontal: layout.pagePadding,
-    paddingLeft: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.pill,
-    backgroundColor: colors.surface,
-  },
-  input: {
-    ...typography.body,
-    flex: 1,
-    minWidth: 0,
-    minHeight: metrics.minimumTouchTarget,
-    paddingVertical: 0,
-    paddingRight: spacing.md,
-    color: colors.textPrimary,
-  },
+  field: { marginHorizontal: layout.pagePadding },
 });

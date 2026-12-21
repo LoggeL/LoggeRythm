@@ -221,6 +221,7 @@ export default function SimilarPanel(props: SimilarPanelProps) {
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0, paddingTop: spacing.md },
   heading: { marginBottom: spacing.sm },
-  virtualList: { flex: 1, minHeight: 0 },
+  // The rows bring the page padding themselves.
+  virtualList: { flex: 1, minHeight: 0, marginHorizontal: -layout.pagePadding },
   list: { paddingBottom: layout.scrollEndGap },
 });

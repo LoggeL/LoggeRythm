@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { byTestId, flatStyle, queryByTestId } from '../../test/render';
+import { byTestId, flatStyle, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
 import { PlaylistFormSheet, type PlaylistFormSheetProps } from './PlaylistFormSheet';
 
 const mocks = vi.hoisted(() => ({ keyboardInset: 0 }));
@@ -118,8 +118,12 @@ describe('PlaylistFormSheet', () => {
     expect(error.props).toMatchObject({
       accessibilityRole: 'alert',
       accessibilityLiveRegion: 'assertive',
-      children: libraryStrings.playlist.nameRequired,
     });
+    expect(textContent(error)).toContain(libraryStrings.playlist.nameRequired);
+    expect(queryByTestId(tree, 'library-create-error-detail')).toBeNull();
+
+    const failed = render({ error: 'Nicht gespeichert.', errorDetail: 'HTTP 500' }).tree;
+    expect(byTestId(failed, 'library-create-error-detail').props.detail).toBe('HTTP 500');
   });
 
   it('lifts its content above the keyboard by the keyboard height', () => {
@@ -138,13 +142,12 @@ describe('PlaylistFormSheet', () => {
     const { tree } = render({
       collaborative: { value: true, onChange },
     });
-    const toggle = byTestId(tree, 'library-create-collaborative');
-    expect(toggle.props).toMatchObject({
-      value: true,
-      disabled: false,
-      accessibilityLabel: libraryStrings.library.collaborativeCreateLabel,
+    expect(byTestId(tree, 'library-create-collaborative').props.accessibilityLabel)
+      .toBe(libraryStrings.library.collaborativeCreateLabel);
+    expect(switchState(tree, 'library-create-collaborative')).toEqual({
+      checked: true, disabled: false, busy: false,
     });
-    (toggle.props.onValueChange as (value: boolean) => void)(false);
+    pressSwitch(tree, 'library-create-collaborative');
     expect(onChange).toHaveBeenCalledExactlyOnceWith(false);
 
     const busyTree = render({

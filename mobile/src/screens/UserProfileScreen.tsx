@@ -11,7 +11,6 @@ import {
 } from '../components/blend/BlendCreationOverlay';
 import {
   blendFailureDetail,
-  blendFailureText,
   blendMemberFrom,
   blendResultMembers,
 } from '../components/blend/blendMembers';
@@ -37,6 +36,7 @@ import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment } from '../tv';
 import { catalogTestIdSegment, type ArtistRouteParams } from './catalogModel';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
+import { InlineNotice } from '../components/library/InlineNotice';
 
 export interface UserProfileRouteParams {
   userId: number;
@@ -253,7 +253,7 @@ export function TasteBlendCard({ partner, partnerName, apiBase, onOpenPlaylist }
       name: created.playlist.name,
     });
   };
-  const blendError = request?.status === 'error' ? blendFailureText(request.detail) : null;
+  const blendError = request?.status === 'error' ? request.detail : null;
 
   return (
     <View testID="user-profile-blend" style={styles.blendWrap}>
@@ -299,9 +299,12 @@ export function TasteBlendCard({ partner, partnerName, apiBase, onOpenPlaylist }
         </Surface>
       )}
       {blendError !== null ? (
-        <AppText testID="user-profile-blend-error" accessibilityRole="alert" variant="caption" color="danger">
-          {blendError}
-        </AppText>
+        <InlineNotice
+          testID="user-profile-blend-error"
+          tone="danger"
+          message={wave2Strings.blend.failed}
+          detail={blendError}
+        />
       ) : null}
       {overlayOpen && request !== null ? (
         <BlendCreationOverlay

@@ -4,9 +4,11 @@ import type { LyricsLine, LyricsResponse } from '../../api/types';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
 import {
+  flatStyle,
   queryByTestId as byTestId,
   textContent as renderedText,
 } from '../../test/render';
+import { metrics } from '../../theme';
 import {
   createLyricsPositionSource,
   KaraokeWordsLine,
@@ -71,6 +73,12 @@ function view(
     onRetry: vi.fn(),
     ...overrides,
   });
+}
+
+/** The source line at the end of the list. */
+function sourceLine(rendered: React.ReactNode): string {
+  const list = byTestId(rendered, 'lyrics-list');
+  return textContent(byTestId(list?.props.ListFooterComponent as React.ReactNode, 'lyrics-source'));
 }
 
 /**
@@ -187,16 +195,13 @@ describe('LyricsPanelView', () => {
       ...content,
       response: response({ lines: timed, word_alignment: { aligned_lines: 1, text_lines: 2 } }),
     });
-    expect(textContent(byTestId(partly, 'lyrics-karaoke')))
-      .toContain(wave2Strings.lyrics.wordLines(1, 2));
+    expect(sourceLine(partly)).toContain(wave2Strings.lyrics.wordLines(1, 2));
 
     const none = view({
       ...content,
       response: response({ word_alignment: { aligned_lines: 0, text_lines: 1 } }),
     });
-    expect(byTestId(none, 'lyrics-karaoke')).toBeNull();
-    expect(textContent(byTestId(none, 'lyrics-line-by-line')))
-      .toContain(wave2Strings.lyrics.lineByLine);
+    expect(sourceLine(none)).toContain(wave2Strings.lyrics.lineByLine);
 
     const pending = view({ ...content, response: response(), wordsPending: true });
     expect(byTestId(pending, 'lyrics-words-pending')?.props.accessibilityRole).toBe('progressbar');
@@ -210,14 +215,14 @@ describe('LyricsPanelView', () => {
       onRetryWords: retry,
     });
     expect(byTestId(failed, 'lyrics-words-error')?.props.accessibilityRole).toBe('alert');
-    expect(textContent(byTestId(failed, 'lyrics-words-error')))
-      .toContain(wave2Strings.lyrics.wordsFailed('Groq is not configured'));
+    expect(textContent(byTestId(failed, 'lyrics-words-error'))).toContain(wave2Strings.lyrics.wordsFailed);
+    expect(byTestId(failed, 'lyrics-words-error-detail')?.props.detail).toBe('Groq is not configured');
     (byTestId(failed, 'lyrics-retry')?.props.onPress as () => void)();
     expect(retry).toHaveBeenCalledOnce();
     expect(byTestId(failed, 'lyrics-list')).not.toBeNull();
   });
 
-  it('exposes synchronized/source/AI/cache provenance without raw provider text', () => {
+  it('marks AI text in the header and names the source below the lines, without raw provider text', () => {
     const rendered = view({
       response: response({
         source: 'untrusted provider stack trace',
@@ -229,10 +234,10 @@ describe('LyricsPanelView', () => {
       activeIndex: 0,
     });
 
-    expect(byTestId(rendered, 'lyrics-synced')).not.toBeNull();
-    expect(byTestId(rendered, 'lyrics-ai-generated')).not.toBeNull();
-    expect(byTestId(rendered, 'lyrics-cached')).not.toBeNull();
-    expect(textContent(byTestId(rendered, 'lyrics-source'))).toBe(
+    expect(textContent(byTestId(rendered, 'lyrics-ai-generated'))).toBe(strings.player.lyrics.aiGenerated);
+    // Lines that follow the song are the normal case and get no mark.
+    expect(byTestId(rendered, 'lyrics-unsynced')).toBeNull();
+    expect(sourceLine(rendered)).toBe(
       strings.player.lyrics.source(strings.player.lyrics.sources.external),
     );
     expect(textContent(rendered)).not.toContain('stack trace');
@@ -357,7 +362,6 @@ describe('LyricsPanelView', () => {
       onSeek,
     });
 
-    expect(byTestId(rendered, 'lyrics-synced')).toBeNull();
     expect(byTestId(rendered, 'lyrics-unsynced')).not.toBeNull();
     expect(textContent(byTestId(rendered, 'lyrics-unsynced'))).toBe(
       strings.player.lyrics.notSynchronized,
@@ -410,6 +414,9 @@ describe('LyricsPanelView', () => {
     const toggle = byTestId(rendered, 'lyrics-variant-toggle');
     expect(toggle).not.toBeNull();
     expect(toggle?.props.accessibilityState).toEqual({ checked: false });
+    expect(textContent(toggle)).toBe(strings.player.lyrics.aiVariant);
+    expect(flatStyle((toggle?.props.style as (state: { pressed: boolean }) => unknown)({ pressed: false })))
+      .toMatchObject({ minHeight: metrics.minimumTouchTarget });
     (toggle?.props.onPress as () => void)();
     expect(onToggleVariant).toHaveBeenCalledOnce();
 
@@ -425,9 +432,11 @@ describe('LyricsPanelView', () => {
       response: response({ synced: true }),
       isPending: false,
       isFetching: false,
-      shareError: strings.player.lyrics.shareCardFailed('share-card-color-invalid'),
+      shareError: 'share-card-color-invalid',
     });
     expect(byTestId(withError, 'lyrics-share-error')?.props.accessibilityRole).toBe('alert');
+    expect(textContent(byTestId(withError, 'lyrics-share-error'))).toContain(strings.player.lyrics.shareCardFailed);
+    expect(byTestId(withError, 'lyrics-share-error-detail')?.props.detail).toBe('share-card-color-invalid');
   });
 
   it('turns rows into a capped selection with its own share bar instead of seeking', () => {
@@ -499,7 +508,8 @@ describe('LyricsPanelView', () => {
       activeIndex: 0,
       positionSource: createLyricsPositionSource(10.8),
     });
-    expect(byTestId(karaoke, 'lyrics-karaoke')).not.toBeNull();
+    // Every line follows word by word, which the text itself shows.
+    expect(sourceLine(karaoke)).toBe(strings.player.lyrics.source(strings.player.lyrics.sources.lrclib));
     const list = byTestId(karaoke, 'lyrics-list');
     const renderItem = rowRenderer(list);
     const activeRow = renderItem({ item: karaokeLines[0], index: 0 });

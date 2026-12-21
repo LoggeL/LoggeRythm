@@ -66,10 +66,17 @@ describe('adminFormat', () => {
   it('formats byte sizes strictly and fails loud on negative or non-integer inputs', () => {
     expect(formatAdminBytes(0)).toBe('0 B');
     expect(formatAdminBytes(512)).toBe('512 B');
-    expect(formatAdminBytes(1536)).toBe('1.5 KB');
-    expect(formatAdminBytes(5 * 1024 * 1024)).toBe('5.0 MB');
+    expect(formatAdminBytes(1536)).toBe('1,5 KB');
+    expect(formatAdminBytes(5 * 1024 * 1024)).toBe('5,0 MB');
     expect(() => formatAdminBytes(-1)).toThrow(/non-negative safe integer/);
     expect(() => formatAdminBytes(1.5)).toThrow(/non-negative safe integer/);
+  });
+
+  it('counts people and Jams with the right number', () => {
+    const live = de.admin.usage.kpiLiveSub;
+    expect(live(1, 0)).toBe('1 Nutzer');
+    expect(live(2, 1)).toBe('2 Nutzer · 1 Jam');
+    expect(live(2, 3)).toBe('2 Nutzer · 3 Jams');
   });
 
   it('formats listening durations in DE and EN and rejects invalid values', () => {

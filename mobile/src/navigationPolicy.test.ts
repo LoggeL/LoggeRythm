@@ -14,6 +14,7 @@ describe('root navigation dismissal policy', () => {
       'PlaybackSettings',
       'DevicesStorageSettings',
       'AccountAppSettings',
+      'Administration',
       'Insights',
       'ListeningHistory',
       'NowPlaying',

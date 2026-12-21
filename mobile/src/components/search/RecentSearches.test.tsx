@@ -100,7 +100,9 @@ describe('RecentSearches', () => {
     const notice = byTestId(loadFailed, 'search-recent-error');
     expect(notice.props.accessibilityRole).toBe('alert');
     expect(textContent(notice).join(' ')).toContain(strings.search.recentLoadFailed);
-    expect(textContent(notice).join(' ')).toContain('Saved recent searches are not valid JSON');
+    expect(byTestId(notice, 'search-recent-error-detail').props.detail).toBe(
+      'Saved recent searches are not valid JSON',
+    );
     expect(queryByTestId(loadFailed, 'search-recent-clear')).toBeNull();
     (byTestId(loadFailed, 'search-recent-error-action').props.onPress as () => void)();
     expect(onRetry).toHaveBeenCalledOnce();
@@ -114,7 +116,7 @@ describe('RecentSearches', () => {
     });
     const saveNotice = byTestId(saveFailed, 'search-recent-error');
     expect(textContent(saveNotice).join(' ')).toContain(strings.search.recentSaveFailed);
-    expect(textContent(saveNotice).join(' ')).toContain('quota exceeded');
+    expect(byTestId(saveNotice, 'search-recent-error-detail').props.detail).toBe('quota exceeded');
     expect(queryByTestId(saveFailed, 'search-recent-error-action')).toBeNull();
   });
 });

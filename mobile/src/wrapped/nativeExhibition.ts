@@ -1,7 +1,7 @@
 import { exhibitionStringsJson } from '../localization/wrappedExhibitionStrings';
 import {
   BACKGROUND_FAILURE_CODES,
-  backgroundDiagnosticMessage,
+  boundedDiagnosticText,
 } from '../diagnostics/backgroundFailure';
 import {
   recordBackgroundDiagnostic,
@@ -98,7 +98,8 @@ export function reportImageFailures(failures: readonly ImageFailure[]): void {
     if (reportedImageFailures.has(failure.url)) continue;
     reportedImageFailures.add(failure.url);
     const code = BACKGROUND_FAILURE_CODES.wrappedImage;
-    const message = backgroundDiagnosticMessage(new Error(`${failure.error} ${failure.url}`));
+    // Which public picture is missing is the point here; a query could carry a signature.
+    const message = boundedDiagnosticText(`${failure.error} ${failure.url.split('?')[0]}`);
     console.error(`[LoggeRythm] Hörjahr image failed (${code}): ${failure.error} ${failure.url}`);
     void Promise.resolve()
       .then(() => recordBackgroundDiagnostic(code, { message }))

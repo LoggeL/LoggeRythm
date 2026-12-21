@@ -35,6 +35,8 @@ export interface AuthorizedTrackRemoval {
   /** Exact account-scoped query namespace that granted the remove capability. */
   accountScope: string;
   onRemove: () => Promise<void> | void;
+  /** Wording for a list that is not a playlist; the default names the playlist. */
+  copy?: { label: string; succeeded: string; failed: string };
 }
 
 export interface TrackActionOptions {
@@ -372,7 +374,7 @@ export async function runAuthorizedTrackRemoval(
     await removal.onRemove();
   } catch (error) {
     if (!requestIsActive(request)) return { status: 'stale' };
-    const message = trackActionFailureMessage('remove', error);
+    const message = removal.copy?.failed ?? trackActionFailureMessage('remove', error);
     try {
       request.onError(message, { headline: message, cause: error });
     } catch {
@@ -383,7 +385,7 @@ export async function runAuthorizedTrackRemoval(
 
   if (!requestIsActive(request)) return { status: 'stale' };
   AccessibilityInfo.announceForAccessibility(
-    strings.trackActions.removeSucceeded(request.track.title),
+    removal.copy?.succeeded ?? strings.trackActions.removeSucceeded(request.track.title),
   );
   dismissTrackActions(request.requestId);
   return { status: 'removed' };

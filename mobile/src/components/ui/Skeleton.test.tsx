@@ -179,7 +179,7 @@ describe('skeleton groups', () => {
     }
   });
 
-  it('renders full and compact DetailHeroSkeletons with 64dp PlayButton action space', () => {
+  it('renders the DetailHeroSkeleton with 64dp PlayButton action space', () => {
     const full = DetailHeroSkeleton({ testID: 'hero-full' });
     const fullBlocks = byType(full, 'Animated.View');
     expect(flatStyle(fullBlocks[0].props.style)).toMatchObject({
@@ -191,16 +191,6 @@ describe('skeleton groups', () => {
     ).toBe(true);
     expect(
       fullBlocks.some((block) => flatStyle(block.props.style).height === metrics.minimumTouchTarget),
-    ).toBe(true);
-
-    const compact = DetailHeroSkeleton({ testID: 'hero-compact', compact: true });
-    const compactBlocks = byType(compact, 'Animated.View');
-    expect(flatStyle(compactBlocks[0].props.style)).toMatchObject({
-      width: layout.artwork.lg,
-      height: layout.artwork.lg,
-    });
-    expect(
-      compactBlocks.some((block) => flatStyle(block.props.style).height === 64),
     ).toBe(true);
   });
 });

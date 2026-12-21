@@ -103,8 +103,6 @@ const catalogs = {
       editTitle: 'Playlist bearbeiten',
       public: 'Öffentlich',
       private: 'Privat',
-      makePublic: 'Playlist veröffentlichen',
-      makePrivate: 'Playlist privat machen',
       delete: 'Playlist löschen',
       deleteTitle: 'Playlist wirklich löschen?',
       deleteMessage: (name: string) => `„${name}“ und ihre Zusammenstellung werden dauerhaft gelöscht.`,
@@ -166,8 +164,6 @@ const catalogs = {
       collaborativeBadge: 'Gemeinsam',
       collaborativeHint: 'Mitwirkende können Titel hinzufügen, sortieren und entfernen.',
       collaborativeOffHint: 'Nur du kannst die Titelliste ändern.',
-      makeCollaborative: 'Gemeinsame Bearbeitung aktivieren',
-      disableCollaborative: 'Gemeinsame Bearbeitung deaktivieren',
       collaborators: 'Mitwirkende',
       collaboratorsTitle: 'Mitwirkende',
       collaboratorCount: (count: number) =>
@@ -237,6 +233,8 @@ const catalogs = {
       quickAddAdded: (title: string) => `„${title}“ wurde hinzugefügt.`,
       quickAddFailed: 'Titel konnte nicht hinzugefügt werden.',
       quickAddInPlaylist: 'Hinzugefügt',
+      quickAddNoResults: (query: string) => `Keine Titel für „${query}“`,
+      quickAddNoResultsHint: 'Prüfe die Schreibweise oder suche nur nach dem Titel.',
       recommendationsTitle: 'Passende Titel',
       recommendationsSubtitle: 'Basierend auf den Titeln in dieser Playlist',
       recommendationsRefresh: 'Neu laden',
@@ -304,19 +302,19 @@ const catalogs = {
       addedToPlaylist: (count: number, name: string) =>
         `${count} Titel zu „${name}“ hinzugefügt`,
       removed: (count: number) => `${count} Titel entfernt`,
-      queueFailed: (done: number, total: number, detail: string) =>
+      queueFailed: (done: number, total: number) =>
         done === 0
-          ? `Die Titel konnten nicht eingereiht werden. (${detail})`
-          : `Nur ${done} von ${total} Titeln wurden eingereiht. (${detail})`,
-      removeFailed: (detail: string) =>
-        `Die Titel konnten nicht entfernt werden. Es wurde nichts geändert. (${detail})`,
+          ? `Die Titel konnten nicht eingereiht werden.`
+          : `Nur ${done} von ${total} Titeln wurden eingereiht.`,
+      removeFailed:
+        'Die Titel konnten nicht entfernt werden. Es wurde nichts geändert.',
       tooMany: (max: number) => `Wähle höchstens ${max} Titel auf einmal aus.`,
       pickTitle: 'Zu Playlist hinzufügen',
       pickSummary: (count: number) => `${count} ausgewählte Titel`,
       checking: 'Wird geprüft …',
       adding: 'Wird hinzugefügt …',
-      addFailed: (detail: string) =>
-        `Die Titel konnten nicht hinzugefügt werden. Es wurde nichts geändert. (${detail})`,
+      addFailed:
+        'Die Titel konnten nicht hinzugefügt werden. Es wurde nichts geändert.',
     },
   },
   en: {
@@ -422,8 +420,6 @@ const catalogs = {
       editTitle: 'Edit playlist',
       public: 'Public',
       private: 'Private',
-      makePublic: 'Make playlist public',
-      makePrivate: 'Make playlist private',
       delete: 'Delete playlist',
       deleteTitle: 'Delete playlist?',
       deleteMessage: (name: string) => `“${name}” and its ordering will be permanently deleted.`,
@@ -485,8 +481,6 @@ const catalogs = {
       collaborativeBadge: 'Collaborative',
       collaborativeHint: 'Collaborators can add, reorder, and remove tracks.',
       collaborativeOffHint: 'Only you can edit the track list.',
-      makeCollaborative: 'Enable collaboration',
-      disableCollaborative: 'Disable collaboration',
       collaborators: 'Collaborators',
       collaboratorsTitle: 'Collaborators',
       collaboratorCount: (count: number) =>
@@ -556,6 +550,8 @@ const catalogs = {
       quickAddAdded: (title: string) => `Added “${title}”.`,
       quickAddFailed: 'Could not add track.',
       quickAddInPlaylist: 'Added',
+      quickAddNoResults: (query: string) => `No tracks for “${query}”`,
+      quickAddNoResultsHint: 'Check the spelling or search for the title only.',
       recommendationsTitle: 'Recommended songs',
       recommendationsSubtitle: 'Based on the songs in this playlist',
       recommendationsRefresh: 'Refresh',
@@ -625,19 +621,19 @@ const catalogs = {
       addedToPlaylist: (count: number, name: string) =>
         `${count} ${count === 1 ? 'track' : 'tracks'} added to “${name}”`,
       removed: (count: number) => `${count} ${count === 1 ? 'track' : 'tracks'} removed`,
-      queueFailed: (done: number, total: number, detail: string) =>
+      queueFailed: (done: number, total: number) =>
         done === 0
-          ? `The tracks could not be queued. (${detail})`
-          : `Only ${done} of ${total} tracks were queued. (${detail})`,
-      removeFailed: (detail: string) =>
-        `The tracks could not be removed. Nothing was changed. (${detail})`,
+          ? `The tracks could not be queued.`
+          : `Only ${done} of ${total} tracks were queued.`,
+      removeFailed:
+        'The tracks could not be removed. Nothing was changed.',
       tooMany: (max: number) => `Select at most ${max} tracks at once.`,
       pickTitle: 'Add to playlist',
       pickSummary: (count: number) => `${count} selected ${count === 1 ? 'track' : 'tracks'}`,
       checking: 'Checking…',
       adding: 'Adding…',
-      addFailed: (detail: string) =>
-        `The tracks could not be added. Nothing was changed. (${detail})`,
+      addFailed:
+        'The tracks could not be added. Nothing was changed.',
     },
   },
 } satisfies Record<AppLocale, object>;

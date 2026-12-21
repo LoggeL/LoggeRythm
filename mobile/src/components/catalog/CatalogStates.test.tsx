@@ -85,26 +85,26 @@ describe('Catalog remote-state presentation', () => {
     });
     // The page is drawn as a skeleton of itself with DetailHeroSkeleton (64dp action row), not a spinner.
     const heroSkeleton = elements(loading).find((element) => element.type === 'DetailHeroSkeleton');
-    expect(heroSkeleton?.props).toMatchObject({ round: false, compact: false, includeActionRow: true });
+    expect(heroSkeleton?.props).toMatchObject({ round: false, includeActionRow: true });
     expect(elements(loading).some((element) => element.type === 'Skeleton')).toBe(true);
     expect(elements(loading).some((element) => element.type === 'ActivityIndicator')).toBe(false);
 
-    const compactLoading = CatalogPageGate({
-      id: 'genre',
-      variant: 'compact',
+    const artistLoading = CatalogPageGate({
+      id: 'artist',
+      variant: 'artist',
       hasData: false,
       isPending: true,
       isFetching: true,
       isStale: true,
       fetchStatus: 'fetching',
       error: null,
-      loadingLabel: catalogStrings.genre.loading,
+      loadingLabel: catalogStrings.artist.loading,
       onRetry: vi.fn(),
     });
-    const compactHero = elements(compactLoading).find(
+    const artistHero = elements(artistLoading).find(
       (element) => element.type === 'DetailHeroSkeleton',
     );
-    expect(compactHero?.props).toMatchObject({ round: false, compact: true, includeActionRow: true });
+    expect(artistHero?.props).toMatchObject({ round: true, includeActionRow: true });
 
     const onRetry = vi.fn();
     const failed = CatalogPageGate({

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PermissionsAndroid, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { PermissionsAndroid, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../auth/AuthContext';
 import { getCurrentApiBase } from '../../config';
@@ -22,10 +22,11 @@ import {
   type MusicAlarmStatus,
 } from '../../player/musicAlarm';
 import { colors, radii, spacing } from '../../theme';
-import { SheetActionRow } from '../library/SheetActionRow';
 import { ProfileGroup } from '../profile/ProfileGroup';
-import { ActionButton, AppText, FilterChip, IconButton } from '../ui';
-import { alarmDayLabel, alarmFailureReason } from './musicAlarmSummary';
+import { ActionButton, AppText, FilterChip, IconButton, SwitchRow } from '../ui';
+import { alarmDayLabel, alarmFailure } from './musicAlarmSummary';
+import type { Failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 const DEFAULT_DRAFT: MusicAlarmConfig = {
   hour: 7,
@@ -79,7 +80,7 @@ export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
   const [status, setStatus] = useState<MusicAlarmStatus | null>(null);
   const [draft, setDraft] = useState<MusicAlarmConfig>(DEFAULT_DRAFT);
   const [busy, setBusy] = useState<'save' | 'disable' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,7 +92,7 @@ export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
         if (loaded.config !== null) setDraft(loaded.config);
       },
       (failure: unknown) => {
-        if (!cancelled) setError(strings.alarm.loadFailed(alarmFailureReason(failure)));
+        if (!cancelled) setError(alarmFailure(strings.alarm.loadFailed, failure));
       },
     );
     return () => {
@@ -119,7 +120,7 @@ export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
       setStatus(next);
       onStatusChange?.(next);
     } catch (failure) {
-      setError(strings.alarm.saveFailed(alarmFailureReason(failure)));
+      setError(alarmFailure(strings.alarm.saveFailed, failure));
     } finally {
       setBusy(null);
     }
@@ -207,21 +208,14 @@ export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
         <AppText variant="caption" color="danger">{strings.alarm.playlistsFailed}</AppText>
       ) : null}
 
-      <SheetActionRow
+      <SwitchRow
+        inset
+        testID="music-alarm-offline"
         icon="cloud-off-outline"
         label={strings.alarm.offlineFallback}
-        description={strings.alarm.offlineFallbackHint}
-        testID="music-alarm-offline-row"
-        trailing={
-          <Switch
-            testID="music-alarm-offline"
-            accessibilityLabel={strings.alarm.offlineFallback}
-            value={draft.offlineFallback}
-            onValueChange={(value) => setDraft((current) => ({ ...current, offlineFallback: value }))}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-            thumbColor={draft.offlineFallback ? colors.accentSoft : colors.textSecondary}
-          />
-        }
+        hint={strings.alarm.offlineFallbackHint}
+        value={draft.offlineFallback}
+        onValueChange={(value) => setDraft((current) => ({ ...current, offlineFallback: value }))}
       />
 
       {status !== null && !status.notificationsEnabled && armed ? (
@@ -230,15 +224,13 @@ export function MusicAlarmPanel({ onStatusChange }: MusicAlarmPanelProps = {}) {
         </AppText>
       ) : null}
       {error !== null ? (
-        <AppText
+        <InlineNotice
           testID="music-alarm-error"
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          {error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       ) : null}
 
       <ActionButton

@@ -30,6 +30,8 @@ export interface CatalogScreenStrings {
     refreshingNow: string;
     share: string;
     shareFailed: string;
+    moreActions: (title: string) => string;
+    closeActions: string;
   };
   discover: {
     title: string;
@@ -61,6 +63,7 @@ export interface CatalogScreenStrings {
     unsaved: string;
     saveFailed: string;
     unsaveFailed: string;
+    saveToPin: string;
     saveStateFailed: string;
   };
   genre: {
@@ -99,13 +102,13 @@ export interface CatalogScreenStrings {
     following: string;
     followArtist: (name: string) => string;
     unfollowArtist: (name: string) => string;
+    followToPin: string;
     followLoading: string;
     followUpdating: string;
     followFailed: string;
     followStateFailed: string;
     listeners: (count: number) => string;
     plays: (count: number) => string;
-    clearSongSearch: string;
     showMoreAbout: string;
     showLessAbout: string;
     startTagRadio: (tag: string) => string;
@@ -164,6 +167,8 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       refreshingNow: 'Wird aktualisiert…',
       share: 'Teilen',
       shareFailed: 'Link konnte nicht geteilt werden.',
+      moreActions: (title) => (title.length > 0 ? `Weitere Aktionen für „${title}“` : 'Weitere Aktionen'),
+      closeActions: 'Aktionen schließen',
     },
     discover: {
       title: 'Entdecken',
@@ -199,6 +204,7 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       unsaved: 'Album aus deiner Bibliothek entfernt.',
       saveFailed: 'Album konnte nicht gespeichert werden.',
       unsaveFailed: 'Album konnte nicht aus der Bibliothek entfernt werden.',
+      saveToPin: 'Speichere das Album zuerst, dann kannst du es anheften.',
       saveStateFailed: 'Ob das Album gespeichert ist, konnte nicht geladen werden.',
     },
     genre: {
@@ -238,13 +244,13 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       following: 'Gefolgt',
       followArtist: (name) => `${name} folgen`,
       unfollowArtist: (name) => `${name} nicht mehr folgen`,
+      followToPin: 'Folge zuerst, dann kannst du die Seite anheften.',
       followLoading: 'Status wird geladen…',
       followUpdating: 'Wird aktualisiert…',
       followFailed: 'Folgen-Status konnte nicht geändert werden',
       followStateFailed: 'Folgen-Status konnte nicht geladen werden',
       listeners: (count) => `${count.toLocaleString('de-DE')} Hörer`,
       plays: (count) => `${count.toLocaleString('de-DE')} Wiedergaben`,
-      clearSongSearch: 'Suche leeren',
       showMoreAbout: 'Mehr anzeigen',
       showLessAbout: 'Weniger anzeigen',
       startTagRadio: (tag) => `${tag}-Radio starten`,
@@ -303,6 +309,8 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       refreshingNow: 'Refreshing…',
       share: 'Share',
       shareFailed: 'Could not share the link.',
+      moreActions: (title) => (title.length > 0 ? `More actions for “${title}”` : 'More actions'),
+      closeActions: 'Close actions',
     },
     discover: {
       title: 'Discover',
@@ -340,6 +348,7 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       unsaved: 'Album removed from your library.',
       saveFailed: 'Could not save the album.',
       unsaveFailed: 'Could not remove the album from your library.',
+      saveToPin: 'Save the album first, then you can pin it.',
       saveStateFailed: 'Could not load whether this album is saved.',
     },
     genre: {
@@ -379,13 +388,13 @@ export const catalogScreenCatalogs: Readonly<Record<AppLocale, CatalogScreenStri
       following: 'Following',
       followArtist: (name) => `Follow ${name}`,
       unfollowArtist: (name) => `Unfollow ${name}`,
+      followToPin: 'Follow this artist first, then you can pin them.',
       followLoading: 'Loading status…',
       followUpdating: 'Updating…',
       followFailed: 'Could not update follow status',
       followStateFailed: 'Could not load follow status',
       listeners: (count) => `${count.toLocaleString('en-US')} listeners`,
       plays: (count) => `${count.toLocaleString('en-US')} plays`,
-      clearSongSearch: 'Clear search',
       showMoreAbout: 'Show more',
       showLessAbout: 'Show less',
       startTagRadio: (tag) => `Start ${tag} radio`,

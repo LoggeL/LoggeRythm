@@ -96,6 +96,8 @@ let queueGeneration = 0;
 let itemSequence = 0;
 let contextShuffleEnabled = false;
 let contextShuffleRestoreOrder: string[] = [];
+/** Changes whenever another queue takes over, so a pending toggle cannot label it as shuffled. */
+let contextShuffleEpoch = 0;
 const BACKGROUND_RECOVERY_REQUEST_TIMEOUT_MS = 2_500;
 const BACKGROUND_RECOVERY_BUDGET_MS = 4_500;
 const FOREGROUND_RECOVERY_REQUEST_TIMEOUT_MS = 5_000;
@@ -183,7 +185,7 @@ function playbackEventDrainer(): PlaybackEventDrainPort {
       );
       await Promise.all([
         musicQueryClient.invalidateQueries({ queryKey: likesKey, exact: true }),
-        refreshLibraryAutoBrowse(refreshBrowseTree, () =>
+        refreshLibraryAutoBrowse(() => refreshBrowseTree('likes'), () =>
           reportPlayerNotice(
             'bookkeeping',
             'auto-library-refresh',
@@ -353,6 +355,7 @@ function assertNativeShuffleDisabledForQueueContract(): void {
 }
 
 function resetContextShuffleState(): void {
+  contextShuffleEpoch += 1;
   contextShuffleEnabled = false;
   contextShuffleRestoreOrder = [];
 }
@@ -415,6 +418,7 @@ export function restoreControllerStateFromNativeQueue(): void {
   if (!state.contextShuffleEnabled && restoreOrder.length > 0) {
     throw new Error('Native queue persistence retained a restore order while shuffle is disabled');
   }
+  contextShuffleEpoch += 1;
   contextShuffleEnabled = state.contextShuffleEnabled;
   contextShuffleRestoreOrder = restoreOrder;
 }
@@ -429,6 +433,7 @@ async function startProductQueue(
   clearPlayerError();
   await Player.startQueue(items, activeIndex);
   if (generation !== queueGeneration) return;
+  contextShuffleEpoch += 1;
   contextShuffleEnabled = restoreOrder !== null;
   contextShuffleRestoreOrder = restoreOrder ?? [];
   persistContextShuffleState();
@@ -1099,90 +1104,19 @@ export function getQueueSnapshot(): QueueSnapshot {
 }
 
 function uniqueQueueStableIds(queue: MediaItem[], operation: string): string[] {
-  return queue.map((_item, index) => requireUniqueStableId(queue, index, operation));
+  const seen = new Set<string>();
+  return queue.map((item) => {
+    const stableId = queueStableIdOf(item);
+    if (seen.has(stableId)) {
+      throw new Error(`${operation} cannot safely target duplicate stable queue id ${stableId}`);
+    }
+    seen.add(stableId);
+    return stableId;
+  });
 }
 
 function sameIds(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
-function assertSameQueueMembership(
-  currentIds: readonly string[],
-  targetIds: readonly string[],
-  operation: string,
-): void {
-  if (
-    currentIds.length !== targetIds.length ||
-    currentIds.some((mediaId) => !targetIds.includes(mediaId))
-  ) {
-    throw new Error(`${operation} was cancelled because the native queue changed`);
-  }
-}
-
-/** Apply a full target order through the player boundary, verifying every native move. */
-async function applyUpcomingQueueOrder(
-  target: MediaItem[],
-  operation: string,
-): Promise<void> {
-  const initial = getQueueSnapshot();
-  if (initial.activeIndex === null) {
-    throw new Error(`${operation} requires a currently playing queue item`);
-  }
-  const activeIndex = initial.activeIndex;
-  const activeStableId = requireUniqueStableId(initial.items, activeIndex, operation);
-  const targetIds = uniqueQueueStableIds(target, operation);
-  if (targetIds[activeIndex] !== activeStableId) {
-    throw new Error(`${operation} cannot move the currently playing queue item`);
-  }
-
-  for (let targetIndex = activeIndex + 1; targetIndex < targetIds.length; targetIndex += 1) {
-    const desiredStableId = targetIds[targetIndex];
-    const current = getQueueSnapshot();
-    const currentIds = uniqueQueueStableIds(current.items, operation);
-    assertSameQueueMembership(currentIds, targetIds, operation);
-    const currentActiveItem =
-      current.activeIndex === null ? null : current.items[current.activeIndex];
-    if (
-      current.activeIndex !== activeIndex ||
-      currentActiveItem === null ||
-      queueStableIdOf(currentActiveItem) !== activeStableId
-    ) {
-      throw new Error(`${operation} was cancelled because the active queue item changed`);
-    }
-    if (currentIds[targetIndex] === desiredStableId) continue;
-    const fromIndex = currentIds.indexOf(desiredStableId);
-    if (fromIndex <= activeIndex) {
-      throw new Error(`${operation} cannot move an item across the currently playing track`);
-    }
-
-    Player.moveMediaItem(fromIndex, targetIndex);
-    await waitForNativeQueueMutation(operation, () => {
-      const snapshot = getQueueSnapshot();
-      const activeItem =
-        snapshot.activeIndex === null ? null : snapshot.items[snapshot.activeIndex];
-      return (
-        snapshot.items.length === targetIds.length &&
-        snapshot.items[targetIndex] !== undefined &&
-        queueStableIdOf(snapshot.items[targetIndex]) === desiredStableId &&
-        snapshot.activeIndex === activeIndex &&
-        activeItem !== null &&
-        queueStableIdOf(activeItem) === activeStableId
-      );
-    });
-  }
-
-  await waitForNativeQueueMutation(operation, () => {
-    const snapshot = getQueueSnapshot();
-    const currentIds = snapshot.items.map(queueStableIdOf);
-    const activeItem =
-      snapshot.activeIndex === null ? null : snapshot.items[snapshot.activeIndex];
-    return (
-      sameIds(currentIds, targetIds) &&
-      snapshot.activeIndex === activeIndex &&
-      activeItem !== null &&
-      queueStableIdOf(activeItem) === activeStableId
-    );
-  });
 }
 
 /** Jump to an item in the native queue and verify that the transition happened. */
@@ -1681,23 +1615,23 @@ export async function toggleShuffle(
 
   if (!sameIds(currentIds, targetIds)) {
     queueGeneration += 1;
-    try {
-      await applyUpcomingQueueOrder(target, enabling ? 'Queue shuffle' : 'Queue restore');
-    } catch (cause) {
-      try {
-        await applyUpcomingQueueOrder(items, 'Queue shuffle rollback');
-      } catch (rollbackCause) {
-        const failure = cause instanceof Error ? cause.message : String(cause);
-        const rollbackFailure =
-          rollbackCause instanceof Error ? rollbackCause.message : String(rollbackCause);
-        throw new Error(`${failure}; rollback failed: ${rollbackFailure}`);
-      }
-      throw cause;
+    const epoch = contextShuffleEpoch;
+    // Native applies the whole order or refuses it; a refusal leaves queue and mode as they were.
+    await Player.reorderUpcomingItems(
+      target.slice(activeIndex + 1).map((item) => {
+        if (item.mediaId === undefined) throw new Error('Shuffle met a queue item without a mediaId');
+        return item.mediaId;
+      }),
+    );
+    if (epoch !== contextShuffleEpoch) {
+      throw new Error('Shuffle was cancelled because another queue took over');
     }
   }
 
   contextShuffleEnabled = enabling;
-  contextShuffleRestoreOrder = enabling ? restoreOrder : [];
+  // An item removed while native was reordering must not come back through the restore order.
+  const remaining = new Set(getQueueSnapshot().items.map(queueStableIdOf));
+  contextShuffleRestoreOrder = enabling ? restoreOrder.filter((id) => remaining.has(id)) : [];
   persistContextShuffleState();
   return contextShuffleEnabled;
 }

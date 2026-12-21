@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
@@ -33,7 +32,6 @@ import { colors, metrics, opacity, radii, spacing } from '../../theme';
 import { isTvMode, tvFocusRegistry } from '../../tv';
 import AppIcon from '../AppIcon';
 import { useKeyboardInset } from '../library/useKeyboardInset';
-import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
 import { MemoEqualizerBars } from '../TrackStateIndicator';
 import {
   ActionButton,
@@ -43,6 +41,7 @@ import {
   FocusRingOverlay,
   IconButton,
   ListSeparator,
+  TextField,
 } from '../ui';
 import {
   dismissDevicePicker,
@@ -50,6 +49,8 @@ import {
   subscribeDevicePicker,
   type DevicePickerInitialFocus,
 } from './devicePicker';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 export interface DevicePickerSheetContentProps {
   connect: ConnectSessionSnapshot;
@@ -69,7 +70,7 @@ export interface DevicePickerSheetContentProps {
 /** Native Android audio route switcher (Bluetooth / wired / speaker / cast output). */
 function AudioOutputSection() {
   const [devices, setDevices] = useState<AudioOutputDevice[] | null>(null);
-  const [outputError, setOutputError] = useState<string | null>(null);
+  const [outputError, setOutputError] = useState<Failure | null>(null);
   const [opening, setOpening] = useState(false);
   const available = isNativeMethodAvailable('openAudioOutputSwitcher');
 
@@ -81,10 +82,7 @@ function AudioOutputSection() {
         if (!cancelled) setDevices(list);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) {
-          const detail = cause instanceof Error ? cause.message : String(cause);
-          setOutputError(`${wave2Strings.audioOutput.loadFailed} (${detail})`);
-        }
+        if (!cancelled) setOutputError(failure(wave2Strings.audioOutput.loadFailed, cause));
       });
     return () => {
       cancelled = true;
@@ -107,8 +105,7 @@ function AudioOutputSection() {
         return undefined;
       })
       .catch((cause: unknown) => {
-        const detail = cause instanceof Error ? cause.message : String(cause);
-        setOutputError(`${wave2Strings.audioOutput.switcherFailed} (${detail})`);
+        setOutputError(failure(wave2Strings.audioOutput.switcherFailed, cause));
       })
       .finally(() => setOpening(false));
   };
@@ -134,7 +131,8 @@ function AudioOutputSection() {
         </View>
         <ActionButton
           testID="device-picker-open-output-switcher"
-          label={wave2Strings.audioOutput.openSwitcher}
+          label={wave2Strings.audioOutput.openSwitcherShort}
+          accessibilityLabel={wave2Strings.audioOutput.openSwitcher}
           variant="secondary"
           busy={opening}
           disabled={opening}
@@ -142,9 +140,12 @@ function AudioOutputSection() {
         />
       </View>
       {outputError !== null ? (
-        <AppText testID="device-picker-output-error" accessibilityRole="alert" variant="caption" color="danger">
-          {outputError}
-        </AppText>
+        <InlineNotice
+          testID="device-picker-output-error"
+          tone="danger"
+          message={outputError.message}
+          detail={outputError.detail}
+        />
       ) : null}
     </View>
   );
@@ -399,9 +400,10 @@ export function DevicePickerSheetContent({
       .finally(() => setTogglingSync(false));
   };
 
+  // While disabled, the box below says so and offers to switch it on.
   const statusText =
     connect.phase === 'disabled'
-      ? strings.connect.syncDisabledNotice
+      ? null
       : connect.phase === 'offline'
         ? strings.connect.disconnected
         : connect.phase === 'connecting'
@@ -420,28 +422,35 @@ export function DevicePickerSheetContent({
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.statusRow}>
-        <View
-          style={[
-            styles.statusDot,
-            connect.phase === 'connected'
-              ? styles.statusDotConnected
-              : connect.phase === 'error'
-                ? styles.statusDotError
-                : styles.statusDotMuted,
-          ]}
-        />
-        <AppText variant="caption" color="secondary" style={styles.flexOne}>
-          {statusText}
+      <View style={styles.header}>
+        <AppText accessibilityRole="header" variant="section" numberOfLines={2} style={styles.flexOne}>
+          {strings.connect.connectToDevice}
         </AppText>
         <IconButton
           testID="device-picker-close"
           icon="close"
-          size="sm"
+          variant="tonal"
           accessibilityLabel={strings.connect.closeSheet}
           onPress={onClose}
         />
       </View>
+      {statusText === null ? null : (
+        <View testID="device-picker-status" style={styles.statusRow}>
+          <View
+            style={[
+              styles.statusDot,
+              connect.phase === 'connected'
+                ? styles.statusDotConnected
+                : connect.phase === 'error'
+                  ? styles.statusDotError
+                  : styles.statusDotMuted,
+            ]}
+          />
+          <AppText variant="caption" color="secondary" style={styles.flexOne}>
+            {statusText}
+          </AppText>
+        </View>
+      )}
 
       {connect.phase === 'disabled' ? (
         <View testID="device-picker-disabled" style={styles.noticeBox}>
@@ -628,20 +637,18 @@ export function DevicePickerSheetContent({
 
         {joinOpen && party.party === null ? (
           <View testID="device-picker-join-form" style={styles.inlineForm}>
-            <TextInput
+            <TextField
               testID="device-picker-join-input"
-              accessibilityLabel={strings.party.joinCodeLabel}
+              label={strings.party.joinCodeLabel}
               value={joinCode}
               onChangeText={(text) => setJoinCode(text.toUpperCase())}
               placeholder={strings.party.joinCodePlaceholder}
-              placeholderTextColor={colors.textMuted}
-              selectionColor={colors.accent}
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={6}
               returnKeyType="go"
               onSubmitEditing={handleJoinCode}
-              style={[spotifyImportInputStyle, styles.inlineInput]}
+              style={styles.inlineInput}
             />
             <ActionButton
               testID="device-picker-join-submit"
@@ -698,7 +705,6 @@ export default function DevicePickerHost({
       visible={visible}
       onClose={close}
       closeLabel={strings.connect.closeSheet}
-      title={strings.connect.connectToDevice}
       testID="device-picker-sheet"
     >
       {content !== null ? (
@@ -710,10 +716,7 @@ export default function DevicePickerHost({
           onClose={close}
           onOpenParty={onOpenParty}
           onTransfer={(device) =>
-            connectSession().transferPlayback(
-              device.device_id,
-              device.device_id === connect.selfDeviceId ? undefined : undefined,
-            )
+            connectSession().transferPlayback(device.device_id)
           }
           onRetryConnect={() => connectSession().retry()}
           onToggleConnectEnabled={(enabled) => connectSession().setEnabled(enabled)}
@@ -741,6 +744,7 @@ export default function DevicePickerHost({
 const styles = StyleSheet.create({
   scroll: { flexGrow: 0 },
   content: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   statusDot: { width: 8, height: 8, borderRadius: radii.pill },
   statusDotConnected: { backgroundColor: colors.success },

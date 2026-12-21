@@ -54,6 +54,8 @@ export interface ProfileSettingsMenuProps {
   onOpenPlaybackSettings: () => void;
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
+  /** Administrators only: adds the "Verwaltung" row. Android TV never lists it. */
+  onOpenAdministration?: () => void;
   /** Required on Android TV, which lists the listening history instead of Insights. */
   onOpenHistory?: () => void;
   /** Android TV: the first row takes initial focus unless something above it does. */
@@ -82,7 +84,7 @@ const ROW_SEPARATOR_INSET = spacing.sm + layout.artwork.xs + spacing.sm;
  * Pure presentation of Profile's navigation: the Insights entry on its own,
  * then one Surface with the three thematic settings pages and concise,
  * non-duplicated summaries. Player tools (sleep timer, audio effects, devices)
- * live in the player, not here. Android TV gets one list: listening history and
+ * live in the player, not here. Administrators get a fourth row. Android TV gets one list: listening history and
  * the three settings pages.
  */
 export function ProfileSettingsMenuView({
@@ -91,6 +93,7 @@ export function ProfileSettingsMenuView({
   onOpenPlaybackSettings,
   onOpenDevicesStorageSettings,
   onOpenAccountAppSettings,
+  onOpenAdministration,
   onOpenHistory,
   preferredFocus = false,
   accountAppAttention,
@@ -149,6 +152,17 @@ export function ProfileSettingsMenuView({
       onPress: onOpenAccountAppSettings,
     },
   ];
+  const adminRow: SettingsMenuRow | null = onOpenAdministration === undefined
+    ? null
+    : {
+        testID: 'profile-nav-admin',
+        focusKey: 'profile-nav-admin',
+        icon: 'shield-account-outline',
+        title: strings.admin.title,
+        summary: strings.admin.subtitle,
+        attention: 'none',
+        onPress: onOpenAdministration,
+      };
 
   const rowMinHeight = tv.isTv ? tv.minFocusTargetHeight : metrics.minimumTouchTarget;
 
@@ -264,7 +278,7 @@ export function ProfileSettingsMenuView({
       <View testID="profile-settings-section" style={styles.section}>
         <SectionHeader title={copy.settingsSectionTitle} padded={false} />
         <Surface testID="profile-settings-menu" style={styles.menuCard}>
-          {rows.map((row, index) => (
+          {(adminRow === null ? rows : [...rows, adminRow]).map((row, index) => (
             <React.Fragment key={row.testID}>
               {index > 0 ? <ListSeparator inset={ROW_SEPARATOR_INSET} /> : null}
               {renderRow(row)}

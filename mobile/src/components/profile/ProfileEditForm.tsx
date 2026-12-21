@@ -12,12 +12,14 @@ import {
   type ProfileValidationCode,
 } from '../../screens/profileModel';
 import { FormField, PasswordField } from '../FormField';
-import { ActionButton, AppText } from '../ui';
+import { ActionButton, AppText, IconButton } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 
 export interface ProfileEditFormProps {
   user: User;
   onSave: (patch: MeUpdateRequest) => Promise<void>;
+  /** Folds the form away again, dropping what was typed. */
+  onClose: () => void;
 }
 
 type FormStatus =
@@ -37,11 +39,12 @@ const validationField: Record<ProfileValidationCode, keyof ProfileForm> = {
 };
 
 /**
- * ProfileEditForm edits display name, email and password. Validation
+ * ProfileEditForm edits display name, email and password. Account & App
+ * mounts it on request, so it starts from the current account data. Validation
  * failures appear under the offending field; a rejected save and the success
  * confirmation appear above the save button.
  */
-export function ProfileEditForm({ user, onSave }: ProfileEditFormProps) {
+export function ProfileEditForm({ user, onSave, onClose }: ProfileEditFormProps) {
   const [form, setForm] = useState<ProfileForm>(() => initialProfileForm({
     displayName: user.display_name,
     email: user.email,
@@ -90,7 +93,20 @@ export function ProfileEditForm({ user, onSave }: ProfileEditFormProps) {
   const formError = status.kind === 'error' && status.field === null ? status.message : null;
 
   return (
-    <ProfileGroup testID="profile-edit" icon="pencil-outline" title={strings.profile.editTitle}>
+    <ProfileGroup
+      testID="profile-edit"
+      icon="pencil-outline"
+      title={strings.profile.editTitle}
+      trailing={(
+        <IconButton
+          testID="profile-edit-close"
+          icon="close"
+          accessibilityLabel={strings.profile.editClose}
+          disabled={saving}
+          onPress={onClose}
+        />
+      )}
+    >
       <FormField
         testID="profile-display-name"
         label={strings.profile.displayName}

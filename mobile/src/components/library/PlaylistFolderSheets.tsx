@@ -11,6 +11,8 @@ import { LibraryPinActionRow, type LibraryPinControlState } from './LibraryPins'
 import { LibraryFolderRow } from './LibraryRows';
 import { PlaylistFormSheet } from './PlaylistFormSheet';
 import { SheetActionRow } from './SheetActionRow';
+import type { Failure } from '../ui/failure';
+import { InlineNotice } from './InlineNotice';
 
 /** Trimmed folder name, or the localized validation message when it is blank. */
 export function folderNameValidation(name: string): string | null {
@@ -318,7 +320,7 @@ export function FolderOrderSheet({
   onClose: () => void;
   folders: readonly { folder: PlaylistFolder; playlists: readonly unknown[] }[];
   busy: boolean;
-  error: string | null;
+  error: Failure | null;
   onReorder: (folderIds: number[]) => void;
   onOpenFolder: (folder: PlaylistFolder) => void;
 }) {
@@ -335,16 +337,13 @@ export function FolderOrderSheet({
         {folderStrings.reorderHint}
       </AppText>
       {error === null ? null : (
-        <AppText
+        <InlineNotice
           testID="folder-order-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          variant="callout"
-          color="danger"
-          style={styles.notice}
-        >
-          {error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       )}
       <DragReorderList
         testID="folder-order-list"

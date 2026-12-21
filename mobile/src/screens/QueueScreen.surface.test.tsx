@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
 import { queueSaveStrings } from '../localization/queueSaveStrings';
 import { elements, queryByTestId as byTestId } from '../test/render';
+import { QueueHistoryToggle } from '../components/player/QueueHistoryToggle';
 import QueueScreen, {
   QueueSurface,
   QueueSurfaceGlobalFeedback,
-  QueueHistoryToggle,
   QueueSurfaceHeader,
   QueueSurfaceTools,
   queueSurfacePadding,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../api/client';
 import {
   ServerCompatibilityCheckError,
@@ -12,6 +13,7 @@ import {
   getConnectivitySnapshot,
   subscribeConnectivity,
 } from '../connectivity/store';
+import { useAppIsActive } from '../hooks/useAppIsActive';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { strings } from '../localization';
 import { colors, elevation, layout, metrics, opacity, radii, spacing } from '../theme';
@@ -31,6 +33,8 @@ export interface ConnectivityBannerViewProps {
 const SLIDE_DISTANCE = 96;
 const ENTER_MS = 220;
 const EXIT_MS = 180;
+/** How often a visible app that started without its server asks again. */
+export const OFFLINE_RECHECK_MS = 20_000;
 
 /**
  * Classifies errors that genuinely indicate the server is still unreachable
@@ -121,6 +125,11 @@ interface DisplayedBanner {
   message?: string;
 }
 
+/**
+ * The connection state above the app. Offline and a failed session check last,
+ * so they take their own space and never cover a title or the back button; the
+ * brief "back online" confirmation floats and leaves the layout alone.
+ */
 export default function ConnectivityBanner() {
   const { offlineMode, refreshUser } = useAuth();
   const insets = useSafeAreaInsets();
@@ -132,15 +141,29 @@ export default function ConnectivityBanner() {
   );
   const status = connectivity.status;
   const unavailable = offlineMode || status === 'offline';
+  const appIsActive = useAppIsActive();
+  const queryClient = useQueryClient();
   const revalidatedOnlineEpoch = useRef(false);
+  const revalidationInFlight = useRef(false);
   const [revalidationError, setRevalidationError] = useState<UserFacingError | null>(null);
   const [revalidating, setRevalidating] = useState(false);
 
+  // Sections that failed without a connection load by themselves once it is back.
+  const reloadFailedSections = useCallback(() => {
+    void queryClient.refetchQueries({
+      type: 'active',
+      predicate: (query) => query.state.error !== null,
+    });
+  }, [queryClient]);
+
   const runRevalidation = useCallback(async (): Promise<void> => {
+    if (revalidationInFlight.current) return;
+    revalidationInFlight.current = true;
     setRevalidating(true);
     try {
       await refreshUser();
       setRevalidationError(null);
+      reloadFailedSections();
     } catch (error: unknown) {
       if (isTransientOfflineError(error)) {
         const detail = error instanceof ApiError
@@ -155,19 +178,34 @@ export default function ConnectivityBanner() {
         setRevalidationError(presentError(error, strings.shell.revalidationFailedBody));
       }
     } finally {
+      revalidationInFlight.current = false;
       setRevalidating(false);
     }
-  }, [refreshUser]);
+  }, [refreshUser, reloadFailedSections]);
 
+  // The server can come back while the phone's own connection never changed
+  // (a restart, a broken tunnel): ask at once when the phone or the app comes
+  // back, then keep asking. A loud error waits for the listener's Retry.
+  const waitingForServer = offlineMode && status === 'online' && appIsActive;
+  const recheck = waitingForServer && revalidationError === null;
   useEffect(() => {
-    if (status !== 'online') {
+    if (!waitingForServer) {
       revalidatedOnlineEpoch.current = false;
       return;
     }
-    if (!offlineMode || revalidatedOnlineEpoch.current) return;
+    if (revalidatedOnlineEpoch.current) return;
     revalidatedOnlineEpoch.current = true;
     void Promise.resolve().then(() => runRevalidation());
-  }, [offlineMode, runRevalidation, status]);
+  }, [runRevalidation, waitingForServer]);
+  useEffect(() => {
+    if (!recheck) return;
+    const timer = setInterval(() => void runRevalidation(), OFFLINE_RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [recheck, runRevalidation]);
+
+  useEffect(() => {
+    if (connectivity.showRecovery) reloadFailedSections();
+  }, [connectivity.showRecovery, reloadFailedSections]);
 
   const showRevalidationError =
     revalidationError !== null && offlineMode && status === 'online';
@@ -263,7 +301,7 @@ export default function ConnectivityBanner() {
   return (
     <Animated.View
       pointerEvents={activeBanner !== null ? 'box-none' : 'none'}
-      style={[styles.overlay, animatedStyle]}
+      style={[renderedBanner.kind === 'restored' ? styles.overlay : null, animatedStyle]}
     >
       <ConnectivityBannerView
         kind={renderedBanner.kind}

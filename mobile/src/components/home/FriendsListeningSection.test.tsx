@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FriendActivityItem } from '../../api/types';
-import { byTestId, textContent } from '../../test/render';
+import { byTestId, queryByTestId, textContent } from '../../test/render';
 import { FriendsListeningView } from './FriendsListeningSection';
 
 vi.mock('react-native', () => ({
@@ -61,6 +61,7 @@ describe('FriendsListeningView', () => {
     const tree = FriendsListeningView({
       items: [activeFriend],
       apiBase: 'https://music.example',
+      live: true,
       streamError: null,
       onPlayTrack,
       onJoinJam,
@@ -72,5 +73,22 @@ describe('FriendsListeningView', () => {
 
     (byTestId(tree, 'friend-join-jam-ABC123').props.onPress as () => void)();
     expect(onJoinJam).toHaveBeenCalledWith('ABC123');
+    expect(queryByTestId(tree, 'friends-live-badge')).not.toBeNull();
+  });
+
+  it('is not marked live while the updates are down, and keeps the cause at hand', () => {
+    const tree = FriendsListeningView({
+      items: [activeFriend],
+      apiBase: 'https://music.example',
+      live: false,
+      streamError: { message: 'Live-Updates unterbrochen', detail: 'HTTP 502' },
+      onPlayTrack: vi.fn(),
+      onJoinJam: vi.fn(),
+    });
+
+    expect(queryByTestId(tree, 'friends-live-badge')).toBeNull();
+    expect(textContent(byTestId(tree, 'friends-stream-error')).join(' ')).toContain('Live-Updates unterbrochen');
+    expect(byTestId(tree, 'friends-stream-error-detail').props.detail).toBe('HTTP 502');
+    expect(queryByTestId(tree, 'friend-activity-7')).not.toBeNull();
   });
 });

@@ -231,6 +231,83 @@ class LoggeRythmSeamlessQueueEditTest {
   }
 
   @Test
+  fun reorderUpcomingSwapsTheWholeRangeInOneCallWithoutTouchingTheActiveTrack() {
+    val specs = listOf("a", "b", "c", "d", "e").map { spec(it) }
+    val fake = RecordingFakePlayer(
+      initialItems = LoggeRythmPlayerRuntime.installQueue(specs),
+      activeIndex = 1,
+      playbackState = Player.STATE_READY,
+      playWhenReady = true,
+      positionMs = 42_000L,
+    )
+
+    applyPlayerCommand(
+      fake.proxy,
+      PlayerCommand.ReorderUpcomingItems("b", listOf("c", "d", "e"), listOf("e", "c", "d")),
+    )
+
+    assertEquals(listOf("replaceMediaItems(2,5,[e,c,d])"), fake.calls)
+    assertEquals(listOf("a", "b", "e", "c", "d"), fake.ids())
+    assertEquals("b", fake.items[fake.activeIndex].mediaId)
+    assertEquals(42_000L, fake.positionMs)
+    // The private sources (URL, cookie) follow without JavaScript sending them again, for the old
+    // timeline the service may still report and for the new one.
+    fun entries(ids: List<String>) =
+      ids.map { it to "https://loggerythm.logge.top/api/tracks/$it/stream" }
+    assertEquals(specs, LoggeRythmPlayerRuntime.captureQueueEntries(entries(listOf("a", "b", "c", "d", "e"))))
+    assertEquals(
+      listOf("a", "b", "e", "c", "d"),
+      LoggeRythmPlayerRuntime.captureQueueEntries(entries(fake.ids())).map(PlayerItemSpec::id),
+    )
+    assertEquals("sf=session", LoggeRythmPlayerRuntime.cookieFor(specs[4].url))
+  }
+
+  @Test
+  fun reorderUpcomingRejectsAnyChangedQueueWithoutTouchingThePlayer() {
+    val fake = RecordingFakePlayer(
+      initialItems = LoggeRythmPlayerRuntime.installQueue(listOf("a", "b", "c", "d").map { spec(it) }),
+      activeIndex = 1,
+      playbackState = Player.STATE_READY,
+      playWhenReady = true,
+      positionMs = 3_000L,
+    )
+    val stale = listOf(
+      // The active track moved on.
+      PlayerCommand.ReorderUpcomingItems("a", listOf("b", "c", "d"), listOf("d", "c", "b")),
+      // Someone else reordered, shortened or extended the queue.
+      PlayerCommand.ReorderUpcomingItems("b", listOf("d", "c"), listOf("c", "d")),
+      PlayerCommand.ReorderUpcomingItems("b", listOf("c"), listOf("c")),
+      PlayerCommand.ReorderUpcomingItems("b", listOf("c", "d", "x"), listOf("x", "d", "c")),
+    )
+    for (command in stale) {
+      assertEquals(
+        "queue-reorder-stale",
+        assertThrows(PlayerProtocolException::class.java) {
+          applyPlayerCommand(fake.proxy, command)
+        }.code,
+      )
+    }
+    // The player already holds a refreshed source the sidecar does not know yet.
+    assertEquals(
+      "queue-reorder-stale",
+      assertThrows(PlayerProtocolException::class.java) {
+        applyPlayerCommand(
+          fake.proxy,
+          PlayerCommand.ReorderUpcomingItems("b", listOf("c", "d"), listOf("d", "c")),
+          liveUrlOf = { "https://loggerythm.logge.top/api/tracks/${it.mediaId}/stream?new=1" },
+        )
+      }.code,
+    )
+    // The order already matches: nothing to do.
+    applyPlayerCommand(
+      fake.proxy,
+      PlayerCommand.ReorderUpcomingItems("b", listOf("c", "d"), listOf("c", "d")),
+    )
+    assertTrue(fake.calls.isEmpty())
+    assertEquals(listOf("a", "b", "c", "d"), fake.ids())
+  }
+
+  @Test
   fun replaceQueueItemForRecoveryPreparesOnlyActiveErroredItemAndNeverTouchesActiveForNonActiveReplace() {
     val fake = RecordingFakePlayer(
       initialItems = LoggeRythmPlayerRuntime.installQueue(listOf(spec("a"), spec("b"))),
@@ -439,6 +516,15 @@ class LoggeRythmSeamlessQueueEditTest {
           } else if (activeId != null) {
             activeIndex = items.indexOfFirst { it.mediaId == activeId }
           }
+          null
+        }
+        "replaceMediaItems" -> {
+          val from = args[0] as Int
+          val to = args[1] as Int
+          val replacement = args[2] as List<MediaItem>
+          calls += "replaceMediaItems($from,$to,[${replacement.joinToString(",") { it.mediaId }}])"
+          items.subList(from, to).clear()
+          items.addAll(from, replacement)
           null
         }
         "replaceMediaItem" -> {

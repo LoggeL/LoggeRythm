@@ -59,6 +59,7 @@ import {
   type PromptMixStatus,
 } from './promptMixModel';
 import { useCatalogPlayback } from './useCatalogPlayback';
+import type { Failure } from '../components/ui/failure';
 
 export interface PromptMixScreenProps {
   onOpenAlbum: (params: AlbumRouteParams) => void;
@@ -391,6 +392,7 @@ export function PromptMixScreenView(props: PromptMixScreenViewProps) {
           layout="inline"
           title={failure.title}
           message={failure.message}
+          detail={failure.detail}
           onRetry={failure.retryable ? onRetry : undefined}
           retryLabel={failure.retryWithReroll ? promptMixStrings.reroll : promptMixStrings.retry}
           retryTestID="prompt-mix-retry"
@@ -455,7 +457,7 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
   const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<Failure | null>(null);
   const { runtimeError, setRuntimeError, play, playRow, shuffle } = useCatalogPlayback();
 
   // The last successful mix of the current prompt. A reroll keeps it until a new mix arrived, so a
@@ -478,11 +480,10 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
         {
           createWithTracks: (request, tracks) =>
             createPlaylistWithTracks(musicRepository, request, tracks),
-          refreshAfterSave: (playlistId) =>
-            Promise.all([
-              invalidatePlaylistCaches(queryClient, scope, playlistId),
-              refreshLibraryAutoBrowse(refreshBrowseTree, autoRefreshNotice),
-            ]),
+          refreshAfterSave: (playlistId) => {
+            void refreshLibraryAutoBrowse(() => refreshBrowseTree('playlists'), autoRefreshNotice);
+            return invalidatePlaylistCaches(queryClient, scope, playlistId);
+          },
         },
         variables,
       ),
@@ -521,7 +522,7 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
     if (result === null) throw new Error('Prompt mix save form submitted without a mix');
     const checked = promptMixSaveVariables(result, name, description);
     if ('error' in checked) {
-      setFormError(checked.error);
+      setFormError({ message: checked.error });
       return;
     }
     setFormError(null);
@@ -575,7 +576,8 @@ export default function PromptMixScreen({ onOpenAlbum, onOpenArtist, onOpenPlayl
         title={copy.formTitle}
         name={name}
         description={description}
-        error={formError}
+        error={formError?.message ?? null}
+        errorDetail={formError?.detail}
         busy={save.isPending}
         submitLabel={copy.formSubmit}
         busyLabel={copy.formBusy}

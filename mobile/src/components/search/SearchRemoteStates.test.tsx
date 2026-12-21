@@ -6,6 +6,7 @@ import {
   SearchPoliteStatus,
   SearchRemoteBoundary,
 } from './SearchRemoteStates';
+import { type TestElement, elements } from '../../test/render';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -15,16 +16,7 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  return [element, ...elements(element.props.children)];
-}
-
-function byTestId(node: React.ReactNode, testID: string): React.ReactElement<ElementProps> {
+function byTestId(node: React.ReactNode, testID: string): TestElement {
   const found = elements(node).find((element) => element.props.testID === testID);
   if (found === undefined) throw new Error(`Missing ${testID}`);
   return found;

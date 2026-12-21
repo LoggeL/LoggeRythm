@@ -387,6 +387,27 @@ describe('track action sheet contract', () => {
     expect(getTrackActionRequest()).toBeNull();
   });
 
+  it('uses the wording of a list that is not a playlist for success and failure', async () => {
+    const copy = { label: 'Aus dem Verlauf entfernen', succeeded: 'Weg', failed: 'Noch da' };
+    const onError = vi.fn();
+    showTrackActions(track, onError, {
+      authorizedRemove: {
+        accountScope: 'account-7',
+        copy,
+        onRemove: vi.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce(undefined),
+      },
+    });
+    const request = getTrackActionRequest();
+    if (request === null) throw new Error('Expected active track action request');
+    await expect(runAuthorizedTrackRemoval(request, 'account-7')).resolves.toEqual({
+      status: 'failed',
+      message: 'Noch da',
+    });
+    expect(onError).toHaveBeenCalledWith('Noch da', { headline: 'Noch da', cause: new Error('500') });
+    await expect(runAuthorizedTrackRemoval(request, 'account-7')).resolves.toEqual({ status: 'removed' });
+    expect(mocks.announce).toHaveBeenCalledExactlyOnceWith('Weg');
+  });
+
   it('never invokes removal for a stale request or different account scope', async () => {
     const onRemove = vi.fn(async () => undefined);
     showTrackActions(track, vi.fn(), {

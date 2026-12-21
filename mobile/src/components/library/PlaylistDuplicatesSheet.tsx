@@ -16,6 +16,8 @@ import {
   IconButton,
   Skeleton,
 } from '../ui';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from './InlineNotice';
 
 export interface PlaylistDuplicatesViewProps {
   playlist: Pick<Playlist, 'id' | 'revision' | 'tracks'>;
@@ -23,7 +25,7 @@ export interface PlaylistDuplicatesViewProps {
   isPending: boolean;
   isError: boolean;
   deduplicating: boolean;
-  dedupeError: string | null;
+  dedupeError: Failure | null;
   removedCount: number | null;
   onRetry: () => void;
   onDeduplicate: (preview: PlaylistDuplicatesResponse) => void;
@@ -87,9 +89,13 @@ export function PlaylistDuplicatesView({
       ) : null}
 
       {dedupeError !== null ? (
-        <AppText testID="playlist-duplicates-dedupe-error" accessibilityRole="alert" variant="callout" color="danger">
-          {dedupeError}
-        </AppText>
+        <InlineNotice
+          testID="playlist-duplicates-dedupe-error"
+          tone="danger"
+          live="assertive"
+          message={dedupeError.message}
+          detail={dedupeError.detail}
+        />
       ) : null}
 
       {isPending ? (
@@ -171,7 +177,7 @@ export function PlaylistDuplicatesSheet({
   const playlistId = playlist.id;
   const queryClient = useQueryClient();
   const [removedCount, setRemovedCount] = useState<number | null>(null);
-  const [dedupeError, setDedupeError] = useState<string | null>(null);
+  const [dedupeError, setDedupeError] = useState<Failure | null>(null);
 
   const query = useQuery(musicQueries.playlistDuplicates(scope, playlistId));
   const reload = () => Promise.all([
@@ -202,12 +208,11 @@ export function PlaylistDuplicatesSheet({
     },
     onError: async (cause: unknown) => {
       if (cause instanceof ApiError && cause.status === 409) {
-        setDedupeError(wave2Strings.playlistTools.duplicatesChanged);
+        setDedupeError({ message: wave2Strings.playlistTools.duplicatesChanged });
         await reload();
         return;
       }
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setDedupeError(`${wave2Strings.playlistTools.duplicatesFailed} (${detail})`);
+      setDedupeError(failure(wave2Strings.playlistTools.duplicatesFailed, cause));
     },
   });
 

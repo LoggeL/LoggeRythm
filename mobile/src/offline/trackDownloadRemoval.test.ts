@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { removeTrackDownload, trackDownloadOwners } from './trackDownloadRemoval';
+
 const mocks = vi.hoisted(() => ({
   removeOfflineTrack: vi.fn(async () => undefined),
   excludeAutoLikedTrack: vi.fn(async () => undefined),
 }));
 vi.mock('./runtime', () => ({ removeOfflineTrack: mocks.removeOfflineTrack }));
 vi.mock('./autoLikedDownloads', () => ({ excludeAutoLikedTrack: mocks.excludeAutoLikedTrack }));
-
-import { removeTrackDownload, trackDownloadOwners } from './trackDownloadRemoval';
 
 const SCOPE = 'https://music.example::user:7';
 

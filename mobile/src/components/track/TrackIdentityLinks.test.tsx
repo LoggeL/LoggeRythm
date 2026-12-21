@@ -4,6 +4,7 @@ import type { Track } from '../../api/types';
 import { spacing } from '../../theme';
 import TrackIdentityLinks, { type TrackIdentityCopy } from './TrackIdentityLinks';
 import { buildTrackMetadata } from './trackMetadata';
+import { type TestElement, byTestId, elements } from '../../test/render';
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
@@ -12,28 +13,13 @@ vi.mock('react-native', () => ({
   View: 'View',
 }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  return [element, ...elements(element.props.children)];
-}
-
-function byTestId(node: React.ReactNode, testID: string): React.ReactElement<ElementProps> {
-  const found = elements(node).find((element) => element.props.testID === testID);
-  if (found === undefined) throw new Error(`Missing ${testID}`);
-  return found;
-}
-
 function expectNoNestedPressable(node: React.ReactNode, insidePressable = false): void {
   if (Array.isArray(node)) {
     node.forEach((child) => expectNoNestedPressable(child, insidePressable));
     return;
   }
   if (node === null || typeof node !== 'object' || !('props' in node)) return;
-  const element = node as React.ReactElement<ElementProps>;
+  const element = node as TestElement;
   const pressable = element.type === 'Pressable';
   if (pressable && insidePressable) throw new Error('Nested Pressable');
   expectNoNestedPressable(element.props.children, insidePressable || pressable);

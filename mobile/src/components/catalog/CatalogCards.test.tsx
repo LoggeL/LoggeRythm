@@ -191,8 +191,8 @@ describe('catalog cards', () => {
       size: layout.artwork.hero,
       shape: 'square',
     });
-    expect(CatalogHeroArtwork({ uri: '', round: true, compact: true }).props).toMatchObject({
-      size: layout.artwork.lg,
+    expect(CatalogHeroArtwork({ uri: '', round: true, size: 148 }).props).toMatchObject({
+      size: 148,
       shape: 'round',
     });
   });

@@ -35,6 +35,7 @@ import { colors, layout, spacing } from '../theme';
 import { useTvEnvironment } from '../tv';
 import type { LibraryPlaylistRouteParams } from './libraryModel';
 import { libraryStrings } from './libraryStrings';
+import { type Failure, failure } from '../components/ui/failure';
 
 export interface PlaylistFolderScreenProps {
   folderId: number;
@@ -75,7 +76,7 @@ export default function PlaylistFolderScreen({
   const [sheet, setSheet] = useState<FolderSheet>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
-  const [reorderError, setReorderError] = useState<string | null>(null);
+  const [reorderError, setReorderError] = useState<Failure | null>(null);
   const tv = useTvEnvironment();
   // Android Back leaves reorder mode before it leaves the folder.
   useBackHandler(reordering, () => {
@@ -147,8 +148,7 @@ export default function PlaylistFolderScreen({
       {
         onSuccess: () => AccessibilityInfo.announceForAccessibility(folderStrings.reorderSaved),
         onError: (cause) => {
-          const detail = cause instanceof Error ? ` (${cause.message})` : '';
-          setReorderError(`${folderStrings.reorderFailed}${detail}`);
+          setReorderError(failure(folderStrings.reorderFailed, cause));
           AccessibilityInfo.announceForAccessibility(folderStrings.reorderFailed);
         },
       },
@@ -231,7 +231,8 @@ export default function PlaylistFolderScreen({
       testID="folder-reorder-error"
       tone="danger"
       live="assertive"
-      message={reorderError}
+      message={reorderError.message}
+      detail={reorderError.detail}
       style={styles.gutter}
     />
   );

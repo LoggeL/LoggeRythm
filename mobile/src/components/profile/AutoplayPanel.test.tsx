@@ -71,9 +71,9 @@ vi.mock('../../tv', () => ({
   useTvEnvironment: () => ({ isTv: false }),
 }));
 vi.mock('../ui', () => ({
-  AppText: 'AppText',
   Surface: 'Surface',
 }));
+vi.mock('../library/InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
 vi.mock('./ProfileGroup', () => ({ ProfileGroup: 'ProfileGroup' }));
 vi.mock('./TvSettingsRow', () => ({ TvToggleRow: 'TvToggleRow' }));
 

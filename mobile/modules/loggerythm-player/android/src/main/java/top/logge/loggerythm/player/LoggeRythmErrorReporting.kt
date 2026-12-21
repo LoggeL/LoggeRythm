@@ -68,9 +68,10 @@ internal class LoggeRythmPresentedPlaybackException(message: String, source: Pla
   PlaybackException(message, source.cause, source.errorCode, source.extras, source.timestampMs)
 
 /**
- * Playback, car and preload failures for the durable diagnostics outbox (kind background), so they
+ * Playback, car, preload, journal, cache, effect and widget failures for the durable diagnostics outbox (kind background), so they
  * reach the server without JS. Details are numbers and stable names only: never a URL, token, title
- * or raw message. The same failure is recorded at most once per [REPEAT_AFTER_MS].
+ * or raw message. The same failure is recorded at most once per [REPEAT_AFTER_MS]
+ * ([BACKGROUND_REPEAT_AFTER_MS] for the ones playback itself survives).
  */
 @UnstableApi
 internal class LoggeRythmErrorDiagnostics(
@@ -91,15 +92,17 @@ internal class LoggeRythmErrorDiagnostics(
   )
 
   fun sessionLost(stage: String, cause: Throwable) {
-    val reason = when (cause) {
-      is PlayerProtocolException -> cause.code
-      is LoggeRythmPersistedStateException -> cause.code
-      is LoggeRythmPersistedPlayerException -> cause.code
-      is LoggeRythmPlaybackEventJournalException -> cause.code
-      else -> "player-operation-failed"
-    }
+    val known = cause.stableCode()
+    val reason = known ?: "player-operation-failed"
     recordUnlessRepeated(
-      "player-session-lost", "$stage:$reason", mapOf("stage" to stage, "reason" to reason),
+      "player-session-lost",
+      "$stage:$reason",
+      buildMap {
+        put("stage", stage)
+        put("reason", reason)
+        // the message can hold private data; the type alone still tells I/O from KeyStore
+        if (known == null) put("cause_type", cause.typeName())
+      },
     )
   }
 
@@ -123,12 +126,63 @@ internal class LoggeRythmErrorDiagnostics(
     )
   }
 
+  /** A PLAY, RADIO or favorite event of the playback journal was lost, or its delivery not scheduled. */
+  fun playbackJournalFailed(stage: String, cause: Throwable) =
+    backgroundFailure(JOURNAL_FAILED, stage, cause)
+
+  /** The rolling stream cache is off for this whole service run: every stream comes from the network. */
+  fun cacheDisabled(cause: Throwable) = backgroundFailure(CACHE_DISABLED, "create", cause)
+
+  /** A broken cache was bypassed for one stream; playback went on from the network. */
+  fun cacheBypassed(stage: String, fault: LoggeRythmCacheFault, cause: Throwable) =
+    backgroundFailure(CACHE_BYPASSED, stage, cause, fault.code)
+
+  /** An effect the listener had switched on did not attach to the new audio session. */
+  fun audioEffectFailed(effect: String, cause: Throwable) =
+    backgroundFailure(AUDIO_EFFECT_FAILED, effect, cause)
+
+  fun widgetPublishFailed(cause: Throwable) = backgroundFailure(WIDGET_FAILED, "publish", cause)
+
+  private fun backgroundFailure(
+    code: String,
+    stage: String,
+    cause: Throwable,
+    reason: String? = cause.stableCode(),
+  ) {
+    val type = generateSequence(cause) { it.cause }.last().typeName()
+    recordUnlessRepeated(
+      code,
+      "$stage:$reason:$type",
+      mapOf("stage" to stage, "reason" to reason, "cause_type" to type),
+      BACKGROUND_REPEAT_AFTER_MS,
+    )
+  }
+
+  private fun Throwable.stableCode(): String? = when (this) {
+    is PlayerProtocolException -> code
+    is LoggeRythmPersistedStateException -> code
+    is LoggeRythmPersistedPlayerException -> code
+    is LoggeRythmPlaybackEventJournalException -> code
+    is LoggeRythmCacheException -> code
+    is LoggeRythmAudioEffectException -> code
+    is LoggeRythmVisualizerException -> code
+    else -> null
+  }
+
+  /** Never the message: it can carry URLs, paths or titles. */
+  private fun Throwable.typeName(): String = javaClass.simpleName.ifEmpty { javaClass.name.substringAfterLast('.') }
+
   @Synchronized
-  private fun recordUnlessRepeated(code: String, identity: String, detail: Map<String, Any?>) {
+  private fun recordUnlessRepeated(
+    code: String,
+    identity: String,
+    detail: Map<String, Any?>,
+    repeatAfterMs: Long = REPEAT_AFTER_MS,
+  ) {
     val key = "$code:$identity"
     val now = clockMs()
     val previous = recordedAtMs[key]
-    if (previous != null && now - previous < REPEAT_AFTER_MS) return
+    if (previous != null && now - previous < repeatAfterMs) return
     recordedAtMs[key] = now
     record(code, detail)
   }
@@ -137,6 +191,13 @@ internal class LoggeRythmErrorDiagnostics(
     const val PLAYER_ERROR = "player-error-native"
     const val CAR_ERROR_SHOWN = "car-error-shown"
     const val PRELOAD_FAILED = "next-item-preload-failed"
+    const val JOURNAL_FAILED = "playback-journal-failed"
+    const val CACHE_DISABLED = "player-cache-disabled"
+    const val CACHE_BYPASSED = "player-cache-bypassed"
+    const val AUDIO_EFFECT_FAILED = "audio-effect-attach-failed"
+    const val WIDGET_FAILED = "widget-publish-failed"
     const val REPEAT_AFTER_MS = 60_000L
+    /** These can fail again with every track or widget update; the outbox must keep room for the rest. */
+    const val BACKGROUND_REPEAT_AFTER_MS = 15 * 60_000L
   }
 }

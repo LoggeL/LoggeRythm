@@ -7,7 +7,7 @@ import {
   type PartyNowPlayingCardProps,
   type PartyQueueRowProps,
   type PartySearchResultRowProps,
-} from './PartyParts';
+} from './PartyTracks';
 
 /** Connected wrapper resolving normal TrackPresentation (downloads + server cache) for NowPlayingCard. */
 export function ConnectedPartyNowPlayingCard(

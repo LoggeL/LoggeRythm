@@ -43,10 +43,10 @@ export function useCreatePlaylist(
   const mutation = useMutation({
     ...musicMutations.createPlaylist(scope),
     onSuccess: async (created) => {
+      void refreshAutoBrowse();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.playlists.public(scope) }),
-        refreshAutoBrowse(),
       ]);
       setVisible(false);
       setName('');

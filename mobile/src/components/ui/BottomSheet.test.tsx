@@ -1,5 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount } from '../../test/mount';
 import { byTestId, byType, flatStyle, textContent } from '../../test/render';
 import { colors, metrics, radii, spacing } from '../../theme';
 import { BottomSheet, shouldDismissSheet } from './BottomSheet';
@@ -11,15 +12,12 @@ type PanConfig = {
 
 const mocks = vi.hoisted(() => ({
   reducedMotion: false,
-  stateIndex: 0,
-  stateValues: [] as unknown[],
-  stateSetters: [] as ReturnType<typeof vi.fn>[],
-  effects: [] as (() => void)[],
   setValue: vi.fn(),
   springStop: vi.fn(),
   timingStop: vi.fn(),
   spring: vi.fn(),
   timing: vi.fn(),
+  finishTiming: null as ((result: { finished: boolean }) => void) | null,
   panConfig: null as unknown,
   backHandlerEnabled: false,
   backHandlerCallback: null as (() => boolean | void) | null,
@@ -31,33 +29,10 @@ mocks.spring.mockImplementation((_value: unknown, _config: unknown) => ({
   stop: mocks.springStop,
 }));
 mocks.timing.mockImplementation((_value: unknown, _config: unknown) => ({
-  start: vi.fn((cb?: (result: { finished: boolean }) => void) => cb?.({ finished: true })),
+  start: (done: (result: { finished: boolean }) => void) => { mocks.finishTiming = done; },
   stop: mocks.timingStop,
 }));
 
-vi.mock('react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react')>();
-  return {
-    ...actual,
-    default: actual,
-    useState: <T,>(initial: T | (() => T)) => {
-      const slot = mocks.stateIndex++;
-      if (slot >= mocks.stateValues.length) {
-        mocks.stateValues[slot] =
-          typeof initial === 'function' ? (initial as () => T)() : initial;
-        mocks.stateSetters[slot] = vi.fn((next: T) => {
-          mocks.stateValues[slot] = next;
-        });
-      }
-      return [mocks.stateValues[slot] as T, mocks.stateSetters[slot]];
-    },
-    useRef: <T,>(initial: T) => ({ current: initial }),
-    useEffect: (effect: () => void) => {
-      mocks.effects.push(effect);
-    },
-    useMemo: <T,>(factory: () => T) => factory(),
-  };
-});
 vi.mock('../../hooks/useReducedMotion', () => ({
   useReducedMotion: () => mocks.reducedMotion,
 }));
@@ -99,28 +74,18 @@ vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
 }));
 
-function render(props: Partial<Parameters<typeof BottomSheet>[0]> = {}) {
-  mocks.stateIndex = 0;
-  return BottomSheet({
-    visible: true,
-    onClose: vi.fn(),
-    closeLabel: 'Schließen',
-    testID: 'track-sheet',
-    children: React.createElement('Row', { testID: 'sheet-row' }),
-    ...props,
-  });
-}
+type SheetProps = Partial<Parameters<typeof BottomSheet>[0]>;
 
-function resetInstance() {
-  mocks.stateIndex = 0;
-  mocks.stateValues = [];
-  mocks.stateSetters = [];
-  mocks.effects.length = 0;
-}
+const sheet = (props: SheetProps) => (
+  <BottomSheet visible onClose={vi.fn()} closeLabel="Schließen" testID="track-sheet" {...props}>
+    {React.createElement('Row', { testID: 'sheet-row' })}
+  </BottomSheet>
+);
+const open = (props: SheetProps = {}) => mount(sheet(props));
+const modal = (screen: ReturnType<typeof open>) => byType(screen.tree, 'Modal')[0].props;
 
 beforeEach(() => {
   mocks.reducedMotion = false;
-  resetInstance();
   mocks.backHandlerEnabled = false;
   mocks.backHandlerCallback = null;
   vi.clearAllMocks();
@@ -129,11 +94,9 @@ beforeEach(() => {
 describe('BottomSheet', () => {
   it('is a transparent modal whose hardware back, BackHandler, and scrim close it with linked scrim opacity', () => {
     const onClose = vi.fn();
-    const rendered = render({ onClose });
-    expect(rendered.type).toBe('Modal');
-    expect(rendered.props.visible).toBe(true);
-    expect(rendered.props.transparent).toBe(true);
-    expect(rendered.props.onRequestClose).toBe(onClose);
+    const screen = open({ onClose });
+    const rendered = screen.tree;
+    expect(modal(screen)).toMatchObject({ visible: true, transparent: true, onRequestClose: onClose });
     expect(mocks.backHandlerEnabled).toBe(true);
 
     const scrim = byTestId(rendered, 'track-sheet-scrim');
@@ -154,23 +117,23 @@ describe('BottomSheet', () => {
   it('routes Android Back through optional onBack override without affecting scrim close', () => {
     const onClose = vi.fn();
     const onBack = vi.fn();
-    const rendered = render({ onClose, onBack });
-    expect(rendered.props.onRequestClose).toBe(onBack);
+    const screen = open({ onClose, onBack });
+    expect(modal(screen).onRequestClose).toBe(onBack);
 
     expect(mocks.backHandlerCallback?.()).toBe(true);
     expect(onBack).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
 
-    (byTestId(rendered, 'track-sheet-scrim').props.onPress as () => void)();
+    (byTestId(screen.tree, 'track-sheet-scrim').props.onPress as () => void)();
     expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('renders a rounded modal sheet with a >=48dp drag handle zone, safe-area padding, title and children', () => {
-    const rendered = render({ title: 'Titelaktionen' });
-    const sheet = byTestId(rendered, 'track-sheet');
-    expect(sheet.type).toBe('Animated.View');
-    expect(sheet.props.accessibilityViewIsModal).toBe(true);
-    expect(flatStyle(sheet.props.style)).toMatchObject({
+    const rendered = open({ title: 'Titelaktionen' }).tree;
+    const panel = byTestId(rendered, 'track-sheet');
+    expect(panel.type).toBe('Animated.View');
+    expect(panel.props.accessibilityViewIsModal).toBe(true);
+    expect(flatStyle(panel.props.style)).toMatchObject({
       borderTopLeftRadius: radii.sheet,
       borderTopRightRadius: radii.sheet,
       paddingBottom: 24 + spacing.md,
@@ -184,53 +147,44 @@ describe('BottomSheet', () => {
     expect(textContent(rendered)).toEqual(['Titelaktionen']);
     expect(byTestId(rendered, 'sheet-row')).toBeDefined();
 
-    resetInstance();
-    expect(byType(render(), 'Text')).toHaveLength(0);
+    expect(byType(open().tree, 'Text')).toHaveLength(0);
   });
 
   it('springs in when becoming visible and slides out smoothly before hiding', () => {
-    render({ visible: false });
-    mocks.effects[0]();
+    const screen = open({ visible: false });
+    expect(modal(screen).visible).toBe(false);
     expect(mocks.spring).not.toHaveBeenCalled();
     expect(mocks.timing).not.toHaveBeenCalled();
 
-    resetInstance();
-    mocks.setValue.mockClear();
-    render({ visible: true });
-    mocks.effects[0]();
-    expect(mocks.setValue).toHaveBeenCalledOnce();
+    screen.rerender(sheet({ visible: true }));
+    expect(modal(screen).visible).toBe(true);
+    expect(mocks.spring).toHaveBeenCalledOnce();
     expect(mocks.spring.mock.calls[0][1]).toMatchObject({ toValue: 0, useNativeDriver: true });
 
-    // Transition visible true -> false triggers exiting state, then smooth slide-out timing.
-    mocks.effects.length = 0;
-    render({ visible: false }); // updates prevVisible + sets exiting = true
-    const exitingTree = render({ visible: false }); // re-renders with exiting = true
-    expect(exitingTree.props.visible).toBe(true);
-    mocks.effects[mocks.effects.length - 1]();
+    // It stays on screen until the slide-out has finished.
+    screen.rerender(sheet({ visible: false }));
+    expect(modal(screen).visible).toBe(true);
     expect(mocks.timing).toHaveBeenCalledOnce();
     expect(mocks.timing.mock.calls[0][1]).toMatchObject({ useNativeDriver: true });
-    expect(mocks.stateSetters[1]).toHaveBeenLastCalledWith(false);
+    mocks.finishTiming?.({ finished: true });
+    expect(modal(screen).visible).toBe(false);
   });
 
   it('skips spring and slide animations when reduced motion is enabled', () => {
     mocks.reducedMotion = true;
-    render({ visible: true });
-    mocks.effects[0]();
+    const screen = open();
     expect(mocks.setValue).toHaveBeenCalledWith(0);
+    screen.rerender(sheet({ visible: false }));
+    expect(modal(screen).visible).toBe(false);
     expect(mocks.spring).not.toHaveBeenCalled();
-
-    mocks.effects.length = 0;
-    render({ visible: false });
-    const hiddenTree = render({ visible: false });
-    expect(hiddenTree.props.visible).toBe(false);
-    mocks.effects[mocks.effects.length - 1]();
     expect(mocks.timing).not.toHaveBeenCalled();
   });
 
   it('follows a downward drag on the handle and closes past the threshold with commit haptic', () => {
     const onClose = vi.fn();
-    const rendered = render({ onClose });
-    expect(byTestId(rendered, 'track-sheet-handle').props.onResponderMove).toBe('pan-handler');
+    const screen = open({ onClose });
+    mocks.spring.mockClear();
+    expect(byTestId(screen.tree, 'track-sheet-handle').props.onResponderMove).toBe('pan-handler');
     const pan = mocks.panConfig as PanConfig;
 
     pan.onPanResponderMove(null, { dy: 40, vy: 0 });

@@ -33,9 +33,7 @@ export interface RecentSearchesProps {
 }
 
 function errorMessage(error: RecentSearchesError): string {
-  const base =
-    error.kind === 'load' ? strings.search.recentLoadFailed : strings.search.recentSaveFailed;
-  return error.detail.length > 0 ? `${base} (${error.detail})` : base;
+  return error.kind === 'load' ? strings.search.recentLoadFailed : strings.search.recentSaveFailed;
 }
 
 /**
@@ -107,6 +105,7 @@ export function RecentSearches({
         <SearchErrorNotice
           testID="search-recent-error"
           message={errorMessage(error)}
+          detail={error.detail.length > 0 ? error.detail : undefined}
           actionLabel={
             error.kind === 'load' && onRetry !== undefined
               ? strings.search.retrySection(strings.search.recentTitle)

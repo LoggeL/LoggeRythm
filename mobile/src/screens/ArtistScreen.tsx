@@ -10,6 +10,7 @@ import { ArtistPersonalStatsCard } from '../components/catalog/ArtistPersonalSta
 import { ArtistSongSearchHeader } from '../components/catalog/ArtistSongSearchHeader';
 import { ArtistVirtualizedList } from '../components/catalog/ArtistVirtualizedList';
 import { CatalogTrackRow } from '../components/catalog/CatalogCards';
+import { CatalogMoreActions } from '../components/catalog/CatalogMoreActions';
 import {
   CatalogContentStatus,
   CatalogPageGate,
@@ -48,7 +49,6 @@ import {
 } from './catalogModel';
 import { catalogStrings } from './catalogStrings';
 import { useArtistFollow } from './useArtistFollow';
-import { LibraryPinButton } from '../components/library/LibraryPins';
 import { useLibraryPinToggle } from '../components/library/useLibraryPins';
 import { useArtistSongSearch } from './useArtistSongSearch';
 import { useCatalogPlayback } from './useCatalogPlayback';
@@ -245,6 +245,13 @@ export default function ArtistScreen(props: ArtistScreenProps) {
   const playArtistRow = (tracks: Track[], index: number, contextId: string) =>
     playRow(tracks, index, { type: 'artist', id: contextId, label: contextLabel });
 
+  const shareArtistLink = () => {
+    setRuntimeError(null);
+    void shareArtist(detail.id, detail.name).catch((error: unknown) => {
+      console.error('[LoggeRythm] Sharing an artist link failed:', error);
+      setRuntimeError(catalogStrings.common.shareFailed);
+    });
+  };
   const heroBlock = (
     <View style={styles.listHeader}>
       {artistName ? <ArtistHero
@@ -253,21 +260,23 @@ export default function ArtistScreen(props: ArtistScreenProps) {
         following={follow.following}
         followUpdating={follow.updating}
         onToggleFollow={follow.toggle}
-        pinAction={
-          follow.following ? (
-            <LibraryPinButton testID="artist-pin" state={pin} title={artistName} />
-          ) : null
+        moreActions={
+          <CatalogMoreActions
+            id="artist"
+            title={artistName}
+            pin={pin}
+            pinBlockedHint={
+              follow.state.data !== undefined && !follow.following
+                ? catalogStrings.artist.followToPin
+                : null
+            }
+            onShare={shareArtistLink}
+          />
         }
         onPlay={playArtistAll}
         onShuffle={shuffleArtistAll}
         tv={tv}
         preferredPlayFocus={tv.isTv && isFocused && detail.top.length > 0}
-        onShare={() => {
-          setRuntimeError(null);
-          void shareArtist(detail.id, detail.name).catch(() => {
-            setRuntimeError(catalogStrings.common.shareFailed);
-          });
-        }}
       /> : <CatalogPageGate id="artist" variant="artist" hasData={false} {...catalogQueryFlags(artist)}
         loadingLabel={catalogStrings.artist.loading} onRetry={() => void artist.refetch()} />}
       <CatalogRuntimeError id="artist" message={runtimeError} />

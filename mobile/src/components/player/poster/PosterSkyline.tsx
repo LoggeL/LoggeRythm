@@ -6,7 +6,7 @@ import { strings } from '../../../localization';
 import type { PosterTheme } from '../../../screens/posterModel';
 import {
   sampleWaveformPeaks,
-  unexpectedAudioMetaErrorMessage,
+  unexpectedAudioMetaFailure,
   useTrackAudioMeta,
 } from '../WaveformScrubber';
 
@@ -34,15 +34,22 @@ export interface PosterSkylineProps {
 export const PosterSkyline = React.memo(function PosterSkyline({ trackId, theme, onSeek }: PosterSkylineProps) {
   const { position, duration } = useEffectiveProgress(0.5);
   const meta = useTrackAudioMeta(trackId);
-  const metaError = unexpectedAudioMetaErrorMessage(meta.error);
+  const metaFailure = unexpectedAudioMetaFailure(meta.error);
+  // The TV poster has no room for an expander: the line names the cause itself.
+  const metaDefect = metaFailure?.detail !== undefined;
+  const metaError = metaFailure === null
+    ? null
+    : metaFailure.detail === undefined
+      ? metaFailure.message
+      : `${metaFailure.message} (${metaFailure.detail})`;
   const [chosen, setChosen] = useState<{ trackId: string; seconds: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (metaError !== null) {
+    if (metaDefect) {
       console.error(`[LoggeRythm] Unexpected waveform audio-meta failure for track ${trackId}:`, meta.error);
     }
-  }, [meta.error, metaError, trackId]);
+  }, [meta.error, metaDefect, trackId]);
 
   useEffect(
     () => () => {

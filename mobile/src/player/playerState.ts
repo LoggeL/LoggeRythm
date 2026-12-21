@@ -250,6 +250,11 @@ function sanitizeMediaUrl(value: MediaUrl): MediaUrl {
  */
 export function sanitizeMediaItemForPublic(item: MediaItem): Readonly<QueueMediaItem> {
   validateMediaItem(item);
+  return publicViewOfValidated(item);
+}
+
+/** `sanitizeMediaItemForPublic` for an item its caller has just validated. */
+export function publicViewOfValidated(item: Readonly<QueueMediaItem>): Readonly<QueueMediaItem> {
   const extras = item.extras === undefined
     ? undefined
     : sanitizeUnknown(item.extras) as Record<string, unknown>;
@@ -265,13 +270,6 @@ export function sanitizeMediaItemForPublic(item: MediaItem): Readonly<QueueMedia
     ...(item.mimeType === undefined ? {} : { mimeType: item.mimeType }),
     ...(extras === undefined ? {} : { extras }),
   });
-}
-
-export function sanitizeMediaItemsForPublic(
-  items: readonly MediaItem[],
-): readonly Readonly<QueueMediaItem>[] {
-  validateMediaItems(items);
-  return deepFreeze(items.map(sanitizeMediaItemForPublic));
 }
 
 function validateBrowseItem(item: BrowseItem, ids: Set<string>, label: string): void {

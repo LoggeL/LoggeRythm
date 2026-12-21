@@ -1,3 +1,4 @@
+import React from 'react';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/error';
@@ -5,7 +6,8 @@ import type { Track } from '../../api/types';
 import { createMusicQueryOptions } from '../../data/queryOptions';
 import { strings } from '../../localization';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { byTestId, queryByTestId } from '../../test/render';
+import { mount, type MountedScreen } from '../../test/mount';
+import { byTestId, byType, queryByTestId } from '../../test/render';
 import {
   formatQuickAddSearchError,
   PlaylistQuickAddSheet,
@@ -15,49 +17,6 @@ import {
 const harness = vi.hoisted(() => ({
   client: null as QueryClient | null,
   searchTracks: vi.fn(),
-  stateSlots: [] as unknown[],
-  stateCursor: 0,
-  refs: [] as { current: unknown }[],
-  refCursor: 0,
-  effectCleanups: [] as (() => void)[],
-  lastEffectDeps: [] as (readonly unknown[] | undefined)[],
-  effectCursor: 0,
-}));
-
-vi.mock('react', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('react')>()),
-  useState: <T,>(initial: T | (() => T)) => {
-    const index = harness.stateCursor++;
-    if (!(index in harness.stateSlots)) {
-      harness.stateSlots[index] = typeof initial === 'function' ? (initial as () => T)() : initial;
-    }
-    const setState = (next: T | ((prev: T) => T)) => {
-      harness.stateSlots[index] = typeof next === 'function'
-        ? (next as (prev: T) => T)(harness.stateSlots[index] as T)
-        : next;
-    };
-    return [harness.stateSlots[index] as T, setState];
-  },
-  useRef: <T,>(initial: T) => {
-    const index = harness.refCursor++;
-    if (!(index in harness.refs)) harness.refs[index] = { current: initial };
-    return harness.refs[index];
-  },
-  useEffect: (effect: () => void | (() => void), deps?: readonly unknown[]) => {
-    const index = harness.effectCursor++;
-    const previousDeps = harness.lastEffectDeps[index];
-    const changed =
-      previousDeps === undefined
-      || deps === undefined
-      || deps.length !== previousDeps.length
-      || deps.some((value, i) => !Object.is(value, previousDeps[i]));
-    if (changed) {
-      harness.effectCleanups[index]?.();
-      harness.lastEffectDeps[index] = deps;
-      const cleanup = effect();
-      harness.effectCleanups[index] = typeof cleanup === 'function' ? cleanup : () => undefined;
-    }
-  },
 }));
 
 vi.mock('react-native', () => ({
@@ -99,7 +58,9 @@ vi.mock('../ui', () => ({
   AppText: 'AppText',
   Artwork: 'Artwork',
   BottomSheet: 'BottomSheet',
+  EmptyState: 'EmptyState',
   IconButton: 'IconButton',
+  SearchField: 'SearchField',
 }));
 vi.mock('./autoBrowse', () => ({ refreshAutoBrowse: vi.fn() }));
 vi.mock('./InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
@@ -122,18 +83,19 @@ function sampleTrack(id: string): Track {
   };
 }
 
+let screen: MountedScreen | null = null;
+
+/** Opens the sheet, or shows the open one with new props, and returns what is on screen. */
 function renderSheet(visible = true, scope = 'https://music.test::user:7') {
-  harness.stateCursor = 0;
-  harness.refCursor = 0;
-  harness.effectCursor = 0;
-  return PlaylistQuickAddSheet({
-    visible,
-    playlistId: 42,
-    scope,
-    existingTrackIds: new Set(),
-    onClose: vi.fn(),
-  });
+  const sheet = (
+    <PlaylistQuickAddSheet visible={visible} playlistId={42} scope={scope} existingTrackIds={existing} onClose={onClose} />
+  );
+  if (screen === null) screen = mount(sheet);
+  else screen.rerender(sheet);
+  return screen.tree;
 }
+const existing = new Set<string>();
+const onClose = vi.fn();
 
 describe('PlaylistQuickAddSheet search error presentation & query behavior', () => {
   beforeEach(() => {
@@ -142,14 +104,11 @@ describe('PlaylistQuickAddSheet search error presentation & query behavior', () 
       defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000 } },
     });
     harness.searchTracks.mockReset();
-    harness.stateSlots = [];
-    harness.refs = [];
-    harness.effectCleanups = [];
-    harness.lastEffectDeps = [];
   });
 
   afterEach(() => {
-    for (const cleanup of harness.effectCleanups) cleanup?.();
+    screen?.unmount();
+    screen = null;
     harness.client?.clear();
     vi.useRealTimers();
   });
@@ -228,10 +187,44 @@ describe('PlaylistQuickAddSheet search error presentation & query behavior', () 
     tree = renderSheet(true, scope);
     await vi.advanceTimersByTimeAsync(QUICK_ADD_SEARCH_DEBOUNCE_MS);
     tree = renderSheet(true, scope);
-    expect(harness.stateSlots[2]).toBe(true); // searching === true
+    expect(byType(tree, 'ActivityIndicator')).toHaveLength(1);
 
     tree = renderSheet(false, scope);
-    expect(harness.stateSlots[2]).toBe(false); // searching reset when closed
+    expect(byType(tree, 'ActivityIndicator')).toHaveLength(0);
+  });
+
+  it('says that a finished search found nothing, but not while typing, searching or after a failure', async () => {
+    const type = (tree: React.ReactNode, value: string) =>
+      (byTestId(tree, 'playlist-quick-add-input').props.onChangeText as (v: string) => void)(value);
+    const finishSearch = async () => {
+      renderSheet();
+      await vi.advanceTimersByTimeAsync(QUICK_ADD_SEARCH_DEBOUNCE_MS);
+      return renderSheet();
+    };
+    harness.searchTracks.mockResolvedValue([]);
+
+    let tree = renderSheet();
+    expect(queryByTestId(tree, 'playlist-quick-add-empty')).toBeNull();
+    type(tree, 'xqzz');
+    expect(queryByTestId(renderSheet(), 'playlist-quick-add-empty')).toBeNull();
+    tree = await finishSearch();
+    expect(byTestId(tree, 'playlist-quick-add-empty').props.title)
+      .toBe(libraryStrings.playlist.quickAddNoResults('xqzz'));
+
+    // The answer belongs to that query only.
+    type(tree, 'xqzz2');
+    expect(queryByTestId(renderSheet(), 'playlist-quick-add-empty')).toBeNull();
+
+    harness.searchTracks.mockRejectedValue(new ApiError(502, '', '502'));
+    tree = await finishSearch();
+    expect(byTestId(tree, 'playlist-quick-add-error').props.message).toBe(libraryStrings.common.loadFailed);
+    expect(queryByTestId(tree, 'playlist-quick-add-empty')).toBeNull();
+
+    harness.searchTracks.mockResolvedValue([sampleTrack('hit')]);
+    type(tree, 'daft');
+    tree = await finishSearch();
+    expect(byTestId(tree, 'playlist-quick-add-row-hit')).toBeDefined();
+    expect(queryByTestId(tree, 'playlist-quick-add-empty')).toBeNull();
   });
 
   it('does not cancel a shared search query still observed by another mounted screen', async () => {

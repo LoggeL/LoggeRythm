@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +11,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { getCurrentApiBase } from '../../config';
 import { musicCacheScope, musicRepository, queryKeys } from '../../data';
 import { useHaptics } from '../../hooks/useHaptics';
+import { formatDecimal } from '../../localization/formatDecimal';
 import { wave2Strings } from '../../localization/wave2Strings';
 import {
   EQUALIZER_PRESET_NAMES,
@@ -42,14 +41,15 @@ import {
   useAudioQualityPreference,
 } from '../../player/qualityPreference';
 import { colors, radii, spacing } from '../../theme';
-import { ActionButton, AppText, FilterChip, ListSeparator } from '../ui';
+import { InlineNotice } from '../library/InlineNotice';
+import { AppText, errorDetail, FilterChip, IconButton, ListSeparator, SwitchRow } from '../ui';
 
 const QUALITY_TIERS: readonly AudioQualityTier[] = ['lossless', 'high', 'saver'] as const;
 
 function formatBandFreq(hz: number): string {
   if (hz >= 1000) {
     const khz = hz / 1000;
-    return Number.isInteger(khz) ? `${khz} kHz` : `${khz.toFixed(1)} kHz`;
+    return Number.isInteger(khz) ? `${khz} kHz` : `${formatDecimal(khz, 1)} kHz`;
   }
   return `${Math.round(hz)} Hz`;
 }
@@ -57,10 +57,10 @@ function formatBandFreq(hz: number): string {
 function formatDb(levelMb: number): string {
   const db = levelMb / 100;
   const sign = db > 0 ? '+' : '';
-  return `${sign}${db.toFixed(1)} dB`;
+  return `${sign}${formatDecimal(db, 1)} dB`;
 }
 
-/** Pure-RN TV/touch-friendly stepped level bar with minus/plus buttons and visual meter. */
+/** A level with a full-size minus and plus button around its meter. */
 function LevelStepBar({
   testID,
   label,
@@ -80,42 +80,44 @@ function LevelStepBar({
 }) {
   const span = Math.max(1, max - min);
   const ratio = Math.max(0, Math.min(1, (value - min) / span));
-  const decrement = () => onChange(Math.max(min, value - step));
-  const increment = () => onChange(Math.min(max, value + step));
-
   return (
-    <View
-      testID={testID}
-      accessibilityRole="adjustable"
-      accessibilityLabel={label}
-      accessibilityValue={{ min, max, now: value }}
-      style={styles.stepBarWrap}
-    >
-      <Pressable
+    <View testID={testID} style={styles.stepBarWrap}>
+      <IconButton
         testID={`${testID}-minus`}
-        accessibilityRole="button"
-        accessibilityLabel={`${label} -`}
-        focusable
-        onPress={decrement}
-        style={styles.stepBtn}
-      >
-        <AppText variant="bodyStrong">−</AppText>
-      </Pressable>
+        icon="minus"
+        size="sm"
+        variant="tonal"
+        accessibilityLabel={wave2Strings.audioEffects.decrease(label)}
+        disabled={value <= min}
+        onPress={() => onChange(Math.max(min, value - step))}
+      />
       <View style={styles.meterTrack}>
         <View style={[styles.meterFill, { width: `${Math.round(ratio * 100)}%` }]} />
       </View>
-      <Pressable
+      <IconButton
         testID={`${testID}-plus`}
-        accessibilityRole="button"
-        accessibilityLabel={`${label} +`}
-        focusable
-        onPress={increment}
-        style={styles.stepBtn}
-      >
-        <AppText variant="bodyStrong">+</AppText>
-      </Pressable>
+        icon="plus"
+        size="sm"
+        variant="tonal"
+        accessibilityLabel={wave2Strings.audioEffects.increase(label)}
+        disabled={value >= max}
+        onPress={() => onChange(Math.min(max, value + step))}
+      />
     </View>
   );
+}
+
+/** Which outputs the sound settings below currently apply to. */
+function routeScope(state: SoundRouteState): string {
+  const copy = wave2Strings.audioEffects;
+  const output = soundRouteLabel(state, copy.routeKinds);
+  return state.perDevice ? copy.routeAppliesTo(output) : copy.routeSharedAppliesTo(output);
+}
+
+interface SheetFailure {
+  message: string;
+  /** The technical cause, one tap below the message. */
+  detail: string;
 }
 
 export interface AudioEffectsSheetProps {
@@ -135,7 +137,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
 
   const nativeAvailable = isNativeAudioCraftAvailable();
   const [loading, setLoading] = useState(nativeAvailable);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SheetFailure | null>(null);
   const [eqState, setEqState] = useState<EqualizerState | null>(null);
   const [bassState, setBassState] = useState<BassBoostState | null>(null);
   const [loudnessState, setLoudnessState] = useState<LoudnessConfig | null>(null);
@@ -160,8 +162,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
-        const detail = cause instanceof Error ? cause.message : String(cause);
-        setError(`${wave2Strings.audioEffects.loadFailed} (${detail})`);
+        setError({ message: wave2Strings.audioEffects.loadFailed, detail: errorDetail(cause) });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -187,8 +188,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
         })
         .catch((cause: unknown) => {
           if (!active) return;
-          const detail = cause instanceof Error ? cause.message : String(cause);
-          setError(`${wave2Strings.audioEffects.loadFailed} (${detail})`);
+          setError({ message: wave2Strings.audioEffects.loadFailed, detail: errorDetail(cause) });
         });
     });
     return () => {
@@ -208,8 +208,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       setError(null);
     },
     onError: (cause: unknown) => {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setError(`${wave2Strings.audioEffects.updateFailed} (${detail})`);
+      setError({ message: wave2Strings.audioEffects.updateFailed, detail: errorDetail(cause) });
     },
   });
 
@@ -222,8 +221,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       // previous profile error
       if (routeState?.error != null) setRouteState(await getSoundRouteState());
     } catch (cause: unknown) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setError(`${wave2Strings.audioEffects.updateFailed} (${detail})`);
+      setError({ message: wave2Strings.audioEffects.updateFailed, detail: errorDetail(cause) });
     }
   };
 
@@ -235,23 +233,28 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.header}>
-        <AppText variant="title" style={styles.headerTitle}>{wave2Strings.audioEffects.title}</AppText>
+        <AppText accessibilityRole="header" variant="section" style={styles.headerTitle}>
+          {wave2Strings.audioEffects.title}
+        </AppText>
         {onClose !== undefined ? (
-          <ActionButton
+          <IconButton
             testID="audio-effects-close"
-            label={wave2Strings.audioEffects.closeButton}
-            variant="ghost"
+            icon="close"
+            variant="tonal"
+            accessibilityLabel={wave2Strings.audioEffects.closeButton}
             onPress={onClose}
           />
         ) : null}
       </View>
 
       {error !== null ? (
-        <View testID="audio-effects-error" accessibilityRole="alert" style={styles.errorBox}>
-          <AppText variant="callout" color="danger">
-            {error}
-          </AppText>
-        </View>
+        <InlineNotice
+          testID="audio-effects-error"
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       ) : null}
 
       {/* Stream Quality */}
@@ -297,63 +300,48 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
           {/* Sound profile scope: one for all outputs, or remembered per output route */}
           {routeState !== null ? (
             <View testID="audio-sound-route" style={styles.section}>
-              <View style={styles.toggleRow}>
-                <View style={styles.toggleCopy}>
-                  <AppText variant="bodyStrong">{wave2Strings.audioEffects.sameForAllDevices}</AppText>
-                  <AppText testID="audio-sound-route-label" variant="caption" color="secondary">
-                    {routeState.perDevice
-                      ? wave2Strings.audioEffects.routeAppliesTo(
-                          soundRouteLabel(routeState, wave2Strings.audioEffects.routeKinds),
-                        )
-                      : wave2Strings.audioEffects.routeSharedAppliesTo(
-                          soundRouteLabel(routeState, wave2Strings.audioEffects.routeKinds),
-                        )}
-                  </AppText>
-                  {routeState.error !== null ? (
-                    <AppText testID="audio-sound-route-error" variant="caption" color="danger">
-                      {`${wave2Strings.audioEffects.routeFailed} (${routeState.error})`}
-                    </AppText>
-                  ) : null}
-                </View>
-                <Switch
-                  testID="audio-sound-route-shared-toggle"
-                  accessibilityLabel={wave2Strings.audioEffects.sameForAllDevices}
-                  value={!routeState.perDevice}
-                  onValueChange={(sameForAll) => {
-                    haptics.trigger('tap');
-                    void runUpdate(() => setSoundProfilePerDevice(!sameForAll), setRouteState);
-                  }}
-                  trackColor={{ false: colors.border, true: colors.accentSolid }}
-                  thumbColor={!routeState.perDevice ? colors.onAccent : colors.textSecondary}
+              <SwitchRow
+                testID="audio-sound-route-shared-toggle"
+                label={wave2Strings.audioEffects.sameForAllDevices}
+                accessibilityHint={routeScope(routeState)}
+                value={!routeState.perDevice}
+                onValueChange={(sameForAll) => {
+                  haptics.trigger('tap');
+                  void runUpdate(() => setSoundProfilePerDevice(!sameForAll), setRouteState);
+                }}
+              >
+                <AppText testID="audio-sound-route-label" variant="callout" color="secondary">
+                  {routeScope(routeState)}
+                </AppText>
+              </SwitchRow>
+              {routeState.error !== null ? (
+                <InlineNotice
+                  testID="audio-sound-route-error"
+                  tone="danger"
+                  message={wave2Strings.audioEffects.routeFailed}
+                  detail={routeState.error}
                 />
-              </View>
+              ) : null}
             </View>
           ) : null}
 
           {/* 5-Band Equalizer */}
           <View style={styles.section}>
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleCopy}>
-                <AppText variant="bodyStrong">{wave2Strings.audioEffects.eqTitle}</AppText>
-                {eqState !== null && !eqState.supported ? (
-                  <AppText variant="caption" color="muted">
-                    {wave2Strings.audioEffects.eqUnsupported}
-                  </AppText>
-                ) : null}
-              </View>
-              <Switch
-                testID="audio-eq-toggle"
-                accessibilityLabel={wave2Strings.audioEffects.eqEnabled}
-                disabled={eqState === null || !eqState.supported}
-                value={eqState?.enabled === true}
-                onValueChange={(next) => {
-                  haptics.trigger('tap');
-                  void runUpdate(() => setEqualizerEnabled(next), setEqState);
-                }}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={eqState?.enabled ? colors.onAccent : colors.textSecondary}
-              />
-            </View>
+            <SwitchRow
+              testID="audio-eq-toggle"
+              label={wave2Strings.audioEffects.eqTitle}
+              hint={
+                eqState !== null && !eqState.supported
+                  ? wave2Strings.audioEffects.eqUnsupported
+                  : undefined
+              }
+              value={eqState?.enabled === true}
+              disabled={eqState === null || !eqState.supported}
+              onValueChange={(next) => {
+                haptics.trigger('tap');
+                void runUpdate(() => setEqualizerEnabled(next), setEqState);
+              }}
+            />
 
             {eqState !== null && eqState.supported ? (
               <>
@@ -372,7 +360,7 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
                   ))}
                 </View>
 
-                <View style={styles.bandsList}>
+                <View>
                   {eqState.bands.map((band) => (
                     <View key={band.index} style={styles.bandRow}>
                       <AppText variant="caption" color="secondary" style={styles.bandFreq}>
@@ -407,31 +395,22 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
 
           {/* Bass Boost */}
           <View style={styles.section}>
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleCopy}>
-                <AppText variant="bodyStrong">{wave2Strings.audioEffects.bassBoostTitle}</AppText>
-                <AppText variant="caption" color="secondary">
-                  {wave2Strings.audioEffects.bassBoostStrength(
-                    Math.round(((bassState?.strength ?? 0) / 1000) * 100),
-                  )}
-                </AppText>
-              </View>
-              <Switch
-                testID="audio-bass-toggle"
-                accessibilityLabel={wave2Strings.audioEffects.bassBoostEnabled}
-                disabled={bassState === null || !bassState.supported}
-                value={bassState?.enabled === true}
-                onValueChange={(next) => {
-                  haptics.trigger('tap');
-                  void runUpdate(
-                    () => setBassBoost(next, bassState?.strength ?? 400),
-                    setBassState,
-                  );
-                }}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={bassState?.enabled ? colors.onAccent : colors.textSecondary}
-              />
-            </View>
+            <SwitchRow
+              testID="audio-bass-toggle"
+              label={wave2Strings.audioEffects.bassBoostTitle}
+              hint={wave2Strings.audioEffects.bassBoostStrength(
+                Math.round(((bassState?.strength ?? 0) / 1000) * 100),
+              )}
+              value={bassState?.enabled === true}
+              disabled={bassState === null || !bassState.supported}
+              onValueChange={(next) => {
+                haptics.trigger('tap');
+                void runUpdate(
+                  () => setBassBoost(next, bassState?.strength ?? 400),
+                  setBassState,
+                );
+              }}
+            />
             {bassState !== null && bassState.supported ? (
               <LevelStepBar
                 testID="audio-bass-slider"
@@ -455,26 +434,19 @@ export function AudioEffectsSheet({ onClose }: AudioEffectsSheetProps) {
 
           {/* Loudness Normalization */}
           <View style={styles.section}>
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleCopy}>
-                <AppText variant="bodyStrong">{wave2Strings.audioEffects.loudnessTitle}</AppText>
-              </View>
-              <Switch
-                testID="audio-loudness-toggle"
-                accessibilityLabel={wave2Strings.audioEffects.loudnessEnabled}
-                disabled={loudnessState === null}
-                value={loudnessState?.enabled === true}
-                onValueChange={(next) => {
-                  haptics.trigger('tap');
-                  void runUpdate(
-                    () => setLoudnessConfig(next, loudnessState?.preset ?? 'normal'),
-                    setLoudnessState,
-                  );
-                }}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={loudnessState?.enabled ? colors.onAccent : colors.textSecondary}
-              />
-            </View>
+            <SwitchRow
+              testID="audio-loudness-toggle"
+              label={wave2Strings.audioEffects.loudnessTitle}
+              value={loudnessState?.enabled === true}
+              disabled={loudnessState === null}
+              onValueChange={(next) => {
+                haptics.trigger('tap');
+                void runUpdate(
+                  () => setLoudnessConfig(next, loudnessState?.preset ?? 'normal'),
+                  setLoudnessState,
+                );
+              }}
+            />
             {loudnessState !== null ? (
               <View style={styles.chipRow}>
                 {LOUDNESS_PRESETS.map((preset: LoudnessPreset) => (
@@ -507,11 +479,13 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: spacing.md,
+    // Together with the sheet's own padding: the distance other sheets keep.
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.lg,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
@@ -521,22 +495,9 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing.sm,
   },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  toggleCopy: {
-    flex: 1,
-    gap: spacing.xxs / 2,
-  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  bandsList: {
     gap: spacing.xs,
   },
   bandRow: {
@@ -557,16 +518,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
   },
-  stepBtn: {
-    minWidth: 36,
-    minHeight: 36,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.fill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   meterTrack: {
     flex: 1,
     height: 8,
@@ -582,12 +533,5 @@ const styles = StyleSheet.create({
   loadingRow: {
     paddingVertical: spacing.lg,
     alignItems: 'center',
-  },
-  errorBox: {
-    padding: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    backgroundColor: colors.fill,
   },
 });

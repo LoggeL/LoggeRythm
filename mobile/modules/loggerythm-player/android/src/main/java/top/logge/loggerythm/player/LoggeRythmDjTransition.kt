@@ -328,6 +328,7 @@ internal class LoggeRythmDjTransitionController(
   private var itemEntry = 0
   private val selfSeeks = LoggeRythmSelfSeekTracker()
   private val duckMirror = LoggeRythmDuckMirror()
+  private val streamRefs = LoggeRythmRecentParses(parse = LoggeRythmDjStreamRef::parse)
   private var unexpectedDiscontinuity = false
   private var unexpectedDiscontinuityIsFailure = false
   /** Whether Media3 trimmed the current item's encoder delay since its last flush. */
@@ -533,8 +534,8 @@ internal class LoggeRythmDjTransitionController(
     val next = primaryPlayer.getMediaItemAt(nextIndex)
     // adjacent tracks of one album: Media3 plays them gapless, no DJ transition
     if (playsAlbumGapless(current.mediaId, next.mediaId)) return null
-    val from = LoggeRythmDjStreamRef.parse(current.localConfiguration?.uri?.toString()) ?: return null
-    val to = LoggeRythmDjStreamRef.parse(next.localConfiguration?.uri?.toString()) ?: return null
+    val from = current.localConfiguration?.uri?.let { streamRefs[it.toString()] } ?: return null
+    val to = next.localConfiguration?.uri?.let { streamRefs[it.toString()] } ?: return null
     if (from.origin != to.origin || from.trackId == to.trackId) return null
     val aPlan = loudnessPlanForMediaId(current.mediaId)
     val bPlan = loudnessPlanForMediaId(next.mediaId)

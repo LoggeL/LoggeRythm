@@ -70,6 +70,7 @@ class LoggeRythmPlaybackQuotaTest {
     }
     val source = LoggeRythmFailSafeCacheDataSourceFactory(
       CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream), upstream,
+      onCacheFault = { _, _, cause -> throw AssertionError("The cache must stay healthy", cause) },
     )
     val failures = LinkedBlockingQueue<PlaybackException>()
     val completed = LinkedBlockingQueue<String>()

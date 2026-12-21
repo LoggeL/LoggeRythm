@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { trackArtistLabel } from '../../api/trackArtists';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { colors, metrics, radii, spacing, typography } from '../../theme';
-import { ActionButton, BottomSheet, FilterChip } from '../ui';
+import { spacing } from '../../theme';
+import { ActionButton, BottomSheet, FilterChip, SearchField } from '../ui';
 
 export type PlaylistSortKey = 'custom' | 'title' | 'artist' | 'duration';
 
@@ -96,16 +96,12 @@ export function PlaylistFilterSortBarView({
   return (
     <View testID="playlist-filter-sort-bar" style={styles.container}>
       <View style={styles.inputRow}>
-        <TextInput
+        <SearchField
           testID="playlist-filter-input"
-          accessibilityLabel={libraryStrings.playlist.filterLabel}
+          label={libraryStrings.playlist.filterLabel}
           placeholder={libraryStrings.playlist.filterPlaceholder}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.accent}
           value={query}
           onChangeText={onChangeQuery}
-          returnKeyType="search"
-          clearButtonMode="while-editing"
           style={styles.input}
         />
         {canQuickAdd && onOpenQuickAdd !== undefined ? (
@@ -171,18 +167,7 @@ export function PlaylistFilterSortBar(props: PlaylistFilterSortBarProps) {
 const styles = StyleSheet.create({
   container: { gap: spacing.xs },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  input: {
-    ...typography.body,
-    flex: 1,
-    minWidth: 0,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
+  input: { flex: 1, minWidth: 0 },
   sortRow: { flexDirection: 'row' },
   // The sheet's content inset is spacing.xs (for full-width rows); chips line
   // up with the sheet title, which sits at spacing.lg.

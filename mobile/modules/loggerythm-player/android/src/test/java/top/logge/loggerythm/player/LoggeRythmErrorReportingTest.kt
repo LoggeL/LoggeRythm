@@ -78,7 +78,53 @@ class LoggeRythmErrorReportingTest {
     assertEquals("player-session-lost", recorded[2].code)
     assertEquals(mapOf("stage" to "timeline", "reason" to "player-source-sidecar-missing"), recorded[2].detail)
     assertEquals("player-operation-failed", recorded[3].detail["reason"])
+    assertEquals("IOException", recorded[3].detail["cause_type"])
     assertTrue(recorded.none { "secret" in it.detail.toString() })
+  }
+
+  @Test
+  fun survivedFailuresNameTheirCauseAndAreRecordedOncePerQuarterHour() {
+    val secret = IOException("/data/user/0/secret")
+    diagnostics.playbackJournalFailed("radio-save", LoggeRythmPersistedPlayerException("playback-event-commit-failed"))
+    diagnostics.playbackJournalFailed("transition-save", secret)
+    diagnostics.cacheDisabled(LoggeRythmCacheException("player-cache-already-open"))
+    diagnostics.cacheBypassed("read", LoggeRythmCacheFault.WRITE, IllegalStateException("wrapped", secret))
+    diagnostics.audioEffectFailed("equalizer", LoggeRythmAudioEffectException("equalizer-init-failed", cause = secret))
+    diagnostics.widgetPublishFailed(secret)
+    assertEquals(
+      listOf(
+        "playback-journal-failed" to mapOf(
+          "stage" to "radio-save",
+          "reason" to "playback-event-commit-failed",
+          "cause_type" to "LoggeRythmPersistedPlayerException",
+        ),
+        "playback-journal-failed" to mapOf("stage" to "transition-save", "cause_type" to "IOException"),
+        "player-cache-disabled" to mapOf(
+          "stage" to "create",
+          "reason" to "player-cache-already-open",
+          "cause_type" to "LoggeRythmCacheException",
+        ),
+        "player-cache-bypassed" to mapOf(
+          "stage" to "read",
+          "reason" to "cache-write-failed",
+          "cause_type" to "IOException",
+        ),
+        "audio-effect-attach-failed" to mapOf(
+          "stage" to "equalizer",
+          "reason" to "equalizer-init-failed",
+          "cause_type" to "IOException",
+        ),
+        "widget-publish-failed" to mapOf("stage" to "publish", "cause_type" to "IOException"),
+      ),
+      recorded.map { it.code to LoggeRythmTransitionDiagnostics.normalizeDetail(it.detail) },
+    )
+
+    nowMs = 15 * 60_000L - 1
+    repeat(100) { diagnostics.widgetPublishFailed(secret) }
+    assertEquals(6, recorded.size)
+    nowMs++
+    repeat(100) { diagnostics.widgetPublishFailed(secret) }
+    assertEquals(7, recorded.size)
   }
 
   @Test

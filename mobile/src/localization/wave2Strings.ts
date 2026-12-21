@@ -16,15 +16,14 @@ export interface Wave2Strings {
     closeButton: string;
     title: string;
     eqTitle: string;
-    eqEnabled: string;
     eqUnsupported: string;
     presetsLabel: string;
     presets: Record<EqualizerPresetName, string>;
     bassBoostTitle: string;
-    bassBoostEnabled: string;
     bassBoostStrength: (percent: number) => string;
     loudnessTitle: string;
-    loudnessEnabled: string;
+    decrease: (label: string) => string;
+    increase: (label: string) => string;
     loudnessPresets: Record<LoudnessPresetName, string>;
     qualityTitle: string;
     qualitySubtitle: string;
@@ -42,6 +41,7 @@ export interface Wave2Strings {
   audioOutput: {
     title: string;
     openSwitcher: string;
+    openSwitcherShort: string;
     activeOutput: (name: string) => string;
     noDevices: string;
     switcherFailed: string;
@@ -53,16 +53,16 @@ export interface Wave2Strings {
     lufsBadge: (lufs: number) => string;
     metaUnavailable: string;
     metaFailed: string;
+    metaOffline: string;
   };
   lyrics: {
     instrumentalTitle: string;
     instrumentalBody: string;
     unsyncedHint: string;
-    karaokeBadge: string;
     wordLines: (aligned: number, total: number) => string;
     lineByLine: string;
     wordsPending: string;
-    wordsFailed: (reason: string) => string;
+    wordsFailed: string;
   };
   visualizer: {
     openButton: string;
@@ -95,8 +95,6 @@ export interface Wave2Strings {
     autoDjLoading: string;
     autoDjHint: string;
     fillAutoDj: string;
-    /** Short trailing action on the Auto-DJ row; `fillAutoDj` is its accessibility label. */
-    fillAutoDjNow: string;
     fillingAutoDj: string;
     fillAutoDjFailed: (detail: string) => string;
     voteSkip: string;
@@ -129,8 +127,8 @@ export interface Wave2Strings {
     listeningTime: string;
     formatDuration: (hours: number, minutes: number) => string;
     plays: string;
-    uniqueTracks: string;
-    uniqueArtists: string;
+    /** Caption of the discovery card: how many different tracks and artists the range holds. */
+    uniqueSummary: (tracks: number, artists: number) => string;
     currentStreak: string;
     longestStreak: string;
     streakDays: (days: number) => string;
@@ -141,12 +139,13 @@ export interface Wave2Strings {
     hourlyTitle: string;
     weekdayTitle: string;
     weekdays: readonly [string, string, string, string, string, string, string];
-    recentPlays: string;
     shareMessage: (rangeLabel: string, duration: string, plays: number, topArtist: string) => string;
     shareFailed: string;
     emptyTitle: string;
     emptyBody: string;
     loadFailed: string;
+    yearLoadFailed: (year: number) => string;
+    playFailed: string;
   };
   friends: {
     title: string;
@@ -236,8 +235,8 @@ export interface Wave2Strings {
     enabled: string;
     disabled: string;
     nativeUnavailable: string;
-    loadFailed: (detail: string) => string;
-    saveFailed: (detail: string) => string;
+    loadFailed: string;
+    saveFailed: string;
   };
 }
 
@@ -248,7 +247,6 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       closeButton: 'Klang-Einstellungen schließen',
       title: 'Klang & Effekte',
       eqTitle: '5-Band-Equalizer',
-      eqEnabled: 'Equalizer aktivieren',
       eqUnsupported: 'Equalizer wird auf diesem Gerät nicht unterstützt.',
       presetsLabel: 'Voreinstellungen',
       presets: {
@@ -263,10 +261,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
         late_night: 'Nacht',
       },
       bassBoostTitle: 'Bass-Boost',
-      bassBoostEnabled: 'Bass-Boost aktivieren',
       bassBoostStrength: (percent) => `Stärke: ${percent} %`,
       loudnessTitle: 'Lautstärke-Normalisierung',
-      loudnessEnabled: 'ReplayGain / Loudness aktivieren',
+      decrease: (label) => `${label} verringern`,
+      increase: (label) => `${label} erhöhen`,
       loudnessPresets: {
         quiet: 'Leise',
         normal: 'Normal',
@@ -276,7 +274,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       qualitySubtitle: 'Gilt für neue Streams und Offline-Downloads.',
       qualityOptions: {
         lossless: { label: 'Lossless (FLAC)', hint: 'Höchster Datenverbrauch' },
-        high: { label: 'Hoch (320 kbit/s)', hint: 'MP3' },
+        high: { label: 'Hoch (320 kbit/s)', hint: 'Mittlerer Datenverbrauch' },
         saver: { label: 'Datensparmodus (128 kbit/s)', hint: 'Geringster Datenverbrauch' },
       },
       qualityBadges: {
@@ -286,7 +284,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       },
       loadFailed: 'Klangeinstellungen konnten nicht geladen werden.',
       updateFailed: 'Klangeinstellung konnte nicht übernommen werden.',
-      nativeUnavailable: 'Native Audio-Effekte sind auf dieser Plattform nicht verfügbar.',
+      nativeUnavailable: 'Klangeffekte sind auf diesem Gerät nicht verfügbar.',
       sameForAllDevices: 'Für alle Geräte gleich',
       routeAppliesTo: (device) => `Gilt für: ${device}`,
       routeSharedAppliesTo: (device) => `Gilt für: alle Geräte (gerade ${device})`,
@@ -304,6 +302,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     audioOutput: {
       title: 'Audio-Ausgabe',
       openSwitcher: 'Ausgabegerät wechseln',
+      openSwitcherShort: 'Wechseln',
       activeOutput: (name) => `Aktiv: ${name}`,
       noDevices: 'Standard-Audioausgang des Geräts',
       switcherFailed: 'Audio-Auswahl konnte nicht geöffnet werden.',
@@ -312,19 +311,19 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     waveform: {
       seekLabel: 'Wellenform-Fortschritt',
       bpmBadge: (bpm) => `${Math.round(bpm)} BPM`,
-      lufsBadge: (lufs) => `${lufs.toFixed(1)} LUFS`,
+      lufsBadge: (lufs) => `${lufs.toFixed(1).replace('.', ',')} LUFS`,
       metaUnavailable: 'Wellenform wird analysiert …',
       metaFailed: 'Wellenform konnte nicht geladen werden',
+      metaOffline: 'Ohne Verbindung keine Wellenform',
     },
     lyrics: {
       instrumentalTitle: 'Instrumental',
       instrumentalBody: 'Dieser Titel enthält keinen Gesangstext.',
       unsyncedHint: 'Text ohne Zeitstempel',
-      karaokeBadge: 'Karaoke',
-      wordLines: (aligned, total) => `Wort für Wort · ${aligned} von ${total} Zeilen`,
-      lineByLine: 'Zeile für Zeile',
+      wordLines: (aligned, total) => `${aligned} von ${total} Zeilen Wort für Wort`,
+      lineByLine: 'läuft zeilenweise mit',
       wordsPending: 'Wortzeiten werden berechnet…',
-      wordsFailed: (reason) => `Wortzeiten fehlgeschlagen: ${reason}`,
+      wordsFailed: 'Der Text läuft nur zeilenweise mit, die Wortzeiten sind fehlgeschlagen.',
     },
     visualizer: {
       openButton: 'Visualizer',
@@ -332,12 +331,12 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       title: 'Live-Visualizer',
       permissionTitle: 'Audio-Zugriff für Visualizer',
       permissionBody:
-        'Android benötigt die Mikrofon-Berechtigung (RECORD_AUDIO), um das laufende Audiosignal als Echtzeit-Spektrum darzustellen. Es wird nichts aufgenommen.',
+        'Damit der Visualizer die laufende Musik zeigen kann, verlangt Android die Mikrofon-Berechtigung. Es wird nichts aufgenommen.',
       permissionButton: 'Freigeben & starten',
       permissionDenied:
         'Die Berechtigung für den Live-Visualizer wurde verweigert. Aktiviere sie in den App-Einstellungen.',
       sessionUnavailable:
-        'Keine aktive Audio-Session verfügbar. Starte zuerst die Wiedergabe auf diesem Gerät.',
+        'Gerade läuft hier keine Musik. Starte zuerst die Wiedergabe auf diesem Gerät.',
       genericError: 'Der Live-Visualizer konnte nicht gestartet werden.',
       activeLabel: 'Echtzeit-Audiospektrum aktiv',
     },
@@ -360,8 +359,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       autoDjLabel: 'Auto-DJ',
       autoDjLoading: 'Auto-DJ sucht passende Titel …',
       autoDjHint: 'Füllt die Jam-Warteschlange automatisch mit passenden Titeln auf.',
-      fillAutoDj: 'Queue auffüllen',
-      fillAutoDjNow: 'Jetzt',
+      fillAutoDj: 'Warteschlange jetzt auffüllen',
       fillingAutoDj: 'Wird aufgefüllt …',
       fillAutoDjFailed: (detail) => `Auto-DJ konnte keine Titel laden: ${detail}`,
       voteSkip: 'Skip abstimmen',
@@ -402,25 +400,26 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       formatDuration: (hours, minutes) =>
         hours > 0 ? `${hours} Std. ${minutes} Min.` : `${minutes} Min.`,
       plays: 'Wiedergaben',
-      uniqueTracks: 'Verschiedene Titel',
-      uniqueArtists: 'Künstler:innen',
+      uniqueSummary: (tracks, artists) =>
+        `Insgesamt ${tracks} ${tracks === 1 ? 'Titel' : 'verschiedene Titel'} von ${artists} Künstler:innen`,
       currentStreak: 'Aktuelle Serie',
       longestStreak: 'Längste Serie',
       streakDays: (days) => (days === 1 ? '1 Tag' : `${days} Tage`),
-      newArtists: 'Neu entdeckt',
+      newArtists: 'Neue Künstler:innen',
       topTracks: 'Top-Titel',
       topArtists: 'Top-Künstler:innen',
       topAlbums: 'Top-Alben',
       hourlyTitle: 'Wann du am meisten hörst (24 Std.)',
       weekdayTitle: 'Nach Wochentag',
       weekdays: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
-      recentPlays: 'Verlauf',
       shareMessage: (rangeLabel, duration, plays, topArtist) =>
         `Mein LoggeRythm-Rückblick (${rangeLabel}): ${duration} gehört, ${plays} Wiedergaben${topArtist ? `, Top-Artist: ${topArtist}` : ''}.`,
       shareFailed: 'Rückblick konnte nicht geteilt werden.',
       emptyTitle: 'Noch keine Hördaten in diesem Zeitraum',
       emptyBody: 'Spiele ein paar Titel ab, um deinen persönlichen Rückblick zu füllen.',
       loadFailed: 'Hör-Insights konnten nicht geladen werden.',
+      yearLoadFailed: (year) => `Dein Hörjahr ${year} konnte nicht geladen werden.`,
+      playFailed: 'Titel konnte nicht abgespielt werden.',
     },
     friends: {
       title: 'Freunde hören gerade',
@@ -514,17 +513,16 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       disabled: 'Weiterspielen beim Verbinden von Kopfhörern ist aus',
       nativeUnavailable:
         'Diese App-Version kann die Wiedergabe beim Verbinden von Kopfhörern nicht fortsetzen. Bitte aktualisiere die App.',
-      loadFailed: (detail) => `Einstellung konnte nicht geladen werden: ${detail}`,
-      saveFailed: (detail) => `Einstellung konnte nicht gespeichert werden: ${detail}`,
+      loadFailed: 'Einstellung konnte nicht geladen werden.',
+      saveFailed: 'Einstellung konnte nicht gespeichert werden.',
     },
   },
   en: {
     audioEffects: {
       openButton: 'Audio',
       closeButton: 'Close audio effects',
-      title: 'Audio Craft',
+      title: 'Sound & Effects',
       eqTitle: '5-Band Equalizer',
-      eqEnabled: 'Enable equalizer',
       eqUnsupported: 'Equalizer is not supported on this device.',
       presetsLabel: 'Presets',
       presets: {
@@ -539,10 +537,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
         late_night: 'Late Night',
       },
       bassBoostTitle: 'Bass Boost',
-      bassBoostEnabled: 'Enable bass boost',
       bassBoostStrength: (percent) => `Strength: ${percent}%`,
       loudnessTitle: 'Loudness Normalization',
-      loudnessEnabled: 'Enable ReplayGain / Loudness',
+      decrease: (label) => `Decrease ${label}`,
+      increase: (label) => `Increase ${label}`,
       loudnessPresets: {
         quiet: 'Quiet',
         normal: 'Normal',
@@ -552,7 +550,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       qualitySubtitle: 'Applies to new streams and offline downloads.',
       qualityOptions: {
         lossless: { label: 'Lossless (FLAC)', hint: 'Highest data usage' },
-        high: { label: 'High (320 kbps)', hint: 'MP3' },
+        high: { label: 'High (320 kbps)', hint: 'Medium data usage' },
         saver: { label: 'Data Saver (128 kbps)', hint: 'Lowest data usage' },
       },
       qualityBadges: {
@@ -562,7 +560,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       },
       loadFailed: 'Could not load audio settings.',
       updateFailed: 'Could not apply audio setting.',
-      nativeUnavailable: 'Native audio effects are unavailable on this platform.',
+      nativeUnavailable: 'Sound effects are not available on this device.',
       sameForAllDevices: 'Same on all devices',
       routeAppliesTo: (device) => `Applies to: ${device}`,
       routeSharedAppliesTo: (device) => `Applies to: all devices (now ${device})`,
@@ -580,6 +578,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
     audioOutput: {
       title: 'Audio Output',
       openSwitcher: 'Switch audio output',
+      openSwitcherShort: 'Switch',
       activeOutput: (name) => `Active: ${name}`,
       noDevices: 'Default device audio output',
       switcherFailed: 'Could not open audio output switcher.',
@@ -591,16 +590,16 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       lufsBadge: (lufs) => `${lufs.toFixed(1)} LUFS`,
       metaUnavailable: 'Analyzing waveform…',
       metaFailed: 'The waveform could not be loaded',
+      metaOffline: 'No waveform without a connection',
     },
     lyrics: {
       instrumentalTitle: 'Instrumental',
       instrumentalBody: 'This track has no vocal lyrics.',
       unsyncedHint: 'Unsynced lyrics',
-      karaokeBadge: 'Karaoke',
-      wordLines: (aligned, total) => `Word by word · ${aligned} of ${total} lines`,
-      lineByLine: 'Line by line',
+      wordLines: (aligned, total) => `${aligned} of ${total} lines word by word`,
+      lineByLine: 'follows line by line',
       wordsPending: 'Timing the words…',
-      wordsFailed: (reason) => `Word timing failed: ${reason}`,
+      wordsFailed: 'The text follows line by line only, timing the words failed.',
     },
     visualizer: {
       openButton: 'Visualizer',
@@ -608,12 +607,12 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       title: 'Live Visualizer',
       permissionTitle: 'Audio Permission for Visualizer',
       permissionBody:
-        'Android requires RECORD_AUDIO permission to render the active audio session as a real-time spectrum. Nothing is recorded.',
+        'Android asks for the microphone permission so the visualizer can show the music that is playing. Nothing is recorded.',
       permissionButton: 'Allow & start',
       permissionDenied:
         'Permission for the live visualizer was denied. Enable it in system app settings.',
       sessionUnavailable:
-        'No active audio session available. Start playback on this device first.',
+        'Nothing is playing here. Start playback on this device first.',
       genericError: 'Could not start the live visualizer.',
       activeLabel: 'Real-time audio spectrum active',
     },
@@ -636,8 +635,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       autoDjLabel: 'Auto-DJ',
       autoDjLoading: 'Auto-DJ is finding matching tracks…',
       autoDjHint: 'Automatically keeps the Jam queue topped up with matching tracks.',
-      fillAutoDj: 'Fill queue',
-      fillAutoDjNow: 'Now',
+      fillAutoDj: 'Fill the queue now',
       fillingAutoDj: 'Filling…',
       fillAutoDjFailed: (detail) => `Auto-DJ failed: ${detail}`,
       voteSkip: 'Vote to skip',
@@ -677,8 +675,8 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       formatDuration: (hours, minutes) =>
         hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`,
       plays: 'Plays',
-      uniqueTracks: 'Unique Tracks',
-      uniqueArtists: 'Artists',
+      uniqueSummary: (tracks, artists) =>
+        `${tracks} different ${tracks === 1 ? 'track' : 'tracks'} by ${artists} ${artists === 1 ? 'artist' : 'artists'} in total`,
       currentStreak: 'Current Streak',
       longestStreak: 'Longest Streak',
       streakDays: (days) => (days === 1 ? '1 day' : `${days} days`),
@@ -689,13 +687,14 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       hourlyTitle: 'Listening Clock (24h)',
       weekdayTitle: 'By Day of Week',
       weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-      recentPlays: 'Recent Plays',
       shareMessage: (rangeLabel, duration, plays, topArtist) =>
         `My LoggeRythm recap (${rangeLabel}): ${duration} listened, ${plays} plays${topArtist ? `, top artist: ${topArtist}` : ''}.`,
       shareFailed: 'Could not share recap.',
       emptyTitle: 'No listening activity in this range',
       emptyBody: 'Play a few tracks to build your personal recap.',
       loadFailed: 'Could not load listening insights.',
+      yearLoadFailed: (year) => `Your year in sound ${year} could not be loaded.`,
+      playFailed: 'Could not play the track.',
     },
     friends: {
       title: 'Friends Listening Now',
@@ -786,8 +785,8 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       enabled: 'Resume when headphones connect is on',
       disabled: 'Resume when headphones connect is off',
       nativeUnavailable: 'This app version cannot resume playback when headphones connect. Please update the app.',
-      loadFailed: (detail) => `Could not load the setting: ${detail}`,
-      saveFailed: (detail) => `Could not save the setting: ${detail}`,
+      loadFailed: 'Could not load the setting.',
+      saveFailed: 'Could not save the setting.',
     },
   },
 };

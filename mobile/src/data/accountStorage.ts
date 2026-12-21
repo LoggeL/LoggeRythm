@@ -17,8 +17,10 @@ import {
   waitForNavigationStateWrites,
 } from '../navigationPersistence';
 import {
+  LEGACY_OFFLINE_LYRICS_PREFIX,
   OFFLINE_LYRICS_PREFIX,
-  offlineLyricsStorageKey,
+  legacyOfflineLyricsStorageKey,
+  offlineLyricsScopePrefix,
   waitForOfflineLyricsWrites,
 } from '../offline/lyricsCache';
 import {
@@ -48,6 +50,7 @@ export function recentSearchStorageKey(accountScope: string): string {
   return `${RECENT_SEARCH_PREFIX}${encodeURIComponent(normalizedAccountScope(accountScope))}`;
 }
 
+/** The account's fixed keys. Offline lyrics rows (one per track) are found by their prefix. */
 export function accountScopedStorageKeys(accountScope: string): readonly string[] {
   return [
     recentSearchStorageKey(accountScope),
@@ -56,7 +59,7 @@ export function accountScopedStorageKeys(accountScope: string): readonly string[
     inboxNotifyStorageKey(accountScope),
     navigationStateStorageKey(accountScope),
     queryCacheStorageKey(accountScope),
-    offlineLyricsStorageKey(accountScope),
+    legacyOfflineLyricsStorageKey(accountScope),
     ...legacyQueryCacheStorageKeys(accountScope),
   ];
 }
@@ -76,8 +79,9 @@ export async function clearAccountScopedStorage(
     waitForQueryCacheWrites(accountScope),
     waitForOfflineLyricsWrites(accountScope),
   ]);
+  const storedKeys = await storage.getAllKeys();
   const keys = accountScope === null
-    ? (await storage.getAllKeys()).filter(
+    ? storedKeys.filter(
         (key) =>
           key.startsWith(RECENT_SEARCH_PREFIX) ||
           key.startsWith(RELEASE_RADAR_SEEN_PREFIX) ||
@@ -86,8 +90,12 @@ export async function clearAccountScopedStorage(
           key.startsWith(NAVIGATION_STATE_PREFIX) ||
           key.startsWith(QUERY_CACHE_PREFIX) ||
           LEGACY_QUERY_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
-          key.startsWith(OFFLINE_LYRICS_PREFIX),
+          key.startsWith(OFFLINE_LYRICS_PREFIX) ||
+          key.startsWith(LEGACY_OFFLINE_LYRICS_PREFIX),
       )
-    : accountScopedStorageKeys(accountScope);
+    : [
+        ...accountScopedStorageKeys(accountScope),
+        ...storedKeys.filter((key) => key.startsWith(offlineLyricsScopePrefix(accountScope))),
+      ];
   await Promise.all(keys.map((key) => storage.removeItem(key)));
 }

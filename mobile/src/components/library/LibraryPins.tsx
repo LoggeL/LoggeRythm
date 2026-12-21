@@ -191,10 +191,12 @@ export interface LibraryPinControlState {
 export interface LibraryPinActionRowProps {
   state: LibraryPinControlState;
   testID: string;
+  /** The item is not in the library yet: what to do before it can be pinned. */
+  blockedHint?: string;
 }
 
 /** „Anheften“ / „Lösen“ inside an actions sheet. */
-export function LibraryPinActionRow({ state, testID }: LibraryPinActionRowProps) {
+export function LibraryPinActionRow({ state, testID, blockedHint }: LibraryPinActionRowProps) {
   if (state.failed) {
     return (
       <SheetActionRow
@@ -213,8 +215,10 @@ export function LibraryPinActionRow({ state, testID }: LibraryPinActionRowProps)
       testID={testID}
       icon={state.pinned ? 'pin-off-outline' : 'pin-outline'}
       label={state.pinned ? libraryStrings.pins.unpin : libraryStrings.pins.pin}
-      description={state.pinned ? libraryStrings.pins.unpinHint : libraryStrings.pins.pinHint}
-      disabled={!state.ready || state.busy}
+      description={
+        blockedHint ?? (state.pinned ? libraryStrings.pins.unpinHint : libraryStrings.pins.pinHint)
+      }
+      disabled={blockedHint !== undefined || !state.ready || state.busy}
       onPress={state.toggle}
     />
   );

@@ -366,7 +366,9 @@ class LoggeRythmMediaLibraryService :
   private lateinit var visualizerController: LoggeRythmAudioVisualizerController
   private lateinit var diagnostics: LoggeRythmTransitionDiagnostics
   private lateinit var mixer: LoggeRythmMixer
-  private val audioEffects = LoggeRythmAudioEffectsController()
+  private val audioEffects = LoggeRythmAudioEffectsController(
+    onAttachFailed = { effect, error -> errorDiagnostics.audioEffectFailed(effect, error) },
+  )
   private lateinit var soundRoutes: LoggeRythmSoundRouteManager
   /** "Weiterspielen, wenn Kopfhörer verbunden werden": only while this service is alive. */
   private lateinit var autoResume: LoggeRythmAutoResumeController
@@ -423,6 +425,8 @@ class LoggeRythmMediaLibraryService :
     override fun onQueueGenerationChanged(generation: Long) {
       playerCache.onQueueGenerationChanged(generation)
     }
+
+    override fun onSessionCookieRotated() = scheduleNextPreload()
 
     override fun cancelPreloadAndAwait(callback: (Result<Unit>) -> Unit) {
       playerCache.cancelPreloadAndAwait(callback)
@@ -744,16 +748,21 @@ class LoggeRythmMediaLibraryService :
 
   override fun onCreate() {
     super.onCreate()
-    playerCache = LoggeRythmPlayerCache(this, errorDiagnostics::nextItemPreloadFailed)
+    // process-wide: the RN module reads, acknowledges and clears the same outbox, also when this
+    // service is not running. First of all, so that everything below can report into it.
+    diagnostics = LoggeRythmTransitionDiagnostics.process(this)
+    playerCache = LoggeRythmPlayerCache(
+      context = this,
+      onPreloadFailed = errorDiagnostics::nextItemPreloadFailed,
+      onCacheDisabled = errorDiagnostics::cacheDisabled,
+      onCacheBypassed = errorDiagnostics::cacheBypassed,
+    )
     val mediaSourceFactory = DefaultMediaSourceFactory(playerCache.playbackDataSourceFactory())
       .setLoadErrorHandlingPolicy(LoggeRythmStreamLoadPolicy)
     val audioAttributes = AudioAttributes.Builder()
       .setUsage(C.USAGE_MEDIA)
       .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
       .build()
-    // process-wide: the RN module reads, acknowledges and clears the same outbox, also when this
-    // service is not running
-    diagnostics = LoggeRythmTransitionDiagnostics.process(this)
     // One output for every player of this service: the mixer owns the only AudioTrack, on the
     // primary's session, so the session effects and the visualizer cover the decks too.
     val audioSessionId = (getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
@@ -771,7 +780,10 @@ class LoggeRythmMediaLibraryService :
     player.addListener(errorDiagnosticsListener)
     player.addAnalyticsListener(audioSessionAnalyticsListener)
     sessionPlayer = LoggeRythmSessionPlayer(player, errorText = { playbackErrorText(resources, it) })
-    visualizerController = LoggeRythmAudioVisualizerController(this)
+    visualizerController = LoggeRythmAudioVisualizerController(
+      context = this,
+      onAttachFailed = { error -> errorDiagnostics.audioEffectFailed("visualizer", error) },
+    )
     syncAudioSessionId(player.audioSessionId)
     // Equalizer/bass boost remembered per output route; applies on its own, without JS.
     soundRoutes = LoggeRythmSoundRouteManager(this, mainHandler, audioEffects)
@@ -789,6 +801,7 @@ class LoggeRythmMediaLibraryService :
       onFavoriteStateChanged = ::syncAndRefreshNotificationFavoriteButtons,
       onFavoriteSyncFailed = ::reportCarFavoriteUpdateFailed,
       onSessionLost = errorDiagnostics::sessionLost,
+      onJournalFailed = errorDiagnostics::playbackJournalFailed,
       applyLoudnessForMediaId = { mediaId, isSleepFading ->
         val extras = mediaId?.let(LoggeRythmPlayerRuntime::extrasFor) ?: "{}"
         audioEffects.applyTrackLoudness(extras, isSleepFading)
@@ -799,20 +812,23 @@ class LoggeRythmMediaLibraryService :
         audioEffects.resetLoudnessBoostForFade()
       },
     )
+    // The DJ and Smart monitors ask for the current and next item every 100 ms.
+    val loudnessPlans = LoggeRythmRecentParses<Triple<String, Boolean, String>, LoggeRythmLoudnessPlan> {
+      (extras, enabled, preset) ->
+      LoggeRythmLoudnessNormalization.computePlan(extras, enabled, LoggeRythmLoudnessPreset.parse(preset))
+    }
+    val albumPositions = LoggeRythmRecentParses(parse = LoggeRythmAlbumPosition::fromExtras)
     val loudnessPlanForMediaId: (String?) -> LoggeRythmLoudnessPlan = { mediaId ->
       val extras = mediaId?.let(LoggeRythmPlayerRuntime::extrasFor) ?: "{}"
-      LoggeRythmLoudnessNormalization.computePlan(
-        extrasJson = extras,
-        enabled = audioEffects.getLoudnessState().enabled,
-        preset = LoggeRythmLoudnessPreset.parse(audioEffects.getLoudnessState().preset),
-      )
+      val settings = audioEffects.getLoudnessState()
+      loudnessPlans[Triple(extras, settings.enabled, settings.preset)]
     }
     val loudnessScaleForMediaId: (String?) -> Float = { mediaId -> loudnessPlanForMediaId(mediaId).volumeScale }
     val playsAlbumGapless: (String, String) -> Boolean = { fromMediaId, toMediaId ->
-      LoggeRythmAlbumGaplessPolicy.playsGapless(
-        enabled = gaplessAlbumsEnabled,
-        outgoingExtrasJson = LoggeRythmPlayerRuntime.extrasFor(fromMediaId),
-        incomingExtrasJson = LoggeRythmPlayerRuntime.extrasFor(toMediaId),
+      gaplessAlbumsEnabled && LoggeRythmAlbumGaplessPolicy.playsGapless(
+        enabled = true,
+        outgoing = albumPositions[LoggeRythmPlayerRuntime.extrasFor(fromMediaId)],
+        incoming = albumPositions[LoggeRythmPlayerRuntime.extrasFor(toMediaId)],
       )
     }
     djController = LoggeRythmDjTransitionController(
@@ -1010,7 +1026,7 @@ class LoggeRythmMediaLibraryService :
           liked = favorite?.liked,
         ),
       )
-    }
+    }.onFailure(errorDiagnostics::widgetPublishFailed) // a broken widget must not stop playback
   }
 
   override fun installRemoteCommands(

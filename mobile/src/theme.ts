@@ -28,7 +28,11 @@ export const colors = {
   accentSolid: '#c9f53c',
   accentPressed: '#b5df2c',
   accentSoft: '#d6ff4b',
+  /** Dimmed lime for data marks next to one highlighted in `accent`. */
+  accentMuted: '#74893a',
   accentSubtle: '#262d11',
+  /** Tint inside the D-pad / keyboard focus ring. Not a hex: never feed it to contrast maths. */
+  focusFill: 'rgba(214,255,75,0.12)',
   /** Logo fill and the "Rythm" half of the wordmark (web --brand / web/public/Logo.svg). */
   brand: '#d6ff4b',
   /** Ink on accent / accentSolid fills (web --on-accent). */

@@ -145,7 +145,7 @@ describe('SpotifyImportResultSummary', () => {
       ...base,
       result: result({ source_total: 9 }),
       playingIndex: 0,
-      runtimeError: 'Playback failed',
+      runtimeError: { message: 'Playback failed' },
       saveFeedback: 'Saved 2 tracks',
     });
     expect(byTestId(starting, 'spotify-import-play-all').props).toMatchObject({

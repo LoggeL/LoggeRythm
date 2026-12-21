@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArtistDetail } from '../../api/types';
+import { strings } from '../../localization';
 import { catalogStrings } from '../../screens/catalogStrings';
 import { byTestId, byType, elements, flatStyle, queryByTestId, textContent } from '../../test/render';
 import type { TvEnvironment } from '../../tv';
@@ -116,8 +117,7 @@ describe('ArtistHero', () => {
   const tv = { isTv: true, heroArtworkSize: 148 } as unknown as TvEnvironment;
   const extras = {
     onShuffle: vi.fn(),
-    onShare: vi.fn(),
-    pinAction: React.createElement('Pin', { testID: 'artist-pin' }),
+    moreActions: React.createElement('More', { testID: 'artist-more' }),
   };
 
   it('offers only Play, Shuffle and Follow on TV, in that order', () => {
@@ -127,8 +127,7 @@ describe('ArtistHero', () => {
     expect(byType(row, 'Pressable').map((button) => button.props.testID))
       .toEqual(['artist-play-all', 'artist-shuffle', 'artist-follow-toggle']);
     expect(byTestId(rendered, 'artist-play-all').props.hasTVPreferredFocus).toBe(true);
-    expect(queryByTestId(rendered, 'artist-share')).toBeNull();
-    expect(queryByTestId(rendered, 'artist-pin')).toBeNull();
+    expect(queryByTestId(rendered, 'artist-more')).toBeNull();
 
     // The follow pill takes its own line so the narrow column cannot squeeze it.
     const boundary = flatStyle(byTestId(rendered, 'artist-follow-state').props.style);
@@ -136,11 +135,10 @@ describe('ArtistHero', () => {
     expect(boundary.flex).toBeUndefined();
   });
 
-  it('keeps pin and share on phones', () => {
+  it('keeps pin and share behind ⋯ on phones', () => {
     const rendered = hero(extras);
 
-    expect(byTestId(rendered, 'artist-share')).toBeDefined();
-    expect(byTestId(rendered, 'artist-pin')).toBeDefined();
+    expect(byTestId(rendered, 'artist-more')).toBeDefined();
     expect(flatStyle(byTestId(rendered, 'artist-follow-state').props.style).flex).toBe(1);
   });
 
@@ -212,7 +210,7 @@ describe('ArtistSongSearchHeader', () => {
     const onChangeInput = vi.fn();
     const clear = byTestId(header({ input: 'sig', onChangeInput }), 'artist-song-search-clear');
 
-    expect(clear.props.accessibilityLabel).toBe(catalogStrings.artist.clearSongSearch);
+    expect(clear.props.accessibilityLabel).toBe(strings.common.clearInput);
     (clear.props.onPress as () => void)();
     expect(onChangeInput).toHaveBeenCalledWith('');
   });

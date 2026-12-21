@@ -207,6 +207,38 @@ class LoggeRythmEncryptedPersistenceTest {
   }
 
   @Test
+  fun aDiscardedStateNamesItsReasonAndDiffersFromAnAbsentOne() {
+    fun discarded(outcome: LoggeRythmEncryptedLoadOutcome): String {
+      assertTrue("expected a discarded state, got $outcome", outcome is LoggeRythmEncryptedLoadOutcome.DiscardedInvalid)
+      return (outcome as LoggeRythmEncryptedLoadOutcome.DiscardedInvalid).reason
+    }
+
+    val cipher = JvmAesGcmCipher()
+    val file = MemoryBlobFile()
+    assertEquals(LoggeRythmEncryptedLoadOutcome.Absent, store(file, cipher).loadOutcome())
+    assertEquals(0, cipher.clearCount)
+
+    store(file, cipher).save(sampleState())
+    file.failRead = true
+    assertEquals("persisted-read-failed", discarded(store(file, cipher).loadOutcome()))
+
+    val tampered = MemoryBlobFile()
+    val tamperedCipher = JvmAesGcmCipher()
+    store(tampered, tamperedCipher).save(sampleState())
+    tampered.blob = requireNotNull(tampered.blob).copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+    assertEquals("persisted-decrypt-failed", discarded(store(tampered, tamperedCipher).loadOutcome()))
+
+    val truncated = MemoryBlobFile().also { it.blob = byteArrayOf(1, 2, 3) }
+    assertEquals("encrypted-envelope-invalid", discarded(store(truncated, JvmAesGcmCipher()).loadOutcome()))
+
+    val foreign = MemoryBlobFile()
+    val foreignCipher = JvmAesGcmCipher()
+    store(foreign, foreignCipher).save(sampleState())
+    val otherAccount = LoggeRythmEncryptedStateStore(codec, foreignCipher, foreign, binding.copy(accountScope = "user:772"))
+    assertEquals("session-binding-mismatch", discarded(otherAccount.loadOutcome()))
+  }
+
+  @Test
   fun callbackFacadeRunsStoreOperationsOnInjectedExecutor() {
     val file = MemoryBlobFile()
     val cipher = JvmAesGcmCipher()

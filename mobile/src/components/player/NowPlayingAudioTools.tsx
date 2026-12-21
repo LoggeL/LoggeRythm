@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 import type { Track } from '../../api/types';
 import { trackArtistLabel } from '../../api/trackArtists';
-import { useHaptics } from '../../hooks/useHaptics';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { useAudioQualityPreference } from '../../player/qualityPreference';
-import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
-import AppIcon from '../AppIcon';
+import { colors, layout, spacing } from '../../theme';
 import { AppText, BottomSheet, IconButton } from '../ui';
 import { AudioEffectsSheet } from './AudioEffectsSheet';
 import { MemoNowPlayingArtwork, MemoNowPlayingBackdrop } from './NowPlayingArtwork';
+import { PlayerPill } from './PlayerPill';
 import { VisualizerStage } from './VisualizerStage';
 
 /**
@@ -17,40 +16,18 @@ import { VisualizerStage } from './VisualizerStage';
  * NowPlayingToolsBar, keeping NowPlayingToolsBar's own state hooks minimal.
  */
 export function NowPlayingAudioTools() {
-  const haptics = useHaptics();
   const [audioSheetOpen, setAudioSheetOpen] = useState(false);
   const quality = useAudioQualityPreference();
 
   return (
     <>
-      <Pressable
+      <PlayerPill
         testID="now-playing-audio-effects"
-        accessibilityRole="button"
+        icon="tune-vertical"
+        label={wave2Strings.audioEffects.qualityBadges[quality]}
         accessibilityLabel={wave2Strings.audioEffects.title}
-        focusable
-        onPress={() => {
-          haptics.trigger('tap');
-          setAudioSheetOpen(true);
-        }}
-        style={({ pressed }) => [
-          styles.pill,
-          quality === 'lossless' ? styles.pillActive : null,
-          pressed ? styles.pressed : null,
-        ]}
-      >
-        <AppIcon
-          name="tune-vertical"
-          size={18}
-          color={quality === 'lossless' ? colors.accentSoft : colors.textSecondary}
-        />
-        <AppText
-          variant="caption"
-          color={quality === 'lossless' ? 'accent' : 'secondary'}
-          numberOfLines={1}
-        >
-          {wave2Strings.audioEffects.qualityBadges[quality]}
-        </AppText>
-      </Pressable>
+        onPress={() => setAudioSheetOpen(true)}
+      />
 
       <BottomSheet
         visible={audioSheetOpen}
@@ -116,25 +93,6 @@ export function NowPlayingVisualizerModal({ track, visible, onClose }: NowPlayin
 }
 
 const styles = StyleSheet.create({
-  pill: {
-    minHeight: metrics.minimumTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xxs + 2,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.fill,
-  },
-  pillActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSubtle,
-  },
-  pressed: {
-    opacity: opacity.pressed,
-  },
   visualizerModal: {
     flex: 1,
     backgroundColor: colors.background,

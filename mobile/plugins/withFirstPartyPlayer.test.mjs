@@ -405,6 +405,7 @@ describe('loggerythm-player Android library contract', () => {
     expect(source).toContain('fun setup(optionsJson: String, promise: Promise)');
     expect(source).toContain('fun command(name: String, payloadJson: String, promise: Promise)');
     expect(source).toContain('fun setBrowseTree(treeJson: String, promise: Promise)');
+    expect(source).toContain('fun rotateSessionCookie(sessionJson: String, promise: Promise)');
     expect(source).toContain('fun clearPersistedState(promise: Promise)');
     expect(source).toContain('fun clearCache(promise: Promise)');
     expect(source).not.toMatch(/isBlockingSynchronousMethod\s*=\s*true/);
@@ -466,6 +467,4 @@ describe('loggerythm-player Android library contract', () => {
     expect(source).toContain('dataSpec.uri.toString()');
     expect(source).not.toContain('setCustomCacheKey');
   });
-
-  it.todo('adds Android Auto sibling-queue resolution and browse-tree change notifications in phase 2');
 });

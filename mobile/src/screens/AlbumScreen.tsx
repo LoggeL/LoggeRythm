@@ -4,7 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Track } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { AlbumPinButton } from '../components/catalog/AlbumPinButton';
+import { AlbumMoreActions } from '../components/catalog/AlbumMoreActions';
 import { AlbumSaveButton } from '../components/catalog/AlbumSaveButton';
 import { CatalogHeroArtwork, CatalogTrackRow } from '../components/catalog/CatalogCards';
 import { CatalogCollectionPage } from '../components/catalog/CatalogCollectionPage';
@@ -139,6 +139,17 @@ export default function AlbumScreen(props: AlbumScreenProps) {
     if (detail === undefined) return;
     playRow(detail.tracks, index, context);
   };
+  const downloaded = albumOffline.phase === 'downloaded';
+  const shareAlbum = () => {
+    setRuntimeError(null);
+    openShareSheet({
+      kind: 'album',
+      albumId,
+      title,
+      artist: artistName,
+      cover: cover.length > 0 ? cover : null,
+    });
+  };
   const facts = [
     year,
     detail !== undefined ? catalogStrings.common.tracks(detail.nb_tracks) : null,
@@ -164,49 +175,6 @@ export default function AlbumScreen(props: AlbumScreenProps) {
             // TV is for playing: only Save stays beside Play and Shuffle there.
             actions={
               <>
-                {tv.isTv ? null : (
-                  <IconButton
-                    testID="album-download"
-                    icon={
-                      albumOffline.phase === 'downloaded'
-                        ? 'check-circle'
-                        : 'download-circle-outline'
-                    }
-                    variant="tonal"
-                    selected={albumOffline.phase === 'downloaded'}
-                    busy={albumOffline.busy}
-                    disabled={detail === undefined || detail.tracks.length === 0 || scope === undefined}
-                    accessibilityLabel={
-                      albumOffline.phase === 'downloaded'
-                        ? catalogStrings.album.removeDownload
-                        : catalogStrings.album.download
-                    }
-                    onPress={
-                      albumOffline.phase === 'downloaded'
-                        ? albumOffline.removeAll
-                        : albumOffline.downloadAll
-                    }
-                  />
-                )}
-                {tv.isTv ? null : (
-                  <IconButton
-                    testID="album-share"
-                    icon="share-variant"
-                    variant="tonal"
-                    accessibilityLabel={catalogStrings.common.share}
-                    disabled={title.length === 0}
-                    onPress={() => {
-                      setRuntimeError(null);
-                      openShareSheet({
-                        kind: 'album',
-                        albumId,
-                        title,
-                        artist: artistName,
-                        cover: cover.length > 0 ? cover : null,
-                      });
-                    }}
-                  />
-                )}
                 {scope !== undefined ? (
                   <AlbumSaveButton
                     scope={scope}
@@ -215,11 +183,27 @@ export default function AlbumScreen(props: AlbumScreenProps) {
                     onResult={setRuntimeError}
                   />
                 ) : null}
+                {tv.isTv ? null : (
+                  <IconButton
+                    testID="album-download"
+                    icon={downloaded ? 'check-circle' : 'download-circle-outline'}
+                    variant="tonal"
+                    selected={downloaded}
+                    busy={albumOffline.busy}
+                    disabled={detail === undefined || detail.tracks.length === 0 || scope === undefined}
+                    accessibilityLabel={
+                      downloaded ? catalogStrings.album.removeDownload : catalogStrings.album.download
+                    }
+                    onPress={downloaded ? albumOffline.removeAll : albumOffline.downloadAll}
+                  />
+                )}
                 {!tv.isTv && scope !== undefined ? (
-                  <AlbumPinButton
+                  <AlbumMoreActions
                     scope={scope}
                     albumId={albumId}
+                    title={title}
                     detail={detail}
+                    onShare={shareAlbum}
                     onResult={setRuntimeError}
                   />
                 ) : null}

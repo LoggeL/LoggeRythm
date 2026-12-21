@@ -30,7 +30,6 @@ import {
   EmptyState,
   ErrorState,
   FilterChip,
-  ScreenHeader,
   SectionHeader,
   Skeleton,
   Surface,
@@ -46,6 +45,7 @@ import { playTrackRow } from '../player/controller';
 import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
 import { TvFocusScope } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
+import { errorDetail } from '../components/ui/failure';
 
 export const INSIGHTS_RANGES: readonly StatsInsightsRange[] = [
   '7d',
@@ -136,7 +136,7 @@ function BarDistribution({
                   styles.chartBar,
                   {
                     height: Math.round(ratio * 72),
-                    backgroundColor: count === 0 ? colors.fillStrong : peak ? colors.accent : colors.accentSoft,
+                    backgroundColor: count === 0 ? colors.fillStrong : peak ? colors.accent : colors.accentMuted,
                   },
                 ]}
               />
@@ -235,11 +235,6 @@ export function InsightsScreenView({
         />
       }
     >
-      <ScreenHeader
-        testID="insights-header"
-        title={wave2Strings.insights.title}
-      />
-
       <HoerjahrHero {...hoerjahr} />
 
       <HistoryEntryRow onPress={onOpenHistory} />
@@ -312,8 +307,8 @@ export function InsightsScreenView({
                 {wave2Strings.insights.newArtists}
               </AppText>
               <AppText variant="title">{insights.new_artists_count}</AppText>
-              <AppText variant="micro" color="secondary">
-                {insights.unique_tracks} · {insights.unique_artists}
+              <AppText testID="insights-unique-summary" variant="micro" color="secondary">
+                {wave2Strings.insights.uniqueSummary(insights.unique_tracks, insights.unique_artists)}
               </AppText>
             </Surface>
           </View>
@@ -360,27 +355,6 @@ export function InsightsScreenView({
             entries={insights.top_albums}
             onPress={onOpenAlbum}
           />
-
-          {insights.recent_plays.length > 0 ? (
-            <View testID="insights-recent-plays" style={styles.section}>
-              <SectionHeader title={wave2Strings.insights.recentPlays} padded={false} />
-              <Surface style={styles.rankCard}>
-                {insights.recent_plays.slice(0, 12).map((play, idx) => (
-                  <View key={`${play.id}-${play.played_at}-${idx}`} style={styles.rankRow}>
-                    <Artwork uri={play.cover} size={40} icon="music-note" />
-                    <View style={styles.rankCopy}>
-                      <AppText variant="bodyStrong" numberOfLines={1}>
-                        {play.title}
-                      </AppText>
-                      <AppText variant="caption" color="secondary" numberOfLines={1}>
-                        {play.artist}
-                      </AppText>
-                    </View>
-                  </View>
-                ))}
-              </Surface>
-            </View>
-          ) : null}
         </>
       )}
     </ScrollView>
@@ -391,7 +365,7 @@ export function InsightsScreenView({
 function hoerjahrProblem(error: unknown): HoerjahrHeroProps['problem'] {
   if (error === null || error === undefined) return null;
   if (error instanceof ApiError && error.status === 409) return { kind: 'no_plays' };
-  return { kind: 'error', message: error instanceof Error ? error.message : String(error) };
+  return { kind: 'error', detail: errorDetail(error) };
 }
 
 /**
@@ -538,7 +512,7 @@ export default function InsightsScreen({
         }),
       )
       .catch((cause: unknown) => {
-        reportPlayerError(wave2Strings.insights.loadFailed, cause);
+        reportPlayerError(wave2Strings.insights.playFailed, cause);
       });
   };
 

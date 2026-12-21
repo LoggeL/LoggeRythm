@@ -12,6 +12,10 @@ The React Native module is `LoggeRythmPlayer`. All mutations are asynchronous:
   `{ "accountScope": "user:<positive numeric id>", "origin": "https://canonical-origin" }`.
 - `command(name, payloadJson, promise)`.
 - `setBrowseTree(treeJson, promise)`.
+- `rotateSessionCookie(sessionJson, promise)`: `{ accountScope, origin, headers: { Cookie } }`. Replaces the
+  cookie of every private source of the bound session in one step without touching the timeline, and
+  resolves `{ rotated }` after the encrypted state is saved. Another account or origin is refused with
+  `session-cookie-binding-mismatch` and changes nothing.
 - `clearPersistedState(promise)` and `clearCache(promise)`.
 - Standard `addListener` and `removeListeners` methods.
 
@@ -60,6 +64,9 @@ The supported command names and payloads are:
 - `addQueueItems`: `{ index, items }` (in-place Media3 `addMediaItems` without re-preparing an
   already populated queue).
 - `moveQueueItem`: `{ fromIndex, toIndex }` (in-place Media3 `moveMediaItem`).
+- `reorderUpcomingItems`: `{ activeId, expectedUpcomingIds, upcomingIds }` (one in-place Media3
+  `replaceMediaItems` from native sources; rejected with `queue-reorder-stale`, queue untouched,
+  when the active item or the upcoming order is not the expected one).
 - `removeQueueItems`: `{ fromIndex, toIndex }` (in-place Media3 `removeMediaItems`; non-active
   removals never interrupt playback, while active removal performs an intentional transition or
   clears to idle when the queue becomes empty).

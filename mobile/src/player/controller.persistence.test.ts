@@ -25,7 +25,7 @@ const player = vi.hoisted(() => ({
   getActiveMediaItemIndex: vi.fn(),
   isShuffleEnabled: vi.fn(),
   setShuffleEnabled: vi.fn(),
-  moveMediaItem: vi.fn(),
+  reorderUpcomingItems: vi.fn(),
   getQueuePersistenceState: vi.fn(),
   setQueuePersistenceState: vi.fn(),
   addMediaItem: vi.fn(),
@@ -43,7 +43,7 @@ vi.mock('./player', async () => {
       getActiveMediaItemIndex: player.getActiveMediaItemIndex,
       isShuffleEnabled: player.isShuffleEnabled,
       setShuffleEnabled: player.setShuffleEnabled,
-      moveMediaItem: player.moveMediaItem,
+      reorderUpcomingItems: player.reorderUpcomingItems,
       getQueuePersistenceState: player.getQueuePersistenceState,
       setQueuePersistenceState: player.setQueuePersistenceState,
       addMediaItem: player.addMediaItem,
@@ -113,9 +113,10 @@ describe('controller process restoration', () => {
     player.getQueue.mockImplementation(() => [...player.queue]);
     player.getActiveMediaItemIndex.mockImplementation(() => player.activeIndex);
     player.isShuffleEnabled.mockReturnValue(false);
-    player.moveMediaItem.mockImplementation((fromIndex: number, toIndex: number) => {
-      const [moved] = player.queue.splice(fromIndex, 1);
-      if (moved !== undefined) player.queue.splice(toIndex, 0, moved);
+    player.reorderUpcomingItems.mockImplementation(async (ids: readonly string[]) => {
+      const head = player.queue.splice(0, (player.activeIndex ?? -1) + 1);
+      const upcoming = new Map(player.queue.map((entry) => [entry.mediaId, entry]));
+      player.queue.splice(0, player.queue.length, ...head, ...ids.map((id) => upcoming.get(id)!));
     });
     player.getQueuePersistenceState.mockImplementation(() => ({ ...player.persistence }));
     player.setQueuePersistenceState.mockImplementation((state) => {

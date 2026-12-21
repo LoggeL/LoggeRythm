@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { Track } from '../api/types';
 import { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
 import { WifiOnlyDownloadError } from './downloadSettings';
-import { useOfflineDownloads } from './hooks';
+import { useOfflineManifestState } from './hooks';
 import { getOfflineSnapshot, type OfflineRuntimeSnapshot } from './registry';
 import {
   downloadTracksBatchForOffline,
@@ -70,7 +70,7 @@ export function useTrackCollectionOffline({
   onError,
 }: UseTrackCollectionOfflineOptions): TrackCollectionOfflineState {
   const countLikedAuto = autoOfflineKeptMessage !== null;
-  const snapshot = useOfflineDownloads();
+  const snapshot = useOfflineManifestState();
   const [operation, setOperation] = useState<'downloading' | 'removing' | null>(null);
 
   const uniqueTrackIds = useMemo(

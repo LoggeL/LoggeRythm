@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConnectDevice, ConnectState } from '../../api/types';
 import { IDLE_CONNECT_SNAPSHOT, type ConnectSessionSnapshot } from '../../connect/connectModel';
 import type { PartySessionSnapshot } from '../../party/partySession';
+import { strings } from '../../localization';
 import { byTestId, queryByTestId, textContent } from '../../test/render';
 import { DevicePickerSheetContent } from './DevicePickerSheet';
 
@@ -29,7 +30,6 @@ vi.mock('@react-native-community/slider', () => ({ default: 'Slider' }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../TrackStateIndicator', () => ({ MemoEqualizerBars: 'MemoEqualizerBars' }));
 vi.mock('../library/useKeyboardInset', () => ({ useKeyboardInset: () => 301 }));
-vi.mock('../search/SpotifyImportForm', () => ({ spotifyImportInputStyle: {} }));
 vi.mock('../../tv', () => ({ isTvMode: () => false, tvFocusRegistry: { pushCheckpoint: vi.fn(), popAndRestore: vi.fn() } }));
 vi.mock('../../connect/connectRuntime', () => ({ connectSession: vi.fn(), useConnectSession: vi.fn() }));
 vi.mock('../../party/partyErrors', () => ({ partyErrorDetail: (e: unknown) => String(e) }));
@@ -253,6 +253,14 @@ describe('DevicePickerSheetContent', () => {
       connect: { ...IDLE_CONNECT_SNAPSHOT, phase: 'disabled', enabled: false },
     });
     expect(queryByTestId(disabled, 'device-picker-disabled')).not.toBeNull();
+    // Title and close button share the first row; a status line only where there is a status.
+    for (const sheet of [enabled, disabled]) {
+      expect(textContent(sheet)).toContain(strings.connect.connectToDevice);
+      expect(queryByTestId(sheet, 'device-picker-close')).not.toBeNull();
+    }
+    expect(textContent(byTestId(enabled, 'device-picker-status'))).toEqual([strings.connect.connected(2)]);
+    expect(queryByTestId(disabled, 'device-picker-status')).toBeNull();
+    expect(textContent(disabled).filter((text) => text === strings.connect.syncDisabledNotice)).toHaveLength(1);
     const enableSync = byTestId(disabled, 'device-picker-enable-sync');
     (enableSync.props.onPress as () => void)();
     expect(baseProps.onToggleConnectEnabled).toHaveBeenCalledWith(true);

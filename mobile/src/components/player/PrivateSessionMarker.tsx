@@ -7,6 +7,7 @@ import { colors, opacity, radii, spacing, typography } from '../../theme';
 import AppIcon from '../AppIcon';
 import { ActionButton, AppText, BottomSheet } from '../ui';
 import { usePrivateSessionControl, type PrivateSessionControl } from './usePrivateSessionControl';
+import { InlineNotice } from '../library/InlineNotice';
 
 export interface EndPrivateSessionSheetProps {
   testID: string;
@@ -41,15 +42,13 @@ export function EndPrivateSessionSheet({
       </AppText>
       <AppText color="secondary">{privateSessionStrings.endBody}</AppText>
       {control.error !== null ? (
-        <AppText
+        <InlineNotice
           testID={`${testID}-error`}
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          {control.error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={control.error.message}
+          detail={control.error.detail}
+        />
       ) : null}
       <ActionButton
         testID={`${testID}-confirm`}

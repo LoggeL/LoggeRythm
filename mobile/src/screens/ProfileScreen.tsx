@@ -3,14 +3,12 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { resolveServerUrl } from '../api/url';
 import { useAuth } from '../auth/AuthContext';
-import AdminHubPanel from '../components/profile/AdminHubPanel';
 import AndroidUpdateCard from '../components/profile/AndroidUpdateCard';
 import { ProfileBottomSafeSpacer, TV_LIST_MAX_WIDTH } from '../components/profile/ProfileChrome';
 import { ProfileSettingsMenu } from '../components/profile/ProfileOverviewNavigation';
 import { ProfileIdentityCard } from '../components/profile/ProfileSections';
 import { useAndroidUpdatePlacement } from '../components/profile/useAndroidUpdatePlacement';
 import { getCurrentApiBase } from '../config';
-import { musicCacheScope } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { rootNavigation } from '../navigation/rootNavigation';
 import { colors, layout, spacing } from '../theme';
@@ -24,6 +22,7 @@ export interface ProfileScreenProps {
   onOpenDevicesStorageSettings: () => void;
   onOpenAccountAppSettings: () => void;
   onOpenInsights: () => void;
+  onOpenAdministration: () => void;
 }
 
 function safeAvatarUri(value: string | null, apiBase: string): string | null {
@@ -95,7 +94,8 @@ export function ProfileBackgroundUpdateCheck() {
 /**
  * Concise Profile overview: account identity, conditional urgent update card,
  * the Insights entry, and grouped navigation into three thematic settings
- * pages (Playback, Devices & Storage, Account & App). Listening stats live in
+ * pages (Playback, Devices & Storage, Account & App), plus the administration
+ * page for administrators. Listening stats live in
  * Insights; player tools (sleep timer, audio effects, devices) in the player.
  * Android TV shows one short list: listening history and the three settings
  * pages, without Insights, the inbox or administration.
@@ -105,12 +105,12 @@ export default function ProfileScreen({
   onOpenDevicesStorageSettings,
   onOpenAccountAppSettings,
   onOpenInsights,
+  onOpenAdministration,
 }: ProfileScreenProps) {
   const { user } = useAuth();
   if (user === null) throw new Error('ProfileScreen requires an authenticated user');
 
   const apiBase = getCurrentApiBase();
-  const scope = musicCacheScope(apiBase, user.id);
   // Latched for this visit: urgent updates stay at top, regular version info lives in Account & App.
   const updatePlacement = useAndroidUpdatePlacement();
   const bottom = useBottomInset({ hasTabBar: false });
@@ -180,8 +180,8 @@ export default function ProfileScreen({
           onOpenPlaybackSettings={onOpenPlaybackSettings}
           onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
           onOpenAccountAppSettings={onOpenAccountAppSettings}
+          onOpenAdministration={user.is_admin ? onOpenAdministration : undefined}
         />
-        {user.is_admin ? <AdminHubPanel scope={scope} apiBase={apiBase} currentUserId={user.id} /> : null}
       </ScrollView>
       <ProfileBottomSafeSpacer />
     </View>

@@ -4,6 +4,7 @@ import { reportPlayerError } from '../player/errors';
 import { strings } from '../localization';
 import type { Track } from '../api/types';
 import { musicQueries } from '../data';
+import { isRemoteOffline } from '../data/remoteState';
 
 /**
  * Cold `/api/search` track hits carry only the primary performer to avoid
@@ -49,7 +50,12 @@ export function useHydratedTrackCredits(track: Track | null): Track | null {
   });
 
   useEffect(() => {
-    if (shouldFetch && query.error !== null) {
+    if (!shouldFetch || query.error === null) return;
+    // The complete contributor list is an extra: playing downloads without a
+    // connection must not raise a red notice for every song.
+    if (isRemoteOffline(query.error, 'idle')) {
+      console.warn('[LoggeRythm] track credits not completed: no connection');
+    } else {
       reportPlayerError(strings.player.trackCreditsFailed, query.error);
     }
   }, [query.error, shouldFetch]);

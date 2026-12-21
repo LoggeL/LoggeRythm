@@ -36,6 +36,23 @@ describe('backgroundDiagnosticMessage', () => {
     expect(backgroundDiagnosticMessage('boom')).toBe('Non-Error thrown: boom');
   });
 
+  it('names the causes and native reason codes behind a generic error', () => {
+    const native = Object.assign(new Error('decrypt'), { code: 'manifest-corrupt' });
+    expect(backgroundDiagnosticMessage(new Error('Setup failed', { cause: native })))
+      .toBe('Error: Setup failed <- Error [manifest-corrupt]: decrypt');
+    expect(backgroundDiagnosticMessage({ code: 'player-session-not-ready' }))
+      .toBe('Non-Error thrown: player-session-not-ready');
+  });
+
+  it('never lets URLs, cookies, tokens or catalog IDs out', () => {
+    const message = backgroundDiagnosticMessage(new Error(
+      'GET https://music.test/api/tracks/3135556/stream?sig=abc Cookie: sf_session=s3cret; refreshToken=t0p for 3135556',
+      { cause: new Error('Authorization: Bearer hunter2') },
+    ));
+    expect(message).toContain('GET <url>');
+    expect(message).not.toMatch(/music\.test|s3cret|t0p|3135556|hunter2/);
+  });
+
   it('cuts long messages to the outbox limit', () => {
     const message = backgroundDiagnosticMessage(new Error('x'.repeat(400)));
     expect(message).toHaveLength(BACKGROUND_DIAGNOSTIC_MESSAGE_MAX);

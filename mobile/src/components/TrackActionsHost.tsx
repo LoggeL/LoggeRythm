@@ -28,7 +28,7 @@ import {
   type TrackDetailNavigationResult,
 } from '../navigation';
 import { trackAlbumRoute, trackArtistRoute } from '../navigationLinks';
-import { useOfflineDownloads } from '../offline/hooks';
+import { useOfflineManifestState } from '../offline/hooks';
 import { downloadTrackForOffline } from '../offline/runtime';
 import { removeTrackDownload, trackDownloadOwners } from '../offline/trackDownloadRemoval';
 import { refreshBrowseTree, refreshOfflineBrowseTree } from '../player/browseTree';
@@ -83,6 +83,8 @@ import {
   type TrackHideAction,
   type TrackQueueAction,
 } from './trackActions';
+import { errorDetail, type Failure, failure } from './ui/failure';
+import { InlineNotice } from './library/InlineNotice';
 
 type Mode = 'actions' | 'hide' | 'playlists' | 'create' | 'duplicate';
 type PendingSheetAction =
@@ -93,10 +95,6 @@ type PendingSheetAction =
   | HideAction
   | 'undo-hide';
 type HideAction = TrackHideAction;
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function autoRefreshNotice(): void {
   reportPlayerNotice(
@@ -117,7 +115,7 @@ export default function TrackActionsHost() {
   );
   const requestId = request?.requestId ?? null;
   const { user } = useAuth();
-  const offlineSnapshot = useOfflineDownloads();
+  const offlineSnapshot = useOfflineManifestState();
   const keyboardHeight = useKeyboardHeight();
   const queryClient = useQueryClient();
   const scope =
@@ -139,7 +137,7 @@ export default function TrackActionsHost() {
     targetIds: number[];
     batch: boolean;
   } | null>(null);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [runtimeError, setRuntimeError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<{
     requestId: number;
     action: PendingSheetAction;
@@ -217,7 +215,7 @@ export default function TrackActionsHost() {
   }, [statsTrackId, trackStatsError]);
 
   const refreshAutoBrowse = () =>
-    refreshLibraryAutoBrowse(refreshBrowseTree, autoRefreshNotice);
+    refreshLibraryAutoBrowse(() => refreshBrowseTree('playlists'), autoRefreshNotice);
   const refreshOfflineAutoBrowse = () =>
     refreshLibraryAutoBrowse(refreshOfflineBrowseTree, autoRefreshNotice);
 
@@ -231,21 +229,19 @@ export default function TrackActionsHost() {
     },
     onError: (error, { id }, snapshot) => {
       if (snapshot !== undefined) restorePlaylistCache(queryClient, scope, id, snapshot);
-      setRuntimeError(trackActionFailureMessage('add-to-playlist', error));
+      setRuntimeError(failure(trackActionFailureMessage('add-to-playlist', error), error));
     },
-    onSuccess: async (_result, { id }) => {
+    onSuccess: () => {
+      // The car library follows on its own; a failure there is reported as a notice.
+      void refreshAutoBrowse();
       if (request === null) return;
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope, id),
-        refreshAutoBrowse(),
-      ]);
       AccessibilityInfo.announceForAccessibility(
         strings.trackActions.addToPlaylistSucceeded(request.track.title),
       );
       dismissTrackActions(request.requestId);
     },
-    onSettled: async (_result, _error, { id }) => {
-      await invalidatePlaylistCaches(queryClient, scope, id);
+    onSettled: (_result, _error, { id }) => {
+      void invalidatePlaylistCaches(queryClient, scope, id);
     },
   });
 
@@ -260,21 +256,18 @@ export default function TrackActionsHost() {
       );
     },
     onError: (error) => {
-      setRuntimeError(trackActionFailureMessage('create-playlist', error));
+      setRuntimeError(failure(trackActionFailureMessage('create-playlist', error), error));
     },
-    onSuccess: async (playlist) => {
+    onSuccess: (playlist) => {
+      void refreshAutoBrowse();
       if (request === null) return;
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope, playlist.id),
-        refreshAutoBrowse(),
-      ]);
       AccessibilityInfo.announceForAccessibility(
         strings.trackActions.addToNamedPlaylistSucceeded(request.track.title, playlist.name),
       );
       dismissTrackActions(request.requestId);
     },
-    onSettled: async () => {
-      await invalidatePlaylistCaches(queryClient, scope);
+    onSettled: (playlist) => {
+      void invalidatePlaylistCaches(queryClient, scope, playlist?.id);
     },
   });
 
@@ -326,7 +319,7 @@ export default function TrackActionsHost() {
           !succeeded &&
           getTrackActionRequest()?.requestId === actionRequest.requestId
         ) {
-          setRuntimeError(trackActionFailureMessage(action, null));
+          setRuntimeError({ message: trackActionFailureMessage(action, null) });
         }
       })
       .finally(() => {
@@ -342,7 +335,7 @@ export default function TrackActionsHost() {
     if (request === null || pending) return;
     setRuntimeError(null);
     if (action(request.track) !== 'opened') {
-      setRuntimeError(strings.trackActions.navigationUnavailable);
+      setRuntimeError({ message: strings.trackActions.navigationUnavailable });
       return;
     }
     dismissTrackActions(request.requestId);
@@ -387,7 +380,7 @@ export default function TrackActionsHost() {
           result.status === 'failed' &&
           getTrackActionRequest()?.requestId === actionRequest.requestId
         ) {
-          setRuntimeError(result.message);
+          setRuntimeError({ message: result.message });
         }
       })
       .finally(() => {
@@ -427,7 +420,7 @@ export default function TrackActionsHost() {
       })
       .catch((error) => {
         if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
-          setRuntimeError(trackActionFailureMessage(action, error));
+          setRuntimeError(failure(trackActionFailureMessage(action, error), error));
         }
       })
       .finally(() => {
@@ -454,11 +447,10 @@ export default function TrackActionsHost() {
     headline: string,
     error: unknown,
   ) => {
-    const message = `${headline} (${errorDetail(error)})`;
     if (getTrackActionRequest()?.requestId === actionRequest.requestId) {
-      setRuntimeError(message);
+      setRuntimeError(failure(headline, error));
     }
-    actionRequest.onError(message, { headline, cause: error });
+    actionRequest.onError(`${headline} (${errorDetail(error)})`, { headline, cause: error });
   };
 
   // Background refetch of the hidden list and recommendations after a stored
@@ -595,7 +587,7 @@ export default function TrackActionsHost() {
           : musicRepository.addToPlaylist(id, actionRequest.track),
       ),
     )
-      .then(async (results) => {
+      .then((results) => {
         const succeededIds: number[] = [];
         const failedIds: number[] = [];
         let firstFailure: unknown = null;
@@ -608,16 +600,16 @@ export default function TrackActionsHost() {
           }
         });
         if (succeededIds.length > 0) {
-          await Promise.all([
-            ...succeededIds.map((id) => invalidatePlaylistCaches(queryClient, scope, id)),
-            refreshAutoBrowse(),
-          ]);
+          succeededIds.forEach((id) => void invalidatePlaylistCaches(queryClient, scope, id));
+          void refreshAutoBrowse();
         }
         if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
         if (failedIds.length > 0) {
           setSelectedPlaylistIds(failedIds);
           const baseMessage = trackActionFailureMessage('add-to-playlist', firstFailure);
-          setRuntimeError(`${baseMessage} (${failedIds.length}/${targetIds.length})`);
+          setRuntimeError(
+            failure(`${baseMessage} (${failedIds.length}/${targetIds.length})`, firstFailure),
+          );
           return;
         }
         AccessibilityInfo.announceForAccessibility(
@@ -680,8 +672,7 @@ export default function TrackActionsHost() {
       .catch((error: unknown) => {
         setCheckingIds(null);
         if (getTrackActionRequest()?.requestId !== actionRequest.requestId) return;
-        const detail = error instanceof Error ? error.message : String(error);
-        setRuntimeError(`${duplicateAddStrings.checkFailed} (${detail})`);
+        setRuntimeError(failure(duplicateAddStrings.checkFailed, error));
       });
   };
 
@@ -814,7 +805,7 @@ export default function TrackActionsHost() {
     },
     remove: {
       testID: 'track-action-remove',
-      label: strings.trackActions.remove,
+      label: request?.authorizedRemove?.copy?.label ?? strings.trackActions.remove,
       icon: 'delete-outline',
       destructive: true,
       disabled: pending,
@@ -925,16 +916,14 @@ export default function TrackActionsHost() {
       />
 
       {runtimeError !== null ? (
-        <AppText
+        <InlineNotice
           testID="track-actions-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          variant="callout"
-          color="danger"
+          tone="danger"
+          live="assertive"
+          message={runtimeError.message}
+          detail={runtimeError.detail}
           style={styles.error}
-        >
-          {runtimeError}
-        </AppText>
+        />
       ) : null}
 
       {mode === 'actions' ? (
@@ -1125,7 +1114,7 @@ export default function TrackActionsHost() {
 }
 
 const styles = StyleSheet.create({
-  error: { paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  error: { marginHorizontal: spacing.sm, marginBottom: spacing.xs },
   scroll: { flexGrow: 0 },
   list: { paddingBottom: spacing.xs },
   playlistPanel: { flexShrink: 1, gap: spacing.xxs },

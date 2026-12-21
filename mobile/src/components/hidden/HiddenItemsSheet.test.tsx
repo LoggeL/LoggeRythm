@@ -59,6 +59,7 @@ vi.mock('../../hidden/queries', () => ({
   useHiddenScope: () => mocks.scope,
   hiddenCounts: vi.fn(),
 }));
+vi.mock('../library/InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
 vi.mock('../profile/ProfileGroup', () => ({ ProfileGroup: 'ProfileGroup' }));
 vi.mock('../ui', () => ({
   ActionButton: 'ActionButton',
@@ -160,9 +161,12 @@ describe('HiddenItemsSheetView', () => {
   });
 
   it('shows an action error as an alert', () => {
-    const error = byTestId(view({ error: 'Konnte nicht wieder angezeigt werden. (offline)' }), 'hidden-items-error');
-    expect(error.props.accessibilityRole).toBe('alert');
-    expect(error.props.children).toBe('Konnte nicht wieder angezeigt werden. (offline)');
+    const error = byTestId(view({ error: { message: 'Konnte nicht wieder angezeigt werden.', detail: 'offline' } }), 'hidden-items-error');
+    expect(error.props).toMatchObject({
+      message: 'Konnte nicht wieder angezeigt werden.',
+      detail: 'offline',
+      live: 'assertive',
+    });
   });
 });
 
@@ -212,16 +216,20 @@ describe('HiddenItemsSheet', () => {
     mocks.invalidate.mockRejectedValue(new Error('cache gone'));
     (renderSheet().props.onUnhide as (item: HiddenItem) => void)(TRACK);
     await vi.waitFor(() => expect(renderSheet().props.error).not.toBeNull());
-    expect(renderSheet().props.error).toBe(
-      'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)',
-    );
+    expect(renderSheet().props.error).toEqual({
+      message: 'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden.',
+      detail: 'cache gone',
+    });
   });
 
   it('keeps a failed unhide visible instead of swallowing it', async () => {
     mocks.unhideItem.mockRejectedValue(new Error('HTTP 502'));
     (renderSheet().props.onUnhide as (item: HiddenItem) => void)(ARTIST);
     await vi.waitFor(() => expect(renderSheet().props.error).not.toBeNull());
-    expect(renderSheet().props.error).toBe('Konnte nicht wieder angezeigt werden. (HTTP 502)');
+    expect(renderSheet().props.error).toEqual({
+      message: 'Konnte nicht wieder angezeigt werden.',
+      detail: 'HTTP 502',
+    });
     expect(mocks.invalidate).not.toHaveBeenCalled();
     expect(mocks.removeFromHiddenCache).not.toHaveBeenCalled();
   });
@@ -236,7 +244,8 @@ describe('HiddenItemsSheet', () => {
     const tree = renderSheet();
     expect(tree.props.load).toEqual({
       status: 'error',
-      message: 'Ausgeblendete Inhalte konnten nicht geladen werden. (HTTP 500)',
+      message: 'Ausgeblendete Inhalte konnten nicht geladen werden.',
+      detail: 'HTTP 500',
       retrying: false,
     });
     (tree.props.onRetry as () => void)();

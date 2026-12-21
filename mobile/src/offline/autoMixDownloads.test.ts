@@ -1,16 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HomeShelf, Track } from '../api/types';
 
-const runtime = vi.hoisted(() => ({
-  downloadMixTracksAutoOffline: vi.fn(),
-  removeMixAutoDownloadsOffline: vi.fn(),
-}));
-const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
-
-vi.mock('./runtime', () => runtime);
-vi.mock('./mixBrowseRefresh', () => ({ refreshMixAutoBrowse: vi.fn() }));
-vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
-
 import {
   attachIndividualDownloadedTrack,
   attachLikedAutoDownloadedTrack,
@@ -38,6 +28,16 @@ import {
   setAutoMixSettings,
   type KeptMixes,
 } from './autoMixDownloads';
+
+const runtime = vi.hoisted(() => ({
+  downloadMixTracksAutoOffline: vi.fn(),
+  removeMixAutoDownloadsOffline: vi.fn(),
+}));
+const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
+
+vi.mock('./runtime', () => runtime);
+vi.mock('./mixBrowseRefresh', () => ({ refreshMixAutoBrowse: vi.fn() }));
+vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
 
 const SCOPE = 'https://music.example::user:7';
 const AT = '2026-12-01T10:00:00.000Z';

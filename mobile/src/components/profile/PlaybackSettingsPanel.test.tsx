@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PlaybackSettingsUpdate } from '../../api/endpoints';
 import type { PlaybackSettings } from '../../api/types';
 import { strings } from '../../localization';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
 import PlaybackSettingsPanel, {
   crossfadeSecondsFromSettings,
   PlaybackSettingsPanelView,
@@ -147,9 +147,9 @@ describe('PlaybackSettingsPanelView', () => {
       onUpdate,
     });
     const toggle = byTestId(tree, 'profile-dj-transitions-toggle');
-    expect(toggle.props.value).toBe(false);
+    expect(switchState(tree, 'profile-dj-transitions-toggle').checked).toBe(false);
     expect(toggle.props.accessibilityLabel).toBe(strings.profile.djTransitionsEnabled);
-    (toggle.props.onValueChange as (next: boolean) => void)(true);
+    pressSwitch(tree, 'profile-dj-transitions-toggle');
     expect(onUpdate).toHaveBeenCalledWith({ dj_transitions_enabled: true });
   });
 
@@ -169,16 +169,16 @@ describe('PlaybackSettingsPanelView', () => {
       settings: { crossfade_enabled: true, crossfade_duration_sec: 4 },
     });
     const toggle = byTestId(tree, 'profile-gapless-albums-toggle');
-    expect(toggle.props.value).toBe(true);
+    expect(switchState(tree, 'profile-gapless-albums-toggle').checked).toBe(true);
     expect(toggle.props.accessibilityLabel).toBe(strings.profile.gaplessAlbumsEnabled);
-    (toggle.props.onValueChange as (next: boolean) => void)(false);
+    pressSwitch(tree, 'profile-gapless-albums-toggle');
     expect(onUpdate).toHaveBeenCalledWith({ gapless_albums_enabled: false });
 
     const offTree = PlaybackSettingsPanelView({
       ...props,
       settings: { crossfade_enabled: true, crossfade_duration_sec: 4, gapless_albums_enabled: false },
     });
-    expect(byTestId(offTree, 'profile-gapless-albums-toggle').props.value).toBe(false);
+    expect(switchState(offTree, 'profile-gapless-albums-toggle').checked).toBe(false);
   });
 
   it('shows retryable load error and assertive save errors', () => {

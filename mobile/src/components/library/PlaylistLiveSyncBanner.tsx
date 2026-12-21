@@ -2,13 +2,17 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { SseHttpError } from '../../api/sseStream';
+import type { PlaylistLiveEvent } from '../../api/types';
 import { getConnectivitySnapshot, subscribeConnectivity } from '../../connectivity/store';
 import { openPlaylistEventsStream } from '../../data/playlistEventsStream';
 import { queryKeys } from '../../data/queryKeys';
+import { useLiveStream } from '../../hooks/useLiveStream';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { colors, radii, spacing } from '../../theme';
 import { ActionButton, AppText } from '../ui';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from './InlineNotice';
 
 export interface PlaylistLiveSyncBannerProps {
   playlistId: number;
@@ -40,102 +44,59 @@ export function PlaylistLiveSyncBanner({
   ).status;
   const revisionRef = useRef(currentRevision);
   const [terminalEvent, setTerminalEvent] = useState<'revoked' | 'deleted' | null>(null);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<Failure | null>(null);
 
   useEffect(() => {
     revisionRef.current = currentRevision;
   }, [currentRevision]);
 
-  useEffect(() => {
-    if (!isCollaborative || !focused || connectivity === 'offline' || terminalEvent !== null) {
-      return undefined;
-    }
-    let disposed = false;
-    let closeStream: (() => void) | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  const enterTerminal = (kind: 'revoked' | 'deleted') => {
+    setStreamError(null);
+    setTerminalEvent(kind);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.detail(scope, playlistId) });
+    AccessibilityInfo.announceForAccessibility(
+      kind === 'deleted' ? wave2Strings.collab.deletedNotice : wave2Strings.collab.revokedNotice,
+    );
+  };
 
-    const enterTerminal = (kind: 'revoked' | 'deleted') => {
-      closeStream?.();
-      closeStream = null;
-      setStreamError(null);
-      setTerminalEvent(kind);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.playlists.owned(scope) });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.playlists.detail(scope, playlistId),
-      });
-      AccessibilityInfo.announceForAccessibility(
-        kind === 'deleted'
-          ? wave2Strings.collab.deletedNotice
-          : wave2Strings.collab.revokedNotice,
-      );
-    };
-
-    const connect = () => {
-      if (disposed) return;
-      void openPlaylistEventsStream(playlistId, {
-        onMessage: (evt) => {
-          if (disposed) return;
-          setStreamError(null);
-          if (evt.event === 'deleted' || evt.event === 'revoked') {
-            enterTerminal(evt.event);
-            return;
-          }
-          if (
-            (evt.event === 'updated' || evt.event === 'snapshot')
-            && evt.revision > revisionRef.current
-          ) {
-            revisionRef.current = evt.revision;
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.playlists.detail(scope, playlistId),
-            });
-          }
-        },
-        onRenew: () => {
-          if (!disposed) connect();
-        },
-        onClosed: (error) => {
-          if (disposed) return;
-          if (error instanceof SseHttpError) {
-            if (error.status === 403) {
-              enterTerminal('revoked');
-              return;
-            }
-            if (error.status === 404) {
-              enterTerminal('deleted');
-              return;
-            }
-            if (error.status === 401) {
-              console.error(
-                `[LoggeRythm] Playlist ${playlistId} live sync unauthorized (HTTP 401):`,
-                error,
-              );
-              setStreamError(`${wave2Strings.collab.streamError} (${error.message})`);
-              return;
-            }
-          }
-          setStreamError(`${wave2Strings.collab.streamError} (${error.message})`);
-          reconnectTimer = setTimeout(connect, 5_000);
-        },
-      })
-        .then((close) => {
-          if (disposed) close();
-          else closeStream = close;
-        })
-        .catch((error: unknown) => {
-          if (!disposed) {
-            const detail = error instanceof Error ? error.message : String(error);
-            setStreamError(`${wave2Strings.collab.streamError} (${detail})`);
-          }
-        });
-    };
-
-    connect();
-    return () => {
-      disposed = true;
-      closeStream?.();
-      if (reconnectTimer !== null) clearTimeout(reconnectTimer);
-    };
-  }, [connectivity, focused, isCollaborative, playlistId, queryClient, scope, terminalEvent]);
+  useLiveStream<PlaylistLiveEvent>(
+    isCollaborative && focused && connectivity !== 'offline' && terminalEvent === null,
+    `${scope}:${playlistId}`,
+    {
+      open: (handlers) => openPlaylistEventsStream(playlistId, handlers),
+      onMessage: (evt) => {
+        setStreamError(null);
+        if (evt.event === 'deleted' || evt.event === 'revoked') {
+          enterTerminal(evt.event);
+          return;
+        }
+        if (
+          (evt.event === 'updated' || evt.event === 'snapshot')
+          && evt.revision > revisionRef.current
+        ) {
+          revisionRef.current = evt.revision;
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.playlists.detail(scope, playlistId),
+          });
+        }
+      },
+      onFailure: (error) => {
+        const status = error instanceof SseHttpError ? error.status : null;
+        if (status === 403 || status === 404) {
+          enterTerminal(status === 403 ? 'revoked' : 'deleted');
+          return 'stop';
+        }
+        setStreamError(failure(wave2Strings.collab.streamError, error));
+        if (status !== 401) return 'retry';
+        console.error(
+          `[LoggeRythm] Playlist ${playlistId} live sync unauthorized (HTTP 401):`,
+          error,
+        );
+        return 'stop';
+      },
+    },
+  );
 
   if (terminalEvent !== null) {
     return (
@@ -157,11 +118,11 @@ export function PlaylistLiveSyncBanner({
 
   if (streamError !== null) {
     return (
-      <View testID="playlist-live-error" accessibilityRole="alert" style={styles.warningBox}>
-        <AppText variant="caption" color="warning">
-          {streamError}
-        </AppText>
-      </View>
+      <InlineNotice
+        testID="playlist-live-error"
+        message={streamError.message}
+        detail={streamError.detail}
+      />
     );
   }
 
@@ -199,10 +160,5 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     backgroundColor: colors.dangerSubtle,
     gap: spacing.xs,
-  },
-  warningBox: {
-    padding: spacing.xs,
-    borderRadius: radii.md,
-    backgroundColor: colors.fill,
   },
 });

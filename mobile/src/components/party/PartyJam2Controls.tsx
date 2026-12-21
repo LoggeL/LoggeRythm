@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { PartyState } from '../../api/types';
 import { triggerHaptic } from '../../hooks/useHaptics';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { partyDisplayName } from '../../party/partyModel';
 import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
 import { useKeyboardInset } from '../library/useKeyboardInset';
-import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
-import { ActionButton, AppText, BottomSheet } from '../ui';
+import { ActionButton, AppText, BottomSheet, SwitchRow, TextField } from '../ui';
 
 export const PARTY_REACTION_EMOJIS = ['🔥', '❤️', '🙌', '⚡', '🎶'] as const;
 
@@ -123,29 +122,20 @@ export function PartySavePlaylistSheet({
       testID="party-save-playlist-sheet"
     >
       <View style={styles.sheetBody}>
-        <TextInput
+        <TextField
           testID="party-save-playlist-name"
-          accessibilityLabel={wave2Strings.party2.savePlaylistNameLabel}
+          label={wave2Strings.party2.savePlaylistNameLabel}
           value={name}
           onChangeText={setName}
           placeholder={partyDisplayName(party)}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.accent}
           maxLength={100}
-          style={spotifyImportInputStyle}
         />
-        <View style={styles.switchRow}>
-          <AppText variant="bodyStrong" style={styles.flexOne}>
-            {wave2Strings.party2.savePlaylistCollaborative}
-          </AppText>
-          <Switch
-            testID="party-save-playlist-collab"
-            value={collaborative}
-            onValueChange={setCollaborative}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-            thumbColor={collaborative ? colors.onAccent : colors.textSecondary}
-          />
-        </View>
+        <SwitchRow
+          testID="party-save-playlist-collab"
+          label={wave2Strings.party2.savePlaylistCollaborative}
+          value={collaborative}
+          onValueChange={setCollaborative}
+        />
         <ActionButton
           testID="party-save-playlist-submit"
           variant="primary"
@@ -207,13 +197,5 @@ const styles = StyleSheet.create({
   sheetBody: {
     gap: spacing.md,
     paddingBottom: spacing.md,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  flexOne: {
-    flex: 1,
   },
 });

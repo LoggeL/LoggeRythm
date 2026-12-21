@@ -34,7 +34,10 @@ describe('VisualizerStage', () => {
     });
     expect(classifyVisualizerError(sessionErr).kind).toBe('session-unavailable');
 
-    expect(classifyVisualizerError(new Error('Unexpected crash')).kind).toBe('generic');
+    expect(classifyVisualizerError(new Error('Unexpected crash'))).toMatchObject({
+      kind: 'generic',
+      detail: 'Unexpected crash',
+    });
   });
 
   it('renders 28 spectrum bars from visualizer frame magnitudes', () => {

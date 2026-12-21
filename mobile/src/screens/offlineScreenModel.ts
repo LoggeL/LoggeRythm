@@ -10,6 +10,7 @@ import {
   type OfflinePlaylistBrowseDetail,
   type OfflinePlaylistBrowseSummary,
 } from '../offline/browse';
+import type { OfflinePlaylistState } from '../offline/hooks';
 import { offlinePlaylistId } from '../offline/model';
 import type { OfflineRuntimeSnapshot } from '../offline/registry';
 
@@ -18,7 +19,7 @@ export type OfflineScreenFailure = 'download' | 'wifi-required' | 'remove' | nul
 export type AccountOfflineAvailability = 'loading' | 'ready' | 'unavailable';
 
 export interface OfflinePlaylistControlInput {
-  snapshot: OfflineRuntimeSnapshot;
+  snapshot: OfflinePlaylistState;
   accountScope: string;
   playlistId: unknown;
   sourceTrackCount: number;
@@ -73,7 +74,7 @@ export function accountOfflineDownloadedTracks(
 
 /** Fail closed: a missing, unhydrated, or cross-account snapshot exposes no local browse data. */
 export function accountOfflinePlaylistDetail(
-  snapshot: OfflineRuntimeSnapshot,
+  snapshot: Pick<OfflineRuntimeSnapshot, 'hydrated' | 'scope' | 'manifest'>,
   accountScope: string,
   playlistId: unknown,
 ): OfflinePlaylistBrowseDetail | null {

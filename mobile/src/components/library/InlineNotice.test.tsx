@@ -65,4 +65,22 @@ describe('InlineNotice', () => {
       accessibilityState: { disabled: true, busy: true },
     });
   });
+
+  it('keeps a compact notice to one line: retry sits beside the message', () => {
+    const onRetry = vi.fn();
+    const notice = InlineNotice({
+      compact: true,
+      message: 'Word timing failed.',
+      detail: 'timeout',
+      testID: 'notice',
+      retry: { testID: 'notice-retry', accessibilityLabel: 'Retry lyrics', busy: false, onRetry },
+    });
+    const retry = byTestId(notice, 'notice-retry');
+    expect(retry.props.accessibilityLabel).toBe('Retry lyrics');
+    // The label is spoken only; no second row with a text button.
+    expect(textContent(notice)).not.toContain('Retry lyrics');
+    expect(byType(notice, 'AppIcon').some((icon) => icon.props.name === 'refresh')).toBe(true);
+    (retry.props.onPress as () => void)();
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { captureSessionGuard } from '../../api/client';
 import type { PlaybackSettingsUpdate, PrivacySettingsUpdate } from '../../api/endpoints';
@@ -13,8 +13,8 @@ import {
   applyNativeDiagnosticsConsent,
   syncNativePlaybackSettings,
 } from '../../player/playbackSettingsSync';
-import { colors, spacing } from '../../theme';
-import { ActionButton, AppText, BottomSheet, ErrorState, ListSeparator, Skeleton } from '../ui';
+import { spacing } from '../../theme';
+import { ActionButton, AppText, BottomSheet, ErrorState, ListSeparator, Skeleton, SwitchRow } from '../ui';
 import PrivateSessionSetting from './PrivateSessionSetting';
 import { ProfileGroup } from './ProfileGroup';
 
@@ -96,36 +96,6 @@ export interface PrivacySettingsPanelViewProps {
   onConfirmDelete: () => void;
 }
 
-interface ToggleRowProps {
-  testID: string;
-  label: string;
-  hint: string;
-  value: boolean;
-  disabled: boolean;
-  onChange: (next: boolean) => void;
-}
-
-export function ToggleRow({ testID, label, hint, value, disabled, onChange }: ToggleRowProps) {
-  return (
-    <View style={styles.toggleRow}>
-      <View style={styles.toggleCopy}>
-        <AppText variant="bodyStrong">{label}</AppText>
-        <AppText variant="caption" color="secondary">{hint}</AppText>
-      </View>
-      <Switch
-        testID={testID}
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        disabled={disabled}
-        value={value}
-        onValueChange={onChange}
-        trackColor={{ false: colors.border, true: colors.accentSolid }}
-        thumbColor={value ? colors.onAccent : colors.textSecondary}
-      />
-    </View>
-  );
-}
-
 export function PrivacySettingsPanelView({
   settings,
   isPending,
@@ -155,21 +125,21 @@ export function PrivacySettingsPanelView({
     <ErrorState
       testID="profile-privacy-error"
       retryTestID="profile-privacy-retry"
-      message={strings.profile.crossfadeLoadFailed}
+      message={strings.profile.privacy.loadFailed}
       onRetry={onRetry}
       style={styles.flat}
     />
   ) : (
     <>
-      <ToggleRow
+      <SwitchRow
         testID="profile-share-activity-toggle"
         label={copy.shareActivityLabel}
         hint={settings?.listening_activity_audience === 'mutual_follows'
           ? copy.shareActivityHint
           : copy.shareActivityLegacyHint}
         value={shareActivity}
-        disabled={saving}
-        onChange={(next) => onUpdate({ share_listening_activity: next })}
+        busy={saving}
+        onValueChange={(next) => onUpdate({ share_listening_activity: next })}
       />
       {/* the temporary counterpart of the permanent switch above; it saves on its own */}
       <PrivateSessionSetting />
@@ -178,14 +148,14 @@ export function PrivacySettingsPanelView({
       {privacy !== undefined ? (
         <>
           {DIAGNOSTICS_ROWS.map((row) => (
-            <ToggleRow
+            <SwitchRow
               key={row.field}
               testID={row.testID}
               label={row.label()}
               hint={row.hint()}
               value={privacy[row.field]}
-              disabled={saving}
-              onChange={(next) => onUpdate({ privacy: { [row.field]: next } })}
+              busy={saving}
+              onValueChange={(next) => onUpdate({ privacy: { [row.field]: next } })}
             />
           ))}
 
@@ -417,16 +387,6 @@ export default function PrivacySettingsPanel() {
 const styles = StyleSheet.create({
   flat: { padding: 0, borderWidth: 0, backgroundColor: 'transparent' },
   skeleton: { gap: spacing.sm },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  toggleCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: spacing.xxs / 2,
-  },
   deleteRow: { gap: spacing.xs },
   sheet: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xxs },
 });

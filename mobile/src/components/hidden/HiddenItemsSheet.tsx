@@ -20,6 +20,8 @@ import {
   ErrorState,
   TrackRowSkeleton,
 } from '../ui';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 export interface HiddenItemsSheetProps {
   visible: boolean;
@@ -28,14 +30,14 @@ export interface HiddenItemsSheetProps {
 
 export type HiddenItemsLoad =
   | { status: 'loading' }
-  | { status: 'error'; message: string; retrying: boolean }
+  | ({ status: 'error'; retrying: boolean } & Failure)
   | { status: 'ready'; items: readonly HiddenItem[] };
 
 export interface HiddenItemsSheetViewProps extends HiddenItemsSheetProps {
   load: HiddenItemsLoad;
   /** `${kind}:${id}` of the entry whose "Wieder anzeigen" is running. */
   busyKey: string | null;
-  error: string | null;
+  error: Failure | null;
   onRetry: () => void;
   onUnhide: (item: HiddenItem) => void;
 }
@@ -161,6 +163,7 @@ export function HiddenItemsSheetView({
         testID="hidden-items-load-error"
         retryTestID="hidden-items-retry"
         message={load.message}
+        detail={load.detail}
         onRetry={onRetry}
         retryBusy={load.retrying}
       />
@@ -195,24 +198,18 @@ export function HiddenItemsSheetView({
       testID="hidden-items-sheet"
     >
       {error !== null ? (
-        <AppText
+        <InlineNotice
           testID="hidden-items-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          variant="callout"
-          color="danger"
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
           style={styles.error}
-        >
-          {error}
-        </AppText>
+        />
       ) : null}
       {body}
     </BottomSheet>
   );
-}
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export default function HiddenItemsSheet({ visible, onClose }: HiddenItemsSheetProps) {
@@ -220,14 +217,14 @@ export default function HiddenItemsSheet({ visible, onClose }: HiddenItemsSheetP
   const queryClient = useQueryClient();
   const hidden = useHiddenItems(scope, visible);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   const load: HiddenItemsLoad = hidden.isPending
     ? { status: 'loading' }
     : hidden.isError
       ? {
           status: 'error',
-          message: `${hiddenStrings.manage.loadFailed} (${errorDetail(hidden.error)})`,
+          ...failure(hiddenStrings.manage.loadFailed, hidden.error),
           retrying: hidden.isFetching,
         }
       : { status: 'ready', items: hidden.data };
@@ -237,10 +234,10 @@ export default function HiddenItemsSheet({ visible, onClose }: HiddenItemsSheetP
     setError(null);
     setBusyKey(hiddenItemKey(item));
     void unhideHiddenItem(queryClient, scope, item, (cause: unknown) => {
-      setError(`${hiddenStrings.actions.refreshFailed} (${errorDetail(cause)})`);
+      setError(failure(hiddenStrings.actions.refreshFailed, cause));
     })
       .catch((cause: unknown) => {
-        setError(`${hiddenStrings.manage.unhideFailed} (${errorDetail(cause)})`);
+        setError(failure(hiddenStrings.manage.unhideFailed, cause));
       })
       .finally(() => setBusyKey(null));
   };
@@ -259,7 +256,7 @@ export default function HiddenItemsSheet({ visible, onClose }: HiddenItemsSheetP
 }
 
 const styles = StyleSheet.create({
-  error: { paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  error: { marginBottom: spacing.xs },
   scroll: { flexGrow: 0 },
   list: { paddingBottom: spacing.xs, gap: spacing.sm },
   section: { gap: spacing.xxs },

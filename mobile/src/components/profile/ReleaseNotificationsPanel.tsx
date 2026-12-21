@@ -10,9 +10,8 @@ import {
   setInboxNotificationsEnabled,
   setReleaseNotificationsEnabled,
 } from '../../player/nativeAudioCraft';
-import { AppText } from '../ui';
+import { AppText, SwitchRow } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
-import { ToggleRow } from './PrivacySettingsPanel';
 
 /** Android 13+ needs the runtime grant; asked only when the listener switches the feature on. */
 export async function ensureNotificationPermission(
@@ -53,22 +52,24 @@ export function ReleaseNotificationsPanelView({
   const anyEnabled = enabled === true || inbox?.enabled === true;
   return (
     <ProfileGroup testID="profile-release-notifications" icon="bell-outline" title={copy.title}>
-      <ToggleRow
+      <SwitchRow
         testID="profile-release-notifications-toggle"
         label={copy.label}
         hint={copy.hint}
         value={enabled === true}
-        disabled={saving || enabled === null}
-        onChange={onChange}
+        disabled={enabled === null}
+        busy={saving}
+        onValueChange={onChange}
       />
       {inbox !== null ? (
-        <ToggleRow
+        <SwitchRow
           testID="profile-inbox-notifications-toggle"
           label={inboxCopy.label}
           hint={inboxCopy.hint}
           value={inbox.enabled === true}
-          disabled={saving || inbox.enabled === null}
-          onChange={inbox.onChange}
+          disabled={inbox.enabled === null}
+          busy={saving}
+          onValueChange={inbox.onChange}
         />
       ) : null}
       {anyEnabled && blocked === true ? (

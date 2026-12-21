@@ -70,7 +70,7 @@ export function FormField({
         />
         {trailing}
         {focusRing === null ? null : (
-          <FocusRingOverlay controller={focusRing} borderRadius={radii.md} />
+          <FocusRingOverlay controller={focusRing} borderRadius={radii.md} fill={false} />
         )}
       </View>
       {error ? (

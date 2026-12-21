@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { captureSessionGuard } from '../../api/client';
 import type { PlaybackSettings } from '../../api/types';
@@ -9,9 +9,9 @@ import { getCurrentApiBase } from '../../config';
 import { musicCacheScope, musicQueries, musicRepository, queryKeys } from '../../data';
 import { strings } from '../../localization';
 import { syncNativePlaybackSettings } from '../../player/playbackSettingsSync';
-import { colors, layout, spacing } from '../../theme';
+import { layout, spacing } from '../../theme';
 import { useTvEnvironment } from '../../tv';
-import { AppText, ErrorState, FilterChip, Skeleton, Surface } from '../ui';
+import { AppText, ErrorState, FilterChip, Skeleton, Surface, SwitchRow } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 import { TvToggleRow } from './TvSettingsRow';
 
@@ -83,7 +83,7 @@ export function PlaybackSettingsPanelView({
     />
   ) : (
     <>
-      <View style={styles.toggleCopy}>
+      <View style={styles.crossfadeCopy}>
         <AppText variant="bodyStrong">{strings.profile.crossfadeTitle}</AppText>
         {isTv ? null : (
           <AppText variant="caption" color="secondary">
@@ -135,41 +135,22 @@ export function PlaybackSettingsPanelView({
         </View>
       ) : (
         <>
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleCopy}>
-              <AppText variant="bodyStrong">{strings.profile.djTransitionsEnabled}</AppText>
-              <AppText variant="caption" color="secondary">
-                {strings.profile.djTransitionsHint}
-              </AppText>
-            </View>
-            <Switch
-              testID="profile-dj-transitions-toggle"
-              accessibilityLabel={strings.profile.djTransitionsEnabled}
-              disabled={saving}
-              value={djTransitions}
-              onValueChange={(next) => onUpdate({ dj_transitions_enabled: next })}
-              trackColor={{ false: colors.border, true: colors.accentSolid }}
-              thumbColor={djTransitions ? colors.onAccent : colors.textSecondary}
-            />
-          </View>
-
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleCopy}>
-              <AppText variant="bodyStrong">{strings.profile.gaplessAlbumsEnabled}</AppText>
-              <AppText variant="caption" color="secondary">
-                {strings.profile.gaplessAlbumsHint}
-              </AppText>
-            </View>
-            <Switch
-              testID="profile-gapless-albums-toggle"
-              accessibilityLabel={strings.profile.gaplessAlbumsEnabled}
-              disabled={saving}
-              value={gaplessAlbums}
-              onValueChange={(next) => onUpdate({ gapless_albums_enabled: next })}
-              trackColor={{ false: colors.border, true: colors.accentSolid }}
-              thumbColor={gaplessAlbums ? colors.onAccent : colors.textSecondary}
-            />
-          </View>
+          <SwitchRow
+            testID="profile-dj-transitions-toggle"
+            label={strings.profile.djTransitionsEnabled}
+            hint={strings.profile.djTransitionsHint}
+            value={djTransitions}
+            busy={saving}
+            onValueChange={(next) => onUpdate({ dj_transitions_enabled: next })}
+          />
+          <SwitchRow
+            testID="profile-gapless-albums-toggle"
+            label={strings.profile.gaplessAlbumsEnabled}
+            hint={strings.profile.gaplessAlbumsHint}
+            value={gaplessAlbums}
+            busy={saving}
+            onValueChange={(next) => onUpdate({ gapless_albums_enabled: next })}
+          />
         </>
       )}
 
@@ -296,16 +277,7 @@ const styles = StyleSheet.create({
   card: { gap: layout.stackGap },
   flat: { padding: 0, borderWidth: 0, backgroundColor: 'transparent' },
   skeleton: { gap: spacing.sm },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  toggleCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: spacing.xxs / 2,
-  },
+  crossfadeCopy: { gap: spacing.xxs / 2 },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',

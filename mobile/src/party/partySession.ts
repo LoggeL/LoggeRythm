@@ -426,10 +426,10 @@ export class PartySession {
       });
       return;
     }
-    const position = expectedHostPosition(party, this.deps.now());
+    const played = await this.moveToPlayedOn(engine, party);
     await this.deps.repository.partySetPlayback(engine.code, {
       is_playing: !party.is_playing,
-      position_sec: position,
+      position_sec: played ?? expectedHostPosition(party, this.deps.now()),
     });
   }
 
@@ -437,7 +437,7 @@ export class PartySession {
   async controlNext(): Promise<void> {
     const engine = this.requireEngine();
     const party = this.requireControllableParty();
-    const nextIndex = party.current_index + 1;
+    const nextIndex = (this.playedOnIndex(engine, party) ?? party.current_index) + 1;
     if (nextIndex < 0 || nextIndex >= party.tracks.length) return;
     await this.deps.repository.partySetCurrent(engine.code, nextIndex);
   }
@@ -447,6 +447,13 @@ export class PartySession {
     const engine = this.requireEngine();
     const party = this.requireControllableParty();
     if (party.current_index < 0) return;
+    const playedOn = this.playedOnIndex(engine, party);
+    if (playedOn !== null) {
+      // Position 0 of the entry heard here, or the one before it.
+      const restarts = this.deps.player.getSnapshot().progress.position > 3;
+      await this.deps.repository.partySetCurrent(engine.code, restarts ? playedOn : playedOn - 1);
+      return;
+    }
     const position = party.is_host && !this.state.detached && !this.state.controlOnly
       ? Math.max(0, this.deps.player.getSnapshot().progress.position)
       : expectedHostPosition(party, this.deps.now());
@@ -474,6 +481,7 @@ export class PartySession {
     if (party.is_host && !this.state.detached && !this.state.controlOnly) {
       this.deps.player.seekTo(seconds);
     }
+    await this.moveToPlayedOn(engine, party);
     await this.deps.repository.partySetPlayback(engine.code, {
       is_playing: party.is_playing,
       position_sec: seconds,
@@ -782,6 +790,19 @@ export class PartySession {
 
   private target(engine: Engine, party: PartyState, forceRemotePlayback: boolean): PartyQueueTarget {
     const keepLocal = party.is_host && !forceRemotePlayback;
+    const playedOn = this.playedOnIndex(engine, party);
+    if (playedOn !== null) {
+      return {
+        code: party.code,
+        label: partyDisplayName(party),
+        entries: partyQueueEntries(party),
+        currentIndex: playedOn,
+        startPosition: Math.max(0, this.deps.player.getSnapshot().progress.position),
+        playing: party.is_playing,
+        keepLocalPlayState: true,
+        isCurrent: () => this.engine === engine && !this.state.detached && !this.state.controlOnly,
+      };
+    }
     return {
       code: party.code,
       label: partyDisplayName(party),
@@ -794,6 +815,38 @@ export class PartySession {
       keepLocalPlayState: keepLocal,
       isCurrent: () => this.engine === engine && !this.state.detached && !this.state.controlOnly,
     };
+  }
+
+  /**
+   * The later entry a follower's player has moved on to because the party's
+   * current one is over, or null. Only the host's device advances the party. A
+   * host who is asleep or offline does not, and putting the finished entry back
+   * would end it again at once: the player would jump back and forth, and log a
+   * play each time. The music goes on here until the party names another entry.
+   */
+  private playedOnIndex(engine: Engine, party: PartyState): number | null {
+    if (party.is_host || this.state.detached || this.state.controlOnly) return null;
+    if (!party.is_playing || party.playback_updated_at === null) return null;
+    const current = party.tracks[party.current_index];
+    if (current === undefined || current.duration_sec <= 0) return null;
+    const itemId = this.deps.activePartyItemId(engine.code);
+    const index = itemId === null ? -1 : party.tracks.findIndex((entry) => entry.id === itemId);
+    if (index <= party.current_index) return null;
+    const over = this.serverExpectedPosition(engine, party) >= current.duration_sec - MAX_PARTY_DRIFT_SEC;
+    return over ? index : null;
+  }
+
+  /**
+   * Bring the party to the entry this follower has played on to, so a control
+   * acts on the song that is heard. Resolves with its position, or null when
+   * the party is on the right entry already.
+   */
+  private async moveToPlayedOn(engine: Engine, party: PartyState): Promise<number | null> {
+    const index = this.playedOnIndex(engine, party);
+    if (index === null) return null;
+    const position = Math.max(0, this.deps.player.getSnapshot().progress.position);
+    await this.deps.repository.partySetCurrent(engine.code, index);
+    return position;
   }
 
   /** Serialised, latest-wins mirror of the party queue into the player. */
@@ -1017,7 +1070,8 @@ export class PartySession {
     if (engine.syncing || !engine.synced) return;
     const current = currentItemId(party);
     if (current === null) return;
-    if (this.deps.activePartyItemId(engine.code) !== current) {
+    const playedOn = this.playedOnIndex(engine, party) !== null;
+    if (!playedOn && this.deps.activePartyItemId(engine.code) !== current) {
       this.scheduleSync(engine);
       return;
     }
@@ -1025,6 +1079,8 @@ export class PartySession {
     const wants = intendsToPlay(snapshot);
     if (party.is_playing && !wants) this.deps.player.play();
     else if (!party.is_playing && wants) this.deps.player.pause();
+    // The party's position belongs to the finished entry, not to this one.
+    if (playedOn) return;
     if (snapshot.playbackState !== PlaybackState.Ready) return;
     const expected = expectedHostPosition(party, this.deps.now());
     const duration = snapshot.progress.duration;

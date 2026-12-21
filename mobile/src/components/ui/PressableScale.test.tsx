@@ -241,6 +241,17 @@ describe('createFocusRingController & FocusRingOverlay', () => {
     unsubscribe();
   });
 
+  it('tints a focused surface but leaves a text input its own background', () => {
+    const controller = createFocusRingController();
+    controller.setFocused(true);
+    const ring = (props: { fill?: boolean }) => {
+      const overlay = renderFocusOverlay({ controller, ...props }) as React.ReactElement<{ style: unknown }>;
+      return flatStyle(overlay.props.style);
+    };
+    expect(ring({}).backgroundColor).toBe(colors.focusFill);
+    expect(ring({ fill: false })).toMatchObject({ backgroundColor: 'transparent', borderColor: colors.accent });
+  });
+
   it('preserves mounted focus across fresh hook-free controller re-renders and clears on subsequent blur', () => {
     const firstController = createFocusRingController();
     expect(renderFocusOverlay({ controller: firstController })).toBeNull();

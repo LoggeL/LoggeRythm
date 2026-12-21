@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '../../localization';
 import { SEARCH_SORTS, SEARCH_TABS } from '../../screens/searchModel';
-import { byTestId, flatStyle, queryByTestId } from '../../test/render';
+import { byTestId, byType, flatStyle, queryByTestId } from '../../test/render';
 import { SearchBar } from './SearchBar';
 import { SearchSortView, SearchTabs, searchSortLabel } from './SearchFilters';
 import { SpotifyImportToggle } from './SpotifyImportToggle';
@@ -38,7 +38,7 @@ describe('SearchBar', () => {
       onSubmitEditing: onSubmit,
     });
     expect(flatStyle(input.props.style).minHeight).toBe(48);
-    expect(flatStyle(rendered.props.style).borderRadius).toBe(999);
+    expect(flatStyle(byType(rendered, 'View')[0]?.props.style).borderRadius).toBe(999);
     expect(queryByTestId(rendered, 'search-clear')).toBeNull();
   });
 
@@ -49,7 +49,7 @@ describe('SearchBar', () => {
 
     expect(clear.props).toMatchObject({
       accessibilityRole: 'button',
-      accessibilityLabel: strings.search.clear,
+      accessibilityLabel: strings.common.clearInput,
     });
     expect(flatStyle(clear.props.style)).toMatchObject({ width: 48, height: 48 });
     (clear.props.onPress as () => void)();

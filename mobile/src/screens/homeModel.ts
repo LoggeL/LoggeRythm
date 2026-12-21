@@ -312,6 +312,23 @@ export function formatRadarReason(
   }
 }
 
+/** "21.12., 14:05": when the radar was last put together, without year and seconds. */
+export function formatRadarUpdatedAt(
+  updatedAt: string | number,
+  locale: 'de' | 'en',
+  timeZone?: string,
+): string {
+  const date = new Date(updatedAt);
+  if (Number.isNaN(date.getTime())) throw new Error(`Release Radar updated_at "${updatedAt}" is not a date`);
+  return new Intl.DateTimeFormat(locale === 'de' ? 'de-DE' : 'en-US', {
+    ...(timeZone === undefined ? {} : { timeZone }),
+    day: 'numeric',
+    month: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
 /** One line of radar facts (new marker, release recency, reason); blank facts are left out. */
 export function joinRadarFacts(facts: readonly string[], separator: string): string {
   return facts

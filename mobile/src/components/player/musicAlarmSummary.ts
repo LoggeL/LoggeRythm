@@ -1,15 +1,22 @@
 import { strings } from '../../localization';
 import { formatAlarmTime, type AlarmWeekday, type MusicAlarmStatus } from '../../player/musicAlarm';
+import { errorDetail, type Failure } from '../ui/failure';
 
 /** Native error code from LoggeRythmMusicAlarm when Android refuses exact alarms (Android 12+). */
 const EXACT_ALARM_PERMISSION_MISSING = 'alarm-exact-permission-missing';
 
-/** Human-readable cause of a failed alarm read/write; keeps the native code visible. */
-export function alarmFailureReason(failure: unknown): string {
-  const message = failure instanceof Error ? failure.message : String(failure);
-  return message.includes(EXACT_ALARM_PERMISSION_MISSING)
-    ? `${strings.alarm.exactAlarmPermissionMissing} (${EXACT_ALARM_PERMISSION_MISSING})`
-    : message;
+/**
+ * A failed alarm read/write in plain words, with the native cause as detail. The one cause the
+ * listener can fix, the missing exact-alarm permission, is named in the message itself.
+ */
+export function alarmFailure(message: string, cause: unknown): Failure {
+  const detail = errorDetail(cause);
+  return {
+    message: detail.includes(EXACT_ALARM_PERMISSION_MISSING)
+      ? `${message} ${strings.alarm.exactAlarmPermissionMissing}`
+      : message,
+    detail,
+  };
 }
 
 /** "heute" / "morgen" / weekday name for the next ring, in the device's time zone. */

@@ -46,6 +46,7 @@ vi.mock('../components/catalog/CatalogCards', () => ({
   HorizontalCatalogRail: 'HorizontalCatalogRail',
 }));
 vi.mock('../components/library/LibraryRows', () => ({ LibraryPlaylistRow: 'LibraryPlaylistRow' }));
+vi.mock('../components/library/InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
 vi.mock('../components/ui', () => ({
   ActionButton: 'ActionButton',
   AppText: 'AppText',
@@ -243,9 +244,10 @@ describe('TasteBlendCard', () => {
 
     const tree = mounted.tree();
     expect(overlay(tree)?.props.request).toEqual({ status: 'error', detail: 'HTTP 502: upstream down' });
-    expect(byTestId(tree, 'user-profile-blend-error').props.children).toBe(
-      `${wave2Strings.blend.failed} (HTTP 502: upstream down)`,
-    );
+    expect(byTestId(tree, 'user-profile-blend-error').props).toMatchObject({
+      message: wave2Strings.blend.failed,
+      detail: 'HTTP 502: upstream down',
+    });
 
     (overlay(tree)?.props.onRetry as () => void)();
     mounted.flush();

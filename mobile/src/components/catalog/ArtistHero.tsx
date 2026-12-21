@@ -4,7 +4,7 @@ import type { ArtistDetail } from '../../api/types';
 import { strings } from '../../localization';
 import { catalogStrings } from '../../screens/catalogStrings';
 import type { TvEnvironment } from '../../tv';
-import { ActionButton, AppText, IconButton } from '../ui';
+import { ActionButton, AppText } from '../ui';
 import { CatalogHeroArtwork } from './CatalogCards';
 import { CatalogDetailHero } from './CatalogDetailHero';
 import { CatalogQueryBoundary } from './CatalogStates';
@@ -19,12 +19,11 @@ export interface ArtistHeroProps {
   onToggleFollow: () => void;
   onPlay: () => void;
   onShuffle?: () => void;
-  onShare?: () => void;
-  /** The pin toggle; shown only for a followed artist (one in the library). */
-  pinAction?: React.ReactNode;
+  /** The ⋯ button with pin and share. */
+  moreActions?: React.ReactNode;
   /**
    * TV metrics for the narrow hero column of the 16:9 split. TV is for playing:
-   * it shows Play, Shuffle and Follow, but no pin and no share.
+   * it shows Play, Shuffle and Follow, but no ⋯.
    */
   tv?: TvEnvironment;
   /** Give PlayButton the initial D-pad focus (pass only on TV). */
@@ -45,8 +44,7 @@ export function ArtistHero({
   onToggleFollow,
   onPlay,
   onShuffle,
-  onShare,
-  pinAction = null,
+  moreActions = null,
   tv,
   preferredPlayFocus = false,
 }: ArtistHeroProps) {
@@ -118,16 +116,7 @@ export function ArtistHero({
               style={isTv ? undefined : styles.followButton}
             />
           </CatalogQueryBoundary>
-          {isTv ? null : pinAction}
-          {!isTv && onShare !== undefined ? (
-            <IconButton
-              testID="artist-share"
-              icon="share-variant"
-              variant="tonal"
-              accessibilityLabel={catalogStrings.common.share}
-              onPress={onShare}
-            />
-          ) : null}
+          {isTv ? null : moreActions}
         </>
       }
     >

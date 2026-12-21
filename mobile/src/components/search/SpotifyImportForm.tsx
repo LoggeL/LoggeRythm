@@ -1,10 +1,10 @@
 import React from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { PlaylistSummary } from '../../api/types';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
-import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
-import { ActionButton, AppText, FilterChip, Surface } from '../ui';
+import { layout, spacing } from '../../theme';
+import { ActionButton, AppText, FilterChip, Surface, TextField } from '../ui';
 import { SearchErrorNotice } from './SearchRemoteStates';
 
 export type ImportTargetMode = 'none' | 'new' | 'existing';
@@ -46,21 +46,18 @@ export function SpotifyImportForm({
     <Surface testID="spotify-import-panel" padded style={styles.panel}>
       <AppText variant="section" accessibilityRole="header">{strings.search.importTitle}</AppText>
       <AppText variant="callout" color="secondary">{strings.search.importIntro}</AppText>
-      <TextInput
+      <TextField
         testID="spotify-import-input"
-        accessibilityLabel={strings.search.importInputLabel}
+        label={strings.search.importInputLabel}
         value={value}
         onChangeText={onChangeText}
         placeholder={strings.search.importPlaceholder}
-        placeholderTextColor={colors.textMuted}
-        selectionColor={colors.accent}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
         returnKeyType="go"
         onSubmitEditing={onSubmit}
         maxLength={8_192}
-        style={styles.input}
       />
       {onTargetModeChange !== undefined ? (
         <View testID="spotify-import-target-picker" style={styles.targetSection}>
@@ -93,16 +90,13 @@ export function SpotifyImportForm({
             ) : null}
           </View>
           {targetMode === 'new' && onCreatePlaylistNameChange !== undefined ? (
-            <TextInput
+            <TextField
               testID="spotify-import-new-playlist-name"
-              accessibilityLabel={wave2Strings.importTarget.newPlaylistPlaceholder}
+              label={wave2Strings.importTarget.newPlaylistPlaceholder}
               value={createPlaylistName}
               onChangeText={onCreatePlaylistNameChange}
               placeholder={wave2Strings.importTarget.newPlaylistPlaceholder}
-              placeholderTextColor={colors.textMuted}
-              selectionColor={colors.accent}
               maxLength={120}
-              style={styles.input}
             />
           ) : null}
           {targetMode === 'existing' && onTargetPlaylistIdChange !== undefined ? (
@@ -139,26 +133,10 @@ export function SpotifyImportForm({
   );
 }
 
-/** Shared look of the import text fields (link, new playlist name). */
-export const spotifyImportInputStyle = StyleSheet.create({
-  input: {
-    ...typography.body,
-    minHeight: metrics.minimumTouchTarget,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundElevated,
-    color: colors.textPrimary,
-  },
-}).input;
-
 const styles = StyleSheet.create({
   /** The notice brings its own page gutter; cancel it inside the padded panel. */
   flushNotice: { marginHorizontal: -layout.pagePadding, marginBottom: -spacing.sm },
   panel: { marginHorizontal: layout.pagePadding, marginTop: spacing.xs, gap: spacing.sm },
   targetSection: { gap: spacing.xs },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  input: spotifyImportInputStyle,
 });

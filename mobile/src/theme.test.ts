@@ -28,6 +28,7 @@ describe('production Android color contract', () => {
     expect(colors.accent).toBe('#d6ff4b');
     expect(colors.accentSolid).toBe('#c9f53c');
     expect(colors.brand).toBe('#d6ff4b');
+    expect(colors.focusFill).toBe('rgba(214,255,75,0.12)');
     expect(colors.backdrop).toBe('#09090b');
     expect(colors.background).toBe('#0f0e11');
     expect(colors.textPrimary).toBe('#f4f0e6');

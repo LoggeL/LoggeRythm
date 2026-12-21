@@ -26,7 +26,15 @@ export {
   type BlendCoverProps,
 } from './BlendCover';
 export { BottomSheet, shouldDismissSheet, type BottomSheetProps } from './BottomSheet';
+export {
+  ErrorDetail,
+  errorDetail,
+  ErrorDetailView,
+  type ErrorDetailProps,
+  type ErrorDetailViewProps,
+} from './ErrorDetail';
 export { FilterChip, type FilterChipProps } from './FilterChip';
+export { GlyphTile, type GlyphTileProps, type GlyphTileTone } from './GlyphTile';
 export {
   IconButton,
   type IconButtonProps,
@@ -45,6 +53,7 @@ export {
   type TvFocusProps,
 } from './PressableScale';
 export { ScreenHeader, type ScreenHeaderProps } from './ScreenHeader';
+export { SearchField, type SearchFieldProps } from './SearchField';
 export { SectionHeader, type SectionHeaderProps } from './SectionHeader';
 export {
   CardRailSkeleton,
@@ -66,4 +75,7 @@ export {
   type ErrorStateProps,
   type RetryButtonProps,
 } from './states';
+export { Switch, type SwitchProps } from './Switch';
+export { SwitchRow, type SwitchRowProps } from './SwitchRow';
+export { TextField, type TextFieldProps } from './TextField';
 export { Card, Surface, type CardProps, type SurfaceLevel, type SurfaceProps } from './Surface';

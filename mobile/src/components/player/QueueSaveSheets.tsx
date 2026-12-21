@@ -30,6 +30,8 @@ import {
 import { PlaylistFormSheet } from '../library/PlaylistFormSheet';
 import { SheetActionRow } from '../library/SheetActionRow';
 import { skippedCount } from './queueSaveModel';
+import { errorDetail, type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 type Step = 'menu' | 'form' | 'pick' | 'duplicate' | 'done';
 
@@ -46,11 +48,6 @@ function autoRefreshNotice(): void {
     strings.player.autoLibraryFailed,
     strings.player.autoLibraryRefreshFailedMessage,
   );
-}
-
-function failureDetail(message: string, cause: unknown): string {
-  const detail = cause instanceof Error ? cause.message : String(cause);
-  return `${message} (${detail})`;
 }
 
 function queueSaveScope(user: { id: number } | null, tracks: readonly Track[]): string {
@@ -80,8 +77,8 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
   const [step, setStep] = useState<Step>('menu');
   const [name, setName] = useState(() => copy.defaultName(new Date()));
   const [description, setDescription] = useState(copy.defaultDescription);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<Failure | null>(null);
+  const [runtimeError, setRuntimeError] = useState<Failure | null>(null);
   const [checkingId, setCheckingId] = useState<number | null>(null);
   const [duplicate, setDuplicate] = useState<{
     playlist: Pick<PlaylistSummary, 'id' | 'name'>;
@@ -95,11 +92,10 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
     setStep('done');
     AccessibilityInfo.announceForAccessibility(message);
   };
-  const refreshAfterSave = (playlistId: number) =>
-    Promise.all([
-      invalidatePlaylistCaches(queryClient, scope, playlistId),
-      refreshLibraryAutoBrowse(refreshBrowseTree, autoRefreshNotice),
-    ]);
+  const refreshAfterSave = (playlistId: number) => {
+    void refreshLibraryAutoBrowse(() => refreshBrowseTree('playlists'), autoRefreshNotice);
+    return invalidatePlaylistCaches(queryClient, scope, playlistId);
+  };
 
   const create = useMutation({
     mutationKey: ['music', 'mutation', scope, 'playlist', 'queue-save-new'],
@@ -109,7 +105,7 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
       await refreshAfterSave(playlist.id);
       finish(added, playlist.name);
     },
-    onError: (cause) => setFormError(failureDetail(copy.createFailed, cause)),
+    onError: (cause) => setFormError(failure(copy.createFailed, cause)),
   });
 
   const add = useMutation({
@@ -124,7 +120,7 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
     },
     onError: (cause) => {
       setStep('pick');
-      setRuntimeError(failureDetail(copy.addFailed, cause));
+      setRuntimeError(failure(copy.addFailed, cause));
     },
   });
 
@@ -150,7 +146,7 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
         setDuplicate({ playlist, prompt });
         setStep('duplicate');
       })
-      .catch((cause: unknown) => setRuntimeError(failureDetail(duplicateAddStrings.checkFailed, cause)))
+      .catch((cause: unknown) => setRuntimeError(failure(duplicateAddStrings.checkFailed, cause)))
       .finally(() => setCheckingId(null));
   };
 
@@ -161,7 +157,7 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
 
   const submitForm = () => {
     const invalid = playlistNameValidation(name);
-    setFormError(invalid);
+    setFormError(invalid === null ? null : { message: invalid });
     if (invalid !== null) return;
     create.mutate(playlistCreateRequest(name, description));
   };
@@ -221,29 +217,26 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
         {step === 'pick' ? (
           <View style={styles.body}>
             {runtimeError !== null ? (
-              <AppText
+              <InlineNotice
                 testID="queue-save-error"
-                accessibilityRole="alert"
-                accessibilityLiveRegion="assertive"
-                variant="callout"
-                color="danger"
-              >
-                {runtimeError}
-              </AppText>
+                tone="danger"
+                live="assertive"
+                message={runtimeError.message}
+                detail={runtimeError.detail}
+              />
             ) : null}
             {playlistsQuery.error !== null && editable === undefined ? (
-              <View style={styles.body}>
-                <AppText accessibilityRole="alert" variant="callout" color="danger">
-                  {failureDetail(copy.playlistsFailed, playlistsQuery.error)}
-                </AppText>
-                <ActionButton
-                  testID="queue-save-playlists-retry"
-                  variant="secondary"
-                  label={copy.retry}
-                  busy={playlistsQuery.fetchStatus === 'fetching'}
-                  onPress={() => void playlistsQuery.refetch()}
-                />
-              </View>
+              <InlineNotice
+                testID="queue-save-playlists-error"
+                tone="danger"
+                message={copy.playlistsFailed}
+                detail={errorDetail(playlistsQuery.error)}
+                retry={{
+                  testID: 'queue-save-playlists-retry',
+                  busy: playlistsQuery.fetchStatus === 'fetching',
+                  onRetry: () => void playlistsQuery.refetch(),
+                }}
+              />
             ) : editable === undefined ? (
               <View style={styles.loading} accessibilityLabel={copy.loadingPlaylists}>
                 <ActivityIndicator color={colors.textSecondary} />
@@ -328,7 +321,8 @@ export function QueueSaveSheets({ tracks, onClose }: QueueSaveSheetsProps) {
         title={copy.formTitle}
         name={name}
         description={description}
-        error={formError}
+        error={formError?.message ?? null}
+        errorDetail={formError?.detail}
         busy={create.isPending}
         submitLabel={copy.formSubmit}
         busyLabel={copy.formBusy}

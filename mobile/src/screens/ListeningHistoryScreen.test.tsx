@@ -13,6 +13,7 @@ import {
 import { queryKeys } from '../data/queryKeys';
 import { byTestId, elements, queryByTestId, textContent, type TestElement } from '../test/render';
 import {
+  historyEntryRemoval,
   ListeningHistoryScreenView,
   type ListeningHistoryScreenViewProps,
 } from './ListeningHistoryScreen';
@@ -32,6 +33,7 @@ vi.mock('../components/ui', () => ({
   EmptyState: 'EmptyState',
   ErrorState: 'ErrorState',
   IconButton: 'IconButton',
+  SearchField: 'SearchField',
   SectionHeader: 'SectionHeader',
   TrackRowSkeleton: 'TrackRowSkeleton',
 }));
@@ -102,7 +104,6 @@ function viewProps(overrides: Partial<ListeningHistoryScreenViewProps> = {}): Li
     onLoadMore: vi.fn(),
     onPlay: vi.fn(),
     onActions: vi.fn(),
-    onRemove: vi.fn(),
     onOpenClearMenu: vi.fn(),
     onCloseClearMenu: vi.fn(),
     onSelectClearRange: vi.fn(),
@@ -160,7 +161,7 @@ function deferred<T>() {
 }
 
 describe('ListeningHistoryScreenView', () => {
-  it('renders day headers, a time per row and the remove control', () => {
+  it('renders day headers, and a time per row', () => {
     const tree = ListeningHistoryScreenView(viewProps());
     const list = byTestId(tree, 'history-list');
     const header = (list.props.renderSectionHeader as (info: { section: HistoryDayGroup }) => React.ReactNode)({
@@ -178,8 +179,6 @@ describe('ListeningHistoryScreenView', () => {
     expect(track.props.caption).toMatch(/^\d{2}:\d{2}$/);
     expect(track.props.track).toMatchObject({ id: '1001', title: 'Montagabend' });
     expect(track.props.track).not.toHaveProperty('play_id');
-    const remove = byTestId(row, 'history-row-1-remove');
-    expect(remove.props.accessibilityLabel).toBe('„Montagabend“ aus Verlauf entfernen');
   });
 
   it('loads further pages at the end and shows the loading indicator', () => {
@@ -210,19 +209,32 @@ describe('ListeningHistoryScreenView', () => {
     expect(onLoadMore).toHaveBeenCalledOnce();
   });
 
-  it('routes play, long-press actions and removal of a row', () => {
+  it('routes play and the ⋯ actions of a row', () => {
     const onPlay = vi.fn();
     const onActions = vi.fn();
-    const onRemove = vi.fn();
-    const tree = ListeningHistoryScreenView(viewProps({ onPlay, onActions, onRemove }));
+    const tree = ListeningHistoryScreenView(viewProps({ onPlay, onActions }));
     const row = renderRow(tree, 0, 1);
     const track = trackRow(row);
     (track.props.onPlay as () => void)();
     expect(onPlay).toHaveBeenCalledWith(sections()[0], 1);
     (track.props.onActions as () => void)();
     expect(onActions).toHaveBeenCalledWith(ENTRIES[1]);
-    (byTestId(row, 'history-row-3-remove').props.onPress as () => void)();
-    expect(onRemove).toHaveBeenCalledWith(ENTRIES[1]);
+  });
+
+  it('offers removal in the ⋯ sheet with its own wording, and never reports a failed one as done', async () => {
+    const removeEntry = vi.fn(async () => 'removed' as const);
+    const removal = historyEntryRemoval(ENTRIES[3], SCOPE, removeEntry);
+    expect(removal.accountScope).toBe(SCOPE);
+    expect(removal.copy).toEqual({
+      label: 'Aus dem Verlauf entfernen',
+      succeeded: '„Montagabend“ aus dem Verlauf entfernt.',
+      failed: '„Montagabend“ konnte nicht aus dem Verlauf entfernt werden.',
+    });
+    await expect(removal.onRemove()).resolves.toBeUndefined();
+    expect(removeEntry).toHaveBeenCalledExactlyOnceWith(ENTRIES[3]);
+
+    const failing = historyEntryRemoval(ENTRIES[3], SCOPE, async () => 'failed');
+    await expect(failing.onRemove()).rejects.toThrow('konnte nicht aus dem Verlauf entfernt werden');
   });
 
   it('offers the clear menu with three ranges', () => {
@@ -248,8 +260,7 @@ describe('ListeningHistoryScreenView', () => {
   it('shows search, empty, no-match, error and notice states', () => {
     const onChangeSearch = vi.fn();
     const searching = ListeningHistoryScreenView(viewProps({ search: 'daft', onChangeSearch }));
-    (byTestId(searching, 'history-search-clear').props.onPress as () => void)();
-    expect(onChangeSearch).toHaveBeenCalledWith('');
+    expect(byTestId(searching, 'history-search').props.value).toBe('daft');
     (byTestId(searching, 'history-search').props.onChangeText as (value: string) => void)('punk');
     expect(onChangeSearch).toHaveBeenCalledWith('punk');
 

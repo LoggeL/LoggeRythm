@@ -6,6 +6,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -383,7 +384,11 @@ class LoggeRythmUpdaterModule(
         }
         val hash = MessageDigest.getInstance("SHA-256")
         var total = 0L
-        emitDownloadProgress(total, declaredLength)
+        val progress = LoggeRythmDownloadProgressThrottle(
+          PROGRESS_INTERVAL_MS,
+          SystemClock::elapsedRealtime,
+        ) { downloadedBytes -> emitDownloadProgress(downloadedBytes, declaredLength) }
+        progress.report(total)
         try {
           connection.inputStream.buffered().use { input ->
             temporary.outputStream().buffered().use { output ->
@@ -401,10 +406,11 @@ class LoggeRythmUpdaterModule(
                 }
                 output.write(buffer, 0, count)
                 hash.update(buffer, 0, count)
-                emitDownloadProgress(total, declaredLength)
+                progress.report(total)
               }
             }
           }
+          progress.finish(total)
           if (total <= 0L || (declaredLength >= 0L && total != declaredLength)) {
             throw UpdaterException(
               "updater-download-incomplete",
@@ -764,6 +770,7 @@ class LoggeRythmUpdaterModule(
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
+    private const val PROGRESS_INTERVAL_MS = 100L
     private const val MAX_APK_BYTES = 300L * 1024L * 1024L
     // Number.MAX_SAFE_INTEGER: the largest whole number a JS number holds exactly.
     private const val MAX_EXACT_VERSION_CODE = 9_007_199_254_740_991.0

@@ -6,6 +6,8 @@ import type { RemoteVisualState } from '../../data/remoteState';
 import { UserFacingPlayerError } from '../../player/errors';
 import { playTrackRow } from '../../player/controller';
 import SimilarPanel, { SimilarPanelView, type SimilarPanelViewProps } from './SimilarPanel';
+import { type TestElement, elements } from '../../test/render';
+import { layout } from '../../theme';
 
 const queryHarness = vi.hoisted(() => ({
   data: undefined as Track[] | undefined,
@@ -49,20 +51,7 @@ vi.mock('../../player/controller', () => ({ playTrackRow: vi.fn() }));
 vi.mock('../TrackRow', () => ({ default: 'TrackRow' }));
 vi.mock('../trackActions', () => ({ showTrackActions: vi.fn() }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  if (typeof element.type === 'function') {
-    const rendered = (element.type as (props: ElementProps) => React.ReactNode)(element.props);
-    return [element, ...elements(rendered)];
-  }
-  return [element, ...elements(element.props.children)];
-}
-
-function byTestId(node: React.ReactNode, testID: string): React.ReactElement<ElementProps> | null {
+function byTestId(node: React.ReactNode, testID: string): TestElement | null {
   return elements(node).find((element) => element.props.testID === testID) ?? null;
 }
 
@@ -162,6 +151,8 @@ describe('SimilarPanel view', () => {
 
     // Keeps the caller's stable array identity instead of copying every render.
     expect(list?.props.data).toBe(stableTracks);
+    // The rows bring the page padding themselves, so the list takes the page's back.
+    expect(list?.props.style).toMatchObject({ marginHorizontal: -layout.pagePadding });
     expect(list?.props).toMatchObject({
       initialNumToRender: 8,
       maxToRenderPerBatch: 8,
@@ -172,7 +163,7 @@ describe('SimilarPanel view', () => {
     expect(keyExtractor(duplicate, 0)).toBe('seed-a:7:0');
     expect(keyExtractor(duplicate, 1)).toBe('seed-a:7:1');
 
-    const renderItem = list?.props.renderItem as (info: { item: Track; index: number }) => React.ReactElement<ElementProps>;
+    const renderItem = list?.props.renderItem as (info: { item: Track; index: number }) => TestElement;
     const row = renderItem({ item: duplicate, index: 1 });
     expect(row.type).toBe('TrackRow');
     expect(row.props.track).toBe(duplicate);
@@ -237,7 +228,7 @@ describe('SimilarPanel query playback & error hygiene', () => {
         onOpenAlbum: vi.fn(),
         onOpenArtist: vi.fn(),
       });
-      const inner = (outer.type as (props: Record<string, unknown>) => React.ReactElement<ElementProps>)(
+      const inner = (outer.type as (props: Record<string, unknown>) => TestElement)(
         outer.props as Record<string, unknown>,
       );
       (inner.props.onPlay as (index: number) => void)(0);

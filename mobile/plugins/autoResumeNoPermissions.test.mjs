@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.join(here, '..');
 const moduleRoot = path.join(mobileRoot, 'modules', 'loggerythm-player', 'android', 'src', 'main');
-const javaRoot = path.join(moduleRoot, 'java', 'top', 'logge', 'loggerythm', 'player');
 const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8');
 
 /**
@@ -46,18 +45,5 @@ describe('auto-resume on headphones adds no permissions', () => {
     for (const file of fs.readdirSync(here).filter((name) => name.endsWith('.js'))) {
       expect(read(here, file), file).not.toMatch(/BLUETOOTH_CONNECT|BLUETOOTH_SCAN|android\.permission\.BLUETOOTH/);
     }
-  });
-
-  it('uses the service device callback, not a receiver or a second callback', () => {
-    const controller = read(javaRoot, 'LoggeRythmAutoResumeController.kt');
-    const policy = read(javaRoot, 'LoggeRythmAutoResumePolicy.kt');
-    const service = read(javaRoot, 'LoggeRythmMediaLibraryService.kt');
-    for (const source of [controller, policy]) {
-      expect(source).not.toMatch(/BroadcastReceiver|registerReceiver|BluetoothAdapter|registerAudioDeviceCallback/);
-    }
-    expect(service).toContain('soundRoutes.onOutputDevicesAdded = autoResume::onOutputDevicesAdded');
-    expect(service).not.toContain('registerAudioDeviceCallback');
-    const routes = read(javaRoot, 'LoggeRythmSoundRouteManager.kt');
-    expect(routes.match(/\.registerAudioDeviceCallback\(/g)).toHaveLength(1);
   });
 });

@@ -69,7 +69,8 @@ export class UnsupportedServerError extends Error {
 }
 
 export class ServerCompatibilityCheckError extends Error {
-  constructor(message: string) {
+  /** HTTP status of the failed check; 0 when no answer came, as in ApiError. */
+  constructor(message: string, readonly status: number) {
     super(message);
     this.name = 'ServerCompatibilityCheckError';
   }
@@ -142,6 +143,7 @@ export class ApiCompatibilityGate {
         controller.signal.aborted
           ? compatibilityMessages.checkTimedOut
           : compatibilityMessages.networkFailed,
+        0,
       );
     } finally {
       clearTimeout(timeout);
@@ -151,6 +153,7 @@ export class ApiCompatibilityGate {
       if (isRetryableStatus(response.status)) {
         throw new ServerCompatibilityCheckError(
           compatibilityMessages.serverUnavailable(response.status),
+          response.status,
         );
       }
       throw new UnsupportedServerError();

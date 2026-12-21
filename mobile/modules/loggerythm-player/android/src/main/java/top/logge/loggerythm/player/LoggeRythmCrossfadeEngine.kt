@@ -435,6 +435,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private val selfSeeks = LoggeRythmSelfSeekTracker()
   private val pendingFade = LoggeRythmPendingFade()
   private val duckMirror = LoggeRythmDuckMirror()
+  private val cuePoints = LoggeRythmRecentParses(parse = LoggeRythmTrackCuePoints::fromExtras)
   private var unexpectedDiscontinuity = false
   private var unexpectedDiscontinuityIsFailure = false
 
@@ -487,7 +488,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
           newPosition.mediaItem?.mediaId == t.targetMediaId &&
           !isSleepFading() -> {
           // A ended before the fade did (the mixer already muted B-from-0 at A's stream boundary)
-          beginHandoff(t, outgoingEnded = true)
+          guarded(t) { beginHandoff(t, outgoingEnded = true) }
           true
         }
         else -> false
@@ -611,6 +612,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private fun tick() {
     val t = transition
     if (t != null) {
+      // a dead mixer fires no entry, fade-end or step callback again: end under the real cause
+      if (t.stage != Stage.FINISHING) t.handoff.mixerFailure()?.let { return failTransition(t, it) }
       when {
         t.stage == Stage.FINISHING -> Unit // the cut runs on its own deadline
         isSleepFading() -> abortTransition("sleep-fade")
@@ -620,7 +623,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
           (primaryPlayer.playbackParameters != PlaybackParameters.DEFAULT || primaryPlayer.skipSilenceEnabled) ->
           // skip silence has no player event; the fade's speed-1 mapping no longer holds
           abortTransition("playback-parameters-changed")
-        else -> mirrorDucking(t)
+        else -> guarded(t) { mirrorDucking(t) }
       }
       return
     }
@@ -652,12 +655,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     val durationMs = primaryPlayer.duration
     if (durationMs == C.TIME_UNSET || durationMs <= 0L) return
 
-    val outgoingCues = LoggeRythmTrackCuePoints.fromExtras(
-      LoggeRythmPlayerRuntime.extrasFor(currentItem.mediaId),
-    )
-    val incomingCues = LoggeRythmTrackCuePoints.fromExtras(
-      LoggeRythmPlayerRuntime.extrasFor(nextItem.mediaId),
-    )
+    val outgoingCues = cuePoints[LoggeRythmPlayerRuntime.extrasFor(currentItem.mediaId)]
+    val incomingCues = cuePoints[LoggeRythmPlayerRuntime.extrasFor(nextItem.mediaId)]
     val plan = LoggeRythmCrossfadePlanner.plan(
       config = config,
       outgoingDurationMs = durationMs,
@@ -789,8 +788,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
         startAtMediaUs = plan.startAtMs * 1_000L,
         outgoingEndMediaUs = durationMs * 1_000L,
         fadeMs = plan.fadeDurationMs,
-        onEntryFrame = { post(gen) { transition?.let(::onEntryReached) } },
-        onFadeEnd = { post(gen) { transition?.let { beginHandoff(it, outgoingEnded = false) } } },
+        onEntryFrame = { post(gen) { transition?.let { guarded(it) { onEntryReached(it) } } } },
+        onFadeEnd = { post(gen) { transition?.let { guarded(it) { beginHandoff(it, outgoingEnded = false) } } } },
       )
     } catch (failed: LoggeRythmMixerFailedException) {
       handoff.abort(LoggeRythmSmartHandoff.AbortKind.JUMP)
@@ -881,28 +880,52 @@ internal class LoggeRythmDualPlayerCrossfadeController(
    * and scheduled in separate lock sections, so a frame the mixer already passed fires at once.
    */
   private fun scheduleStep(t: Transition, block: () -> Unit) {
-    mixerGuarded(t) {
+    guarded(t) {
       val frame = mixerCore.nextMixerFrame() + t.handoff.sampleRate.toLong() * STEP_MS / 1000L
-      mixerCore.scheduleCallbackAtOrAfter(frame) { post(t.generation) { block() } }
+      mixerCore.scheduleCallbackAtOrAfter(frame) { post(t.generation) { guarded(t) { block() } } }
     }
   }
 
-  /** A failed mixer (internal invariant) ends the transition with a recorded cut, never a crash. */
-  private inline fun mixerGuarded(t: Transition, block: () -> Unit) {
+  /**
+   * Every step of a transition goes through here: a failed mixer (internal invariant) ends it with
+   * `smart-mixer-failed`, any other runtime error with `smart-step-error` (logged with its stack).
+   * Both are recorded, and the sound moves to the primary: playback always continues.
+   */
+  private inline fun guarded(t: Transition, block: () -> Unit) {
     try {
       block()
     } catch (failed: LoggeRythmMixerFailedException) {
-      if (t.stage == Stage.FINISHING) {
-        endWithForcedCut(t, "mixer-failed")
-      } else {
-        failTransition(t, t.handoff.failExternally("smart-mixer-failed", failed.message ?: "mixer failed"))
-      }
+      onStepError(t, "smart-mixer-failed", failed)
+    } catch (error: RuntimeException) {
+      onStepError(t, "smart-step-error", error)
     }
+  }
+
+  private fun onStepError(t: Transition, code: String, error: RuntimeException) {
+    val mixerFailed = code == "smart-mixer-failed"
+    Log.e(TAG, "Smart crossfade ${t.sourceMediaId} -> ${t.targetMediaId} [$code] in ${t.stage}: ${error.message}", error)
+    if (transition !== t) {
+      if (mixerFailed) return // the transition had ended and was recorded; the mixer reports its own death
+      // an error after the transition ended is a bug in this controller: never hide it
+      throw IllegalStateException("Smart transition hit $code after it ended", error)
+    }
+    if (t.stage == Stage.FINISHING) {
+      endWithForcedCut(t, if (mixerFailed) "mixer-failed" else "step-error")
+      return
+    }
+    failTransition(
+      t,
+      t.handoff.failExternally(
+        code,
+        error.message ?: error.javaClass.name,
+        "error" to error.javaClass.simpleName.take(80).takeUnless { mixerFailed },
+      ),
+    )
   }
 
   private fun onStep(t: Transition) {
     if (t.stage != Stage.HANDOFF) return
-    mixerGuarded(t) { handleStep(t, t.handoff.step()) }
+    guarded(t) { handleStep(t, t.handoff.step()) }
   }
 
   private fun handleStep(t: Transition, step: LoggeRythmSmartHandoff.Step) {
@@ -929,12 +952,12 @@ internal class LoggeRythmDualPlayerCrossfadeController(
             return@execute
           }
           post(t.generation) {
-            if (t.stage == Stage.HANDOFF) mixerGuarded(t) { handleStep(t, t.handoff.onMeasured(snapshot, result)) }
+            if (t.stage == Stage.HANDOFF) guarded(t) { handleStep(t, t.handoff.onMeasured(snapshot, result)) }
           }
         }
       }
       is LoggeRythmSmartHandoff.Step.Splicing ->
-        mixerGuarded(t) { mixerCore.scheduleCallbackAtOrAfter(step.endFrame) { post(t.generation) { onStep(t) } } }
+        guarded(t) { mixerCore.scheduleCallbackAtOrAfter(step.endFrame) { post(t.generation) { guarded(t) { onStep(t) } } } }
       is LoggeRythmSmartHandoff.Step.Done -> finishTransition(t, step.detail)
       is LoggeRythmSmartHandoff.Step.Failed -> failTransition(t, step.failure)
     }
@@ -943,7 +966,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
   private fun onDeadline(t: Transition) {
     if (transition !== t) return
     when (t.stage) {
-      Stage.HANDOFF -> failTransition(t, t.handoff.timeoutFailure())
+      Stage.HANDOFF -> failTransition(t, t.handoff.mixerFailure() ?: t.handoff.timeoutFailure())
       Stage.FINISHING -> endWithForcedCut(t, "cut-timeout")
       Stage.FADING -> Unit
     }
@@ -976,7 +999,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
     t.deadline?.let(mainHandler::removeCallbacks)
     t.stage = Stage.FINISHING
     t.deadline = Runnable { onDeadline(t) }.also { mainHandler.postDelayed(it, CUT_TIMEOUT_MS) }
-    handleCut(t, t.handoff.fallbackCut { post(t.generation) { onCutEnd(t) } })
+    guarded(t) { handleCut(t, t.handoff.fallbackCut { post(t.generation) { guarded(t) { onCutEnd(t) } } }) }
   }
 
   private fun handleCut(t: Transition, cut: LoggeRythmSmartHandoff.Cut) {
@@ -992,7 +1015,7 @@ internal class LoggeRythmDualPlayerCrossfadeController(
 
   private fun pollCut(t: Transition) {
     if (transition !== t || t.stage != Stage.FINISHING) return
-    handleCut(t, t.handoff.cutStep { post(t.generation) { onCutEnd(t) } })
+    handleCut(t, t.handoff.cutStep { post(t.generation) { guarded(t) { onCutEnd(t) } } })
   }
 
   private fun endWithForcedCut(t: Transition, why: String) {
@@ -1061,7 +1084,8 @@ internal class LoggeRythmDualPlayerCrossfadeController(
       record(
         t.sourceMediaId,
         t.targetMediaId,
-        LoggeRythmSmartHandoff.Failure("smart-aborted-$reason", "the transition ended because of $reason", t.handoff.summary()),
+        t.handoff.mixerFailure("abort_reason" to reason)
+          ?: LoggeRythmSmartHandoff.Failure("smart-aborted-$reason", "the transition ended because of $reason", t.handoff.summary()),
         stage,
       )
       failedTransition = t.sourceMediaId to t.targetMediaId
@@ -1135,7 +1159,12 @@ internal class LoggeRythmDualPlayerCrossfadeController(
         endWithForcedCut(t, "deck-error")
         return
       }
-      failTransition(t, t.handoff.failExternally(code, error.message ?: error.errorCodeName, *extra.toList().toTypedArray()))
+      val details = extra.toList().toTypedArray()
+      failTransition(
+        t,
+        t.handoff.mixerFailure(*details)
+          ?: t.handoff.failExternally(code, error.message ?: error.errorCodeName, *details),
+      )
       return
     }
     val source = primaryPlayer.currentMediaItem?.mediaId

@@ -8,10 +8,10 @@ export interface ProfileUpdateOperations {
 }
 
 /**
- * Persist an account edit while retaining the server's user-id-bound session.
- * The backend does not rotate its cookie for name/email/password changes, so
- * Android refreshes the authenticated identity and rejects any identity drift
- * instead of signing in again or silently moving account-scoped state.
+ * Persist an account edit while the user stays signed in. A new password ends every session on the
+ * server; its answer carries a new cookie for this app, which `updateMe` has taken over before it
+ * resolves (name and email changes keep the current one). The refresh then proves that session and
+ * rejects any identity drift instead of silently moving account-scoped state.
  */
 export async function persistProfileUpdate(
   patch: MeUpdateRequest,

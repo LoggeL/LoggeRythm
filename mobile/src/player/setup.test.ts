@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   clear: vi.fn(),
   cancelSleepTimer: vi.fn(),
   clearCache: vi.fn(),
+  keepSessionCredential: vi.fn(),
+  stopSessionCredential: vi.fn(),
 }));
 
 vi.mock('./player', () => ({
@@ -38,6 +40,10 @@ vi.mock('./controller', () => ({
   restoreControllerStateFromNativeQueue: mocks.restoreControllerStateFromNativeQueue,
 }));
 
+vi.mock('./sessionCredential', () => ({
+  keepPlayerSessionCredentialCurrent: mocks.keepSessionCredential,
+}));
+
 const ORIGIN = 'https://loggerythm.logge.top';
 const ACCOUNT_SCOPE = `${ORIGIN}::user:7`;
 const OTHER_ACCOUNT_SCOPE = `${ORIGIN}::user:8`;
@@ -62,10 +68,35 @@ describe('account-bound native player readiness', () => {
     vi.clearAllMocks();
     mocks.setupPlayer.mockReset().mockResolvedValue(undefined);
     mocks.clearPersistedQueue.mockReset().mockResolvedValue(undefined);
+    mocks.keepSessionCredential.mockReset().mockReturnValue({
+      stop: mocks.stopSessionCredential,
+      firstHandOver: Promise.resolve(),
+    });
     mocks.setCommands.mockReset().mockResolvedValue(undefined);
     mocks.installPlaybackListeners.mockReset();
     mocks.resetControllerState.mockReset();
     mocks.restoreControllerStateFromNativeQueue.mockReset();
+  });
+
+  it('hands the current session to the player after setup, before the queue, until cleanup', async () => {
+    const handedOver = deferred<void>();
+    mocks.keepSessionCredential.mockReturnValue({
+      stop: mocks.stopSessionCredential,
+      firstHandOver: handedOver.promise,
+    });
+    const player = await freshSetupModule();
+    const started = player.ensurePlayer(ACCOUNT_SCOPE);
+    await vi.waitFor(() => expect(mocks.keepSessionCredential).toHaveBeenCalledOnce());
+    expect(mocks.setupPlayer).toHaveBeenCalledOnce();
+    expect(mocks.restoreControllerStateFromNativeQueue).not.toHaveBeenCalled();
+
+    handedOver.resolve();
+    await started;
+    expect(mocks.restoreControllerStateFromNativeQueue).toHaveBeenCalledOnce();
+    expect(mocks.stopSessionCredential).not.toHaveBeenCalled();
+
+    await player.clearPlayerSession();
+    expect(mocks.stopSessionCredential).toHaveBeenCalledOnce();
   });
 
   it('strictly converts a canonical query scope to the minimal native binding', async () => {
@@ -176,9 +207,11 @@ describe('account-bound native player readiness', () => {
       .mockResolvedValueOnce(undefined);
     const player = await freshSetupModule();
 
-    await expect(player.ensurePlayer(ACCOUNT_SCOPE)).rejects.toThrow(
-      'Native audio player initialization failed',
-    );
+    // The message shown stays generic; the cause is kept for the diagnostics record.
+    await expect(player.ensurePlayer(ACCOUNT_SCOPE)).rejects.toMatchObject({
+      message: 'Native audio player initialization failed',
+      cause: expect.objectContaining({ message: `native details must stay private: ${ACCOUNT_SCOPE}` }),
+    });
     await expect(player.ensurePlayer(OTHER_ACCOUNT_SCOPE)).rejects.toThrow(
       'Player session is unavailable',
     );

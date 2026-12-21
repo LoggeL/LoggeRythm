@@ -64,6 +64,13 @@ describe('QueueRow', () => {
     expect(queryByTestId(row(), 'queue-row-a-recommendation')).toBeNull();
   });
 
+  it('keeps the state marker on the subtitle line instead of giving it a third one', () => {
+    const details = byTestId(row(), 'queue-row-a-details');
+    expect(flatStyle(details.props.style).flexDirection).toBe('row');
+    expect(flatStyle(byTestId(details, 'queue-row-a-subtitle').props.style).flexShrink).toBe(1);
+    expect(queryByTestId(details, 'queue-row-a-state')).not.toBeNull();
+  });
+
   it('opens the track actions on a long press of the track body while a tap still skips', () => {
     const onSkip = vi.fn();
     const onTrackActions = vi.fn();

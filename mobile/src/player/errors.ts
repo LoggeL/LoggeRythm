@@ -137,7 +137,7 @@ function recordShownError(
   // `now >= last`: a device clock set backwards must not mute the record.
   if (last !== undefined && now >= last && now - last < SHOWN_ERROR_RECORD_INTERVAL_MS) return;
   recordedAt.set(key, now);
-  recordBackgroundNote(BACKGROUND_FAILURE_CODES.playerErrorShown, {
+  void recordBackgroundNote(BACKGROUND_FAILURE_CODES.playerErrorShown, {
     shown_code: boundedDiagnosticText(code),
     headline: boundedDiagnosticText(safeHeadline),
     error_class: boundedDiagnosticText(errorClass),

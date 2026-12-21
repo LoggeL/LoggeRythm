@@ -39,6 +39,7 @@ import {
 } from './navigation/rootNavigation';
 import {
   AccountAppSettingsRoute,
+  AdministrationRoute,
   DevicesStorageSettingsRoute,
   InsightsRoute,
   ListeningHistoryRoute,
@@ -408,6 +409,11 @@ export default function RootNavigator() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
     [localeRevision],
   );
+  const administrationScreenOptions = useMemo<NativeStackNavigationOptions>(
+    () => ({ title: strings.admin.title }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- localized title tracks localeRevision
+    [localeRevision],
+  );
   // Insights is not the profile: no "Profil" title, no sign-out button.
   const insightsScreenOptions = useMemo<NativeStackNavigationOptions>(
     () => ({ title: strings.navigation.insights }),
@@ -464,6 +470,11 @@ export default function RootNavigator() {
                 name="AccountAppSettings"
                 component={AccountAppSettingsRoute}
                 options={accountAppSettingsScreenOptions}
+              />
+              <RootStack.Screen
+                name="Administration"
+                component={AdministrationRoute}
+                options={administrationScreenOptions}
               />
               <RootStack.Screen
                 name="Insights"

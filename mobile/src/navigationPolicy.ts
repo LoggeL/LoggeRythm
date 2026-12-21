@@ -3,6 +3,7 @@ export const TRANSIENT_ROOT_ROUTE_NAMES = [
   'PlaybackSettings',
   'DevicesStorageSettings',
   'AccountAppSettings',
+  'Administration',
   'Insights',
   'ListeningHistory',
   'NowPlaying',

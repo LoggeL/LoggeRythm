@@ -8,6 +8,7 @@ import {
   findHomeMix,
   formatRadarReason,
   formatRadarReleaseDate,
+  formatRadarUpdatedAt,
   greetingKeyForHour,
   homeDisplayName,
   homeMixRoute,
@@ -394,5 +395,12 @@ describe('radarMissingNames', () => {
   it('names up to three artists and counts the rest', () => {
     expect(radarMissingNames(['A', 'B'])).toBe('A, B');
     expect(radarMissingNames(['A', 'B', 'C', 'D', 'E'])).toBe('A, B, C +2');
+  });
+});
+
+describe('formatRadarUpdatedAt', () => {
+  it('names day and time without year or seconds, and rejects a broken date', () => {
+    expect(formatRadarUpdatedAt('2026-12-21T13:05:42Z', 'de', 'Europe/Berlin')).toBe('21.12., 14:05');
+    expect(() => formatRadarUpdatedAt('soon', 'de')).toThrow('"soon" is not a date');
   });
 });

@@ -2,7 +2,7 @@
   "expo": {
     "name": "LoggeRythm",
     "slug": "loggerythm",
-    "version": "1.0.66",
+    "version": "1.0.67",
     "orientation": "default",
     "scheme": "loggerythm",
     "icon": "./assets/icon.png",
@@ -62,6 +62,7 @@
       ],
       "./plugins/withSplashScreenApiLevels",
       "./plugins/withNotificationIcon",
+      "./plugins/withAndroidDialogTheme",
       "./plugins/withReleaseSigning",
       "./plugins/withNoBackup",
       [

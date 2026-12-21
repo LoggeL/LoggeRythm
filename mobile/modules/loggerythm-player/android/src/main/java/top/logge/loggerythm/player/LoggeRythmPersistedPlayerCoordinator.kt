@@ -712,6 +712,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
   private val onFavoriteStateChanged: () -> Unit = {},
   private val onFavoriteSyncFailed: () -> Unit = {},
   private val onSessionLost: (String, Throwable) -> Unit = { _, _ -> },
+  private val onJournalFailed: (String, Throwable) -> Unit = { _, _ -> },
   private val applyLoudnessForMediaId: ((mediaId: String?, isSleepFading: Boolean) -> Float)? = null,
   private val onSleepFadeStarted: (() -> Unit)? = null,
 ) : LoggeRythmPersistedServiceControl {
@@ -888,7 +889,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             }
           },
           onFailure = {
-            failSetup(ticket, it) { failed ->
+            failSetup(ticket, "account-switch", it) { failed ->
               boundaryGate.finishExact(failed, restored = false)
             }
           },
@@ -909,7 +910,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             }
           },
           onFailure = { error ->
-            failSetup(ticket, error) { failed ->
+            failSetup(ticket, "bind-load", error) { failed ->
               boundaryGate.finishExact(failed, restored = false)
             }
           },
@@ -982,13 +983,14 @@ internal class LoggeRythmPersistedPlayerCoordinator(
                     }
                   }
                 } catch (error: Exception) {
-                  failSetup(ticket, error) { failed ->
+                  failSetup(ticket, "restore-apply", error) { failed ->
                     boundaryGate.finishService(failed.map { false }, failed)
                   }
                 }
               }
               LoggeRythmEncryptedLoadOutcome.Absent,
-              LoggeRythmEncryptedLoadOutcome.DiscardedInvalid -> {
+              is LoggeRythmEncryptedLoadOutcome.DiscardedInvalid -> {
+                reportDiscardedState("restore-load", outcome)
                 clearEncryptedAndCache(bootstrap) { cleared ->
                   if (!generation.isCurrent(ticket) || closed) return@clearEncryptedAndCache
                   val requestedBinding = boundaryGate.deferredServiceBinding()
@@ -1005,7 +1007,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             }
           },
           onFailure = { error ->
-            failSetup(ticket, error) { failed ->
+            failSetup(ticket, "restore-load", error) { failed ->
               boundaryGate.finishService(failed.map { false }, failed)
             }
           },
@@ -1082,6 +1084,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       }
       is PlayerCommand.AddQueueItems,
       is PlayerCommand.MoveQueueItem,
+      is PlayerCommand.ReorderUpcomingItems,
       is PlayerCommand.RemoveQueueItems,
       is PlayerCommand.ReplaceQueueItem -> {
         normalizeAuxiliaryForTimeline()
@@ -1821,18 +1824,19 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           markReady(ticket) { marked -> callback(marked, true) }
           if (normalizedExpiredSleep) requestSave(immediate = true)
         } catch (error: Exception) {
-          failSetup(ticket, error) { failed -> callback(failed, false) }
+          failSetup(ticket, "bind-apply", error) { failed -> callback(failed, false) }
         }
       }
       LoggeRythmEncryptedLoadOutcome.Absent,
-      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid -> {
+      is LoggeRythmEncryptedLoadOutcome.DiscardedInvalid -> {
+        reportDiscardedState("bind-load", outcome)
         sharedCacheClear.clear { cacheResult ->
           mainHandler.post {
             if (!generation.isCurrent(ticket) || closed) return@post
             cacheResult.fold(
               onSuccess = { cleared ->
                 if (!cleared.verified) {
-                  failSetup(ticket, operationError("player-cache-clear-unverified")) { failed ->
+                  failSetup(ticket, "bind-cache-clear", operationError("player-cache-clear-unverified")) { failed ->
                     callback(failed, false)
                   }
                 } else {
@@ -1840,7 +1844,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
                 }
               },
               onFailure = {
-                failSetup(ticket, it) { failed -> callback(failed, false) }
+                failSetup(ticket, "bind-cache-clear", it) { failed -> callback(failed, false) }
               },
             )
           }
@@ -1866,7 +1870,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             playbackJournalUnsafeDurableWrite = false
             markReady(ticket, callback)
           },
-          onFailure = { failSetup(ticket, it, callback) },
+          onFailure = { failSetup(ticket, "baseline-save", it, callback) },
         )
       }
     }
@@ -1887,7 +1891,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       cleared.fold(
         onSuccess = { createServiceEmptyBaseline(ticket, requestedBinding) },
         onFailure = { error ->
-          failSetup(ticket, error) { failed ->
+          failSetup(ticket, "restore-discard", error) { failed ->
             boundaryGate.finishService(failed.map { false }, failed)
           }
         },
@@ -1907,7 +1911,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       contextShuffle = LoggeRythmPersistedContextShuffle(false, emptyList())
       sleep = null
     } catch (error: Exception) {
-      failSetup(ticket, error) { failed ->
+      failSetup(ticket, "restore-baseline", error) { failed ->
         boundaryGate.finishService(failed.map { false }, failed)
       }
       return
@@ -2229,12 +2233,20 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     playbackJournalUnsafeDurableWrite = false
   }
 
+  /** The stored queue was deleted as unusable: the listener sees an empty player, so say why. */
+  private fun reportDiscardedState(stage: String, outcome: LoggeRythmEncryptedLoadOutcome) {
+    if (outcome !is LoggeRythmEncryptedLoadOutcome.DiscardedInvalid) return
+    onSessionLost("$stage-discarded", LoggeRythmPersistedStateException(outcome.reason))
+  }
+
   private fun failSetup(
     ticket: Long,
+    stage: String,
     cause: Throwable,
     callback: (Result<Unit>) -> Unit,
   ) {
     if (!generation.isCurrent(ticket) || closed) return
+    onSessionLost(stage, cause)
     val failure = when (cause) {
       is LoggeRythmPersistedPlayerException -> cause
       is LoggeRythmPersistedStateException -> operationError(cause.code)
@@ -2537,6 +2549,16 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     )
   }
 
+  /**
+   * Reports an event that did not reach the encrypted journal. A cancelled operation is no loss of
+   * its own: the account boundary, close or failed save that cancelled it already said so.
+   */
+  private fun reportJournalFailure(operationTicket: Long, stage: String, result: Result<Unit>) {
+    val error = result.exceptionOrNull() ?: return
+    if (!playbackJournalOperationGeneration.isCurrent(operationTicket) || !isReady()) return
+    onJournalFailed(stage, error)
+  }
+
   private fun prunePlaybackJournal(
     operationTicket: Long,
     callback: (Result<Unit>) -> Unit,
@@ -2561,7 +2583,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     val now = nowEpochMs()
     val wakeAt = try {
       playbackEventJournal.nextWakeAtMs(now)
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+      onJournalFailed("wake", error)
       return
     } ?: run {
       playbackJournalScheduler.cancel()
@@ -2580,6 +2603,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
       localDelay
     }
     runCatching { playbackJournalScheduler.schedule(persistentDelay) }
+      .onFailure { onJournalFailed("schedule", it) } // the handler wake below still runs
     if (workerRunning) return
     mainHandler.postDelayed(playbackJournalWakeRunnable, localDelay)
   }
@@ -2589,7 +2613,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     val now = nowEpochMs()
     val wakeAt = try {
       playbackEventJournal.nextWakeAtMs(now)
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+      onJournalFailed("wake", error)
       return
     } ?: return
     if (wakeAt > now) {
@@ -2599,6 +2624,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
     enqueuePlaybackJournalOperation(
       start = { operationTicket ->
         prunePlaybackJournal(operationTicket) { result ->
+          reportJournalFailure(operationTicket, "prune", result)
           if (result.isSuccess) {
             val afterPrune = playbackEventJournal.nextWakeAtMs(nowEpochMs())
             if (afterPrune != null && afterPrune <= nowEpochMs()) {
@@ -2766,8 +2792,9 @@ internal class LoggeRythmPersistedPlayerCoordinator(
         LoggeRythmAutoRadioPreference.isEnabled(appContext),
         player.repeatMode,
       )
-    } catch (_: Exception) {
-      false
+    } catch (error: Exception) {
+      onJournalFailed("radio-eligibility", error)
+      return
     }
     if (!eligible) return
 
@@ -2790,7 +2817,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             queueGeneration = queueGeneration,
             nowMs = nowEpochMs(),
           )
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+          onJournalFailed("radio-preview", error)
           schedulePlaybackJournalWake()
           finishPlaybackJournalOperation(operationTicket)
           return@enqueuePlaybackJournalOperation
@@ -2800,6 +2828,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           radioMutation,
           lastPlayMediaId,
         ) { result ->
+          reportJournalFailure(operationTicket, "radio-save", result)
           if (result.isSuccess && retainedRadioTransition(radioMutation, radioContext)) {
             radioDedupeMediaIds += activeMediaId
           }
@@ -2858,7 +2887,8 @@ internal class LoggeRythmPersistedPlayerCoordinator(
             radioContext = radioContext,
             nowMs = nowEpochMs(),
           )
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+          onJournalFailed("transition-preview", error)
           schedulePlaybackJournalWake()
           finishPlaybackJournalOperation(operationTicket)
           return@enqueuePlaybackJournalOperation
@@ -2869,6 +2899,7 @@ internal class LoggeRythmPersistedPlayerCoordinator(
           transitionMutation,
           candidateLastPlayMediaId,
         ) { result ->
+          reportJournalFailure(operationTicket, "transition-save", result)
           if (
             result.isSuccess &&
             radioContext != null &&

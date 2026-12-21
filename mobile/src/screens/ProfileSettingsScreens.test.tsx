@@ -1,12 +1,14 @@
-import type React from 'react';
+import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProfileSettingsTvFocusEffect } from '../components/profile/ProfileChrome';
+import { mount } from '../test/mount';
+import { byTestId, byType, elements, queryByTestId, textContent } from '../test/render';
 import AccountAppSettingsScreen from './AccountAppSettingsScreen';
+import AdministrationScreen from './AdministrationScreen';
 import DevicesStorageSettingsScreen from './DevicesStorageSettingsScreen';
 import PlaybackSettingsScreen from './PlaybackSettingsScreen';
 
 const mocks = vi.hoisted(() => ({
-  useState: vi.fn(),
   isFocused: true,
   useAuth: vi.fn(),
   useQueryClient: vi.fn(),
@@ -24,15 +26,11 @@ const mocks = vi.hoisted(() => ({
   useTvFocusReturn: vi.fn(),
 }));
 
-vi.mock('react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react')>();
-  return { ...actual, default: actual, useState: mocks.useState };
-});
-
 vi.mock('@react-navigation/native', () => ({
   useIsFocused: () => mocks.isFocused,
 }));
 
+vi.mock('../components/KeyboardSpacer', () => ({ KeyboardSpacer: 'KeyboardSpacer' }));
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
   Modal: 'Modal',
@@ -65,6 +63,7 @@ vi.mock('../components/profile/ProfileSections', () => ({
   ProfileAccountDetailsCard: 'ProfileAccountDetailsCard',
   ProfileEditForm: 'ProfileEditForm',
 }));
+vi.mock('../components/profile/AdminHubPanel', () => ({ default: 'AdminHubPanel' }));
 vi.mock('../components/profile/AutoplayPanel', () => ({ default: 'AutoplayPanel' }));
 vi.mock('../components/profile/AutoResumeHeadphonesPanel', () => ({ default: 'AutoResumeHeadphonesPanel' }));
 vi.mock('../components/hidden/HiddenItemsPanel', () => ({ default: 'HiddenItemsPanel' }));
@@ -91,7 +90,11 @@ vi.mock('../data', () => ({
 }));
 vi.mock('../localization', () => ({
   strings: {
+    admin: { adminsOnly: 'Admins only' },
+    common: { showAll: 'Show all' },
     profile: {
+      accountSection: 'Account',
+      appSection: 'App',
       dangerTitle: 'Danger zone',
       deleteAccount: 'Delete account',
       deleteTitle: 'Permanently delete account?',
@@ -118,34 +121,14 @@ function expandTree(node: React.ReactNode): React.ReactElement<ElementProps>[] {
   return [element, ...expandTree(element.props.children)];
 }
 
-function byTestId(node: React.ReactNode, testID: string): React.ReactElement<ElementProps> {
-  const found = expandTree(node).find(
-    (element) => element.props.testID === testID && typeof element.type !== 'function',
-  );
-  if (found === undefined) throw new Error(`No host element has testID ${testID}`);
-  return found;
-}
-
-function textContent(node: React.ReactNode): string {
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(textContent).join('');
-  if (node === null || typeof node !== 'object' || !('props' in node)) return '';
-  return textContent((node as React.ReactElement<ElementProps>).props.children);
-}
-
-function renderAccountApp(confirming: boolean, deleting: boolean, error: string | null) {
-  const setConfirming = vi.fn();
-  const setDeleting = vi.fn();
-  const setError = vi.fn();
-  mocks.useState
-    .mockReturnValueOnce([confirming, setConfirming])
-    .mockReturnValueOnce([deleting, setDeleting])
-    .mockReturnValueOnce([error, setError]);
+function openAccountApp() {
+  const screen = mount(<AccountAppSettingsScreen />);
   return {
-    tree: AccountAppSettingsScreen(),
-    setConfirming,
-    setDeleting,
-    setError,
+    screen,
+    press: (testID: string) => (byTestId(screen.tree, testID).props.onPress as () => void)(),
+    sheet: () => byType(screen.tree, 'BottomSheet')[0].props,
+    card: () => byType(screen.tree, 'ProfileAccountDetailsCard')[0].props,
+    editForm: () => byType(screen.tree, 'ProfileEditForm')[0],
   };
 }
 
@@ -198,66 +181,96 @@ describe('thematic profile settings screens', () => {
     expect(nodes.some((el) => el.props.testID === 'profile-bottom-safe-spacer')).toBe(true);
   });
 
-  it('mounts ProfileAccountDetailsCard, ProfileEditForm, Privacy, LanguageSelector, AndroidUpdateCard, and Danger Zone on AccountAppSettingsScreen', async () => {
-    const { tree } = renderAccountApp(false, false, null);
-    const nodes = expandTree(tree);
+  it('groups AccountAppSettingsScreen into account and app, with the danger zone last', () => {
+    const { tree } = openAccountApp().screen;
+    const nodes = elements(tree);
     expect(nodes.some((el) => el.props.testID === 'profile-account-app-screen')).toBe(true);
     const accountDetails = nodes.find((el) => el.type === 'ProfileAccountDetailsCard');
     expect(accountDetails?.props.serverOrigin).toBe('https://music.example.test');
-    expect(nodes.some((el) => el.type === 'ProfileEditForm')).toBe(true);
-    expect(nodes.some((el) => el.type === 'LanguageSelector')).toBe(true);
-    expect(nodes.some((el) => el.type === 'AndroidUpdateCard')).toBe(true);
-    expect(nodes.some((el) => el.type === 'PrivacySettingsPanel')).toBe(true);
+    const sectionTypes = (testID: string) => elements(byTestId(tree, testID))
+      .map((el) => el.type)
+      .filter((type) => typeof type === 'string' && /Card|Section$|Panel|Selector/.test(type));
+    expect(sectionTypes('profile-section-account')).toEqual([
+      'ProfileAccountDetailsCard', 'PasskeysSection', 'GoogleLinkSection',
+    ]);
+    expect(sectionTypes('profile-section-app')).toEqual([
+      'PrivacySettingsPanel', 'ReleaseNotificationsPanel', 'LanguageSelector', 'AndroidUpdateCard',
+    ]);
     const googleLink = nodes.find((el) => el.type === 'GoogleLinkSection');
     expect(googleLink?.props.apiBase).toBe('https://music.example.test');
     expect(byTestId(tree, 'profile-danger')).toBeDefined();
     expect(nodes.some((el) => el.props.testID === 'profile-bottom-safe-spacer')).toBe(true);
+    // The edit form's last field has to stay above the keyboard.
+    expect(nodes.some((el) => el.type === 'KeyboardSpacer')).toBe(true);
+  });
 
-    const editForm = nodes.find((el) => el.type === 'ProfileEditForm');
-    await (editForm?.props.onSave as (patch: { display_name: string }) => Promise<void>)({
+  it('folds the edit form away behind the account card and keeps it mounted across a save', async () => {
+    const { screen, card, editForm } = openAccountApp();
+    expect(editForm()).toBeUndefined();
+    (card().onEdit as () => void)();
+    expect(card().onEdit).toBeUndefined();
+    const form = editForm();
+    // a key on the account data would remount the form and lose its confirmation
+    expect(form.key).toBeNull();
+    await (form.props.onSave as (patch: { display_name: string }) => Promise<void>)({
       display_name: 'Updated Name',
     });
     expect(mocks.persistProfileUpdate).toHaveBeenCalledOnce();
+    await screen.settle();
+    expect(editForm()).toBeDefined();
+    (editForm().props.onClose as () => void)();
+    expect(editForm()).toBeUndefined();
   });
 
-  it('preserves the full account deletion confirmation, error recovery and pending dismissal lock', async () => {
-    const opening = renderAccountApp(false, false, null);
-    expect(expandTree(opening.tree).find((el) => el.type === 'BottomSheet')?.props.visible).toBe(false);
-    (byTestId(opening.tree, 'profile-delete').props.onPress as () => void)();
-    expect(opening.setError).toHaveBeenCalledExactlyOnceWith(null);
-    expect(opening.setConfirming).toHaveBeenCalledExactlyOnceWith(true);
-    expect(mocks.deleteAccount).not.toHaveBeenCalled();
+  it('shows the administration hub to administrators and says why it is empty for everyone else', () => {
+    const denied = expandTree(AdministrationScreen());
+    expect(denied.some((el) => el.type === 'AdminHubPanel')).toBe(false);
+    expect(denied.some((el) => el.props.testID === 'profile-admin-denied')).toBe(true);
 
-    mocks.useState.mockReset();
-    const cancelling = renderAccountApp(true, false, 'old error');
-    (byTestId(cancelling.tree, 'profile-delete-cancel').props.onPress as () => void)();
-    expect(cancelling.setError).toHaveBeenCalledExactlyOnceWith(null);
-    expect(cancelling.setConfirming).toHaveBeenCalledExactlyOnceWith(false);
-
-    mocks.useState.mockReset();
-    mocks.deleteAccount.mockRejectedValueOnce(new Error('last admin policy'));
-    const failing = renderAccountApp(true, false, null);
-    (byTestId(failing.tree, 'profile-delete-confirm').props.onPress as () => void)();
-    await vi.waitFor(() => {
-      expect(failing.setError).toHaveBeenCalledWith('Delete failed');
+    const auth = mocks.useAuth();
+    mocks.useAuth.mockReturnValue({ ...auth, user: { ...auth.user, is_admin: true } });
+    const nodes = expandTree(AdministrationScreen());
+    expect(nodes.some((el) => el.props.testID === 'profile-admin-screen')).toBe(true);
+    expect(nodes.find((el) => el.type === 'AdminHubPanel')?.props).toEqual({
+      scope: 'https://music.example.test#7',
+      apiBase: 'https://music.example.test',
+      currentUserId: 7,
     });
-    expect(failing.setDeleting.mock.calls).toEqual([[true], [false]]);
-    expect(failing.setConfirming).not.toHaveBeenCalled();
+  });
 
-    mocks.useState.mockReset();
-    const failed = renderAccountApp(true, false, 'Delete failed');
-    const errorNode = byTestId(failed.tree, 'profile-delete-error');
-    expect(errorNode.props.accessibilityRole).toBe('alert');
-    expect(errorNode.props.accessibilityLiveRegion).toBe('assertive');
-    expect(textContent(errorNode)).toBe('Delete failed');
+  it('asks before deleting the account, and Cancel deletes nothing', () => {
+    const { press, sheet } = openAccountApp();
+    expect(sheet().visible).toBe(false);
+    press('profile-delete');
+    expect(sheet().visible).toBe(true);
+    press('profile-delete-cancel');
+    expect(sheet().visible).toBe(false);
+    expect(mocks.deleteAccount).not.toHaveBeenCalled();
+  });
 
-    mocks.useState.mockReset();
-    const pending = renderAccountApp(true, true, null);
-    expect(byTestId(pending.tree, 'profile-delete-confirm').props.disabled).toBe(true);
-    expect(byTestId(pending.tree, 'profile-delete-cancel').props.disabled).toBe(true);
-    const modal = expandTree(pending.tree).find((el) => el.type === 'BottomSheet');
-    (modal?.props.onClose as () => void)();
-    expect(pending.setConfirming).not.toHaveBeenCalled();
+  it('keeps the confirmation open while deleting and shows a failure there', async () => {
+    let fail!: (error: Error) => void;
+    mocks.deleteAccount.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const { screen, press, sheet } = openAccountApp();
+    press('profile-delete');
+    press('profile-delete-confirm');
+    expect(byTestId(screen.tree, 'profile-delete-confirm').props.disabled).toBe(true);
+    expect(byTestId(screen.tree, 'profile-delete-cancel').props.disabled).toBe(true);
+    (sheet().onClose as () => void)();
+    expect(sheet().visible).toBe(true);
+
+    fail(new Error('last admin policy'));
+    await screen.settle();
+    const error = byTestId(screen.tree, 'profile-delete-error');
+    expect(error.props.accessibilityRole).toBe('alert');
+    expect(error.props.accessibilityLiveRegion).toBe('assertive');
+    expect(textContent(error)).toEqual(['Delete failed']);
+    expect(byTestId(screen.tree, 'profile-delete-confirm').props.disabled).toBe(false);
+
+    // The old failure is gone when the question is asked again.
+    press('profile-delete-cancel');
+    press('profile-delete');
+    expect(queryByTestId(screen.tree, 'profile-delete-error')).toBeNull();
   });
 
   it('renders one TV column with dedicated TvFocusScopes and focus return across all three settings screens', () => {
@@ -282,7 +295,7 @@ describe('thematic profile settings screens', () => {
     expect(devicesNodes.some((el) => el.type === 'ConnectSettingsPanel')).toBe(true);
     expect(devicesNodes.some((el) => el.type === 'StorageCachePanel')).toBe(false);
 
-    const accountNodes = expandTree(renderAccountApp(false, false, null).tree);
+    const accountNodes = elements(openAccountApp().screen.tree);
     expect(accountNodes.some((el) => el.type === 'TvFocusScope' && el.props.scope === 'profile-account-app')).toBe(true);
     expect(accountNodes.some((el) => el.props.testID === 'profile-account-app-screen-tv-list')).toBe(true);
     expect(accountNodes.find((el) => el.type === 'LanguageSelector')?.props.tvPreferredFocus).toBe(true);

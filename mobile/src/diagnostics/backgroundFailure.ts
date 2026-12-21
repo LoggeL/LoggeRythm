@@ -1,3 +1,4 @@
+import { reasonCodeOf } from '../player/reasonCode';
 import { recordBackgroundDiagnostic, type BackgroundDiagnosticDetail } from '../player/nativeAudioCraft';
 
 /*
@@ -22,6 +23,22 @@ export const BACKGROUND_FAILURE_CODES = {
   wrappedImage: 'wrapped-image-failed',
   /** Hörjahr: a story frame could not be rendered (the story shows the error with a retry). */
   wrappedRender: 'wrapped-render-failed',
+  /** `syncPlaylistWithManifest`: lyrics of an offline playlist could not be stored (audio still downloads). */
+  offlineLyricsSave: 'offline-lyrics-save-failed',
+  /** A native player snapshot, progress tick or event did not have the agreed shape (player/playerFaults.ts). */
+  playerContract: 'player-contract-invalid',
+  /** The headless handler of a native player event failed. */
+  playerBackgroundEvent: 'player-background-event-failed',
+  /** The player did not take over the session's current cookie (an error banner is shown). */
+  playerSessionCredential: 'player-session-credential-failed',
+  /** The playback stack did not start (the start screen shows the error with a retry). */
+  playerBootstrap: 'player-bootstrap-failed',
+  /** The car library could not be published at app start (a player notice is shown). */
+  startupBrowseRefresh: 'auto-browse-startup-refresh-failed',
+  /** The offline manifest was unreadable: every download of this account was removed. */
+  offlineManifestReset: 'offline-manifest-reset',
+  /** Offline storage could not be opened; the app runs without downloads. */
+  offlineHydration: 'offline-hydration-failed',
   /** A player error banner was shown to the listener (see player/errors.ts). */
   playerErrorShown: 'player-error-shown',
 } as const;
@@ -36,19 +53,45 @@ export function boundedDiagnosticText(text: string): string {
     : `${flat.slice(0, BACKGROUND_DIAGNOSTIC_MESSAGE_MAX - 1)}…`;
 }
 
-/** One bounded line naming the error. */
+/** Without URLs (stream URLs are signed), cookies, tokens or catalog IDs. */
+function redacted(text: string): string {
+  return text
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, '<url>')
+    .replace(/\b(?:bearer|basic)\s+[^\s;,]+/gi, '<redacted>')
+    .replace(/([\w-]*(?:cookie|session|token|authorization|signature|password|secret))\s*[=:]\s*[^\s;,]+/gi, '$1=<redacted>')
+    .replace(/\d{5,}/g, '#');
+}
+
+function describeLink(error: unknown): string {
+  if (!(error instanceof Error)) {
+    const code = reasonCodeOf((error as { code?: unknown } | null | undefined)?.code);
+    return `Non-Error thrown: ${code ?? redacted(String(error))}`;
+  }
+  const code = reasonCodeOf((error as { code?: unknown }).code);
+  return `${error.name}${code === null ? '' : ` [${code}]`}: ${redacted(error.message)}`;
+}
+
+/** One bounded, redacted line naming the error and what caused it. */
 export function backgroundDiagnosticMessage(error: unknown): string {
-  return boundedDiagnosticText(
-    error instanceof Error ? `${error.name}: ${error.message}` : `Non-Error thrown: ${String(error)}`,
-  );
+  const links = [describeLink(error)];
+  let cause = error instanceof Error ? error.cause : undefined;
+  while (cause !== undefined && links.length < 4) {
+    links.push(describeLink(cause));
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return boundedDiagnosticText(links.join(' <- '));
 }
 
 /**
  * Records `detail` in the diagnostics outbox. Recording is asynchronous; when the native outbox
  * refuses it (or is missing), that failure is logged loudly and never reaches the caller.
+ * Resolves once the outbox has answered, for callers about to delete what the record explains.
  */
-export function recordBackgroundNote(code: BackgroundFailureCode, detail: BackgroundDiagnosticDetail): void {
-  void Promise.resolve()
+export async function recordBackgroundNote(
+  code: BackgroundFailureCode,
+  detail: BackgroundDiagnosticDetail,
+): Promise<void> {
+  await Promise.resolve()
     .then(() => recordBackgroundDiagnostic(code, detail))
     .catch((recordError: unknown) => {
       console.error(
@@ -61,5 +104,5 @@ export function recordBackgroundNote(code: BackgroundFailureCode, detail: Backgr
 /** Logs `error` and records it in the diagnostics outbox. */
 export function reportBackgroundFailure(code: BackgroundFailureCode, context: string, error: unknown): void {
   console.error(`[LoggeRythm] ${context} failed (${code}):`, error);
-  recordBackgroundNote(code, { message: backgroundDiagnosticMessage(error) });
+  void recordBackgroundNote(code, { message: backgroundDiagnosticMessage(error) });
 }

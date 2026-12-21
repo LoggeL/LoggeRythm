@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { connectSession, useConnectSession } from '../../connect/connectRuntime';
 import { strings } from '../../localization';
 import { partyErrorDetail } from '../../party/partyErrors';
-import { colors, metrics, opacity, radii, spacing } from '../../theme';
+import { spacing } from '../../theme';
 import { useTvEnvironment } from '../../tv';
-import AppIcon from '../AppIcon';
-import { spotifyImportInputStyle } from '../search/SpotifyImportForm';
-import { ActionButton, AppText, Surface } from '../ui';
+import { ActionButton, AppText, Surface, SwitchRow, TextField } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 import { TvToggleRow } from './TvSettingsRow';
 
@@ -95,37 +93,26 @@ export default function ConnectSettingsPanel() {
       icon="devices"
       title={strings.connect.settingsTitle}
     >
-      <Pressable
+      <SwitchRow
         testID="profile-connect-toggle"
-        accessibilityRole="switch"
-        accessibilityLabel={strings.connect.syncEnabledLabel}
-        accessibilityHint={strings.connect.syncEnabledHint}
-        accessibilityState={{ checked: connect.enabled, disabled: toggling }}
-        disabled={toggling}
-        onPress={handleToggle}
-        style={({ pressed }) => [styles.toggleRow, pressed ? styles.pressed : null]}
-      >
-        <AppText variant="bodyStrong" style={styles.toggleLabel}>{strings.connect.syncEnabledLabel}</AppText>
-        <AppIcon
-          name={connect.enabled ? 'toggle-switch' : 'toggle-switch-off-outline'}
-          size={32}
-          color={connect.enabled ? colors.accent : colors.textMuted}
-        />
-      </Pressable>
+        label={strings.connect.syncEnabledLabel}
+        hint={strings.connect.syncEnabledHint}
+        value={connect.enabled}
+        busy={toggling}
+        onValueChange={handleToggle}
+      />
 
       <View style={styles.nameRow}>
-        <TextInput
+        <TextField
           testID="profile-connect-name-input"
-          accessibilityLabel={strings.connect.deviceNameLabel}
+          label={strings.connect.deviceNameLabel}
           value={draftName}
           onChangeText={setDraftName}
           placeholder={strings.connect.deviceNamePlaceholder}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.accent}
           maxLength={60}
           returnKeyType="done"
           onSubmitEditing={handleSaveName}
-          style={[spotifyImportInputStyle, styles.nameInput]}
+          style={styles.nameInput}
         />
         <ActionButton
           testID="profile-connect-name-save"
@@ -159,14 +146,6 @@ export default function ConnectSettingsPanel() {
 const styles = StyleSheet.create({
   tvCard: { padding: spacing.xxs },
   tvNotice: { padding: spacing.sm },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: metrics.minimumTouchTarget,
-  },
-  toggleLabel: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  nameInput: { flex: 1, minWidth: 0, borderRadius: radii.md },
-  pressed: { opacity: opacity.pressed },
+  nameInput: { flex: 1, minWidth: 0 },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FriendActivityItem, Track } from '../../api/types';
@@ -7,6 +7,7 @@ import { getCurrentApiBase } from '../../config';
 import { getConnectivitySnapshot, subscribeConnectivity } from '../../connectivity/store';
 import { musicQueries, queryKeys } from '../../data';
 import { useHaptics } from '../../hooks/useHaptics';
+import { useLiveStream } from '../../hooks/useLiveStream';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { playTrackRow } from '../../player/controller';
 import { reportPlayerError } from '../../player/errors';
@@ -21,11 +22,15 @@ import {
   FocusRingOverlay,
   SectionHeader,
 } from '../ui';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 export interface FriendsListeningViewProps {
   items: readonly FriendActivityItem[];
   apiBase: string;
-  streamError: string | null;
+  /** The updates are running; false hides the LIVE badge, e.g. while offline. */
+  live: boolean;
+  streamError: Failure | null;
   onPlayTrack: (track: Track) => void;
   onJoinJam: (code: string) => void;
 }
@@ -33,6 +38,7 @@ export interface FriendsListeningViewProps {
 export function FriendsListeningView({
   items,
   apiBase,
+  live,
   streamError,
   onPlayTrack,
   onJoinJam,
@@ -43,18 +49,22 @@ export function FriendsListeningView({
     <View testID="friends-listening-section" style={styles.section}>
       <View style={styles.headerRow}>
         <SectionHeader title={wave2Strings.friends.title} padded={false} />
-        <View style={styles.livePill}>
-          <View style={styles.liveDot} />
-          <AppText variant="micro" color="accent">
-            {wave2Strings.friends.liveBadge}
-          </AppText>
-        </View>
+        {live ? (
+          <View testID="friends-live-badge" style={styles.livePill}>
+            <View style={styles.liveDot} />
+            <AppText variant="micro" color="accent">
+              {wave2Strings.friends.liveBadge}
+            </AppText>
+          </View>
+        ) : null}
       </View>
 
       {streamError !== null ? (
-        <AppText testID="friends-stream-error" accessibilityRole="alert" variant="caption" color="danger">
-          {streamError}
-        </AppText>
+        <InlineNotice
+          testID="friends-stream-error"
+          message={streamError.message}
+          detail={streamError.detail}
+        />
       ) : null}
 
       <ScrollView
@@ -143,55 +153,24 @@ export function FriendsListeningSection({ scope, onOpenParty }: FriendsListening
     getConnectivitySnapshot,
   ).status;
   const apiBase = getCurrentApiBase();
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<Failure | null>(null);
 
   const query = useQuery({
     ...musicQueries.socialActivity(scope),
     enabled: connectivity !== 'offline',
   });
 
-  useEffect(() => {
-    if (connectivity === 'offline') return undefined;
-    let disposed = false;
-    let closeStream: (() => void) | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const connect = () => {
-      if (disposed) return;
-      void openSocialActivityStream({
-        onMessage: (snapshot) => {
-          if (disposed) return;
-          setStreamError(null);
-          queryClient.setQueryData(queryKeys.social.activity(scope), snapshot);
-        },
-        onRenew: () => {
-          if (!disposed) connect();
-        },
-        onClosed: (error) => {
-          if (disposed) return;
-          setStreamError(`${wave2Strings.friends.streamError} (${error.message})`);
-          reconnectTimer = setTimeout(connect, 5_000);
-        },
-      })
-        .then((close) => {
-          if (disposed) close();
-          else closeStream = close;
-        })
-        .catch((error: unknown) => {
-          if (!disposed) {
-            const detail = error instanceof Error ? error.message : String(error);
-            setStreamError(`${wave2Strings.friends.streamError} (${detail})`);
-          }
-        });
-    };
-
-    connect();
-    return () => {
-      disposed = true;
-      closeStream?.();
-      if (reconnectTimer !== null) clearTimeout(reconnectTimer);
-    };
-  }, [connectivity, queryClient, scope]);
+  useLiveStream(connectivity !== 'offline', scope, {
+    open: openSocialActivityStream,
+    onMessage: (snapshot) => {
+      setStreamError(null);
+      queryClient.setQueryData(queryKeys.social.activity(scope), snapshot);
+    },
+    onFailure: (error) => {
+      setStreamError(failure(wave2Strings.friends.streamError, error));
+      return 'retry';
+    },
+  });
 
   const items = query.data?.items ?? [];
 
@@ -199,6 +178,7 @@ export function FriendsListeningSection({ scope, onOpenParty }: FriendsListening
     <FriendsListeningView
       items={items}
       apiBase={apiBase}
+      live={connectivity !== 'offline' && streamError === null}
       streamError={streamError}
       onPlayTrack={(track) => {
         haptics.trigger('tap');

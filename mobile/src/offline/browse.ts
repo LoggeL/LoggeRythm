@@ -170,33 +170,64 @@ function viewForId(
   return offlinePlaylistViews(manifest).find(({ id }) => id === playlistId) ?? null;
 }
 
+function summaryFromView(view: OfflinePlaylistView): OfflinePlaylistBrowseSummary {
+  assertExactSourceSnapshot(view);
+  return {
+    id: apiPlaylistId(view.id),
+    name: view.name,
+    description: view.description,
+    cover_url: view.cover_url,
+    is_public: view.is_public,
+    track_count: view.totalOccurrences,
+    owner_id: view.owner_id ?? null,
+    owner_name: view.owner_name,
+    owner_avatar_url: view.owner_avatar_url ?? null,
+    is_collaborative: view.is_collaborative ?? false,
+    is_owner: view.is_owner,
+    is_collaborator: view.is_collaborator ?? false,
+    can_edit_tracks: false,
+    collaborator_count: view.collaborator_count ?? 0,
+    ...blendFields(view),
+    offline: evidence(view),
+  };
+}
+
+function occurrencesFromView(
+  manifest: OfflineManifest,
+  view: OfflinePlaylistView,
+): OfflinePlaylistBrowseOccurrence[] {
+  const failures = new Map(view.failures.map((failure) => [failure.trackId, failure]));
+  return view.sourceTracks.map(({ position, track }) => {
+    const failure = failures.get(track.id);
+    const downloaded = manifest.tracks[track.id]?.ownerPlaylistIds.includes(view.id) ?? false;
+    return {
+      position,
+      track: cloneTrack(track),
+      availability: downloaded ? 'downloaded' : failure === undefined ? 'pending' : 'failed',
+      failure: failure === undefined ? null : cloneFailure(failure),
+    };
+  });
+}
+
 /** Lists only playlist snapshots belonging to the explicitly supplied account scope. */
 export function listOfflinePlaylistSummaries(
   manifest: OfflineManifest,
   expectedScope: string,
 ): OfflinePlaylistBrowseSummary[] {
   assertAccountScope(manifest, expectedScope);
-  return offlinePlaylistViews(manifest).map((view) => {
-    assertExactSourceSnapshot(view);
-    return {
-      id: apiPlaylistId(view.id),
-      name: view.name,
-      description: view.description,
-      cover_url: view.cover_url,
-      is_public: view.is_public,
-      track_count: view.totalOccurrences,
-      owner_id: view.owner_id ?? null,
-      owner_name: view.owner_name,
-      owner_avatar_url: view.owner_avatar_url ?? null,
-      is_collaborative: view.is_collaborative ?? false,
-      is_owner: view.is_owner,
-      is_collaborator: view.is_collaborator ?? false,
-      can_edit_tracks: false,
-      collaborator_count: view.collaborator_count ?? 0,
-      ...blendFields(view),
-      offline: evidence(view),
-    };
-  });
+  return offlinePlaylistViews(manifest).map(summaryFromView);
+}
+
+/** Every playlist of the account with its occurrences, deriving the manifest's views once. */
+export function listOfflinePlaylistsWithOccurrences(
+  manifest: OfflineManifest,
+  expectedScope: string,
+): { summary: OfflinePlaylistBrowseSummary; occurrences: OfflinePlaylistBrowseOccurrence[] }[] {
+  assertAccountScope(manifest, expectedScope);
+  return offlinePlaylistViews(manifest).map((view) => ({
+    summary: summaryFromView(view),
+    occurrences: occurrencesFromView(manifest, view),
+  }));
 }
 
 /** Reconstructs the complete API Playlist from its immutable source occurrence snapshot. */
@@ -219,23 +250,9 @@ export function getOfflinePlaylistBrowseDetail(
   assertAccountScope(manifest, expectedScope);
   const view = viewForId(manifest, playlistIdValue);
   if (view === null) return null;
-  const failures = new Map(view.failures.map((failure) => [failure.trackId, failure]));
-  const downloaded = (trackId: string) =>
-    manifest.tracks[trackId]?.ownerPlaylistIds.includes(view.id) ?? false;
   return {
     playlist: playlistFromView(view),
-    occurrences: view.sourceTracks.map(({ position, track }) => {
-      const failure = failures.get(track.id);
-      const availability: OfflineOccurrenceAvailability = downloaded(track.id)
-        ? 'downloaded'
-        : failure === undefined ? 'pending' : 'failed';
-      return {
-        position,
-        track: cloneTrack(track),
-        availability,
-        failure: failure === undefined ? null : cloneFailure(failure),
-      };
-    }),
+    occurrences: occurrencesFromView(manifest, view),
     offline: evidence(view),
   };
 }

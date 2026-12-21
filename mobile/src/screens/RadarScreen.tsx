@@ -26,7 +26,7 @@ import {
   unseenReleaseRadarTrackIds,
 } from '../data';
 import { useBottomInset } from '../hooks/useBottomInset';
-import { strings } from '../localization';
+import { getActiveLocale, strings } from '../localization';
 import { spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import { catalogFailureMessage } from './catalogFeedback';
@@ -39,6 +39,7 @@ import { catalogStrings } from './catalogStrings';
 import {
   formatRadarReason,
   formatRadarReleaseDate,
+  formatRadarUpdatedAt,
   homeQueueContext,
   joinRadarFacts,
   radarMissingNames,
@@ -152,16 +153,20 @@ export default function RadarScreen(props: RadarScreenProps) {
               onPress: () => play(tracks, 0, context),
             }}
           >
-            {/* The narrow TV column needs more lines for the same sentence and date. */}
+            {/* The narrow TV column needs more lines for the same sentence. */}
             <AppText variant="callout" color="secondary" numberOfLines={tv.isTv ? 6 : 3}>
               {strings.home.radarRule}
-              {radar.updatedAt ? ` · ${new Date(radar.updatedAt).toLocaleString()}` : ''}
-              {radar.isFetching && radar.total ? ` (${radar.completed}/${radar.total})` : ''}
             </AppText>
-            <AppText variant="caption" color="muted">
-              {newTrackIds.size > 0
-                ? `${trackCount} · ${strings.home.radarNewCount(newTrackIds.size)}`
-                : trackCount}
+            <AppText testID="release-radar-facts" variant="caption" color="muted">
+              {joinRadarFacts([
+                trackCount,
+                newTrackIds.size > 0 ? strings.home.radarNewCount(newTrackIds.size) : '',
+                radar.isFetching && radar.completed !== undefined && radar.total
+                  ? strings.home.radarUpdating(radar.completed, radar.total)
+                  : radar.updatedAt
+                    ? strings.home.radarUpdated(formatRadarUpdatedAt(radar.updatedAt, getActiveLocale()))
+                    : '',
+              ], ' · ')}
             </AppText>
           </CatalogDetailHero>
         }

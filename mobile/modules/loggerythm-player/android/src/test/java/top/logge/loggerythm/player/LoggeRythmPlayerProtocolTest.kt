@@ -377,6 +377,31 @@ class LoggeRythmPlayerProtocolTest {
     assertEquals(1, move.toIndex)
     assertTrue(move.mutatesQueueStructure())
 
+    val reorder = protocol.parseCommand(
+      "reorderUpcomingItems",
+      """{"activeId":"q:1","expectedUpcomingIds":["q:2","q:3"],"upcomingIds":["q:3","q:2"]}""",
+    ) as PlayerCommand.ReorderUpcomingItems
+    assertEquals("q:1", reorder.activeId)
+    assertEquals(listOf("q:2", "q:3"), reorder.expectedUpcomingIds)
+    assertEquals(listOf("q:3", "q:2"), reorder.upcomingIds)
+    assertTrue(reorder.mutatesQueueStructure())
+    for ((code, payload) in listOf(
+      "queue-reorder-membership-invalid" to
+        """{"activeId":"q:1","expectedUpcomingIds":["q:2","q:3"],"upcomingIds":["q:3"]}""",
+      "queue-reorder-membership-invalid" to
+        """{"activeId":"q:1","expectedUpcomingIds":["q:2","q:3"],"upcomingIds":["q:3","q:4"]}""",
+      "queue-item-id-duplicate" to
+        """{"activeId":"q:1","expectedUpcomingIds":["q:2","q:3"],"upcomingIds":["q:3","q:3"]}""",
+      "queue-item-id-duplicate" to
+        """{"activeId":"q:2","expectedUpcomingIds":["q:2"],"upcomingIds":["q:2"]}""",
+      "media-id-invalid" to
+        """{"activeId":"q:1","expectedUpcomingIds":[2],"upcomingIds":[2]}""",
+      "unexpected-key" to
+        """{"activeId":"q:1","expectedUpcomingIds":[],"upcomingIds":[],"extra":1}""",
+    )) {
+      assertCode(code) { protocol.parseCommand("reorderUpcomingItems", payload) }
+    }
+
     val remove = protocol.parseCommand(
       "removeQueueItems",
       """{"fromIndex":1,"toIndex":3}""",
@@ -441,6 +466,28 @@ class LoggeRythmPlayerProtocolTest {
     }
     assertCode("unexpected-key") {
       protocol.parseCommand("moveQueueItem", """{"fromIndex":1,"toIndex":2,"extra":true}""")
+    }
+  }
+
+  @Test
+  fun parsesTheReplacementSessionCookieStrictlyAndKeepsItOutOfText() {
+    fun json(scope: String = "user:7", origin: String = "https://music.example", headers: String) =
+      """{"accountScope":"$scope","origin":"$origin","headers":$headers}"""
+
+    val parsed = protocol.parseSessionCookie(json(headers = """{"Cookie":"sf_session=new"}"""))
+
+    assertEquals(LoggeRythmPersistedSessionBinding("user:7", "https://music.example"), parsed.binding)
+    assertEquals("sf_session=new", parsed.cookie)
+    assertFalse(parsed.toString().contains("sf_session"))
+    assertCode("session-cookie-missing") { protocol.parseSessionCookie(json(headers = "{}")) }
+    assertCode("header-value-invalid") {
+      protocol.parseSessionCookie(json(headers = """{"Cookie":"a\r\nb"}"""))
+    }
+    assertCode("account-scope-invalid") {
+      protocol.parseSessionCookie(json(scope = "7", headers = """{"Cookie":"sf_session=new"}"""))
+    }
+    assertCode("origin-invalid") {
+      protocol.parseSessionCookie(json(origin = "http://music.example", headers = """{"Cookie":"x"}"""))
     }
   }
 

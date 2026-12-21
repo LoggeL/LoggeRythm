@@ -240,8 +240,8 @@ interface CatalogPageGateProps extends CatalogQueryVisualState {
   id: string;
   loadingLabel: string;
   onRetry: () => void;
-  /** Shapes the first-load skeleton: `artist` has a round hero, `compact` matches GenreScreen. */
-  variant?: 'collection' | 'artist' | 'compact';
+  /** Shapes the first-load skeleton: `artist` has a round hero. */
+  variant?: 'collection' | 'artist';
 }
 
 /** Full-page state for a detail query. Cached data always wins over a blocking state. */
@@ -265,7 +265,6 @@ export function CatalogPageGate({
         testID={`${id}-loading`}
         accessibilityLabel={loadingLabel}
         round={variant === 'artist'}
-        compact={variant === 'compact'}
       />
     );
   }

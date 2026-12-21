@@ -9,10 +9,12 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import type { DeezerId, TrackAudioMeta } from '../../api/types';
 import { musicQueries } from '../../data';
+import { isRemoteOffline } from '../../data/remoteState';
 import { triggerHaptic } from '../../hooks/useHaptics';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { colors, metrics, radii, spacing } from '../../theme';
 import { AppText } from '../ui';
+import { type Failure, failure } from '../ui/failure';
 
 const TARGET_BAR_COUNT = 64;
 
@@ -47,11 +49,15 @@ const WAVEFORM_ACCESSIBILITY_ACTIONS = [
   { name: 'decrement' },
 ] as const;
 
-function createWaveformResponder(params: {
+/** Finger travel in dp before a vertical movement counts as scrolling. */
+const VERTICAL_SLOP = 16;
+
+export function createWaveformResponder(params: {
   width: number;
   duration: number;
   onPreview: (seconds: number) => void;
   onCommit: (seconds: number) => void;
+  onCancel: () => void;
 }): PanResponderInstance {
   const positionForX = (locationX: number): number | null => {
     if (params.width <= 0 || params.duration <= 0) return null;
@@ -74,13 +80,20 @@ function createWaveformResponder(params: {
         params.onPreview(seconds);
       }
     },
-    onPanResponderRelease: (event) => {
+    onPanResponderRelease: (event, gesture) => {
+      // A mostly vertical movement meant the page, not the song.
+      if (Math.abs(gesture.dy) > VERTICAL_SLOP && Math.abs(gesture.dy) > Math.abs(gesture.dx)) {
+        params.onCancel();
+        return;
+      }
       const seconds = positionForX(event.nativeEvent.locationX);
       if (seconds !== null) {
         triggerHaptic('commit');
         params.onCommit(seconds);
       }
     },
+    // The surrounding page took the touch over for scrolling.
+    onPanResponderTerminate: () => params.onCancel(),
   });
 }
 
@@ -92,6 +105,8 @@ export interface WaveformScrubberViewProps {
   testIDPrefix?: string;
   onPositionChange: (seconds: number) => void;
   onSeek: (seconds: number) => void;
+  /** The touch ended without a seek: drop the previewed position. */
+  onSeekCancel: () => void;
 }
 
 /** Pure interactive waveform scrubbar driven by real backend ffmpeg peaks. */
@@ -103,6 +118,7 @@ export function WaveformScrubberView({
   testIDPrefix = 'now-playing',
   onPositionChange,
   onSeek,
+  onSeekCancel,
 }: WaveformScrubberViewProps) {
   const [trackWidth, setTrackWidth] = useState(0);
   const [draggingSeconds, setDraggingSeconds] = useState<number | null>(null);
@@ -125,8 +141,12 @@ export function WaveformScrubberView({
           setDraggingSeconds(null);
           onSeek(seconds);
         },
+        onCancel: () => {
+          setDraggingSeconds(null);
+          onSeekCancel();
+        },
       }),
-    [duration, onPositionChange, onSeek, trackWidth],
+    [duration, onPositionChange, onSeek, onSeekCancel, trackWidth],
   );
 
   if (bars.length === 0) return null;
@@ -231,11 +251,12 @@ export function isExpectedAudioMetaAbsence(error: unknown): boolean {
   return status === 404 || status === 503;
 }
 
-export function unexpectedAudioMetaErrorMessage(error: unknown): string | null {
+export function unexpectedAudioMetaFailure(error: unknown): Failure | null {
   if (error === null || error === undefined || isExpectedAudioMetaAbsence(error)) return null;
-  const detail = error instanceof Error ? error.message : String(error);
+  // Listening to downloads without a connection is normal: a plain line, no technical cause.
+  if (isRemoteOffline(error, 'idle')) return { message: wave2Strings.waveform.metaOffline };
   // A failure, not progress: never word it as "still analysing".
-  return `${wave2Strings.waveform.metaFailed} (${detail})`;
+  return failure(wave2Strings.waveform.metaFailed, error);
 }
 
 /**

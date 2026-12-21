@@ -4,9 +4,9 @@ import Slider from '@react-native-community/slider';
 import { strings } from '../../localization';
 import { useEffectiveProgress } from '../../connect/effectivePlaybackState';
 import { colors, metrics, spacing } from '../../theme';
-import { AppText, IconButton, PlayButton } from '../ui';
+import { AppText, ErrorDetail, IconButton, PlayButton } from '../ui';
 import {
-  unexpectedAudioMetaErrorMessage,
+  unexpectedAudioMetaFailure,
   useTrackAudioMeta,
   WaveformScrubberView,
 } from './WaveformScrubber';
@@ -256,22 +256,25 @@ const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
   const { position, duration } = useEffectiveProgress(0.5);
   const [seekState, setSeekState] = useState<{ trackId: string; value: number } | null>(null);
   const audioMetaQuery = useTrackAudioMeta(trackId);
-  const unexpectedAudioMetaError = unexpectedAudioMetaErrorMessage(audioMetaQuery.error);
+  const unexpectedAudioMetaError = unexpectedAudioMetaFailure(audioMetaQuery.error);
+  // Without a detail it is the plain "no connection" line, already explained on screen.
+  const metaFailed = unexpectedAudioMetaError?.detail !== undefined;
   const sliderPosition = seekState?.trackId === trackId ? seekState.value : position;
 
   useEffect(() => {
-    if (unexpectedAudioMetaError !== null) {
+    if (metaFailed) {
       console.error(
         `[LoggeRythm] Unexpected waveform audio-meta failure for track ${trackId}:`,
         audioMetaQuery.error,
       );
     }
-  }, [audioMetaQuery.error, trackId, unexpectedAudioMetaError]);
+  }, [audioMetaQuery.error, trackId, metaFailed]);
 
   const handlePositionChange = useCallback(
     (seconds: number) => setSeekState({ trackId, value: seconds }),
     [trackId],
   );
+  const handleSeekCancel = useCallback(() => setSeekState(null), []);
   const handleSeek = useCallback(
     (seconds: number) => {
       onSeek(seconds);
@@ -294,6 +297,7 @@ const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
           testIDPrefix={testIDPrefix}
           onPositionChange={handlePositionChange}
           onSeek={handleSeek}
+          onSeekCancel={handleSeekCancel}
         />
         <View style={styles.timeRow}>
           <AppText
@@ -329,15 +333,21 @@ const LiveTransportScrubber = React.memo(function LiveTransportScrubber({
     return (
       <>
         {scrubber}
-        <AppText
-          testID={`${testIDPrefix}-waveform-error`}
-          accessibilityRole="alert"
-          variant="micro"
-          color="warning"
-          numberOfLines={2}
-        >
-          {unexpectedAudioMetaError}
-        </AppText>
+        <View testID={`${testIDPrefix}-waveform-error`} accessibilityRole="alert">
+          <AppText
+            variant="micro"
+            color={unexpectedAudioMetaError.detail === undefined ? 'secondary' : 'warning'}
+            numberOfLines={2}
+          >
+            {unexpectedAudioMetaError.message}
+          </AppText>
+          {unexpectedAudioMetaError.detail === undefined ? null : (
+            <ErrorDetail
+              testID={`${testIDPrefix}-waveform-error-detail`}
+              detail={unexpectedAudioMetaError.detail}
+            />
+          )}
+        </View>
       </>
     );
   }

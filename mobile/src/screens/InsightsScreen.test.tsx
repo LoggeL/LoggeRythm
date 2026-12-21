@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { UserStatsInsights } from '../api/types';
 import type { HoerjahrHeroProps } from '../components/wrapped/HoerjahrHero';
 import { decodeWrappedExhibition } from '../data/mappers/wrappedExhibition';
-import { byTestId, queryByTestId, textContent } from '../test/render';
+import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../test/render';
+import { colors } from '../theme';
 import { defaultHoerjahrYear, formatInsightsDuration, InsightsScreenView } from './InsightsScreen';
 
 vi.mock('react-native', () => ({
@@ -109,6 +110,8 @@ describe('InsightsScreenView', () => {
 
     expect(formatInsightsDuration(7500)).toContain('2');
     expect(textContent(byTestId(tree, 'insights-play-count')).join('')).toBe('42');
+    expect(textContent(byTestId(tree, 'insights-unique-summary')).join(''))
+      .toBe('Insgesamt 28 verschiedene Titel von 12 Künstler:innen');
     expect(byTestId(tree, 'insights-hourly-chart')).toBeDefined();
     expect(byTestId(tree, 'insights-weekday-chart')).toBeDefined();
     const heroText = textContent(byTestId(tree, 'hoerjahr-hero')).join(' ');
@@ -140,6 +143,30 @@ describe('InsightsScreenView', () => {
     expect(onOpenAlbum).toHaveBeenCalledWith(sampleInsights.top_albums[0]);
   });
 
+  it('highlights only the peak bar of a chart', () => {
+    const tree = InsightsScreenView({
+      range: '30d',
+      insights: sampleInsights,
+      hoerjahr: hoerjahr(),
+      isPending: false,
+      isError: false,
+      refreshing: false,
+      bottomInset: 24,
+      onSelectRange: vi.fn(),
+      onRefresh: vi.fn(),
+      onPlayTrack: vi.fn(),
+      onOpenArtist: vi.fn(),
+      onOpenAlbum: vi.fn(),
+      onOpenHistory: vi.fn(),
+    });
+    const fills = byType(byTestId(tree, 'insights-weekday-chart'), 'View')
+      .map((view) => flatStyle(view.props.style).backgroundColor)
+      .filter((color) => color !== undefined);
+    expect(fills.filter((color) => color === colors.accent)).toHaveLength(1);
+    expect(fills.filter((color) => color === colors.accentMuted)).toHaveLength(6);
+    expect(colors.accentMuted).not.toBe(colors.accent);
+  });
+
   it('shows the exact Hörjahr error with a retry, and 409 as „no plays“', () => {
     const base = {
       range: '30d' as const,
@@ -158,9 +185,10 @@ describe('InsightsScreenView', () => {
     const onRetry = vi.fn();
     const failed = InsightsScreenView({
       ...base,
-      hoerjahr: hoerjahr({ exhibition: undefined, problem: { kind: 'error', message: 'wrapped.root.year: is missing' }, onRetry }),
+      hoerjahr: hoerjahr({ exhibition: undefined, problem: { kind: 'error', detail: 'wrapped.root.year: is missing' }, onRetry }),
     });
-    expect(textContent(byTestId(failed, 'hoerjahr-hero-error'))).toContain('wrapped.root.year: is missing');
+    expect(textContent(byTestId(failed, 'hoerjahr-hero-error')).join(' ')).toContain('konnte nicht geladen werden');
+    expect(byTestId(failed, 'hoerjahr-hero-error-detail').props.detail).toBe('wrapped.root.year: is missing');
     (byTestId(failed, 'hoerjahr-hero-retry').props.onPress as () => void)();
     expect(onRetry).toHaveBeenCalledOnce();
     expect(queryByTestId(failed, 'hoerjahr-hero-open')).toBeNull();

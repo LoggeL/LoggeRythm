@@ -265,6 +265,8 @@ internal class LoggeRythmAudioVisualizerController(
       Manifest.permission.RECORD_AUDIO,
     ) == PackageManager.PERMISSION_GRANTED
   },
+  /** The running visualizer could not follow the player to a new audio session. */
+  private val onAttachFailed: (Throwable) -> Unit = {},
 ) {
   private val processor = LoggeRythmVisualizerFftProcessor()
   private var audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -295,6 +297,7 @@ internal class LoggeRythmAudioVisualizerController(
           VISUALIZER_TAG,
           "Visualizer re-attach failed for session=$newSessionId (${error.javaClass.simpleName})",
         )
+        onAttachFailed(error)
       }
     }
   }

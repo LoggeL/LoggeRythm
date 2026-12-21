@@ -4,7 +4,6 @@ import {
   Animated,
   PanResponder,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -37,6 +36,7 @@ import {
   type NowPlayingTab,
 } from '../components/player/NowPlayingTabs';
 import { LiveNowPlayingTransport } from '../components/player/NowPlayingTransport';
+import { NowPlayingOutputPills } from '../components/player/NowPlayingOutputPills';
 import { NowPlayingToolsBar } from '../components/player/NowPlayingToolsBar';
 import { PlayerErrorBanner } from '../components/player/PlayerErrorBanner';
 import { PlayerToggleButton } from '../components/player/PlayerToggleButton';
@@ -67,7 +67,7 @@ import { AppText, EmptyState, IconButton, Skeleton } from '../components/ui';
 import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment, useTvFocusReturn } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
-import { nowPlayingArtworkSize } from './nowPlayingLayout';
+import { nowPlayingArtworkFloor, nowPlayingArtworkSize } from './nowPlayingLayout';
 import {
   openNowPlayingAlbum,
   openNowPlayingArtist,
@@ -492,74 +492,6 @@ export default function NowPlayingScreen({ navigation }: Props) {
     : activeParty !== null
       ? partyDisplayName(activeParty)
       : connect.activeDevice?.name ?? strings.connect.title;
-  const deviceCount = connect.state?.devices.length ?? 0;
-
-  const connectUtilityBar = (
-    <View testID="now-playing-connect-bar" style={styles.connectBar}>
-      <Pressable
-        testID="now-playing-devices"
-        accessibilityRole="button"
-        accessibilityLabel={
-          isRemote && effective.activeDevice !== null
-            ? strings.connect.listeningOn(effective.activeDevice.name)
-            : strings.connect.devicesButton(effective.activeDevice?.name ?? null)
-        }
-        focusable
-        onPress={() => {
-          haptics.trigger('tap');
-          showDevicePicker('devices');
-        }}
-        style={({ pressed }) => [
-          styles.connectPill,
-          isRemote ? styles.connectPillActive : null,
-          pressed ? styles.pressed : null,
-        ]}
-      >
-        <AppIcon
-          name={
-            effective.activeDevice !== null
-              ? deviceTypeIcon(effective.activeDevice.device_type)
-              : 'speaker-wireless'
-          }
-          size={18}
-          color={isRemote ? colors.accentSoft : colors.textSecondary}
-        />
-        <AppText
-          variant="caption"
-          color={isRemote ? 'accent' : 'secondary'}
-          numberOfLines={1}
-          style={styles.connectPillText}
-        >
-          {deviceCount > 1 && !isRemote ? `${deviceLabel} (${deviceCount})` : deviceLabel}
-        </AppText>
-      </Pressable>
-      {/* Starting or joining a Jam lives in the device picker; this pill only
-          appears while a Jam runs, as the way back into it. */}
-      {activeParty !== null ? (
-        <Pressable
-          testID="now-playing-jam"
-          accessibilityRole="button"
-          accessibilityLabel={strings.party.openParty}
-          focusable
-          onPress={() => {
-            haptics.trigger('tap');
-            openParty(activeParty.code);
-          }}
-          style={({ pressed }) => [
-            styles.connectPill,
-            styles.connectPillActive,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <AppIcon name="account-group-outline" size={18} color={colors.accentSoft} />
-          <AppText variant="caption" color="accent" numberOfLines={1}>
-            {partyDisplayName(activeParty)}
-          </AppText>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-
   const cycleRepeatMode = () =>
     run(strings.player.repeatFailed, () => {
       const nextMode = effectiveCycleRepeat(displayedRepeat);
@@ -717,13 +649,16 @@ export default function NowPlayingScreen({ navigation }: Props) {
           >
             <View
               testID="now-playing-artwork-gesture-surface"
-              style={styles.artWrap}
+              style={[styles.artWrap, { minHeight: nowPlayingArtworkFloor(coverSize) + ART_WRAP_PADDING }]}
               {...fullscreenResponder.panHandlers}
             >
-              <MemoNowPlayingArtwork
-                coverUri={track.cover}
-                style={{ width: coverSize, height: coverSize }}
-              />
+              <View style={styles.artFrame}>
+                <MemoNowPlayingArtwork
+                  coverUri={track.cover}
+                  // Square by its aspect ratio: the width follows the shrunk height.
+                  style={{ width: 'auto', height: coverSize, flexShrink: 1 }}
+                />
+              </View>
             </View>
 
             <View style={styles.titleRow}>
@@ -746,8 +681,20 @@ export default function NowPlayingScreen({ navigation }: Props) {
               leadingControl={shuffleButton}
               trailingControl={repeatButton}
             />
-            {connectUtilityBar}
-            <NowPlayingToolsBar track={track} />
+            <NowPlayingToolsBar track={track}>
+              <NowPlayingOutputPills
+                devices={{
+                  label: deviceLabel,
+                  accessibilityLabel: devicesLabel,
+                  icon: devicesIcon,
+                  remote: isRemote,
+                }}
+                onOpenDevices={() => showDevicePicker('devices')}
+                party={activeParty === null
+                  ? null
+                  : { name: partyDisplayName(activeParty), onOpen: () => openParty(activeParty.code) }}
+              />
+            </NowPlayingToolsBar>
           </ScrollView>
         )}
       </Animated.View>
@@ -756,6 +703,7 @@ export default function NowPlayingScreen({ navigation }: Props) {
 }
 
 const GRABBER_WIDTH = 36;
+const ART_WRAP_PADDING = spacing.xl + spacing.sm;
 
 const styles = StyleSheet.create({
   container: {
@@ -798,12 +746,16 @@ const styles = StyleSheet.create({
   playerError: { marginTop: spacing.sm },
   playingScroll: { flex: 1, minHeight: 0 },
   playingContent: { flexGrow: 1, paddingBottom: spacing.sm },
-  artWrap: {
-    flexGrow: 1,
+  // Takes the height the controls leave, so the tools row stays on the screen.
+  // The cover is out of the flow: its size must not ask for more.
+  artWrap: { flexGrow: 1 },
+  artFrame: {
+    position: 'absolute',
+    top: spacing.xl,
+    right: 0,
+    bottom: spacing.sm,
+    left: 0,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.sm,
   },
   titleRow: {
     flexDirection: 'row',
@@ -818,30 +770,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  connectBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-    marginTop: spacing.md,
-  },
-  connectPill: {
-    minHeight: 40,
-    maxWidth: '54%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.fill,
-  },
-  connectPillActive: {
-    backgroundColor: colors.accentSubtle,
-  },
-  connectPillText: {
-    flexShrink: 1,
-    minWidth: 0,
   },
   pressed: { opacity: opacity.pressed },
 });

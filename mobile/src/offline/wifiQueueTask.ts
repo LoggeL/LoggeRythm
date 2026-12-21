@@ -1,11 +1,11 @@
 import { captureSessionGuard, hasSession, hydrateApiBaseFromStoredSession } from '../api/client';
 import { getPlaylist, me } from '../api/endpoints';
 import { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
-import { syncPlaylistWithManifest } from '../components/library/usePlaylistOffline';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope } from '../data/queryClient';
 import { finishWifiDownload } from '../player/nativeAudioCraft';
 import { assertDownloadNetworkAllowed } from './downloadSettings';
+import { syncPlaylistWithManifest } from './playlistSync';
 import { downloadTrackForOffline, downloadTracksBatchForOffline } from './runtime';
 import type { WifiDownload } from './wifiQueue';
 

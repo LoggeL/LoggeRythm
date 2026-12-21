@@ -43,7 +43,7 @@ import {
   type SearchListRow,
 } from '../components/search/searchListModel';
 import { useRecentSearches } from '../components/search/useRecentSearches';
-import { showTrackActions } from '../components/trackActions';
+import { showTrackActions, type TrackActionErrorHandler } from '../components/trackActions';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicQueries, queryKeys } from '../data';
 import { resolveRemoteVisualState } from '../data/remoteState';
@@ -83,6 +83,8 @@ import { useSearchLibrary } from './useSearchLibrary';
 import { useSearchResults } from './useSearchResults';
 import { TabRootProfileAction } from '../navigation/headerChrome';
 import type { SharedSearch } from '../navigationLinks';
+import type { Failure } from '../components/ui/failure';
+import { failure } from '../components/ui/failure';
 
 export type SearchScreenProps = SearchRouteCallbacks & { initialSearch?: SharedSearch };
 export type {
@@ -123,7 +125,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
   const [tab, setTab] = useState<SearchTab>('all');
   const [sort, setSort] = useState<SearchSort>('relevance');
   const resultSort = activeSearchSort(tab, sort);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<Failure | null>(null);
   const playlistRequest = useRef(0);
 
   const [startingPlaylist, setStartingPlaylist] = useState<string | null>(null);
@@ -354,6 +356,9 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
 
   useBackHandler(isFocused && (importing || input.length > 0), handleBack);
 
+  const reportTrackActionFailure: TrackActionErrorHandler = (_message, { headline, cause }) =>
+    setActionError(failure(headline, cause));
+
   // A tapped track plays on its own and continues with its track radio; the
   // other results never become the queue. Library matches behave the same:
   // they are rows of the same result list, so a different tap semantic per
@@ -369,8 +374,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         console.error('Search track playback failed', error);
         const base =
           error instanceof TrackRadioError ? strings.search.radioFailed : strings.search.playFailed;
-        const detail = formatSearchErrorDetail(error);
-        setActionError(detail !== null ? `${base}: ${detail}` : base);
+        setActionError({ message: base, detail: formatSearchErrorDetail(error) ?? undefined });
       });
     },
     [rememberCurrentQuery],
@@ -415,12 +419,10 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
       } catch (error: unknown) {
         if (request !== playlistRequest.current) return;
         console.error('Search playlist playback failed', error);
-        const detail = formatSearchErrorDetail(error);
-        setActionError(
-          detail !== null
-            ? `${strings.search.playlistLoadFailed}: ${detail}`
-            : strings.search.playlistLoadFailed,
-        );
+        setActionError({
+          message: strings.search.playlistLoadFailed,
+          detail: formatSearchErrorDetail(error) ?? undefined,
+        });
       } finally {
         if (request === playlistRequest.current) setStartingPlaylist(null);
       }
@@ -525,13 +527,17 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
         />
       ) : null}
       {!importing && actionError !== null ? (
-        <SearchErrorNotice testID="search-action-error" message={actionError} />
+        <SearchErrorNotice
+          testID="search-action-error"
+          message={actionError.message}
+          detail={actionError.detail}
+        />
       ) : null}
       {!importing && sharedTrackId !== undefined ? (
         <SharedTrackResult
           trackId={sharedTrackId}
           onPlay={playWithRadio}
-          onActions={(track) => showTrackActions(track, setActionError)}
+          onActions={(track) => showTrackActions(track, reportTrackActionFailure)}
           onOpenAlbum={openTrackAlbum}
           onOpenArtist={openTrackArtist}
         />
@@ -727,7 +733,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             occurrence={searchTrackRadioOccurrence(track.id)}
             position={index + 1}
             onPlay={() => playLibrary(index)}
-            onActions={() => showTrackActions(track, setActionError)}
+            onActions={() => showTrackActions(track, reportTrackActionFailure)}
             onOpenAlbum={openTrackAlbum}
             onOpenArtist={openTrackArtist}
           />
@@ -760,7 +766,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             onFocus={() => recordSearchFocus('search-top-result')}
             onPress={() => openTopResult(result)}
             onLongPress={result.kind === 'track'
-              ? () => showTrackActions(result.track, setActionError)
+              ? () => showTrackActions(result.track, reportTrackActionFailure)
               : undefined}
           />
         );
@@ -813,7 +819,7 @@ export default function SearchScreen(props: Partial<SearchScreenProps>) {
             position={index + 1}
             plays={results.trackPlays?.[track.id]}
             onPlay={() => play(index)}
-            onActions={() => showTrackActions(track, setActionError)}
+            onActions={() => showTrackActions(track, reportTrackActionFailure)}
             onOpenAlbum={openTrackAlbum}
             onOpenArtist={openTrackArtist}
           />

@@ -1,6 +1,7 @@
 import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MixScreen, { MixCollectionTvShell } from './MixScreen';
+import { type TestElement, elements } from '../test/render';
 
 const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
@@ -109,15 +110,6 @@ vi.mock('./homeModel', () => ({
   findHomeMix: mocks.findHomeMix,
 }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  return [element, ...elements(element.props.children)];
-}
-
 describe('MixScreen missing-route query state', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -166,7 +158,7 @@ describe('MixScreen missing-route query state', () => {
     // The missing mix is an empty result with a next step, not a dead end.
     const empty = elements(tree).find((element) => element.type === 'EmptyState');
     expect(empty?.props.title).toBe('Mix not found');
-    const retry = empty?.props.action as React.ReactElement<ElementProps>;
+    const retry = empty?.props.action as TestElement;
     expect(retry.type).toBe('RetryButton');
     expect(retry.props.testID).toBe('mix-not-found-retry');
     (retry.props.onRetry as () => void)();
@@ -214,7 +206,7 @@ describe('MixScreen missing-route query state', () => {
       active: false,
       enabled: true,
     });
-    const page = shell.props.children as React.ReactElement<ElementProps>;
+    const page = shell.props.children as TestElement;
     expect(page.type).toBe('CatalogCollectionPage');
     expect(page.props.bottomInset).toBe(96);
     expect(page.props.tv).toBe(mocks.tvEnv);
@@ -317,7 +309,7 @@ describe('MixScreen missing-route query state', () => {
       refetch: mocks.refetch,
     });
     const tree = MixScreen({ mixKey: 'daypart', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
-    const empty = tree.props.empty as React.ReactElement<ElementProps>;
+    const empty = tree.props.empty as TestElement;
     expect(empty.props.title).toBe('Not enough listening history for this time of day yet');
   });
 
@@ -345,7 +337,7 @@ describe('MixScreen missing-route query state', () => {
     });
 
     const tree = MixScreen({ mixKey: 'on-repeat', onOpenAlbum: vi.fn(), onOpenArtist: vi.fn() });
-    const hero = tree.props.hero as React.ReactElement<ElementProps>;
+    const hero = tree.props.hero as TestElement;
     const shuffle = hero.props.shuffle as { testID: string; disabled: boolean; onPress: () => void };
 
     expect(shuffle).toMatchObject({ testID: 'mix-shuffle', disabled: false });

@@ -1,14 +1,14 @@
 import React, { useEffect } from 'react';
 import { AccessibilityInfo, Animated, Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useWindowInsets } from '../../hooks/useWindowInsets';
 import type { PlaylistBlendResult } from '../../api/types';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { colors, layout, spacing } from '../../theme';
-import { ActionButton, AppText, IconButton, blendHues, type BlendCoverMember } from '../ui';
+import { ActionButton, AppText, ErrorDetail, IconButton, blendHues, type BlendCoverMember } from '../ui';
 import type { BlendAnimations } from './blendAnimations';
 import type { BlendStage } from './blendChoreography';
 import { BlendCollisionBurst } from './BlendCollisionBurst';
-import { blendFailureText, blendResultMembers } from './blendMembers';
+import { blendResultMembers } from './blendMembers';
 import { BLEND_CANVAS, BlendOrbit } from './BlendOrbit';
 import { BlendRevealCover, BlendRevealDetails } from './BlendReveal';
 import { useBlendChoreography } from './useBlendChoreography';
@@ -164,8 +164,9 @@ export function BlendCreationOverlayView({
             color="danger"
             align="center"
           >
-            {blendFailureText(request.detail)}
+            {wave2Strings.blend.failed}
           </AppText>
+          <ErrorDetail testID="blend-overlay-error-detail" detail={request.detail} />
           <View style={styles.actions}>
             <ActionButton
               testID="blend-overlay-retry"
@@ -263,7 +264,7 @@ export function BlendCreationOverlayView({
  */
 export function BlendCreationOverlay(props: BlendCreationOverlayProps) {
   const { stage, anim, reducedMotion } = useBlendChoreography(props.request.status);
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const announcement = blendAnnouncement(stage, props.request, props.partnerName);
 
   useEffect(() => {

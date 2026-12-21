@@ -45,6 +45,7 @@ function nativeModule(): LoggeRythmPlayerNativeModule {
     setup: vi.fn(async () => undefined),
     command: vi.fn(async () => undefined),
     setBrowseTree: vi.fn(async () => undefined),
+    rotateSessionCookie: vi.fn(async () => undefined),
     clearPersistedState: vi.fn(async () => undefined),
     clearCache: vi.fn(async () => undefined),
     getSnapshot: vi.fn(async () => undefined),
@@ -69,6 +70,7 @@ describe('first-party player hooks', () => {
 
   it('selects active item, track id, presence, playing state, playback state, and progress from one store with a stable subscribe function', () => {
     const port = createNativePlayerPort({
+      reportFault: vi.fn(),
       nativeModule: nativeModule(),
       emitter: { addListener: () => ({ remove: vi.fn() }) },
     });
@@ -144,6 +146,7 @@ describe('first-party player hooks', () => {
   it('keeps useActiveMediaItem reference stable across native 1s progress ticks', () => {
     const listeners = new Map<string, (payload: unknown) => void>();
     const port = createNativePlayerPort({
+      reportFault: vi.fn(),
       nativeModule: nativeModule(),
       emitter: {
         addListener: (eventName, listener) => {
@@ -242,6 +245,7 @@ describe('first-party player hooks', () => {
 
   it('falls back to mediaId for bare MediaItems and fails loudly on malformed extras.track', () => {
     const port = createNativePlayerPort({
+      reportFault: vi.fn(),
       nativeModule: nativeModule(),
       emitter: { addListener: () => ({ remove: vi.fn() }) },
     });
@@ -263,6 +267,7 @@ describe('first-party player hooks', () => {
 
   it('retains the compatible interval parameter but rejects invalid cadences', () => {
     const port = createNativePlayerPort({
+      reportFault: vi.fn(),
       nativeModule: nativeModule(),
       emitter: { addListener: () => ({ remove: vi.fn() }) },
     });

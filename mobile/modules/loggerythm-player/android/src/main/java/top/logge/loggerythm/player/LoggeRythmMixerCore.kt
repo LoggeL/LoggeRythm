@@ -269,6 +269,8 @@ internal class LoggeRythmMixerCore(
     val channels: List<ChannelDiagnostics>,
     /** Output (AudioTrack) build/flush/write failures so far; each was reported. */
     val outputFailures: Long = 0,
+    /** Silence mixed behind short final tails so the output starts at all (see [mustPadTail]). */
+    val paddedFrames: Long = 0,
   )
 
   data class TickResult(
@@ -293,6 +295,11 @@ internal class LoggeRythmMixerCore(
   private var playedFrames = 0L
   /** Mixer frames the sink's buffer has handed downstream (>= [playedFrames]); caps the queue. */
   private var consumedOutFrames = 0L
+  /** The sink's buffer moved since the last [LoggeRythmMixerSink.play] and has not run empty since. */
+  private var outputMoving = false
+  /** End of the last silence padded behind a tail; 0 = none queued. */
+  private var paddingEnd = 0L
+  private var paddedFrames = 0L
   private var pendingOffset = 0
   private var pendingCount = 0
   private var mixBuffer = FloatArray(0)
@@ -633,6 +640,7 @@ internal class LoggeRythmMixerCore(
       outputStarvations = outputStarvations,
       flushedFrames = flushedFrames,
       outputFailures = outputFailures,
+      paddedFrames = paddedFrames,
       channels = channels.map {
         ChannelDiagnostics(
           it.name,
@@ -717,6 +725,10 @@ internal class LoggeRythmMixerCore(
     }
     var flush: LoggeRythmMixerSink? = null
     var release: LoggeRythmMixerSink? = null
+    // The padded tail was heard: the rest of its silence must not delay what plays next.
+    if (paddingEnd > consumedOutFrames && channels.none { c -> c.segments.any { it.mixEnd > playedFrames } }) {
+      flushRequested = true
+    }
     if (flushRequested) {
       flushRequested = false
       discardQueued()
@@ -784,6 +796,7 @@ internal class LoggeRythmMixerCore(
     acceptedFrames = mixedFrames
     playedFrames = mixedFrames
     consumedOutFrames = mixedFrames
+    outputMoving = false
     sinkPlaying = false
   }
 
@@ -859,9 +872,12 @@ internal class LoggeRythmMixerCore(
         if (wantPlay && !sinkPlaying) {
           live.play()
           sinkPlaying = true
+          // a resumed AudioTrack waits for its start threshold again
+          outputMoving = false
         } else if (!wantPlay && sinkPlaying) {
           live.pause()
           sinkPlaying = false
+          outputMoving = false
         }
       } catch (error: LoggeRythmMixerOutputException) {
         dropSink(live, error)
@@ -891,8 +907,13 @@ internal class LoggeRythmMixerCore(
       // budget against what left the sink's buffer, not what was heard (downstream latency excluded)
       val room = maxQueued - (mixedFrames - consumedOutFrames)
       if (room <= 0) break
-      val n = mixStep(s.sampleRate, room.toInt())
-      if (n == 0) break
+      var n = mixStep(s.sampleRate, room.toInt())
+      if (n == 0) {
+        val missing = s.startThresholdFrames - (mixedFrames - consumedOutFrames)
+        if (missing <= 0 || !mustPadTail()) break
+        n = mixStep(s.sampleRate, missing.toInt(), padding = true)
+        if (n == 0) break
+      }
       mixedThisTick += n
       pendingOffset = 0
       pendingCount = n
@@ -900,6 +921,16 @@ internal class LoggeRythmMixerCore(
     updatePlayed()
     return mixedThisTick
   }
+
+  /**
+   * The rest of a finished stream sits in a sink that is not moving, and nobody can deliver PCM
+   * behind it. AudioTrack does not start below its start threshold, so a shorter rest (a seek close
+   * to the end, a very short track) would never be heard and never finish (P1003). Only then may
+   * silence fill the gap: it belongs to no segment, so no position counts it.
+   */
+  private fun mustPadTail(): Boolean = !outputMoving &&
+    channels.none { it.front()?.state == PLAYING } &&
+    channels.any { channel -> channel.segments.any { it.state == PLAYING && it.mixEnd > consumedOutFrames } }
 
   private fun updatePlayed() {
     val s = sink ?: return
@@ -909,7 +940,12 @@ internal class LoggeRythmMixerCore(
     val candidate = min(sinkBase + played, acceptedFrames)
     if (candidate > playedFrames) playedFrames = candidate
     val drained = max(min(sinkBase + consumed, acceptedFrames), playedFrames)
-    if (drained > consumedOutFrames) consumedOutFrames = drained
+    if (drained > consumedOutFrames) {
+      consumedOutFrames = drained
+      outputMoving = sinkPlaying
+    }
+    // run dry: AudioFlinger may stop the track, and it then waits for the threshold again
+    if (consumedOutFrames >= acceptedFrames) outputMoving = false
   }
 
   /** Everything mixed so far counts as played (it was played or thrown away). */
@@ -919,6 +955,8 @@ internal class LoggeRythmMixerCore(
     playedFrames = mixedFrames
     acceptedFrames = mixedFrames
     consumedOutFrames = mixedFrames
+    outputMoving = false
+    paddingEnd = 0
     sinkBase = mixedFrames
     pendingOffset = 0
     pendingCount = 0
@@ -962,11 +1000,12 @@ internal class LoggeRythmMixerCore(
     inStarvation = starving
   }
 
-  private fun mixStep(rate: Int, room: Int): Int {
+  /** Mixes one block; with [padding] a block of silence that no segment delivered (see [mustPadTail]). */
+  private fun mixStep(rate: Int, room: Int, padding: Boolean = false): Int {
     executeDueOps(rate)
     var n = min(framesFor(rate, config.blockMs), room)
     ops.firstOrNull()?.let { n = min(n.toLong(), it.op.mixerFrame - mixedFrames).toInt() }
-    var need = 0
+    var need = if (padding) room else 0
     for (channel in channels) need = max(need, channel.framesNeeded())
     n = min(n, need)
     if (n <= 0) return 0
@@ -976,6 +1015,10 @@ internal class LoggeRythmMixerCore(
     applyOutputFade(rate, n)
     clip(n)
     mixedFrames += n
+    if (padding) {
+      paddingEnd = mixedFrames
+      paddedFrames += n
+    }
     for (channel in channels) channel.retireEnvelopes(mixedFrames)
     return n
   }

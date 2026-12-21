@@ -374,6 +374,7 @@ export type PlayerPortCommandName =
   | 'removeMediaItems'
   | 'replaceMediaItem'
   | 'moveMediaItem'
+  | 'reorderUpcomingItems'
   | 'replaceQueue'
   | 'clear'
   | 'setQueuePersistenceState'
@@ -390,6 +391,7 @@ export type PlayerOperationName =
   | 'setNotificationFavoriteState'
   | 'setupPlayer'
   | 'setBrowseTree'
+  | 'rotateSessionCookie'
   | 'clearPersistedQueue'
   | 'clearCache'
   | 'resyncSnapshot';
@@ -430,6 +432,11 @@ export interface PlayerPort {
   replaceMediaItem(index: number, mediaItem: MediaItem): void;
   moveMediaItem(fromIndex: number, toIndex: number): void;
   /**
+   * Put everything after the active item into this order in one native step. Rejects, with the
+   * old order intact, when native's active item or upcoming items are no longer the visible ones.
+   */
+  reorderUpcomingItems(upcomingMediaIds: readonly string[]): Promise<void>;
+  /**
    * Replace the whole queue in one native step and continue at `activeIndex`
    * from `position` seconds. Resumes playback when `resume` is true; otherwise
    * the native play-when-ready flag is left as it was.
@@ -464,6 +471,11 @@ export interface PlayerPort {
   setShuffleEnabled(enabled: boolean): void;
   setAutoRadioEnabled(enabled: boolean): void;
   setBrowseTree(categories: readonly BrowseCategory[], catalog?: BrowseCatalogSession, invalidate?: string): Promise<void>;
+  /**
+   * The server replaced the session cookie of this account (password change): every queued and
+   * browsable stream uses the new one from now on. Queue and playback stay as they are.
+   */
+  rotateSessionCookie(session: BrowseCatalogSession): Promise<void>;
   sleepAfterTime(seconds: number, options?: { fadeOutSeconds?: number }): void;
   sleepAfterMediaItemAtIndex(index?: number): void;
   cancelSleepTimer(): void;

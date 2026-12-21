@@ -460,6 +460,14 @@ internal class LoggeRythmSmartHandoff(
       phase = Phase.FAILED
     }
 
+  /**
+   * `smart-mixer-failed` (recorded as this transition's failure) once the mixer failed internally,
+   * else null. A dead mixer never fires the entry, fade-end, step or cut callbacks, so the
+   * controller asks before it attributes a stopped primary, a deck error or a deadline to anything else.
+   */
+  fun mixerFailure(vararg extra: Pair<String, Any?>): Failure? =
+    if (core.isFailed()) failExternally("smart-mixer-failed", "the mixer failed internally", *extra) else null
+
   // ---- endings --------------------------------------------------------------------------------
 
   /**

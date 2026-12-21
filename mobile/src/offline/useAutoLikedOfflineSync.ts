@@ -9,7 +9,7 @@ import {
   useAutoLikedOffline,
 } from './autoLikedDownloads';
 import { useWifiOnlyDownloads } from './downloadSettings';
-import { useOfflineDownloads } from './hooks';
+import { useOfflineManifestState } from './hooks';
 
 function reportSyncFailure(error: unknown): void {
   // The runner already marked the store as failed (shown in Downloads and Settings).
@@ -39,7 +39,7 @@ export function autoLikedSyncLikes(
  */
 export function useAutoLikedOfflineSync(accountScope: string): void {
   const auto = useAutoLikedOffline();
-  const offline = useOfflineDownloads();
+  const offline = useOfflineManifestState();
   // Auto-offline follows the global "Nur über WLAN herunterladen" switch: toggling it re-plans
   // (turning it off resumes a pass that was waiting for Wi-Fi).
   const wifiOnly = useWifiOnlyDownloads();

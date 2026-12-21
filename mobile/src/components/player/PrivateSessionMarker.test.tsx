@@ -109,7 +109,7 @@ describe('EndPrivateSessionSheet', () => {
       testID: 'end',
       visible: true,
       remainingMs: FIVE_TWELVE,
-      control: control({ busy: true, error: 'Private Sitzung konnte nicht geändert werden (HTTP 500).' }),
+      control: control({ busy: true, error: { message: 'Private Sitzung konnte nicht geändert werden.', detail: 'HTTP 500' } }),
       onClose,
     });
     expect(byTestId(tree, 'end-confirm').props.disabled).toBe(true);
@@ -118,6 +118,7 @@ describe('EndPrivateSessionSheet', () => {
     expect(onClose).not.toHaveBeenCalled();
     const error = byTestId(tree, 'end-error');
     expect(error.props.accessibilityRole).toBe('alert');
-    expect(textContent(error).join('')).toContain('HTTP 500');
+    expect(textContent(error).join('')).toContain('Private Sitzung konnte nicht geändert werden.');
+    expect(byTestId(error, 'end-error-detail').props.detail).toBe('HTTP 500');
   });
 });

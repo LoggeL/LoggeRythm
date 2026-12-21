@@ -44,8 +44,6 @@ export function HomeTrackCard({
   );
 }
 
-export const MemoHomeTrackCard = React.memo(HomeTrackCard);
-
 interface ShelfCardProps extends TvFocusProps {
   shelf: HomeShelf;
   testID: string;
@@ -118,8 +116,6 @@ export function HomeShelfCard({
     </PressableScale>
   );
 }
-
-export const MemoHomeShelfCard = React.memo(HomeShelfCard);
 
 const styles = StyleSheet.create({
   card: { width: CARD_SIZE, gap: spacing.xs },

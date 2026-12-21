@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '../../localization';
 import type { MusicAlarmStatus } from '../../player/musicAlarm';
-import { alarmPillTime, alarmSummaryLabel, formatAlarmWeekdays } from './musicAlarmSummary';
+import { alarmFailure, alarmPillTime, alarmSummaryLabel, formatAlarmWeekdays } from './musicAlarmSummary';
 
 vi.mock('react-native', () => ({ NativeModules: {} }));
 
@@ -60,5 +60,22 @@ describe('alarmSummaryLabel / alarmPillTime', () => {
     const snoozed = status({ snoozeUntilMs: new Date(2026, 11, 3, 6, 54).getTime() });
     expect(alarmSummaryLabel(snoozed, now)).toBe(strings.alarm.summarySnoozed('06:54'));
     expect(alarmPillTime(snoozed)).toBe('06:54');
+  });
+});
+
+describe('alarmFailure', () => {
+  it('names the missing permission in plain words and keeps the native code as detail', () => {
+    const cause = new Error('alarm-exact-permission-missing');
+    expect(alarmFailure(strings.alarm.saveFailed, cause)).toEqual({
+      message: `${strings.alarm.saveFailed} ${strings.alarm.exactAlarmPermissionMissing}`,
+      detail: 'alarm-exact-permission-missing',
+    });
+  });
+
+  it('keeps any other cause out of the message', () => {
+    expect(alarmFailure(strings.alarm.loadFailed, new Error('disk I/O'))).toEqual({
+      message: strings.alarm.loadFailed,
+      detail: 'disk I/O',
+    });
   });
 });

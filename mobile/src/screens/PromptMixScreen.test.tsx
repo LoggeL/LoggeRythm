@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/error';
 import type { PlaylistSummary, PromptMixResponse, Track } from '../api/types';
 import { activateLocale } from '../localization';
+import { promptMixStrings } from '../localization/promptMixStrings';
 import { byTestId, elements, queryByTestId, type TestElement } from '../test/render';
 import {
   promptMixQueueContext,
@@ -284,12 +285,17 @@ describe('PromptMixScreenView states', () => {
     const server = promptMixFailure(new ApiError(500, '{"detail":"KI-Mix fehlgeschlagen: Groq mix returned HTTP 401"}', 'x'));
     expect(server).toMatchObject({ kind: 'error', message: 'KI-Mix fehlgeschlagen: Groq mix returned HTTP 401' });
     const proxy = promptMixFailure(new ApiError(500, '<html/>', 'POST /api/me/prompt-mix returned 500: <html/>'));
-    expect(proxy.message).toBe('POST /api/me/prompt-mix returned 500: <html/>');
+    expect(proxy).toMatchObject({
+      message: promptMixStrings.unexpected,
+      detail: 'POST /api/me/prompt-mix returned 500: <html/>',
+    });
     const offline = promptMixFailure(new ApiError(0, '', 'Network request failed'));
     expect(offline.kind).toBe('offline');
-    expect(offline.message).toContain('Network request failed');
+    expect(offline.message).toBe(promptMixStrings.offline);
+    expect(offline.detail).toBe('Network request failed');
     const decode = promptMixFailure(new Error('PromptMixResponse.title must not be empty'));
-    expect(decode.message).toBe('PromptMixResponse.title must not be empty');
+    expect(decode.message).toBe(promptMixStrings.unexpected);
+    expect(decode.detail).toBe('PromptMixResponse.title must not be empty');
   });
 
   it('a failed reroll shows its error next to the mix it kept, still playable and savable', () => {
@@ -417,9 +423,10 @@ describe('„Als Playlist speichern“', () => {
       savePromptMixAsPlaylist({ createWithTracks: () => Promise.reject(failure), refreshAfterSave }, checked.variables),
     ).rejects.toBe(failure);
     expect(refreshAfterSave).not.toHaveBeenCalled();
-    expect(promptMixSaveError(failure)).toBe(
-      'Die Playlist konnte nicht gespeichert werden. (POST /api/playlists returned 500: database is locked)',
-    );
+    expect(promptMixSaveError(failure)).toEqual({
+      message: 'Die Playlist konnte nicht gespeichert werden.',
+      detail: 'POST /api/playlists returned 500: database is locked',
+    });
   });
 });
 

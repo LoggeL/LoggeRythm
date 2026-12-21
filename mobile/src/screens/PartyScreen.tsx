@@ -1,28 +1,47 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  Share,
+  StyleSheet,
+  ToastAndroid,
+  View,
+} from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PartyMember } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { KeyboardSpacer } from '../components/KeyboardSpacer';
 import {
   ConnectedPartyNowPlayingCard,
   ConnectedPartyQueueRow,
   ConnectedPartySearchResultRow,
 } from '../components/party/ConnectedPartyParts';
+import { PartyHeader } from '../components/party/PartyHeader';
+import { PartyMembers } from '../components/party/PartyMembers';
 import {
-  PartyHeader,
-  PartyMembers,
   PartyNotice,
   PartyNoticeStack,
   type PartyNoticeEntry,
-} from '../components/party/PartyParts';
+} from '../components/party/PartyNotices';
+import { PartyTrackActionsSheet } from '../components/party/PartyTrackActionsSheet';
+import { QueueHistoryToggle } from '../components/player/QueueHistoryToggle';
 import {
   PartyInteractionBar,
   PartySavePlaylistSheet,
 } from '../components/party/PartyJam2Controls';
 import { PartyKioskModal } from '../components/party/PartyKioskModal';
-import { spotifyImportInputStyle } from '../components/search/SpotifyImportForm';
-import { ActionButton, AppText, EmptyState, ErrorState, SectionHeader } from '../components/ui';
+import {
+  ActionButton,
+  AppText,
+  EmptyState,
+  ErrorState,
+  SearchField,
+  SectionHeader,
+} from '../components/ui';
 import { getApiBase, getCurrentApiBase } from '../config';
 import { musicCacheScope } from '../data';
 import { musicRepository } from '../data/repositories';
@@ -49,6 +68,12 @@ interface PartyScreenProps {
   onClose: () => void;
 }
 
+/** Confirms where the user is looking: the notices at the top are out of view while searching. */
+function confirmAction(message: string): void {
+  AccessibilityInfo.announceForAccessibility(message);
+  if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+}
+
 function PartyBottomSafeSpacer() {
   const insets = useSafeAreaInsets();
   if (insets.bottom <= 0) return null;
@@ -69,14 +94,18 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   const [search, setQuery, retrySearch] = usePartySearch(searchScope);
   const [pending, setPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [ending, setEnding] = useState(false);
   const [exitFailedFor, setExitFailedFor] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const [saveSheetOpen, setSaveSheetOpen] = useState(false);
   const [kioskOpen, setKioskOpen] = useState(false);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  /** The entry whose ⋯ menu is open. */
+  const [actionsFor, setActionsFor] = useState<number | null>(null);
   const busy = useRef(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const searchTop = useRef(0);
 
   // Android Back clears an active party song search before leaving the party screen.
   useBackHandler(isFocused && search.query.trim() !== '', () => {
@@ -144,12 +173,16 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
     busy.current = true;
     setPending(key);
     setActionError(null);
-    setFeedback(null);
     operation().then(
       () => {
-        if (success !== undefined) setFeedback(success);
+        if (success !== undefined) confirmAction(success);
       },
-      (error: unknown) => setActionError(failure(partyErrorDetail(error))),
+      (error: unknown) => {
+        // An open row menu would cover the notice, and it sits at the top of the screen.
+        setActionsFor(null);
+        setActionError(failure(partyErrorDetail(error)));
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+      },
     ).finally(() => {
       busy.current = false;
       setPending(null);
@@ -299,7 +332,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         }
         const result = await musicRepository.voteSkipPartyTrack(party.code);
         if (result.skipped) {
-          setFeedback(wave2Strings.party2.voteSkipTriggered);
+          confirmAction(wave2Strings.party2.voteSkipTriggered);
         }
       },
     );
@@ -337,6 +370,23 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
     : [];
   const sharedControl = canControlPartyPlayback(party);
 
+  const moveTrack = (from: number, to: number) => {
+    const { id, title } = party.tracks[from];
+    run(
+      `move:${id}`,
+      (detail) => strings.party.moveFailed(title, detail),
+      () => musicRepository.partyReorder(party.code, movedPartyIds(ids, from, to)),
+    );
+  };
+  const removeTrack = (index: number) => {
+    const { id, title } = party.tracks[index];
+    run(
+      `remove:${id}`,
+      (detail) => strings.party.removeFailed(title, detail),
+      () => musicRepository.partyRemoveTrack(party.code, id),
+    );
+  };
+
   const renderQueueRow = (entryId: number, index: number, title: string) => (
     <ConnectedPartyQueueRow
       key={entryId}
@@ -352,27 +402,8 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
           () => musicRepository.partySetCurrent(party.code, index),
         )
       }
-      onMoveUp={() =>
-        run(
-          `move:${entryId}`,
-          (detail) => strings.party.moveFailed(title, detail),
-          () => musicRepository.partyReorder(party.code, movedPartyIds(ids, index, index - 1)),
-        )
-      }
-      onMoveDown={() =>
-        run(
-          `move:${entryId}`,
-          (detail) => strings.party.moveFailed(title, detail),
-          () => musicRepository.partyReorder(party.code, movedPartyIds(ids, index, index + 1)),
-        )
-      }
-      onRemove={() =>
-        run(
-          `remove:${entryId}`,
-          (detail) => strings.party.removeFailed(title, detail),
-          () => musicRepository.partyRemoveTrack(party.code, entryId),
-        )
-      }
+      onActions={() => setActionsFor(entryId)}
+      onRemove={() => removeTrack(index)}
     />
   );
 
@@ -406,9 +437,6 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
       actionLabel: strings.party.rejoinPlayback,
       onAction: () => partySession().rejoinPlayback(),
     });
-  }
-  if (feedback !== null) {
-    notices.push({ testID: 'party-feedback', tone: 'info', message: feedback });
   }
   if (session.autoDj && !session.autoDj.error) {
     notices.push({ testID: 'party-auto-dj-status', tone: 'info', message: wave2Strings.party2.autoDjLoading });
@@ -548,7 +576,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
     />
   ) : null;
 
-  const queueSection = (
+  const playbackSection = (
     <View style={styles.section}>
       {nowPlayingSection}
       <PartyInteractionBar
@@ -559,7 +587,13 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         onReact={handleReact}
         tv={tv.isTv}
       />
-      <View style={[styles.sectionHeader, hasCurrent ? styles.upNextHeader : null]}>
+    </View>
+  );
+
+  const historyRows = historyEntries.map(({ entry, index }) => renderQueueRow(entry.id, index, entry.title));
+  const queueSection = (
+    <View style={tv.isTv ? styles.upNext : styles.section}>
+      <View style={styles.sectionHeader}>
         <SectionHeader
           title={hasCurrent ? strings.party.upNextTitle : strings.party.queueTitle}
           padded={false}
@@ -575,12 +609,26 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
       ) : (
         <>
           {upcomingEntries.map(({ entry, index }) => renderQueueRow(entry.id, index, entry.title))}
-          {historyEntries.length > 0 ? (
+          {historyEntries.length > 0 && tv.isTv ? (
             <View style={styles.historyBlock}>
               <View style={styles.sectionHeader}>
                 <SectionHeader title={strings.party.playedEarlierTitle} padded={false} />
               </View>
-              {historyEntries.map(({ entry, index }) => renderQueueRow(entry.id, index, entry.title))}
+              {historyRows}
+            </View>
+          ) : null}
+          {historyEntries.length > 0 && !tv.isTv ? (
+            <View style={styles.historyBlock}>
+              <View style={styles.historyToggle}>
+                <QueueHistoryToggle
+                  testID="party-history-toggle"
+                  title={strings.party.playedEarlierTitle}
+                  count={historyEntries.length}
+                  expanded={historyExpanded}
+                  onToggle={() => setHistoryExpanded(!historyExpanded)}
+                />
+              </View>
+              {historyExpanded ? historyRows : null}
             </View>
           ) : null}
         </>
@@ -589,22 +637,26 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   );
 
   const searchSection = (
-    <View style={styles.section}>
+    <View
+      testID="party-search-section"
+      style={styles.section}
+      onLayout={(event) => {
+        searchTop.current = event.nativeEvent.layout.y;
+      }}
+    >
       <View style={styles.sectionHeader}>
         <SectionHeader title={strings.party.searchLabel} padded={false} />
       </View>
-      <TextInput
+      <SearchField
         testID="party-search-input"
-        accessibilityLabel={strings.party.searchLabel}
+        label={strings.party.searchLabel}
+        placeholder={strings.party.searchPlaceholder}
         value={search.query}
         onChangeText={setQuery}
-        placeholder={strings.party.searchPlaceholder}
-        placeholderTextColor={colors.textMuted}
-        selectionColor={colors.accent}
-        autoCorrect={false}
-        returnKeyType="search"
+        // The results open below the field: move it to the top, clear of the keyboard.
+        onFocus={() => scrollRef.current?.scrollTo({ y: searchTop.current, animated: true })}
         maxLength={200}
-        style={[spotifyImportInputStyle, styles.searchInput]}
+        style={styles.searchInput}
       />
       {search.loading ? (
         <View testID="party-search-loading" style={styles.inlineStatus}>
@@ -689,6 +741,16 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
         onClose={() => setSaveSheetOpen(false)}
         onSave={handleSaveAsPlaylist}
       />
+      {tv.isTv ? null : (
+        <PartyTrackActionsSheet
+          party={party}
+          entryId={actionsFor}
+          locked={locked}
+          onClose={() => setActionsFor(null)}
+          onMove={moveTrack}
+          onRemove={removeTrack}
+        />
+      )}
       <PartyKioskModal
         visible={kioskOpen}
         party={party}
@@ -709,6 +771,7 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
           contentContainerStyle={{ paddingBottom: bottomInset }}
         >
           {headerAndNotices}
+          {playbackSection}
           {queueSection}
           {membersSection}
         </ScrollView>
@@ -720,16 +783,19 @@ export default function PartyScreen({ code, onClose }: PartyScreenProps) {
   return (
     <View style={styles.screen}>
       <ScrollView
+        ref={scrollRef}
         testID="party-screen"
         style={styles.screen}
         contentContainerStyle={{ paddingBottom: bottomInset }}
         keyboardShouldPersistTaps="handled"
       >
         {headerAndNotices}
-        {queueSection}
+        {playbackSection}
         {searchSection}
+        {queueSection}
         {membersSection}
       </ScrollView>
+      <KeyboardSpacer />
       <PartyBottomSafeSpacer />
       {modals}
     </View>
@@ -762,8 +828,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   section: { paddingTop: layout.sectionGap },
-  upNextHeader: { paddingTop: layout.stackGap },
+  upNext: { paddingTop: layout.stackGap },
   historyBlock: { paddingTop: layout.stackGap },
+  historyToggle: { paddingHorizontal: layout.pagePadding - spacing.xs },
   sectionHeader: { paddingHorizontal: layout.pagePadding, paddingBottom: layout.headerGap },
   searchInput: { marginHorizontal: layout.pagePadding },
   inlineStatus: {

@@ -8,6 +8,8 @@ import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
@@ -66,6 +68,54 @@ class LoggeRythmSecureDataSourceTest {
     } finally {
       origin.shutdown()
       target.shutdown()
+    }
+  }
+
+  @Test
+  fun requestRefusedWithTheRevokedCookieIsRepeatedOnceWithTheNewOne() {
+    var vaulted = "sf_session=old"
+    val sent = mutableListOf<String?>()
+    var resets = 0
+
+    val result = openWithSessionCookie(
+      cookie = { vaulted },
+      refused = { it is IllegalStateException },
+      reset = { resets += 1 },
+    ) { cookie ->
+      sent += cookie
+      if (cookie == "sf_session=old") {
+        vaulted = "sf_session=new"
+        throw IllegalStateException("401")
+      }
+      "opened"
+    }
+
+    assertEquals("opened", result)
+    assertEquals(listOf<String?>("sf_session=old", "sf_session=new"), sent)
+    assertEquals(1, resets)
+  }
+
+  @Test
+  fun refusalWithoutANewCookieAndOtherErrorsAreNotRepeated() {
+    listOf(
+      IllegalStateException("401") to "sf_session=same",
+      IllegalArgumentException("network") to "sf_session=new",
+    ).forEach { (failure, next) ->
+      var vaulted = "sf_session=same"
+      var attempts = 0
+      val thrown = assertThrows(Exception::class.java) {
+        openWithSessionCookie<Unit>(
+          cookie = { vaulted },
+          refused = { it is IllegalStateException },
+          reset = { throw AssertionError("must not be repeated") },
+        ) {
+          attempts += 1
+          vaulted = next
+          throw failure
+        }
+      }
+      assertSame(failure, thrown)
+      assertEquals(1, attempts)
     }
   }
 }

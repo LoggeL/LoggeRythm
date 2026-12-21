@@ -108,6 +108,15 @@ describe('ApiCompatibilityGate', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('reports a missing answer as status 0 and a failing server with its own status', async () => {
+    const gate = new ApiCompatibilityGate(vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(new Response('', { status: 503 })));
+    await expect(gate.ensureCompatible(origin)).rejects.toMatchObject({ status: 0 });
+    await expect(gate.ensureCompatible(origin)).rejects.toMatchObject({ status: 503 });
+  });
+
   it('does not cache transient failures, allowing a deterministic retry', async () => {
     const fetcher = vi
       .fn()

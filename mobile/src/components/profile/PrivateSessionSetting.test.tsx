@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
 import { PrivateSessionSettingView } from './PrivateSessionSetting';
 
 vi.mock('react-native', () => ({
+  Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
   Switch: 'Switch',
   Text: 'Text',
@@ -25,9 +26,9 @@ describe('PrivateSessionSettingView', () => {
     expect(textContent(tree)).toContain('Private Sitzung');
     expect(textContent(byTestId(tree, 'profile-private-session-status')).join('')).toContain('5 Std. 12 Min.');
     const toggle = byTestId(tree, 'profile-private-session-toggle');
-    expect(toggle.props.value).toBe(true);
+    expect(switchState(tree, 'profile-private-session-toggle').checked).toBe(true);
     expect(toggle.props.accessibilityLabel).toBe('Private Sitzung');
-    (toggle.props.onValueChange as (next: boolean) => void)(false);
+    pressSwitch(tree, 'profile-private-session-toggle');
     expect(onToggle).toHaveBeenCalledWith(false);
   });
 
@@ -38,18 +39,19 @@ describe('PrivateSessionSettingView', () => {
     expect(textContent(byTestId(tree, 'profile-private-session-status')).join('')).toContain(
       'Endet automatisch nach 6 Stunden.',
     );
-    const toggle = byTestId(tree, 'profile-private-session-toggle');
-    expect(toggle.props.value).toBe(false);
-    expect(toggle.props.disabled).toBe(true);
+    expect(switchState(tree, 'profile-private-session-toggle')).toEqual({
+      checked: false, disabled: true, busy: true,
+    });
   });
 
   it('is hidden on servers without private sessions but still shows a load failure', () => {
     const off = { supported: false, remainingMs: null, busy: false, onToggle: vi.fn() };
     expect(PrivateSessionSettingView({ control: { ...off, error: null } })).toBeNull();
-    const failed = PrivateSessionSettingView({ control: { ...off, error: 'Status failed (500)' } });
+    const failed = PrivateSessionSettingView({ control: { ...off, error: { message: 'Status failed', detail: 'HTTP 500' } } });
     const error = byTestId(failed, 'profile-private-session-error');
     expect(error.props.accessibilityRole).toBe('alert');
-    expect(textContent(error).join('')).toContain('500');
+    expect(textContent(error).join('')).toContain('Status failed');
+    expect(byTestId(error, 'profile-private-session-error-detail').props.detail).toBe('HTTP 500');
     expect(queryByTestId(failed, 'profile-private-session-toggle')).toBeNull();
   });
 });

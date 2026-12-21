@@ -1,5 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NowPlayingOutputPillsProps } from '../components/player/NowPlayingOutputPills';
 import type { ConnectDevice } from '../api/types';
 import { showDevicePicker } from '../components/connect/devicePicker';
 import { IDLE_CONNECT_SNAPSHOT, type ConnectSessionSnapshot } from '../connect/connectModel';
@@ -195,6 +196,9 @@ vi.mock('../components/player/NowPlayingTransport', () => ({
 vi.mock('../components/player/NowPlayingToolsBar', () => ({
   NowPlayingToolsBar: 'NowPlayingToolsBar',
 }));
+vi.mock('../components/player/NowPlayingOutputPills', () => ({
+  NowPlayingOutputPills: 'NowPlayingOutputPills',
+}));
 vi.mock('../components/player/SimilarPanel', () => ({ default: 'SimilarPanel' }));
 vi.mock('../components/player/PrivateSessionMarker', () => ({ default: 'PrivateSessionMarker' }));
 vi.mock('../components/player/NowPlayingTabs', () => ({
@@ -283,6 +287,14 @@ function byId(rendered: React.ReactNode, id: string): RenderedPath {
   return found;
 }
 
+/** The devices and Jam pills the screen puts at the start of the tools row. */
+function outputPills(rendered: React.ReactNode): NowPlayingOutputPillsProps {
+  const row = paths(rendered).find(({ element }) => element.type === 'NowPlayingToolsBar');
+  const pills = paths(row?.element.props.children as React.ReactNode);
+  if (pills[0]?.element.type !== 'NowPlayingOutputPills') throw new Error('Missing NowPlayingOutputPills');
+  return pills[0].element.props as unknown as NowPlayingOutputPillsProps;
+}
+
 describe('fullscreen player gesture ownership, progress isolation, Back, context & TV poster', () => {
   beforeEach(() => {
     harness.tab = 'playing';
@@ -350,15 +362,23 @@ describe('fullscreen player gesture ownership, progress isolation, Back, context
     expect(paths(rendered).some(({ element }) => element.props.testID === 'now-playing-remote-banner')).toBe(false);
     expect(paths(rendered).some(({ element }) => element.props.testID === 'now-playing-play-here')).toBe(false);
 
-    const pill = byId(rendered, 'now-playing-devices').element;
-    expect(pill.props.accessibilityLabel).toBe('Wiedergabe auf Küche');
-    (pill.props.onPress as () => void)();
+    const pills = outputPills(rendered);
+    expect(pills.devices).toMatchObject({
+      label: 'Küche',
+      accessibilityLabel: 'Wiedergabe auf Küche',
+      remote: true,
+    });
+    pills.onOpenDevices();
     expect(showDevicePicker).toHaveBeenCalledWith('devices');
   });
 
   it('keeps the generic devices label on the pill while playing locally', () => {
-    const pill = byId(screen(), 'now-playing-devices').element;
-    expect(pill.props.accessibilityLabel).toBe(strings.connect.devicesButton(null));
+    const { devices, party } = outputPills(screen());
+    expect(devices).toMatchObject({
+      accessibilityLabel: strings.connect.devicesButton(null),
+      remote: false,
+    });
+    expect(party).toBeNull();
   });
 
   it('displays the queue context header ("Playing from ...") when present', () => {

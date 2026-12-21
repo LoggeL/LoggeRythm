@@ -27,3 +27,8 @@ export function nowPlayingArtworkSize(
   );
   return Math.min(NOW_PLAYING_MAX_ARTWORK_SIZE, widthBound, heightPreference);
 }
+
+/** The cover gives way to the controls below it down to this size; then the tab scrolls. */
+export function nowPlayingArtworkFloor(artworkSize: number): number {
+  return Math.min(artworkSize, NOW_PLAYING_SHORT_SCREEN_ARTWORK_FLOOR);
+}

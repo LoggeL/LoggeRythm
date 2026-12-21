@@ -1,6 +1,5 @@
 import type { PlaylistBlendResult } from '../../api/types';
 import { resolveServerUrl } from '../../api/url';
-import { wave2Strings } from '../../localization/wave2Strings';
 import { resolveBlendMembers } from '../PlaylistArtwork';
 import type { BlendCoverMember } from '../ui';
 
@@ -39,11 +38,6 @@ export function blendResultMembers(
     );
   }
   return members;
-}
-
-/** The loud failure line shown inline and in the overlay: "<failed> (<detail>)". */
-export function blendFailureText(detail: string): string {
-  return `${wave2Strings.blend.failed} (${detail})`;
 }
 
 /** The message of a mutation failure, whatever was thrown. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState, InteractionManager } from 'react-native';
 import { presentError, type UserFacingError } from '../auth/presentationError';
+import { BACKGROUND_FAILURE_CODES, reportBackgroundFailure } from '../diagnostics/backgroundFailure';
 import { startDiagnosticsForegroundUploads } from '../diagnostics/diagnosticsRuntime';
 import { strings } from '../localization';
 import { initializeOfflineDownloads } from '../offline/runtime';
@@ -56,8 +57,13 @@ export function usePlayerBootstrap(accountScope: string): PlayerBootstrap {
             .then(() => {
               if (mounted) console.info('[LoggeRythm] Android Auto library ready');
             })
-            .catch(() => {
+            .catch((cause: unknown) => {
               if (!mounted) return;
+              reportBackgroundFailure(
+                BACKGROUND_FAILURE_CODES.startupBrowseRefresh,
+                'Android Auto library publication at startup',
+                cause,
+              );
               reportPlayerNotice(
                 'bookkeeping',
                 'auto-library-refresh',
@@ -66,7 +72,8 @@ export function usePlayerBootstrap(accountScope: string): PlayerBootstrap {
               );
             });
         })
-        .catch((cause) => {
+        .catch((cause: unknown) => {
+          reportBackgroundFailure(BACKGROUND_FAILURE_CODES.playerBootstrap, 'Player startup', cause);
           if (mounted) setError(presentError(cause, strings.player.startFailedMessage));
         });
     });

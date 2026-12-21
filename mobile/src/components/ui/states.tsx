@@ -4,6 +4,7 @@ import { strings } from '../../localization';
 import { colors, radii, spacing, typography } from '../../theme';
 import AppIcon, { type AppIconName } from '../AppIcon';
 import { ActionButton } from './ActionButton';
+import { ErrorDetail } from './ErrorDetail';
 
 export interface RetryButtonProps {
   onRetry: () => void;
@@ -48,6 +49,8 @@ export function RetryButton({
 export interface ErrorStateProps {
   /** User-facing, already localized and sanitized message. Never a raw error. */
   message: string;
+  /** The technical cause; shown on demand below the message. */
+  detail?: string;
   title?: string;
   /** offline swaps the glyph; wording stays the caller's. */
   kind?: 'error' | 'offline';
@@ -72,6 +75,7 @@ export interface ErrorStateProps {
  */
 export function ErrorState({
   message,
+  detail,
   title,
   kind = 'error',
   layout = 'inline',
@@ -100,6 +104,9 @@ export function ErrorState({
         <Text style={[styles.title, page ? styles.centered : null]}>{title}</Text>
       ) : null}
       <Text style={[styles.message, page ? styles.centered : null]}>{message}</Text>
+      {detail === undefined ? null : (
+        <ErrorDetail testID={testID === undefined ? undefined : `${testID}-detail`} detail={detail} />
+      )}
       {onRetry ? (
         <RetryButton
           testID={retryTestID}

@@ -1,6 +1,9 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TvShellHost } from '../navigation';
+import { strings } from '../localization';
+import RootNavigator, { TvShellHost } from '../navigation';
+import { mount } from '../test/mount';
+import { byType, flatStyle } from '../test/render';
 import { computeTvEnvironment, type TvEnvironment } from '../tv/tvEnvironment';
 import { buildSectionScreenOptions, tabRootOptions } from './headerChrome';
 import { HomeRoute, ProfileRoute } from './routes';
@@ -224,6 +227,7 @@ vi.mock('../screens/ProfileScreen', () => ({ default: 'ProfileScreen' }));
 vi.mock('../screens/PlaybackSettingsScreen', () => ({ default: 'PlaybackSettingsScreen' }));
 vi.mock('../screens/DevicesStorageSettingsScreen', () => ({ default: 'DevicesStorageSettingsScreen' }));
 vi.mock('../screens/AccountAppSettingsScreen', () => ({ default: 'AccountAppSettingsScreen' }));
+vi.mock('../screens/AdministrationScreen', () => ({ default: 'AdministrationScreen' }));
 vi.mock('../screens/InsightsScreen', () => ({ default: 'InsightsScreen' }));
 vi.mock('../screens/ListeningHistoryScreen', () => ({ default: 'ListeningHistoryScreen' }));
 vi.mock('../screens/PromptMixScreen', () => ({ default: 'PromptMixScreen' }));
@@ -269,6 +273,27 @@ describe('navigation shell & TV rail integration', () => {
     expect(renderHiddenTabBar()).toBeNull();
     expect(buildSectionScreenOptions(false).animation).toBe('slide_from_right');
     expect(buildSectionScreenOptions(true).animation).toBe('none');
+  });
+
+  it('shows the four tabs in order, with Search next to Entdecken', () => {
+    const root = mount(React.createElement(RootNavigator));
+    const home = byType(root.tree, 'Screen').find((screen) => screen.props.name === 'Tabs');
+    const tabs = mount(React.createElement(home?.props.component as React.FC));
+    const shown = byType(tabs.tree, 'TabScreen')
+      .map(({ props }) => ({ name: props.name, options: props.options as Record<string, unknown> }))
+      .filter(({ options }) =>
+        options.tabBarButton === undefined && flatStyle(options.tabBarItemStyle).display !== 'none');
+
+    expect(shown.map(({ name, options }) => [
+      name, options.tabBarButtonTestID, options.title, options.tabBarAccessibilityLabel,
+    ])).toEqual([
+      ['HomeTab', 'tab-home', strings.navigation.home, strings.navigation.home],
+      ['DiscoverTab', 'tab-discover', strings.navigation.discover, strings.navigation.discover],
+      ['SearchTab', 'tab-search', strings.navigation.search, strings.navigation.search],
+      ['LibraryTab', 'tab-library', strings.navigation.library, strings.navigation.library],
+    ]);
+    tabs.unmount();
+    root.unmount();
   });
 
   it('wires TvShellLayout + rail navigation + focus checkpoints cleanly in Android TV mode', () => {
@@ -363,17 +388,20 @@ describe('navigation shell & TV rail integration', () => {
     expect(secondScreen.props.onOpenDevicesStorageSettings).toBe(firstScreen.props.onOpenDevicesStorageSettings);
     expect(secondScreen.props.onOpenAccountAppSettings).toBe(firstScreen.props.onOpenAccountAppSettings);
     expect(secondScreen.props.onOpenInsights).toBe(firstScreen.props.onOpenInsights);
+    expect(secondScreen.props.onOpenAdministration).toBe(firstScreen.props.onOpenAdministration);
 
     (firstScreen.props.onOpenPlaybackSettings as () => void)();
     (firstScreen.props.onOpenDevicesStorageSettings as () => void)();
     (firstScreen.props.onOpenAccountAppSettings as () => void)();
     (firstScreen.props.onOpenInsights as () => void)();
+    (firstScreen.props.onOpenAdministration as () => void)();
 
     expect(navigate.mock.calls).toEqual([
       ['PlaybackSettings'],
       ['DevicesStorageSettings'],
       ['AccountAppSettings'],
       ['Insights'],
+      ['Administration'],
     ]);
   });
 });

@@ -1,14 +1,14 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { wave2Strings } from '../../localization/wave2Strings';
 import { folderStrings } from '../../localization/folderStrings';
-import { colors, spacing } from '../../theme';
+import { spacing } from '../../theme';
 import OfflinePlaylistControl, {
   type OfflinePlaylistControlCopy,
   type OfflinePlaylistControlState,
 } from '../offline/OfflinePlaylistControl';
-import { AppText, BottomSheet, IconButton, ListSeparator } from '../ui';
+import { AppText, BottomSheet, IconButton, ListSeparator, SwitchRow } from '../ui';
 import { LibraryPinActionRow, type LibraryPinControlState } from './LibraryPins';
 import { SheetActionRow } from './SheetActionRow';
 
@@ -199,52 +199,32 @@ export function PlaylistActionsSheet({
         )}
 
         {owner === null ? null : (
-          <View testID="playlist-owner-controls">
+          <View testID="playlist-owner-controls" style={styles.group}>
             {offlineStatus === null ? null : <ListSeparator style={styles.separator} />}
-            <SheetActionRow
+            <SwitchRow
+              inset
+              testID="playlist-visibility"
               icon={owner.isPublic ? 'earth' : 'lock-outline'}
-              label={owner.isPublic
-                ? libraryStrings.playlist.public
-                : libraryStrings.playlist.private}
-              description={owner.isPublic
+              label={libraryStrings.playlist.public}
+              hint={owner.isPublic
                 ? libraryStrings.playlist.publicHint
                 : libraryStrings.playlist.privateHint}
-              trailing={
-                <Switch
-                  testID="playlist-visibility"
-                  accessibilityLabel={owner.isPublic
-                    ? libraryStrings.playlist.makePrivate
-                    : libraryStrings.playlist.makePublic}
-                  accessibilityState={{ disabled: owner.busy }}
-                  disabled={owner.busy}
-                  value={owner.isPublic}
-                  onValueChange={owner.onVisibilityChange}
-                  trackColor={{ false: colors.border, true: colors.accentSolid }}
-                  thumbColor={owner.isPublic ? colors.accentSoft : colors.textSecondary}
-                />
-              }
+              value={owner.isPublic}
+              busy={owner.busy}
+              onValueChange={owner.onVisibilityChange}
             />
             {owner.onCollaborativeChange === undefined ? null : (
-              <SheetActionRow
+              <SwitchRow
+                inset
+                testID="playlist-collaborative"
                 icon="account-multiple-outline"
                 label={libraryStrings.playlist.collaborative}
-                description={owner.isCollaborative
+                hint={owner.isCollaborative
                   ? libraryStrings.playlist.collaborativeHint
                   : libraryStrings.playlist.collaborativeOffHint}
-                trailing={
-                  <Switch
-                    testID="playlist-collaborative"
-                    accessibilityLabel={owner.isCollaborative
-                      ? libraryStrings.playlist.disableCollaborative
-                      : libraryStrings.playlist.makeCollaborative}
-                    accessibilityState={{ disabled: owner.busy }}
-                    disabled={owner.busy}
-                    value={owner.isCollaborative === true}
-                    onValueChange={owner.onCollaborativeChange}
-                    trackColor={{ false: colors.border, true: colors.accentSolid }}
-                    thumbColor={owner.isCollaborative ? colors.accentSoft : colors.textSecondary}
-                  />
-                }
+                value={owner.isCollaborative === true}
+                busy={owner.busy}
+                onValueChange={owner.onCollaborativeChange}
               />
             )}
             <SheetActionRow
@@ -276,7 +256,7 @@ export function PlaylistActionsSheet({
         )}
 
         {collaborator === null ? null : (
-          <View testID="playlist-collaborator-controls">
+          <View testID="playlist-collaborator-controls" style={styles.group}>
             {offlineStatus === null ? null : <ListSeparator style={styles.separator} />}
             {collaborator.canEditTracks && collaborator.canReorder ? (
               <SheetActionRow
@@ -336,6 +316,7 @@ const styles = StyleSheet.create({
   },
   title: { flex: 1 },
   content: { gap: spacing.xs, paddingBottom: spacing.xs },
+  group: { gap: spacing.xs },
   section: { gap: spacing.sm, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
   separator: { marginVertical: spacing.xs },
   viewerNotice: { paddingHorizontal: spacing.sm, paddingTop: spacing.xs },

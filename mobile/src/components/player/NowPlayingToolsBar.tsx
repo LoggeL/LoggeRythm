@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Track } from '../../api/types';
 import { useHaptics } from '../../hooks/useHaptics';
 import { strings } from '../../localization';
@@ -11,21 +11,24 @@ import {
   nativeSleepTimerGateway,
   type ProfileSleepTimerState,
 } from '../../screens/profileSleepTimer';
-import { colors, metrics, opacity, radii, spacing } from '../../theme';
+import { colors, spacing } from '../../theme';
 import AppIcon from '../AppIcon';
 import { SleepTimerPanel } from '../profile/SleepTimerPanel';
 import { SheetActionRow } from '../library/SheetActionRow';
 import { showTrackActions } from '../trackActions';
-import { AppText, BottomSheet, IconButton } from '../ui';
+import { BottomSheet, IconButton } from '../ui';
 import { MusicAlarmPanel } from './MusicAlarmPanel';
-import { alarmFailureReason, alarmPillTime, alarmSummaryLabel } from './musicAlarmSummary';
+import { alarmFailure, alarmPillTime, alarmSummaryLabel } from './musicAlarmSummary';
 import { NowPlayingAudioTools, NowPlayingVisualizerModal } from './NowPlayingAudioTools';
+import { PlayerPill } from './PlayerPill';
 
 export interface NowPlayingToolsBarProps {
   track: Track;
   style?: StyleProp<ViewStyle>;
   /** Android TV keeps the sleep timer and the track menu; audio tools, alarm and visualizer stay on the phone. */
   tv?: boolean;
+  /** Pills at the start of the row: the phone passes its output pills. */
+  children?: React.ReactNode;
 }
 
 type AlarmSummaryState =
@@ -41,19 +44,18 @@ function compactTimerLabel(timer: ProfileSleepTimerState): string | null {
 }
 
 /**
- * Secondary utility row on Now Playing: "Timer & Wecker" sheet (Sleep Timer plus a one-line
+ * The one utility row on Now Playing: the caller's output pills, the "Timer & Wecker" sheet (Sleep Timer plus a one-line
  * Musik-Wecker summary that opens the full alarm panel in its own sheet) with a live badge
  * (remaining sleep time, else the armed alarm time), Audio Craft tools, and the full TrackActions
  * overflow (which also holds Share and, only here, the full-screen Visualizer).
  */
-export function NowPlayingToolsBar({ track, style, tv = false }: NowPlayingToolsBarProps) {
+export function NowPlayingToolsBar({ track, style, tv = false, children }: NowPlayingToolsBarProps) {
   const haptics = useHaptics();
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [timer, setTimer] = useState<ProfileSleepTimerState>(null);
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [alarmSheetOpen, setAlarmSheetOpen] = useState(false);
   const [alarm, setAlarm] = useState<AlarmSummaryState>({ kind: 'loading' });
-  const [pillFocused, setPillFocused] = useState(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -87,7 +89,8 @@ export function NowPlayingToolsBar({ track, style, tv = false }: NowPlayingTools
       },
       (failure: unknown) => {
         if (!cancelled) {
-          setAlarm({ kind: 'failed', message: strings.alarm.loadFailed(alarmFailureReason(failure)) });
+          // Only the row's summary: the panel it opens reads again and shows the cause.
+          setAlarm({ kind: 'failed', message: alarmFailure(strings.alarm.loadFailed, failure).message });
         }
       },
     );
@@ -137,9 +140,11 @@ export function NowPlayingToolsBar({ track, style, tv = false }: NowPlayingTools
   return (
     <>
       <View testID="now-playing-tools-bar" style={[styles.row, style]}>
-        <Pressable
+        {children}
+        <PlayerPill
           testID="now-playing-sleep-timer"
-          accessibilityRole="button"
+          icon={showsAlarm ? 'alarm' : 'timer-outline'}
+          label={pillBadge}
           accessibilityLabel={
             timerBadge !== null
               ? strings.player.sleepTimerActive(timerBadge)
@@ -147,39 +152,9 @@ export function NowPlayingToolsBar({ track, style, tv = false }: NowPlayingTools
                 ? strings.player.sleepTimerAlarmSet(alarmTime)
                 : sleepName
           }
-          accessibilityState={{ selected: pillBadge !== null }}
-          focusable
-          onFocus={() => setPillFocused(true)}
-          onBlur={() => setPillFocused(false)}
-          onPress={() => {
-            haptics.trigger('tap');
-            setSleepSheetOpen(true);
-          }}
-          style={({ pressed }) => [
-            styles.pill,
-            pillBadge !== null ? styles.pillActive : null,
-            pillFocused ? styles.pillFocused : null,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <AppIcon
-            name={showsAlarm ? 'alarm' : 'timer-outline'}
-            size={18}
-            color={pillBadge !== null ? colors.accentSoft : colors.textSecondary}
-          />
-          {/* The TV player has no room for a label while nothing is running. */}
-          {tv && pillBadge === null ? null : (
-            <AppText
-              variant="caption"
-              color={pillBadge !== null ? 'accent' : 'secondary'}
-              numberOfLines={1}
-              style={styles.pillLabel}
-            >
-              {pillBadge ?? strings.player.sleepTimer}
-            </AppText>
-          )}
-        </Pressable>
-
+          active={pillBadge !== null}
+          onPress={() => setSleepSheetOpen(true)}
+        />
         {tv ? null : <NowPlayingAudioTools />}
 
         <IconButton
@@ -246,34 +221,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    marginTop: spacing.xs,
+    marginTop: spacing.md,
   },
-  // The row holds three controls and does not wrap. The timer pill is the one
-  // that gives way (its label ellipsizes), so on a narrow phone the row stays
-  // inside the page instead of being clipped on both sides.
-  pill: {
-    flexShrink: 1,
-    minWidth: metrics.minimumTouchTarget,
-    minHeight: metrics.minimumTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xxs + 2,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.fill,
-  },
-  pillLabel: { flexShrink: 1 },
-  pillActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSubtle,
-  },
-  pressed: {
-    opacity: opacity.pressed,
-  },
-  // The same ring the neighbouring icon button draws.
-  pillFocused: { borderWidth: 2, borderColor: colors.accentSoft },
   sheetContent: { gap: spacing.md },
 });

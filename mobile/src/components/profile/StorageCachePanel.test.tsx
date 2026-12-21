@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strings } from '../../localization';
-import { byTestId } from '../../test/render';
+import { byTestId, pressSwitch, switchState } from '../../test/render';
 import StorageCachePanel, { formatStorageBytes } from './StorageCachePanel';
 
 const mocks = vi.hoisted(() => ({
@@ -91,12 +91,12 @@ vi.mock('../../offline/autoMixDownloads', () => ({
   useAutoMixOffline: () => mocks.autoMix,
 }));
 vi.mock('../../offline/hooks', () => ({
-  useOfflineDownloads: () => ({
+  useOfflineStorageState: () => ({
     scope: 'https://music.example.test::user:7',
     downloadedTrackIds: new Set(['1', '2', '3']),
     storageBytes: 15_728_640,
     availableDiskBytes: 2_147_483_648,
-    progress: null,
+    transferActive: false,
   }),
 }));
 vi.mock('../../offline/native', () => ({
@@ -131,21 +131,20 @@ describe('StorageCachePanel', () => {
   it('formats byte counts clearly across units', () => {
     expect(formatStorageBytes(0)).toBe('0 B');
     expect(formatStorageBytes(512)).toBe('512 B');
-    expect(formatStorageBytes(1024 * 1024 * 15)).toBe('15.0 MB');
-    expect(formatStorageBytes(1024 * 1024 * 1024 * 2)).toBe('2.00 GB');
+    expect(formatStorageBytes(1024 * 1024 * 15)).toBe('15,0 MB');
+    expect(formatStorageBytes(1024 * 1024 * 1024 * 2)).toBe('2,00 GB');
   });
 
   it('displays downloads footprint, toggles Wi-Fi-only, and clears stream cache', async () => {
     const tree = StorageCachePanel();
     expect(byTestId(tree, 'profile-storage-downloads-summary').props.children).toBe(
-      strings.profile.storageDownloadsSummary(3, '15.0 MB'),
+      strings.profile.storageDownloadsSummary(3, '15,0 MB'),
     );
     expect(byTestId(tree, 'profile-storage-free-space').props.children).toBe(
-      strings.profile.storageFreeSpace('2.00 GB'),
+      strings.profile.storageFreeSpace('2,00 GB'),
     );
 
-    const wifiSwitch = byTestId(tree, 'profile-storage-wifi-only');
-    (wifiSwitch.props.onValueChange as (next: boolean) => void)(true);
+    pressSwitch(tree, 'profile-storage-wifi-only');
     await vi.waitFor(() => expect(mocks.setWifiOnly).toHaveBeenCalledExactlyOnceWith(true));
 
     const clearBtn = byTestId(tree, 'profile-storage-clear-cache');
@@ -157,9 +156,8 @@ describe('StorageCachePanel', () => {
   it('enables auto-offline liked songs from the storage settings', async () => {
     const tree = StorageCachePanel();
     expect(() => byTestId(tree, 'profile-storage-auto-liked-progress')).toThrow();
-    const toggle = byTestId(tree, 'profile-storage-auto-liked-toggle');
-    expect(toggle.props.value).toBe(false);
-    (toggle.props.onValueChange as (next: boolean) => void)(true);
+    expect(switchState(tree, 'profile-storage-auto-liked-toggle').checked).toBe(false);
+    pressSwitch(tree, 'profile-storage-auto-liked-toggle');
     await vi.waitFor(() => expect(mocks.setAutoLiked).toHaveBeenCalledExactlyOnceWith(
       'https://music.example.test::user:7',
       { enabled: true },
@@ -183,9 +181,8 @@ describe('StorageCachePanel', () => {
   it('enables "Mixe offline halten" next to the liked-songs toggle, default off', async () => {
     const tree = StorageCachePanel();
     expect(() => byTestId(tree, 'profile-storage-auto-mixes-progress')).toThrow();
-    const toggle = byTestId(tree, 'profile-storage-auto-mixes-toggle');
-    expect(toggle.props.value).toBe(false);
-    (toggle.props.onValueChange as (next: boolean) => void)(true);
+    expect(switchState(tree, 'profile-storage-auto-mixes-toggle').checked).toBe(false);
+    pressSwitch(tree, 'profile-storage-auto-mixes-toggle');
     await vi.waitFor(() => expect(mocks.setAutoMix).toHaveBeenCalledExactlyOnceWith(
       'https://music.example.test::user:7',
       { enabled: true },

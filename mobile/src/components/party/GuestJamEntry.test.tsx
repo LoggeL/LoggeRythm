@@ -66,6 +66,8 @@ vi.mock('../ui', () => ({
   AppText: 'AppText',
   Artwork: 'Artwork',
   IconButton: 'IconButton',
+  SearchField: 'SearchField',
+  TextField: 'TextField',
 }));
 
 function renderEntry(serverUrl = 'https://loggerythm.logge.top') {

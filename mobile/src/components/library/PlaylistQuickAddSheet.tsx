@@ -4,7 +4,6 @@ import {
   AccessibilityInfo,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { QueryObserver, useQueryClient } from '@tanstack/react-query';
@@ -21,8 +20,8 @@ import {
 } from '../../data';
 import { strings } from '../../localization';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
-import { AppText, Artwork, BottomSheet, IconButton } from '../ui';
+import { colors, layout, spacing } from '../../theme';
+import { AppText, Artwork, BottomSheet, EmptyState, IconButton, SearchField } from '../ui';
 import { refreshAutoBrowse } from './autoBrowse';
 import { InlineNotice } from './InlineNotice';
 import { useKeyboardInset } from './useKeyboardInset';
@@ -73,6 +72,8 @@ export function PlaylistQuickAddSheet({
   const handledRetryNonceRef = useRef(0);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(() => new Set());
+  /** The query `results` answer; null until a search succeeded. */
+  const [answeredQuery, setAnsweredQuery] = useState<string | null>(null);
   const trimmedQuery = query.trim();
   const searchable = Array.from(trimmedQuery).length >= MIN_QUERY_CHARS;
 
@@ -82,6 +83,9 @@ export function PlaylistQuickAddSheet({
       setSearching(false);
     }
   }
+
+  const noResults =
+    searchable && !searching && error === null && results.length === 0 && answeredQuery === trimmedQuery;
 
   const handleQueryChange = (value: string) => {
     setQuery(value);
@@ -112,6 +116,7 @@ export function PlaylistQuickAddSheet({
         if (cancelled || result.fetchStatus === 'fetching') return;
         if (result.status === 'success') {
           setResults(result.data.slice(0, 20));
+          setAnsweredQuery(trimmedQuery);
           setError(null);
           setErrorRetryable(false);
           setSearching(false);
@@ -160,10 +165,8 @@ export function PlaylistQuickAddSheet({
       AccessibilityInfo.announceForAccessibility(
         libraryStrings.playlist.quickAddAdded(track.title),
       );
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, scope, playlistId),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, scope, playlistId);
     } catch (cause) {
       console.error('[LoggeRythm] Quick-add to playlist failed:', cause);
       restorePlaylistCache(queryClient, scope, playlistId, snapshot);
@@ -195,17 +198,13 @@ export function PlaylistQuickAddSheet({
         />
       </View>
 
-      <TextInput
+      <SearchField
         testID="playlist-quick-add-input"
-        accessibilityLabel={libraryStrings.playlist.quickAddTitle}
+        label={libraryStrings.playlist.quickAddTitle}
         placeholder={libraryStrings.playlist.quickAddPlaceholder}
-        placeholderTextColor={colors.textMuted}
-        selectionColor={colors.accent}
         value={query}
         onChangeText={handleQueryChange}
         autoFocus={visible}
-        returnKeyType="search"
-        style={styles.input}
       />
 
       {error !== null ? (
@@ -230,6 +229,15 @@ export function PlaylistQuickAddSheet({
         <View style={styles.loading}>
           <ActivityIndicator color={colors.accent} size="small" />
         </View>
+      ) : null}
+
+      {noResults ? (
+        <EmptyState
+          testID="playlist-quick-add-empty"
+          icon="text-search"
+          title={libraryStrings.playlist.quickAddNoResults(trimmedQuery)}
+          message={libraryStrings.playlist.quickAddNoResultsHint}
+        />
       ) : null}
 
       <ScrollView
@@ -279,16 +287,6 @@ const styles = StyleSheet.create({
   sheet: { paddingHorizontal: spacing.md, gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { flex: 1 },
-  input: {
-    ...typography.body,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.backgroundElevated,
-  },
   loading: { paddingVertical: spacing.sm, alignItems: 'center' },
   scroll: { maxHeight: 360 },
   list: { gap: spacing.xs, paddingBottom: spacing.sm },

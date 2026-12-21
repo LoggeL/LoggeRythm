@@ -23,20 +23,18 @@ import type { TrackPopularityPolicy } from '../track/trackMetadata';
 const PLAYLIST_CARD_WIDTH = layout.artwork.lg + layout.artwork.card + spacing.xxl;
 
 /**
- * The cover of a detail hero. `compact` is the small variant used next to
- * copy in a row; the default is the full hero size. `round` is for artists.
- * `size` overrides both (the TV hero column sets it).
+ * The cover of a detail hero. `round` is for artists, `size` overrides the
+ * hero size (the TV hero column sets it).
  */
 export function CatalogHeroArtwork({
   uri,
   round = false,
-  compact = false,
   size,
-}: { uri: string; round?: boolean; compact?: boolean; size?: number }) {
+}: { uri: string; round?: boolean; size?: number }) {
   return (
     <Artwork
       uri={uri}
-      size={size ?? (compact ? layout.artwork.lg : layout.artwork.hero)}
+      size={size ?? layout.artwork.hero}
       shape={round ? 'round' : 'square'}
       radius="panel"
       icon={round ? 'account-music' : 'music-note'}

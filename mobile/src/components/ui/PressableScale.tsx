@@ -70,6 +70,8 @@ export interface FocusRingOverlayProps {
   borderRadius?: number;
   controlledFocused?: boolean;
   disabled?: boolean;
+  /** Tint the focused surface. Text inputs pass false: they stay focused while typing. */
+  fill?: boolean;
   focusedStyle?: StyleProp<ViewStyle>;
 }
 
@@ -83,6 +85,7 @@ export const FocusRingOverlay = React.memo(function FocusRingOverlay({
   borderRadius = radii.pill,
   controlledFocused = false,
   disabled = false,
+  fill = true,
   focusedStyle,
 }: FocusRingOverlayProps) {
   const [focused, setFocused] = useState(() => controller.getFocused());
@@ -95,7 +98,7 @@ export const FocusRingOverlay = React.memo(function FocusRingOverlay({
       pointerEvents="none"
       accessible={false}
       importantForAccessibility="no"
-      style={[focusStyles.ring, { borderRadius }, focusedStyle]}
+      style={[focusStyles.ring, { borderRadius }, fill ? null : focusStyles.unfilled, focusedStyle]}
     />
   );
 });
@@ -270,7 +273,8 @@ const focusStyles = StyleSheet.create({
     bottom: 0,
     left: 0,
     borderWidth: 2,
-    borderColor: colors.accentSoft,
-    backgroundColor: 'rgba(195,181,255,0.12)',
+    borderColor: colors.accent,
+    backgroundColor: colors.focusFill,
   },
+  unfilled: { backgroundColor: 'transparent' },
 });

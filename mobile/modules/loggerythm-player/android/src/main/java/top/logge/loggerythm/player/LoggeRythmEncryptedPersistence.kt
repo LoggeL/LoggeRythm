@@ -44,7 +44,8 @@ internal interface LoggeRythmEncryptedBlobFile {
 internal sealed interface LoggeRythmEncryptedLoadOutcome {
   data object Absent : LoggeRythmEncryptedLoadOutcome
   data class Restored(val state: LoggeRythmPersistedPlayerState) : LoggeRythmEncryptedLoadOutcome
-  data object DiscardedInvalid : LoggeRythmEncryptedLoadOutcome
+  /** The stored state was unusable and is deleted; [reason] is a stable code without private data. */
+  data class DiscardedInvalid(val reason: String) : LoggeRythmEncryptedLoadOutcome
 }
 
 /** Strict binary wrapper around the AES-GCM IV and ciphertext. No plaintext field is present. */
@@ -125,19 +126,30 @@ internal class LoggeRythmEncryptedStateStore(
   @Synchronized
   fun loadOutcome(): LoggeRythmEncryptedLoadOutcome {
     var plaintext: ByteArray? = null
+    // names the failed step when the error itself carries no stable code
+    var failedStep = "persisted-read-failed"
     return try {
       val envelope = blobFile.read() ?: return LoggeRythmEncryptedLoadOutcome.Absent
+      failedStep = "persisted-decrypt-failed"
       val payload = LoggeRythmEncryptedEnvelopeCodec.decode(envelope)
       plaintext = cipher.decrypt(payload, AAD)
+      failedStep = "persisted-decode-failed"
       val state = if (expectedBinding == null) {
         codec.decodeAuthenticatedSelfBound(plaintext)
       } else {
         codec.decode(plaintext, expectedBinding)
       }
       LoggeRythmEncryptedLoadOutcome.Restored(state)
-    } catch (_: Exception) {
+    } catch (error: Exception) {
       clearAfterInvalidState()
-      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid
+      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid(
+        when (error) {
+          is LoggeRythmPersistedStateException -> error.code
+          is PlayerProtocolException -> error.code
+          is LoggeRythmPlaybackEventJournalException -> error.code
+          else -> failedStep
+        },
+      )
     } finally {
       plaintext?.fill(0)
     }
@@ -261,7 +273,7 @@ internal class LoggeRythmEncryptedAndroidKeyStoreCipher(
     if (payload.iv.size != GCM_IV_BYTES) {
       throw LoggeRythmPersistedStateException("encrypted-envelope-invalid")
     }
-    val key = cachedOrExistingKey() ?: throw IllegalStateException("keystore-key-missing")
+    val key = cachedOrExistingKey() ?: throw LoggeRythmPersistedStateException("keystore-key-missing")
     val cipher = Cipher.getInstance(TRANSFORMATION)
     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, payload.iv))
     cipher.updateAAD(aad)

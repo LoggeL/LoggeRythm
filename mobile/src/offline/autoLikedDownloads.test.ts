@@ -1,17 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '../api/types';
 
-const runtime = vi.hoisted(() => ({
-  downloadLikedTracksAutoOffline: vi.fn(),
-  removeLikedAutoDownloadsOffline: vi.fn(),
-}));
-const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
-const browse = vi.hoisted(() => ({ refreshLikedAutoBrowse: vi.fn(async () => undefined) }));
-
-vi.mock('./runtime', () => runtime);
-vi.mock('./likedBrowseRefresh', () => browse);
-vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
-
 import {
   attachIndividualDownloadedTrack,
   attachLikedAutoDownloadedTrack,
@@ -39,6 +28,17 @@ import {
   retryAutoLikedFailures,
   setAutoLikedSettings,
 } from './autoLikedDownloads';
+
+const runtime = vi.hoisted(() => ({
+  downloadLikedTracksAutoOffline: vi.fn(),
+  removeLikedAutoDownloadsOffline: vi.fn(),
+}));
+const registry = vi.hoisted(() => ({ snapshot: null as unknown }));
+const browse = vi.hoisted(() => ({ refreshLikedAutoBrowse: vi.fn(async () => undefined) }));
+
+vi.mock('./runtime', () => runtime);
+vi.mock('./likedBrowseRefresh', () => browse);
+vi.mock('./registry', () => ({ getOfflineSnapshot: () => registry.snapshot }));
 
 const SCOPE = 'https://music.example::user:7';
 const AT = '2026-12-01T10:00:00.000Z';

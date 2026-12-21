@@ -12,7 +12,6 @@ export interface HistoryStrings {
   queueContext: string;
   searchLabel: string;
   searchPlaceholder: string;
-  clearSearch: string;
   /** Header menu "Verlauf löschen…". */
   clearMenu: string;
   clearMenuClose: string;
@@ -23,7 +22,9 @@ export interface HistoryStrings {
   cancel: string;
   cleared: (count: number) => string;
   clearFailed: string;
-  removeEntry: (title: string) => string;
+  /** Row of the ⋯ sheet; the sheet already names the track. */
+  removeEntry: string;
+  removeSucceeded: (title: string) => string;
   removeFailed: (title: string) => string;
   playFailed: string;
   dismissNotice: string;
@@ -47,7 +48,6 @@ const catalogs: Record<AppLocale, HistoryStrings> = {
     queueContext: 'Hörverlauf',
     searchLabel: 'Hörverlauf durchsuchen',
     searchPlaceholder: 'Titel, Künstler:in oder Album',
-    clearSearch: 'Suche löschen',
     clearMenu: 'Verlauf löschen …',
     clearMenuClose: 'Menü schließen',
     clearOptions: {
@@ -67,7 +67,8 @@ const catalogs: Record<AppLocale, HistoryStrings> = {
           ? '1 Eintrag gelöscht.'
           : `${count} Einträge gelöscht.`,
     clearFailed: 'Der Verlauf konnte nicht gelöscht werden. Versuche es erneut.',
-    removeEntry: (title) => `„${title}“ aus Verlauf entfernen`,
+    removeEntry: 'Aus dem Verlauf entfernen',
+    removeSucceeded: (title) => `„${title}“ aus dem Verlauf entfernt.`,
     removeFailed: (title) => `„${title}“ konnte nicht aus dem Verlauf entfernt werden.`,
     playFailed: 'Wiedergabe fehlgeschlagen',
     dismissNotice: 'Hinweis schließen',
@@ -89,7 +90,6 @@ const catalogs: Record<AppLocale, HistoryStrings> = {
     queueContext: 'Listening history',
     searchLabel: 'Search listening history',
     searchPlaceholder: 'Title, artist or album',
-    clearSearch: 'Clear search',
     clearMenu: 'Clear history …',
     clearMenuClose: 'Close menu',
     clearOptions: {
@@ -109,7 +109,8 @@ const catalogs: Record<AppLocale, HistoryStrings> = {
           ? '1 entry removed.'
           : `${count} entries removed.`,
     clearFailed: 'Could not clear your history. Try again.',
-    removeEntry: (title) => `Remove “${title}” from history`,
+    removeEntry: 'Remove from history',
+    removeSucceeded: (title) => `Removed “${title}” from your history.`,
     removeFailed: (title) => `Could not remove “${title}” from your history.`,
     playFailed: 'Playback failed',
     dismissNotice: 'Dismiss notice',

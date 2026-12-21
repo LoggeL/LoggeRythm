@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { byTestId, byType, flatStyle, queryByTestId, textContent } from '../../test/render';
+import { byTestId, byType, flatStyle, queryByTestId } from '../../test/render';
 import type { TvEnvironment } from '../../tv';
 import { CatalogDetailHero } from './CatalogDetailHero';
 
@@ -112,21 +112,6 @@ describe('CatalogDetailHero', () => {
     expect(byTestId(rendered, 'artist-play-all').props.disabled).toBe(true);
     expect(flatStyle(byTestId(rendered, 'artist-title').props.style).textAlign).toBe('center');
     expect(byTestId(rendered, 'follow')).toBeDefined();
-  });
-
-  it('keeps the legacy row layout for callers that supply their own identity block', () => {
-    const rendered = CatalogDetailHero({
-      artwork: React.createElement('Cover', { testID: 'cover' }),
-      actions: React.createElement('Action', { testID: 'action' }),
-      children: React.createElement('Identity', { testID: 'identity' }),
-    });
-
-    expect(byTestId(rendered, 'cover')).toBeDefined();
-    expect(byTestId(rendered, 'identity')).toBeDefined();
-    expect(byTestId(rendered, 'action')).toBeDefined();
-    expect(textContent(rendered)).toEqual([]);
-    expect(queryByTestId(rendered, 'album-play-all')).toBeNull();
-    expect(byType(rendered, 'Pressable')).toHaveLength(0);
   });
 
   it('renders an optional shuffle button alongside PlayButton when provided', () => {

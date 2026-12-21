@@ -4,10 +4,11 @@ import {
   NATIVE_PLAYER_EVENT,
   NATIVE_PROGRESS_EVENT,
   NATIVE_SNAPSHOT_EVENT,
-  createNativePlayerPort,
+  createNativePlayerPort as createPort,
   mapBrowseTreeToNative,
   type LoggeRythmPlayerNativeModule,
   type NativePlayerEventEmitter,
+  type NativePlayerPortDependencies,
 } from './nativePlayerPort';
 import {
   Event,
@@ -24,6 +25,12 @@ vi.mock('react-native', () => ({
   NativeEventEmitter: class {},
   NativeModules: {},
 }));
+
+const reportFault = vi.fn<NativePlayerPortDependencies['reportFault']>();
+
+function createNativePlayerPort(dependencies: Omit<NativePlayerPortDependencies, 'reportFault'>) {
+  return createPort({ reportFault, ...dependencies });
+}
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -55,6 +62,7 @@ function nativeModule(overrides: Partial<LoggeRythmPlayerNativeModule> = {}) {
     setup: vi.fn(async () => undefined),
     command: vi.fn(async () => undefined),
     setBrowseTree: vi.fn(async () => undefined),
+    rotateSessionCookie: vi.fn(async () => undefined),
     clearPersistedState: vi.fn(async () => undefined),
     clearCache: vi.fn(async () => undefined),
     getSnapshot: vi.fn(async () => undefined),
@@ -176,6 +184,7 @@ describe('NativeBackedPlayerPort', () => {
 
   beforeEach(() => {
     emitter = new FakeEmitter();
+    reportFault.mockReset();
   });
 
   it('covers the currently used player calls behind the first-party port', () => {
@@ -204,8 +213,10 @@ describe('NativeBackedPlayerPort', () => {
       'registerBackgroundEventHandler',
       'removeMediaItem',
       'removeMediaItems',
+      'reorderUpcomingItems',
       'replaceMediaItem',
       'replaceQueue',
+      'rotateSessionCookie',
       'seekTo',
       'setBrowseTree',
       'setCommands',
@@ -226,10 +237,103 @@ describe('NativeBackedPlayerPort', () => {
       'startQueue',
     ] as const;
 
-    expect(currentCalls).toHaveLength(43);
+    expect(currentCalls).toHaveLength(45);
     currentCalls.forEach((name) => expect(typeof port[name], name).toBe('function'));
-    expect(Object.keys(NATIVE_COMMAND_TRANSLATION)).toHaveLength(26);
+    expect(Object.keys(NATIVE_COMMAND_TRANSLATION)).toHaveLength(27);
     port.dispose();
+  });
+
+  it('reorders everything after the active item with one command that names the expected queue', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    port.setMediaItems(['a', 'b', 'c', 'd'].map((id) => remoteItem(id)), 1);
+    await port.flush();
+    vi.mocked(module.command).mockClear();
+    const heldC = port.getQueue()[2];
+    vi.mocked(module.command).mockResolvedValueOnce({
+      snapshotJson: nativeSnapshot(['a', 'b', 'd', 'c'], { currentIndex: 1, positionMs: 4_000 }),
+    });
+
+    const reordering = port.reorderUpcomingItems(['d', 'c']);
+    expect(port.getQueue().map((item) => item.mediaId)).toEqual(['a', 'b', 'd', 'c']);
+    expect(port.getQueue()[3]).toBe(heldC);
+    await reordering;
+
+    expect(module.command).toHaveBeenCalledExactlyOnceWith(
+      'reorderUpcomingItems',
+      JSON.stringify({ activeId: 'b', expectedUpcomingIds: ['c', 'd'], upcomingIds: ['d', 'c'] }),
+    );
+    expect(port.getQueue().map((item) => item.mediaId)).toEqual(['a', 'b', 'd', 'c']);
+    expect(port.getActiveMediaItem()?.mediaId).toBe('b');
+    port.dispose();
+  });
+
+  it('rejects a reorder native refused and shows the old order again', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    port.setMediaItems(['a', 'b', 'c'].map((id) => remoteItem(id)), 0);
+    await port.flush();
+    vi.mocked(module.command).mockRejectedValueOnce({ code: 'queue-reorder-stale' });
+
+    await expect(port.reorderUpcomingItems(['c', 'b'])).rejects.toThrow('native queue-reorder-stale');
+
+    expect(port.getQueue().map((item) => item.mediaId)).toEqual(['a', 'b', 'c']);
+    await expect(port.flush()).resolves.toBeUndefined();
+    port.dispose();
+  });
+
+  it('does not send a reorder once the active item moved on, nor one with wrong members', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    port.setMediaItems(['a', 'b', 'c'].map((id) => remoteItem(id)), 0);
+    await port.flush();
+    vi.mocked(module.command).mockClear();
+
+    const reordering = port.reorderUpcomingItems(['c', 'b']);
+    emitter.emit('LoggeRythmPlayerSnapshot', {
+      snapshotJson: nativeSnapshot(['a', 'b', 'c'], { currentIndex: 1, snapshotRevision: 9 }),
+    });
+    await expect(reordering).rejects.toMatchObject({ code: 'reconciliation-conflict' });
+    await expect(port.reorderUpcomingItems([])).rejects.toThrow('every upcoming queue item exactly once');
+    await expect(port.reorderUpcomingItems(['a'])).rejects.toThrow('every upcoming queue item exactly once');
+
+    expect(module.command).not.toHaveBeenCalled();
+    expect(port.getQueue().map((item) => item.mediaId)).toEqual(['a', 'b', 'c']);
+    port.dispose();
+  });
+
+  it('parses the URLs of a song once per entry into the queue, however long the queue is', async () => {
+    let parses = 0;
+    const NativeUrl = globalThis.URL;
+    vi.stubGlobal('URL', class extends NativeUrl {
+      constructor(value: string) {
+        super(value);
+        parses += 1;
+      }
+    });
+    try {
+      const module = nativeModule();
+      const port = createNativePlayerPort({ nativeModule: module, emitter });
+      const songs = Array.from({ length: 200 }, (_, index) => remoteItem(`song-${index}`));
+      await port.startQueue(songs, 0);
+      // Stream and cover URL.
+      expect(parses).toBe(2 * songs.length);
+
+      parses = 0;
+      port.insertMediaItem(1, remoteItem('next'));
+      port.addMediaItem(remoteItem('last'));
+      port.replaceMediaItem(1, remoteItem('next', 'session=fresh'));
+      await port.flush();
+      expect(parses).toBe(2 * 3);
+      expect(() => port.addMediaItem(remoteItem('song-7'))).toThrow('duplicate mediaId song-7');
+      expect(() => port.replaceMediaItem(1, remoteItem('song-7'))).toThrow('duplicate mediaId song-7');
+      expect(JSON.stringify(port.getSnapshot())).not.toMatch(/session=|must-never-leave/);
+      const sent = JSON.parse(vi.mocked(module.command).mock.calls[0][1]);
+      expect(sent.items[3].headers).toEqual({ Cookie: 'session=song-3-private' });
+      port.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('rebinds the exact session once and restores commands before retrying an atomic start', async () => {
@@ -253,6 +357,48 @@ describe('NativeBackedPlayerPort', () => {
     expect(port.getActiveMediaItem()?.mediaId).toBe('new');
     expect(port.isPlaying()).toBe(false);
     expect(rejected).not.toHaveBeenCalled();
+    port.dispose();
+  });
+
+  it('rotates the session cookie natively and in every source it sends again', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    await port.setupPlayer({ sessionBinding: SESSION_BINDING });
+    await port.startQueue([remoteItem('one', 'sf_session=old'), remoteItem('two', 'sf_session=old')], 0);
+
+    const rotated = port.rotateSessionCookie({
+      ...SESSION_BINDING, headers: { Cookie: 'sf_session=new' },
+    });
+    // Queued behind the rotation: the item comes from the port's own private sources.
+    const again = port.startQueue([...port.getQueue()].reverse(), 0);
+    await rotated;
+    await again;
+
+    expect(vi.mocked(module.rotateSessionCookie).mock.calls).toEqual([[JSON.stringify({
+      ...SESSION_BINDING, headers: { Cookie: 'sf_session=new' },
+    })]]);
+    const sent = vi.mocked(module.command).mock.calls.at(-1)?.[1] ?? '';
+    expect(sent).toContain('sf_session=new');
+    expect(sent).not.toContain('sf_session=old');
+    expect(port.getQueue().map(({ mediaId }) => mediaId)).toEqual(['two', 'one']);
+    expect(JSON.stringify(port.getSnapshot())).not.toContain('sf_session');
+    port.dispose();
+  });
+
+  it('refuses a cookie of another account and reports a native refusal', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    await port.setupPlayer({ sessionBinding: SESSION_BINDING });
+    const headers = { Cookie: 'sf_session=new' };
+
+    await expect(port.rotateSessionCookie({ ...SESSION_BINDING, accountScope: 'user:8', headers }))
+      .rejects.toMatchObject({ operation: 'rotateSessionCookie' });
+    expect(module.rotateSessionCookie).not.toHaveBeenCalled();
+
+    vi.mocked(module.rotateSessionCookie).mockRejectedValueOnce({ code: 'persisted-state-write-failed' });
+    await expect(port.rotateSessionCookie({ ...SESSION_BINDING, headers })).rejects.toMatchObject({
+      operation: 'rotateSessionCookie', nativeCode: 'persisted-state-write-failed',
+    });
     port.dispose();
   });
 
@@ -593,7 +739,7 @@ describe('NativeBackedPlayerPort', () => {
     port.dispose();
   });
 
-  it('passes the Media3 error code and name of a player error through, and rejects wrong types', () => {
+  it('passes the Media3 error code and name of a player error through, and reports wrong types while still recovering', () => {
     const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
     const errors: unknown[] = [];
     port.addEventListener(Event.PlaybackError, (event) => errors.push(event));
@@ -610,10 +756,13 @@ describe('NativeBackedPlayerPort', () => {
       errorCode: 2001,
       errorName: 'ERROR_CODE_IO_NETWORK_CONNECTION_FAILED',
     });
+    expect(reportFault).not.toHaveBeenCalled();
     for (const invalid of [{ errorCode: '2001' }, { errorName: 7 }]) {
       emit(invalid);
-      expect(errors.at(-1)).toEqual({ code: 'unknown', message: 'Playback failed' });
+      expect(errors.at(-1)).toEqual({ code: 'network', message: 'Playback failed' });
     }
+    expect(errors).toHaveLength(3);
+    expect(reportFault).toHaveBeenCalledTimes(2);
     port.dispose();
   });
 
@@ -931,7 +1080,7 @@ describe('NativeBackedPlayerPort', () => {
     port.dispose();
   });
 
-  it('rejects malformed progress payloads loudly with the generic playback error', () => {
+  it('reports malformed progress payloads with their cause and starts no recovery', () => {
     const port = createNativePlayerPort({ nativeModule: nativeModule(), emitter });
     emitter.emit(NATIVE_SNAPSHOT_EVENT, { snapshotJson: nativeSnapshot(['one', 'two']) });
     const errors: unknown[] = [];
@@ -942,8 +1091,48 @@ describe('NativeBackedPlayerPort', () => {
     emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ extra: { positionMs: -1 } }));
     emitter.emit(NATIVE_PROGRESS_EVENT, nativeProgress({ currentItemId: null }));
 
-    expect(errors).toHaveLength(4);
+    expect(errors).toEqual([]);
+    expect(reportFault.mock.calls.map(([{ source, error }]) => [source, (error as Error).message])).toEqual([
+      ['progress', 'Native progress event is invalid'],
+      ['progress', 'Native progress has invalid fields'],
+      ['progress', 'progress positionMs must be a non-negative integer'],
+      ['progress', 'Native progress index and item ID must both be null or non-null'],
+    ]);
     expect(port.getSnapshot().progress.position).toBe(0);
+    port.dispose();
+  });
+
+  it('reports unreadable events, command results and failed headless handlers', async () => {
+    const module = nativeModule();
+    const port = createNativePlayerPort({ nativeModule: module, emitter });
+    const errors = vi.fn();
+    port.addEventListener(Event.PlaybackError, errors);
+    port.setMediaItem(remoteItem('one'));
+    await port.flush();
+
+    emitter.emit(NATIVE_PLAYER_EVENT, {
+      eventJson: JSON.stringify({ schemaVersion: 1, type: 'from-a-newer-app' }),
+    });
+    vi.mocked(module.command).mockResolvedValueOnce({ snapshotJson: '{"schemaVersion":9}' });
+    port.pause();
+    await expect(port.flush()).rejects.toMatchObject({ code: 'reconciliation-conflict' });
+    const handlerFailure = new Error('handler failed');
+    port.registerBackgroundEventHandler(() => async () => {
+      throw handlerFailure;
+    });
+    emitter.emit(NATIVE_PLAYER_EVENT, {
+      background: true,
+      eventJson: JSON.stringify({
+        schemaVersion: 1, type: 'notification-favorite-request', itemId: 'one', requestedLiked: true,
+      }),
+    });
+    await vi.waitFor(() => expect(reportFault).toHaveBeenCalledTimes(3));
+
+    expect(reportFault.mock.calls.map(([fault]) => fault.source)).toEqual([
+      'event', 'command-result', 'background-handler',
+    ]);
+    expect(reportFault.mock.calls[2][0].error).toBe(handlerFailure);
+    expect(errors).not.toHaveBeenCalled();
     port.dispose();
   });
 
@@ -1322,7 +1511,13 @@ describe('NativeBackedPlayerPort', () => {
 
       isolatedEmitter.emit(NATIVE_SNAPSHOT_EVENT, { snapshotJson: JSON.stringify(invalid) });
 
-      expect(errors).toEqual([{ code: 'unknown', message: 'Playback failed' }]);
+      // Not a stream failure: no recovery event, but the cause is reported.
+      expect(errors).toEqual([]);
+      expect(reportFault).toHaveBeenCalledExactlyOnceWith({
+        source: 'snapshot',
+        error: expect.any(Error),
+      });
+      reportFault.mockClear();
       expect(port.getQueue()).toEqual([]);
       port.dispose();
     });

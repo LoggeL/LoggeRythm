@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../api/types';
 import { activateLocale, strings } from '../../localization';
-import { byTestId, byType, queryByTestId } from '../../test/render';
+import { byTestId, byType, elements, queryByTestId } from '../../test/render';
 import { ProfileAccountDetailsCard, ProfileIdentityCard } from './ProfileIdentityCard';
 
 vi.mock('react-native', () => ({
@@ -99,6 +99,16 @@ describe('ProfileIdentityCard', () => {
       const tree = ProfileAccountDetailsCard({ user, serverOrigin: origin });
 
       expect(byTestId(tree, 'profile-account-details')).toBeDefined();
+      expect(byTestId(tree, 'profile-account-name').props.children).toBe('Ada Lovelace');
+      expect(byTestId(tree, 'profile-account-email').props.children).toBe('person@example.test');
+      // the edit form is open: no second way into it
+      expect(queryByTestId(tree, 'profile-edit-open')).toBeNull();
+      const onEdit = vi.fn();
+      const folded = ProfileAccountDetailsCard({ user, serverOrigin: origin, onEdit });
+      const open = elements(folded).find((el) => el.props.testID === 'profile-edit-open')!;
+      expect(open.props.label).toBe(strings.profile.editOpen);
+      (open.props.onPress as () => void)();
+      expect(onEdit).toHaveBeenCalledOnce();
       expect(byType(byTestId(tree, 'profile-role'), 'Text')[0].props.children)
         .toBe(strings.profile.administrator);
       // only approved accounts reach Account & App: no approval badge

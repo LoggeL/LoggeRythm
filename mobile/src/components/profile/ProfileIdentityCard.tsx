@@ -4,7 +4,7 @@ import type { User } from '../../api/types';
 import { strings } from '../../localization';
 import { profileInitials } from '../../screens/profileModel';
 import { colors, layout, radii, spacing } from '../../theme';
-import { AppText, Artwork, Surface } from '../ui';
+import { ActionButton, AppText, Artwork, Surface } from '../ui';
 
 export interface ProfileIdentityCardProps {
   user: User;
@@ -22,6 +22,8 @@ export interface ProfileIdentityCardProps {
 export interface ProfileAccountDetailsCardProps {
   user: User;
   serverOrigin: string;
+  /** Opens the edit form; omit it while the form is open. */
+  onEdit?: () => void;
 }
 
 function Badge({
@@ -169,17 +171,26 @@ export function ProfileIdentityCard({
 }
 
 /**
- * Secondary account details card rendered inside Account & App so role,
- * server origin, and the web-only avatar hint stay reachable without crowding
+ * Account details card inside Account & App: who is signed in, and the way to
+ * the edit form. Role, server origin, and the web-only avatar hint stay reachable without crowding
  * the Profile overview header. No approval badge (only approved accounts reach
  * Account & App) and no Google badge (the Google panel below states the link).
  */
 export function ProfileAccountDetailsCard({
   user,
   serverOrigin,
+  onEdit,
 }: ProfileAccountDetailsCardProps) {
   return (
     <Surface testID="profile-account-details" padded style={styles.detailsCard}>
+      <View style={styles.detailsCopy}>
+        <AppText testID="profile-account-name" variant="bodyStrong" numberOfLines={2}>
+          {user.display_name?.trim() || user.email}
+        </AppText>
+        <AppText testID="profile-account-email" variant="callout" color="secondary" numberOfLines={1}>
+          {user.email}
+        </AppText>
+      </View>
       <View style={styles.detailsBadges}>
         <Badge
           testID="profile-role"
@@ -193,6 +204,16 @@ export function ProfileAccountDetailsCard({
       <AppText testID="profile-avatar-deferred" variant="caption" color="muted">
         {strings.profile.avatarDeferred}
       </AppText>
+      {onEdit !== undefined ? (
+        <ActionButton
+          testID="profile-edit-open"
+          variant="secondary"
+          icon="pencil-outline"
+          label={strings.profile.editOpen}
+          fullWidth
+          onPress={onEdit}
+        />
+      ) : null}
     </Surface>
   );
 }
@@ -229,6 +250,7 @@ const styles = StyleSheet.create({
   copy: { alignSelf: 'stretch', gap: spacing.xxs },
   badges: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.xs },
   detailsCard: { gap: spacing.xs },
+  detailsCopy: { gap: spacing.xxs / 2 },
   detailsBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   badge: {
     paddingVertical: spacing.xxs,

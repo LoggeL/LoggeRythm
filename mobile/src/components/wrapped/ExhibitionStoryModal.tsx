@@ -14,8 +14,8 @@ import {
   type AccessibilityActionEvent,
   type GestureResponderHandlers,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useWindowInsets } from '../../hooks/useWindowInsets';
 import type { WrappedExhibition } from '../../api/wrappedExhibitionTypes';
 import { BACKGROUND_FAILURE_CODES, reportBackgroundFailure } from '../../diagnostics/backgroundFailure';
 import { triggerHapticStyle } from '../../hooks/useHaptics';
@@ -460,7 +460,7 @@ function errorMessage(error: unknown): string {
 
 function ExhibitionStorySession(props: Omit<ExhibitionStoryModalProps, 'visible'>) {
   const window = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const stage = useMemo(() => storyStage(window, insets, PixelRatio.get()), [window, insets]);
   if (stage.layout === 'too_small') {
     return (

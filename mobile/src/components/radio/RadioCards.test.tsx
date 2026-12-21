@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activateLocale, strings } from '../../localization';
 import { accountStrings } from '../../screens/accountStrings';
 import { elements, queryByTestId as byTestId } from '../../test/render';
-import { RadioQueryStation, RadioSection, RadioStationCard } from './RadioCards';
+import { RadioQueryStation } from './RadioQueryStation';
+import { RadioSection } from './RadioSection';
+import { RadioStationCard } from './RadioStationCard';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',

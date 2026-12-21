@@ -70,6 +70,8 @@ export interface ConnectSessionDependencies {
   player: ConnectSessionPlayer;
   isOnline(): boolean;
   subscribeConnectivity(listener: () => void): () => void;
+  /** The session got a new cookie (password change); the server closed every older socket. */
+  subscribeSessionReplaced(listener: () => void): () => void;
   getAppState(): ConnectAppState;
   subscribeAppState(listener: (state: ConnectAppState) => void): () => void;
   getActivePartyState(): { code: string | null; isHost: boolean; controlOnly: boolean };
@@ -160,12 +162,15 @@ export class ConnectSession {
   private socket: ConnectSocketHandle | null = null;
   private partyCode: string | null = null;
   private reconnectAttempt = 0;
+  /** The newest `connect` call; an older one still opening gives its socket back. */
+  private connectAttempt = 0;
   private reconnectTimer: unknown = null;
   private heartbeatTimer: unknown = null;
   private playbackTickTimer: unknown = null;
   private unsubscribePlayer: (() => void) | null = null;
   private unsubscribeConnectivity: (() => void) | null = null;
   private unsubscribeAppState: (() => void) | null = null;
+  private unsubscribeSessionReplaced: (() => void) | null = null;
   /** `now()` when the app went to the background; null while active. */
   private backgroundedAt: number | null = null;
   private backgroundGraceTimer: unknown = null;
@@ -226,6 +231,10 @@ export class ConnectSession {
     this.unsubscribePlayer = this.deps.player.subscribe(() => this.onLocalPlayerChanged());
     this.unsubscribeConnectivity = this.deps.subscribeConnectivity(() => this.onConnectivityChanged());
     this.unsubscribeAppState = this.deps.subscribeAppState((state) => this.onAppStateChanged(state));
+    this.unsubscribeSessionReplaced = this.deps.subscribeSessionReplaced(() => {
+      // A parked session opens its next socket with the current cookie anyway.
+      if (!this.parkedInBackground) this.retry();
+    });
     if (this.deps.getAppState() === 'background') this.enterBackground();
     this.playbackTickTimer = this.deps.setInterval(
       () => this.onPlaybackTick(),
@@ -274,6 +283,8 @@ export class ConnectSession {
     this.unsubscribeConnectivity = null;
     this.unsubscribeAppState?.();
     this.unsubscribeAppState = null;
+    this.unsubscribeSessionReplaced?.();
+    this.unsubscribeSessionReplaced = null;
     this.clearBackgroundGraceTimer();
     this.backgroundedAt = null;
     this.parkedInBackground = false;
@@ -661,6 +672,7 @@ export class ConnectSession {
       return;
     }
     const identity = this.identity;
+    const attempt = ++this.connectAttempt;
     this.publish({
       ...this.currentBase(),
       phase: reconnecting ? 'reconnecting' : 'connecting',
@@ -692,12 +704,17 @@ export class ConnectSession {
         },
       });
     } catch (error) {
-      if (this.generation !== gen || !this.started) return;
+      if (this.generation !== gen || !this.started || attempt !== this.connectAttempt) return;
       const detail = error instanceof Error ? error.message : String(error);
       this.handleDisconnect(gen, detail, false, false);
       return;
     }
-    if (this.generation !== gen || !this.started || this.parkedInBackground) {
+    if (
+      this.generation !== gen
+      || !this.started
+      || this.parkedInBackground
+      || attempt !== this.connectAttempt
+    ) {
       handle.close();
       return;
     }

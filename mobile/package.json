@@ -1,6 +1,6 @@
 {
   "name": "mobile",
-  "version": "1.0.66",
+  "version": "1.0.67",
   "main": "index.ts",
   "dependencies": {
     "@loggerythm/passkeys-native": "file:modules/loggerythm-passkeys",
@@ -36,6 +36,7 @@
   },
   "overrides": {
     "brace-expansion": "5.0.12",
+    "plist": "5.2.2",
     "@expo/fingerprint": {
       "minimatch": "11.0.9"
     }

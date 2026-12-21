@@ -90,7 +90,7 @@ vi.mock('../player/controller', () => ({
   toggleShuffle: vi.fn(),
 }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn() }));
+vi.mock('../offline/hooks', () => ({ useOfflinePlaylistState: vi.fn() }));
 vi.mock('../offline/runtime', () => ({
   downloadPlaylistForOffline: vi.fn(),
   removeOfflinePlaylist: vi.fn(),

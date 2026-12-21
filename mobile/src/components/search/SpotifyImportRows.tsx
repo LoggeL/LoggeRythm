@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { PlaylistSummary, UnmatchedTrack } from '../../api/types';
 import { trackArtistLabel } from '../../api/trackArtists';
 import { strings } from '../../localization';
@@ -8,11 +8,11 @@ import AppIcon from '../AppIcon';
 import {
   ActionButton,
   AppText,
+  createFocusRingController,
   FocusRingOverlay,
   SectionHeader,
-  createFocusRingController,
+  TextField,
 } from '../ui';
-import { spotifyImportInputStyle } from './SpotifyImportForm';
 
 interface SpotifyImportSaveControlsProps {
   name: string;
@@ -33,17 +33,14 @@ export function SpotifyImportSaveControls({
   return (
     <View style={styles.saveBlock}>
       <SectionHeader title={strings.search.importSaveTitle} padded={false} />
-      <TextInput
+      <TextField
         testID="spotify-import-new-name"
-        accessibilityLabel={strings.search.importNewPlaylistName}
+        label={strings.search.importNewPlaylistName}
         value={name}
         onChangeText={onChangeName}
         editable={!saving}
         maxLength={120}
         placeholder={strings.search.importNewPlaylistName}
-        placeholderTextColor={colors.textMuted}
-        selectionColor={colors.accent}
-        style={spotifyImportInputStyle}
       />
       <ActionButton
         testID="spotify-import-save-new"

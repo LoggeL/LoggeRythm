@@ -17,6 +17,7 @@ import ConnectivityBanner from './src/components/ConnectivityBanner';
 import GoogleLinkCallbackHost from './src/components/GoogleLinkCallbackHost';
 import { AppText } from './src/components/ui/AppText';
 import NotificationFavoriteHost from './src/components/NotificationFavoriteHost';
+import { BelowBannerArea } from './src/hooks/useWindowInsets';
 import { strings } from './src/localization';
 import { LocaleProvider, useLocaleRevision } from './src/localization/LocaleProvider';
 import LocaleHydrationGate from './src/localization/LocaleHydrationGate';
@@ -99,8 +100,10 @@ function Gate() {
     <View style={styles.authenticatedApp}>
       <GoogleLinkCallbackHost />
       <InboxNotificationReadHost />
-      <RootNavigator />
       <ConnectivityBanner />
+      <BelowBannerArea>
+        <RootNavigator />
+      </BelowBannerArea>
     </View>
   );
 }

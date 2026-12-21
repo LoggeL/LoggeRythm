@@ -25,7 +25,7 @@ describe('auth and shell error presentation', () => {
 
   it('preserves deliberately authored server compatibility recovery copy', () => {
     const unsupported = new UnsupportedServerError(['v999']);
-    const retryable = new ServerCompatibilityCheckError('Compatibility check can be retried.');
+    const retryable = new ServerCompatibilityCheckError('Compatibility check can be retried.', 503);
 
     expect(presentError(unsupported, 'fallback')).toEqual({
       kind: 'compatibility',

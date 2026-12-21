@@ -15,29 +15,25 @@ export interface CatalogHeroPlayAction {
 interface CatalogDetailHeroProps {
   /** The cover: `CatalogHeroArtwork` or an `Artwork`. On TV the hero sets its `size`. */
   artwork: React.ReactNode;
-  /**
-   * With `title`: supporting copy under it (byline, meta line).
-   * Without `title` (legacy row layout): the whole identity block.
-   */
+  /** Supporting copy under the title (byline, meta line). */
   children?: React.ReactNode;
-  /** Secondary actions. In the stacked layout they sit left of the play/shuffle controls. */
+  /** Secondary actions, left of the shuffle and play controls. */
   actions?: React.ReactNode;
   /** Uppercase type label above the title ("ALBUM"). */
   eyebrow?: string;
   eyebrowTestID?: string;
-  /** Setting a title switches to the stacked hero: large cover, then identity, then actions. */
-  title?: string;
+  title: string;
   titleTestID?: string;
   /** Optional shuffle control rendered directly beside PlayButton (web album/artist parity). */
   shuffle?: CatalogHeroPlayAction;
   /** The one loud control of the page. */
   play?: CatalogHeroPlayAction;
-  /** Centre the identity under the cover (artists). Stacked layout only. */
+  /** Centre the identity under the cover (artists). */
   centered?: boolean;
   /**
-   * With `tv.isTv` the stacked hero fits the narrow left column of the 16:9
+   * With `tv.isTv` the hero fits the narrow left column of the 16:9
    * split: smaller cover and title, and one wrapping action row that starts
-   * with Play, so the D-pad reaches it first. Stacked layout only.
+   * with Play, so the D-pad reaches it first.
    */
   tv?: TvEnvironment;
   /** Give PlayButton the initial D-pad focus when the screen cannot set it on `play`. */
@@ -45,12 +41,10 @@ interface CatalogDetailHeroProps {
 }
 
 /**
- * The shared hero of every catalog detail page. The stacked layout (pass
- * `title`) is the standard: one large cover as the page's hero element, an
- * eyebrow, the title, supporting copy and a single action row that ends in
- * optional Shuffle + the PlayButton. Without `title` it keeps the legacy
- * compact row (cover beside caller-supplied copy) for callers that have not
- * migrated yet.
+ * The shared hero of every catalog detail page: one large cover, an eyebrow,
+ * the title, supporting copy and a single action row that ends in optional
+ * Shuffle + the PlayButton. Keep that row to what people use often; the rest
+ * belongs behind CatalogMoreActions.
  */
 export function CatalogDetailHero({
   artwork,
@@ -66,17 +60,6 @@ export function CatalogDetailHero({
   tv,
   tvPlayFocus = false,
 }: CatalogDetailHeroProps) {
-  if (title === undefined) {
-    return (
-      <View style={styles.hero}>
-        <View style={styles.identityRow}>
-          <View style={styles.rowArtwork}>{artwork}</View>
-          <View style={styles.rowCopy}>{children}</View>
-        </View>
-        {actions ? <View style={styles.legacyActions}>{actions}</View> : null}
-      </View>
-    );
-  }
   const align = centered ? 'center' : undefined;
   const isTv = tv?.isTv === true;
   const copy = (
@@ -160,15 +143,6 @@ export function CatalogDetailHero({
 
 const styles = StyleSheet.create({
   hero: { gap: layout.stackGap, paddingHorizontal: layout.pagePadding },
-  identityRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  rowArtwork: { flexShrink: 0 },
-  rowCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
-  legacyActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   stackedArtwork: { alignItems: 'center' },
   copy: { gap: spacing.xxs },
   copyCentered: { alignItems: 'center' },

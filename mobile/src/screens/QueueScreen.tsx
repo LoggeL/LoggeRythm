@@ -5,7 +5,6 @@ import {
   Pressable,
   SectionList,
   StyleSheet,
-  Switch,
   View,
   type SectionListRenderItemInfo,
 } from 'react-native';
@@ -23,6 +22,8 @@ import {
   EmptyState,
   ErrorState,
   FocusRingOverlay,
+  GlyphTile,
+  SwitchRow,
   TrackRowSkeleton,
 } from '../components/ui';
 import PlayerNoticeBanner from '../components/PlayerNoticeBanner';
@@ -38,7 +39,8 @@ import { queueSaveStrings } from '../localization/queueSaveStrings';
 import type { Track } from '../api/types';
 import { showTrackActions, type TrackActionFailure } from '../components/trackActions';
 import { showDevicePicker } from '../components/connect/devicePicker';
-import { PartyNotice } from '../components/party/PartyParts';
+import { PartyNotice } from '../components/party/PartyNotices';
+import { QueueHistoryToggle } from '../components/player/QueueHistoryToggle';
 import { useActiveConnectSnapshot } from '../connect/activeConnect';
 import {
   effectiveClearUpcoming,
@@ -85,6 +87,8 @@ import { moveRow, queueDragRange } from './queueDragModel';
 import { resolveQueueSnapshotVisualState } from './queueSnapshotState';
 import { useQueueDrag } from './useQueueDrag';
 import { useQueueSnapshot, type QueueSnapshotRow } from './useQueueSnapshot';
+import { type Failure, failure } from '../components/ui/failure';
+import { InlineNotice } from '../components/library/InlineNotice';
 
 type ScreenProps = NativeStackScreenProps<RootStackParams, 'Queue'>;
 
@@ -226,45 +230,6 @@ export function QueueSurfaceGlobalFeedback({
   );
 }
 
-/**
- * Heading of the played tracks: one quiet line that folds them away. It never
- * competes with the current track for attention.
- */
-export function QueueHistoryToggle({
-  testID,
-  title,
-  count,
-  expanded,
-  onToggle,
-}: {
-  testID: string;
-  title: string;
-  count: number;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const countLabel = strings.common.trackCount(count);
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${countLabel}`}
-      accessibilityState={{ expanded }}
-      onPress={onToggle}
-      style={({ pressed }) => [styles.historyToggle, pressed ? styles.pressed : null]}
-    >
-      <AppText variant="caption" color="muted" numberOfLines={1} style={styles.historyTitle}>
-        {`${title} · ${countLabel}`}
-      </AppText>
-      <AppIcon
-        name={expanded ? 'chevron-up' : 'chevron-down'}
-        color={colors.textMuted}
-        size={18}
-      />
-    </Pressable>
-  );
-}
-
 interface QueueToolProps {
   testID: string;
   icon: AppIconName;
@@ -387,7 +352,7 @@ export function QueueTailFooter({
   continuation: QueueTailContinuation;
   autoplayReady: boolean;
   autoplayBusy: boolean;
-  autoplayError: string | null;
+  autoplayError: Failure | null;
   onAutoplayChange: (enabled: boolean) => void;
 }) {
   const active = continuation !== 'stop';
@@ -401,54 +366,45 @@ export function QueueTailFooter({
     : continuation === 'autoplay'
       ? strings.queue.autoplayNextDetail
       : strings.queue.autoplayOffDetail;
-  const switchDisabled = !autoplayReady || autoplayBusy;
   return (
     <View testID="queue-tail" style={styles.tailWrap}>
       <View
         testID={`queue-tail-${continuation}`}
         style={[styles.tail, active ? styles.tailActive : null]}
       >
-        <View accessible={false} style={[styles.tailGlyph, active ? styles.tailGlyphActive : null]}>
-          <AppIcon
-            name={active ? 'radio-tower' : 'stop-circle-outline'}
-            color={active ? colors.accentSoft : colors.textSecondary}
-            size={20}
-          />
-        </View>
-        <View accessible accessibilityRole="text" style={styles.tailCopy}>
-          <AppText variant="bodyStrong" color={active ? 'accent' : 'primary'} numberOfLines={1}>
-            {title}
-          </AppText>
-          <AppText variant="callout" color="secondary">{detail}</AppText>
-        </View>
-        {continuation === 'radio' ? null : (
-          <Switch
+        {continuation === 'radio' ? (
+          <>
+            <GlyphTile icon="radio-tower" tone="accent" />
+            <View accessible accessibilityRole="text" style={styles.tailCopy}>
+              <AppText variant="bodyStrong">{title}</AppText>
+              <AppText variant="callout" color="secondary">{detail}</AppText>
+            </View>
+          </>
+        ) : (
+          <SwitchRow
             testID="queue-autoplay-switch"
+            icon={active ? 'radio-tower' : 'stop-circle-outline'}
+            iconTone={active ? 'accent' : 'neutral'}
+            label={title}
+            hint={detail}
             accessibilityLabel={strings.profile.autoplayToggle}
-            accessibilityState={{
-              disabled: switchDisabled,
-              busy: autoplayBusy,
-              checked: continuation === 'autoplay',
-            }}
-            disabled={switchDisabled}
-            value={continuation === 'autoplay'}
+            value={active}
+            disabled={!autoplayReady}
+            busy={autoplayBusy}
             onValueChange={onAutoplayChange}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-            thumbColor={continuation === 'autoplay' ? colors.accentSoft : colors.textSecondary}
+            style={styles.tailSwitch}
           />
         )}
       </View>
       {autoplayError !== null ? (
-        <AppText
+        <InlineNotice
           testID="queue-autoplay-error"
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
+          tone="danger"
+          live="assertive"
+          message={autoplayError.message}
+          detail={autoplayError.detail}
           style={styles.tailError}
-        >
-          {autoplayError}
-        </AppText>
+        />
       ) : null}
     </View>
   );
@@ -534,7 +490,7 @@ export function QueueSurface({
   const playerSetUp = usePlayerIsSetup();
   const repeatMode = useRepeatMode();
   const [autoplayBusy, setAutoplayBusy] = useState(false);
-  const [autoplayError, setAutoplayError] = useState<string | null>(null);
+  const [autoplayError, setAutoplayError] = useState<Failure | null>(null);
   const autoplayLock = useRef(false);
   // A dropped row is shown at its new place while the native move is being
   // confirmed. The override belongs to one snapshot: the next read replaces it.
@@ -840,8 +796,7 @@ export function QueueSurface({
         enabled ? strings.profile.autoplayEnabled : strings.profile.autoplayDisabled,
       ),
       (cause: unknown) => {
-        const detail = cause instanceof Error ? cause.message : String(cause);
-        setAutoplayError(`${strings.profile.autoplayFailed} (${detail})`);
+        setAutoplayError(failure(strings.profile.autoplayFailed, cause));
       },
     ).finally(() => {
       autoplayLock.current = false;
@@ -1147,14 +1102,6 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   sectionTitle: { flex: 1 },
-  historyToggle: {
-    minHeight: metrics.minimumTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.xs,
-  },
-  historyTitle: { flex: 1 },
   historyRow: { opacity: opacity.played },
   tailWrap: { paddingTop: spacing.lg, gap: spacing.xs },
   tail: {
@@ -1168,15 +1115,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fill,
   },
   tailActive: { backgroundColor: colors.accentSubtle, borderColor: colors.accentSolid },
-  tailGlyph: {
-    width: layout.artwork.xs,
-    height: layout.artwork.xs,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.fillStrong,
-  },
-  tailGlyphActive: { backgroundColor: colors.backgroundElevated },
   tailCopy: { flex: 1, minWidth: 0 },
+  tailSwitch: { flex: 1 },
   tailError: { paddingHorizontal: spacing.xs },
 });

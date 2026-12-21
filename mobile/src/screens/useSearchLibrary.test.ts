@@ -43,7 +43,7 @@ vi.mock('@tanstack/react-query', async (original) => ({
     };
   },
 }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: () => harness.offline }));
+vi.mock('../offline/hooks', () => ({ useOfflineManifestState: () => harness.offline }));
 // The data barrel loads the React Native API client; the hook needs two pure pieces.
 vi.mock('../data', async () => {
   const { createCachedPlaylistDetailsStore } = await import('../data/playlistCache');

@@ -11,12 +11,12 @@ const SESSION_COOKIE = 'sf_session';
 
 export function parseSessionCookie(setCookie: string | null, requestUrl: string): StoredSession {
   if (!setCookie) {
-    throw new Error(`Login response from ${requestUrl} did not expose a Set-Cookie header`);
+    throw new Error(`Response from ${requestUrl} did not expose a Set-Cookie header`);
   }
   const match = setCookie.match(new RegExp(`(?:^|[,;]\\s*)${SESSION_COOKIE}=([^;,]+)`, 'i'));
   const token = match?.[1]?.trim();
   if (!token) {
-    throw new Error(`Login response from ${requestUrl} did not contain ${SESSION_COOKIE}`);
+    throw new Error(`Response from ${requestUrl} did not contain ${SESSION_COOKIE}`);
   }
   return {
     version: 1,

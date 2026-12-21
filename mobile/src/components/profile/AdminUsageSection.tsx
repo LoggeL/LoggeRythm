@@ -362,7 +362,7 @@ export function AdminUsageSectionView({
             <View style={styles.liveSummaryHeader}>
               <AppText variant="caption" color="muted">{strings.admin.usage.kpiLive}</AppText>
               <AppText variant="bodyStrong">
-                {`${data.overview.online_connect_devices} · ${strings.admin.usage.kpiLiveSub(data.overview.online_connect_users, data.overview.active_parties)}`}
+                {`${strings.admin.usage.liveOnline(data.overview.online_connect_devices)} · ${strings.admin.usage.kpiLiveSub(data.overview.online_connect_users, data.overview.active_parties)}`}
               </AppText>
             </View>
             {data.overview.storage.total_audio_bytes > 0 ? (

@@ -51,9 +51,10 @@ export interface SessionInvalidationAuthority {
   readonly [sessionInvalidationAuthorityBrand]: true;
 }
 
+/** One sign-in. The server can replace its credential (password change) without ending it. */
 interface SessionAuthorityRecord {
   readonly revision: number;
-  readonly storedSession: StoredSession | null;
+  storedSession: StoredSession | null;
 }
 
 interface SessionInvalidationRecord {
@@ -71,8 +72,22 @@ const sessionInvalidationAuthorities =
   new WeakMap<object, SessionInvalidationRecord>();
 const apiErrorInvalidationAuthorities =
   new WeakMap<ApiError, SessionInvalidationAuthority>();
+/** Settles when no request that replaces the session credential is running. */
+let credentialReplacement: Promise<void> = Promise.resolve();
+const credentialListeners = new Set<(credential: SessionCredential) => void>();
 const invalidationListeners =
   new Set<(authority: SessionInvalidationAuthority) => void>();
+
+/** The change itself succeeded, but this device has no lasting session: the user has to sign in again. */
+export class SessionReplacementError extends Error {
+  override readonly name = 'SessionReplacementError';
+}
+
+/** The current session as the players' and sockets' HTTP stacks need it. Never log it. */
+export interface SessionCredential {
+  readonly origin: string;
+  readonly headers: Readonly<{ Cookie: string }>;
+}
 
 export class AuthenticatedRequestAuthorityError extends Error {
   constructor() {
@@ -83,10 +98,10 @@ export class AuthenticatedRequestAuthorityError extends Error {
 
 function rotateSessionAuthority(): Readonly<SessionAuthorityRecord> {
   sessionRevision += 1;
-  const authority = Object.freeze({
+  const authority: SessionAuthorityRecord = {
     revision: sessionRevision,
     storedSession: session,
-  });
+  };
   currentSessionAuthority = authority;
   return authority;
 }
@@ -216,6 +231,64 @@ async function storeSession(
   });
 }
 
+function credentialOf(stored: StoredSession): SessionCredential {
+  return { origin: stored.origin, headers: { Cookie: sessionCookieHeader(stored, stored.origin) } };
+}
+
+/** The signed-in session's cookie for native code, or null while signed out. */
+export async function currentSessionCredential(): Promise<SessionCredential | null> {
+  await credentialReplacement;
+  await ensureLoaded();
+  return session === null ? null : credentialOf(session);
+}
+
+/**
+ * Called synchronously when the server replaced the credential of the running session: same
+ * account, same data. Whoever holds the old cookie has to take over the new one; the old one is
+ * already refused. Listeners handle and report their own failures.
+ */
+export function onSessionCredentialReplaced(
+  listener: (credential: SessionCredential) => void,
+): () => void {
+  credentialListeners.add(listener);
+  return () => credentialListeners.delete(listener);
+}
+
+async function replaceCredential(
+  next: StoredSession,
+  authority: Readonly<SessionAuthorityRecord>,
+  previous: StoredSession,
+): Promise<void> {
+  const failures: unknown[] = [];
+  await mutateSession(async () => {
+    if (authority !== currentSessionAuthority || authority.storedSession !== previous) {
+      throw new Error('The replacement session arrived after this account had signed out');
+    }
+    // The old credential is dead on the server, so the new one counts even if storing it fails.
+    session = next;
+    currentSessionAuthority.storedSession = next;
+    const stored = SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(next));
+    for (const listener of credentialListeners) {
+      try {
+        listener(credentialOf(next));
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    try {
+      await stored;
+    } catch (error) {
+      failures.push(new Error('The new session could not be stored on this device', { cause: error }));
+    }
+  });
+  if (failures.length > 0) {
+    throw new SessionReplacementError(
+      failures.map((failure) => (failure instanceof Error ? failure.message : String(failure))).join('; '),
+      { cause: failures[0] },
+    );
+  }
+}
+
 async function deleteStoredSession(): Promise<void> {
   const failures: string[] = [];
   try {
@@ -245,13 +318,14 @@ interface SessionRemovalResult {
 }
 
 async function removeSession(
-  expectedAuthority?: Readonly<SessionAuthorityRecord>,
+  expected?: Readonly<{ authority: Readonly<SessionAuthorityRecord>; refused: StoredSession }>,
   reserveInvalidationCleanup = false,
 ): Promise<SessionRemovalResult> {
   return mutateSession(async () => {
     if (
-      expectedAuthority !== undefined
-      && expectedAuthority !== currentSessionAuthority
+      expected !== undefined
+      && (expected.authority !== currentSessionAuthority
+        || expected.authority.storedSession !== expected.refused)
     ) {
       return { removed: false };
     }
@@ -301,8 +375,9 @@ export function onSessionInvalidated(
 
 async function invalidateSession(
   expectedAuthority: Readonly<SessionAuthorityRecord>,
+  refused: StoredSession,
 ): Promise<SessionInvalidationAuthority | null> {
-  const result = await removeSession(expectedAuthority, true);
+  const result = await removeSession({ authority: expectedAuthority, refused }, true);
   const authority = result.invalidationAuthority ?? null;
   if (result.removed && authority !== null) {
     for (const listener of invalidationListeners) {
@@ -401,6 +476,11 @@ interface RequestOptions<T> {
   body?: unknown;
   /** Capture and persist the Set-Cookie session after the response body parses successfully. */
   captureSession?: boolean;
+  /**
+   * The server ends the credential this request is sent with and answers with its replacement for
+   * the same account. A success without one is an error.
+   */
+  replacesCredential?: boolean;
   /** Explicit signed-out authentication origin; forbidden for ordinary requests. */
   apiBase?: string;
   /** Do not attach the manually managed session cookie. */
@@ -444,7 +524,15 @@ const AUTH_ATTEMPT_START_PATHS = new Set([
   '/api/auth/passkeys/signup/options',
 ]);
 
-export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}): Promise<T> {
+export function apiRequest<T>(path: string, opts: RequestOptions<T> = {}): Promise<T> {
+  if (opts.replacesCredential !== true) return sendRequest(path, opts);
+  // One after the other: the next one has to be sent with the credential of the one before.
+  const request = credentialReplacement.then(() => sendRequest(path, opts));
+  credentialReplacement = request.then(() => undefined, () => undefined);
+  return request;
+}
+
+async function sendRequest<T>(path: string, opts: RequestOptions<T>): Promise<T> {
   await ensureLoaded();
   if (
     opts.apiBase !== undefined
@@ -477,6 +565,9 @@ export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}):
     ? requireCurrentSessionAuthority()
     : resolveAuthenticatedRequestAuthority(opts.authenticatedRequestAuthority);
   const requestSession = requestAuthority.storedSession;
+  if (opts.replacesCredential && (opts.noAuth || requestSession === null)) {
+    throw new Error(`${method} ${path} can replace a session only while signed in`);
+  }
   if (!opts.noAuth && requestSession !== null) {
     headers.Cookie = sessionCookieHeader(requestSession, url);
   }
@@ -538,7 +629,18 @@ export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}):
     if (!res.ok) {
       let invalidationAuthority: SessionInvalidationAuthority | null = null;
       if (res.status === 401 && !opts.noAuth && requestSession !== null) {
-        invalidationAuthority = await invalidateSession(requestAuthority);
+        if (!opts.replacesCredential) {
+          // A password change ends the old credential before its answer brings the new one. The
+          // server did not run a refused request, so it is simply sent again with the new one.
+          await credentialReplacement;
+          if (
+            requestAuthority === currentSessionAuthority
+            && requestAuthority.storedSession !== requestSession
+          ) {
+            return sendRequest(path, opts);
+          }
+        }
+        invalidationAuthority = await invalidateSession(requestAuthority, requestSession);
       }
       const retryAfterSeconds = extractRetryAfterSeconds(res.headers.get('retry-after'), text);
       const error = new ApiError(
@@ -551,6 +653,20 @@ export async function apiRequest<T>(path: string, opts: RequestOptions<T> = {}):
         apiErrorInvalidationAuthorities.set(error, invalidationAuthority);
       }
       throw error;
+    }
+
+    // Before the body is judged: the old credential is gone whatever else the answer holds.
+    if (opts.replacesCredential && requestSession !== null) {
+      let next: StoredSession;
+      try {
+        next = parseSessionCookie(res.headers.get('set-cookie'), url);
+      } catch (error) {
+        throw new SessionReplacementError(
+          `${method} ${path} succeeded and ended the current session, but brought no new one`,
+          { cause: error },
+        );
+      }
+      await replaceCredential(next, requestAuthority, requestSession);
     }
 
     if (opts.successStatuses !== undefined && !opts.successStatuses.includes(res.status)) {
@@ -623,6 +739,7 @@ export async function streamSource(
   await ensureApiCompatibility(base);
   const qualityQuery = quality === undefined ? '' : `?quality=${encodeURIComponent(quality)}`;
   const uri = `${base}/api/tracks/${deezerId}/stream${qualityQuery}`;
+  await credentialReplacement;
   if (session === null) throw new Error(`Cannot stream track ${deezerId}: no authenticated session`);
   return { uri, headers: { Cookie: sessionCookieHeader(session, uri) } };
 }
@@ -632,6 +749,7 @@ export async function authenticatedHeadersFor(
   authority?: AuthenticatedRequestAuthority,
 ): Promise<Record<string, string>> {
   await ensureApiCompatibility(new URL(url).origin);
+  await credentialReplacement;
   await ensureLoaded();
   const exactAuthority = authority === undefined
     ? requireCurrentSessionAuthority()
@@ -656,6 +774,7 @@ export async function authenticatedWebSocketConnection(
   await ensureLoaded();
   const base = await getApiBase();
   await ensureApiCompatibility(base);
+  await credentialReplacement;
   const httpUrl = `${base}${path}`;
   const exactAuthority = authority === undefined
     ? requireCurrentSessionAuthority()

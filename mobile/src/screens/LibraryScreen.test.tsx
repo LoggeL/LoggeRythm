@@ -56,7 +56,7 @@ vi.mock('../data', () => ({
 vi.mock('../player/browseTree', () => ({ refreshBrowseTree: vi.fn() }));
 vi.mock('../player/controller', () => ({ playTracks: vi.fn(), playTrackRow: vi.fn() }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
-vi.mock('../offline/hooks', () => ({ useOfflineDownloads: vi.fn(), useOfflineManifestState: vi.fn() }));
+vi.mock('../offline/hooks', () => ({ useOfflineManifestState: vi.fn() }));
 const autoLikedMock = vi.hoisted(() => ({
   state: {
     scope: 'scope-1' as string | null,

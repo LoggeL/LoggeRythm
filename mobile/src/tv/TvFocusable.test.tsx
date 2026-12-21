@@ -1,44 +1,16 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { byTestId, flatStyle } from '../test/render';
+import { mount, type MountedScreen } from '../test/mount';
+import { byTestId, byType, flatStyle } from '../test/render';
 import { opacity } from '../theme';
 import { createTvFocusRegistry } from './TvFocusRegistry';
 import { TvFocusable } from './TvFocusable';
 
 const mocks = vi.hoisted(() => ({
   isTv: true,
-  stateValues: [] as unknown[],
-  stateIndex: 0,
-  setters: [] as ReturnType<typeof vi.fn>[],
-  effects: [] as (() => void | (() => void))[],
-  refObject: { current: null as unknown },
   nodeHandle: 777,
 }));
-
-vi.mock('react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react')>();
-  return {
-    ...actual,
-    default: actual,
-    useContext: () => ({ scope: 'home', registry: null }),
-    useRef: () => mocks.refObject,
-    useState: <T,>(initial: T | (() => T)) => {
-      const idx = mocks.stateIndex++;
-      if (!(idx in mocks.stateValues)) {
-        mocks.stateValues[idx] = typeof initial === 'function' ? (initial as () => T)() : initial;
-      }
-      const setter = vi.fn((next: T) => {
-        mocks.stateValues[idx] = next;
-      });
-      mocks.setters[idx] = setter;
-      return [mocks.stateValues[idx] as T, setter];
-    },
-    useCallback: <T extends (...args: never[]) => unknown>(fn: T) => fn,
-    useEffect: (effect: () => void | (() => void)) => {
-      mocks.effects.push(effect);
-    },
-  };
-});
+const focus = vi.fn();
 
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
@@ -59,26 +31,20 @@ vi.mock('./TvFocusRing', () => ({
   TvFocusRing: 'TvFocusRing',
 }));
 
-function renderFocusable(props: Partial<Parameters<typeof TvFocusable>[0]> = {}) {
-  mocks.stateIndex = 0;
-  mocks.effects = [];
-  return TvFocusable({
-    testID: 'tile-1',
-    accessibilityRole: 'button',
-    accessibilityLabel: 'Album öffnen',
-    children: React.createElement('Child'),
-    ...props,
-  }) as React.ReactElement<Record<string, unknown>>;
+function open(props: Partial<Parameters<typeof TvFocusable>[0]> = {}) {
+  return mount(
+    <TvFocusable testID="tile-1" accessibilityRole="button" accessibilityLabel="Album öffnen" {...props}>
+      {null}
+    </TvFocusable>,
+    { host: () => ({ focus }) },
+  );
 }
+const tile = (screen: MountedScreen) => byTestId(screen.tree, 'tile-1');
+const ring = (screen: MountedScreen) => byType(screen.tree, 'TvFocusRing')[0];
 
 beforeEach(() => {
   mocks.isTv = true;
-  mocks.stateValues = [];
-  mocks.stateIndex = 0;
-  mocks.setters = [];
-  mocks.effects = [];
-  mocks.refObject = { current: { focus: vi.fn() } };
-  mocks.nodeHandle = 777;
+  focus.mockReset();
 });
 
 describe('TvFocusable', () => {
@@ -86,7 +52,7 @@ describe('TvFocusable', () => {
     const registry = createTvFocusRegistry();
     registry.register('tv-nav-home', { requestFocus: vi.fn(), getNodeHandle: () => 42 }, 'tv-nav-rail');
 
-    const rendered = renderFocusable({
+    const screen = open({
       registry,
       focusKey: 'home-card-1',
       preferredFocus: true,
@@ -95,11 +61,10 @@ describe('TvFocusable', () => {
       ringRadius: 'panel',
     });
 
-    expect(rendered.type).toBe('TvFocusRing');
-    expect(rendered.props.radius).toBe('panel');
-    expect(rendered.props.scale).toBe(1.04);
+    expect(ring(screen).props.radius).toBe('panel');
+    expect(ring(screen).props.scale).toBe(1.04);
 
-    const pressable = byTestId(rendered, 'tile-1');
+    const pressable = tile(screen);
     expect(pressable.props.focusable).toBe(true);
     expect(pressable.props.hasTVPreferredFocus).toBe(true);
     expect(pressable.props.nextFocusLeft).toBe(42);
@@ -111,18 +76,18 @@ describe('TvFocusable', () => {
   });
 
   it('omits hasTVPreferredFocus when not requested in TV mode and never enables it on touch phones', () => {
-    const tvIdle = renderFocusable();
-    const tvIdlePressable = byTestId(tvIdle, 'tile-1');
+    const tvIdle = open();
+    const tvIdlePressable = tile(tvIdle);
     expect('hasTVPreferredFocus' in tvIdlePressable.props).toBe(false);
 
     mocks.isTv = false;
-    const rendered = renderFocusable({
+    const screen = open({
       preferredFocus: true,
       hasTVPreferredFocus: true,
     });
 
-    expect(rendered.props.scale).toBe(1);
-    const pressable = byTestId(rendered, 'tile-1');
+    expect(ring(screen).props.scale).toBe(1);
+    const pressable = tile(screen);
     expect('hasTVPreferredFocus' in pressable.props).toBe(false);
     expect(pressable.props.focusable).toBe(true);
   });
@@ -132,7 +97,7 @@ describe('TvFocusable', () => {
     const onFocus = vi.fn();
     const onBlur = vi.fn();
 
-    const rendered = renderFocusable({
+    const screen = open({
       registry,
       focusKey: 'home-card-2',
       focusScope: 'home',
@@ -140,39 +105,36 @@ describe('TvFocusable', () => {
       onBlur,
     });
 
-    // Run registration effect.
-    const cleanup = mocks.effects[0]?.();
     expect(registry.getNodeHandle('home-card-2')).toBe(777);
 
-    // Programmatic focus pulses requestedFocusPulse and calls ref.focus().
+    // Programmatic focus asks the native view and Android's preferred focus until the focus arrives.
     expect(registry.requestFocus('home-card-2')).toBe(true);
-    expect(mocks.setters[1]).toHaveBeenCalledWith(true);
-    expect((mocks.refObject.current as { focus: ReturnType<typeof vi.fn> }).focus).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(tile(screen).props.hasTVPreferredFocus).toBe(true);
+    expect(ring(screen).props.focused).toBe(false);
 
-    // Focus event clears pulse, sets focused=true, and records scope memory.
-    const pressable = byTestId(rendered, 'tile-1');
-    (pressable.props.onFocus as (e: unknown) => void)({ target: 777 });
-    expect(mocks.setters[0]).toHaveBeenCalledWith(true);
-    expect(mocks.setters[1]).toHaveBeenCalledWith(false);
+    (tile(screen).props.onFocus as (e: unknown) => void)({ target: 777 });
+    expect(ring(screen).props.focused).toBe(true);
+    expect(tile(screen).props.hasTVPreferredFocus).toBeUndefined();
     expect(registry.getLastFocusedKey('home')).toBe('home-card-2');
     expect(onFocus).toHaveBeenCalledTimes(1);
 
-    // Blur event clears focused=false while keeping scope memory intact.
-    (pressable.props.onBlur as (e: unknown) => void)({ target: 777 });
-    expect(mocks.setters[0]).toHaveBeenCalledWith(false);
+    // Losing focus keeps the scope memory.
+    (tile(screen).props.onBlur as (e: unknown) => void)({ target: 777 });
+    expect(ring(screen).props.focused).toBe(false);
     expect(registry.getLastFocusedKey('home')).toBe('home-card-2');
     expect(onBlur).toHaveBeenCalledTimes(1);
 
-    if (typeof cleanup === 'function') cleanup();
+    screen.unmount();
     expect(registry.getNodeHandle('home-card-2')).toBeNull();
   });
 
   it('disables focusability, preferred focus, and dims opacity when disabled', () => {
-    const rendered = renderFocusable({
+    const screen = open({
       disabled: true,
       preferredFocus: true,
     });
-    const pressable = byTestId(rendered, 'tile-1');
+    const pressable = tile(screen);
     expect(pressable.props.focusable).toBe(false);
     expect(pressable.props.hasTVPreferredFocus).toBeUndefined();
     expect(flatStyle(pressable.props.style).opacity).toBe(opacity.disabled);

@@ -13,6 +13,7 @@ import {
   orderedUniqueRadioTracks,
   radioContentState,
 } from '../../screens/radioModel';
+import { type Failure, failure } from '../ui/failure';
 
 /** Queue-context ids of the three station kinds; they double as the "starting" keys. */
 export const radioStationKey = {
@@ -25,9 +26,8 @@ export const radioStationKey = {
 export type RadioShelf = keyof typeof radioStationKey;
 
 /** A station that could not start, with the shelf whose tile the user tapped. */
-export interface RadioStartError {
+export interface RadioStartError extends Failure {
   shelf: RadioShelf;
-  message: string;
 }
 
 /**
@@ -84,9 +84,9 @@ export function useRadioStations() {
     } catch (error) {
       setStartError({
         shelf,
-        message: error instanceof Error && error.message === strings.radio.stationEmpty
-          ? `${strings.radio.startFailed(title)}: ${strings.radio.stationEmpty}`
-          : `${strings.radio.startFailed(title)}: ${error instanceof Error ? error.message : String(error)}`,
+        ...(error instanceof Error && error.message === strings.radio.stationEmpty
+          ? { message: `${strings.radio.startFailed(title)}: ${strings.radio.stationEmpty}` }
+          : failure(strings.radio.startFailed(title), error)),
       });
     } finally {
       setStartingKey(null);

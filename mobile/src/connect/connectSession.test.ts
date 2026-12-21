@@ -16,7 +16,7 @@ import {
   type ConnectAppState,
   type ConnectSessionDependencies,
 } from './connectSession';
-import type { ConnectSocketHandlers } from './connectSocket';
+import type { ConnectSocketHandle, ConnectSocketHandlers } from './connectSocket';
 
 const track: Track = {
   id: '3135556',
@@ -113,6 +113,7 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
   const timers: { callback: () => void; ms: number; interval: boolean; cleared: boolean }[] = [];
   const playerListeners = new Set<() => void>();
   const connectivityListeners = new Set<() => void>();
+  const sessionReplacedListeners = new Set<() => void>();
   const appStateListeners = new Set<(next: ConnectAppState) => void>();
   const sentFrames: ConnectClientFrame[] = [];
   const sockets: { handlers: ConnectSocketHandlers; close: ReturnType<typeof vi.fn> }[] = [];
@@ -159,6 +160,10 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
       connectivityListeners.add(listener);
       return () => connectivityListeners.delete(listener);
     }),
+    subscribeSessionReplaced: vi.fn((listener: () => void) => {
+      sessionReplacedListeners.add(listener);
+      return () => sessionReplacedListeners.delete(listener);
+    }),
     getAppState: vi.fn(() => state.appState),
     subscribeAppState: vi.fn((listener: (next: ConnectAppState) => void) => {
       appStateListeners.add(listener);
@@ -198,6 +203,9 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
   const emitConnectivityChange = () => {
     for (const listener of [...connectivityListeners]) listener();
   };
+  const emitSessionReplaced = () => {
+    for (const listener of [...sessionReplacedListeners]) listener();
+  };
   const emitAppState = (next: ConnectAppState) => {
     state.appState = next;
     for (const listener of [...appStateListeners]) listener(next);
@@ -213,6 +221,8 @@ function harness(options: { enabled?: boolean; online?: boolean } = {}) {
     settle,
     emitPlayerChange,
     emitConnectivityChange,
+    emitSessionReplaced,
+    sessionReplacedListeners,
     emitAppState,
   };
 }
@@ -382,6 +392,55 @@ describe('ConnectSession', () => {
     h.state.online = false;
     h.emitConnectivityChange();
     expect(h.session.getSnapshot().phase).toBe('offline');
+  });
+
+  it('reconnects with the new session after a password change closed the socket', async () => {
+    const h = harness();
+    await h.session.start();
+    h.sockets[0].handlers.onOpen();
+    // The server closes the old socket before or after its answer reaches the app.
+    h.sockets[0].handlers.onClosed({ code: 4401, reason: 'Auth required', authFailed: true, replaced: false });
+    expect(h.session.getSnapshot().phase).toBe('error');
+
+    h.emitSessionReplaced();
+    await h.settle();
+    expect(h.sockets).toHaveLength(2);
+    expect(h.session.getSnapshot()).toMatchObject({ phase: 'connecting', error: null });
+
+    h.emitSessionReplaced();
+    await h.settle();
+    h.sockets[1].handlers.onClosed({ code: 4401, reason: 'Auth required', authFailed: true, replaced: false });
+    expect(h.sockets).toHaveLength(3);
+    expect(h.sockets[1].close).toHaveBeenCalled();
+    expect(h.session.getSnapshot().phase).toBe('connecting');
+
+    h.session.stop();
+    expect(h.sessionReplacedListeners.size).toBe(0);
+  });
+
+  it('gives back a socket that opened with the replaced session', async () => {
+    const h = harness();
+    const open = h.deps.openSocket;
+    const lateClose = vi.fn();
+    let finishFirst!: () => void;
+    h.deps.openSocket = vi.fn((handlers: ConnectSocketHandlers) => {
+      h.deps.openSocket = open;
+      return new Promise<ConnectSocketHandle>((resolve) => {
+        finishFirst = () => resolve({ send: vi.fn(), close: lateClose });
+        void handlers;
+      });
+    });
+    void h.session.start();
+    await h.settle();
+
+    h.emitSessionReplaced();
+    await h.settle();
+    finishFirst();
+    await h.settle();
+
+    expect(lateClose).toHaveBeenCalledOnce();
+    expect(h.sockets).toHaveLength(1);
+    expect(h.sockets[0].close).not.toHaveBeenCalled();
   });
 
   it('preserves surfaced errors across routine state broadcasts until explicit retry or new action', async () => {

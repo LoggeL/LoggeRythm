@@ -7,7 +7,7 @@ import type {
   PlaylistOutgoingInvitation,
 } from '../../api/types';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
 import {
   inviteErrorMessage,
   PlaylistCollaboratorsSheetContent,
@@ -165,9 +165,8 @@ describe('PlaylistCollaboratorsSheetContent', () => {
     const { props, tree } = renderContent();
 
     expect(byTestId(tree, 'playlist-collaborators-sheet').type).toBe('BottomSheet');
-    const toggle = byTestId(tree, 'playlist-collaborative-switch');
-    expect(toggle.props.value).toBe(true);
-    (toggle.props.onValueChange as (v: boolean) => void)(false);
+    expect(switchState(tree, 'playlist-collaborative-switch')).toMatchObject({ checked: true, disabled: false });
+    pressSwitch(tree, 'playlist-collaborative-switch');
     expect(props.onToggleCollaborative).toHaveBeenCalledExactlyOnceWith(false);
 
     const input = byTestId(tree, 'playlist-invite-search-input');

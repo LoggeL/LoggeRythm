@@ -7,6 +7,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import java.io.File
 import java.net.URI
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -148,6 +149,61 @@ internal object LoggeRythmPlayerRuntime {
   fun currentSessionBinding(): LoggeRythmPersistedSessionBinding? = synchronized(lock) {
     sessionBinding
   }
+
+  /**
+   * The server replaced the Cookie of the bound session (password change). Every private source
+   * that carries one gets [cookie] in a single step; the timeline, the public browse tree and both
+   * generations stay as they are, so playback goes on. A refused call changes nothing. Returns
+   * whether any source still had another Cookie.
+   */
+  fun rotateSessionCookie(binding: LoggeRythmPersistedSessionBinding, cookie: String): Boolean =
+    synchronized(lock) {
+      val bound = sessionBinding ?: throw PlayerProtocolException("player-session-unbound")
+      if (bound != binding) throw PlayerProtocolException("session-cookie-binding-mismatch")
+      if (cookie.isBlank() || cookie.any(Char::isISOControl)) {
+        throw PlayerProtocolException("header-value-invalid")
+      }
+      var changed = false
+      // Staged and superseded sources are compared by identity: one renewed object per source.
+      val renewedSources = IdentityHashMap<PlayerItemSpec, PlayerItemSpec>()
+      fun renewedSource(item: PlayerItemSpec): PlayerItemSpec = renewedSources.getOrPut(item) {
+        if (item.cookie == null || item.cookie == cookie) item
+        else item.copy(cookie = cookie).also { changed = true }
+      }
+      fun renewedNode(node: BrowseNodeSpec): BrowseNodeSpec {
+        val children = node.children.map(::renewedNode)
+        val stale = node.cookie != null && node.cookie != cookie
+        if (!stale && children.indices.all { children[it] === node.children[it] }) return node
+        changed = true
+        return node.copy(cookie = if (stale) cookie else node.cookie, children = children)
+      }
+
+      val nextQueue = queueSources.map(::renewedSource)
+      val nextStaged = stagedSources.mapValuesTo(linkedMapOf<Pair<String, String>, PlayerItemSpec>()) { (_, item) -> renewedSource(item) }
+      val nextSuperseded = supersededStages.mapValues { (_, item) -> renewedSource(item) }
+      val nextSearch = voiceSearchSourcesById.mapValuesTo(linkedMapOf<String, PlayerItemSpec>()) { (_, item) ->
+        renewedSource(item)
+      }
+      val nextNodes = browseTree.nodes.mapValues { (_, node) ->
+        val source = node.source?.let(::renewedSource)
+        if (source === node.source) node else node.copy(source = source)
+      }
+      val nextSpec = browseTreeSpec?.let { spec ->
+        val catalog = spec.catalog?.takeIf { it.cookie != cookie }?.copy(cookie = cookie)
+        if (catalog != null) changed = true
+        spec.copy(root = renewedNode(spec.root), catalog = catalog ?: spec.catalog)
+      }
+      if (changed) {
+        queueSources = nextQueue
+        stagedSources = nextStaged
+        supersededStages = nextSuperseded
+        voiceSearchSourcesById = nextSearch
+        browseTree = browseTree.copy(nodes = nextNodes)
+        browseTreeSpec = nextSpec
+        cookieVault.renewAll(cookie)
+      }
+      changed
+    }
 
   fun installQueue(items: List<PlayerItemSpec>): List<MediaItem> {
     val (installed, revision) = synchronized(lock) {

@@ -161,6 +161,33 @@ describe('ProfileOverviewNavigation', () => {
       .toThrow(/needs onOpenHistory on Android TV/);
   });
 
+  it('adds the Verwaltung row last, only when the administration can be opened, and never on TV', () => {
+    const callbacks = {
+      onOpenInsights: vi.fn(),
+      onOpenPlaybackSettings: vi.fn(),
+      onOpenDevicesStorageSettings: vi.fn(),
+      onOpenAccountAppSettings: vi.fn(),
+      accountAppAttention: 'none' as const,
+    };
+    const rowIds = (tree: React.ReactNode) => elements(byTestId(tree, 'profile-settings-menu'))
+      .filter((el) => el.type === 'TvFocusable')
+      .map((el) => el.props.testID);
+    const settings = ['profile-nav-playback', 'profile-nav-devices-storage', 'profile-nav-account-app'];
+    expect(rowIds(ProfileSettingsMenuView(callbacks))).toEqual(settings);
+
+    const onOpenAdministration = vi.fn();
+    const admin = ProfileSettingsMenuView({ ...callbacks, onOpenAdministration });
+    expect(rowIds(admin)).toEqual([...settings, 'profile-nav-admin']);
+    expect(byTestId(admin, 'profile-nav-admin').props.accessibilityLabel)
+      .toBe('Verwaltung. Nutzung, Benutzer, Speicher & Systemstatus');
+    (byTestId(admin, 'profile-nav-admin').props.onPress as () => void)();
+    expect(onOpenAdministration).toHaveBeenCalledOnce();
+
+    mocks.tvEnv = { isTv: true, minFocusTargetHeight: 54 };
+    const tv = ProfileSettingsMenuView({ ...callbacks, onOpenAdministration, onOpenHistory: vi.fn() });
+    expect(queryByTestId(tv, 'profile-nav-admin')).toBeNull();
+  });
+
   it('adds the Gesendet an dich entry under Insights with an unread dot and count', () => {
     const callbacks = {
       onOpenInsights: vi.fn(),

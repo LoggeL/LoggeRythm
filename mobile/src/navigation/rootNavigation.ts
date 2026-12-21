@@ -94,6 +94,7 @@ const PROFILE_FAMILY_ROUTES: ReadonlySet<string> = new Set([
   'PlaybackSettings',
   'DevicesStorageSettings',
   'AccountAppSettings',
+  'Administration',
   'Insights',
   'ListeningHistory',
 ]);

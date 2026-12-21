@@ -1,11 +1,11 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { colors, metrics, radii, spacing, typography } from '../../theme';
+import { spacing } from '../../theme';
 import type { AppIconName } from '../AppIcon';
-import { ActionButton, AppText, BottomSheet } from '../ui';
-import { SheetActionRow } from './SheetActionRow';
+import { ActionButton, AppText, BottomSheet, SwitchRow, TextField } from '../ui';
 import { useKeyboardInset } from './useKeyboardInset';
+import { InlineNotice } from './InlineNotice';
 
 const NAME_MAX_LENGTH = 120;
 const DESCRIPTION_MAX_LENGTH = 500;
@@ -21,6 +21,8 @@ export interface PlaylistFormSheetProps {
   description?: string;
   /** Localized validation or failure copy; null hides the alert. */
   error: string | null;
+  /** The technical cause of `error`; shown on demand. */
+  errorDetail?: string;
   busy: boolean;
   submitLabel: string;
   busyLabel: string;
@@ -49,6 +51,7 @@ export function PlaylistFormSheet({
   name,
   description,
   error,
+  errorDetail,
   busy,
   submitLabel,
   busyLabel,
@@ -77,18 +80,16 @@ export function PlaylistFormSheet({
       >
         <View style={styles.field}>
           <AppText variant="label" color="secondary">{libraryStrings.library.name}</AppText>
-          <TextInput
+          <TextField
             testID={`${testIDPrefix}-name`}
-            accessibilityLabel={libraryStrings.library.name}
+            label={libraryStrings.library.name}
             placeholder={libraryStrings.library.name}
-            placeholderTextColor={colors.textMuted}
             value={name}
             onChangeText={onNameChange}
             editable={!busy}
             autoFocus
             returnKeyType="next"
             maxLength={NAME_MAX_LENGTH}
-            style={styles.input}
           />
         </View>
         {description === undefined || onDescriptionChange === undefined ? null : (
@@ -96,50 +97,39 @@ export function PlaylistFormSheet({
           <AppText variant="label" color="secondary">
             {libraryStrings.library.description}
           </AppText>
-          <TextInput
+          <TextField
             testID={`${testIDPrefix}-description`}
-            accessibilityLabel={libraryStrings.library.description}
+            label={libraryStrings.library.description}
             placeholder={libraryStrings.library.description}
-            placeholderTextColor={colors.textMuted}
             value={description}
             onChangeText={onDescriptionChange}
             editable={!busy}
             multiline
             maxLength={DESCRIPTION_MAX_LENGTH}
-            style={[styles.input, styles.descriptionInput]}
+            inputStyle={styles.descriptionInput}
           />
         </View>
         )}
         {collaborative === undefined ? null : (
-          <SheetActionRow
+          <SwitchRow
+            inset
+            testID={`${testIDPrefix}-collaborative`}
             icon="account-multiple-outline"
             label={libraryStrings.library.collaborativeCreateLabel}
-            description={libraryStrings.library.collaborativeCreateHint}
-            disabled={busy}
-            trailing={
-              <Switch
-                testID={`${testIDPrefix}-collaborative`}
-                accessibilityLabel={libraryStrings.library.collaborativeCreateLabel}
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
-                value={collaborative.value}
-                onValueChange={collaborative.onChange}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={collaborative.value ? colors.accentSoft : colors.textSecondary}
-              />
-            }
+            hint={libraryStrings.library.collaborativeCreateHint}
+            value={collaborative.value}
+            busy={busy}
+            onValueChange={collaborative.onChange}
           />
         )}
         {error === null ? null : (
-          <AppText
+          <InlineNotice
             testID={`${testIDPrefix}-error`}
-            accessibilityRole="alert"
-            accessibilityLiveRegion="assertive"
-            variant="callout"
-            color="danger"
-          >
-            {error}
-          </AppText>
+            tone="danger"
+            live="assertive"
+            message={error}
+            detail={errorDetail}
+          />
         )}
         <View style={styles.actions}>
           <ActionButton
@@ -169,17 +159,6 @@ const styles = StyleSheet.create({
   sheet: { paddingHorizontal: spacing.lg },
   form: { gap: spacing.md, paddingTop: spacing.xs },
   field: { gap: spacing.xs },
-  input: {
-    ...typography.body,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceElevated,
-  },
   descriptionInput: { minHeight: DESCRIPTION_MIN_HEIGHT, textAlignVertical: 'top' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingTop: spacing.xs },
   action: { flexGrow: 1, flexBasis: 120 },

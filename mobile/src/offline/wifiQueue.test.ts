@@ -22,7 +22,7 @@ vi.mock('../data/queryClient', () => ({
 }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null } }));
 vi.mock('../components/library/autoBrowse', () => ({ refreshOfflineAutoBrowse: mock.refresh }));
-vi.mock('../components/library/usePlaylistOffline', () => ({ syncPlaylistWithManifest: mock.sync }));
+vi.mock('./playlistSync', () => ({ syncPlaylistWithManifest: mock.sync }));
 vi.mock('./runtime', () => ({
   downloadTrackForOffline: mock.single, downloadTracksBatchForOffline: mock.batch,
 }));

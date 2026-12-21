@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { wave2Strings } from '../../localization/wave2Strings';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
 import {
   AutoResumeHeadphonesPanelView,
   type AutoResumeHeadphonesPanelViewProps,
@@ -30,14 +30,7 @@ function render(overrides: Partial<AutoResumeHeadphonesPanelViewProps> = {}) {
   return AutoResumeHeadphonesPanelView(props);
 }
 
-function switchProps(tree: ReturnType<typeof render>) {
-  return byTestId(tree, 'profile-auto-resume-switch').props as {
-    value: boolean;
-    disabled: boolean;
-    onValueChange: unknown;
-    accessibilityLabel: string;
-  };
-}
+const SWITCH = 'profile-auto-resume-switch';
 
 describe('AutoResumeHeadphonesPanelView', () => {
   it('shows the German title, subtitle and the service-alive scope', () => {
@@ -54,33 +47,31 @@ describe('AutoResumeHeadphonesPanelView', () => {
 
   it('renders the stored value when on and off', () => {
     const onChange = vi.fn();
-    const on = switchProps(render({ state: { kind: 'ready', enabled: true }, onChange }));
-    expect(on.value).toBe(true);
-    expect(on.disabled).toBe(false);
-    expect(on.onValueChange).toBe(onChange);
-    const off = switchProps(render({ state: { kind: 'ready', enabled: false } }));
-    expect(off.value).toBe(false);
-    expect(off.disabled).toBe(false);
+    const on = render({ state: { kind: 'ready', enabled: true }, onChange });
+    expect(switchState(on, SWITCH)).toEqual({ checked: true, disabled: false, busy: false });
+    pressSwitch(on, SWITCH);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(false);
+    const off = render({ state: { kind: 'ready', enabled: false } });
+    expect(switchState(off, SWITCH)).toEqual({ checked: false, disabled: false, busy: false });
     expect(queryByTestId(render(), 'profile-auto-resume-error')).toBeNull();
     expect(queryByTestId(render(), 'profile-auto-resume-unavailable')).toBeNull();
   });
 
   it('keeps the row visible with an explicit error when the native method is unavailable', () => {
     const tree = render({ state: { kind: 'unavailable' } });
-    const toggle = switchProps(tree);
-    expect(toggle.disabled).toBe(true);
-    expect(toggle.value).toBe(false);
+    expect(switchState(tree, SWITCH)).toMatchObject({ checked: false, disabled: true });
     const message = byTestId(tree, 'profile-auto-resume-unavailable');
-    expect(textContent(message).join('')).toBe(wave2Strings.autoResumeHeadphones.nativeUnavailable);
+    expect(textContent(message).join('')).toContain(wave2Strings.autoResumeHeadphones.nativeUnavailable);
     expect(message.props.accessibilityRole).toBe('alert');
   });
 
   it('disables the switch while loading or saving and shows save errors', () => {
-    expect(switchProps(render({ state: { kind: 'loading' } })).disabled).toBe(true);
-    expect(switchProps(render({ busy: true })).disabled).toBe(true);
-    const failed = render({ error: 'Einstellung konnte nicht gespeichert werden: boom' });
-    expect(textContent(byTestId(failed, 'profile-auto-resume-error')).join('')).toBe(
-      'Einstellung konnte nicht gespeichert werden: boom',
+    expect(switchState(render({ state: { kind: 'loading' } }), SWITCH).disabled).toBe(true);
+    expect(switchState(render({ busy: true }), SWITCH)).toMatchObject({ disabled: true, busy: true });
+    const failed = render({ error: { message: 'Einstellung konnte nicht gespeichert werden.', detail: 'boom' } });
+    expect(textContent(byTestId(failed, 'profile-auto-resume-error')).join('')).toContain(
+      'Einstellung konnte nicht gespeichert werden.',
     );
+    expect(byTestId(failed, 'profile-auto-resume-error-detail').props.detail).toBe('boom');
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SessionReplacementError } from '../api/client';
 import { ProfileValidationError } from './profileModel';
 import { SleepTimerOperationError } from './profileSleepTimer';
 import {
@@ -8,9 +9,12 @@ import {
 } from './profileFeedback';
 
 vi.mock('../player/player', () => ({ default: {} }));
+vi.mock('expo-secure-store', () => ({}));
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
 
 const copy = {
   saveFailed: 'Changes could not be saved.',
+  passwordChangedSignInAgain: 'Password changed. Sign in again.',
   sleepSetFailed: 'The sleep timer could not be changed.',
   deleteFailed: 'The account could not be deleted.',
   noActiveTrack: 'Start a track first.',
@@ -26,6 +30,12 @@ const copy = {
 };
 
 describe('safe Profile feedback', () => {
+  it('says that a changed password needs a new sign-in instead of reporting a failed save', () => {
+    const failure = new SessionReplacementError('PATCH /api/me brought no new session');
+
+    expect(profileSaveFailureMessage(failure, copy)).toBe('Password changed. Sign in again.');
+  });
+
   it('keeps every local profile-validation outcome actionable', () => {
     const cases = [
       ['display_name_required', copy.validation.displayNameRequired],

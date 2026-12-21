@@ -108,7 +108,10 @@ internal enum class LoggeRythmEqualizerPreset(
  * [LoggeRythmAudioEffectException] instead of silently faking success.
  */
 @OptIn(UnstableApi::class)
-internal class LoggeRythmAudioEffectsController {
+internal class LoggeRythmAudioEffectsController(
+  /** An active effect could not follow the player to a new audio session (effect name, cause). */
+  private val onAttachFailed: (String, Throwable) -> Unit = { _, _ -> },
+) {
   private var audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
   private var equalizer: Equalizer? = null
   private var bassBoost: BassBoost? = null
@@ -212,6 +215,7 @@ internal class LoggeRythmAudioEffectsController {
       } catch (error: Throwable) {
         eqEnabled = false
         Log.e(TAG, "Equalizer re-attach failed for session=$newSessionId (${error.javaClass.simpleName})")
+        onAttachFailed("equalizer", error)
       }
     }
     if (bassBoostEnabled || bassBoostStrength > 0) {
@@ -220,6 +224,7 @@ internal class LoggeRythmAudioEffectsController {
       } catch (error: Throwable) {
         bassBoostEnabled = false
         Log.e(TAG, "BassBoost re-attach failed for session=$newSessionId (${error.javaClass.simpleName})")
+        onAttachFailed("bass-boost", error)
       }
     }
     if (loudnessEnabled && lastLoudnessPlan.boostMillibels > 0) {
@@ -227,6 +232,7 @@ internal class LoggeRythmAudioEffectsController {
         applyLoudnessEnhancer(lastLoudnessPlan.boostMillibels)
       } catch (error: Throwable) {
         Log.e(TAG, "LoudnessEnhancer re-attach failed for session=$newSessionId (${error.javaClass.simpleName})")
+        onAttachFailed("loudness-enhancer", error)
       }
     }
   }

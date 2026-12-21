@@ -234,13 +234,6 @@ export interface VisualizerFrameEvent {
   timestampMs: number;
 }
 
-export interface RollingCacheMetrics {
-  cacheBytes: number;
-  maxCacheBytes: number;
-  entryCount: number;
-  isClearing: boolean;
-}
-
 export interface RollingCacheClearResult {
   bytesBefore: number;
   bytesAfter: number;
@@ -277,6 +270,8 @@ export interface LoggeRythmPlayerNativeSpec {
   setup(optionsJson: string): Promise<{ snapshotJson: string }>;
   command(name: string, payloadJson: string): Promise<{ snapshotJson: string }>;
   setBrowseTree(treeJson: string): Promise<{ revision: number }>;
+  /** New session cookie of the bound account; resolves after the encrypted state holds it. */
+  rotateSessionCookie(sessionJson: string): Promise<{ rotated: boolean }>;
   setNotificationFavoriteState(mediaId: string | null, liked: boolean | null): Promise<null>;
   setLikedTrackIds(trackIdsJson: string | null): Promise<null>;
   clearPersistedState(): Promise<{ snapshotJson: string; cleared: boolean; cacheVerified: boolean }>;
@@ -415,8 +410,6 @@ export interface LoggeRythmPlayerNativeSpec {
   ): Promise<RemoteVolumeState>;
   setVisualizerEnabled(enabled: boolean): Promise<VisualizerState>;
   getVisualizerState(): Promise<VisualizerState>;
-  getRollingCacheMetrics(): Promise<RollingCacheMetrics>;
-  clearRollingCache(): Promise<RollingCacheClearResult>;
   /** Music alarm: each resolves the alarm status as JSON (decoded by src/player/musicAlarm.ts). */
   getMusicAlarm(): Promise<string>;
   setMusicAlarm(configJson: string): Promise<string>;

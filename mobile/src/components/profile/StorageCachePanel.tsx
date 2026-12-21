@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { musicQueries } from '../../data';
 import { strings } from '../../localization';
+import { formatDecimal } from '../../localization/formatDecimal';
 import {
   autoLikedProgress,
   retryAutoLikedFailures,
@@ -21,7 +22,7 @@ import {
   setWifiOnlyDownloads,
   useWifiOnlyDownloads,
 } from '../../offline/downloadSettings';
-import { useOfflineDownloads } from '../../offline/hooks';
+import { useOfflineStorageState } from '../../offline/hooks';
 import {
   cancelNativeOfflineDownload,
   clearNativeRollingCache,
@@ -32,17 +33,18 @@ import {
 import Player from '../../player/player';
 import { colors, radii, spacing } from '../../theme';
 import { InlineNotice } from '../library/InlineNotice';
-import { ActionButton, AppText } from '../ui';
+import { ActionButton, AppText, errorDetail, SwitchRow } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
+import { type Failure, failure } from '../ui/failure';
 
 export function formatStorageBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   const kib = bytes / 1024;
-  if (kib < 1024) return `${kib.toFixed(1)} KB`;
+  if (kib < 1024) return `${formatDecimal(kib, 1)} KB`;
   const mib = kib / 1024;
-  if (mib < 1024) return `${mib.toFixed(1)} MB`;
-  return `${(mib / 1024).toFixed(2)} GB`;
+  if (mib < 1024) return `${formatDecimal(mib, 1)} MB`;
+  return `${formatDecimal(mib / 1024, 2)} GB`;
 }
 
 /**
@@ -51,14 +53,16 @@ export function formatStorageBytes(bytes: number): string {
  * Wi-Fi-only download guard.
  */
 export default function StorageCachePanel() {
-  const offline = useOfflineDownloads();
+  const offline = useOfflineStorageState();
   const wifiOnly = useWifiOnlyDownloads();
   const [metrics, setMetrics] = useState<NativeOfflineStorageMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [metricsAttempt, setMetricsAttempt] = useState(0);
   const [clearingCache, setClearingCache] = useState(false);
   const [cancellingDownload, setCancellingDownload] = useState(false);
   const [savingWifi, setSavingWifi] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const autoLiked = useAutoLikedOffline();
   const [savingAutoLiked, setSavingAutoLiked] = useState(false);
   const autoLikedScope = autoLiked.hydrated ? autoLiked.scope : null;
@@ -89,7 +93,7 @@ export default function StorageCachePanel() {
   useEffect(() => {
     void hydrateWifiOnlyDownloads().catch((cause: unknown) => {
       console.error('[LoggeRythm] Failed to read the Wi-Fi-only download setting:', cause);
-      setError(strings.profile.wifiOnlySaveFailed);
+      setError(failure(strings.profile.wifiOnlySaveFailed, cause));
     });
   }, []);
 
@@ -98,22 +102,31 @@ export default function StorageCachePanel() {
     let active = true;
     void getNativeOfflineStorageMetrics(offline.scope)
       .then((next) => {
-        if (active) setMetrics(next);
+        if (!active) return;
+        setMetrics(next);
+        setMetricsError(null);
       })
       .catch((cause: unknown) => {
         console.error('[LoggeRythm] Failed to read offline storage metrics:', cause);
+        if (!active) return;
+        // Older numbers would look current; the notice says that there are none.
+        setMetrics(null);
+        setMetricsError(errorDetail(cause));
       });
     return () => {
       active = false;
     };
-  }, [offline.scope, offline.storageBytes, offline.downloadedTrackIds.size]);
+  }, [offline.scope, offline.storageBytes, offline.downloadedTrackIds.size, metricsAttempt]);
 
   const downloadedCount = metrics?.scopeTrackCount ?? offline.downloadedTrackIds.size;
   const downloadsSize = formatStorageBytes(metrics?.scopeBytes ?? offline.storageBytes);
   const availableBytes = metrics?.availableDiskBytes ?? offline.availableDiskBytes;
   const freeDisk = availableBytes !== null ? formatStorageBytes(availableBytes) : null;
   const rollingCacheSummary = metrics !== null
-    ? `${formatStorageBytes(metrics.rollingCacheBytes)} / ${formatStorageBytes(metrics.rollingCacheMaxBytes)} (${metrics.rollingCacheEntryCount})`
+    ? strings.profile.streamCacheUsage(
+        formatStorageBytes(metrics.rollingCacheBytes),
+        formatStorageBytes(metrics.rollingCacheMaxBytes),
+      )
     : null;
 
   const handleToggleWifiOnly = async (next: boolean) => {
@@ -125,7 +138,7 @@ export default function StorageCachePanel() {
       await setWifiOnlyDownloads(next);
     } catch (cause) {
       console.error('[LoggeRythm] Failed to save the Wi-Fi-only download setting:', cause);
-      setError(strings.profile.wifiOnlySaveFailed);
+      setError(failure(strings.profile.wifiOnlySaveFailed, cause));
     } finally {
       setSavingWifi(false);
     }
@@ -140,7 +153,7 @@ export default function StorageCachePanel() {
       await setAutoLikedSettings(autoLikedScope, patch);
     } catch (cause) {
       console.error('[LoggeRythm] Failed to save the auto-offline liked songs setting:', cause);
-      setError(strings.profile.autoLikedSaveFailed);
+      setError(failure(strings.profile.autoLikedSaveFailed, cause));
     } finally {
       setSavingAutoLiked(false);
     }
@@ -166,7 +179,7 @@ export default function StorageCachePanel() {
       await setAutoMixSettings(autoMixScope, { enabled });
     } catch (cause) {
       console.error('[LoggeRythm] Failed to save the auto-offline mixes setting:', cause);
-      setError(strings.profile.autoMixSaveFailed);
+      setError(failure(strings.profile.autoMixSaveFailed, cause));
     } finally {
       setSavingAutoMix(false);
     }
@@ -202,8 +215,8 @@ export default function StorageCachePanel() {
     try {
       await cancelNativeOfflineDownload();
     } catch (cause) {
-      // The cause itself, never a button label standing in for an error text.
-      setError(cause instanceof Error ? cause.message : String(cause));
+      console.error('[LoggeRythm] Failed to cancel the running download:', cause);
+      setError(failure(strings.profile.downloadCancelFailed, cause));
     } finally {
       setCancellingDownload(false);
     }
@@ -227,7 +240,7 @@ export default function StorageCachePanel() {
       AccessibilityInfo.announceForAccessibility(strings.profile.streamCacheCleared);
     } catch (cause) {
       console.error('[LoggeRythm] Failed to clear the stream cache:', cause);
-      setError(strings.profile.streamCacheClearFailed);
+      setError(failure(strings.profile.streamCacheClearFailed, cause));
     } finally {
       setClearingCache(false);
     }
@@ -249,7 +262,7 @@ export default function StorageCachePanel() {
             {strings.profile.storageFreeSpace(freeDisk)}
           </AppText>
         ) : null}
-        {offline.progress !== null && hasNativeOfflineExtension('cancelDownload') ? (
+        {offline.transferActive && hasNativeOfflineExtension('cancelDownload') ? (
           <ActionButton
             testID="profile-storage-cancel-download"
             variant="danger"
@@ -262,34 +275,24 @@ export default function StorageCachePanel() {
         ) : null}
       </View>
 
-      <View style={styles.toggleRow}>
-        <AppText variant="bodyStrong" style={styles.toggleLabel}>{strings.profile.wifiOnlyLabel}</AppText>
-        <Switch
-          testID="profile-storage-wifi-only"
-          accessibilityLabel={strings.profile.wifiOnlyLabel}
-          disabled={savingWifi}
-          value={wifiOnly}
-          onValueChange={(next) => void handleToggleWifiOnly(next)}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={wifiOnly ? colors.onAccent : colors.textSecondary}
-        />
-      </View>
+      <SwitchRow
+        testID="profile-storage-wifi-only"
+        label={strings.profile.wifiOnlyLabel}
+        value={wifiOnly}
+        busy={savingWifi}
+        onValueChange={(next) => void handleToggleWifiOnly(next)}
+      />
 
       <View testID="profile-storage-auto-liked" style={styles.cacheSection}>
-        <View style={styles.toggleRow}>
-          <AppText variant="bodyStrong" style={styles.toggleLabel}>
-            {strings.profile.autoLikedLabel}
-          </AppText>
-          <Switch
-            testID="profile-storage-auto-liked-toggle"
-            accessibilityLabel={strings.profile.autoLikedLabel}
-            disabled={savingAutoLiked || autoLikedScope === null}
-            value={autoLikedEnabled}
-            onValueChange={(next) => void handleAutoLikedChange({ enabled: next })}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-            thumbColor={autoLikedEnabled ? colors.onAccent : colors.textSecondary}
-          />
-        </View>
+        <SwitchRow
+          testID="profile-storage-auto-liked-toggle"
+          label={strings.profile.autoLikedLabel}
+          hint={autoLikedEnabled ? undefined : strings.profile.autoLikedHint}
+          value={autoLikedEnabled}
+          disabled={autoLikedScope === null}
+          busy={savingAutoLiked}
+          onValueChange={(next) => void handleAutoLikedChange({ enabled: next })}
+        />
         {autoLikedEnabled ? (
           <>
             {likedProgress !== null ? (
@@ -327,9 +330,7 @@ export default function StorageCachePanel() {
               />
             ) : null}
           </>
-        ) : (
-          <AppText variant="caption" color="secondary">{strings.profile.autoLikedHint}</AppText>
-        )}
+        ) : null}
         {autoLiked.settingsError ? (
           <AppText testID="profile-storage-auto-liked-settings-error" variant="caption" color="danger">
             {strings.profile.autoLikedLoadFailed}
@@ -338,20 +339,15 @@ export default function StorageCachePanel() {
       </View>
 
       <View testID="profile-storage-auto-mixes" style={styles.cacheSection}>
-        <View style={styles.toggleRow}>
-          <AppText variant="bodyStrong" style={styles.toggleLabel}>
-            {strings.profile.autoMixLabel}
-          </AppText>
-          <Switch
-            testID="profile-storage-auto-mixes-toggle"
-            accessibilityLabel={strings.profile.autoMixLabel}
-            disabled={savingAutoMix || autoMixScope === null}
-            value={autoMixEnabled}
-            onValueChange={(next) => void handleAutoMixChange(next)}
-            trackColor={{ false: colors.border, true: colors.accentSolid }}
-            thumbColor={autoMixEnabled ? colors.onAccent : colors.textSecondary}
-          />
-        </View>
+        <SwitchRow
+          testID="profile-storage-auto-mixes-toggle"
+          label={strings.profile.autoMixLabel}
+          hint={autoMixEnabled ? undefined : strings.profile.autoMixHint}
+          value={autoMixEnabled}
+          disabled={autoMixScope === null}
+          busy={savingAutoMix}
+          onValueChange={(next) => void handleAutoMixChange(next)}
+        />
         {autoMixEnabled ? (
           <>
             {mixProgress !== null ? (
@@ -389,9 +385,7 @@ export default function StorageCachePanel() {
               />
             ) : null}
           </>
-        ) : (
-          <AppText variant="caption" color="secondary">{strings.profile.autoMixHint}</AppText>
-        )}
+        ) : null}
         {autoMix.settingsError ? (
           <AppText testID="profile-storage-auto-mixes-settings-error" variant="caption" color="danger">
             {strings.profile.autoMixLoadFailed}
@@ -401,9 +395,26 @@ export default function StorageCachePanel() {
 
       <View style={styles.cacheSection}>
         <AppText variant="bodyStrong">{strings.profile.storageStreamCacheLabel}</AppText>
-        <AppText variant="caption" color="secondary">
-          {rollingCacheSummary ?? strings.profile.storageStreamCacheHint}
-        </AppText>
+        <AppText variant="callout" color="secondary">{strings.profile.storageStreamCacheHint}</AppText>
+        {rollingCacheSummary !== null ? (
+          <AppText testID="profile-storage-cache-usage" variant="callout" color="accent">
+            {rollingCacheSummary}
+          </AppText>
+        ) : null}
+        {metricsError !== null ? (
+          <InlineNotice
+            testID="profile-storage-metrics-error"
+            tone="danger"
+            message={strings.profile.storageMetricsFailed}
+            detail={metricsError}
+            retry={{
+              testID: 'profile-storage-metrics-retry',
+              accessibilityLabel: strings.profile.storageMetricsRetry,
+              busy: false,
+              onRetry: () => setMetricsAttempt((attempt) => attempt + 1),
+            }}
+          />
+        ) : null}
         <ActionButton
           testID="profile-storage-clear-cache"
           variant="secondary"
@@ -432,15 +443,13 @@ export default function StorageCachePanel() {
       ) : null}
 
       {error !== null ? (
-        <AppText
+        <InlineNotice
           testID="profile-storage-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          variant="callout"
-          color="danger"
-        >
-          {error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       ) : null}
     </ProfileGroup>
   );
@@ -454,15 +463,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.hairline,
     backgroundColor: colors.backgroundElevated,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  toggleLabel: {
-    flex: 1,
-    minWidth: 0,
   },
   cacheSection: {
     gap: spacing.xs,

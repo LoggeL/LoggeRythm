@@ -29,6 +29,15 @@ class LoggeRythmProgressTickerPolicyTest {
   }
 
   @Test
+  fun aSleepFadeDoesNotSerializeTheQueueWithEveryVolumeStep() {
+    assertFalse(full(Player.EVENT_VOLUME_CHANGED))
+    assertFalse(full(Player.EVENT_VOLUME_CHANGED, Player.EVENT_IS_LOADING_CHANGED))
+    // the end of the fade pauses, and that needs the snapshot
+    assertTrue(full(Player.EVENT_VOLUME_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED))
+    assertTrue(full(Player.EVENT_DEVICE_VOLUME_CHANGED))
+  }
+
+  @Test
   fun queueMetadataModeAndErrorChangesAlwaysNeedTheFullSnapshot() {
     for (event in listOf(
       Player.EVENT_TIMELINE_CHANGED,

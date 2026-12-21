@@ -1,10 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
-import AppIcon, { type AppIconName } from '../AppIcon';
-import { AppText, createFocusRingController, FocusRingOverlay } from '../ui';
-
-const GLYPH_TILE = 40;
+import type { AppIconName } from '../AppIcon';
+import { AppText, createFocusRingController, FocusRingOverlay, GlyphTile } from '../ui';
 
 export interface SheetActionRowProps {
   icon: AppIconName;
@@ -12,7 +10,7 @@ export interface SheetActionRowProps {
   description?: string;
   /** `danger` tints a destructive action. */
   tone?: 'default' | 'danger';
-  /** Omit for a static row whose `trailing` control (e.g. a Switch) is the interaction. */
+  /** Omit for a static row whose `trailing` control (e.g. a chip) is the interaction. */
   onPress?: () => void;
   disabled?: boolean;
   trailing?: React.ReactNode;
@@ -37,9 +35,7 @@ export function SheetActionRow({
   const danger = tone === 'danger';
   const content = (
     <>
-      <View style={[styles.glyph, danger ? styles.glyphDanger : null]}>
-        <AppIcon name={icon} color={danger ? colors.danger : colors.textPrimary} size={22} />
-      </View>
+      <GlyphTile icon={icon} tone={danger ? 'danger' : 'neutral'} />
       <View style={styles.copy}>
         <AppText variant="bodyStrong" color={danger ? 'danger' : 'primary'} numberOfLines={2}>
           {label}
@@ -98,15 +94,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     borderRadius: radii.md,
   },
-  glyph: {
-    width: GLYPH_TILE,
-    height: GLYPH_TILE,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.fill,
-  },
-  glyphDanger: { backgroundColor: colors.dangerSubtle },
   copy: { flex: 1, minWidth: 0 },
   pressed: { opacity: opacity.pressed, backgroundColor: colors.fill },
   disabled: { opacity: opacity.disabled },

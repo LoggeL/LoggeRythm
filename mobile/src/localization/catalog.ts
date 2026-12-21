@@ -5,9 +5,12 @@ export interface StringCatalog {
     appName: string;
     retry: string;
     retrying: string;
+    /** Opens the technical cause below a plain error message. */
+    errorDetails: string;
     showAll: string;
     working: string;
     dismiss: string;
+    clearInput: string;
     cancel: string;
     play: string;
     pause: string;
@@ -207,6 +210,8 @@ export interface StringCatalog {
     radarTypeLabel: string;
     radarEmpty: string;
     radarNewCount: (count: number) => string;
+    radarUpdated: (when: string) => string;
+    radarUpdating: (completed: number, total: number) => string;
     radarNewTrack: string;
     /** Compact notice while some watched artists could not be loaded. */
     radarMissing: (names: string) => string;
@@ -311,6 +316,10 @@ export interface StringCatalog {
     autoplayDisabled: string;
     autoplayFailed: string;
     editTitle: string;
+    editOpen: string;
+    editClose: string;
+    accountSection: string;
+    appSection: string;
     displayName: string;
     email: string;
     newPassword: string;
@@ -321,6 +330,7 @@ export interface StringCatalog {
     saved: string;
     noChanges: string;
     saveFailed: string;
+    passwordChangedSignInAgain: string;
     validation: {
       displayNameRequired: string;
       displayNameTooLong: string;
@@ -364,6 +374,9 @@ export interface StringCatalog {
     crossfadeSaved: string;
     crossfadeSaveFailed: string;
     crossfadeLoadFailed: string;
+    storageMetricsFailed: string;
+    storageMetricsRetry: string;
+    streamCacheUsage: (used: string, max: string) => string;
     djTransitionsEnabled: string;
     djTransitionsHint: string;
     gaplessAlbumsEnabled: string;
@@ -402,6 +415,7 @@ export interface StringCatalog {
       includeTracksHint: string;
       includeTracksOn: string;
       includeTracksOff: string;
+      loadFailed: string;
       saveFailed: string;
       /** The server saved the change, but this device could not apply it (native consent). */
       saveNotApplied: string;
@@ -427,6 +441,7 @@ export interface StringCatalog {
     clearingStreamCache: string;
     streamCacheCleared: string;
     streamCacheClearFailed: string;
+    downloadCancelFailed: string;
     wifiOnlyLabel: string;
     wifiOnlySaveFailed: string;
     wifiDownloadQueued: string;
@@ -603,6 +618,8 @@ export interface StringCatalog {
     preparing: string;
     startFailedTitle: string;
     startFailedMessage: string;
+    sessionRenewalFailedTitle: string;
+    sessionRenewalFailedMessage: string;
     playerErrorDismiss: string;
     playerErrorShowDetails: string;
     playerErrorHideDetails: string;
@@ -696,13 +713,11 @@ export interface StringCatalog {
       cachedOffline: string;
       cachedRefreshFailed: string;
       stale: string;
-      synchronized: string;
       notSynchronized: string;
       followActiveLine: string;
       syncToCurrent: string;
       autoScrollPaused: string;
       aiGenerated: string;
-      cached: string;
       source: (provider: string) => string;
       sources: {
         lrclib: string;
@@ -712,13 +727,11 @@ export interface StringCatalog {
       instrumentalLine: string;
       lineLabel: (text: string, timestamp: string) => string;
       lineSeekHint: string;
-      standardVariant: string;
       aiVariant: string;
       aiPending: string;
       aiFailed: string;
       aiUnavailable: string;
-      switchToAi: string;
-      switchToStandard: string;
+      showAiVariant: string;
       selectLines: string;
       selectLinesHint: string;
       extendSelectionHint: string;
@@ -727,10 +740,9 @@ export interface StringCatalog {
       cancelSelection: string;
       share: string;
       shareCard: string;
-      shareCardFailed: (detail: string) => string;
+      shareCardFailed: string;
       translate: string;
       showTranslation: string;
-      hideTranslation: string;
       translating: string;
       translationFailed: string;
       translationUnavailable: string;
@@ -1095,8 +1107,11 @@ export interface StringCatalog {
     addedBy: (name: string) => string;
     addedByYou: string;
     playAt: (title: string) => string;
-    moveUp: (title: string) => string;
-    moveDown: (title: string) => string;
+    trackActions: (title: string) => string;
+    trackPosition: (position: number, total: number) => string;
+    moveUpAction: string;
+    moveDownAction: string;
+    removeAction: string;
     remove: (title: string) => string;
     playFailed: (title: string, detail: string) => string;
     moveFailed: (title: string, detail: string) => string;
@@ -1276,12 +1291,13 @@ export interface StringCatalog {
     disable: string;
     notificationsBlocked: string;
     exactAlarmPermissionMissing: string;
-    loadFailed: (reason: string) => string;
-    saveFailed: (reason: string) => string;
+    loadFailed: string;
+    saveFailed: string;
   };
   admin: {
     title: string;
     subtitle: string;
+    adminsOnly: string;
     tabsLabel: string;
     tabs: {
       usage: string;
@@ -1478,10 +1494,12 @@ export const de: StringCatalog = {
   common: {
     appName: 'LoggeRythm',
     retry: 'Erneut versuchen',
+    errorDetails: 'Technische Details',
     retrying: 'Wird erneut versucht…',
     showAll: 'Alle anzeigen',
     working: 'Wird ausgeführt…',
     dismiss: 'Schließen',
+    clearInput: 'Eingabe löschen',
     cancel: 'Abbrechen',
     play: 'Wiedergabe starten',
     pause: 'Wiedergabe pausieren',
@@ -1496,7 +1514,7 @@ export const de: StringCatalog = {
   },
   shell: {
     offlineTitle: 'Offline',
-    offlineBody: 'Nur heruntergeladene Musik ist verfügbar. Online-Inhalte kehren mit der Verbindung zurück.',
+    offlineBody: 'Nur heruntergeladene Musik ist verfügbar.',
     backOnlineTitle: 'Wieder online',
     backOnlineBody: 'Online-Inhalte sind wieder verfügbar.',
     revalidationFailedTitle: 'Sitzung konnte nicht geprüft werden',
@@ -1627,7 +1645,7 @@ export const de: StringCatalog = {
     passkeyNone: 'Auf diesem Gerät ist kein Passkey für diesen Server gespeichert.',
     passkeyUnknown: 'Dieser Passkey gehört zu keinem Konto auf diesem Server. Entferne ihn in deinem Passwortmanager oder melde dich anders an.',
     passkeyUnsupported: 'Dieses Gerät unterstützt keine Passkeys oder es ist kein Passwortmanager dafür eingerichtet.',
-    passkeyRpRejected: 'Android hat den Passkey abgelehnt: Der Server erlaubt dieser App keine Passkeys (Digital Asset Links unter /.well-known/assetlinks.json fehlen oder passen nicht).',
+    passkeyRpRejected: 'Android hat den Passkey abgelehnt: Der Server erlaubt dieser App keine Passkeys (Digital Asset Links fehlen oder passen nicht).',
     passkeyExists: 'Für dieses Konto ist auf diesem Gerät schon ein Passkey gespeichert.',
     passkeyNotAllowed: 'Der Passkey wurde nicht freigegeben (abgebrochen oder Zeit abgelaufen).',
     passkeyBusy: 'Es läuft bereits eine Passkey-Anfrage.',
@@ -1694,6 +1712,8 @@ export const de: StringCatalog = {
     radarTypeLabel: 'Playlist',
     radarEmpty: 'Folge Artists oder höre mehr, dann füllt sich dein Radar.',
     radarNewCount: (count) => `${count} neu`,
+    radarUpdated: (when) => `Stand ${when}`,
+    radarUpdating: (completed, total) => `wird aktualisiert, ${completed} von ${total}`,
     radarNewTrack: 'Neu',
     radarMissing: (names) => `Von Deezer nicht geladen: ${names}`,
     radarRule:
@@ -1797,6 +1817,10 @@ export const de: StringCatalog = {
     autoplayDisabled: 'Autoplay ist aus. Die Wiedergabe stoppt nach dem letzten Titel.',
     autoplayFailed: 'Autoplay konnte nicht umgestellt werden.',
     editTitle: 'Kontodaten bearbeiten',
+    editOpen: 'Profil bearbeiten',
+    editClose: 'Bearbeiten schließen',
+    accountSection: 'Konto',
+    appSection: 'App',
     displayName: 'Anzeigename',
     email: 'E-Mail-Adresse',
     newPassword: 'Neues Passwort',
@@ -1807,6 +1831,8 @@ export const de: StringCatalog = {
     saved: 'Änderungen wurden gespeichert.',
     noChanges: 'Keine Änderungen zum Speichern.',
     saveFailed: 'Änderungen konnten nicht gespeichert werden',
+    passwordChangedSignInAgain:
+      'Das Passwort ist geändert, aber die neue Anmeldung fehlt auf diesem Gerät. Melde dich mit dem neuen Passwort neu an.',
     validation: {
       displayNameRequired: 'Der Anzeigename darf nicht leer sein.',
       displayNameTooLong: 'Der Anzeigename darf höchstens 120 Zeichen lang sein.',
@@ -1882,12 +1908,12 @@ export const de: StringCatalog = {
       shareActivityOff: 'Höraktivität ist jetzt privat.',
       transitionsLabel: 'Übergangs-Diagnose senden',
       transitionsHint:
-        'Die Android-App meldet, wenn ein Smart-Crossfade nicht ausgerichtet werden konnte oder ein DJ-Übergang abgelehnt wurde. Ausschalten löscht bereits gesendete Übergangsdaten.',
+        'Meldet, wenn ein Übergang zwischen zwei Titeln nicht wie geplant geklappt hat. Ausschalten löscht bereits gesendete Übergangsdaten.',
       transitionsOn: 'Übergangs-Diagnose wird gesendet.',
       transitionsOff: 'Übergangs-Diagnose ist aus; gesendete Daten wurden gelöscht.',
       audioPerformanceLabel: 'Audio-Leistungsdaten senden',
       audioPerformanceHint:
-        'Die Android-App meldet Aussetzer und Übersteuerung im Audio-Mixer sowie Fehler von Hintergrundaufgaben. Ausschalten löscht bereits gesendete Leistungsdaten.',
+        'Meldet Aussetzer und Verzerrungen bei der Wiedergabe sowie Fehler im Hintergrund, etwa bei Downloads. Ausschalten löscht bereits gesendete Leistungsdaten.',
       audioPerformanceOn: 'Audio-Leistungsdaten werden gesendet.',
       audioPerformanceOff: 'Audio-Leistungsdaten sind aus; gesendete Daten wurden gelöscht.',
       includeTracksLabel: 'Titel in Diagnosedaten nennen',
@@ -1895,6 +1921,7 @@ export const de: StringCatalog = {
         'Diagnosedaten dürfen die IDs der beteiligten Titel enthalten. Ausschalten entfernt sie aus bereits gesendeten Daten.',
       includeTracksOn: 'Diagnosedaten dürfen Titel nennen.',
       includeTracksOff: 'Diagnosedaten nennen keine Titel mehr.',
+      loadFailed: 'Privatsphäre-Einstellungen konnten nicht geladen werden.',
       saveFailed: 'Einstellung konnte nicht gespeichert werden.',
       saveNotApplied: 'Auf dem Server gespeichert, aber auf diesem Gerät nicht übernommen.',
       deleteHeading: 'Gespeicherte Diagnosedaten',
@@ -1912,14 +1939,18 @@ export const de: StringCatalog = {
     storageTitle: 'Speicher & Downloads',
     storageDownloadsLabel: 'Offline-Downloads',
     storageDownloadsSummary: (count, size) =>
-      `${count} ${count === 1 ? 'Titel' : 'Titel'} · ${size}`,
+      `${count} Titel · ${size}`,
     storageFreeSpace: (size) => `${size} freier Gerätespeicher`,
-    storageStreamCacheLabel: 'Rolling Stream-Cache',
-    storageStreamCacheHint: 'Bis zu 500 MiB',
-    clearStreamCache: 'Stream-Cache leeren',
-    clearingStreamCache: 'Cache wird geleert…',
-    streamCacheCleared: 'Stream-Cache wurde geleert.',
-    streamCacheClearFailed: 'Stream-Cache konnte nicht geleert werden.',
+    storageStreamCacheLabel: 'Zwischenspeicher',
+    storageStreamCacheHint: 'Zuletzt gehörte Titel starten schneller und brauchen kein neues Datenvolumen.',
+    storageMetricsFailed: 'Der belegte Speicher konnte nicht gelesen werden.',
+    storageMetricsRetry: 'Speicherbelegung erneut lesen',
+    streamCacheUsage: (used, max) => `${used} von ${max} belegt`,
+    clearStreamCache: 'Zwischenspeicher leeren',
+    clearingStreamCache: 'Wird geleert …',
+    streamCacheCleared: 'Zwischenspeicher wurde geleert.',
+    streamCacheClearFailed: 'Zwischenspeicher konnte nicht geleert werden.',
+    downloadCancelFailed: 'Download konnte nicht abgebrochen werden.',
     wifiOnlyLabel: 'Nur über WLAN herunterladen',
     wifiOnlySaveFailed: 'WLAN-Einstellung konnte nicht gespeichert werden.',
     wifiDownloadQueued: 'Download vorgemerkt. Startet automatisch im WLAN.',
@@ -2107,6 +2138,9 @@ export const de: StringCatalog = {
     preparing: 'Audiowiedergabe wird vorbereitet…',
     startFailedTitle: 'Audiowiedergabe konnte nicht gestartet werden',
     startFailedMessage: 'Die Audiowiedergabe konnte nicht vorbereitet werden. Versuche es erneut.',
+    sessionRenewalFailedTitle: 'Player nicht neu angemeldet',
+    sessionRenewalFailedMessage:
+      'Der Player hat die aktuelle Anmeldung nicht übernommen. Titel aus dem Netz können stoppen. Starte die App neu.',
     playerErrorDismiss: 'Player-Fehler schließen',
     playerErrorShowDetails: 'Details anzeigen',
     playerErrorHideDetails: 'Details ausblenden',
@@ -2210,13 +2244,11 @@ export const de: StringCatalog = {
       cachedRefreshFailed:
         'Die Aktualisierung ist fehlgeschlagen. Der gespeicherte Songtext bleibt sichtbar.',
       stale: 'Gespeicherter Songtext wird angezeigt.',
-      synchronized: 'Synchronisiert',
       notSynchronized: 'Nicht synchronisiert',
       followActiveLine: 'Aktiver Zeile folgen',
       syncToCurrent: 'Zur aktuellen Zeile',
       autoScrollPaused: 'Automatisches Scrollen pausiert',
       aiGenerated: 'KI-transkribiert',
-      cached: 'Vom Server gespeichert',
       source: (provider) => `Quelle: ${provider}`,
       sources: {
         lrclib: 'LRCLIB',
@@ -2226,13 +2258,11 @@ export const de: StringCatalog = {
       instrumentalLine: '♪',
       lineLabel: (text, timestamp) => `${text}, bei ${timestamp}`,
       lineSeekHint: 'Springt zu dieser Stelle im Titel',
-      standardVariant: 'Standard',
       aiVariant: 'KI-Text',
       aiPending: 'KI-Text wird geladen. Der Standardtext bleibt sichtbar.',
       aiFailed: 'Der KI-Text konnte nicht geladen werden. Du siehst den Standardtext.',
       aiUnavailable: 'Für diesen Titel ist kein KI-Text verfügbar. Du siehst den Standardtext.',
-      switchToAi: 'KI-transkribierten Songtext laden',
-      switchToStandard: 'Standard-Songtext laden',
+      showAiVariant: 'KI-transkribierten Songtext anzeigen',
       selectLines: 'Zeilen für Songtext-Karte auswählen',
       selectLinesHint: 'Lange drücken, um Zeilen für eine Songtext-Karte auszuwählen',
       extendSelectionHint: 'Erweitert die Auswahl bis zu dieser Zeile',
@@ -2241,10 +2271,9 @@ export const de: StringCatalog = {
       cancelSelection: 'Auswahl beenden',
       share: 'Teilen',
       shareCard: 'Songtext-Karte teilen',
-      shareCardFailed: (detail) => `Songtext-Karte konnte nicht geteilt werden (${detail}).`,
-      translate: 'Übersetzen',
+      shareCardFailed: 'Songtext-Karte konnte nicht geteilt werden.',
+      translate: 'Übersetzung',
       showTranslation: 'Übersetzung unter jeder Zeile anzeigen',
-      hideTranslation: 'Übersetzung ausblenden',
       translating: 'Songtext wird übersetzt…',
       translationFailed: 'Übersetzung fehlgeschlagen.',
       translationUnavailable: 'Übersetzung ist auf dem Server nicht eingerichtet.',
@@ -2623,8 +2652,11 @@ export const de: StringCatalog = {
     addedBy: (name) => `von ${name}`,
     addedByYou: 'von dir',
     playAt: (title) => `„${title}“ für alle abspielen`,
-    moveUp: (title) => `„${title}“ nach oben verschieben`,
-    moveDown: (title) => `„${title}“ nach unten verschieben`,
+    trackActions: (title) => `Aktionen für „${title}“`,
+    trackPosition: (position, total) => `Platz ${position} von ${total}`,
+    moveUpAction: 'Nach oben verschieben',
+    moveDownAction: 'Nach unten verschieben',
+    removeAction: 'Aus der Jam entfernen',
     remove: (title) => `„${title}“ aus der Jam entfernen`,
     playFailed: (title, detail) => `„${title}“ konnte nicht abgespielt werden: ${detail}`,
     moveFailed: (title, detail) => `„${title}“ konnte nicht verschoben werden: ${detail}`,
@@ -2810,12 +2842,13 @@ export const de: StringCatalog = {
       'Benachrichtigungen sind aus: Schlummern und Aus erscheinen beim Wecken nicht. Erlaube sie in den Android-Einstellungen.',
     exactAlarmPermissionMissing:
       'Android erlaubt LoggeRythm keine genauen Wecker. Erlaube „Wecker und Erinnerungen“ unter Einstellungen > Apps > LoggeRythm.',
-    loadFailed: (reason) => `Wecker konnte nicht gelesen werden: ${reason}`,
-    saveFailed: (reason) => `Wecker konnte nicht gespeichert werden: ${reason}`,
+    loadFailed: 'Wecker konnte nicht gelesen werden.',
+    saveFailed: 'Wecker konnte nicht gespeichert werden.',
   },
   admin: {
     title: 'Verwaltung',
-    subtitle: 'Nutzung, Benutzer, Speicher und Systemstatus.',
+    subtitle: 'Nutzung, Benutzer, Speicher & Systemstatus',
+    adminsOnly: 'Die Verwaltung ist nur für Administratoren sichtbar.',
     tabsLabel: 'Verwaltungsbereiche',
     tabs: {
       usage: 'Nutzung',
@@ -2859,7 +2892,7 @@ export const de: StringCatalog = {
       kpiDiskFree: (free, tracks) => `${tracks} Titel · ${free} frei`,
       kpiLive: 'Live-Connect',
       kpiLiveSub: (users, parties) =>
-        parties > 0 ? `${users} Nutzer · ${parties} Jams` : `${users} Nutzer verbunden`,
+        parties > 0 ? `${users} Nutzer · ${parties} ${parties === 1 ? 'Jam' : 'Jams'}` : `${users} Nutzer`,
       storageExclusive: 'Exklusiv',
       storageShared: 'Geteilt',
       storageUnattributed: 'Unzugeordnet',
@@ -2976,7 +3009,7 @@ export const de: StringCatalog = {
       storageTitle: 'Speicher',
       usersTitle: 'Benutzer',
       usersSummary: (approved, pending, admins) =>
-        `${approved} freigegeben · ${pending} wartend · ${admins} Admins`,
+        `${approved} freigegeben · ${pending} wartend · ${admins} ${admins === 1 ? 'Admin' : 'Admins'}`,
       contentTitle: 'Inhalte',
       contentPlaylists: 'Playlists',
       contentLikes: 'Likes',
@@ -3018,6 +3051,8 @@ export const de: StringCatalog = {
 
 export const en: StringCatalog = {
   common: {
+    errorDetails: 'Technical details',
+    clearInput: 'Clear input',
     appName: 'LoggeRythm', retry: 'Retry', retrying: 'Retrying…', showAll: 'Show all', working: 'Working…', dismiss: 'Dismiss', cancel: 'Cancel',
     play: 'Play', pause: 'Pause', shuffle: 'Shuffle', shuffleAll: 'Shuffle play', nextTrack: 'Next track', previousTrack: 'Previous track',
     loading: 'Loading…', artworkLoadFailed: 'Cover could not be loaded', trackBy: (title, artist) => `${title} by ${artist}`,
@@ -3025,7 +3060,7 @@ export const en: StringCatalog = {
   },
   shell: {
     offlineTitle: 'Offline',
-    offlineBody: 'Only downloaded music is available. Online content returns with the connection.',
+    offlineBody: 'Only downloaded music is available.',
     backOnlineTitle: 'Back online',
     backOnlineBody: 'Online content is available again.',
     revalidationFailedTitle: 'Could not verify session',
@@ -3123,7 +3158,7 @@ export const en: StringCatalog = {
     passkeyNone: 'This device has no passkey saved for this server.',
     passkeyUnknown: 'This passkey does not belong to an account on this server. Remove it from your password manager or sign in another way.',
     passkeyUnsupported: 'This device does not support passkeys, or no password manager is set up for them.',
-    passkeyRpRejected: 'Android rejected the passkey: the server does not allow this app to use passkeys (Digital Asset Links at /.well-known/assetlinks.json are missing or do not match).',
+    passkeyRpRejected: 'Android rejected the passkey: the server does not allow this app to use passkeys (Digital Asset Links are missing or do not match).',
     passkeyExists: 'This device already holds a passkey for this account.',
     passkeyNotAllowed: 'The passkey was not approved (cancelled or timed out).',
     passkeyBusy: 'Another passkey request is already running.',
@@ -3174,6 +3209,8 @@ export const en: StringCatalog = {
     radarSubtitle: 'New from artists you listen to and follow', radarTypeLabel: 'Playlist',
     radarEmpty: 'Follow artists or listen more to fill your radar.',
     radarNewCount: (count) => `${count} new`,
+    radarUpdated: (when) => `updated ${when}`,
+    radarUpdating: (completed, total) => `updating, ${completed} of ${total}`,
     radarNewTrack: 'New',
     radarMissing: (names) => `Not loaded from Deezer: ${names}`,
     radarRule:
@@ -3260,11 +3297,15 @@ export const en: StringCatalog = {
     autoplayEnabled: 'Autoplay is on. Track radio continues after the queue.',
     autoplayDisabled: 'Autoplay is off. Playback stops after the last track.',
     autoplayFailed: 'Autoplay could not be changed.',
-    editTitle: 'Edit account details', displayName: 'Display name', email: 'Email address',
+    editTitle: 'Edit account details', editOpen: 'Edit profile', editClose: 'Close editing',
+    accountSection: 'Account', appSection: 'App',
+    displayName: 'Display name', email: 'Email address',
     newPassword: 'New password', confirmPassword: 'Confirm new password',
     passwordHint: 'Leave blank to keep your current password.', save: 'Save changes',
     saving: 'Saving…', saved: 'Your changes were saved.', noChanges: 'There are no changes to save.',
     saveFailed: 'Your changes could not be saved',
+    passwordChangedSignInAgain:
+      'Your password was changed, but this device has no new sign-in. Sign in again with the new password.',
     validation: {
       displayNameRequired: 'Display name cannot be blank.',
       displayNameTooLong: 'Display name must be 120 characters or fewer.',
@@ -3330,12 +3371,12 @@ export const en: StringCatalog = {
       shareActivityOff: 'Your listening activity is now private.',
       transitionsLabel: 'Send transition diagnostics',
       transitionsHint:
-        'The Android app reports when a Smart crossfade could not be aligned or a DJ transition was declined. Turning this off deletes transition data already sent.',
+        'Reports when a transition between two tracks did not work as planned. Turning this off deletes transition data already sent.',
       transitionsOn: 'Transition diagnostics are sent.',
       transitionsOff: 'Transition diagnostics are off; sent data was deleted.',
       audioPerformanceLabel: 'Send audio performance data',
       audioPerformanceHint:
-        'The Android app reports dropouts and clipping in the audio mixer. Turning this off deletes performance data already sent.',
+        'Reports dropouts and distortion during playback and failures in the background, such as downloads. Turning this off deletes performance data already sent.',
       audioPerformanceOn: 'Audio performance data is sent.',
       audioPerformanceOff: 'Audio performance data is off; sent data was deleted.',
       includeTracksLabel: 'Name tracks in diagnostics',
@@ -3343,6 +3384,7 @@ export const en: StringCatalog = {
         'Diagnostics may contain the IDs of the tracks involved. Turning this off removes them from data already sent.',
       includeTracksOn: 'Diagnostics may name tracks.',
       includeTracksOff: 'Diagnostics no longer name tracks.',
+      loadFailed: 'Could not load privacy settings.',
       saveFailed: 'The setting could not be saved.',
       saveNotApplied: 'Saved on the server, but not applied on this device.',
       deleteHeading: 'Stored diagnostics data',
@@ -3362,12 +3404,16 @@ export const en: StringCatalog = {
     storageDownloadsSummary: (count, size) =>
       `${count} ${count === 1 ? 'track' : 'tracks'} · ${size}`,
     storageFreeSpace: (size) => `${size} free device storage`,
-    storageStreamCacheLabel: 'Rolling stream cache',
-    storageStreamCacheHint: 'Up to 500 MiB',
-    clearStreamCache: 'Clear stream cache',
-    clearingStreamCache: 'Clearing cache…',
-    streamCacheCleared: 'Stream cache cleared.',
-    streamCacheClearFailed: 'Could not clear stream cache.',
+    storageStreamCacheLabel: 'Temporary storage',
+    storageStreamCacheHint: 'Recently played tracks start faster and use no new data.',
+    storageMetricsFailed: 'Could not read how much storage is used.',
+    storageMetricsRetry: 'Read storage usage again',
+    streamCacheUsage: (used, max) => `${used} of ${max} used`,
+    clearStreamCache: 'Clear temporary storage',
+    clearingStreamCache: 'Clearing…',
+    streamCacheCleared: 'Temporary storage cleared.',
+    streamCacheClearFailed: 'Could not clear temporary storage.',
+    downloadCancelFailed: 'Could not cancel the download.',
     wifiOnlyLabel: 'Download on Wi-Fi only',
     wifiOnlySaveFailed: 'Could not save Wi-Fi preference.',
     wifiDownloadQueued: 'Download queued. Starts automatically on Wi-Fi.',
@@ -3550,6 +3596,9 @@ export const en: StringCatalog = {
   player: {
     preparing: 'Preparing native audio…', startFailedTitle: 'Audio player couldn’t start',
     startFailedMessage: 'The audio player could not be prepared. Please retry.',
+    sessionRenewalFailedTitle: 'Player not signed in again',
+    sessionRenewalFailedMessage:
+      'The player did not take over the current sign-in. Streamed songs may stop. Restart the app.',
     playerErrorDismiss: 'Dismiss player error',
     playerErrorShowDetails: 'Show details',
     playerErrorHideDetails: 'Hide details',
@@ -3645,13 +3694,11 @@ export const en: StringCatalog = {
       cachedOffline: 'You are offline. Saved lyrics remain visible.',
       cachedRefreshFailed: 'Refresh failed. Saved lyrics remain visible.',
       stale: 'Showing saved lyrics.',
-      synchronized: 'Synchronized',
       notSynchronized: 'Not synchronized',
       followActiveLine: 'Follow active line',
       syncToCurrent: 'Sync to current line',
       autoScrollPaused: 'Auto-scroll paused',
       aiGenerated: 'AI transcription',
-      cached: 'Saved on the server',
       source: (provider) => `Source: ${provider}`,
       sources: {
         lrclib: 'LRCLIB',
@@ -3661,13 +3708,11 @@ export const en: StringCatalog = {
       instrumentalLine: '♪',
       lineLabel: (text, timestamp) => `${text}, at ${timestamp}`,
       lineSeekHint: 'Seeks to this point in the track',
-      standardVariant: 'Standard',
       aiVariant: 'AI Lyrics',
       aiPending: 'Loading AI lyrics. Standard lyrics remain visible.',
       aiFailed: 'AI lyrics could not be loaded. Showing standard lyrics.',
       aiUnavailable: 'AI lyrics are unavailable for this track. Showing standard lyrics.',
-      switchToAi: 'Load AI-transcribed lyrics',
-      switchToStandard: 'Load standard lyrics',
+      showAiVariant: 'Show the AI-transcribed lyrics',
       selectLines: 'Select lines for a lyrics card',
       selectLinesHint: 'Long press to select lines for a lyrics card',
       extendSelectionHint: 'Extends the selection to this line',
@@ -3676,10 +3721,9 @@ export const en: StringCatalog = {
       cancelSelection: 'Exit selection',
       share: 'Share',
       shareCard: 'Share lyrics card',
-      shareCardFailed: (detail) => `Could not share the lyrics card (${detail}).`,
-      translate: 'Translate',
+      shareCardFailed: 'The lyrics card could not be shared.',
+      translate: 'Translation',
       showTranslation: 'Show a translation under each line',
-      hideTranslation: 'Hide translation',
       translating: 'Translating lyrics…',
       translationFailed: 'Translation failed.',
       translationUnavailable: 'Translation is not set up on the server.',
@@ -3998,8 +4042,11 @@ export const en: StringCatalog = {
     addedBy: (name) => `by ${name}`,
     addedByYou: 'by you',
     playAt: (title) => `Play “${title}” for everyone`,
-    moveUp: (title) => `Move “${title}” up`,
-    moveDown: (title) => `Move “${title}” down`,
+    trackActions: (title) => `Actions for “${title}”`,
+    trackPosition: (position, total) => `Position ${position} of ${total}`,
+    moveUpAction: 'Move up',
+    moveDownAction: 'Move down',
+    removeAction: 'Remove from the Jam',
     remove: (title) => `Remove “${title}” from the Jam`,
     playFailed: (title, detail) => `Playing “${title}” failed: ${detail}`,
     moveFailed: (title, detail) => `Moving “${title}” failed: ${detail}`,
@@ -4185,12 +4232,13 @@ export const en: StringCatalog = {
       'Notifications are off: Snooze and Off will not appear when the alarm rings. Allow them in Android settings.',
     exactAlarmPermissionMissing:
       'Android does not allow LoggeRythm to set exact alarms. Allow “Alarms & reminders” under Settings > Apps > LoggeRythm.',
-    loadFailed: (reason) => `Alarm could not be read: ${reason}`,
-    saveFailed: (reason) => `Alarm could not be saved: ${reason}`,
+    loadFailed: 'Alarm could not be read.',
+    saveFailed: 'Alarm could not be saved.',
   },
   admin: {
     title: 'Administration',
-    subtitle: 'Usage, users, storage, and system status.',
+    subtitle: 'Usage, users, storage & system status',
+    adminsOnly: 'Only administrators can see the administration.',
     tabsLabel: 'Administration sections',
     tabs: {
       usage: 'Usage',
@@ -4234,7 +4282,7 @@ export const en: StringCatalog = {
       kpiDiskFree: (free, tracks) => `${tracks} tracks · ${free} free`,
       kpiLive: 'Live Connect',
       kpiLiveSub: (users, parties) =>
-        parties > 0 ? `${users} users · ${parties} Jams` : `${users} users online`,
+        `${users} ${users === 1 ? 'user' : 'users'}${parties > 0 ? ` · ${parties} ${parties === 1 ? 'Jam' : 'Jams'}` : ''}`,
       storageExclusive: 'Exclusive',
       storageShared: 'Shared',
       storageUnattributed: 'Unattributed',
@@ -4351,7 +4399,7 @@ export const en: StringCatalog = {
       storageTitle: 'Storage',
       usersTitle: 'Users',
       usersSummary: (approved, pending, admins) =>
-        `${approved} approved · ${pending} pending · ${admins} admins`,
+        `${approved} approved · ${pending} pending · ${admins} ${admins === 1 ? 'admin' : 'admins'}`,
       contentTitle: 'Content',
       contentPlaylists: 'Playlists',
       contentLikes: 'Likes',

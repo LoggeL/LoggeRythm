@@ -866,6 +866,168 @@ class LoggeRythmMixerCoreTest {
   }
 
   @Test
+  fun aTailBelowTheStartThresholdIsHeardAndFinishes() {
+    // Without silence behind it, AudioTrack never starts such a tail and the player reports P1003.
+    for (threshold in listOf(8_820, 12_376)) {
+      for (frames in listOf(2_000, 5_000)) {
+        val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+        val segment = rig.core.addChannel("primary").openSegment(44_100, 2)
+        val pcm = ramp(frames)
+        segment.write(pcm, 0, frames)
+        segment.play()
+        rig.step(441)
+        assertEquals("an unfinished stream waits for its PCM", frames.toLong(), rig.core.diagnostics().mixedFrames)
+        assertEquals(0L, rig.core.diagnostics().paddedFrames)
+
+        segment.stop()
+        rig.step(441)
+        rig.core.tick()
+        assertEquals("position counts only the segment's own frames", 441L, segment.positionFrames())
+        assertEquals((threshold - frames).toLong(), rig.core.diagnostics().paddedFrames)
+        rig.drain(441)
+        assertEquals(frames.toLong(), segment.positionFrames())
+        assertEquals(pcm.map { it / 32768f }, rig.sink.heard.take(frames * 2))
+        assertTrue("only silence follows", rig.sink.heard.drop(frames * 2).all { it == 0f })
+        val d = rig.core.diagnostics()
+        assertEquals(0L, d.outputStarvations)
+        assertEquals(0L, d.channels.single().underrunEvents)
+        assertEquals(emptyList<String>(), rig.errors)
+        assertEquals(emptyList<Pair<String, String>>(), rig.reports)
+      }
+    }
+  }
+
+  @Test
+  fun aShortTailAfterASeekIsHeard() {
+    val threshold = 12_376
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val channel = rig.core.addChannel("primary")
+    val before = channel.openSegment(44_100, 2)
+    before.write(dc(22_050, 100, 100), 0, 22_050)
+    before.play()
+    repeat(5) { rig.step(441) }
+    // the seek flushes the player's output and opens a new one close to the end of the track
+    before.release()
+    val tail = channel.openSegment(44_100, 2)
+    tail.write(dc(2_000, 200, 200), 0, 2_000)
+    tail.stop()
+    tail.play()
+    rig.drain(441)
+    assertEquals(2_000L, tail.positionFrames())
+    assertEquals(2_000, rig.sinks.flatMap { it.heard }.count { it == 200 / 32768f } / 2)
+    assertEquals(0L, rig.core.diagnostics().outputStarvations)
+  }
+
+  @Test
+  fun aTailPausedBelowTheStartThresholdResumes() {
+    val threshold = 8_820
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val segment = rig.core.addChannel("primary").openSegment(44_100, 2)
+    segment.write(dc(9_000, 100, 100), 0, 9_000)
+    segment.stop()
+    segment.play()
+    repeat(10) { rig.step(441) }
+    assertEquals("a moving output needs no silence", 0L, rig.core.diagnostics().paddedFrames)
+    segment.pause()
+    rig.step(441)
+    val paused = segment.positionFrames()
+    segment.play()
+    rig.core.tick()
+    assertEquals(threshold, rig.sink.queuedFrames())
+    assertEquals(paused, segment.positionFrames())
+    rig.drain(441)
+    assertEquals(9_000L, segment.positionFrames())
+  }
+
+  @Test
+  fun aFollowingSegmentWithPcmTakesThePlaceOfTheSilence() {
+    val threshold = 8_820
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val channel = rig.core.addChannel("primary")
+    val tail = channel.openSegment(44_100, 2)
+    tail.write(dc(2_000, 100, 100), 0, 2_000)
+    tail.stop()
+    tail.play()
+    val next = channel.openSegment(44_100, 2)
+    next.write(dc(20_000, 200, 200), 0, 20_000)
+    next.stop()
+    next.play()
+    rig.drain(441)
+    assertEquals(0L, rig.core.diagnostics().paddedFrames)
+    assertEquals(22_000 * 2, rig.sink.heard.size)
+    assertEquals(200 / 32768f, rig.sink.left(2_000), 0f)
+    assertEquals(20_000L, next.positionFrames())
+  }
+
+  @Test
+  fun aFollowingSegmentThatIsStillBufferingIsNotDelayedBySilence() {
+    val threshold = 8_820
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val channel = rig.core.addChannel("primary")
+    val tail = channel.openSegment(44_100, 2)
+    tail.write(dc(2_000, 100, 100), 0, 2_000)
+    tail.stop()
+    tail.play()
+    val next = channel.openSegment(44_100, 2)
+    next.play()
+    rig.step(441)
+    assertEquals(0L, rig.core.diagnostics().paddedFrames)
+    next.write(dc(20_000, 200, 200), 0, 20_000)
+    rig.step(441)
+    rig.step(2_000)
+    assertEquals(200 / 32768f, rig.sink.left(2_000), 0f)
+  }
+
+  @Test
+  fun leftoverSilenceDoesNotDelayASegmentThatStartsAfterTheTailWasHeard() {
+    val threshold = 12_376
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val channel = rig.core.addChannel("primary")
+    val tail = channel.openSegment(44_100, 2)
+    tail.write(dc(441, 100, 100), 0, 441)
+    tail.stop()
+    tail.play()
+    rig.step(441)
+    rig.core.tick()
+    assertEquals(441L, tail.positionFrames())
+    tail.release()
+    val next = channel.openSegment(44_100, 2)
+    next.write(dc(20_000, 200, 200), 0, 20_000)
+    next.play()
+    rig.step(441)
+    assertEquals(1, rig.sink.flushes)
+    rig.step(441)
+    assertEquals(200 / 32768f, rig.sink.left(441), 0f)
+    assertEquals(441L, tail.positionFrames())
+  }
+
+  @Test
+  fun aShortTailIsHeardBeforeASegmentWithAnotherRate() {
+    val threshold = 8_820
+    val rig = Rig(rate = 44_100, sinkCapacity = threshold, startThresholdFrames = threshold)
+    val channel = rig.core.addChannel("primary")
+    val tail = channel.openSegment(44_100, 2)
+    tail.write(dc(2_000, 100, 100), 0, 2_000)
+    tail.stop()
+    tail.play()
+    // DefaultAudioSink drains the old output before it opens one with another format
+    rig.drain(441)
+    assertEquals(2_000L, tail.positionFrames())
+    tail.release()
+    val next = channel.openSegment(48_000, 2)
+    next.write(dc(2_000, 200, 200), 0, 2_000)
+    next.stop()
+    next.play()
+    rig.drain(480)
+    assertEquals(2_000L, next.positionFrames())
+    assertEquals(listOf(44_100, 48_000), rig.sinks.map { it.sampleRate })
+    assertEquals(2_000, rig.sinks[0].heard.count { it == 100 / 32768f } / 2)
+    assertEquals(200 / 32768f, rig.sinks[1].left(0), 0f)
+    assertEquals(2_000, rig.sinks[1].heard.count { it == 200 / 32768f } / 2)
+    assertEquals(0L, rig.core.diagnostics().outputStarvations)
+  }
+
+  @Test
   fun theQueueBudgetCountsWhatLeftTheSinkNotWhatWasHeard() {
     // 150 frames of downstream latency (a Bluetooth link): heard lags the track's head
     val rig = Rig(rate = rate, latencyFrames = 150)

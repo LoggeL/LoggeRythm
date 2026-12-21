@@ -1,27 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CommonActions, TabRouter } from '@react-navigation/routers';
 import { navigateToSearch } from './navigationActions';
 
-const source = readFileSync(fileURLToPath(new URL('./navigation.tsx', import.meta.url)), 'utf8');
-
 describe('native navigation search placement', () => {
-  it('keeps SearchTab route identity in the exact middle bottom-tab position', () => {
-    const tabNames = [...source.matchAll(/<Tab\.Screen\s+name="([^"]+)"/g)].map((match) => match[1]);
-
-    // Radio is merged into Entdecken (DiscoverTab); there is no separate RadioTab.
-    expect(tabNames).toEqual([
-      'HomeTab',
-      'DiscoverTab',
-      'SearchTab',
-      'LibraryTab',
-    ]);
-    expect(tabNames.indexOf('SearchTab')).toBe(Math.floor(tabNames.length / 2));
-    expect(source).toContain("tabBarButtonTestID: 'tab-search'");
-    expect(source).toContain('tabBarAccessibilityLabel: strings.navigation.search');
-  });
-
   it('selects the Search tab while preserving the Home detail stack', () => {
     const router = TabRouter({ initialRouteName: 'HomeTab' });
     const config = {

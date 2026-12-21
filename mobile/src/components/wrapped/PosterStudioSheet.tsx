@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useWindowInsets } from '../../hooks/useWindowInsets';
 import type { ExhibitId, WallId, WrappedExhibition } from '../../api/wrappedExhibitionTypes';
 import { BACKGROUND_FAILURE_CODES, reportBackgroundFailure } from '../../diagnostics/backgroundFailure';
 import type { AppLocale } from '../../localization';
@@ -345,7 +345,7 @@ export function PosterStudioSheet({ visible, exhibition, snapshotId, locale, onC
 }
 
 function PosterStudioSession({ exhibition, snapshotId, locale, onClose }: Omit<PosterStudioSheetProps, 'visible'>) {
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const exhibits = useMemo(
     () =>
       // Fixed walk numbers (01–14), the same on the story plate and the poster file name.

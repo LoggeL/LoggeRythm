@@ -128,4 +128,17 @@ describe('useHydratedTrackCredits', () => {
     );
     errorSpy.mockRestore();
   });
+
+  it('raises no player error without a connection, only a log line', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    harness.queryResult = { data: undefined, error: { status: 0 } };
+    const track = sampleTrack();
+
+    expect(useHydratedTrackCredits(track)).toBe(track);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledOnce();
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
 });

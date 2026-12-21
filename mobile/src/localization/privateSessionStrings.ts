@@ -19,8 +19,8 @@ export interface PrivateSessionStrings {
   ending: string;
   turnedOn: string;
   turnedOff: string;
-  saveFailed: (detail: string) => string;
-  loadFailed: (detail: string) => string;
+  saveFailed: string;
+  loadFailed: string;
 }
 
 function hoursMinutesDe(hours: number, minutes: number): string {
@@ -48,8 +48,8 @@ const catalogs: Record<AppLocale, PrivateSessionStrings> = {
     ending: 'Wird beendet …',
     turnedOn: 'Private Sitzung gestartet.',
     turnedOff: 'Private Sitzung beendet.',
-    saveFailed: (detail) => `Private Sitzung konnte nicht geändert werden (${detail}).`,
-    loadFailed: (detail) => `Status der privaten Sitzung konnte nicht geladen werden (${detail}).`,
+    saveFailed: 'Private Sitzung konnte nicht geändert werden.',
+    loadFailed: 'Status der privaten Sitzung konnte nicht geladen werden.',
   },
   en: {
     title: 'Private session',
@@ -65,8 +65,8 @@ const catalogs: Record<AppLocale, PrivateSessionStrings> = {
     ending: 'Ending …',
     turnedOn: 'Private session started.',
     turnedOff: 'Private session ended.',
-    saveFailed: (detail) => `The private session could not be changed (${detail}).`,
-    loadFailed: (detail) => `The private session status could not be loaded (${detail}).`,
+    saveFailed: 'The private session could not be changed.',
+    loadFailed: 'The private session status could not be loaded.',
   },
 };
 

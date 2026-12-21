@@ -39,6 +39,7 @@ import {
 } from './spotifyImportListModel';
 import { DuplicateAddConfirmSheet } from '../library/DuplicateAddConfirm';
 import { useSpotifyImportSession } from './useSpotifyImportSession';
+import { failure } from '../ui/failure';
 
 interface SpotifyImportPanelProps {
   accountScope: string;
@@ -312,7 +313,8 @@ export default function SpotifyImportPanel({
             popularity="none"
             rollingDeviceCacheSeconds={rollingDeviceCacheSeconds}
             onPlay={() => session.play(item.index)}
-            onActions={() => showTrackActions(item.track, session.setRuntimeError)}
+            onActions={() => showTrackActions(item.track, (_message, { headline, cause }) =>
+              session.setRuntimeError(failure(headline, cause)))}
             onOpenAlbum={onOpenAlbum}
             onOpenArtist={onOpenArtist}
           />

@@ -1,11 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../components/library/autoBrowse', () => ({ refreshOfflineAutoBrowse: vi.fn() }));
-vi.mock('./runtime', () => ({
-  downloadTracksBatchForOffline: vi.fn(),
-  removeTracksBatchOffline: vi.fn(),
-}));
-
 import type { Track } from '../api/types';
 import {
   attachIndividualDownloadedTrack,
@@ -13,6 +7,12 @@ import {
   createEmptyOfflineManifest,
 } from './model';
 import { collectionDownloadedCount } from './useTrackCollectionOffline';
+
+vi.mock('../components/library/autoBrowse', () => ({ refreshOfflineAutoBrowse: vi.fn() }));
+vi.mock('./runtime', () => ({
+  downloadTracksBatchForOffline: vi.fn(),
+  removeTracksBatchOffline: vi.fn(),
+}));
 
 const SCOPE = 'https://music.example::user:7';
 const AT = '2026-12-01T10:00:00.000Z';

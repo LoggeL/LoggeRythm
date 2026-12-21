@@ -91,7 +91,7 @@ class LoggeRythmEncryptedPersistenceInstrumentedTest {
     )
 
     assertEquals(
-      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid,
+      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid("session-binding-mismatch"),
       mismatchedStore.loadOutcome(),
     )
     assertNull(blobFile.read())
@@ -108,7 +108,10 @@ class LoggeRythmEncryptedPersistenceInstrumentedTest {
     }
     blobFile.replace(tampered)
 
-    assertEquals(LoggeRythmEncryptedLoadOutcome.DiscardedInvalid, store.loadOutcome())
+    assertEquals(
+      LoggeRythmEncryptedLoadOutcome.DiscardedInvalid("persisted-decrypt-failed"),
+      store.loadOutcome(),
+    )
     assertNull(blobFile.read())
     assertKeyAbsent()
   }

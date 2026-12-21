@@ -4,7 +4,7 @@ The contract for every screen and component in `mobile/src`. Tokens live in
 `src/theme.ts`, primitives in `src/components/ui/` (import from the barrel
 `../components/ui`), shell pieces in `src/navigation/` and
 `src/components/MiniPlayer.tsx`. The look follows the web app
-(`web/src/app/globals.css`): deep neutral surfaces, one violet accent, light
+(`web/src/app/globals.css`): deep neutral surfaces, one signal-lime accent, light
 pills for primary actions.
 
 Constraints: RN core only (`Animated`, `Pressable`, `PanResponder`, `Image`,
@@ -51,13 +51,15 @@ no new native dependency. Never touch `modules/`, `plugins/`, `android/`,
 
 | Group | Tokens |
 | --- | --- |
-| Surfaces | `backdrop` #050608 (tab bar, behind everything) · `background` #0c0d11 (screens) · `backgroundElevated` #12141a · `surface` #171a21 (cards, rows, inputs) · `surfaceElevated` #20242d (floating: mini player, menus, artwork placeholder) · `surfacePressed` |
-| Fills | `fill` / `fillStrong` (translucent white: neutral controls, chips, active tab pill) · `scrim` (behind sheets/dialogs) |
-| Lines | `hairline` rgba(255,255,255,0.07) (1dp separators, card outlines) · `border` / `borderSubtle` (opaque hex, inputs) |
-| Text | `textPrimary` #f4f4f7 · `textSecondary` #a0a4b2 · `textMuted` #8a8fa0 (all >= 4.5:1 up to `surfaceElevated`) |
-| Accent | `accent` #8f73ff · `accentSolid` #7a5cf5 · `accentPressed` · `accentSoft` #c3b5ff (accent-coloured *text/icons*) · `accentSubtle` (tinted background) |
+| Surfaces | `backdrop` #09090b (tab bar, behind everything) · `background` #0f0e11 (screens) · `backgroundElevated` #151418 · `surface` #1a191e (cards, rows, inputs) · `surfaceElevated` #25232a (floating: mini player, menus, artwork placeholder) · `surfacePressed` |
+| Fills | `fill` / `fillStrong` (translucent paper: neutral controls, chips, active tab pill) · `focusFill` (tint inside the D-pad / keyboard focus ring) · `scrim` (behind sheets/dialogs) |
+| Lines | `hairline` rgba(244,240,230,0.09) (1dp separators, card outlines) · `border` / `borderSubtle` (opaque hex, inputs) |
+| Text | `textPrimary` #f4f0e6 · `textSecondary` #a9a59c · `textMuted` #949088 (all >= 4.5:1 up to `surfaceElevated`) |
+| Accent | `accent` #d6ff4b · `accentSolid` #c9f53c · `accentPressed` · `accentSoft` (accent-coloured *text/icons*) · `accentMuted` #74893a (data marks beside a highlighted one) · `accentSubtle` (tinted background) |
 | Ink | `onAccent` (dark ink on `accent`/`accentSolid` — **not white**) · `onLight` (dark ink on `textPrimary` fills) |
-| Status | `success` #5fd6a0 / `successSubtle` · `warning` / `warningSubtle` · `danger` #ff7a8a / `dangerSubtle` |
+| Status | `success` #6fe0a8 / `successSubtle` · `warning` / `warningSubtle` · `danger` #ff7a6b / `dangerSubtle` |
+
+System dialogs (`Alert.alert`) take their colours from `plugins/withAndroidDialogTheme.js`; its test keeps them equal to the tokens above.
 
 - `spacing`: xxs 4 · xs 8 · sm 12 · md 16 · lg 20 · xl 24 · xxl 32 · xxxl 40
 - `radii`: xs 4 · sm 8 · md 12 · lg 16 · xl 20 · `card` 14 (artwork, tiles) ·
@@ -93,8 +95,9 @@ no new native dependency. Never touch `modules/`, `plugins/`, `android/`,
 ```tsx
 import {
   ActionButton, AppText, Artwork, BottomSheet, Card, CardRailSkeleton, EmptyState,
-  ErrorState, FilterChip, IconButton, ListSeparator, PlayButton, PressableScale,
-  RetryButton, ScreenHeader, SectionHeader, Skeleton, Surface, TrackRowSkeleton,
+  ErrorDetail, ErrorState, FilterChip, GlyphTile, IconButton, ListSeparator, PlayButton,
+  PressableScale, RetryButton, ScreenHeader, SearchField, SectionHeader, Skeleton, Surface,
+  Switch, SwitchRow, TextField, TrackRowSkeleton,
 } from '../components/ui';
 ```
 
@@ -214,6 +217,41 @@ user-facing), `title?`, `kind?` (`error|offline`), `layout?` (`inline|page`),
   message={catalogStrings.common.loadFailed} onRetry={refetch} retryBusy={isFetching} />
 ```
 
+**Technical causes: `detail`** — `ErrorState` and
+`components/library/InlineNotice` take `detail?`: the message says in plain
+language what failed, `ErrorDetail` folds the raw cause behind "Details"
+(testIDs `${testID}-detail`, `${testID}-detail-toggle`). Build both parts with
+`failure(message, cause)` from `components/ui/failure.ts`. Never put a raw
+exception text into the message, and never drop the cause.
+
+```tsx
+const [problem, setProblem] = useState<Failure | null>(null);
+save().catch((cause: unknown) => setProblem(failure(strings.playlist.saveFailed, cause)));
+{problem ? <InlineNotice tone="danger" message={problem.message} detail={problem.detail} /> : null}
+```
+
+`InlineNotice compact` puts Retry beside the message as an icon; use it where
+several sections can fail at once or space is short (Library, lyrics).
+Numbers with decimals go through `formatDecimal` (`src/localization`): "44,1 MB".
+
+**SwitchRow / Switch / GlyphTile** — every on/off setting is a `SwitchRow`:
+`label`, `value`, `onValueChange(next)`, `hint?`, `icon?`, `iconTone?`,
+`busy?`, `disabled?`, `inset?`, `testID?`. The whole row is one node with role
+`switch`; `Switch` is only its picture and takes no touches. `GlyphTile` is
+the 40dp icon tile at the start of settings and action rows
+(`tone?` `neutral|accent|danger`). A settings group that is one switch passes
+`toggle` to `ProfileGroup` instead of nesting a row.
+
+```tsx
+<SwitchRow testID="autoplay-switch" label={strings.profile.autoplayToggle}
+  value={enabled} busy={saving} onValueChange={setEnabled} />
+```
+
+**SearchField / TextField** — the only single-line inputs outside
+`FormField` (label above, validation below). `SearchField`: search glyph,
+`label` (also the placeholder), clear button (`clearTestID?`). `TextField`:
+`label` plus every `TextInput` prop.
+
 Map query state with `resolveRemoteVisualState` (`src/data/remoteState.ts`):
 `body` `loading` → skeleton, `offline` → `ErrorState kind="offline"`,
 `hard-error` → `ErrorState`, `empty` → `EmptyState`, `content` → content;
@@ -238,6 +276,12 @@ exported for tests.
   {actions.map((action) => <ActionRow key={action.id} {...action} />)}
 </BottomSheet>
 ```
+
+**Outside the barrel, but shared** — `player/PlayerPill` (labelled tool pill
+in the player), `player/QueueHistoryToggle` (folds played tracks away, queue
+and Jam), `catalog/CatalogMoreActions` (⋯ menu of album and artist: pin,
+share), `library/SheetActionRow` (one action in a bottom sheet). Rows carry one
+⋯ button for secondary actions instead of a strip of icons.
 
 **PressableScale** — every `Pressable` prop except a function `style`;
 `scaleTo?` (default 0.96).
@@ -265,6 +309,11 @@ exported for tests.
   `TabBarIcon`): `backdrop` background, hairline top border, translucent pill
   behind the focused icon, `micro` labels. Height `metrics.tabBarHeight` +
   bottom inset.
+- **Keyboard** — the window does not shrink for it. A scrolling page with text
+  inputs ends in `components/KeyboardSpacer`, so its last field stays reachable.
+- **Connectivity banner** — offline takes its own strip above the navigator.
+  Screens keep using `useSafeAreaInsets`; a full-screen `Modal` opened from a
+  screen uses `useWindowInsets` (`src/hooks`), because it covers the banner.
 - **MiniPlayer** — floating `surfaceElevated` card (radius `panel`) 8dp above
   the tab bar; testIDs `mini-player`, `mini-player-open`, `mini-player-like`,
   `mini-player-play-pause`, `mini-player-next`. Exports `TAB_BAR_HEIGHT`,
@@ -339,7 +388,7 @@ Consequences — check each when you touch a tested file:
 - **Hooks cannot run outside a render.** Hook-free primitives (`AppText`,
   `Surface`, `Card`, `IconButton`, `ActionButton`, `PlayButton`, `FilterChip`,
   `ScreenHeader`, `SectionHeader`, `Artwork`, `ListSeparator`, `EmptyState`,
-  `ErrorState`, `RetryButton`) may be used unmocked. Primitives with hooks —
+  `ErrorState`, `RetryButton`, `GlyphTile`, `Switch`, `SwitchRow`) may be used unmocked. Primitives with hooks —
   `Skeleton` (+ groups), `PressableScale`, `BottomSheet` — and
   `useBottomInset` must be mocked in the consumer's test:
 
@@ -364,11 +413,6 @@ Consequences — check each when you touch a tested file:
   not add, remove or reorder `useState` calls there without updating the
   test's sequence; put new state into a child component or a custom hook
   that the test mocks.
-- **Source scanners** read file text: `navigation.searchUx.test.ts`
-  (`<Tab.Screen name="…">` order and `tabBarButtonTestID: 'tab-search'` /
-  `tabBarAccessibilityLabel: strings.navigation.search` in
-  `src/navigation.tsx`), `HomeScreen.searchAction.test.ts`,
-  `SearchScreen.source.test.ts`. Keep those literals in those files.
 - `react-native-safe-area-context` is aliased to `src/test/safeAreaContextStub.ts`
   (zero insets) in `vitest.config.mts`; override with `vi.mock` when a test
   needs real insets.

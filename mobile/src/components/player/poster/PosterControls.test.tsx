@@ -36,7 +36,7 @@ vi.mock('../../../tv', () => ({ TvFocusable: 'TvFocusable' }));
 vi.mock('../../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('../WaveformScrubber', () => ({
   sampleWaveformPeaks: () => [],
-  unexpectedAudioMetaErrorMessage: () => null,
+  unexpectedAudioMetaFailure: () => null,
   useTrackAudioMeta: () => ({ data: undefined, error: null }),
 }));
 vi.mock('./PosterType', () => ({ POSTER_FONT: {} }));

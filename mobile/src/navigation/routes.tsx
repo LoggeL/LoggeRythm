@@ -12,6 +12,7 @@ import { strings } from '../localization';
 import { useLocaleRevision } from '../localization/LocaleProvider';
 import { playlistIdFromRouteValue, safeRouteLabel } from '../navigationLinks';
 import AccountAppSettingsScreen from '../screens/AccountAppSettingsScreen';
+import AdministrationScreen from '../screens/AdministrationScreen';
 import AlbumScreen from '../screens/AlbumScreen';
 import ArtistScreen from '../screens/ArtistScreen';
 import type {
@@ -416,6 +417,10 @@ export function ProfileRoute({
     () => navigation.navigate('Insights'),
     [navigation],
   );
+  const onOpenAdministration = useCallback(
+    () => navigation.navigate('Administration'),
+    [navigation],
+  );
 
   return (
     <View style={styles.fill}>
@@ -424,6 +429,7 @@ export function ProfileRoute({
         onOpenDevicesStorageSettings={onOpenDevicesStorageSettings}
         onOpenAccountAppSettings={onOpenAccountAppSettings}
         onOpenInsights={onOpenInsights}
+        onOpenAdministration={onOpenAdministration}
       />
       <PlayerErrorBanner hasTabBar={false} />
       <PlayerNoticeWithoutMiniPlayer hasTabBar={false} />
@@ -461,6 +467,18 @@ export function AccountAppSettingsRoute() {
   return (
     <View style={styles.fill}>
       <AccountAppSettingsScreen />
+      <PlayerErrorBanner hasTabBar={false} />
+      <PlayerNoticeWithoutMiniPlayer hasTabBar={false} />
+      <MiniPlayer hasTabBar={false} />
+    </View>
+  );
+}
+
+export function AdministrationRoute() {
+  useLocaleRevision();
+  return (
+    <View style={styles.fill}>
+      <AdministrationScreen />
       <PlayerErrorBanner hasTabBar={false} />
       <PlayerNoticeWithoutMiniPlayer hasTabBar={false} />
       <MiniPlayer hasTabBar={false} />

@@ -43,6 +43,21 @@ export function byType(node: React.ReactNode, type: string): TestElement[] {
   return elements(node).filter((element) => element.type === type);
 }
 
+/** Presses a SwitchRow the way a tap or a screen reader does: the row is the only control. */
+export function pressSwitch(node: React.ReactNode, testID: string): void {
+  const row = byTestId(node, testID);
+  if (row.props.accessibilityRole !== 'switch') throw new Error(`${testID} is not a switch`);
+  if (row.props.disabled === true) throw new Error(`${testID} is disabled`);
+  (row.props.onPress as () => void)();
+}
+
+/** What a SwitchRow announces: `{ checked, disabled, busy }`. */
+export function switchState(node: React.ReactNode, testID: string): Record<string, unknown> {
+  const row = byTestId(node, testID);
+  if (row.props.accessibilityRole !== 'switch') throw new Error(`${testID} is not a switch`);
+  return row.props.accessibilityState as Record<string, unknown>;
+}
+
 /** Concatenated string children of every `Text` host element. */
 export function textContent(node: React.ReactNode): string[] {
   return byType(node, 'Text')

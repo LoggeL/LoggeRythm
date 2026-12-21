@@ -62,6 +62,7 @@ const mocks = vi.hoisted(() => ({
   isShuffleEnabled: vi.fn(),
   setShuffleEnabled: vi.fn(),
   moveMediaItem: vi.fn(),
+  reorderUpcomingItems: vi.fn(),
   getRepeatMode: vi.fn(),
   setRepeatMode: vi.fn(),
   setQueuePersistenceState: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock('./player', async () => {
       isShuffleEnabled: mocks.isShuffleEnabled,
       setShuffleEnabled: mocks.setShuffleEnabled,
       moveMediaItem: mocks.moveMediaItem,
+      reorderUpcomingItems: mocks.reorderUpcomingItems,
       getRepeatMode: mocks.getRepeatMode,
       setRepeatMode: mocks.setRepeatMode,
       setQueuePersistenceState: mocks.setQueuePersistenceState,
@@ -251,6 +253,11 @@ describe('controller Phase-0 queue contract', () => {
     mocks.moveMediaItem.mockImplementation((fromIndex: number, toIndex: number) => {
       const [moved] = mocks.queue.splice(fromIndex, 1);
       if (moved) mocks.queue.splice(toIndex, 0, moved);
+    });
+    mocks.reorderUpcomingItems.mockImplementation(async (ids: readonly string[]) => {
+      const head = mocks.queue.splice(0, (mocks.activeIndex ?? -1) + 1);
+      const upcoming = new Map(mocks.queue.map((entry) => [entry.mediaId, entry]));
+      mocks.queue.splice(0, mocks.queue.length, ...head, ...ids.map((id) => upcoming.get(id)!));
     });
     mocks.getRepeatMode.mockImplementation(() => mocks.repeatMode);
     mocks.setRepeatMode.mockImplementation((mode: RepeatMode) => {
@@ -786,6 +793,58 @@ describe('controller Phase-0 queue contract', () => {
     await expect(toggleShuffle()).resolves.toBe(false);
     expect(ids()).toEqual(['active', 'manual', 'context-1', 'context-2', 'context-3']);
     expect(isContextShuffleEnabled()).toBe(false);
+  });
+
+  it('reorders a long queue with one native command', async () => {
+    mocks.queue = [media('active'), ...Array.from({ length: 500 }, (_, i) => media(`song-${i}`))];
+    mocks.activeIndex = 0;
+    const before = ids();
+
+    await expect(toggleShuffle()).resolves.toBe(true);
+
+    expect(mocks.reorderUpcomingItems).toHaveBeenCalledOnce();
+    expect(mocks.moveMediaItem).not.toHaveBeenCalled();
+    expect(ids()).not.toEqual(before);
+    expect([...ids()].sort()).toEqual([...before].sort());
+  });
+
+  it('keeps order and mode when native refuses the new order, in both directions', async () => {
+    mocks.queue = [media('active'), media('one'), media('two'), media('three')];
+    mocks.activeIndex = 0;
+    mocks.reorderUpcomingItems.mockRejectedValueOnce(new Error('queue-reorder-stale'));
+
+    await expect(toggleShuffle(undefined, () => 0)).rejects.toThrow('queue-reorder-stale');
+    expect(ids()).toEqual(['active', 'one', 'two', 'three']);
+    expect(isContextShuffleEnabled()).toBe(false);
+    expect(mocks.setQueuePersistenceState).not.toHaveBeenCalled();
+
+    await toggleShuffle(undefined, () => 0);
+    const shuffled = ids();
+    mocks.setQueuePersistenceState.mockClear();
+    mocks.reorderUpcomingItems.mockRejectedValueOnce(new Error('queue-reorder-stale'));
+    await expect(toggleShuffle()).rejects.toThrow('queue-reorder-stale');
+    expect(ids()).toEqual(shuffled);
+    expect(isContextShuffleEnabled()).toBe(true);
+    expect(mocks.setQueuePersistenceState).not.toHaveBeenCalled();
+  });
+
+  it('never marks a queue as shuffled that took over while native was reordering', async () => {
+    mocks.queue = [media('active'), media('one'), media('two')];
+    mocks.activeIndex = 0;
+    let accept!: () => void;
+    mocks.reorderUpcomingItems.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      accept = resolve;
+    }));
+    const toggling = toggleShuffle(undefined, () => 0);
+
+    await playTracks([track('new-1'), track('new-2')], 0, {
+      context: { type: 'album', id: '9', label: 'New' },
+    });
+    accept();
+
+    await expect(toggling).rejects.toThrow('another queue took over');
+    expect(isContextShuffleEnabled()).toBe(false);
+    expect(ids()).toEqual(['new-1', 'new-2']);
   });
 
   it('deduplicates radio against the post-request native queue and response duplicates', async () => {

@@ -6,10 +6,11 @@ import type { AppLocale } from '../../localization';
 import { tx } from '../../localization/wrappedExhibitionStrings';
 import { colors, opacity, radii, spacing } from '../../theme';
 import { availableExhibitCount, editionLabel } from '../../wrapped/exhibitionModel';
-import { AppText } from '../ui';
+import { wave2Strings } from '../../localization/wave2Strings';
+import { AppText, ErrorDetail } from '../ui';
 
 /** Why the Hörjahr of the selected year cannot be shown (409 is an answer, not a failure). */
-export type HoerjahrHeroProblem = { kind: 'no_plays' } | { kind: 'error'; message: string };
+export type HoerjahrHeroProblem = { kind: 'no_plays' } | { kind: 'error'; detail: string };
 
 export interface HoerjahrHeroProps {
   locale: AppLocale;
@@ -128,9 +129,10 @@ export function HoerjahrHero({
         </AppText>
       ) : problem?.kind === 'error' ? (
         <View testID="hoerjahr-hero-error" style={styles.errorBox}>
-          <AppText variant="callout" color="danger" selectable>
-            {problem.message}
+          <AppText variant="callout" color="danger">
+            {wave2Strings.insights.yearLoadFailed(selectedYear)}
           </AppText>
+          <ErrorDetail testID="hoerjahr-hero-error-detail" detail={problem.detail} />
           <Pressable
             testID="hoerjahr-hero-retry"
             accessibilityRole="button"

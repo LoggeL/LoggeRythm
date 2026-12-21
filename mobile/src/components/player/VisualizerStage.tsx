@@ -16,7 +16,8 @@ import {
   type VisualizerFrameEvent,
 } from '../../player/nativeAudioCraft';
 import { colors, radii, spacing } from '../../theme';
-import { ActionButton, AppText } from '../ui';
+import { ActionButton, AppText, ErrorDetail } from '../ui';
+import type { Failure } from '../ui/failure';
 
 const DEFAULT_BAND_COUNT = 28;
 const IDLE_BANDS = Array.from({ length: DEFAULT_BAND_COUNT }, () => 0.06);
@@ -29,8 +30,7 @@ export type VisualizerErrorKind =
 
 export function classifyVisualizerError(error: unknown): {
   kind: VisualizerErrorKind;
-  message: string;
-} {
+} & Failure {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code ?? '')
@@ -51,7 +51,8 @@ export function classifyVisualizerError(error: unknown): {
   }
   return {
     kind: 'generic',
-    message: `${wave2Strings.visualizer.genericError} (${detail})`,
+    message: wave2Strings.visualizer.genericError,
+    detail,
   };
 }
 
@@ -131,7 +132,7 @@ export function VisualizerStage({
   const reducedMotion = useReducedMotion();
   const nativeSupported = isNativeMethodAvailable('setVisualizerEnabled');
   const [frame, setFrame] = useState<VisualizerFrameEvent | null>(null);
-  const [error, setError] = useState<{ kind: VisualizerErrorKind; message: string } | null>(
+  const [error, setError] = useState<({ kind: VisualizerErrorKind } & Failure) | null>(
     nativeSupported
       ? null
       : { kind: 'unsupported', message: wave2Strings.audioEffects.nativeUnavailable },
@@ -248,6 +249,9 @@ export function VisualizerStage({
         <AppText variant="callout" color="danger">
           {error.message}
         </AppText>
+        {error.detail === undefined ? null : (
+          <ErrorDetail testID={`${testID}-error-detail`} detail={error.detail} />
+        )}
         {error.kind !== 'unsupported' ? (
           <ActionButton
             testID={`${testID}-retry`}

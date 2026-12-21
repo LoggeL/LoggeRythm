@@ -20,6 +20,14 @@ internal class LoggeRythmCookieVault {
     searchCookies = normalized(entries)
   }
 
+  /** The account's session got a new Cookie: every authenticated source uses it from now on. */
+  fun renewAll(cookie: String) = synchronized(lock) {
+    fun renewed(entries: Map<String, String?>) = entries.mapValues { (_, old) -> old?.let { cookie } }
+    queueCookies = renewed(queueCookies)
+    browseCookies = renewed(browseCookies)
+    searchCookies = renewed(searchCookies)
+  }
+
   fun clearQueue() = synchronized(lock) {
     queueCookies = emptyMap()
   }

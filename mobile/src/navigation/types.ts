@@ -46,6 +46,8 @@ export type RootStackParams = {
   PlaybackSettings: undefined;
   DevicesStorageSettings: undefined;
   AccountAppSettings: undefined;
+  /** Administration hub, opened from the row Profile shows to administrators. */
+  Administration: undefined;
   Insights: undefined;
   /** Full listening history ("Hörverlauf"), opened from Insights. */
   ListeningHistory: undefined;

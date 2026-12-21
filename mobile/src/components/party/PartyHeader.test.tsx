@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PartyState } from '../../api/types';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
-import { byTestId, byType, queryByTestId, textContent, type TestElement } from '../../test/render';
+import { byTestId, byType, pressSwitch, queryByTestId, switchState, type TestElement, textContent } from '../../test/render';
 import { ActionButton } from '../ui';
-import { PartyHeader, PartyNoticeStack } from './PartyParts';
+import { PartyHeader } from './PartyHeader';
+import { PartyNoticeStack } from './PartyNotices';
 
 const mocks = vi.hoisted(() => ({
   useState: vi.fn(),
@@ -200,9 +201,8 @@ describe('PartyHeader', () => {
     expect(queryByTestId(sheet, 'party-rename-open')).toBeNull();
     expect(queryByTestId(sheet, 'party-open-kiosk')).not.toBeNull();
 
-    const listen = byTestId(sheet, 'party-listen-mode-toggle');
-    expect(listen.props.value).toBe(true);
-    (listen.props.onValueChange as (value: boolean) => void)(false);
+    expect(switchState(sheet, 'party-listen-mode-toggle')).toMatchObject({ checked: true });
+    pressSwitch(sheet, 'party-listen-mode-toggle');
     expect(handlers.onToggleControlOnly).toHaveBeenCalledWith(true);
   });
 
@@ -217,12 +217,12 @@ describe('PartyHeader', () => {
     expect(textContent(byTestId(sheet, 'party-open-kiosk'))).toContain(wave2Strings.party2.kioskButton);
 
     mocks.setState.mockClear();
-    (byTestId(sheet, 'party-auto-dj-toggle').props.onValueChange as (value: boolean) => void)(true);
+    pressSwitch(sheet, 'party-auto-dj-toggle');
     expect(handlers.onToggleAutoDj).toHaveBeenCalledWith(true);
     expect(mocks.setState).not.toHaveBeenCalled();
 
     const fillNow = byTestId(sheet, 'party-fill-auto-dj');
-    expect(textContent(fillNow)).toContain(wave2Strings.party2.fillAutoDjNow);
+    expect(textContent(fillNow)).toContain(wave2Strings.party2.fillAutoDj);
     expect(fillNow.props.accessibilityLabel).toBe(wave2Strings.party2.fillAutoDj);
     (fillNow.props.onPress as () => void)();
     expect(handlers.onFillAutoDj).toHaveBeenCalledTimes(1);

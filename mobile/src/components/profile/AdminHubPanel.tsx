@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { strings } from '../../localization';
-import { spacing } from '../../theme';
+import { layout, spacing } from '../../theme';
 import type { AppIconName } from '../AppIcon';
 import { FilterChip } from '../ui';
 import { ADMIN_HUB_TABS, type AdminHubTab } from './adminFormat';
@@ -9,7 +9,6 @@ import { AdminStatusSection } from './AdminStatusSection';
 import { AdminStorageSection } from './AdminStorageSection';
 import { AdminUsageSection } from './AdminUsageSection';
 import { AdminUsersSection } from './AdminUsersSection';
-import { ProfileGroup } from './ProfileGroup';
 
 export interface AdminHubPanelProps {
   scope: string;
@@ -25,9 +24,10 @@ const TAB_ICONS: Record<AdminHubTab, AppIconName> = {
 };
 
 /**
- * Single cohesive Administration hub mounted inside ProfileScreen for admin
- * accounts only. Renders one active sub-tab at a time so Profile stays clean
- * and only the active section fires its queries.
+ * The administration hub (AdministrationScreen, administrators only; the page
+ * title is in the stack header). Renders one active sub-tab at a time, so only
+ * the active section fires its queries. No card of its own: the page is the
+ * frame, and the sections bring their cards.
  */
 export default function AdminHubPanel({
   scope,
@@ -37,12 +37,7 @@ export default function AdminHubPanel({
   const [activeTab, setActiveTab] = useState<AdminHubTab>('usage');
 
   return (
-    <ProfileGroup
-      testID="profile-admin"
-      icon="shield-account-outline"
-      title={strings.admin.title}
-      description={strings.admin.subtitle}
-    >
+    <View testID="profile-admin" style={styles.hub}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -77,10 +72,11 @@ export default function AdminHubPanel({
       {activeTab === 'status' ? (
         <AdminStatusSection scope={scope} onNavigateTab={setActiveTab} />
       ) : null}
-    </ProfileGroup>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  hub: { gap: layout.stackGap },
   tabs: { flexDirection: 'row', gap: spacing.xs },
 });

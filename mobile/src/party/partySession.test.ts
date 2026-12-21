@@ -593,6 +593,75 @@ describe('PartySession', () => {
     expect(h.deps.syncQueue).toHaveBeenCalledOnce();
   });
 
+  it('lets a follower play on when the finished entry was not advanced by the host', async () => {
+    const h = harness(1);
+    h.session.enter('ABC123');
+    await h.settle();
+    h.deps.syncQueue.mockClear();
+
+    // Entry 1 (200 s, at 10 s when stored) is over; the player went on to entry 2.
+    h.state.now = NOW + 186_000;
+    h.state.activeItemId = 2;
+    h.state.snapshot = snapshot({ activeIndex: 1, progress: { position: 1, duration: 200, buffered: 0, cached: 0 } });
+    h.tick(PARTY_FOLLOW_INTERVAL_MS);
+    h.tick(PARTY_FOLLOW_INTERVAL_MS);
+    expect(h.deps.syncQueue).not.toHaveBeenCalled();
+    expect(h.deps.player.seekTo).not.toHaveBeenCalled();
+
+    // A frame that only changes the queue leaves the playing entry alone.
+    h.streams[0].onState(party({
+      server_time: '2026-11-20T12:03:11Z',
+      tracks: [entry(1), entry(2), entry(3), entry(4)],
+    }));
+    await h.settle();
+    expect(h.deps.syncQueue).toHaveBeenLastCalledWith(expect.objectContaining({
+      currentIndex: 1,
+      startPosition: 1,
+      keepLocalPlayState: true,
+    }));
+
+    // The host is back on another entry: follow it again.
+    h.streams[0].onState(party({
+      current_index: 2,
+      position_sec: 0,
+      playback_revision: 2,
+      playback_updated_at: '2026-11-20T12:03:11Z',
+      server_time: '2026-11-20T12:03:11Z',
+    }));
+    await h.settle();
+    expect(h.deps.syncQueue).toHaveBeenLastCalledWith(expect.objectContaining({
+      currentIndex: 2,
+      keepLocalPlayState: false,
+    }));
+  });
+
+  it('controls the song a follower hears after the party fell behind', async () => {
+    const h = harness(1);
+    const behind = party({ guests_can_control: true, tracks: [entry(1), entry(2), entry(3), entry(4)] });
+    h.deps.repository.joinParty.mockResolvedValue(behind);
+    h.session.enter('ABC123');
+    await h.settle();
+    h.state.now = NOW + 186_000;
+    h.state.activeItemId = 2;
+    h.state.snapshot = snapshot({ activeIndex: 1, progress: { position: 12, duration: 200, buffered: 0, cached: 0 } });
+
+    await h.session.controlTogglePlay();
+    expect(h.deps.repository.partySetCurrent).toHaveBeenLastCalledWith('ABC123', 1);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenLastCalledWith('ABC123', { is_playing: false, position_sec: 12 });
+    await h.session.controlNext();
+    expect(h.deps.repository.partySetCurrent).toHaveBeenLastCalledWith('ABC123', 2);
+    await h.session.controlPrev();
+    expect(h.deps.repository.partySetCurrent).toHaveBeenLastCalledWith('ABC123', 1);
+    await h.session.controlSeek(40);
+    expect(h.deps.repository.partySetPlayback).toHaveBeenLastCalledWith('ABC123', { is_playing: true, position_sec: 40 });
+
+    // In step with the party again, the controls leave the current entry alone.
+    h.deps.repository.partySetCurrent.mockClear();
+    h.state.activeItemId = 1;
+    await h.session.controlTogglePlay();
+    expect(h.deps.repository.partySetCurrent).not.toHaveBeenCalled();
+  });
+
   it('detaches when other music starts and follows again on request', async () => {
     const h = harness(1);
     h.session.enter('ABC123');

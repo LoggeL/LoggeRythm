@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AccessibilityInfo, Switch } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import { captureSessionGuard } from '../../api/client';
 import type { PlaybackSettings } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -9,17 +9,19 @@ import { strings } from '../../localization';
 import { pruneUpcomingAutoRadioItems, setAutoRadioEnabled } from '../../player/controller';
 import Player, { useAutoRadioEnabled, usePlayerIsSetup } from '../../player/player';
 import { ensurePlayer } from '../../player/setup';
-import { colors, spacing } from '../../theme';
+import { spacing } from '../../theme';
 import { useTvEnvironment } from '../../tv';
-import { AppText, Surface } from '../ui';
+import { Surface } from '../ui';
 import { ProfileGroup } from './ProfileGroup';
 import { TvToggleRow } from './TvSettingsRow';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from '../library/InlineNotice';
 
 interface AutoplayPanelViewProps {
   enabled: boolean;
   ready: boolean;
   busy: boolean;
-  error: string | null;
+  error: Failure | null;
   onChange(enabled: boolean): void;
 }
 
@@ -28,36 +30,29 @@ interface AutoplayPanelViewProps {
  * track radio of its last track instead of stopping.
  */
 export function AutoplayPanelView({ enabled, ready, busy, error, onChange }: AutoplayPanelViewProps) {
-  const disabled = !ready || busy;
   return (
     <ProfileGroup
       testID="profile-autoplay"
       icon="radio-tower"
       title={strings.profile.autoplayTitle}
       description={strings.profile.autoplaySubtitle}
-      trailing={
-        <Switch
-          testID="profile-autoplay-switch"
-          accessibilityLabel={strings.profile.autoplayToggle}
-          accessibilityState={{ disabled, busy, checked: enabled }}
-          disabled={disabled}
-          value={enabled}
-          onValueChange={onChange}
-          trackColor={{ false: colors.border, true: colors.accentSolid }}
-          thumbColor={enabled ? colors.accentSoft : colors.textSecondary}
-        />
-      }
+      toggle={{
+        testID: 'profile-autoplay-switch',
+        accessibilityLabel: strings.profile.autoplayToggle,
+        value: enabled,
+        disabled: !ready,
+        busy,
+        onValueChange: onChange,
+      }}
     >
-      {error ? (
-        <AppText
+      {error !== null ? (
+        <InlineNotice
           testID="profile-autoplay-error"
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-        >
-          {error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       ) : null}
     </ProfileGroup>
   );
@@ -74,17 +69,14 @@ export function AutoplayTvRow({ enabled, ready, busy, error, onChange }: Autopla
         locked={!ready || busy}
         onToggle={onChange}
       />
-      {error ? (
-        <AppText
+      {error !== null ? (
+        <InlineNotice
           testID="profile-autoplay-error"
-          variant="callout"
-          color="danger"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          style={{ padding: spacing.sm }}
-        >
-          {error}
-        </AppText>
+          tone="danger"
+          live="assertive"
+          message={error.message}
+          detail={error.detail}
+        />
       ) : null}
     </Surface>
   );
@@ -131,7 +123,7 @@ export default function AutoplayPanel() {
   const tv = useTvEnvironment();
   const scope = user === null ? null : musicCacheScope(getCurrentApiBase(), user.id);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const locked = useRef(false);
 
   const change = async (next: boolean) => {
@@ -145,8 +137,7 @@ export default function AutoplayPanel() {
         next ? strings.profile.autoplayEnabled : strings.profile.autoplayDisabled,
       );
     } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause);
-      setError(`${strings.profile.autoplayFailed} (${detail})`);
+      setError(failure(strings.profile.autoplayFailed, cause));
     } finally {
       locked.current = false;
       setBusy(false);

@@ -83,7 +83,7 @@ import { folderStrings } from '../localization/folderStrings';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { useBottomInset } from '../hooks/useBottomInset';
 import { strings } from '../localization';
-import { useOfflineDownloads } from '../offline/hooks';
+import { useOfflinePlaylistState } from '../offline/hooks';
 import { useTrackCollectionOffline } from '../offline/useTrackCollectionOffline';
 import { activeConnectRouter } from '../connect/activeConnect';
 import {
@@ -117,6 +117,7 @@ import {
   type OfflineScreenFailure,
 } from './offlineScreenModel';
 import { playlistFailureMessage } from './playlistFeedback';
+import { type Failure, failure } from '../components/ui/failure';
 
 export { PlaylistTrackRow } from '../components/library/PlaylistTrackRow';
 export { refreshOfflineAutoBrowse } from '../components/library/autoBrowse';
@@ -133,10 +134,6 @@ type PlaylistSheet =
   | 'folder'
   | null;
 const EMPTY_TRACKS: Track[] = [];
-
-function errorDetail(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export function playlistTrackAddedByLabel(
   track: Pick<Track, 'added_by'>,
@@ -204,7 +201,9 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const scope = musicCacheScope(apiBase, user.id);
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
-  const offlineSnapshot = useOfflineDownloads();
+  const offlineSnapshot = useOfflinePlaylistState(
+    props.kind === 'playlist' ? String(props.playlistId) : null,
+  );
   const bottomInset = useBottomInset();
   const tv = useTvEnvironment();
   useTvFocusReturn({ scope: 'playlist', active: isFocused, enabled: tv.isTv });
@@ -232,7 +231,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const [selecting, setSelecting] = useState(false);
   const [rawSelection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [selectionPending, setSelectionPending] = useState<SelectionAction | null>(null);
-  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<Failure | null>(null);
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
   const [selectionSheet, setSelectionSheet] = useState<
     | { kind: 'add'; tracks: Track[] }
@@ -586,7 +585,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   if (selectionPending === null && selectionSheet?.kind === 'remove' && !removalCurrent) {
     setSelectionSheet(null);
     if (selectionActive) {
-      setSelectionError(libraryStrings.selection.removalChanged);
+      setSelectionError({ message: libraryStrings.selection.removalChanged });
     } else {
       setSelecting(false);
       setSelection(EMPTY_SELECTION);
@@ -643,8 +642,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         // A partial batch is reported with its count, never silently.
         setSelectionError(
           error instanceof QueueBatchError
-            ? libraryStrings.selection.queueFailed(error.done, error.total, errorDetail(error.cause))
-            : libraryStrings.selection.queueFailed(0, batch.length, errorDetail(error)),
+            ? failure(libraryStrings.selection.queueFailed(error.done, error.total), error.cause)
+            : failure(libraryStrings.selection.queueFailed(0, batch.length), error),
         );
       })
       .finally(() => setSelectionPending(null));
@@ -659,7 +658,7 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
   const openSelectionRemove = () => {
     if (selectionPending !== null || selection.size === 0 || !canRemoveSelection) return;
     if (selection.size > SELECTION_REMOVE_LIMIT) {
-      setSelectionError(libraryStrings.selection.tooMany(SELECTION_REMOVE_LIMIT));
+      setSelectionError({ message: libraryStrings.selection.tooMany(SELECTION_REMOVE_LIMIT) });
       return;
     }
     setSelectionError(null);
@@ -695,8 +694,8 @@ export default function PlaylistScreen(props: PlaylistScreenProps) {
         // The endpoints are atomic: nothing was removed, so the selection stays.
         setSelectionSheet(null);
         setSelectionError(error instanceof ApiError && error.status === 409
-          ? libraryStrings.selection.removalChanged
-          : libraryStrings.selection.removeFailed(errorDetail(error)));
+          ? { message: libraryStrings.selection.removalChanged }
+          : failure(libraryStrings.selection.removeFailed, error));
       })
       .finally(() => setSelectionPending(null));
   };

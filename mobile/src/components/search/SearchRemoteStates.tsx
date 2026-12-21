@@ -6,6 +6,7 @@ import AppIcon from '../AppIcon';
 import {
   AppText,
   EmptyState,
+  ErrorDetail,
   FocusRingOverlay,
   createFocusRingController,
 } from '../ui';
@@ -48,6 +49,8 @@ export function SearchLoadingStatus({
 interface SearchErrorNoticeProps {
   testID: string;
   message: string;
+  /** The technical cause; shown on demand below the message. */
+  detail?: string;
   actionLabel?: string;
   onAction?: () => void;
   actionBusy?: boolean;
@@ -62,6 +65,7 @@ interface SearchErrorNoticeProps {
 export function SearchErrorNotice({
   testID,
   message,
+  detail,
   actionLabel,
   onAction,
   actionBusy = false,
@@ -93,6 +97,7 @@ export function SearchErrorNotice({
           {message}
         </AppText>
       </View>
+      {detail === undefined ? null : <ErrorDetail testID={`${testID}-detail`} detail={detail} />}
       {actionLabel !== undefined && onAction !== undefined ? (
         <Pressable
           testID={`${testID}-action`}

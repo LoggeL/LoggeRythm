@@ -97,6 +97,7 @@ describe('rootNavigation active-tab routing', () => {
       'PlaybackSettings',
       'DevicesStorageSettings',
       'AccountAppSettings',
+      'Administration',
       'Insights',
       'ListeningHistory',
     ]) {

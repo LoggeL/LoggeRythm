@@ -76,6 +76,16 @@ internal sealed interface PlayerCommand {
     val toIndex: Int,
   ) : PlayerCommand
 
+  /**
+   * New order of everything after the active item. Applied completely or, when the live queue is
+   * no longer the one the order was made for, not at all.
+   */
+  data class ReorderUpcomingItems(
+    val activeId: String,
+    val expectedUpcomingIds: List<String>,
+    val upcomingIds: List<String>,
+  ) : PlayerCommand
+
   data class RemoveQueueItems(
     val fromIndex: Int,
     val toIndex: Int,
@@ -114,6 +124,7 @@ internal fun PlayerCommand.mutatesQueueStructure(): Boolean = when (this) {
   is PlayerCommand.ReplaceQueue,
   is PlayerCommand.AddQueueItems,
   is PlayerCommand.MoveQueueItem,
+  is PlayerCommand.ReorderUpcomingItems,
   is PlayerCommand.RemoveQueueItems,
   is PlayerCommand.ReplaceQueueItem,
   PlayerCommand.ClearQueue -> true
@@ -159,6 +170,11 @@ internal data class BrowseCatalogSession(val binding: LoggeRythmPersistedSession
   override fun toString(): String = "BrowseCatalogSession(<redacted>)"
 }
 
+/** The replacement Cookie of the bound session, see [LoggeRythmPlayerRuntime.rotateSessionCookie]. */
+internal data class SessionCookieSpec(val binding: LoggeRythmPersistedSessionBinding, val cookie: String) {
+  override fun toString(): String = "SessionCookieSpec(<redacted>)"
+}
+
 internal data class BrowseTreeSpec(val root: BrowseNodeSpec, val catalog: BrowseCatalogSession? = null,
                                   val invalidate: String? = null) {
   override fun toString(): String = "BrowseTreeSpec(root=<redacted>)"
@@ -193,6 +209,7 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
       "replaceQueue" -> parseReplaceQueue(payload)
       "addQueueItems" -> parseAddQueueItems(payload)
       "moveQueueItem" -> parseMoveQueueItem(payload)
+      "reorderUpcomingItems" -> parseReorderUpcomingItems(payload)
       "removeQueueItems" -> parseRemoveQueueItems(payload)
       "replaceQueueItem" -> parseReplaceQueueItem(payload)
       "skipToIndex" -> {
@@ -368,6 +385,21 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
     return BrowseTreeSpec(root, catalog, invalidate)
   }
 
+  fun parseSessionCookie(sessionJson: String): SessionCookieSpec {
+    val value = parseObject(sessionJson)
+    requireExactKeys(value, SESSION_COOKIE_KEYS, SESSION_COOKIE_KEYS)
+    val binding = LoggeRythmPersistedSessionBinding(
+      accountScope = requiredString(value, "accountScope", MAX_ACCOUNT_SCOPE_LENGTH),
+      origin = requiredString(value, "origin", MAX_ORIGIN_LENGTH),
+    )
+    try {
+      LoggeRythmPersistedSessionBindingPolicy.requireValid(binding)
+    } catch (error: LoggeRythmPersistedStateException) {
+      fail(error.code)
+    }
+    return SessionCookieSpec(binding, optionalHeaders(value) ?: fail("session-cookie-missing"))
+  }
+
   fun parseLikedTrackIds(trackIdsJson: String?): Set<String>? {
     if (trackIdsJson == null) return null
     val value = parseObject(trackIdsJson)
@@ -453,6 +485,31 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
     val fromIndex = requiredLong(payload, "fromIndex").toIntExact("move-index-invalid")
     val toIndex = requiredLong(payload, "toIndex").toIntExact("move-index-invalid")
     return PlayerCommand.MoveQueueItem(fromIndex, toIndex)
+  }
+
+  private fun parseReorderUpcomingItems(payload: JSONObject): PlayerCommand.ReorderUpcomingItems {
+    requireExactKeys(payload, REORDER_UPCOMING_KEYS, REORDER_UPCOMING_KEYS)
+    val activeId = requiredId(payload, "activeId")
+    val expected = requiredUniqueIds(payload, "expectedUpcomingIds")
+    val upcoming = requiredUniqueIds(payload, "upcomingIds")
+    if (activeId in expected) fail("queue-item-id-duplicate")
+    if (upcoming.size != expected.size || !expected.containsAll(upcoming)) {
+      fail("queue-reorder-membership-invalid")
+    }
+    return PlayerCommand.ReorderUpcomingItems(activeId, expected.toList(), upcoming.toList())
+  }
+
+  /** Media IDs in payload order. */
+  private fun requiredUniqueIds(payload: JSONObject, key: String): Set<String> {
+    val values = requiredArray(payload, key)
+    if (values.length() > MAX_QUEUE_ITEMS) fail("queue-too-large")
+    val ids = linkedSetOf<String>()
+    for (index in 0 until values.length()) {
+      val id = values.opt(index) as? String ?: fail("media-id-invalid")
+      if (id.length > MAX_ID_LENGTH || !ID_PATTERN.matches(id)) fail("media-id-invalid")
+      if (!ids.add(id)) fail("queue-item-id-duplicate")
+    }
+    return ids
   }
 
   private fun parseRemoveQueueItems(payload: JSONObject): PlayerCommand.RemoveQueueItems {
@@ -760,6 +817,8 @@ internal class LoggeRythmPlayerProtocol(privateRoots: List<File>) {
       "contextShuffleEnabled",
       "contextShuffleRestoreOrder",
     )
+    private val SESSION_COOKIE_KEYS = setOf("accountScope", "origin", "headers")
+    private val REORDER_UPCOMING_KEYS = setOf("activeId", "expectedUpcomingIds", "upcomingIds")
     private val SLEEP_TIME_KEYS = setOf("seconds", "fadeOutSeconds")
     private val REMOTE_COMMAND_KEYS = setOf("capabilities", "handling")
     private val RADIO_COMPLETION_KEYS = setOf(

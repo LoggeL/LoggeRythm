@@ -57,7 +57,8 @@ internal fun normalizedCurrentItemSnapshot(
 /**
  * Applies a validated [PlayerCommand] to a Media3 [Player] (either the module's [MediaController]
  * or an in-process test [Player]). Incremental queue edits (`AddQueueItems`, `MoveQueueItem`,
- * `RemoveQueueItems`, `ReplaceQueueItem`, `SkipToIndex`, and active-preserving `ReplaceQueue`)
+ * `ReorderUpcomingItems`, `RemoveQueueItems`, `ReplaceQueueItem`, `SkipToIndex`, and
+ * active-preserving `ReplaceQueue`)
  * mutate the Media3 timeline in place so the currently active track continues playing (or stays
  * paused at its exact position) with zero re-prepare, zero buffering, and zero discontinuity.
  */
@@ -150,6 +151,47 @@ internal fun applyPlayerCommand(
       }
       if (command.fromIndex != command.toIndex) {
         active.moveMediaItem(command.fromIndex, command.toIndex)
+      }
+    }
+    is PlayerCommand.ReorderUpcomingItems -> {
+      val currentCount = active.mediaItemCount
+      val currentIndex = active.currentMediaItemIndex
+      val liveIds = (0 until currentCount).map { index -> active.getMediaItemAt(index).mediaId }
+      if (
+        currentIndex !in liveIds.indices ||
+        liveIds[currentIndex] != command.activeId ||
+        liveIds.drop(currentIndex + 1) != command.expectedUpcomingIds
+      ) {
+        throw PlayerProtocolException("queue-reorder-stale")
+      }
+      if (command.upcomingIds != command.expectedUpcomingIds) {
+        val sources = LoggeRythmPlayerRuntime.queueSources().associateBy(PlayerItemSpec::id)
+        val firstUpcoming = currentIndex + 1
+        val reordered = (liveIds.take(firstUpcoming) + command.upcomingIds).map { id ->
+          sources[id] ?: throw PlayerProtocolException("player-source-sidecar-missing")
+        }
+        // A source swapped a moment ago (download finished, URL refreshed) may not have reached the
+        // private sidecar yet; reordering from it now would bring the old URL back.
+        for (index in firstUpcoming until currentCount) {
+          val live = active.getMediaItemAt(index)
+          val liveUrl = liveUrlOf(live) ?: continue
+          if (liveUrl != sources.getValue(live.mediaId).url) {
+            throw PlayerProtocolException("queue-reorder-stale")
+          }
+        }
+        val mediaItems = LoggeRythmPlayerRuntime.stageQueueReplacement(reordered)
+        try {
+          // One Media3 command: the session resolves the items first and then swaps the range in
+          // a single timeline change, so no listener ever sees a partly reordered queue.
+          active.replaceMediaItems(
+            firstUpcoming,
+            currentCount,
+            mediaItems.subList(firstUpcoming, mediaItems.size),
+          )
+        } catch (error: Throwable) {
+          LoggeRythmPlayerRuntime.unstageQueueItems(reordered)
+          throw error
+        }
       }
     }
     is PlayerCommand.RemoveQueueItems -> {
@@ -511,6 +553,51 @@ class LoggeRythmPlayerModule(
         LoggeRythmPersistedServiceBridge.onCommandApplied(parsed)
       }
       snapshotResult(active)
+    }
+  }
+
+  /**
+   * The server replaced the session Cookie of the bound account (password change). Resolves
+   * `{ rotated }` once the encrypted state holds the new one as well. Queue and playback stay.
+   */
+  @ReactMethod
+  fun rotateSessionCookie(sessionJson: String, promise: Promise) {
+    parseOnWorker(promise, { protocol.parseSessionCookie(sessionJson) }) { session ->
+      withController(promise) {
+        // A radio candidate that is being saved still carries the old Cookie: wait until it is live.
+        queueAdmission.runWhenAdmitted(
+          onAdmitted = { rotateSessionCookieAdmitted(promise, session) },
+          onRejected = { error -> reject(promise, error) },
+        )
+      }
+    }
+  }
+
+  /** Main thread, admitted turn of [rotateSessionCookie]. */
+  private fun rotateSessionCookieAdmitted(promise: Promise, session: SessionCookieSpec) {
+    settleOnMain(promise) {
+      if (invalidated.get()) throw PlayerProtocolException("player-module-invalidated")
+      if (cleanupInProgress.get()) throw PlayerProtocolException("player-cleanup-active")
+      if (!LoggeRythmPersistedServiceBridge.isReady()) {
+        throw LoggeRythmPersistedPlayerException("player-session-not-ready")
+      }
+      val rotated = LoggeRythmPlayerRuntime.rotateSessionCookie(session.binding, session.cookie)
+      fun outcome() = Arguments.createMap().apply { putBoolean("rotated", rotated) }
+      if (!rotated) return@settleOnMain outcome()
+      LoggeRythmCacheServiceBridge.sessionCookieRotated()
+      // Saves the whole player state at once and reports the outcome, as after a browse tree.
+      LoggeRythmPersistedServiceBridge.onBrowseTreeInstalled { result ->
+        result.fold(
+          onSuccess = { promise.resolve(outcome()) },
+          onFailure = { error ->
+            // Media3 is still taking over a queue edit; the coordinator saves again by itself.
+            val saveFollows =
+              (error as? LoggeRythmPersistedPlayerException)?.code == "player-timeline-not-ready"
+            if (saveFollows) promise.resolve(outcome()) else reject(promise, error)
+          },
+        )
+      }
+      null
     }
   }
 
@@ -1704,52 +1791,6 @@ class LoggeRythmPlayerModule(
     withController(promise) {
       settleOnMain(promise) {
         visualizerStateMap(LoggeRythmAudioCraftServiceBridge.requireControl().getVisualizerState())
-      }
-    }
-  }
-
-  @ReactMethod
-  fun getRollingCacheMetrics(promise: Promise) {
-    mainHandler.post {
-      if (invalidated.get()) {
-        reject(promise, PlayerProtocolException("player-module-invalidated"))
-        return@post
-      }
-      settleOnMain(promise) {
-        val metrics = LoggeRythmRollingCacheBridge.getMetrics(reactApplicationContext)
-        Arguments.createMap().apply {
-          putDouble("cacheBytes", metrics.cacheBytes.toDouble())
-          putDouble("maxCacheBytes", metrics.maxCacheBytes.toDouble())
-          putInt("entryCount", metrics.entryCount)
-          putBoolean("isClearing", metrics.isClearing)
-        }
-      }
-    }
-  }
-
-  @ReactMethod
-  fun clearRollingCache(promise: Promise) {
-    mainHandler.post {
-      if (invalidated.get()) {
-        reject(promise, PlayerProtocolException("player-module-invalidated"))
-        return@post
-      }
-      LoggeRythmRollingCacheBridge.clearRollingCache(reactApplicationContext) { result ->
-        mainHandler.post {
-          result.fold(
-            onSuccess = { summary ->
-              promise.resolve(
-                Arguments.createMap().apply {
-                  putDouble("bytesBefore", summary.bytesBefore.toDouble())
-                  putDouble("bytesAfter", summary.bytesAfter.toDouble())
-                  putInt("resourcesRemoved", summary.resourcesRemoved)
-                  putBoolean("verified", summary.verified)
-                },
-              )
-            },
-            onFailure = { error -> reject(promise, error) },
-          )
-        }
       }
     }
   }

@@ -5,7 +5,6 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import {
@@ -24,8 +23,8 @@ import { strings } from '../../localization';
 import { normalizePartyCode } from '../../party/partyCode';
 import { partyAccessNotice, partyErrorDetail } from '../../party/partyErrors';
 import { isViewerKickedFromParty } from '../../party/partyModel';
-import { colors, layout, metrics, radii, spacing, typography } from '../../theme';
-import { ActionButton, AppText, Artwork, IconButton } from '../ui';
+import { colors, layout, metrics, radii, spacing } from '../../theme';
+import { ActionButton, AppText, Artwork, IconButton, SearchField, TextField } from '../ui';
 
 export interface GuestJamEntryProps {
   serverUrl: string;
@@ -297,12 +296,10 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                   <AppText variant="label" color="secondary">
                     {strings.party.joinCodeLabel}
                   </AppText>
-                  <TextInput
+                  <TextField
                     testID="guest-jam-code-input"
-                    accessibilityLabel={strings.party.joinCodeLabel}
+                    label={strings.party.joinCodeLabel}
                     placeholder={strings.party.joinCodePlaceholder}
-                    placeholderTextColor={colors.textMuted}
-                    selectionColor={colors.accent}
                     value={code}
                     onChangeText={(value) => setCode(value.toUpperCase())}
                     autoCapitalize="characters"
@@ -310,7 +307,6 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                     maxLength={6}
                     editable={!joining}
                     returnKeyType="next"
-                    style={styles.input}
                   />
                 </View>
 
@@ -318,19 +314,16 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                   <AppText variant="label" color="secondary">
                     {strings.party.guestNicknameLabel}
                   </AppText>
-                  <TextInput
+                  <TextField
                     testID="guest-jam-nickname-input"
-                    accessibilityLabel={strings.party.guestNicknameLabel}
+                    label={strings.party.guestNicknameLabel}
                     placeholder={strings.party.guestNicknamePlaceholder}
-                    placeholderTextColor={colors.textMuted}
-                    selectionColor={colors.accent}
                     value={nickname}
                     onChangeText={setNickname}
                     maxLength={40}
                     editable={!joining}
                     returnKeyType="done"
                     onSubmitEditing={() => void handleJoin()}
-                    style={styles.input}
                   />
                 </View>
 
@@ -353,16 +346,12 @@ export function GuestJamEntry({ serverUrl, disabled = false }: GuestJamEntryProp
                 style={styles.scroll}
                 contentContainerStyle={styles.body}
               >
-                <TextInput
+                <SearchField
                   testID="guest-jam-search-input"
-                  accessibilityLabel={strings.party.searchLabel}
+                  label={strings.party.searchLabel}
                   placeholder={strings.party.searchPlaceholder}
-                  placeholderTextColor={colors.textMuted}
-                  selectionColor={colors.accent}
                   value={searchQuery}
                   onChangeText={handleSearchQueryChange}
-                  returnKeyType="search"
-                  style={styles.input}
                 />
 
                 {searching ? (
@@ -489,16 +478,6 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1, minWidth: 0, gap: spacing.xxs / 2 },
   form: { gap: spacing.md },
   field: { gap: spacing.xs },
-  input: {
-    ...typography.body,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceElevated,
-  },
   scroll: { flexGrow: 0 },
   body: { gap: spacing.md, paddingBottom: spacing.md },
   loading: { paddingVertical: spacing.xs, alignItems: 'center' },

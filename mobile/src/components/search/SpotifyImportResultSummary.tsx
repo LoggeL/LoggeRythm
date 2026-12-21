@@ -5,10 +5,11 @@ import { strings } from '../../localization';
 import { layout, spacing } from '../../theme';
 import { AppText, Artwork, PlayButton, Surface } from '../ui';
 import { SearchErrorNotice } from './SearchRemoteStates';
+import type { Failure } from '../ui/failure';
 
 interface SpotifyImportResultSummaryProps {
   result: ResolveResult;
-  runtimeError: string | null;
+  runtimeError: Failure | null;
   saveFeedback: string | null;
   /** Index whose playback is starting, or null. */
   playingIndex: number | null;
@@ -56,7 +57,11 @@ export function SpotifyImportResultSummary({
       </View>
       {runtimeError !== null ? (
         <View style={styles.flushNotice}>
-          <SearchErrorNotice testID="spotify-import-runtime-error" message={runtimeError} />
+          <SearchErrorNotice
+            testID="spotify-import-runtime-error"
+            message={runtimeError.message}
+            detail={runtimeError.detail}
+          />
         </View>
       ) : null}
       {saveFeedback !== null ? (

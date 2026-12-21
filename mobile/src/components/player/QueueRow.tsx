@@ -154,19 +154,21 @@ export function QueueRow({
             >
               {metadata.title}
             </Text>
-            <Text
-              testID={`${testID}-subtitle`}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-              style={styles.subtitle}
-            >
-              {subtitle}
-            </Text>
-            <TrackStateIndicator
-              presentation={presentation}
-              copy={trackStateIndicatorCopy}
-              testID={`${testID}-state`}
-            />
+            <View testID={`${testID}-details`} style={styles.details}>
+              <Text
+                testID={`${testID}-subtitle`}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                style={styles.subtitle}
+              >
+                {subtitle}
+              </Text>
+              <TrackStateIndicator
+                presentation={presentation}
+                copy={trackStateIndicatorCopy}
+                testID={`${testID}-state`}
+              />
+            </View>
           </View>
           <FocusRingOverlay controller={rowFocus} borderRadius={radii.md} disabled={disabled} />
         </Pressable>
@@ -301,7 +303,8 @@ const styles = StyleSheet.create({
   metadata: { flex: 1, minWidth: 0, gap: spacing.xxs / 2 },
   title: { ...typography.bodyStrong, color: colors.textPrimary },
   titleActive: { color: colors.accentSoft },
-  subtitle: { ...typography.callout, color: colors.textSecondary },
+  details: { flexDirection: 'row', alignItems: 'center' },
+  subtitle: { ...typography.callout, color: colors.textSecondary, flexShrink: 1 },
   controls: { flexDirection: 'row', alignItems: 'center' },
   handle: {
     width: metrics.minimumTouchTarget,

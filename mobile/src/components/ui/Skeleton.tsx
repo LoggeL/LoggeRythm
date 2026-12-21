@@ -219,8 +219,6 @@ export function CardRailSkeleton({
 export interface DetailHeroSkeletonProps {
   /** Round artwork for artist detail pages. */
   round?: boolean;
-  /** Compact horizontal hero matching GenreScreen. */
-  compact?: boolean;
   /** Reserve the 64dp PlayButton + secondary action row to avoid vertical jumps. */
   includeActionRow?: boolean;
   testID?: string;
@@ -229,33 +227,14 @@ export interface DetailHeroSkeletonProps {
 
 /**
  * Reusable hero skeleton matching `CatalogDetailHero` and `PlaylistHero`
- * dimensions (including the 64dp PlayButton action row or compact Genre layout).
+ * dimensions (including the 64dp PlayButton action row).
  */
 export function DetailHeroSkeleton({
   round = false,
-  compact = false,
   includeActionRow = true,
   testID,
   style,
 }: DetailHeroSkeletonProps) {
-  if (compact) {
-    return (
-      <View testID={testID} style={[styles.compactHero, style]}>
-        <Skeleton
-          width={layout.artwork.lg}
-          height={layout.artwork.lg}
-          radius={round ? 'pill' : 'panel'}
-        />
-        <View style={styles.compactCopy}>
-          <Skeleton width="72%" height={typography.title.fontSize} />
-          <Skeleton width="42%" height={typography.callout.fontSize} />
-        </View>
-        {includeActionRow ? (
-          <Skeleton width={PLAY_BUTTON_LG} height={PLAY_BUTTON_LG} radius="pill" />
-        ) : null}
-      </View>
-    );
-  }
   // A TV page draws its hero artwork smaller than a phone does.
   const artworkSize = isTvMode() ? getTvEnvironment().heroArtworkSize : layout.artwork.hero;
   return (
@@ -326,10 +305,4 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   heroActionsCentered: { justifyContent: 'center' },
-  compactHero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  compactCopy: { flex: 1, gap: spacing.xs },
 });

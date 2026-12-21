@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { onSessionCredentialReplaced } from '../api/client';
 import { decodeTrack } from '../api/decoders';
 import type { ConnectCommandAction, ConnectRepeatMode, Track } from '../api/types';
 import { getConnectivitySnapshot, subscribeConnectivity } from '../connectivity/store';
@@ -223,6 +224,7 @@ export function connectSession(): ConnectSession {
       },
       isOnline: () => getConnectivitySnapshot().status !== 'offline',
       subscribeConnectivity,
+      subscribeSessionReplaced: onSessionCredentialReplaced,
       getAppState: () => AppState.currentState as ConnectAppState,
       subscribeAppState: (listener) => {
         const subscription = AppState.addEventListener('change', (next) => {

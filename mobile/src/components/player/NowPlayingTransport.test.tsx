@@ -15,7 +15,7 @@ vi.mock('react-native', () => ({
 
 vi.mock('@react-native-community/slider', () => ({ default: 'Slider' }));
 vi.mock('./WaveformScrubber', () => ({
-  unexpectedAudioMetaErrorMessage: () => null,
+  unexpectedAudioMetaFailure: () => null,
   useTrackAudioMeta: () => ({ data: undefined, error: null }),
   WaveformScrubberView: 'WaveformScrubberView',
 }));

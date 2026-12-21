@@ -187,6 +187,7 @@ class LoggeRythmSmartHandoffTest {
     run.untilFadeEnd()
     run.handoff.beginHandoff()
     run.simulatePrimarySeek()
+    assertNull(run.handoff.mixerFailure())
     run.world.sink.failOnWrite = IllegalStateException("invariant broken")
     try {
       run.world.tick()
@@ -195,6 +196,10 @@ class LoggeRythmSmartHandoffTest {
       assertEquals("invariant broken", expected.message)
     }
     assertTrue(run.world.core.isFailed())
+    // the monitor finds the dead mixer: none of the transition's callbacks will fire again
+    val dead = run.handoff.mixerFailure("abort_reason" to "not-playing")!!
+    assertEquals("smart-mixer-failed", dead.code)
+    assertEquals("not-playing", dead.detail["abort_reason"])
     val cut = run.handoff.fallbackCut { }
     assertEquals(LoggeRythmSmartHandoff.Cut.Unmuted("mixer-failed"), cut)
     assertNull(run.handoff.finishCut())

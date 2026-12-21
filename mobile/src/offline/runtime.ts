@@ -2,6 +2,12 @@ import { offlineScopeOrigin } from './scope';
 import { authenticatedHeadersFor } from '../api/client';
 import type { Playlist, Track } from '../api/types';
 import { getApiBase } from '../config';
+import {
+  BACKGROUND_FAILURE_CODES,
+  backgroundDiagnosticMessage,
+  recordBackgroundNote,
+  reportBackgroundFailure,
+} from '../diagnostics/backgroundFailure';
 import { buildOfflineTrackStreamUri } from '../player/qualityPreference';
 import { assertDownloadNetworkAllowed, WifiOnlyDownloadError } from './downloadSettings';
 import {
@@ -33,6 +39,7 @@ import {
   removeNativeOfflineFiles,
   startNativePlaylistDownload,
   subscribeNativeOfflineProgress,
+  type NativeOfflineDownloadResult,
   type NativeOfflineHydration,
   type NativeOfflineTrackFailure,
   type NativeOfflineTrackRequest,
@@ -220,6 +227,14 @@ async function persistManifest(
   assertCurrent(value);
 }
 
+/** The clear that follows deletes every download of the account, so its cause is stored first. */
+async function recordManifestReset(error: unknown): Promise<void> {
+  const code = BACKGROUND_FAILURE_CODES.offlineManifestReset;
+  const message = backgroundDiagnosticMessage(error);
+  console.error(`[LoggeRythm] Offline manifest unreadable, removing all downloads (${code}): ${message}`);
+  await recordBackgroundNote(code, { message });
+}
+
 async function hydrateContext(scope: string, epoch: number): Promise<OfflineRuntimeContext> {
   offlineScopeOrigin(scope);
   if (context !== null && context.scope !== scope) {
@@ -233,6 +248,7 @@ async function hydrateContext(scope: string, epoch: number): Promise<OfflineRunt
     hydration = await hydrateNativeOffline(scope);
   } catch (error) {
     if (!recoverableNativeManifestError(error)) throw error;
+    await recordManifestReset(error);
     await clearNativeOfflineScope(scope);
     if (epoch !== runtimeEpoch) {
       throw new Error('Offline recovery was invalidated by an account cleanup');
@@ -247,8 +263,9 @@ async function hydrateContext(scope: string, epoch: number): Promise<OfflineRunt
   let manifest: OfflineManifest;
   try {
     manifest = decodeOfflineManifest(hydration.manifestJson, scope);
-  } catch {
+  } catch (error) {
     // A corrupt or obsolete encrypted payload must never publish file:// URIs.
+    await recordManifestReset(error);
     await clearNativeOfflineScope(scope);
     if (epoch !== runtimeEpoch) {
       throw new Error('Offline recovery was invalidated by an account cleanup');
@@ -324,8 +341,9 @@ export function initializeOfflineDownloads(scope: string): Promise<void> {
   return serialized(async () => {
     try {
       await requireContext(scope, requestedEpoch);
-    } catch {
+    } catch (error) {
       if (requestedEpoch !== runtimeEpoch) return;
+      reportBackgroundFailure(BACKGROUND_FAILURE_CODES.offlineHydration, 'Opening offline storage', error);
       if (context === null) resetOfflineSnapshot(scope);
       publishOfflineError('storage-unavailable');
     }
@@ -385,6 +403,41 @@ function validateNativeOutcomes(
   ) {
     throw new Error('Native offline result does not match the requested tracks');
   }
+}
+
+/** Native code for a file the server refused with 401 or 403. */
+const AUTH_REFUSED_CODE = 'auth';
+
+/**
+ * A password change ends the cookie a running batch was started with. What the server refused for
+ * that is loaded once more with the new one.
+ */
+async function downloadWithCurrentSession(
+  value: OfflineRuntimeContext,
+  input: Parameters<typeof startNativePlaylistDownload>[0],
+): Promise<NativeOfflineDownloadResult> {
+  const first = await startNativePlaylistDownload(input);
+  const refusedIds = new Set(
+    first.failures.filter(({ code }) => code === AUTH_REFUSED_CODE).map(({ trackId }) => trackId),
+  );
+  const refused = input.tracks.filter(({ trackId }) => refusedIds.has(trackId));
+  if (refused.length === 0) return first;
+  assertCurrent(value);
+  const headers = authenticatedCookie(await authenticatedHeadersFor(refused[0].url));
+  if (headers.Cookie === refused[0].headers.Cookie) return first;
+  assertCurrent(value);
+  const second = await startNativePlaylistDownload({
+    ...input,
+    tracks: refused.map((track) => ({ ...track, headers })),
+  });
+  return {
+    ...second,
+    successes: [...first.successes, ...second.successes],
+    failures: [
+      ...first.failures.filter(({ trackId }) => !refusedIds.has(trackId)),
+      ...second.failures,
+    ],
+  };
 }
 
 async function settleFailedDownload(
@@ -465,7 +518,7 @@ export function downloadPlaylistForOffline(scope: string, playlist: Playlist): P
         publishPlaylistProgress: true,
         epoch: value.epoch,
       };
-      const result = await startNativePlaylistDownload({
+      const result = await downloadWithCurrentSession(value, {
         scope,
         generation: value.generation,
         playlistId,
@@ -572,7 +625,7 @@ export function downloadTrackForOffline(scope: string, track: Track): Promise<vo
         publishPlaylistProgress: false,
         epoch: value.epoch,
       };
-      const result = await startNativePlaylistDownload({
+      const result = await downloadWithCurrentSession(value, {
         scope,
         generation: value.generation,
         playlistId: trackId,
@@ -855,7 +908,7 @@ function runTrackBatchLocked(
         publishPlaylistProgress: false,
         epoch: value.epoch,
       };
-      const result = await startNativePlaylistDownload({
+      const result = await downloadWithCurrentSession(value, {
         scope,
         generation: value.generation,
         playlistId: jobId,

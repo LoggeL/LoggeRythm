@@ -11,7 +11,7 @@ import {
   type MixSyncSources,
 } from './autoMixDownloads';
 import { useWifiOnlyDownloads } from './downloadSettings';
-import { useOfflineDownloads } from './hooks';
+import { useOfflineManifestState } from './hooks';
 
 function reportSyncFailure(error: unknown): void {
   // The runner already marked the store as failed (shown in the storage settings).
@@ -61,7 +61,7 @@ function combineMixParts(
  */
 export function useAutoMixOfflineSync(accountScope: string): void {
   const auto = useAutoMixOffline();
-  const offline = useOfflineDownloads();
+  const offline = useOfflineManifestState();
   const wifiOnly = useWifiOnlyDownloads();
   const enabled = auto.hydrated && auto.scope === accountScope && auto.settings.enabled;
 

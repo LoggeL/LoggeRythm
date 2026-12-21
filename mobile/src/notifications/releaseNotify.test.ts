@@ -1,17 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ReleaseRadarEntry } from '../api/types';
 
-vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
-vi.mock('../api/client', () => ({ hasSession: vi.fn(), hydrateApiBaseFromStoredSession: vi.fn() }));
-vi.mock('../api/endpoints', () => ({ getReleaseRadar: vi.fn(), me: vi.fn() }));
-vi.mock('../config', () => ({ getCurrentApiBase: vi.fn() }));
-vi.mock('../data/queryClient', () => ({ musicCacheScope: vi.fn() }));
-vi.mock('../localization/localeStorage', () => ({ readPersistedLocale: vi.fn() }));
-vi.mock('../player/nativeAudioCraft', () => ({
-  finishReleaseNotifyRun: vi.fn(),
-  postReleaseNotifications: vi.fn(),
-}));
-
 import {
   decodeReleaseNotifyState,
   planReleaseNotifications,
@@ -23,6 +12,17 @@ import {
   runReleaseNotifyHeadlessTask,
   type ReleaseNotifyDeps,
 } from './releaseNotifyRuntime';
+
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: {} }));
+vi.mock('../api/client', () => ({ hasSession: vi.fn(), hydrateApiBaseFromStoredSession: vi.fn() }));
+vi.mock('../api/endpoints', () => ({ getReleaseRadar: vi.fn(), me: vi.fn() }));
+vi.mock('../config', () => ({ getCurrentApiBase: vi.fn() }));
+vi.mock('../data/queryClient', () => ({ musicCacheScope: vi.fn() }));
+vi.mock('../localization/localeStorage', () => ({ readPersistedLocale: vi.fn() }));
+vi.mock('../player/nativeAudioCraft', () => ({
+  finishReleaseNotifyRun: vi.fn(),
+  postReleaseNotifications: vi.fn(),
+}));
 
 const NOW = new Date(2026, 11, 2, 12, 0, 0);
 

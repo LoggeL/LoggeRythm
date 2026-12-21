@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { HomeShelf } from '../api/types';
 import { offlinePlayableMixShelves, useAutoMixOffline } from './autoMixDownloads';
-import { useOfflineDownloads } from './hooks';
+import { useOfflineManifestState } from './hooks';
 
 const NONE: readonly HomeShelf[] = [];
 
@@ -11,7 +11,7 @@ const NONE: readonly HomeShelf[] = [];
  */
 export function useOfflineMixShelves(scope: string): readonly HomeShelf[] {
   const auto = useAutoMixOffline();
-  const offline = useOfflineDownloads();
+  const offline = useOfflineManifestState();
   const active = auto.hydrated
     && auto.scope === scope
     && auto.settings.enabled

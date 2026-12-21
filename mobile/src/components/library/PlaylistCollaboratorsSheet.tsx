@@ -5,8 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
-  TextInput,
   View,
 } from 'react-native';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -28,10 +26,19 @@ import {
 } from '../../data';
 import { strings } from '../../localization';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { colors, layout, metrics, opacity, radii, spacing, typography } from '../../theme';
-import { ActionButton, AppText, Artwork, BottomSheet, ErrorState, IconButton, ListSeparator } from '../ui';
+import { colors, layout, metrics, opacity, radii, spacing } from '../../theme';
+import {
+  ActionButton,
+  AppText,
+  Artwork,
+  BottomSheet,
+  ErrorState,
+  IconButton,
+  ListSeparator,
+  SearchField,
+  SwitchRow,
+} from '../ui';
 import { InlineNotice } from './InlineNotice';
-import { SheetActionRow } from './SheetActionRow';
 import { useKeyboardInset } from './useKeyboardInset';
 
 export const INVITE_SEARCH_DEBOUNCE_MS = 300;
@@ -366,30 +373,19 @@ export function PlaylistCollaboratorsSheetContent({
       >
         {playlist.is_owner && onToggleCollaborative !== undefined ? (
           <View style={styles.section}>
-            <SheetActionRow
+            <SwitchRow
+              inset
+              testID="playlist-collaborative-switch"
               icon="account-multiple-outline"
               label={libraryStrings.playlist.collaborative}
-              description={
+              hint={
                 playlist.is_collaborative
                   ? libraryStrings.playlist.collaborativeHint
                   : libraryStrings.playlist.collaborativeOffHint
               }
-              trailing={
-                <Switch
-                  testID="playlist-collaborative-switch"
-                  accessibilityLabel={
-                    playlist.is_collaborative
-                      ? libraryStrings.playlist.disableCollaborative
-                      : libraryStrings.playlist.makeCollaborative
-                  }
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  value={playlist.is_collaborative}
-                  onValueChange={onToggleCollaborative}
-                  trackColor={{ false: colors.border, true: colors.accentSolid }}
-                  thumbColor={playlist.is_collaborative ? colors.accentSoft : colors.textSecondary}
-                />
-              }
+              value={playlist.is_collaborative}
+              busy={busy}
+              onValueChange={onToggleCollaborative}
             />
           </View>
         ) : null}
@@ -422,20 +418,14 @@ export function PlaylistCollaboratorsSheetContent({
               <AppText variant="overline" color="muted">
                 {libraryStrings.playlist.inviteSearchTitle}
               </AppText>
-              <TextInput
+              <SearchField
                 testID="playlist-invite-search-input"
-                accessibilityLabel={libraryStrings.playlist.inviteSearchLabel}
+                label={libraryStrings.playlist.inviteSearchLabel}
                 placeholder={libraryStrings.playlist.inviteSearchPlaceholder}
-                placeholderTextColor={colors.textMuted}
-                selectionColor={colors.accent}
                 value={inviteSearch.input}
                 onChangeText={inviteSearch.onInputChange}
                 editable={!busy}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
                 maxLength={120}
-                style={styles.searchInput}
               />
               <InviteSearchResults search={inviteSearch} apiBase={apiBase} busy={busy} />
               {inviteSearch.inviteError !== null ? (
@@ -870,17 +860,6 @@ const styles = StyleSheet.create({
   separator: { marginVertical: spacing.xs },
   list: { gap: spacing.xxs },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  searchInput: {
-    ...typography.body,
-    minWidth: 0,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceElevated,
-  },
   memberRow: {
     minHeight: metrics.minimumTouchTarget,
     flexDirection: 'row',

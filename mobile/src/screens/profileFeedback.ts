@@ -3,6 +3,7 @@ import type { SleepTimerOperationErrorCode } from './profileSleepTimer';
 
 interface ProfileFeedbackCopy {
   saveFailed: string;
+  passwordChangedSignInAgain: string;
   sleepSetFailed: string;
   deleteFailed: string;
   noActiveTrack: string;
@@ -63,6 +64,9 @@ export function profileSaveFailureMessage(
   failure: unknown,
   copy: ProfileFeedbackCopy,
 ): string {
+  if (failure instanceof Error && failure.name === 'SessionReplacementError') {
+    return copy.passwordChangedSignInAgain;
+  }
   const code = profileValidationCode(failure);
   return code === null ? copy.saveFailed : validationMessage(code, copy);
 }

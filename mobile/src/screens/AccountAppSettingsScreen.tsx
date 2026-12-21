@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeUpdateRequest } from '../api/endpoints';
 import { useAuth } from '../auth/AuthContext';
@@ -16,19 +16,20 @@ import {
   ProfileAccountDetailsCard,
   ProfileEditForm,
 } from '../components/profile/ProfileSections';
-import { ActionButton, AppText, BottomSheet } from '../components/ui';
+import { ActionButton, AppText, BottomSheet, SectionHeader } from '../components/ui';
 import { getCurrentApiBase } from '../config';
 import { musicCacheScope, musicRepository, queryKeys } from '../data';
 import { strings } from '../localization';
-import { spacing } from '../theme';
+import { layout, spacing } from '../theme';
 import { profileDeleteFailureMessage } from './profileFeedback';
 import { persistProfileUpdate } from './profileUpdate';
 
 /**
- * Thematic Account & App settings screen: houses account details editing,
- * privacy (friends activity, diagnostics opt-ins and deletion), new-release notifications, device language selection, Android app version & updates, and the
- * destructive account-deletion confirmation flow. Android TV keeps language, the
- * private session and app updates only.
+ * Thematic Account & App settings screen in two groups: "Konto" (details, the
+ * edit form on request, passkeys, Google) and "App" (privacy, new-release
+ * notifications, language, version & updates), then account deletion with its
+ * confirmation. Android TV keeps language, the private session and app
+ * updates only.
  */
 export default function AccountAppSettingsScreen() {
   const { user, refreshUser, deleteAccount } = useAuth();
@@ -40,6 +41,9 @@ export default function AccountAppSettingsScreen() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // The edit form is folded away behind „Profil bearbeiten".
+  const [editing, setEditing] = useState(false);
 
   const saveProfile = async (patch: MeUpdateRequest) => {
     await persistProfileUpdate(patch, user.id, {
@@ -74,15 +78,16 @@ export default function AccountAppSettingsScreen() {
   };
 
   const accountDetailsCard = (
-    <ProfileAccountDetailsCard user={user} serverOrigin={apiBase} />
-  );
-  const editForm = (
-    <ProfileEditForm
-      key={`${user.display_name ?? ''}:${user.email}`}
+    <ProfileAccountDetailsCard
       user={user}
-      onSave={saveProfile}
+      serverOrigin={apiBase}
+      onEdit={editing ? undefined : () => setEditing(true)}
     />
   );
+  // No key on the account data: a save changes it, and the form has to stay to confirm the save.
+  const editForm = editing ? (
+    <ProfileEditForm user={user} onSave={saveProfile} onClose={() => setEditing(false)} />
+  ) : null;
   const passkeysSection = (
     <PasskeysSection scope={musicCacheScope(apiBase, user.id)} apiBase={apiBase} />
   );
@@ -165,19 +170,26 @@ export default function AccountAppSettingsScreen() {
       )}
       overlay={deleteSheet}
     >
-      {accountDetailsCard}
-      {editForm}
-      {passkeysSection}
-      {googleLinkSection}
-      {privacyPanel}
-      {releaseNotificationsPanel}
-      {languagePanel}
-      {updateCard}
+      <View testID="profile-section-account" style={styles.section}>
+        <SectionHeader title={strings.profile.accountSection} padded={false} />
+        {accountDetailsCard}
+        {editForm}
+        {passkeysSection}
+        {googleLinkSection}
+      </View>
+      <View testID="profile-section-app" style={styles.section}>
+        <SectionHeader title={strings.profile.appSection} padded={false} />
+        {privacyPanel}
+        {releaseNotificationsPanel}
+        {languagePanel}
+        {updateCard}
+      </View>
       {dangerGroup}
     </ProfileSettingsShell>
   );
 }
 
 const styles = StyleSheet.create({
+  section: { gap: layout.stackGap },
   sheet: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.xxs },
 });

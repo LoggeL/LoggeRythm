@@ -12,6 +12,7 @@ import {
 } from '../../data';
 import { privateSessionStrings } from '../../localization/privateSessionStrings';
 import { setPrivateSessionFromSettings, usePrivateSession } from '../../player/privateSession';
+import { type Failure, failure } from '../ui/failure';
 
 export interface PrivateSessionControl {
   /** False when signed out or the server predates private sessions: the section is hidden. */
@@ -19,12 +20,8 @@ export interface PrivateSessionControl {
   /** Remaining milliseconds while on, `null` when off. */
   remainingMs: number | null;
   busy: boolean;
-  error: string | null;
+  error: Failure | null;
   onToggle: (next: boolean) => void;
-}
-
-function describe(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 /**
@@ -37,7 +34,7 @@ export function usePrivateSessionControl(visible: boolean): PrivateSessionContro
   const scope = user === null ? null : musicCacheScope(getCurrentApiBase(), user.id);
   const session = usePrivateSession();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
 
   useEffect(() => {
     if (!visible || scope === null) return undefined;
@@ -54,7 +51,7 @@ export function usePrivateSessionControl(visible: boolean): PrivateSessionContro
       })
       .catch((cause: unknown) => {
         console.error('[LoggeRythm] Failed to load the private session state:', cause);
-        if (!cancelled) setError(privateSessionStrings.loadFailed(describe(cause)));
+        if (!cancelled) setError(failure(privateSessionStrings.loadFailed, cause));
       });
     return () => {
       cancelled = true;
@@ -83,7 +80,7 @@ export function usePrivateSessionControl(visible: boolean): PrivateSessionContro
         })
         .catch((cause: unknown) => {
           console.error('[LoggeRythm] Failed to change the private session:', cause);
-          setError(privateSessionStrings.saveFailed(describe(cause)));
+          setError(failure(privateSessionStrings.saveFailed, cause));
         })
         .finally(() => setBusy(false));
     },

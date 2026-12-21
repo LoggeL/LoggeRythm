@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { libraryStrings } from '../../screens/libraryStrings';
-import { byTestId, queryByTestId, textContent } from '../../test/render';
+import { byTestId, flatStyle, pressSwitch, queryByTestId, switchState, textContent } from '../../test/render';
+import { spacing } from '../../theme';
 import {
   PlaylistActionsSheet,
   type PlaylistActionsCollaborator,
@@ -133,15 +134,13 @@ describe('PlaylistActionsSheet', () => {
   it('gives the owner visibility, edit, reorder and delete', () => {
     const config = owner({ isPublic: true });
     const sheet = actions({ owner: config });
-    const visibility = byTestId(sheet, 'playlist-visibility');
 
-    expect(queryByTestId(sheet, 'playlist-owner-controls')).not.toBeNull();
-    expect(visibility.props).toMatchObject({
-      value: true,
-      disabled: false,
-      accessibilityLabel: libraryStrings.playlist.makePrivate,
-    });
-    (visibility.props.onValueChange as (value: boolean) => void)(false);
+    // The owner's rows keep the same distance as the rows above them.
+    expect(flatStyle(byTestId(sheet, 'playlist-owner-controls').props.style).gap).toBe(spacing.xs);
+    expect(byTestId(sheet, 'playlist-visibility').props.accessibilityLabel)
+      .toBe(libraryStrings.playlist.public);
+    expect(switchState(sheet, 'playlist-visibility')).toMatchObject({ checked: true, disabled: false });
+    pressSwitch(sheet, 'playlist-visibility');
     (byTestId(sheet, 'playlist-edit').props.onPress as () => void)();
     (byTestId(sheet, 'playlist-reorder').props.onPress as () => void)();
     (byTestId(sheet, 'playlist-delete').props.onPress as () => void)();
@@ -157,8 +156,8 @@ describe('PlaylistActionsSheet', () => {
 
     expect(byTestId(sheet, 'playlist-visibility').props).toMatchObject({
       disabled: true,
-      accessibilityState: { disabled: true },
-      accessibilityLabel: libraryStrings.playlist.makePublic,
+      accessibilityState: { checked: false, disabled: true, busy: true },
+      accessibilityLabel: libraryStrings.playlist.public,
     });
     expect(byTestId(sheet, 'playlist-edit').props.disabled).toBe(true);
     expect(byTestId(sheet, 'playlist-delete').props.disabled).toBe(true);
@@ -191,13 +190,10 @@ describe('PlaylistActionsSheet', () => {
       }),
     });
 
-    const collabSwitch = byTestId(sheet, 'playlist-collaborative');
-    expect(collabSwitch.props).toMatchObject({
-      value: true,
-      disabled: false,
-      accessibilityLabel: libraryStrings.playlist.disableCollaborative,
-    });
-    (collabSwitch.props.onValueChange as (value: boolean) => void)(false);
+    expect(byTestId(sheet, 'playlist-collaborative').props.accessibilityLabel)
+      .toBe(libraryStrings.playlist.collaborative);
+    expect(switchState(sheet, 'playlist-collaborative')).toMatchObject({ checked: true, disabled: false });
+    pressSwitch(sheet, 'playlist-collaborative');
     expect(onCollaborativeChange).toHaveBeenCalledExactlyOnceWith(false);
 
     expect(queryByTestId(sheet, 'playlist-collaborators')).toBeNull();

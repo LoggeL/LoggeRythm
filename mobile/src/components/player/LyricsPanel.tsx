@@ -28,24 +28,22 @@ import {
   type LyricsSelection,
 } from '../../share/lyricsCard';
 import { colors, metrics, opacity, radii, spacing } from '../../theme';
-import AppIcon from '../AppIcon';
 import {
   ActionButton,
   AppText,
   createFocusRingController,
   EmptyState,
+  errorDetail,
   type FocusRingController,
   ErrorState,
   FocusRingOverlay,
   IconButton,
-  RetryButton,
   Skeleton,
 } from '../ui';
 import {
   activeLyricIndex,
   lyricLineKey,
   lyricsFollowTarget,
-  lyricsSourceKind,
   needsWordTimings,
   resolveLyricsTranslation,
   resolveLyricsVisualState,
@@ -53,6 +51,8 @@ import {
   type LyricsTranslationView,
 } from '../../screens/lyricsModel';
 import { getConnectivitySnapshot, subscribeConnectivity } from '../../connectivity/store';
+import { LyricsHeader, LyricsSourceLine } from './lyrics/LyricsHeader';
+import { LyricsNotices } from './lyrics/LyricsNotices';
 
 const EMPTY_LINES: readonly LyricsLine[] = Object.freeze([]);
 const TRANSLATION_OFF: LyricsTranslationView = Object.freeze({ status: 'off', translations: null });
@@ -140,6 +140,8 @@ export interface LyricsPanelViewProps {
   /** Shown only when the parent can translate these lyrics. */
   onToggleTranslation?: () => void;
   translation?: LyricsTranslationView;
+  /** Why the translation failed; shown on demand. */
+  translationError?: unknown;
   onRetryTranslation?: () => void;
   /** Word times for the shown provider text are being computed. */
   wordsPending?: boolean;
@@ -160,19 +162,6 @@ function formatTimestamp(seconds: number): string {
   return `${minutes}:${remainder.toString().padStart(2, '0')}`;
 }
 
-function sourceLabel(response: LyricsResponse): string | null {
-  switch (lyricsSourceKind(response.source)) {
-    case 'lrclib':
-      return strings.player.lyrics.source(strings.player.lyrics.sources.lrclib);
-    case 'loggerythm-ai':
-      return strings.player.lyrics.source(strings.player.lyrics.sources.loggerythmAi);
-    case 'external':
-      return strings.player.lyrics.source(strings.player.lyrics.sources.external);
-    case null:
-      return null;
-  }
-}
-
 const SKELETON_LINES = ['72%', '54%', '86%', '61%', '78%', '47%'] as const;
 
 /** Placeholder lines shaped like the lyric rows they stand in for. */
@@ -188,80 +177,6 @@ function LyricsSkeleton() {
       {SKELETON_LINES.map((width, index) => (
         <Skeleton key={index} width={width} height={22} />
       ))}
-    </View>
-  );
-}
-
-function Badge({
-  testID,
-  label,
-  tone = 'accent',
-}: {
-  testID: string;
-  label: string;
-  tone?: 'accent' | 'secondary';
-}) {
-  return (
-    <View testID={testID} style={styles.badge}>
-      <AppText variant="micro" color={tone}>{label}</AppText>
-    </View>
-  );
-}
-
-interface HeaderToggleProps {
-  testID: string;
-  checked: boolean;
-  icon: React.ComponentProps<typeof AppIcon>['name'];
-  label: string;
-  accessibilityLabel: string;
-  onPress: () => void;
-}
-
-/** Compact on/off pill in the lyrics header (variant and translation toggles). */
-function HeaderToggle({ testID, checked, icon, label, accessibilityLabel, onPress }: HeaderToggleProps) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="switch"
-      accessibilityState={{ checked }}
-      accessibilityLabel={accessibilityLabel}
-      focusable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.variantPill,
-        checked ? styles.variantPillActive : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <AppIcon name={icon} size={14} color={checked ? colors.accentSoft : colors.textSecondary} />
-      <AppText variant="micro" color={checked ? 'accent' : 'secondary'}>{label}</AppText>
-    </Pressable>
-  );
-}
-
-interface CachedNoticeProps {
-  testID: string;
-  message: string;
-  retryBusy: boolean;
-  onRetry: () => void;
-}
-
-/** Warning under still-valid cached lyrics, with the shared retry control. */
-function CachedNotice({ testID, message, retryBusy, onRetry }: CachedNoticeProps) {
-  return (
-    <View
-      testID={testID}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
-      style={styles.notice}
-    >
-      <AppText variant="caption" color="warning" style={styles.noticeCopy}>{message}</AppText>
-      <RetryButton
-        testID="lyrics-retry"
-        accessibilityLabel={strings.player.lyrics.retry}
-        busy={retryBusy}
-        onRetry={onRetry}
-      />
     </View>
   );
 }
@@ -495,6 +410,7 @@ export function LyricsPanelView({
   shareError = null,
   onToggleTranslation,
   translation = TRANSLATION_OFF,
+  translationError = null,
   onRetryTranslation,
   wordsPending = false,
   wordsError = null,
@@ -503,7 +419,6 @@ export function LyricsPanelView({
 }: LyricsPanelViewProps) {
   const selection = selectionMode?.selection ?? null;
   const selecting = selectionMode !== null;
-  const translationOn = translation.status !== 'off';
   const translations = translation.translations;
   const visual = resolveLyricsVisualState({
     data: response,
@@ -513,15 +428,9 @@ export function LyricsPanelView({
     isStale,
     fetchStatus,
   });
-  const refreshLabel = showingStandardForAi ? strings.player.lyrics.aiPending : strings.player.lyrics.refreshing;
   const lines = response?.lines ?? EMPTY_LINES;
   const isSynced = response?.synced === true;
   const isInstrumental = response?.instrumental === true;
-  const hasWordTimings = isSynced && lines.some((line) => (line.words?.length ?? 0) > 0);
-  const alignment = isSynced ? response?.word_alignment : undefined;
-  const partlyWordTimed =
-    alignment !== undefined && alignment.aligned_lines < alignment.text_lines;
-  const provider = response === undefined ? null : sourceLabel(response);
   const showSyncAction =
     !selecting
     && !isInstrumental
@@ -532,92 +441,13 @@ export function LyricsPanelView({
 
   return (
     <View testID="lyrics-panel" style={styles.panel}>
-      <View style={styles.header}>
-        <AppText accessibilityRole="header" variant="overline" color="secondary">
-          {strings.player.lyrics.title}
-        </AppText>
-        {onToggleVariant !== undefined ? (
-          <HeaderToggle
-            testID="lyrics-variant-toggle"
-            checked={variant === 'ai'}
-            icon="auto-fix"
-            label={
-              variant === 'ai'
-                ? strings.player.lyrics.aiVariant
-                : strings.player.lyrics.standardVariant
-            }
-            accessibilityLabel={
-              variant === 'ai'
-                ? strings.player.lyrics.switchToStandard
-                : strings.player.lyrics.switchToAi
-            }
-            onPress={onToggleVariant}
-          />
-        ) : null}
-        {onToggleTranslation !== undefined ? (
-          <HeaderToggle
-            testID="lyrics-translate-toggle"
-            checked={translationOn}
-            icon="translate"
-            label={strings.player.lyrics.translate}
-            accessibilityLabel={
-              translationOn
-                ? strings.player.lyrics.hideTranslation
-                : strings.player.lyrics.showTranslation
-            }
-            onPress={onToggleTranslation}
-          />
-        ) : null}
-        {response !== undefined ? (
-          <View testID="lyrics-metadata" style={styles.badges}>
-            {isSynced ? (
-              <Badge testID="lyrics-synced" label={strings.player.lyrics.synchronized} />
-            ) : (
-              <Badge
-                testID="lyrics-unsynced"
-                label={strings.player.lyrics.notSynchronized}
-                tone="secondary"
-              />
-            )}
-            {hasWordTimings ? (
-              <Badge
-                testID="lyrics-karaoke"
-                label={
-                  partlyWordTimed
-                    ? wave2Strings.lyrics.wordLines(alignment.aligned_lines, alignment.text_lines)
-                    : wave2Strings.lyrics.karaokeBadge
-                }
-              />
-            ) : alignment !== undefined ? (
-              <Badge
-                testID="lyrics-line-by-line"
-                label={wave2Strings.lyrics.lineByLine}
-                tone="secondary"
-              />
-            ) : null}
-            {response.ai_generated ? (
-              <Badge testID="lyrics-ai-generated" label={strings.player.lyrics.aiGenerated} />
-            ) : null}
-            {response.cached ? (
-              <View
-                testID="lyrics-cached"
-                accessible
-                focusable={false}
-                accessibilityRole="image"
-                accessibilityLabel={strings.player.lyrics.cached}
-                style={styles.badge}
-              >
-                <AppIcon name="database-check-outline" color={colors.textSecondary} size={14} />
-              </View>
-            ) : null}
-            {provider !== null ? (
-              <AppText testID="lyrics-source" variant="micro" color="muted" numberOfLines={1}>
-                {provider}
-              </AppText>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
+      <LyricsHeader
+        response={response}
+        variant={variant}
+        onToggleVariant={onToggleVariant}
+        translationOn={translation.status !== 'off'}
+        onToggleTranslation={onToggleTranslation}
+      />
 
       {visual.body === 'loading' ? <LyricsSkeleton /> : null}
 
@@ -632,6 +462,7 @@ export function LyricsPanelView({
               : strings.player.lyrics.loadFailed
           }
           retryAccessibilityLabel={strings.player.lyrics.retry}
+          detail={visual.body === 'offline' ? undefined : errorDetail(error)}
           retryBusy={isFetching}
           onRetry={onRetry}
           style={styles.error}
@@ -675,6 +506,7 @@ export function LyricsPanelView({
             onScrollBeginDrag={onUserScrollStart}
             onScrollToIndexFailed={onScrollToIndexFailed}
             extraData={selection}
+            ListFooterComponent={response === undefined ? null : <LyricsSourceLine response={response} />}
             renderItem={({ item, index }) => (
               <MemoLyricLineRow
                 line={item}
@@ -756,138 +588,23 @@ export function LyricsPanelView({
         </View>
       ) : null}
 
-      {visual.notice === 'refreshing' ? (
-        <AppText
-          testID="lyrics-refreshing"
-          accessibilityRole="progressbar"
-          accessibilityLabel={refreshLabel}
-          accessibilityLiveRegion="polite"
-          variant="caption"
-          color="secondary"
-          align="center"
-          style={styles.status}
-        >
-          {refreshLabel}
-        </AppText>
-      ) : null}
-
-      {visual.notice === 'cached-refresh-error' ? (
-        <CachedNotice
-          testID="lyrics-cached-error"
-          message={showingStandardForAi ? strings.player.lyrics.aiFailed : strings.player.lyrics.cachedRefreshFailed}
-          retryBusy={isFetching}
-          onRetry={onRetry}
-        />
-      ) : null}
-
-      {visual.notice === 'cached-offline' ? (
-        <CachedNotice
-          testID="lyrics-cached-offline"
-          message={strings.player.lyrics.cachedOffline}
-          retryBusy={isFetching}
-          onRetry={onRetry}
-        />
-      ) : null}
-
-      {wordsPending ? (
-        <AppText
-          testID="lyrics-words-pending"
-          accessibilityRole="progressbar"
-          accessibilityLabel={wave2Strings.lyrics.wordsPending}
-          accessibilityLiveRegion="polite"
-          variant="caption"
-          color="secondary"
-          align="center"
-          style={styles.status}
-        >
-          {wave2Strings.lyrics.wordsPending}
-        </AppText>
-      ) : null}
-
-      {wordsError !== null && onRetryWords !== undefined ? (
-        <CachedNotice
-          testID="lyrics-words-error"
-          message={wave2Strings.lyrics.wordsFailed(wordsError)}
-          retryBusy={false}
-          onRetry={onRetryWords}
-        />
-      ) : null}
-
-      {translation.status === 'loading' ? (
-        <AppText
-          testID="lyrics-translating"
-          accessibilityRole="progressbar"
-          accessibilityLabel={strings.player.lyrics.translating}
-          accessibilityLiveRegion="polite"
-          variant="caption"
-          color="secondary"
-          align="center"
-          style={styles.status}
-        >
-          {strings.player.lyrics.translating}
-        </AppText>
-      ) : null}
-
-      {(translation.status === 'failed' || translation.status === 'mismatch')
-        && onRetryTranslation !== undefined ? (
-        <CachedNotice
-          testID="lyrics-translation-error"
-          message={
-            translation.status === 'mismatch'
-              ? strings.player.lyrics.translationMismatch
-              : strings.player.lyrics.translationFailed
-          }
-          retryBusy={false}
-          onRetry={onRetryTranslation}
-        />
-      ) : null}
-
-      {translation.status === 'unavailable' || translation.status === 'already-in-language' ? (
-        <AppText
-          testID="lyrics-translation-info"
-          accessibilityLiveRegion="polite"
-          variant="caption"
-          color="secondary"
-          align="center"
-          style={styles.status}
-        >
-          {translation.status === 'unavailable'
-            ? strings.player.lyrics.translationUnavailable
-            : strings.player.lyrics.translationAlreadyInLanguage}
-        </AppText>
-      ) : null}
-
-      {shareError !== null ? (
-        <AppText
-          testID="lyrics-share-error"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          variant="caption"
-          color="danger"
-          align="center"
-          style={styles.status}
-        >
-          {shareError}
-        </AppText>
-      ) : null}
-
-      {showingStandardForAi && !isPending && !isFetching && !error && fetchStatus !== 'paused' ? (
-        <AppText accessibilityLiveRegion="polite" variant="caption" color="secondary" style={styles.status}>
-          {strings.player.lyrics.aiUnavailable}
-        </AppText>
-      ) : null}
-      {visual.notice === 'stale' && !showingStandardForAi ? (
-        <AppText
-          testID="lyrics-stale"
-          accessibilityLiveRegion="polite"
-          variant="caption"
-          color="secondary"
-          align="center"
-          style={styles.status}
-        >
-          {strings.player.lyrics.stale}
-        </AppText>
-      ) : null}
+      <LyricsNotices
+        notice={visual.notice}
+        error={error}
+        isFetching={isFetching}
+        onRetry={onRetry}
+        showingStandardForAi={showingStandardForAi}
+        aiUnavailable={
+          showingStandardForAi && !isPending && !isFetching && !error && fetchStatus !== 'paused'
+        }
+        wordsPending={wordsPending}
+        wordsError={wordsError}
+        onRetryWords={onRetryWords}
+        translation={translation}
+        translationError={translationError}
+        onRetryTranslation={onRetryTranslation}
+        shareError={shareError}
+      />
     </View>
   );
 }
@@ -940,9 +657,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   const wordsError =
     !wantWords || words.isFetching || !words.error
       ? null
-      : words.error instanceof Error
-        ? words.error.message
-        : String(words.error);
+      : errorDetail(words.error);
   useEffect(() => {
     if (wordsError !== null) {
       console.error(`[LoggeRythm] Word timing for track ${track.id} failed: ${wordsError}`);
@@ -1090,8 +805,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       })
       .catch((cause: unknown) => {
         console.error('[LoggeRythm] Failed to share a lyrics card:', cause);
-        const detail = cause instanceof Error ? cause.message : String(cause);
-        setShareError(strings.player.lyrics.shareCardFailed(detail));
+        setShareError(errorDetail(cause));
       })
       .finally(() => {
         setShareBusy(false);
@@ -1197,6 +911,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       shareError={shareError}
       onToggleTranslation={canTranslate ? handleToggleTranslation : undefined}
       translation={translation}
+      translationError={translationQuery.error}
       onRetryTranslation={handleRetryTranslation}
       wordsPending={wordsPending}
       wordsError={wordsError}
@@ -1232,48 +947,8 @@ export const LiveLyricsPanel = React.memo(function LiveLyricsPanel({
   return <LyricsPanel track={track} position={position} onSeek={onSeek} />;
 });
 
-const BADGE_HEIGHT = 24;
-
 const styles = StyleSheet.create({
   panel: { flex: 1, minHeight: 0, paddingTop: spacing.sm },
-  header: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: BADGE_HEIGHT,
-    paddingBottom: spacing.xs,
-  },
-  badges: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: spacing.xxs,
-  },
-  badge: {
-    minHeight: BADGE_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: colors.fill,
-  },
-  variantPill: {
-    minHeight: BADGE_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xxs,
-    paddingHorizontal: spacing.xs,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.fill,
-  },
-  variantPillActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSubtle,
-  },
   skeleton: { flex: 1, gap: spacing.lg, paddingTop: spacing.xl },
   error: { marginTop: spacing.md },
   empty: { flex: 1, justifyContent: 'center' },
@@ -1320,14 +995,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     borderColor: colors.border,
   },
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.xxs,
-  },
-  noticeCopy: { flex: 1 },
   translation: { marginTop: spacing.xxs },
-  status: { paddingVertical: spacing.xxs },
   pressed: { opacity: opacity.pressed },
 });

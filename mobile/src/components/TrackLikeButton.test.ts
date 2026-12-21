@@ -8,6 +8,7 @@ import TrackLikeButton, {
   LIKE_CELEBRATION_MS,
   LIKE_PATTERN,
 } from './TrackLikeButton';
+import { type ElementProps, type TestElement, elements } from '../test/render';
 
 const hooks = vi.hoisted(() => ({
   liked: false as boolean | undefined,
@@ -142,8 +143,6 @@ vi.mock('../player/browseTree', () => ({ refreshBrowseTree: vi.fn() }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: hooks.reportPlayerNotice }));
 vi.mock('./AppIcon', () => ({ default: 'AppIcon' }));
 
-type ElementProps = Record<string, unknown> & { children?: React.ReactNode };
-
 function renderLike(props: Parameters<typeof TrackLikeButton>[0]) {
   hooks.stateCursor = 0;
   hooks.refCursor = 0;
@@ -154,14 +153,7 @@ function propsOf(node: React.ReactNode): ElementProps {
   if (node === null || typeof node !== 'object' || !('props' in node)) {
     throw new Error('Expected a React element');
   }
-  return (node as React.ReactElement<ElementProps>).props;
-}
-
-function elements(node: React.ReactNode): React.ReactElement<ElementProps>[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (node === null || typeof node !== 'object' || !('props' in node)) return [];
-  const element = node as React.ReactElement<ElementProps>;
-  return [element, ...elements(element.props.children)];
+  return (node as TestElement).props;
 }
 
 const track: Track = {
@@ -305,9 +297,9 @@ describe('TrackLikeButton', () => {
       color: '#d6ff4b',
       celebrating: true,
       onCelebrationComplete: onComplete,
-    }) as React.ReactElement<ElementProps>;
+    }) as TestElement;
     const component = (element.type as unknown as {
-      type: (props: ElementProps) => React.ReactElement<ElementProps>;
+      type: (props: ElementProps) => TestElement;
     }).type;
     hooks.stateSlots = [];
     hooks.refSlots = [];

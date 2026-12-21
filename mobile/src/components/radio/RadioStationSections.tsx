@@ -10,7 +10,7 @@ import {
 import { trackArtistLabel } from '../../api/trackArtists';
 import { strings } from '../../localization';
 import { layout, spacing } from '../../theme';
-import { AppText, IconButton, SectionHeader, Surface } from '../ui';
+import { AppText, ErrorDetail, IconButton, SectionHeader, Surface } from '../ui';
 import { RadioOnAirStatus } from './RadioOnAirStatus';
 import { RadioSection } from './RadioSection';
 import { RadioStationCard } from './RadioStationCard';
@@ -73,7 +73,12 @@ export function RadioStartErrorBanner({
       accessibilityLiveRegion="assertive"
       style={[style, styles.errorBanner]}
     >
-      <AppText variant="callout" color="danger" style={styles.errorText}>{radio.startError.message}</AppText>
+      <View style={styles.errorText}>
+        <AppText variant="callout" color="danger">{radio.startError.message}</AppText>
+        {radio.startError.detail === undefined ? null : (
+          <ErrorDetail testID="radio-error-detail" detail={radio.startError.detail} />
+        )}
+      </View>
       <IconButton
         testID="radio-error-dismiss"
         icon="close"

@@ -18,15 +18,13 @@ import { refreshAutoBrowse } from './autoBrowse';
 import { DuplicateAddConfirm } from './DuplicateAddConfirm';
 import { checkAddDuplicates, multiTrackPrompt, type DuplicateAddPrompt } from './duplicateAddModel';
 import { SheetActionRow } from './SheetActionRow';
+import { type Failure, failure } from '../ui/failure';
+import { InlineNotice } from './InlineNotice';
 
 interface AddVariables {
   playlist: Pick<PlaylistSummary, 'id' | 'name'>;
   tracks: Track[];
   allowDuplicates: boolean;
-}
-
-function failureDetail(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause);
 }
 
 export interface SelectionAddToPlaylistSheetProps {
@@ -57,7 +55,7 @@ export function SelectionAddToPlaylistSheet({
   const copy = libraryStrings.selection;
   const queryClient = useQueryClient();
   const [checkingId, setCheckingId] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [duplicate, setDuplicate] = useState<{
     playlist: Pick<PlaylistSummary, 'id' | 'name'>;
     prompt: DuplicateAddPrompt<Track>;
@@ -81,7 +79,7 @@ export function SelectionAddToPlaylistSheet({
     },
     onError: (cause) => {
       setDuplicate(null);
-      setError(copy.addFailed(failureDetail(cause)));
+      setError(failure(copy.addFailed, cause));
     },
   });
 
@@ -101,7 +99,7 @@ export function SelectionAddToPlaylistSheet({
         setDuplicate({ playlist, prompt });
       })
       .catch((cause: unknown) =>
-        setError(`${duplicateAddStrings.checkFailed} (${failureDetail(cause)})`))
+        setError(failure(duplicateAddStrings.checkFailed, cause)))
       .finally(() => setCheckingId(null));
   };
 
@@ -144,15 +142,13 @@ export function SelectionAddToPlaylistSheet({
             {copy.pickSummary(tracks.length)}
           </AppText>
           {error === null ? null : (
-            <AppText
+            <InlineNotice
               testID="playlist-selection-add-error"
-              accessibilityRole="alert"
-              accessibilityLiveRegion="assertive"
-              variant="callout"
-              color="danger"
-            >
-              {error}
-            </AppText>
+              tone="danger"
+              live="assertive"
+              message={error.message}
+              detail={error.detail}
+            />
           )}
           <TrackActionsPlaylistPicker
             hasData={playlists.data !== undefined}

@@ -3,15 +3,16 @@ import type { PartyState, PartyTrack, Track } from '../../api/types';
 import { strings } from '../../localization';
 import type { TrackPresentationState } from '../../player/trackPresentation';
 import { byTestId, elements, queryByTestId, textContent } from '../../test/render';
+import { PartyMembers } from './PartyMembers';
+import { PartyNotice } from './PartyNotices';
+import { PartyTrackActionsSheet } from './PartyTrackActionsSheet';
 import {
   PartyLoadBadge,
-  PartyMembers,
-  PartyNotice,
   PartyNowPlayingCard,
   PartyQueueRow,
   PartySearchResultRow,
   partyTrackPresentation,
-} from './PartyParts';
+} from './PartyTracks';
 
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
@@ -41,6 +42,7 @@ vi.mock('../../hooks/useReducedMotion', () => ({
   useReducedMotion: () => true,
   getReducedMotionSnapshot: () => true,
 }));
+vi.mock('../ui/BottomSheet', () => ({ BottomSheet: 'BottomSheet' }));
 vi.mock('../../tv', () => ({
   isTvMode: () => false,
 }));
@@ -92,21 +94,32 @@ const party = (overrides: Partial<PartyState> = {}): PartyState => ({
 
 const handlers = () => ({
   onPlay: vi.fn(),
-  onMoveUp: vi.fn(),
-  onMoveDown: vi.fn(),
+  onActions: vi.fn(),
   onRemove: vi.fn(),
 });
+
+/** The ⋯ menu of one entry, as the screen renders it. */
+const menu = (state: PartyState, entryId: number | null, overrides: { locked?: boolean } = {}) => {
+  const actions = { onClose: vi.fn(), onMove: vi.fn(), onRemove: vi.fn() };
+  return { actions, sheet: PartyTrackActionsSheet({ party: state, entryId, locked: false, ...actions, ...overrides }) };
+};
+const press = (tree: React.ReactNode, testID: string) =>
+  (byTestId(tree, testID).props.onPress as () => void)();
 
 describe('party parts', () => {
   it('gives a member only the removal of their own upcoming song unless guests_can_control is on', () => {
     const own = PartyQueueRow({ party: party(), index: 1, buffering: false, locked: false, ...handlers() });
     expect(queryByTestId(own, 'party-track-2-play')).toBeNull();
-    expect(queryByTestId(own, 'party-track-2-up')).toBeNull();
-    expect(byTestId(own, 'party-track-2-remove').props.accessibilityLabel).toBe(strings.party.remove('Song 2'));
+    expect(byTestId(own, 'party-track-2-more').props.accessibilityLabel).toBe(strings.party.trackActions('Song 2'));
+    const { sheet: ownMenu, actions } = menu(party(), 2);
+    expect(queryByTestId(ownMenu, 'party-track-2-up')).toBeNull();
+    press(ownMenu, 'party-track-2-remove');
+    expect(actions.onRemove).toHaveBeenCalledExactlyOnceWith(1);
+    expect(actions.onClose).toHaveBeenCalledOnce();
     expect(textContent(own)).toContain(`Artist · ${strings.party.addedByYou}`);
 
     const other = PartyQueueRow({ party: party(), index: 2, buffering: false, locked: false, ...handlers() });
-    expect(queryByTestId(other, 'party-track-3-remove')).toBeNull();
+    expect(queryByTestId(other, 'party-track-3-more')).toBeNull();
     expect(textContent(other)).toContain(`Artist · ${strings.party.addedBy('Kim')}`);
 
     const shared = PartyQueueRow({
@@ -117,8 +130,10 @@ describe('party parts', () => {
       ...handlers(),
     });
     expect(queryByTestId(shared, 'party-track-3-play')).not.toBeNull();
-    expect(queryByTestId(shared, 'party-track-3-up')).not.toBeNull();
-    expect(queryByTestId(shared, 'party-track-3-remove')).not.toBeNull();
+    expect(queryByTestId(shared, 'party-track-3-more')).not.toBeNull();
+    const { sheet: sharedMenu } = menu(party({ guests_can_control: true }), 3);
+    expect(queryByTestId(sharedMenu, 'party-track-3-up')).not.toBeNull();
+    expect(queryByTestId(sharedMenu, 'party-track-3-remove')).not.toBeNull();
   });
 
   it('drops reordering from a TV queue row and keeps play and remove', () => {
@@ -126,9 +141,8 @@ describe('party parts', () => {
       party: party({ is_host: true }), index: 1, buffering: false, locked: false, tv: true, ...handlers(),
     });
     expect(queryByTestId(row, 'party-track-2-play')).not.toBeNull();
-    expect(queryByTestId(row, 'party-track-2-remove')).not.toBeNull();
-    expect(queryByTestId(row, 'party-track-2-up')).toBeNull();
-    expect(queryByTestId(row, 'party-track-2-down')).toBeNull();
+    expect(byTestId(row, 'party-track-2-remove').props.accessibilityLabel).toBe(strings.party.remove('Song 2'));
+    expect(queryByTestId(row, 'party-track-2-more')).toBeNull();
   });
 
   it('gives the host play, move and remove, bounded by the queue ends and the lock', () => {
@@ -141,13 +155,48 @@ describe('party parts', () => {
     });
     (play.props.onPress as () => void)();
     expect(actions.onPlay).toHaveBeenCalledOnce();
-    expect(byTestId(first, 'party-track-1-up').props.disabled).toBe(true);
-    expect(byTestId(first, 'party-track-1-down').props.disabled).toBe(false);
+    press(first, 'party-track-1-more');
+    expect(actions.onActions).toHaveBeenCalledOnce();
     expect(textContent(first)).toContain(strings.party.nowPlaying);
+
+    const host = party({ is_host: true });
+    const top = menu(host, 1);
+    expect(byTestId(top.sheet, 'party-track-1-up').props.disabled).toBe(true);
+    press(top.sheet, 'party-track-1-down');
+    expect(top.actions.onMove).toHaveBeenCalledExactlyOnceWith(0, 1);
+    // Moving keeps the menu open, so a song can travel several places.
+    expect(top.actions.onClose).not.toHaveBeenCalled();
+    const bottom = menu(host, 3);
+    expect(byTestId(bottom.sheet, 'party-track-3-down').props.disabled).toBe(true);
+    press(bottom.sheet, 'party-track-3-up');
+    expect(bottom.actions.onMove).toHaveBeenCalledExactlyOnceWith(2, 1);
 
     const locked = PartyQueueRow({ party: party({ is_host: true }), index: 1, buffering: false, locked: true, ...handlers() });
     expect(byTestId(locked, 'party-track-2-play').props.disabled).toBe(true);
-    expect(byTestId(locked, 'party-track-2-remove').props.disabled).toBe(true);
+    const lockedMenu = menu(host, 2, { locked: true }).sheet;
+    for (const action of ['up', 'down', 'remove']) {
+      expect(byTestId(lockedMenu, `party-track-2-${action}`).props.disabled).toBe(true);
+    }
+  });
+
+  it('counts the position among the songs still to come and never moves one above the playing song', () => {
+    const state = party({ is_host: true, current_index: 1, tracks: [entry(1), entry(2), entry(3), entry(4)] });
+    const position = (id: number) =>
+      textContent(byTestId(menu(state, id).sheet, 'party-track-actions-position')).join('');
+    expect(position(1)).toBe(`Artist · ${strings.party.playedEarlierTitle}`);
+    expect(position(2)).toBe(`Artist · ${strings.party.nowPlaying}`);
+    expect(position(3)).toBe(`Artist · ${strings.party.trackPosition(1, 2)}`);
+    expect(position(4)).toBe(`Artist · ${strings.party.trackPosition(2, 2)}`);
+    expect(byTestId(menu(state, 3).sheet, 'party-track-3-up').props.disabled).toBe(true);
+    expect(byTestId(menu(state, 4).sheet, 'party-track-4-up').props.disabled).toBe(false);
+    // A played song can still come back into the queue.
+    expect(byTestId(menu(state, 1).sheet, 'party-track-1-down').props.disabled).toBe(false);
+  });
+
+  it('closes the entry menu once the entry has left the queue', () => {
+    expect(byTestId(menu(party(), 2).sheet, 'party-track-actions').props.visible).toBe(true);
+    expect(byTestId(menu(party(), 99).sheet, 'party-track-actions').props.visible).toBe(false);
+    expect(byTestId(menu(party(), null).sheet, 'party-track-actions').props.visible).toBe(false);
   });
 
   it('renders normal TrackStateIndicator icons for stored/downloaded tracks and hides static load badges', () => {

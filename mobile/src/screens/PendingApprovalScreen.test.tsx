@@ -1,19 +1,17 @@
+import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { strings } from '../localization';
-import { byTestId, byType } from '../test/render';
+import { mount } from '../test/mount';
+import { byTestId, byType, queryByTestId, textContent } from '../test/render';
 import PendingApprovalScreen from './PendingApprovalScreen';
 
 const mocks = vi.hoisted(() => ({
   announce: vi.fn(),
-  useAuth: vi.fn(),
-  useState: vi.fn(),
+  refreshUser: vi.fn(),
+  logout: vi.fn(),
   tvEnv: { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } },
 }));
 
-vi.mock('react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react')>();
-  return { ...actual, default: actual, useState: mocks.useState };
-});
 vi.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility: mocks.announce },
   ActivityIndicator: 'ActivityIndicator',
@@ -23,154 +21,119 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   View: 'View',
 }));
-vi.mock('../auth/AuthContext', () => ({ useAuth: mocks.useAuth }));
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: () => ({
+    user: { email: 'pending@example.test' },
+    refreshUser: mocks.refreshUser,
+    logout: mocks.logout,
+  }),
+}));
 vi.mock('../components/BrandLockup', () => ({ default: 'BrandLockup' }));
 vi.mock('../tv', () => ({ useTvEnvironment: () => mocks.tvEnv }));
 
-function render({ busy = null, status = null }: { busy?: 'refresh' | 'logout' | null; status?: string | null } = {}) {
-  const setBusy = vi.fn();
-  const setError = vi.fn();
-  const setStatus = vi.fn();
-  mocks.useState
-    .mockReturnValueOnce([busy, setBusy])
-    .mockReturnValueOnce([null, setError])
-    .mockReturnValueOnce([status, setStatus]);
-  return { tree: PendingApprovalScreen(), setBusy, setError, setStatus };
+function open() {
+  const screen = mount(<PendingApprovalScreen />);
+  return {
+    screen,
+    press: (testID: string) => (byTestId(screen.tree, testID).props.onPress as () => void)(),
+  };
 }
+const never = () => new Promise<never>(() => undefined);
 
-describe('PendingApprovalScreen transition feedback', () => {
+describe('PendingApprovalScreen', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    mocks.announce.mockReset();
+    mocks.refreshUser.mockReset();
+    mocks.logout.mockReset();
     mocks.tvEnv = { isTv: false, overscan: { top: 0, right: 0, bottom: 0, left: 0 } };
   });
 
-  it('announces and renders a successful still-pending recheck', async () => {
-    const refreshUser = vi.fn(async () => ({ is_approved: false }));
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser,
-      logout: vi.fn(),
-    });
-    const rendered = render();
-
-    await (byTestId(rendered.tree, 'approval-recheck').props.onPress as () => Promise<void>)();
-    await vi.waitFor(() => expect(refreshUser).toHaveBeenCalledOnce());
-    expect(rendered.setBusy.mock.calls).toEqual([['refresh'], [null]]);
-    expect(rendered.setStatus.mock.calls).toEqual([[null], [strings.auth.approvalStillPending]]);
-    expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(strings.auth.approvalStillPending);
+  it('shows the full server origin', () => {
+    const { screen } = open();
+    expect(byTestId(screen.tree, 'approval-server-origin').props.numberOfLines).toBeUndefined();
+    expect(queryByTestId(screen.tree, 'approval-status')).toBeNull();
   });
 
-  it('announces approval without writing stale pending-screen state', async () => {
-    const refreshUser = vi.fn(async () => ({ is_approved: true }));
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'approved@example.test' },
-      refreshUser,
-      logout: vi.fn(),
-    });
-    const rendered = render();
+  it('announces and shows that the account is still waiting after a recheck', async () => {
+    mocks.refreshUser.mockResolvedValue({ is_approved: false });
+    const { screen, press } = open();
+    press('approval-recheck');
+    await screen.settle();
 
-    await (byTestId(rendered.tree, 'approval-recheck').props.onPress as () => Promise<void>)();
-    await vi.waitFor(() => expect(refreshUser).toHaveBeenCalledOnce());
-    expect(rendered.setStatus).toHaveBeenCalledExactlyOnceWith(null);
+    expect(mocks.refreshUser).toHaveBeenCalledOnce();
+    const status = byTestId(screen.tree, 'approval-status');
+    expect(status.props.children).toBe(strings.auth.approvalStillPending);
+    expect(status.props.accessibilityLiveRegion).toBe('polite');
+    expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(strings.auth.approvalStillPending);
+    expect(byTestId(screen.tree, 'approval-recheck').props.disabled).toBe(false);
+  });
+
+  it('announces approval without a stale waiting status', async () => {
+    mocks.refreshUser.mockResolvedValue({ is_approved: true });
+    const { screen, press } = open();
+    press('approval-recheck');
+    await screen.settle();
+    expect(queryByTestId(screen.tree, 'approval-status')).toBeNull();
     expect(mocks.announce).toHaveBeenCalledExactlyOnceWith(strings.auth.approvalGranted);
   });
 
-  it('hides private refresh diagnostics behind approval-specific copy', async () => {
+  it.each([
+    ['approval-recheck', 'refreshUser', strings.auth.approvalCheckFailed],
+    ['approval-logout', 'logout', strings.auth.logoutFailedMessage],
+  ] as const)('reports a failed %s in its own words, without private diagnostics', async (testID, action, copy) => {
     const privateDetail = 'GET /me exposed private@example.test from db.internal';
-    const refreshUser = vi.fn(async () => { throw new Error(privateDetail); });
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser,
-      logout: vi.fn(),
-    });
-    const rendered = render();
-
-    (byTestId(rendered.tree, 'approval-recheck').props.onPress as () => void)();
-    await vi.waitFor(() => {
-      expect(rendered.setError).toHaveBeenLastCalledWith(strings.auth.approvalCheckFailed);
-    });
-    expect(JSON.stringify(rendered.setError.mock.calls)).not.toContain(privateDetail);
+    mocks[action].mockRejectedValue(new Error(privateDetail));
+    const { screen, press } = open();
+    press(testID);
+    await screen.settle();
+    const error = byTestId(screen.tree, 'approval-error');
+    expect(error.props.children).toBe(copy);
+    expect(error.props.accessibilityRole).toBe('alert');
+    expect(textContent(screen.tree).join(' ')).not.toContain(privateDetail);
   });
 
-  it('hides native cleanup diagnostics behind sign-out-specific copy', async () => {
-    const privateDetail = 'SecureStore lr.session.v1 failed for private keystore alias';
-    const logout = vi.fn(async () => { throw new Error(privateDetail); });
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser: vi.fn(),
-      logout,
-    });
-    const rendered = render();
-
-    (byTestId(rendered.tree, 'approval-logout').props.onPress as () => void)();
-    await vi.waitFor(() => {
-      expect(rendered.setError).toHaveBeenLastCalledWith(strings.auth.logoutFailedMessage);
-    });
-    expect(JSON.stringify(rendered.setError.mock.calls)).not.toContain(privateDetail);
+  it.each(['approval-recheck', 'approval-logout'])('drops the last answer as soon as %s starts', async (next) => {
+    mocks.logout.mockImplementation(never);
+    for (const [answer, shown] of [
+      [() => Promise.reject(new Error('offline')), 'approval-error'],
+      [async () => ({ is_approved: false }), 'approval-status'],
+    ] as const) {
+      mocks.refreshUser.mockReset().mockImplementationOnce(answer).mockImplementation(never);
+      const { screen, press } = open();
+      press('approval-recheck');
+      await screen.settle();
+      expect(queryByTestId(screen.tree, shown)).not.toBeNull();
+      press(next);
+      expect(queryByTestId(screen.tree, shown)).toBeNull();
+    }
   });
 
-  it('exposes checking and signing-out work as labeled live progress', () => {
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser: vi.fn(),
-      logout: vi.fn(),
+  it.each([
+    ['approval-recheck', 'approval-logout', strings.auth.checkingApproval],
+    ['approval-logout', 'approval-recheck', strings.auth.signingOut],
+  ])('locks both actions while %s runs and says what is going on', (testID, other, label) => {
+    mocks.refreshUser.mockImplementation(never);
+    mocks.logout.mockImplementation(never);
+    const { screen, press } = open();
+    press(testID);
+
+    const progress = byTestId(screen.tree, 'approval-progress');
+    expect(progress.props).toMatchObject({
+      accessibilityRole: 'progressbar', accessibilityLabel: label, accessibilityLiveRegion: 'polite',
     });
-    const checking = render({ busy: 'refresh' }).tree;
-    const progress = byTestId(checking, 'approval-progress');
-    expect(progress.props.accessibilityRole).toBe('progressbar');
-    expect(progress.props.accessibilityLabel).toBe(strings.auth.checkingApproval);
-    expect(progress.props.accessibilityLiveRegion).toBe('polite');
-    expect(byTestId(checking, 'approval-recheck').props.accessibilityLabel)
-      .toBe(strings.auth.checkingApproval);
-
-    mocks.useState.mockReset();
-    const signingOut = render({ busy: 'logout' }).tree;
-    expect(byTestId(signingOut, 'approval-progress').props.accessibilityLabel)
-      .toBe(strings.auth.signingOut);
-    expect(byTestId(signingOut, 'approval-logout').props.accessibilityLabel)
-      .toBe(strings.auth.signingOut);
-  });
-
-  it('locks both actions while one is running and reports which one is busy', () => {
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser: vi.fn(),
-      logout: vi.fn(),
-    });
-    const checking = render({ busy: 'refresh' }).tree;
-
-    expect(byTestId(checking, 'approval-recheck').props.accessibilityState)
-      .toEqual({ disabled: true, busy: true });
-    expect(byTestId(checking, 'approval-logout').props.accessibilityState)
-      .toEqual({ disabled: true, busy: false });
-    expect(byTestId(checking, 'approval-logout').props.disabled).toBe(true);
-  });
-
-  it('renders the full server origin and a still-pending status', () => {
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser: vi.fn(),
-      logout: vi.fn(),
-    });
-    const tree = render({ status: strings.auth.approvalStillPending }).tree;
-
-    expect(byTestId(tree, 'approval-server-origin').props.numberOfLines).toBeUndefined();
-    expect(byTestId(tree, 'approval-status').props.children)
-      .toBe(strings.auth.approvalStillPending);
-    expect(byTestId(tree, 'approval-status').props.accessibilityLiveRegion).toBe('polite');
+    const running = byTestId(screen.tree, testID);
+    expect(running.props.accessibilityLabel).toBe(label);
+    expect(running.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    const waiting = byTestId(screen.tree, other);
+    expect(waiting.props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(waiting.props.disabled).toBe(true);
   });
 
   it('starts on the recheck button on TV and keeps the logo out of the focus order', () => {
-    mocks.useAuth.mockReturnValue({
-      user: { email: 'pending@example.test' },
-      refreshUser: vi.fn(),
-      logout: vi.fn(),
-    });
     mocks.tvEnv = { isTv: true, overscan: { top: 27, right: 48, bottom: 27, left: 48 } };
-    const tree = render().tree;
-
-    expect(byTestId(tree, 'approval-recheck').props.hasTVPreferredFocus).toBe(true);
-    expect(byType(tree, 'BrandLockup')[0].props.accessible).toBe(false);
-    expect(byTestId(tree, 'approval-server-origin')).toBeDefined();
+    const { screen } = open();
+    expect(byTestId(screen.tree, 'approval-recheck').props.hasTVPreferredFocus).toBe(true);
+    expect(byType(screen.tree, 'BrandLockup')[0].props.accessible).toBe(false);
+    expect(byTestId(screen.tree, 'approval-server-origin')).toBeDefined();
   });
 });

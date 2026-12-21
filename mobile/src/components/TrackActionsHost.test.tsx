@@ -6,6 +6,12 @@ import { wave2Strings } from '../localization/wave2Strings';
 import TrackActionsHost from './TrackActionsHost';
 import type { TrackActionRequest } from './trackActions';
 
+interface PlaylistMutationOptions {
+  mutationKey?: readonly unknown[];
+  onSuccess: (result: unknown, variables: unknown) => unknown;
+  onSettled: (result: unknown, error: unknown, variables: unknown) => unknown;
+}
+
 const mocks = vi.hoisted(() => ({
   request: null as TrackActionRequest | null,
   user: { id: 7 } as { id: number } | null,
@@ -14,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   createPending: false,
   dismissTrackActions: vi.fn(),
   addMutate: vi.fn(),
+  mutations: [] as PlaylistMutationOptions[],
+  invalidatePlaylistCaches: vi.fn((..._target: unknown[]): Promise<void> => Promise.resolve()),
+  refreshBrowseTree: vi.fn((_change: string): Promise<void> => Promise.resolve()),
   addToPlaylist: vi.fn(async () => undefined),
   checkPlaylistAddDuplicates: vi.fn(),
   pushCheckpoint: vi.fn(),
@@ -149,7 +158,8 @@ vi.mock('@tanstack/react-query', () => ({
     error: null,
     refetch: vi.fn(),
   }),
-  useMutation: (options: { mutationKey?: readonly unknown[] }) => ({
+  useMutation: (options: PlaylistMutationOptions) => ({
+    ...(mocks.mutations.push(options), {}),
     isPending: options.mutationKey?.[4] === 'create-with-track'
       ? mocks.createPending
       : mocks.addPending,
@@ -163,7 +173,7 @@ vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: mocks.user }) })
 vi.mock('../config', () => ({ getCurrentApiBase: () => 'https://music.example.test' }));
 vi.mock('../data', () => ({
   createPlaylistWithTrack: vi.fn(),
-  invalidatePlaylistCaches: vi.fn(),
+  invalidatePlaylistCaches: mocks.invalidatePlaylistCaches,
   musicCacheScope: (_origin: string, userId: number) => `account-${userId}`,
   musicMutations: { addToPlaylist: () => ({ mutationKey: ['add-to-playlist'] }) },
   musicQueries: {
@@ -178,7 +188,7 @@ vi.mock('../data', () => ({
   },
   optimisticallyAddPlaylistTrack: vi.fn(),
   queryKeys: { playlists: { detail: (scope: string, id: number) => ['music', scope, 'playlists', id] } },
-  refreshLibraryAutoBrowse: vi.fn(),
+  refreshLibraryAutoBrowse: (refresh: () => Promise<void>) => refresh(),
   restorePlaylistCache: vi.fn(),
 }));
 vi.mock('../localization/LocaleProvider', () => ({ useLocaleRevision: () => 0 }));
@@ -187,7 +197,7 @@ vi.mock('../navigation', () => ({
   openTrackArtist: mocks.openTrackArtist,
 }));
 vi.mock('../offline/hooks', () => ({
-  useOfflineDownloads: () => ({ hydrated: true, scope: 'account-7', manifest: null }),
+  useOfflineManifestState: () => ({ hydrated: true, scope: 'account-7', manifest: null }),
 }));
 vi.mock('../offline/runtime', () => ({
   downloadTrackForOffline: vi.fn(),
@@ -198,7 +208,7 @@ vi.mock('../offline/trackDownloadRemoval', () => ({
   trackDownloadOwners: () => ({ individual: false, likedAuto: false }),
 }));
 vi.mock('../player/browseTree', () => ({
-  refreshBrowseTree: vi.fn(),
+  refreshBrowseTree: mocks.refreshBrowseTree,
   refreshOfflineBrowseTree: vi.fn(),
 }));
 vi.mock('../player/notices', () => ({ reportPlayerNotice: vi.fn() }));
@@ -242,6 +252,7 @@ vi.mock('./TrackActionSheetParts', () => ({
   TrackActionsPlaylistRow: 'TrackActionsPlaylistRow',
   useKeyboardHeight: () => 0,
 }));
+vi.mock('./library/InlineNotice', () => ({ InlineNotice: 'InlineNotice' }));
 vi.mock('./ui', () => ({
   AppText: 'AppText',
   BottomSheet: 'BottomSheet',
@@ -326,6 +337,9 @@ describe('TrackActionsHost', () => {
     mocks.refSlots = [];
     mocks.dismissTrackActions.mockClear();
     mocks.addMutate.mockClear();
+    mocks.mutations = [];
+    mocks.invalidatePlaylistCaches.mockReset().mockResolvedValue(undefined);
+    mocks.refreshBrowseTree.mockReset().mockResolvedValue(undefined);
     mocks.addToPlaylist.mockClear();
     mocks.checkPlaylistAddDuplicates.mockReset();
     mocks.pushCheckpoint.mockClear();
@@ -441,6 +455,27 @@ describe('TrackActionsHost', () => {
     // Back #3: actions -> closes the sheet!
     (backToActions.props.onBack as () => void)();
     expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it.each([
+    ['add-to-playlist', undefined, { id: 5 }],
+    ['create-with-track', { id: 5, name: 'Neu' }, { name: 'Neu' }],
+  ])('closes at once after %s while the car library and the lists still load', (key, result, variables) => {
+    const hanging = new Promise<void>(() => undefined);
+    mocks.refreshBrowseTree.mockReturnValue(hanging);
+    mocks.invalidatePlaylistCaches.mockReturnValue(hanging);
+    renderHost();
+    const mutation = mocks.mutations.find(({ mutationKey }) => mutationKey?.includes(key));
+    if (mutation === undefined) throw new Error(`No mutation ${key}`);
+
+    // Anything returned here would keep the mutation pending and block the next sheet.
+    expect(mutation.onSuccess(result, variables)).toBeUndefined();
+    expect(mocks.dismissTrackActions).toHaveBeenCalledExactlyOnceWith(1);
+    expect(mutation.onSettled(result, null, variables)).toBeUndefined();
+
+    expect(mocks.refreshBrowseTree).toHaveBeenCalledExactlyOnceWith('playlists');
+    expect(mocks.invalidatePlaylistCaches).toHaveBeenCalledOnce();
+    expect(mocks.invalidatePlaylistCaches.mock.calls[0]?.at(-1)).toBe(5);
   });
 
   it('closes the sheet and opens the Visualizer when the request grants it', () => {
@@ -603,7 +638,7 @@ describe('TrackActionsHost', () => {
     await vi.waitFor(() =>
       expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
 
-    expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain('HTTP 500');
+    expect(byTestId(renderHost(), 'track-actions-error')?.props.detail).toBe('HTTP 500');
     expect(mocks.addMutate).not.toHaveBeenCalled();
   });
   describe('„Nicht interessiert"', () => {
@@ -743,11 +778,12 @@ describe('TrackActionsHost', () => {
       hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
-      const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
-      expect(message).toBe(
-        'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)',
-      );
-      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message, {
+      expect(byTestId(renderHost(), 'track-actions-error')?.props).toMatchObject({
+        message: 'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden.',
+        detail: 'cache gone',
+      });
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(
+        'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden. (cache gone)', {
         headline: 'Gespeichert, aber Mixe und Empfehlungen konnten nicht aktualisiert werden.',
         cause: new Error('cache gone'),
       });
@@ -811,9 +847,11 @@ describe('TrackActionsHost', () => {
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
 
-      const message = String(byTestId(renderHost(), 'track-actions-error')?.props.children);
-      expect(message).toBe('Ausblenden fehlgeschlagen. (HTTP 503)');
-      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith(message, {
+      expect(byTestId(renderHost(), 'track-actions-error')?.props).toMatchObject({
+        message: 'Ausblenden fehlgeschlagen.',
+        detail: 'HTTP 503',
+      });
+      expect(mocks.request?.onError).toHaveBeenCalledExactlyOnceWith('Ausblenden fehlgeschlagen. (HTTP 503)', {
         headline: 'Ausblenden fehlgeschlagen.',
         cause: new Error('HTTP 503'),
       });
@@ -831,9 +869,7 @@ describe('TrackActionsHost', () => {
       hide('track');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
-      expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toContain(
-        'player gone',
-      );
+      expect(byTestId(renderHost(), 'track-actions-error')?.props.detail).toBe('player gone');
       expect(byTestId(renderHost(), 'track-action-hidden-feedback')).not.toBeNull();
     });
 
@@ -845,9 +881,10 @@ describe('TrackActionsHost', () => {
       press('track-action-hidden-undo');
       await vi.waitFor(() =>
         expect(byTestId(renderHost(), 'track-actions-error')).not.toBeNull());
-      expect(String(byTestId(renderHost(), 'track-actions-error')?.props.children)).toBe(
-        'Rückgängig machen fehlgeschlagen. (offline)',
-      );
+      expect(byTestId(renderHost(), 'track-actions-error')?.props).toMatchObject({
+        message: 'Rückgängig machen fehlgeschlagen.',
+        detail: 'offline',
+      });
       // Still hidden, so „Rückgängig" stays available.
       expect(byTestId(renderHost(), 'track-action-hidden-undo')).not.toBeNull();
     });

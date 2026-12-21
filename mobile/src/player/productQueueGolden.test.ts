@@ -71,6 +71,7 @@ const player = vi.hoisted(() => ({
   removeMediaItem: vi.fn(),
   removeMediaItems: vi.fn(),
   moveMediaItem: vi.fn(),
+  reorderUpcomingItems: vi.fn(),
   isShuffleEnabled: vi.fn(),
   setShuffleEnabled: vi.fn(),
   setQueuePersistenceState: vi.fn(),
@@ -90,6 +91,7 @@ vi.mock('./player', async () => {
       removeMediaItem: player.removeMediaItem,
       removeMediaItems: player.removeMediaItems,
       moveMediaItem: player.moveMediaItem,
+      reorderUpcomingItems: player.reorderUpcomingItems,
       isShuffleEnabled: player.isShuffleEnabled,
       setShuffleEnabled: player.setShuffleEnabled,
       setQueuePersistenceState: player.setQueuePersistenceState,
@@ -264,6 +266,11 @@ describe('shared product queue v1 golden contract', () => {
       const [moved] = player.queue.splice(fromIndex, 1);
       if (moved !== undefined) player.queue.splice(toIndex, 0, moved);
       if (active !== null) player.activeIndex = player.queue.indexOf(active);
+    });
+    player.reorderUpcomingItems.mockImplementation(async (ids: readonly string[]) => {
+      const head = player.queue.splice(0, (player.activeIndex ?? -1) + 1);
+      const upcoming = new Map(player.queue.map((entry) => [entry.mediaId, entry]));
+      player.queue.splice(0, player.queue.length, ...head, ...ids.map((id) => upcoming.get(id)!));
     });
     player.isShuffleEnabled.mockReturnValue(false);
     player.getApiBase.mockResolvedValue('https://music.test');

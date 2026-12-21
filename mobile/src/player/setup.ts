@@ -11,6 +11,7 @@ import {
   resetControllerState,
   restoreControllerStateFromNativeQueue,
 } from './controller';
+import { keepPlayerSessionCredentialCurrent } from './sessionCredential';
 
 let nativeSetupComplete = false;
 let ready = false;
@@ -18,14 +19,15 @@ let initializationPromise: Promise<void> | null = null;
 let cleanupPromise: Promise<void> | null = null;
 let cleanupRequired = false;
 let activeSessionBinding: Readonly<PlayerSessionBinding> | null = null;
+let stopSessionCredential: (() => void) | null = null;
 
 export type PlayerCleanupBoundary =
   | 'native-player-session'
   | 'javascript-controller-state';
 
 export class PlayerSessionCleanupError extends Error {
-  constructor(public readonly failedBoundaries: readonly PlayerCleanupBoundary[]) {
-    super('Player session cleanup could not be completed');
+  constructor(public readonly failedBoundaries: readonly PlayerCleanupBoundary[], cause: unknown) {
+    super('Player session cleanup could not be completed', { cause });
     this.name = 'PlayerSessionCleanupError';
   }
 }
@@ -93,6 +95,12 @@ async function initializePlayer(binding: Readonly<PlayerSessionBinding>): Promis
     }
 
     if (cleanupRequired) throw new Error('Player session cleanup is required');
+    if (stopSessionCredential === null) {
+      const credential = keepPlayerSessionCredentialCurrent(binding);
+      stopSessionCredential = credential.stop;
+      await credential.firstHandOver;
+    }
+    if (cleanupRequired) throw new Error('Player session cleanup is required');
     restoreControllerStateFromNativeQueue();
     await Player.setCommands({
       capabilities: [
@@ -107,14 +115,16 @@ async function initializePlayer(binding: Readonly<PlayerSessionBinding>): Promis
     installPlaybackListeners();
     ready = true;
     console.info('[LoggeRythm] native player commands/listeners ready');
-  } catch {
+  } catch (cause) {
     ready = false;
-    throw new Error('Native audio player initialization failed');
+    throw new Error('Native audio player initialization failed', { cause });
   }
 }
 
-function rejectedPlayerSession(): Promise<void> {
-  return Promise.reject(new Error('Player session is unavailable'));
+function rejectedPlayerSession(cause?: unknown): Promise<void> {
+  return Promise.reject(
+    new Error('Player session is unavailable', cause === undefined ? undefined : { cause }),
+  );
 }
 
 /**
@@ -129,8 +139,8 @@ export function ensurePlayer(accountScope?: string): Promise<void> {
   if (accountScope !== undefined) {
     try {
       requestedBinding = playerSessionBindingFromQueryScope(accountScope);
-    } catch {
-      return rejectedPlayerSession();
+    } catch (cause) {
+      return rejectedPlayerSession(cause);
     }
   }
 
@@ -161,12 +171,14 @@ export function isPlayerReady(): boolean {
 }
 
 async function performPlayerSessionCleanup(): Promise<void> {
+  stopSessionCredential?.();
+  stopSessionCredential = null;
   try {
     // One awaitable native boundary owns the live Media3 queue, notification,
     // Cookie vault, browse tree, rolling cache, timers, and encrypted snapshot.
     await Player.clearPersistedQueue();
-  } catch {
-    throw new PlayerSessionCleanupError(['native-player-session']);
+  } catch (cause) {
+    throw new PlayerSessionCleanupError(['native-player-session'], cause);
   }
 
   try {
@@ -174,8 +186,8 @@ async function performPlayerSessionCleanup(): Promise<void> {
     activePartyRouter()?.reset();
     activeConnectRouter()?.reset();
     resetControllerState();
-  } catch {
-    throw new PlayerSessionCleanupError(['javascript-controller-state']);
+  } catch (cause) {
+    throw new PlayerSessionCleanupError(['javascript-controller-state'], cause);
   }
 
   // Do not release account identity or readiness flags until native cleanup and

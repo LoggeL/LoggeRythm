@@ -172,6 +172,7 @@ jobs:
             :loggerythm_player-native:testReleaseUnitTest \
             :loggerythm_player-native:lintRelease \
             :loggerythm_player-hostile-controller:lintDebug \
+            :loggerythm_updater-native:testReleaseUnitTest \
             :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease \
             -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
             -PhermesEnabled=true \

@@ -4,12 +4,11 @@ import {
   Keyboard,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { strings } from '../localization';
 import type { TrackSheetStatsLine } from '../screens/personalStatsModel';
-import { colors, layout, metrics, opacity, radii, spacing, typography } from '../theme';
+import { colors, layout, metrics, opacity, radii, spacing } from '../theme';
 import AppIcon, { type AppIconName } from './AppIcon';
 import {
   ActionButton,
@@ -18,6 +17,8 @@ import {
   createFocusRingController,
   FocusRingOverlay,
   IconButton,
+  SearchField,
+  TextField,
   type TvFocusProps,
 } from './ui';
 
@@ -310,18 +311,13 @@ export function TrackActionsPlaylistFilter({
 }: TrackActionsPlaylistFilterProps) {
   return (
     <View style={styles.filterWrap}>
-      <TextInput
+      <SearchField
         testID="track-action-playlists-filter"
-        accessibilityLabel={strings.trackActions.searchPlaylistsPlaceholder}
+        label={strings.trackActions.searchPlaylistsPlaceholder}
         placeholder={strings.trackActions.searchPlaylistsPlaceholder}
-        placeholderTextColor={colors.textMuted}
-        selectionColor={colors.accent}
         value={value}
         onChangeText={onChangeText}
         editable={!disabled}
-        returnKeyType="search"
-        clearButtonMode="while-editing"
-        style={styles.input}
       />
     </View>
   );
@@ -374,33 +370,20 @@ export function TrackActionsCreateForm({
   submitting,
   onSubmit,
 }: TrackActionsCreateFormProps) {
-  const inputFocusController = createFocusRingController();
   return (
     <View style={styles.createForm}>
-      <View style={styles.inputWrapper}>
-        <TextInput
-          testID="track-action-new-playlist-name"
-          accessibilityLabel={strings.trackActions.newPlaylistName}
-          placeholder={strings.trackActions.newPlaylistName}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.accent}
-          value={name}
-          onChangeText={onChangeName}
-          editable={!disabled}
-          autoFocus
-          maxLength={120}
-          returnKeyType="done"
-          onFocus={() => inputFocusController.setFocused(true)}
-          onBlur={() => inputFocusController.setFocused(false)}
-          onSubmitEditing={onSubmit}
-          style={styles.input}
-        />
-        <FocusRingOverlay
-          controller={inputFocusController}
-          borderRadius={radii.md}
-          disabled={disabled}
-        />
-      </View>
+      <TextField
+        testID="track-action-new-playlist-name"
+        label={strings.trackActions.newPlaylistName}
+        placeholder={strings.trackActions.newPlaylistName}
+        value={name}
+        onChangeText={onChangeName}
+        editable={!disabled}
+        autoFocus
+        maxLength={120}
+        returnKeyType="done"
+        onSubmitEditing={onSubmit}
+      />
       <ActionButton
         testID="track-action-create-submit"
         label={strings.trackActions.createAndAdd}
@@ -490,15 +473,4 @@ const styles = StyleSheet.create({
   rowPressed: { opacity: opacity.pressed, backgroundColor: colors.fill },
   disabled: { opacity: opacity.disabled },
   createForm: { gap: spacing.md, paddingHorizontal: spacing.sm, paddingTop: spacing.xs },
-  inputWrapper: { position: 'relative', borderRadius: radii.md },
-  input: {
-    ...typography.body,
-    minHeight: metrics.minimumTouchTarget,
-    color: colors.textPrimary,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    backgroundColor: colors.backgroundElevated,
-  },
 });

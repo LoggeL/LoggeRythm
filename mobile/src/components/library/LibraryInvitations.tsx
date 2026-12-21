@@ -12,10 +12,11 @@ import {
   type QueryScope,
 } from '../../data';
 import type { OwnedPlaylistRouteParams } from '../../screens/libraryModel';
+import { strings } from '../../localization';
 import { libraryStrings } from '../../screens/libraryStrings';
 import { layout, spacing } from '../../theme';
 import { PlaylistArtwork } from '../PlaylistArtwork';
-import { ActionButton, AppText, ErrorState, SectionHeader, Surface } from '../ui';
+import { ActionButton, AppText, errorDetail, SectionHeader, Surface } from '../ui';
 import { refreshAutoBrowse } from './autoBrowse';
 import { InlineNotice } from './InlineNotice';
 
@@ -141,7 +142,7 @@ function InvitationCard({
 /**
  * The Library's "Einladungen" section: pending playlist invitations addressed
  * to the current account. Hidden while nothing is pending; a failed load is
- * shown with Retry instead of silently hiding the section.
+ * one line with Retry instead of silently hiding the section.
  */
 export function LibraryInvitationsContent({
   apiBase,
@@ -158,30 +159,37 @@ export function LibraryInvitationsContent({
   if (invitations !== undefined && invitations.length === 0 && responseError === null) {
     return null;
   }
+  if (invitations === undefined) {
+    return (
+      <InlineNotice
+        compact
+        testID="library-invitations-error"
+        tone="danger"
+        message={libraryStrings.library.invitationsLoadFailed}
+        detail={errorDetail(error)}
+        style={styles.section}
+        retry={{
+          testID: 'library-invitations-retry',
+          accessibilityLabel: strings.common.retry,
+          onRetry,
+          busy: retrying,
+        }}
+      />
+    );
+  }
   return (
     <View testID="library-invitations" style={styles.section}>
       <SectionHeader title={libraryStrings.library.invitationsTitle} padded={false} />
-      {invitations === undefined ? (
-        <ErrorState
-          layout="inline"
-          testID="library-invitations-error"
-          retryTestID="library-invitations-retry"
-          message={libraryStrings.library.invitationsLoadFailed}
-          onRetry={onRetry}
-          retryBusy={retrying}
+      {invitations.map((invitation) => (
+        <InvitationCard
+          key={invitation.id}
+          invitation={invitation}
+          apiBase={apiBase}
+          responding={responding}
+          onAccept={onAccept}
+          onDecline={onDecline}
         />
-      ) : (
-        invitations.map((invitation) => (
-          <InvitationCard
-            key={invitation.id}
-            invitation={invitation}
-            apiBase={apiBase}
-            responding={responding}
-            onAccept={onAccept}
-            onDecline={onDecline}
-          />
-        ))
-      )}
+      ))}
       {responseError !== null ? (
         <InlineNotice
           testID="library-invitation-response-error"
@@ -231,10 +239,10 @@ export function LibraryInvitations({ scope, apiBase, onOpenPlaylist }: LibraryIn
     ...musicMutations.acceptPlaylistInvitation(scope),
     onSuccess: async (result, invitationId) => {
       dropInvitation(invitationId);
+      void refreshAutoBrowse();
       await Promise.all([
         invalidatePlaylistCaches(queryClient, scope, result.playlist_id),
         refreshInvitations(),
-        refreshAutoBrowse(),
       ]);
       onOpenPlaylist({
         kind: 'playlist',

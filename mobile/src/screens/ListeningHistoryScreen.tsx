@@ -5,22 +5,21 @@ import {
   RefreshControl,
   SectionList,
   StyleSheet,
-  TextInput,
   View,
   type SectionListRenderItemInfo,
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
-import AppIcon from '../components/AppIcon';
 import { InlineNotice } from '../components/library/InlineNotice';
 import { SheetActionRow } from '../components/library/SheetActionRow';
 import StandardTrackRow from '../components/track/StandardTrackRow';
-import { showTrackActions } from '../components/trackActions';
+import { showTrackActions, type AuthorizedTrackRemoval } from '../components/trackActions';
 import {
   BottomSheet,
   EmptyState,
   ErrorState,
   IconButton,
+  SearchField,
   SectionHeader,
   TrackRowSkeleton,
 } from '../components/ui';
@@ -38,6 +37,7 @@ import {
   createHistoryActions,
   normalizeHistorySearch,
   useHistoryPages,
+  type HistoryActions,
   type HistoryConfirmRequest,
   type HistoryNotice,
 } from '../history/queries';
@@ -45,7 +45,7 @@ import { historyStrings, type HistoryClearRange } from '../history/historyString
 import { useBottomInset } from '../hooks/useBottomInset';
 import { getActiveLocale, type AppLocale } from '../localization';
 import { playTrackRow } from '../player/controller';
-import { colors, layout, metrics, radii, spacing, typography } from '../theme';
+import { colors, layout, spacing } from '../theme';
 import { TvFocusScope, useTvEnvironment } from '../tv';
 import type { AlbumRouteParams, ArtistRouteParams } from './catalogModel';
 
@@ -80,7 +80,6 @@ export interface ListeningHistoryScreenViewProps {
   onLoadMore: () => void;
   onPlay: (group: HistoryDayGroup, index: number) => void;
   onActions: (entry: HistoryEntry) => void;
-  onRemove: (entry: HistoryEntry) => void;
   onOpenClearMenu: () => void;
   onCloseClearMenu: () => void;
   onSelectClearRange: (range: HistoryClearRange) => void;
@@ -151,7 +150,6 @@ export function ListeningHistoryScreenView({
   onLoadMore,
   onPlay,
   onActions,
-  onRemove,
   onOpenClearMenu,
   onCloseClearMenu,
   onSelectClearRange,
@@ -165,31 +163,18 @@ export function ListeningHistoryScreenView({
     index,
     section,
   }: SectionListRenderItemInfo<HistoryEntry, HistoryDayGroup>) => (
-    <View style={styles.row}>
-      <View style={styles.rowTrack}>
-        <StandardTrackRow
-          track={historyEntryTrack(item)}
-          testID={rowTestId(item)}
-          caption={formatHistoryTime(item.played_at, locale)}
-          onPlay={() => onPlay(section, index)}
-          onActions={() => onActions(item)}
-          onOpenAlbum={onOpenAlbum}
-          onOpenArtist={onOpenArtist}
-          hasTVPreferredFocus={
-            isTv && index === 0 && section.key === sections[0]?.key ? true : undefined
-          }
-        />
-      </View>
-      {isTv ? null : (
-        <IconButton
-          testID={`${rowTestId(item)}-remove`}
-          icon="close"
-          size="sm"
-          accessibilityLabel={historyStrings.removeEntry(item.title)}
-          onPress={() => onRemove(item)}
-        />
-      )}
-    </View>
+    <StandardTrackRow
+      track={historyEntryTrack(item)}
+      testID={rowTestId(item)}
+      caption={formatHistoryTime(item.played_at, locale)}
+      onPlay={() => onPlay(section, index)}
+      onActions={() => onActions(item)}
+      onOpenAlbum={onOpenAlbum}
+      onOpenArtist={onOpenArtist}
+      hasTVPreferredFocus={
+        isTv && index === 0 && section.key === sections[0]?.key ? true : undefined
+      }
+    />
   );
 
   const empty = query.length > 0 ? (
@@ -212,31 +197,14 @@ export function ListeningHistoryScreenView({
     <View testID="history-screen" style={styles.screen}>
       {isTv ? null : (
         <View style={styles.toolbar}>
-          <View style={styles.searchBar}>
-            <AppIcon name="magnify" color={colors.textSecondary} size={22} />
-            <TextInput
-              testID="history-search"
-              accessibilityLabel={historyStrings.searchLabel}
-              style={styles.searchInput}
-              placeholder={historyStrings.searchPlaceholder}
-              placeholderTextColor={colors.textMuted}
-              selectionColor={colors.accent}
-              value={search}
-              onChangeText={onChangeSearch}
-              returnKeyType="search"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            {search.length > 0 ? (
-              <IconButton
-                testID="history-search-clear"
-                icon="close-circle"
-                size="sm"
-                accessibilityLabel={historyStrings.clearSearch}
-                onPress={() => onChangeSearch('')}
-              />
-            ) : null}
-          </View>
+          <SearchField
+            testID="history-search"
+            label={historyStrings.searchLabel}
+            placeholder={historyStrings.searchPlaceholder}
+            value={search}
+            onChangeText={onChangeSearch}
+            style={styles.searchBar}
+          />
           <IconButton
             testID="history-clear-menu"
             icon="delete-sweep-outline"
@@ -361,6 +329,27 @@ function confirmWithAlert(request: HistoryConfirmRequest): Promise<boolean> {
   });
 }
 
+/** "Aus dem Verlauf entfernen" in the ⋯ sheet of one entry. */
+export function historyEntryRemoval(
+  entry: HistoryEntry,
+  accountScope: string,
+  removeEntry: HistoryActions['removeEntry'],
+): AuthorizedTrackRemoval {
+  const failed = historyStrings.removeFailed(entry.title);
+  return {
+    accountScope,
+    copy: {
+      label: historyStrings.removeEntry,
+      succeeded: historyStrings.removeSucceeded(entry.title),
+      failed,
+    },
+    onRemove: async () => {
+      // The entry is already back in the list then; the sheet must not report success.
+      if ((await removeEntry(entry)) === 'failed') throw new Error(failed);
+    },
+  };
+}
+
 /** Full listening history backed by GET /api/me/history. */
 export default function ListeningHistoryScreen({
   onOpenAlbum,
@@ -448,14 +437,13 @@ export default function ListeningHistoryScreen({
           setNotice(null);
           void actions.play(group, index);
         }}
-        onActions={(entry) =>
-          showTrackActions(historyEntryTrack(entry), (message) =>
-            setNotice({ kind: 'error', message }),
-          )
-        }
-        onRemove={(entry) => {
+        onActions={(entry) => {
           setNotice(null);
-          void actions.removeEntry(entry);
+          showTrackActions(
+            historyEntryTrack(entry),
+            (message) => setNotice({ kind: 'error', message }),
+            { authorizedRemove: historyEntryRemoval(entry, scope, actions.removeEntry) },
+          );
         }}
         onOpenClearMenu={() => setClearMenuOpen(true)}
         onCloseClearMenu={() => setClearMenuOpen(false)}
@@ -482,26 +470,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
   },
-  searchBar: {
-    flex: 1,
-    minHeight: metrics.minimumTouchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.xxs,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surfaceElevated,
-  },
-  searchInput: {
-    ...typography.body,
-    flex: 1,
-    minHeight: metrics.minimumTouchTarget,
-    paddingVertical: spacing.xs,
-    color: colors.textPrimary,
-  },
+  searchBar: { flex: 1 },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -527,15 +496,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.pagePadding,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingRight: spacing.xs,
-  },
-  rowTrack: {
-    flex: 1,
-    minWidth: 0,
   },
   footer: {
     paddingHorizontal: layout.pagePadding,

@@ -6,6 +6,7 @@ import type {
   AdminUserUsageSummary,
 } from '../../api/types';
 import { getActiveLocale, strings } from '../../localization';
+import { formatDecimal } from '../../localization/formatDecimal';
 import type { StringCatalog } from '../../localization/catalog';
 
 export type AdminHubTab = 'usage' | 'users' | 'storage' | 'status';
@@ -39,7 +40,7 @@ export function formatAdminBytes(bytes: number): string {
     throw new Error(`Admin byte count exceeds TB formatting range: ${bytes}`);
   }
   const value = bytes / Math.pow(1024, index);
-  return `${value.toFixed(index === 0 ? 0 : 1)} ${BYTE_UNITS[index]}`;
+  return `${formatDecimal(value, index === 0 ? 0 : 1)} ${BYTE_UNITS[index]}`;
 }
 
 export function formatAdminDuration(

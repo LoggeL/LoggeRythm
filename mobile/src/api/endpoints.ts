@@ -1388,8 +1388,14 @@ export function unfollowArtist(artistId: DeezerId): Promise<void> {
 }
 
 // --- Profile / listening stats ---
+/** A new password ends every session of the account; the answer brings this app's new one. */
 export function updateMe(patch: MeUpdateRequest): Promise<User> {
-  return apiRequest<User>('/api/me', { method: 'PATCH', body: patch, decode: decodeUser });
+  return apiRequest<User>('/api/me', {
+    method: 'PATCH',
+    body: patch,
+    decode: decodeUser,
+    ...(patch.password ? { replacesCredential: true } : {}),
+  });
 }
 
 export function deleteMe(): Promise<void> {

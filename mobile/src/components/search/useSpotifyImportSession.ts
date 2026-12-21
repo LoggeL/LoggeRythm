@@ -24,6 +24,7 @@ import { refreshBrowseTree } from '../../player/browseTree';
 import { playTracks } from '../../player/controller';
 import { reportPlayerNotice } from '../../player/notices';
 import { spotifyImportContextId } from './SpotifyImportVirtualizedList';
+import { type Failure, failure } from '../ui/failure';
 
 /** Query key placeholder while no finished import is open; the query stays disabled. */
 const IDLE_IMPORT_JOB_ID = 'idle';
@@ -55,7 +56,7 @@ interface PendingDuplicateSave {
 interface ImportUiState {
   newNameOverride: string | null;
   playingIndex: number | null;
-  runtimeError: string | null;
+  runtimeError: Failure | null;
   saveFeedback: string | null;
   submissionId: string | null;
 }
@@ -107,7 +108,7 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
       submissionId,
     }));
   };
-  const setRuntimeError = (runtimeError: string | null) => updateUiState({ runtimeError });
+  const setRuntimeError = (runtimeError: Failure | null) => updateUiState({ runtimeError });
   const setSaveFeedback = (saveFeedback: string | null) => updateUiState({ saveFeedback });
 
   const [checkingPlaylistId, setCheckingPlaylistId] = useState<number | null>(null);
@@ -139,7 +140,7 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
   });
 
   const refreshAutoBrowse = () =>
-    refreshLibraryAutoBrowse(refreshBrowseTree, autoRefreshNotice);
+    refreshLibraryAutoBrowse(() => refreshBrowseTree('playlists'), autoRefreshNotice);
   const announceSaved = (added: number, playlistName: string) => {
     const message = strings.search.importSaved(added, playlistName);
     setSaveFeedback(message);
@@ -161,17 +162,15 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
       updateUiState({ runtimeError: null, saveFeedback: null });
       return optimisticallyAddPlaylistTracks(queryClient, accountScope, playlist.id, tracks);
     },
-    onError: (_error, { playlist }, snapshot) => {
+    onError: (error, { playlist }, snapshot) => {
       if (snapshot !== undefined) {
         restorePlaylistCache(queryClient, accountScope, playlist.id, snapshot);
       }
-      setRuntimeError(strings.search.importSaveFailed);
+      setRuntimeError(failure(strings.search.importSaveFailed, error));
     },
     onSuccess: async ({ added }, { playlist }) => {
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, accountScope, playlist.id),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, accountScope, playlist.id);
       announceSaved(added, playlist.name);
     },
     onSettled: async (_data, _error, { playlist }) => {
@@ -192,14 +191,12 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
     onMutate: () => {
       updateUiState({ runtimeError: null, saveFeedback: null });
     },
-    onError: () => {
-      setRuntimeError(strings.search.importSaveFailed);
+    onError: (error) => {
+      setRuntimeError(failure(strings.search.importSaveFailed, error));
     },
     onSuccess: async ({ playlist, added }) => {
-      await Promise.all([
-        invalidatePlaylistCaches(queryClient, accountScope, playlist.id),
-        refreshAutoBrowse(),
-      ]);
+      void refreshAutoBrowse();
+      await invalidatePlaylistCaches(queryClient, accountScope, playlist.id);
       announceSaved(added, playlist.name);
     },
     onSettled: async () => {
@@ -222,7 +219,7 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
         label: result.name || strings.search.importTitle,
       },
     })
-      .catch(() => setRuntimeError(strings.search.playFailed))
+      .catch((cause: unknown) => setRuntimeError(failure(strings.search.playFailed, cause)))
       .finally(() => updateUiState({ playingIndex: null }));
   };
 
@@ -266,8 +263,7 @@ export function useSpotifyImportSession({ accountScope, job }: SpotifyImportSess
           setStoredDuplicate({ submissionId: checkedSubmission, playlist, prompt });
         })
         .catch((cause: unknown) => {
-          const detail = cause instanceof Error ? cause.message : String(cause);
-          setRuntimeError(`${duplicateAddStrings.checkFailed} (${detail})`);
+          setRuntimeError(failure(duplicateAddStrings.checkFailed, cause));
         })
         .finally(() => setCheckingPlaylistId(null));
     },

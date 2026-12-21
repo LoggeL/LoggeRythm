@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   clearScope: vi.fn(),
   clearAll: vi.fn(),
+  recordDiagnostic: vi.fn(async (_code: string, _detail: unknown) => true),
   subscribe: vi.fn(),
   unsubscribe: vi.fn(),
   progressListener: null as null | ((value: unknown) => void),
@@ -48,6 +49,10 @@ vi.mock('../api/client', () => ({
 
 vi.mock('../config', () => ({
   getApiBase: mocks.getApiBase,
+}));
+
+vi.mock('../player/nativeAudioCraft', () => ({
+  recordBackgroundDiagnostic: mocks.recordDiagnostic,
 }));
 
 vi.mock('./native', () => ({
@@ -248,6 +253,44 @@ describe('offline runtime', () => {
       status: 'complete',
     });
     expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42', '43']));
+  });
+
+  it('loads files refused with the replaced session once more with the new one', async () => {
+    mocks.authenticatedHeadersFor
+      .mockResolvedValueOnce({ Cookie: 'sf_session=old' })
+      .mockResolvedValue({ Cookie: 'sf_session=new' });
+    const outcome = { scope, generation: 1, playlistId: '9', availableDiskBytes: 7_000 };
+    mocks.start
+      .mockResolvedValueOnce({
+        ...outcome,
+        successes: [success('42')],
+        failures: [{ trackId: '43', code: 'auth', retryable: false }],
+      })
+      .mockResolvedValueOnce({ ...outcome, successes: [success('43', 2_000)], failures: [] });
+
+    await initializeOfflineDownloads(scope);
+    await downloadPlaylistForOffline(scope, playlist(9, [track('42'), track('43')]));
+
+    expect(mocks.start).toHaveBeenCalledTimes(2);
+    expect(mocks.start.mock.calls[1]?.[0].tracks).toEqual([
+      expect.objectContaining({ trackId: '43', headers: { Cookie: 'sf_session=new' } }),
+    ]);
+    expect(getOfflineSnapshot().playlists[0]).toMatchObject({ status: 'complete' });
+  });
+
+  it('does not repeat a refused file while the session is still the same', async () => {
+    mocks.start.mockResolvedValue({
+      scope, generation: 1, playlistId: '9', availableDiskBytes: 7_000,
+      successes: [success('42')],
+      failures: [{ trackId: '43', code: 'auth', retryable: false }],
+    });
+
+    await initializeOfflineDownloads(scope);
+    await downloadPlaylistForOffline(scope, playlist(9, [track('42'), track('43')]))
+      .catch(() => undefined);
+
+    expect(mocks.start).toHaveBeenCalledOnce();
+    expect(getOfflineSnapshot().downloadedTrackIds).toEqual(new Set(['42']));
   });
 
   it('publishes native progress without rebuilding the manifest snapshot', async () => {
@@ -509,11 +552,37 @@ describe('offline runtime', () => {
 
     expect(mocks.clearScope).toHaveBeenCalledExactlyOnceWith(scope);
     expect(mocks.hydrate).toHaveBeenCalledTimes(2);
+    expect(mocks.recordDiagnostic).toHaveBeenCalledExactlyOnceWith('offline-manifest-reset', {
+      message: 'Error [manifest-read-failed]: safe native failure',
+    });
     expect(getOfflineSnapshot()).toMatchObject({
       scope,
       hydrated: true,
       error: 'storage-unavailable',
     });
+  });
+
+  it('stores why the manifest was unreadable before it removes the downloads', async () => {
+    let stored!: () => void;
+    mocks.recordDiagnostic.mockReturnValueOnce(new Promise<boolean>((resolve) => {
+      stored = () => resolve(true);
+    }));
+    mocks.hydrate
+      .mockResolvedValueOnce(hydration({ manifestJson: '{"version":"broken"}' }))
+      .mockResolvedValueOnce(hydration({ generation: 2 }));
+
+    const initializing = initializeOfflineDownloads(scope);
+    await vi.waitFor(() => expect(mocks.recordDiagnostic).toHaveBeenCalledOnce());
+    expect(mocks.recordDiagnostic).toHaveBeenCalledWith(
+      'offline-manifest-reset',
+      { message: expect.stringMatching(/Error: .+/) },
+    );
+    expect(mocks.clearScope).not.toHaveBeenCalled();
+
+    stored();
+    await initializing;
+    expect(mocks.clearScope).toHaveBeenCalledExactlyOnceWith(scope);
+    expect(getOfflineSnapshot()).toMatchObject({ hydrated: true, error: 'storage-unavailable' });
   });
 
   it('removes published file URIs immediately on an unexpected account mismatch', async () => {
@@ -579,6 +648,10 @@ describe('offline runtime', () => {
     mocks.hydrate.mockRejectedValue(new Error('native unavailable'));
 
     await expect(initializeOfflineDownloads(scope)).resolves.toBeUndefined();
+    expect(mocks.clearScope).not.toHaveBeenCalled();
+    expect(mocks.recordDiagnostic).toHaveBeenCalledExactlyOnceWith('offline-hydration-failed', {
+      message: 'Error: native unavailable',
+    });
     expect(getOfflineSnapshot()).toMatchObject({
       scope,
       hydrated: false,

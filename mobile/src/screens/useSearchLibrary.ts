@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { rateLimitRetryAfterSeconds } from '../api/error';
 import type { Track } from '../api/types';
 import { createCachedPlaylistDetailsStore, musicQueries } from '../data';
-import { useOfflineDownloads } from '../offline/hooks';
+import { useOfflineManifestState } from '../offline/hooks';
 import { accountOfflineDownloadedTracks } from './offlineScreenModel';
 import {
   collectSearchLibraryTracks,
@@ -70,8 +70,7 @@ export function useSearchLibrary({
     playlistStore.getSnapshot,
     playlistStore.getSnapshot,
   );
-  // Download progress republishes the snapshot; only these fields change the library.
-  const { hydrated, scope, manifest, downloadedTrackIds } = useOfflineDownloads();
+  const { hydrated, scope, manifest, downloadedTrackIds } = useOfflineManifestState();
   const downloads = useMemo(
     () => accountOfflineDownloadedTracks(
       { hydrated, scope, manifest, downloadedTrackIds },

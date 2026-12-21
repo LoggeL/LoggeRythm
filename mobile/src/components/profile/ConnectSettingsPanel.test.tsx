@@ -25,6 +25,7 @@ vi.mock('react', async (importOriginal) => {
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',
   StyleSheet: { create: <T,>(styles: T): T => styles },
+  Switch: 'Switch',
   Text: 'Text',
   TextInput: 'TextInput',
   View: 'View',
@@ -34,7 +35,6 @@ vi.mock('../../connect/connectRuntime', () => ({
   useConnectSession: () => mocks.connect,
 }));
 vi.mock('../../party/partyErrors', () => ({ partyErrorDetail: (cause: unknown) => String(cause) }));
-vi.mock('../search/SpotifyImportForm', () => ({ spotifyImportInputStyle: {} }));
 vi.mock('../AppIcon', () => ({ default: 'AppIcon' }));
 vi.mock('./ProfileGroup', () => ({ ProfileGroup: 'ProfileGroup' }));
 
@@ -46,6 +46,7 @@ describe('ConnectSettingsPanel', () => {
     expect(byTestId(tree, 'profile-connect-toggle').props.accessibilityState).toEqual({
       checked: true,
       disabled: false,
+      busy: false,
     });
     expect(byTestId(tree, 'profile-connect-name-input').props.value).toBe('Pixel');
     expect(byTestId(tree, 'profile-connect-name-save')).toBeDefined();

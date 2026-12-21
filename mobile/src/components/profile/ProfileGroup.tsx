@@ -1,8 +1,19 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { colors, layout, radii, spacing } from '../../theme';
-import AppIcon, { type AppIconName } from '../AppIcon';
-import { AppText, Surface } from '../ui';
+import { layout, spacing } from '../../theme';
+import type { AppIconName } from '../AppIcon';
+import { AppText, Surface, SwitchRow } from '../ui';
+import { GlyphTile } from '../ui/GlyphTile';
+
+/** Makes the group's header itself the on/off setting. */
+export interface ProfileGroupToggle {
+  testID: string;
+  accessibilityLabel: string;
+  value: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+  onValueChange: (next: boolean) => void;
+}
 
 export interface ProfileGroupProps {
   icon: AppIconName;
@@ -10,6 +21,8 @@ export interface ProfileGroupProps {
   description?: string;
   /** Control aligned with the title row (e.g. a refresh IconButton). */
   trailing?: ReactNode;
+  /** For a group that is one setting: the whole header row toggles it. Excludes `trailing`. */
+  toggle?: ProfileGroupToggle;
   /** danger tints the glyph for destructive groups. */
   tone?: 'default' | 'danger';
   testID?: string;
@@ -28,23 +41,29 @@ export function ProfileGroup({
   title,
   description,
   trailing,
+  toggle,
   tone = 'default',
   testID,
   children,
 }: ProfileGroupProps) {
-  const danger = tone === 'danger';
+  if (toggle !== undefined && trailing !== undefined) {
+    throw new Error(`ProfileGroup "${title}" cannot have both a toggle and a trailing control`);
+  }
+  const glyphTone = tone === 'danger' ? 'danger' : 'accent';
   return (
     <Surface testID={testID} padded style={styles.group}>
-      <View style={styles.header}>
-        <View accessible={false} style={[styles.glyph, danger ? styles.glyphDanger : null]}>
-          <AppIcon name={icon} color={danger ? colors.danger : colors.accentSoft} size={20} />
+      {toggle !== undefined ? (
+        <SwitchRow {...toggle} label={title} hint={description} icon={icon} iconTone={glyphTone} />
+      ) : (
+        <View style={styles.header}>
+          <GlyphTile icon={icon} tone={glyphTone} />
+          <View style={styles.copy}>
+            <AppText variant="bodyStrong" accessibilityRole="header">{title}</AppText>
+            {description ? <AppText variant="callout" color="secondary">{description}</AppText> : null}
+          </View>
+          {trailing}
         </View>
-        <View style={styles.copy}>
-          <AppText variant="bodyStrong" accessibilityRole="header">{title}</AppText>
-          {description ? <AppText variant="callout" color="secondary">{description}</AppText> : null}
-        </View>
-        {trailing}
-      </View>
+      )}
       {children}
     </Surface>
   );
@@ -53,14 +72,5 @@ export function ProfileGroup({
 const styles = StyleSheet.create({
   group: { gap: layout.stackGap },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  glyph: {
-    width: layout.artwork.xs,
-    height: layout.artwork.xs,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accentSubtle,
-  },
-  glyphDanger: { backgroundColor: colors.dangerSubtle },
   copy: { flex: 1, minWidth: 0, gap: spacing.xxs / 2 },
 });

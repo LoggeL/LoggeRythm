@@ -1,11 +1,11 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import type { PartyState } from '../../api/types';
 import { strings } from '../../localization';
 import { wave2Strings } from '../../localization/wave2Strings';
-import { colors, spacing } from '../../theme';
+import { spacing } from '../../theme';
 import { SheetActionRow } from '../library/SheetActionRow';
-import { ActionButton, BottomSheet } from '../ui';
+import { BottomSheet, SwitchRow } from '../ui';
 
 export interface PartyMenuSheetProps {
   visible: boolean;
@@ -40,8 +40,8 @@ export function partyMenuHasItems(props: Omit<PartyMenuSheetProps, 'visible' | '
 
 /**
  * The Jam's ⋯ menu: secondary actions (Jam-Screen, save as playlist, rename)
- * and settings toggles that used to crowd the header. The Auto-DJ row carries
- * both its toggle and a small "Jetzt" action that fills the queue once. Rows
+ * and settings toggles that used to crowd the header. Filling the queue once
+ * is its own row below the Auto-DJ switch. Rows
  * that open another surface close the menu first; settings toggles stay in
  * place so their new state is visible.
  */
@@ -65,7 +65,6 @@ export function PartyMenuSheet({
     onClose();
     action();
   };
-  const autoDj = party.auto_dj === true;
 
   return (
     <BottomSheet
@@ -90,90 +89,57 @@ export function PartyMenuSheet({
         {onSaveAsPlaylist !== undefined && party.tracks.length > 0 ? (
           <SheetActionRow
             testID="party-save-playlist"
-            icon="playlist-plus"
+            icon="content-save-outline"
             label={wave2Strings.party2.savePlaylistButton}
             disabled={locked}
             onPress={closeThen(onSaveAsPlaylist)}
           />
         ) : null}
-        {party.is_host && (onToggleAutoDj !== undefined || onFillAutoDj !== undefined) ? (
-          <SheetActionRow
+        {party.is_host && onToggleAutoDj !== undefined ? (
+          <SwitchRow
+            inset
+            testID="party-auto-dj-toggle"
             icon="robot-outline"
             label={wave2Strings.party2.autoDjLabel}
-            description={wave2Strings.party2.autoDjHint}
+            hint={wave2Strings.party2.autoDjHint}
+            value={party.auto_dj === true}
             disabled={locked}
-            trailing={
-              <View style={styles.autoDjControls}>
-                {onFillAutoDj !== undefined ? (
-                  <ActionButton
-                    testID="party-fill-auto-dj"
-                    variant="secondary"
-                    label={wave2Strings.party2.fillAutoDjNow}
-                    accessibilityLabel={
-                      fillingAutoDj ? wave2Strings.party2.fillingAutoDj : wave2Strings.party2.fillAutoDj
-                    }
-                    busy={fillingAutoDj}
-                    disabled={locked}
-                    onPress={onFillAutoDj}
-                  />
-                ) : null}
-                {onToggleAutoDj !== undefined ? (
-                  <Switch
-                    testID="party-auto-dj-toggle"
-                    accessibilityLabel={wave2Strings.party2.autoDjLabel}
-                    accessibilityHint={wave2Strings.party2.autoDjHint}
-                    accessibilityState={{ checked: autoDj, disabled: locked }}
-                    disabled={locked}
-                    value={autoDj}
-                    onValueChange={onToggleAutoDj}
-                    trackColor={{ false: colors.border, true: colors.accentSolid }}
-                    thumbColor={autoDj ? colors.accentSoft : colors.textSecondary}
-                  />
-                ) : null}
-              </View>
+            onValueChange={onToggleAutoDj}
+          />
+        ) : null}
+        {party.is_host && onFillAutoDj !== undefined ? (
+          <SheetActionRow
+            testID="party-fill-auto-dj"
+            icon="playlist-plus"
+            label={
+              fillingAutoDj ? wave2Strings.party2.fillingAutoDj : wave2Strings.party2.fillAutoDj
             }
+            disabled={locked || fillingAutoDj}
+            onPress={onFillAutoDj}
           />
         ) : null}
         {party.is_host && onToggleGuestsCanControl !== undefined ? (
-          <SheetActionRow
+          <SwitchRow
+            inset
+            testID="party-guests-control-toggle"
             icon="account-multiple-outline"
             label={strings.party.guestsCanControlLabel}
-            description={strings.party.guestsCanControlHint}
+            hint={strings.party.guestsCanControlHint}
+            value={party.guests_can_control}
             disabled={locked}
-            trailing={
-              <Switch
-                testID="party-guests-control-toggle"
-                accessibilityLabel={strings.party.guestsCanControlLabel}
-                accessibilityHint={strings.party.guestsCanControlHint}
-                accessibilityState={{ checked: party.guests_can_control, disabled: locked }}
-                disabled={locked}
-                value={party.guests_can_control}
-                onValueChange={onToggleGuestsCanControl}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={party.guests_can_control ? colors.accentSoft : colors.textSecondary}
-              />
-            }
+            onValueChange={onToggleGuestsCanControl}
           />
         ) : null}
         {!party.is_host && onToggleControlOnly !== undefined ? (
-          <SheetActionRow
+          <SwitchRow
+            inset
+            testID="party-listen-mode-toggle"
             icon={controlOnly ? 'volume-off' : 'volume-high'}
             label={strings.party.listenOnDevice}
-            description={strings.party.controlOnlyHint}
+            hint={strings.party.controlOnlyHint}
+            value={!controlOnly}
             disabled={locked}
-            trailing={
-              <Switch
-                testID="party-listen-mode-toggle"
-                accessibilityLabel={controlOnly ? strings.party.controlOnly : strings.party.listenOnDevice}
-                accessibilityHint={strings.party.controlOnlyHint}
-                accessibilityState={{ checked: !controlOnly, disabled: locked }}
-                disabled={locked}
-                value={!controlOnly}
-                onValueChange={(listen) => onToggleControlOnly(!listen)}
-                trackColor={{ false: colors.border, true: colors.accentSolid }}
-                thumbColor={!controlOnly ? colors.accentSoft : colors.textSecondary}
-              />
-            }
+            onValueChange={(listen) => onToggleControlOnly(!listen)}
           />
         ) : null}
         {party.is_host && onRename !== undefined ? (
@@ -203,5 +169,4 @@ export function PartyMenuSheet({
 const styles = StyleSheet.create({
   sheet: { paddingHorizontal: spacing.sm },
   content: { gap: spacing.xs, paddingBottom: spacing.md },
-  autoDjControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

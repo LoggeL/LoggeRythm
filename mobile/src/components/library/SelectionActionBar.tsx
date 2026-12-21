@@ -5,6 +5,7 @@ import { colors, elevation, metrics, opacity, radii, spacing } from '../../theme
 import AppIcon, { type AppIconName } from '../AppIcon';
 import { ActionButton, AppText, BottomSheet, IconButton } from '../ui';
 import { InlineNotice } from './InlineNotice';
+import type { Failure } from '../ui/failure';
 
 export type SelectionAction = 'next' | 'append' | 'playlist' | 'remove';
 
@@ -75,7 +76,7 @@ export interface SelectionActionBarProps {
   /** The action in flight, or null. Every button is disabled while one runs. */
   pending: SelectionAction | null;
   /** The last action's failure; the selection is kept so the user can retry. */
-  error: string | null;
+  error: Failure | null;
   /** Distance from the screen bottom: the MiniPlayer footprint from `useBottomInset`. */
   bottom: number;
   onPlayNext: () => void;
@@ -125,7 +126,8 @@ export function SelectionActionBar({
           testID="playlist-selection-error"
           tone="danger"
           live="assertive"
-          message={error}
+          message={error.message}
+          detail={error.detail}
         />
       )}
       <View accessibilityRole="toolbar" accessibilityLabel={copy.actionsLabel} style={styles.bar}>

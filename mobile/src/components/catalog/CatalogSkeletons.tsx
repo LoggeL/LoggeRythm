@@ -9,8 +9,6 @@ export interface CatalogPageSkeletonProps {
   accessibilityLabel: string;
   /** Round hero artwork for artist pages. */
   round?: boolean;
-  /** Compact horizontal hero matching GenreScreen. */
-  compact?: boolean;
   /** Number of placeholder track rows under the hero. */
   rows?: number;
 }
@@ -25,7 +23,6 @@ export function CatalogPageSkeleton({
   testID,
   accessibilityLabel,
   round = false,
-  compact = false,
   rows = 5,
 }: CatalogPageSkeletonProps) {
   return (
@@ -39,7 +36,6 @@ export function CatalogPageSkeleton({
       <DetailHeroSkeleton
         testID={`${testID}-hero`}
         round={round}
-        compact={compact}
         includeActionRow
       />
       <View>
