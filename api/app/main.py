@@ -35,7 +35,6 @@ from .db.models import (
     StoredLyrics,
     StoredTrack,
     User,
-    UserPlaybackState,
 )
 from .db.playlist_ids import migrate_playlist_ids
 from .db.session import SessionLocal, engine, init_db

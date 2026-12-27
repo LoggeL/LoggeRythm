@@ -86,9 +86,9 @@ def pending_albums(bind: Engine) -> list[str]:
                 .distinct()
             )
             for address in addresses:
-                redirect = _REDIRECT_COVER.fullmatch(address)
-                if redirect:
-                    albums.add(redirect.group(1))
+                album = album_needing_cover(address, None)
+                if album:
+                    albums.add(album)
         for album_id in db.scalars(
             select(Play.album_id).where(_COVERLESS_PLAY).distinct()
         ):

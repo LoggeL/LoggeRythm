@@ -28,7 +28,6 @@ import math
 import os
 import re
 import subprocess
-import tempfile
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
