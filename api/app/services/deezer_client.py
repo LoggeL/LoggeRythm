@@ -11,6 +11,7 @@ must call them via starlette.concurrency.run_in_threadpool.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor
@@ -866,7 +867,14 @@ def album_record_type(album_id: str) -> str:
     return _album_record_type_flights.get(aid, load)
 
 
-def album_cover(album_id: str) -> str:
+_CDN_COVER = re.compile(r"https://(?:[a-z0-9-]+\.)+dzcdn\.net/images/cover/[a-zA-Z0-9]+/[a-zA-Z0-9._-]+")
+
+
+def is_cdn_cover(address: object) -> bool:
+    return isinstance(address, str) and _CDN_COVER.fullmatch(address) is not None
+
+
+def album_cover(album_id: str, *, track_id: str | None = None) -> str:
     """The CDN address of an album's artwork.
 
     Not the ``/album/{id}/image`` address: that one answers with a redirect,
@@ -877,14 +885,28 @@ def album_cover(album_id: str) -> str:
     def load() -> str:
         try:
             detail = _public_get(f"/album/{aid}")
+        except TrackUnavailable as missing:
+            # A withdrawn album can still have an authoritative album entry
+            # inside a track. Only a definitive catalogue miss qualifies.
+            if track_id is None:
+                raise
+            logger.info("Deezer album %s unavailable (%s); checking track %s", aid, missing, track_id)
+            track = _public_get(f"/track/{track_id}")
+            detail = track.get("album")
+            if (str(track.get("id")) != track_id or not isinstance(detail, dict)
+                    or str(detail.get("id")) != aid):
+                raise TrackUnavailable(
+                    f"Deezer track {track_id} does not confirm the missing album {aid}"
+                ) from missing
         except DeezerClientError as e:
             raise _rewrap_deezer_error(e, f"Could not load the cover of album {aid}") from e
-        cover = detail.get("cover_big")
-        if not isinstance(cover, str) or ".dzcdn.net/images/cover/" not in cover:
-            raise DeezerClientError(
-                f"Deezer album {aid} has no CDN cover address: cover_big={cover!r}"
-            )
-        return cover
+        if "id" in detail and str(detail["id"]) != aid:
+            raise DeezerClientError(f"Deezer returned the wrong album for cover {aid}")
+        for field in ("cover_big", "cover_medium", "cover_xl", "cover_small"):
+            cover = detail.get(field)
+            if is_cdn_cover(cover):
+                return cover
+        raise DeezerClientError(f"Deezer album {aid} has no CDN cover address")
 
     return _album_cover_flights.get(aid, load)
 

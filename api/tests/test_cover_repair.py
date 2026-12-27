@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from support import memory_engine
-from app.db.models import Like, Play, User
+from app.db.models import Like, Play, StoredTrack, TrackRequest, User
 from app.routers import stats
 from app.schemas.track import Track
 from app.services import cover_repair, deezer_client
@@ -84,6 +84,52 @@ class CoverRepairTests(unittest.TestCase):
         self.assertEqual(tasks.tasks, [])
         self.assertEqual(self.db.scalars(select(Play)).one().cover_url, _KEPT)
 
+    def test_exact_local_album_evidence_repairs_plays_without_a_catalog_call(self) -> None:
+        self.db.add(StoredTrack(deezer_id="31337", file_path="unused", album="Demo", cover_url=_CDN))
+        self.db.commit()
+        tasks = self._report(album_id="302127", album="Demo")
+        other = self._play("302127", _REDIRECT)
+        other.album = "Demo"
+        untouched = self._play("302127", _KEPT)
+        with patch.object(deezer_client, "_public_get") as public:
+            self._run(tasks)
+        public.assert_not_called()
+        self.assertEqual(self._covers(other, untouched), [_CDN, _KEPT])
+        self.assertEqual(cover_repair.pending_albums(self.engine), [])
+
+    def test_historical_request_can_identify_a_cover_after_eviction(self) -> None:
+        self.db.add(TrackRequest(deezer_id="31337", source="stream", title="Song", artist="Artist", cover_url=_CDN))
+        self.db.commit()
+        tasks = self._report(album_id="302127", album="Demo", cover=_REDIRECT)
+        with patch.object(deezer_client, "_public_get") as public:
+            self._run(tasks)
+        public.assert_not_called()
+        self.assertEqual(self.db.scalars(select(Play.cover_url)).one(), _CDN)
+
+    def test_ambiguous_evidence_is_never_guessed_or_copied(self) -> None:
+        self.db.add(StoredTrack(deezer_id="31337", file_path="unused", album="Demo", cover_url=_CDN))
+        self.db.add(TrackRequest(deezer_id="31337", source="stream", title="Song", artist="Artist",
+                                 cover_url=_CDN.replace("abc", "def")))
+        self.db.commit()
+        tasks = self._report(album_id="302127", album="Demo")
+        confirmed = _CDN.replace("abc", "012")
+        with patch.object(deezer_client, "_public_get", return_value={"cover_big": confirmed}) as public:
+            self._run(tasks)
+        public.assert_called_once()
+        self.assertEqual(self.db.scalars(select(Play.cover_url)).one(), confirmed)
+
+    def test_only_exact_redirects_are_updated_by_remote_repair(self) -> None:
+        custom = self._play("302127", _REDIRECT + "&variant=custom")
+        valid = self._play("302127", _REDIRECT)
+        with patch.object(deezer_client, "_public_get", return_value={"cover_big": _CDN}):
+            self.assertEqual(cover_repair.repair_covers(self.engine, ["302127"]), 1)
+        self.assertEqual(self._covers(custom, valid), [_REDIRECT + "&variant=custom", _CDN])
+
+    def test_excessively_long_album_ids_cannot_break_the_next_startup(self) -> None:
+        self._play("1" * 5000, None)
+        self._play("1", f"https://api.deezer.com/album/{'9' * 5000}/image")
+        self.assertEqual(cover_repair.pending_albums(self.engine), [])
+
     def test_repair_rewrites_redirecting_and_missing_covers_only(self) -> None:
         redirecting = self._play("302127", _REDIRECT)
         missing = self._play("302127", None)
@@ -151,13 +197,38 @@ class CoverRepairTests(unittest.TestCase):
             thread.assert_not_called()  # nothing left to look up
 
     def test_an_answer_without_a_cdn_cover_is_an_error(self) -> None:
-        for answer in ({}, {"cover_big": ""}, {"cover_big": _REDIRECT}):
+        for answer in ({}, {"cover_big": ""}, {"cover_big": _REDIRECT},
+                       {"cover_big": "https://example.test/other.dzcdn.net/images/cover/abc/image.jpg"}):
             with self.subTest(answer=answer):
                 with patch.object(deezer_client, "_public_get", return_value=answer):
                     with self.assertRaisesRegex(
                         deezer_client.DeezerClientError, "no CDN cover address"
                     ):
                         deezer_client.album_cover("302127")
+
+    def test_withdrawn_album_is_confirmed_by_exact_track_and_album_ids(self):
+        row = self._play("302127", _REDIRECT)
+        with patch.object(deezer_client, "_public_get", side_effect=[
+            deezer_client.TrackUnavailable("no data"),
+            {"id": 1, "album": {"id": 302127, "cover_medium": _CDN}},
+        ]) as lookup:
+            self.assertEqual(cover_repair.repair_covers(self.engine, ["302127"]), 1)
+            self.assertEqual([call.args[0] for call in lookup.call_args_list], ["/album/302127", "/track/1"])
+        self.assertEqual(self._covers(row), [_CDN])
+
+    def test_wrong_track_or_album_and_upstream_errors_never_change_a_cover(self):
+        row = self._play("302127", _REDIRECT)
+        for track, album in [(2, 302127), (1, 333)]:
+            with patch.object(deezer_client, "_public_get", side_effect=[
+                deezer_client.TrackUnavailable("no data"),
+                {"id": track, "album": {"id": album, "cover_big": _CDN}},
+            ]), self.assertRaisesRegex(cover_repair.CoverRepairError, "does not confirm"):
+                cover_repair.repair_covers(self.engine, ["302127"])
+        with patch.object(deezer_client, "_public_get", side_effect=deezer_client.DeezerClientError("timeout")) as public:
+            with self.assertRaisesRegex(cover_repair.CoverRepairError, "timeout"):
+                cover_repair.repair_covers(self.engine, ["302127"])
+            public.assert_called_once()
+        self.assertEqual(self._covers(row), [_REDIRECT])
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ from . import deezer_client
 
 _ADDRESS_PREFIX = "https://api.deezer.com/album/"
 _REDIRECT_COVER = re.compile(
-    r"https://api\.deezer\.com/album/([1-9][0-9]*)/image(?:\?size=[a-z]+)?"
+    r"https://api\.deezer\.com/album/([1-9][0-9]{0,31})/image(?:\?size=[a-z]+)?"
 )
 _COVER_MODELS = (
     Play,
@@ -58,7 +58,7 @@ class CoverRepairError(RuntimeError):
 
 def _deezer_album_id(album_id: str | int | None) -> str | None:
     album = str(album_id if album_id is not None else "").strip()
-    if not (album.isascii() and album.isdigit()) or int(album) == 0:
+    if not (album.isascii() and album.isdigit() and len(album) <= 32 and album.strip("0")):
         return None
     return album
 
@@ -98,13 +98,63 @@ def pending_albums(bind: Engine) -> list[str]:
     return sorted(albums, key=int)
 
 
+def _redirects(db: Session, model, album_id: str) -> list[str]:
+    # The prefix is a DB filter only. Never rewrite a custom URL merely
+    # because it starts the same way as a known redirect.
+    candidates = db.scalars(
+        select(model.cover_url)
+        .where(model.cover_url.like(f"{_ADDRESS_PREFIX}{album_id}/image%"))
+        .distinct()
+    )
+    return [address for address in candidates if _REDIRECT_COVER.fullmatch(address)]
+
+
+def _reuse_play_cover(bind: Engine, album_id: str) -> int:
+    """Use unambiguous server metadata for an exact album ID and title.
+
+    The storage index may already have the artwork for a played track. Its
+    request history survives eviction. Never use a client-supplied cover as
+    the source of artwork for somebody else's history.
+    """
+    with Session(bind) as db, db.begin():
+        target = (
+            Play.album_id == album_id,
+            Play.album != "",
+            or_(_COVERLESS_PLAY, Play.cover_url.in_(_redirects(db, Play, album_id))),
+        )
+        stored = (
+            select(Play.album, StoredTrack.cover_url)
+            .join(StoredTrack, StoredTrack.deezer_id == Play.deezer_id)
+            .where(*target, StoredTrack.album == Play.album)
+        )
+        history = (
+            select(Play.album, TrackRequest.cover_url)
+            .join(TrackRequest, TrackRequest.deezer_id == Play.deezer_id)
+            .where(*target, Play.title != "", Play.artist != "",
+                   TrackRequest.title == Play.title, TrackRequest.artist == Play.artist)
+        )
+        evidence = [
+            (album, url) for album, url in db.execute(stored.union(history))
+            if deezer_client.is_cdn_cover(url)
+        ]
+        if len(evidence) != 1:
+            return 0
+        album, url = evidence[0]
+        return db.execute(
+            update(Play).where(*target, Play.album == album).values(cover_url=url)
+        ).rowcount
+
+
 def _store_cover(bind: Engine, album_id: str, cover: str) -> int:
     changed = 0
     with Session(bind) as db, db.begin():
         for model in _COVER_MODELS:
+            redirects = _redirects(db, model, album_id)
+            if not redirects:
+                continue
             changed += db.execute(
                 update(model)
-                .where(model.cover_url.like(f"{_ADDRESS_PREFIX}{album_id}/image%"))
+                .where(model.cover_url.in_(redirects))
                 .values(cover_url=cover)
             ).rowcount
         changed += db.execute(
@@ -113,6 +163,19 @@ def _store_cover(bind: Engine, album_id: str, cover: str) -> int:
             .values(cover_url=cover)
         ).rowcount
     return changed
+
+
+def _play_track_id(bind: Engine, album_id: str) -> str | None:
+    with Session(bind) as db:
+        track_id = db.scalar(
+            select(Play.deezer_id)
+            .where(Play.album_id == album_id)
+            .order_by(Play.id.desc())
+            .limit(1)
+        )
+    if track_id and len(track_id) <= 32 and track_id.isascii() and track_id.isdecimal():
+        return track_id
+    return None
 
 
 def repair_covers(
@@ -127,12 +190,19 @@ def repair_covers(
     not answer for stay as they are and are raised together at the end.
     """
     changed = 0
+    for album_id in album_ids:
+        if stop is not None and stop.is_set():
+            return changed
+        changed += _reuse_play_cover(bind, album_id)
+    if changed:
+        pending = set(pending_albums(bind))
+        album_ids = [aid for aid in album_ids if aid in pending]
     failures: list[str] = []
     for album_id in album_ids:
         if stop is not None and stop.is_set():
             break
         try:
-            cover = deezer_client.album_cover(album_id)
+            cover = deezer_client.album_cover(album_id, track_id=_play_track_id(bind, album_id))
         except deezer_client.DeezerClientError as exc:
             failures.append(f"album {album_id}: {type(exc).__name__}: {exc}")
             continue
