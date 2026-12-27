@@ -30,10 +30,10 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 import numpy as np
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from ..db.models import AlbumMeta, ArtistMeta, CoverSwatch, FollowedArtist, SavedAlbum
+from ..db.upsert import upsert
 from . import deezer_client
 from .wrapped import _load_local_artwork, fetch_remote_artwork
 from .wrapped_palette import SWATCH_PIXELS, Swatch, compute_swatch
@@ -102,29 +102,12 @@ def _chunks(values: list[str], size: int = _IN_CHUNK):
         yield values[i : i + size]
 
 
-def _upsert(db: Session, model, values: dict, key: str, update_cols: tuple[str, ...]) -> None:
-    dialect = db.get_bind().dialect.name
-    if dialect == "sqlite":
-        stmt = sqlite.insert(model).values(**values)
-    elif dialect == "postgresql":
-        stmt = postgresql.insert(model).values(**values)
-    else:  # pragma: no cover - the app runs on SQLite or PostgreSQL only
-        raise RuntimeError(f"Kein Upsert für Datenbank-Dialekt {dialect!r}.")
-    if update_cols:
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[key], set_={col: values[col] for col in update_cols}
-        )
-    else:
-        stmt = stmt.on_conflict_do_nothing(index_elements=[key])
-    db.execute(stmt)
-
-
 def _persist(db: Session, model, rows: list[dict], key: str, update_cols: tuple[str, ...]) -> None:
     """Upsert ``rows`` and commit right away: called only once every fetch of a phase is done."""
     if not rows:
         return
     for values in rows:
-        _upsert(db, model, values, key, update_cols)
+        upsert(db, model, values, key=(key,), update=update_cols)
     db.commit()
 
 

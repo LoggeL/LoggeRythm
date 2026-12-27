@@ -27,6 +27,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from ..auth import get_current_user
 from ..db.models import Play, User
 from ..db.session import SQLITE_CASEFOLD_FUNCTION, begin_read_snapshot, get_db
+from ..identifiers import is_row_id
 from ..schemas.stats import (
     DEEZER_ID_PATTERN,
     MAX_SAFE_WIRE_INTEGER,
@@ -351,11 +352,11 @@ def _decode_history_cursor(cursor: str) -> tuple[datetime, int]:
     silently restarting at the first page or returning an empty page.
     """
     try:
-        raw = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("utf-8")
+        raw = base64.b64decode(cursor.encode("ascii"), altchars=b"-_", validate=True).decode("utf-8")
     except (UnicodeError, binascii.Error, ValueError) as exc:
         raise _invalid_cursor("kein gültiges Base64") from exc
     played_at_raw, sep, play_id_raw = raw.rpartition(_HISTORY_CURSOR_SEPARATOR)
-    if not sep or not played_at_raw or not play_id_raw.isdigit():
+    if not sep or not played_at_raw or not is_row_id(play_id_raw):
         raise _invalid_cursor("erwartet Zeitstempel und Play-ID")
     try:
         played_at = datetime.fromisoformat(played_at_raw)
@@ -363,10 +364,11 @@ def _decode_history_cursor(cursor: str) -> tuple[datetime, int]:
         raise _invalid_cursor("Zeitstempel unlesbar") from exc
     if played_at.tzinfo is None:
         raise _invalid_cursor("Zeitstempel ohne Zeitzone")
-    play_id = int(play_id_raw)
-    if play_id < 1:
-        raise _invalid_cursor("Play-ID muss positiv sein")
-    return played_at.astimezone(timezone.utc).replace(tzinfo=None), play_id
+    try:
+        utc = played_at.astimezone(timezone.utc).replace(tzinfo=None)
+    except OverflowError as exc:
+        raise _invalid_cursor("Zeitstempel außerhalb des gültigen Bereichs") from exc
+    return utc, int(play_id_raw)
 
 
 def _escape_like(text: str) -> str:

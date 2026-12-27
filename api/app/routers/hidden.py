@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..db.models import HiddenRecommendation, User
 from ..db.session import get_db
+from ..db.upsert import upsert
 from ..schemas.hidden import (
     HIDDEN_ITEM_ID_MAX_LENGTH,
     HIDDEN_ITEM_ID_PATTERN,
@@ -68,28 +69,13 @@ def hide_item(
 
     Hiding again refreshes the display snapshot but keeps the original time.
     """
-    existing = db.scalar(
-        select(HiddenRecommendation).where(
-            HiddenRecommendation.user_id == user.id,
-            HiddenRecommendation.kind == kind,
-            HiddenRecommendation.item_id == item_id,
-        )
+    upsert(
+        db, HiddenRecommendation,
+        {"user_id": user.id, "kind": kind, "item_id": item_id,
+         "title": body.title, "subtitle": body.subtitle, "cover_url": body.cover},
+        key=("user_id", "kind", "item_id"),
+        update=("title", "subtitle", "cover_url"),
     )
-    if existing is None:
-        db.add(
-            HiddenRecommendation(
-                user_id=user.id,
-                kind=kind,
-                item_id=item_id,
-                title=body.title,
-                subtitle=body.subtitle,
-                cover_url=body.cover,
-            )
-        )
-    else:
-        existing.title = body.title
-        existing.subtitle = body.subtitle
-        existing.cover_url = body.cover
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

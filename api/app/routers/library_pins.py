@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..db.models import LibraryPin, User
 from ..db.session import get_db
+from ..db.upsert import upsert
+from ..identifiers import is_deezer_id, is_row_id
 from ..schemas.library_pin import (
     LIBRARY_PIN_ITEM_ID_MAX_LENGTH,
     LIBRARY_PIN_ITEM_ID_PATTERN,
@@ -141,7 +143,7 @@ def _validated_item_id(kind: LibraryPinKind, item_id: str) -> str:
                 ),
             )
         return item_id
-    if not item_id.isdigit():
+    if not is_deezer_id(item_id) or (kind in ("playlist", "folder") and not is_row_id(item_id)):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Ungültige {_KIND_LABELS[kind]}-ID {item_id!r}: erwartet wird eine Zahl.",
@@ -212,22 +214,20 @@ def pin_item(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"{_KIND_LABELS[kind]} {item_id} ist nicht in deiner Bibliothek.",
         )
-    last = db.scalar(
-        select(func.max(LibraryPin.position)).where(LibraryPin.user_id == user.id)
+    position = (
+        select(func.coalesce(func.max(LibraryPin.position), -1) + 1)
+        .where(LibraryPin.user_id == user.id)
+        .scalar_subquery()
     )
-    db.add(
-        LibraryPin(
-            user_id=user.id,
-            kind=kind,
-            item_id=item_id,
-            position=0 if last is None else int(last) + 1,
-        )
+    upsert(
+        db, LibraryPin,
+        {"user_id": user.id, "kind": kind, "item_id": item_id, "position": position},
+        key=("user_id", "kind", "item_id"), update=(),
     )
     # The INSERT takes the write lock; re-check under it so an unsave,
     # unfollow, delete or leave that committed after the check above makes
     # this a 404 instead of an orphaned pin (and a concurrent pin cannot push
     # the count past the limit).
-    db.flush()
     if (kind, item_id) not in resolve_targets(db, user, [(kind, item_id)]):
         db.rollback()
         raise HTTPException(

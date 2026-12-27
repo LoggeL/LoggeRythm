@@ -138,6 +138,10 @@ class ListeningHistoryTests(unittest.TestCase):
             base64.urlsafe_b64encode(b"not-a-date|5").decode(),
             base64.urlsafe_b64encode(b"2026-11-30T20:00:00|5").decode(),
             base64.urlsafe_b64encode(b"2026-11-30T20:00:00+00:00|0").decode(),
+            base64.urlsafe_b64encode(b"2026-11-30T20:00:00+00:00|9223372036854775808").decode(),
+            base64.urlsafe_b64encode("2026-11-30T20:00:00+00:00|²".encode()).decode(),
+            base64.urlsafe_b64encode(b"0001-01-01T00:00:00+03:00|1").decode(),
+            base64.urlsafe_b64encode(b"2026-11-30T20:00:00+00:00|1").decode() + "!",
         ]
         for cursor in bad_cursors:
             with self.subTest(cursor=cursor):

@@ -8,17 +8,18 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..db.models import SavedAlbum, User
 from ..db.session import get_db
+from ..db.upsert import upsert
+from ..identifiers import is_deezer_id
 from ..schemas.saved_album import SavedAlbumIn, SavedAlbumOut
 from ..services.library_pins import unpin
 
 router = APIRouter(prefix="/api/me/albums", tags=["saved-albums"])
 
 CONTAINS_MAX_IDS = 100
-_ALBUM_ID_MAX_LENGTH = 32
 
 
 def _validated_album_id(album_id: str) -> str:
-    if not album_id.isdigit() or len(album_id) > _ALBUM_ID_MAX_LENGTH:
+    if not is_deezer_id(album_id):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Ungültige Album-ID {album_id!r}: erwartet wird eine numerische Deezer-ID.",
@@ -92,33 +93,17 @@ def save_album(
     db: Session = Depends(get_db),
 ) -> Response:
     album_id = _validated_album_id(album_id)
-    existing = db.scalar(
-        select(SavedAlbum).where(
-            SavedAlbum.user_id == user.id,
-            SavedAlbum.album_id == album_id,
-        )
+    upsert(
+        db, SavedAlbum,
+        {
+            "user_id": user.id, "album_id": album_id,
+            "title": album.title, "artist": album.artist, "artist_id": album.artist_id,
+            "cover_url": album.cover or None, "release_date": album.release_date,
+            "track_count": album.track_count,
+        },
+        key=("user_id", "album_id"),
+        update=("title", "artist", "artist_id", "cover_url", "release_date", "track_count"),
     )
-    if existing is None:
-        db.add(
-            SavedAlbum(
-                user_id=user.id,
-                album_id=album_id,
-                title=album.title,
-                artist=album.artist,
-                artist_id=album.artist_id,
-                cover_url=album.cover or None,
-                release_date=album.release_date,
-                track_count=album.track_count,
-            )
-        )
-    else:
-        # Idempotent: refresh the metadata snapshot but keep the original save time.
-        existing.title = album.title
-        existing.artist = album.artist
-        existing.artist_id = album.artist_id
-        existing.cover_url = album.cover or None
-        existing.release_date = album.release_date
-        existing.track_count = album.track_count
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

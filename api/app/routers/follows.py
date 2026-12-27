@@ -1,11 +1,13 @@
 """Followed artists for the current user."""
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
 from ..db.models import FollowedArtist, User
 from ..db.session import get_db
+from ..db.upsert import upsert
+from ..identifiers import is_deezer_id
 from ..schemas.track import ArtistSummary
 from ..services.library_pins import unpin
 
@@ -24,7 +26,7 @@ def list_following(
     rows = db.scalars(
         select(FollowedArtist)
         .where(FollowedArtist.user_id == user.id)
-        .order_by(FollowedArtist.created_at.desc())
+        .order_by(FollowedArtist.created_at.desc(), FollowedArtist.id.desc())
     ).all()
     return [_to_summary(f) for f in rows]
 
@@ -35,7 +37,7 @@ def following_contains(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
-    wanted = [i for i in ids.split(",") if i]
+    wanted = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))
     if not wanted:
         return {}
     followed = set(
@@ -56,24 +58,18 @@ def follow_artist(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    existing = db.scalar(
-        select(FollowedArtist).where(
-            FollowedArtist.user_id == user.id,
-            FollowedArtist.artist_id == artist_id,
+    if not is_deezer_id(artist_id) or artist.id != artist_id:
+        raise HTTPException(
+            status_code=422, detail="Die Künstler-ID muss numerisch sein und zum Pfad passen."
         )
+    if len(artist.name) > 500 or len(artist.picture) > 500:
+        raise HTTPException(status_code=422, detail="Künstlername oder Bildadresse zu lang.")
+    upsert(
+        db, FollowedArtist,
+        {"user_id": user.id, "artist_id": artist_id,
+         "name": artist.name, "picture_url": artist.picture or None},
+        key=("user_id", "artist_id"), update=("name", "picture_url"),
     )
-    if existing is None:
-        db.add(
-            FollowedArtist(
-                user_id=user.id,
-                artist_id=artist_id,
-                name=artist.name,
-                picture_url=artist.picture or None,
-            )
-        )
-    else:
-        existing.name = artist.name
-        existing.picture_url = artist.picture or None
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

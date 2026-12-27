@@ -278,6 +278,8 @@ class LibraryPinTests(unittest.TestCase):
         self.assertEqual(self._stored_pins(), [])
 
     def test_invalid_ids_are_422(self) -> None:
+        for kind in ("playlist", "folder"):
+            self.assertEqual(self._pin(kind, str(2**63)).status_code, 422)
         self.assertEqual(self._pin("liked", "other").status_code, 422)
         self.assertEqual(self._pin("playlist", "abc").status_code, 422)
         self.assertEqual(self._pin("song", "1").status_code, 422)
