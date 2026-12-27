@@ -241,6 +241,32 @@ class PartyPreloadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             party_preload.schedule(["abc"])
 
+    def test_bad_batch_or_failed_dispatch_does_not_leave_phantom_queue_entries(self):
+        for invalid in ("abc", "²", "٧", "7" * 33):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                party_preload.schedule(["1", invalid])
+            self.assertEqual(party_preload.load_state("1"), ("idle", None))
+        with (
+            patch.object(party_preload._executor, "submit",
+                         side_effect=[Future(), RuntimeError("pool stopped")]),
+            self.assertRaisesRegex(RuntimeError, "pool stopped"),
+        ):
+            party_preload.schedule(["1", "2", "3"])
+        self.assertEqual(party_preload.load_state("1"), ("queued", None))
+        self.assertEqual(party_preload.load_state("2"), ("idle", None))
+        self.assertEqual(party_preload.load_state("3"), ("idle", None))
+        with patch.object(party_preload.storage, "materialize") as materialize:
+            self.assertEqual(party_preload.schedule(["1", "2", "2", "3"]), ["2", "3"])
+            self.assertEqual(materialize.call_count, 2)
+
+    def test_readiness_error_does_not_reserve_half_the_queue(self):
+        with (
+            patch.object(party_preload.storage, "is_ready", side_effect=[False, OSError("disk")]),
+            self.assertRaisesRegex(OSError, "disk"),
+        ):
+            party_preload.schedule(["1", "2"])
+        self.assertEqual(party_preload.load_state("1"), ("idle", None))
+
 
 if __name__ == "__main__":
     unittest.main()

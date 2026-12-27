@@ -83,6 +83,19 @@ class StorageProbeTests(unittest.TestCase):
 
 
 class FfmpegTests(unittest.TestCase):
+    def test_rejected_analysis_can_be_resubmitted(self) -> None:
+        with (
+            patch.object(audio_analysis._executor, "submit", side_effect=RuntimeError("closed")),
+            self.assertRaisesRegex(RuntimeError, "closed"),
+        ):
+            audio_analysis.schedule_analysis("833", "audio", "meta")
+        with (
+            patch.object(audio_analysis._executor, "submit", side_effect=lambda run: run()),
+            patch.object(audio_analysis, "get_or_analyze") as analyze,
+        ):
+            audio_analysis.schedule_analysis("833", "audio", "meta")
+        analyze.assert_called_once_with("833", "audio", "meta")
+
     def test_startup_stops_without_ffmpeg(self) -> None:
         with (
             patch.object(main, "validate_runtime_config"),

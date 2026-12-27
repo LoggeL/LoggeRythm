@@ -109,12 +109,14 @@ def schedule(
     Skips tracks that are cached, already queued/loading, or failed recently.
     Returns the ids actually queued.
     """
+    candidates = list(dict.fromkeys(deezer_ids))
+    for deezer_id in candidates:
+        if not storage.is_track_id(deezer_id):
+            raise ValueError(f"Party track id must be a numeric Deezer id, got {deezer_id!r}")
     now = time.monotonic()
     accepted: list[str] = []
     with _lock:
-        for deezer_id in deezer_ids:
-            if not deezer_id.isdigit():
-                raise ValueError(f"Party track id must be a numeric Deezer id, got {deezer_id!r}")
+        for deezer_id in candidates:
             if deezer_id in _queued or deezer_id in _loading:
                 continue
             failure = _failed.get(deezer_id)
@@ -122,21 +124,27 @@ def schedule(
                 continue
             if storage.is_ready(deezer_id):
                 continue
-            _failed.pop(deezer_id, None)
-            _queued.add(deezer_id)
             accepted.append(deezer_id)
-    for deezer_id in accepted:
-        requested_by = user_ids_by_track.get(deezer_id) if user_ids_by_track else None
-        _executor.submit(_load, deezer_id, requested_by)
+        # Reserve only after every readiness check succeeded.
+        _queued.update(accepted)
+    for index, deezer_id in enumerate(accepted):
+        try:
+            requested_by = user_ids_by_track.get(deezer_id) if user_ids_by_track else None
+            _executor.submit(_load, deezer_id, requested_by)
+        except BaseException:
+            with _lock:
+                _queued.difference_update(accepted[index:])
+            raise
     return accepted
 
 
 def _load(deezer_id: str, requested_by_user_id: int | None = None) -> None:
     with _lock:
         _queued.discard(deezer_id)
+        _failed.pop(deezer_id, None)
         _loading.add(deezer_id)
-    _notify(deezer_id)
     try:
+        _notify(deezer_id)
         storage.materialize(
             deezer_id,
             requested_by_user_id=requested_by_user_id,

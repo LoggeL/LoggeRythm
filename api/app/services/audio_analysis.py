@@ -375,4 +375,9 @@ def schedule_analysis(deezer_id: str, file_path: str, sidecar_path: str) -> None
             with _inflight_lock:
                 _inflight.discard(deezer_id)
 
-    _executor.submit(_run)
+    try:
+        _executor.submit(_run)
+    except BaseException:
+        with _inflight_lock:
+            _inflight.discard(deezer_id)
+        raise

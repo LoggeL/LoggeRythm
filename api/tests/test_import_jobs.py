@@ -1,13 +1,16 @@
 import json
+import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from support import memory_engine
+from support import file_engine, memory_engine
 from app.db.models import ImportJob, Playlist, PlaylistTrack, User
 from app.routers import resolve as resolve_router
 from app.services import import_jobs, spotify, spotify_import
@@ -299,6 +302,74 @@ class ImportJobTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 429)
         # Another account is not affected by this user's jobs.
         import_jobs.start(self.db, self.other, LINK)
+
+    def test_concurrent_starts_obey_the_same_per_user_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = file_engine(Path(tmp) / "imports.db")
+            sessions = sessionmaker(bind=engine, expire_on_commit=False)
+            workers = import_jobs.MAX_ACTIVE_JOBS_PER_USER + 5
+            ready = threading.Barrier(workers, timeout=10)
+
+            def submit(_):
+                with sessions() as db:
+                    user = db.get(User, 1)
+                    ready.wait()
+                    try:
+                        return import_jobs.start(db, user, LINK).id
+                    except import_jobs.TooManyActiveJobs:
+                        return None
+
+            try:
+                with sessions.begin() as db:
+                    db.add(User(id=1, email="import@example.test", password_hash="x"))
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    results = list(pool.map(submit, range(workers)))
+                started = [job_id for job_id in results if job_id is not None]
+                self.assertEqual(len(started), import_jobs.MAX_ACTIVE_JOBS_PER_USER)
+                self.assertCountEqual(started, self.submitted)
+                with sessions() as db:
+                    self.assertCountEqual(db.scalars(select(ImportJob.id)), started)
+            finally:
+                engine.dispose()
+
+    def test_failed_dispatch_finishes_the_job_and_releases_capacity(self) -> None:
+        with (
+            patch.object(import_jobs._executor, "submit", side_effect=RuntimeError("pool stopped")),
+            self.assertRaises(HTTPException) as ctx,
+        ):
+            resolve_router.start_import_job(
+                resolve_router.ImportJobCreate(url=LINK), user=self.user, db=self.db
+            )
+        self.assertEqual(ctx.exception.status_code, 503)
+        with self.Session() as db:
+            job = db.scalars(select(ImportJob)).one()
+            self.assertEqual(job.status, "failed")
+            self.assertIsNotNone(job.finished_at)
+            self.assertIn("Import", job.error)
+            with patch.object(import_jobs, "resolve_link") as resolve:
+                import_jobs._run(job.id)
+                resolve.assert_not_called()
+        for _ in range(import_jobs.MAX_ACTIVE_JOBS_PER_USER):
+            import_jobs.start(self.db, self.user, LINK)
+
+    def test_worker_crash_cannot_leave_job_active_or_regress_completed_job(self) -> None:
+        job = import_jobs.start(self.db, self.user, LINK)
+        with (
+            patch.object(import_jobs, "_execute", side_effect=ValueError("test crash")),
+            patch("builtins.print"),
+            self.assertRaisesRegex(ValueError, "test crash"),
+        ):
+            import_jobs._run(job.id)
+        self.assertEqual(self.job(job.id).status, "failed")
+        with self.Session.begin() as db:
+            db.get(ImportJob, job.id).status = "done"
+        with (
+            patch.object(import_jobs, "_execute", side_effect=ValueError("after commit")),
+            patch("builtins.print"),
+            self.assertRaisesRegex(ValueError, "after commit"),
+        ):
+            import_jobs._run(job.id)
+        self.assertEqual(self.job(job.id).status, "done")
 
     def test_unconfigured_spotify_is_rejected_before_a_job_exists(self) -> None:
         with patch.object(spotify, "is_configured", lambda: False):

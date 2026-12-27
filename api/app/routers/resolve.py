@@ -126,6 +126,8 @@ def start_import_job(
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     except import_jobs.TooManyActiveJobs as e:
         raise HTTPException(status_code=429, detail=str(e))
+    except import_jobs.ImportDispatchError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     return ImportJobStatus(**_status_fields(job))
 
 

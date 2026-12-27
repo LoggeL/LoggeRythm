@@ -18,6 +18,7 @@ State
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import traceback
@@ -36,6 +37,8 @@ from . import playlist_bus, spotify
 from .playlist_revision import advance_revision
 from .spotify_import import ImportCancelled, SourceInfo, resolve_link
 from .track_identity import normalize_isrc
+
+logger = logging.getLogger(__name__)
 
 # Two imports at once for the whole server; each one already runs
 # ``spotify_import.MATCH_WORKERS`` Deezer lookups in parallel.
@@ -61,6 +64,10 @@ _cancel_lock = threading.Lock()
 
 class TooManyActiveJobs(Exception):
     """The user already has ``MAX_ACTIVE_JOBS_PER_USER`` unfinished imports."""
+
+
+class ImportDispatchError(Exception):
+    """The job was saved but could not be handed to the worker pool."""
 
 
 class InvalidImportTarget(Exception):
@@ -110,24 +117,15 @@ def fail_interrupted() -> int:
 
 
 def _prune_finished(db: Session, user_id: int) -> None:
-    keep = list(
-        db.scalars(
-            select(ImportJob.id)
-            .where(
-                ImportJob.user_id == user_id,
-                ImportJob.status.not_in(ACTIVE_STATUSES),
-            )
-            .order_by(ImportJob.created_at.desc())
-            .limit(KEEP_FINISHED_JOBS_PER_USER)
-        )
+    # Select and delete in a single statement. A job that finishes between
+    # two statements must never disappear just because it wasn't in "keep".
+    old = (
+        select(ImportJob.id)
+        .where(ImportJob.user_id == user_id, ImportJob.status.not_in(ACTIVE_STATUSES))
+        .order_by(ImportJob.created_at.desc(), ImportJob.id.desc())
+        .offset(KEEP_FINISHED_JOBS_PER_USER)
     )
-    db.execute(
-        delete(ImportJob).where(
-            ImportJob.user_id == user_id,
-            ImportJob.status.not_in(ACTIVE_STATUSES),
-            ImportJob.id.not_in(keep),
-        )
-    )
+    db.execute(delete(ImportJob).where(ImportJob.id.in_(old)))
 
 
 def _can_edit_playlist(db: Session, playlist: Playlist, user_id: int) -> bool:
@@ -185,18 +183,23 @@ def start(
                 403, "Keine Berechtigung zum Bearbeiten der Ziel-Playlist."
             )
 
+    # Serialize the count and insertion per owner. FOR UPDATE locks the
+    # owner on Postgres. On SQLite the DELETE takes the writer lock even
+    # if there is no history to prune.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
+    _prune_finished(db, user.id)
     active = db.scalar(
         select(func.count())
         .select_from(ImportJob)
         .where(ImportJob.user_id == user.id, ImportJob.status.in_(ACTIVE_STATUSES))
     )
     if int(active or 0) >= MAX_ACTIVE_JOBS_PER_USER:
+        db.rollback()
         raise TooManyActiveJobs(
             f"Es laufen bereits {MAX_ACTIVE_JOBS_PER_USER} Importe. "
             "Warte, bis einer fertig ist, oder brich einen ab."
         )
 
-    _prune_finished(db, user.id)
     now = _utcnow()
     job = ImportJob(
         id=uuid.uuid4().hex,
@@ -210,7 +213,16 @@ def start(
     )
     db.add(job)
     db.commit()
-    _executor.submit(_run, job.id)
+    job_id = job.id
+    try:
+        _executor.submit(_run, job_id)
+    except Exception as exc:
+        logger.exception("Could not schedule Spotify import %s", job_id)
+        message = "Der Import konnte nicht gestartet werden. Bitte versuche es erneut."
+        _fail_active(db, job_id, message, statuses=("queued",))
+        with _cancel_lock:
+            _cancelled.discard(job_id)
+        raise ImportDispatchError(message) from exc
     return job
 
 
@@ -262,12 +274,25 @@ def result_of(job: ImportJob) -> dict | None:
 
 
 # --- worker -----------------------------------------------------------------
+def _fail_active(
+    db: Session, job_id: str, message: str, *, statuses: tuple[str, ...] = ACTIVE_STATUSES
+) -> None:
+    """Release capacity without reviving a cancellation or overwriting success."""
+    now = _utcnow()
+    db.execute(
+        update(ImportJob)
+        .where(ImportJob.id == job_id, ImportJob.status.in_(statuses))
+        .values(status="failed", error=message, updated_at=now, finished_at=now)
+    )
+    db.commit()
+
+
 def _write(job_id: str, **values: object) -> None:
     """Update the job row; ``JobVanished`` when it was deleted meanwhile."""
     with SessionLocal() as db:
         result = db.execute(
             update(ImportJob)
-            .where(ImportJob.id == job_id)
+            .where(ImportJob.id == job_id, ImportJob.status.in_(ACTIVE_STATUSES))
             .values(updated_at=_utcnow(), **values)
         )
         db.commit()
@@ -287,6 +312,8 @@ def _run(job_id: str) -> None:
             f"Spotify import job {job_id} CRASHED:\n{traceback.format_exc()}",
             flush=True,
         )
+        with SessionLocal() as db:
+            _fail_active(db, job_id, "Der Import wurde unerwartet abgebrochen.")
         raise
     finally:
         with _cancel_lock:
@@ -366,15 +393,21 @@ def _write_matched_to_playlist(
 def _execute(job_id: str) -> None:
     if _is_cancelled(job_id):
         raise ImportCancelled(job_id)
-    with SessionLocal() as db:
-        job = db.get(ImportJob, job_id)
+    with SessionLocal.begin() as db:
+        # A late or duplicate invocation must not revive a failed, finished
+        # or deleted import.
+        job = db.scalar(
+            update(ImportJob)
+            .where(ImportJob.id == job_id, ImportJob.status == "queued")
+            .values(status="running", updated_at=_utcnow())
+            .returning(ImportJob)
+        )
         if job is None:
             raise JobVanished(job_id)
         url = job.url
         user_id = job.user_id
         target_playlist_id = job.target_playlist_id
         create_playlist_name = job.create_playlist_name
-    _write(job_id, status="running")
 
     last_write = 0.0
 
