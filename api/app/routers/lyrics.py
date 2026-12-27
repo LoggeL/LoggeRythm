@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..auth import get_current_user
 from ..db.models import StoredLyrics, StoredLyricsTranslation, User
-from ..db.session import get_db
+from ..db.session import get_db, release_connection
 from ..schemas.lyrics_translation import (
     LyricsTranslationResponse,
     LyricsVariant,
@@ -22,11 +22,16 @@ from ..schemas.lyrics_translation import (
     TranslationLanguage,
 )
 from ..services import groq, lyrics_alignment, lyrics_translation, storage
+from ..services.concurrency import ActiveLoads, lyrics_write_lock
 from ..services.karaoke import service as karaoke_service
 from ..http_failure import UPSTREAM_FAILURE_STATUS, UpstreamFailure
 
 router = APIRouter(prefix="/api", tags=["lyrics"])
 logger = logging.getLogger(__name__)
+
+_provider_loads = ActiveLoads[dict]()
+_transcriptions = ActiveLoads[dict]()
+_translations = ActiveLoads[LyricsTranslationResponse]()
 
 _UA = {"User-Agent": "SpotiFrei/1.0 (https://github.com/LoggeL/spotifrei)"}
 _LRC_TS = re.compile(r"\[(\d+):(\d{1,2}(?:\.\d+)?)\]")
@@ -335,6 +340,11 @@ def _words_variant(
             "timings under.",
         )
     transcription = _ai_variant(deezer_id, db, user_id=user_id)["lines"]
+    # A different request may have led the transcription and committed it
+    # through its own session. Refresh even with expire_on_commit=False.
+    db.refresh(row)
+    if not _takes_word_timings(row):
+        raise HTTPException(status_code=409, detail="Der Songtext hat sich inzwischen geändert.")
     if not _has_current_transcription(row):
         # Only without Groq: an outdated transcription may lack word timings.
         raise HTTPException(
@@ -393,12 +403,14 @@ def _ai_variant(
     *,
     user_id: int | None = None,
 ) -> dict:
-    """Force the Whisper transcription, even when provider lyrics exist.
+    release_connection(db)
+    return _transcriptions.run(
+        (db.get_bind(), deezer_id),
+        lambda: _load_transcription(deezer_id, db, user_id=user_id),
+    )
 
-    Cached next to the primary result (``whisper_*`` columns) unless the
-    primary is itself AI-generated, in which case the primary row is reused.
-    """
-    row = db.get(StoredLyrics, deezer_id)
+
+def _cached_transcription(row: StoredLyrics | None) -> dict | None:
     if row is not None:
         if row.ai_generated and not _cached_lyrics_need_word_refresh(row):
             stored = _cached_lines(row)
@@ -424,6 +436,20 @@ def _ai_variant(
                     "ai_generated": True,
                     "cached": True,
                 }
+    return None
+
+
+def _load_transcription(
+    deezer_id: str, db: Session, *, user_id: int | None
+) -> dict:
+    """Force the Whisper transcription, even when provider lyrics exist.
+
+    Cached next to the primary result (``whisper_*`` columns) unless the
+    primary is itself AI-generated, in which case the primary row is reused.
+    """
+    row = db.get(StoredLyrics, deezer_id, populate_existing=True)
+    if (cached := _cached_transcription(row)) is not None:
+        return cached
 
     if not groq.configured():
         raise HTTPException(
@@ -432,24 +458,29 @@ def _ai_variant(
             "(GROQ_API_KEY missing).",
         )
 
+    release_connection(db)
     lines = _transcribe_or_fail(deezer_id, user_id=user_id)
     lines_json = json.dumps(lines, ensure_ascii=False)
-    if row is None or row.ai_generated:
-        # No provider lyrics stored (or a legacy AI row needing refresh): the
-        # transcription IS the primary result, same as the fallback path below.
-        db.merge(
-            StoredLyrics(
-                deezer_id=deezer_id,
-                lines_json=lines_json,
-                synced=bool(lines),
-                source=groq.LYRICS_SOURCE,
-                ai_generated=True,
+    with lyrics_write_lock(deezer_id):
+        row = db.get(StoredLyrics, deezer_id, populate_existing=True)
+        # A concurrent karaoke upgrade can have supplied a usable transcript.
+        if (cached := _cached_transcription(row)) is not None:
+            return cached
+        if row is None or row.ai_generated or _cached_lines(row) is None:
+            db.merge(
+                StoredLyrics(
+                    deezer_id=deezer_id,
+                    lines_json=lines_json,
+                    synced=True,
+                    source=groq.LYRICS_SOURCE,
+                    ai_generated=True,
+                    instrumental=False,
+                )
             )
-        )
-    else:
-        row.whisper_lines_json = lines_json
-        row.whisper_source = groq.LYRICS_SOURCE
-    db.commit()
+        else:
+            row.whisper_lines_json = lines_json
+            row.whisper_source = groq.LYRICS_SOURCE
+        db.commit()
     return {
         "lines": lines,
         "synced": bool(lines),
@@ -472,7 +503,7 @@ def lyrics(
     # Database access and providers are synchronous. FastAPI runs this entire
     # handler in its worker pool so a slow DB read/commit cannot block other
     # requests on the event loop.
-    if deezer_id is not None and not deezer_id.isdigit():
+    if deezer_id is not None and not storage.is_track_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
 
     # variant=ai: the client explicitly wants the Whisper transcription (e.g.
@@ -488,6 +519,40 @@ def lyrics(
             return _words_variant(deezer_id, db, user_id=user.id)
         return _ai_variant(deezer_id, db, user_id=user.id)
 
+    user_id = user.id
+    release_connection(db)
+    return _provider_loads.run(
+        (db.get_bind(), deezer_id, artist, title, album, duration_sec),
+        lambda: _load_primary(artist, title, deezer_id, album, duration_sec, user_id, db),
+    )
+
+
+def _primary_response(row: StoredLyrics, stored_lines: list[dict]) -> dict:
+    response: dict = {
+        "lines": stored_lines,
+        "synced": row.synced,
+        "instrumental": bool(row.instrumental),
+        "source": row.source,
+        "ai_generated": row.ai_generated,
+        "cached": True,
+    }
+    if _is_karaoke_source(row.source):
+        alignment = _embedded_word_alignment(stored_lines)
+        if alignment is not None:
+            response["word_alignment"] = alignment
+    elif (
+        _takes_word_timings(row)
+        and _has_current_transcription(row)
+        and (whisper_lines := _cached_lines(row, whisper=True)) is not None
+    ):
+        response.update(_with_word_timings(row, whisper_lines))
+    return response
+
+
+def _load_primary(
+    artist: str, title: str, deezer_id: str | None, album: str | None,
+    duration_sec: int | None, user_id: int, db: Session,
+) -> dict:
     # Served from permanent storage if we've fetched this track before.
     if deezer_id:
         row = db.get(StoredLyrics, deezer_id)
@@ -496,37 +561,9 @@ def lyrics(
             and not _cached_lyrics_need_word_refresh(row)
             and (stored_lines := _cached_lines(row)) is not None
         ):
-            if _is_karaoke_source(row.source):
-                response: dict = {
-                    "lines": stored_lines,
-                    "synced": row.synced,
-                    "instrumental": bool(row.instrumental),
-                    "source": row.source,
-                    "ai_generated": row.ai_generated,
-                    "cached": True,
-                }
-                alignment = _embedded_word_alignment(stored_lines)
-                if alignment is not None:
-                    response["word_alignment"] = alignment
-                return response
-            if (
-                _takes_word_timings(row)
-                and _has_current_transcription(row)
-                and (whisper_lines := _cached_lines(row, whisper=True)) is not None
-            ):
-                return {
-                    **_with_word_timings(row, whisper_lines),
-                    "cached": True,
-                }
-            return {
-                "lines": stored_lines,
-                "synced": row.synced,
-                "instrumental": bool(row.instrumental),
-                "source": row.source,
-                "ai_generated": row.ai_generated,
-                "cached": True,
-            }
+            return _primary_response(row, stored_lines)
 
+    release_connection(db)
     if album is not None or duration_sec is not None:
         result = _fetch(artist, title, album=album, duration_sec=duration_sec)
     else:
@@ -539,28 +576,28 @@ def lyrics(
         and not result.get("instrumental")
         and groq.configured()
     ):
-        lines = _transcribe_or_fail(deezer_id, user_id=user.id)
-        result = {
-            "lines": lines,
-            "synced": bool(lines),
-            "instrumental": False,
-            "source": groq.LYRICS_SOURCE,
-            "ai_generated": True,
-        }
+        return {**_ai_variant(deezer_id, db, user_id=user_id), "instrumental": False}
 
     # Only an explicit provider flag establishes that a track is instrumental.
     if deezer_id and _should_persist_lyrics(result):
-        db.merge(
-            StoredLyrics(
-                deezer_id=deezer_id,
-                lines_json=json.dumps(result["lines"] or [], ensure_ascii=False),
-                synced=bool(result.get("synced")),
-                source=str(result.get("source") or "unknown"),
-                ai_generated=bool(result.get("ai_generated")),
-                instrumental=bool(result.get("instrumental")),
-            )
-        )
-        db.commit()
+        with lyrics_write_lock(deezer_id):
+            current = db.get(StoredLyrics, deezer_id, populate_existing=True)
+            if current is None:
+                current = StoredLyrics(deezer_id=deezer_id)
+                db.add(current)
+            elif current.ai_generated and _cached_lines(current) is not None:
+                # The AI request finished first. Keep its result as the
+                # separately selectable transcription next to the provider.
+                current.whisper_lines_json = current.lines_json
+                current.whisper_source = current.source
+            elif (stored := _cached_lines(current)) is not None:
+                return _primary_response(current, stored)
+            current.lines_json = json.dumps(result["lines"] or [], ensure_ascii=False)
+            current.synced = bool(result["synced"])
+            current.source = result["source"]
+            current.ai_generated = False
+            current.instrumental = bool(result["instrumental"])
+            db.commit()
     return result
 
 
@@ -641,7 +678,19 @@ def lyrics_translation_endpoint(
     timestamps. Cached per track, language and variant, and redone when the
     stored source lines change.
     """
-    row = db.get(StoredLyrics, deezer_id)
+    if not storage.is_track_id(deezer_id):
+        raise HTTPException(status_code=400, detail="deezer_id must be numeric")
+    release_connection(db)
+    return _translations.run(
+        (db.get_bind(), deezer_id, lang, variant),
+        lambda: _load_translation(deezer_id, lang, variant, db),
+    )
+
+
+def _load_translation(
+    deezer_id: str, lang: TranslationLanguage, variant: LyricsVariant, db: Session,
+) -> LyricsTranslationResponse:
+    row = db.get(StoredLyrics, deezer_id, populate_existing=True)
     if row is None:
         raise HTTPException(
             status_code=404,
@@ -678,6 +727,7 @@ def lyrics_translation_endpoint(
             detail="Lyrics translation unavailable: Groq is not configured "
             "(GROQ_API_KEY missing).",
         )
+    release_connection(db)
     try:
         result = lyrics_translation.translate_lines(texts, lang)
     except lyrics_translation.GroqTranslationError as exc:
@@ -690,21 +740,27 @@ def lyrics_translation_endpoint(
             detail=f"Groq lyrics translation failed: {exc}",
         ) from exc
 
-    entry = db.merge(
-        StoredLyricsTranslation(
-            deezer_id=deezer_id,
-            language=lang,
-            variant=variant,
-            source_hash=fingerprint,
-            source_language=result.source_language,
-            already_in_target=result.already_in_target,
-            lines_json=None
-            if result.lines is None
-            else json.dumps(result.lines, ensure_ascii=False),
-            model=result.model,
+    with lyrics_write_lock(deezer_id):
+        # Karaoke may have upgraded the lines while the translation ran.
+        # Don't publish a response indexed against obsolete source text.
+        row = db.get(StoredLyrics, deezer_id, populate_existing=True)
+        if row is None or row.instrumental or _stored_source_lines(row, variant) != source_lines:
+            raise HTTPException(status_code=409, detail="Der Songtext hat sich inzwischen geändert.")
+        entry = db.merge(
+            StoredLyricsTranslation(
+                deezer_id=deezer_id,
+                language=lang,
+                variant=variant,
+                source_hash=fingerprint,
+                source_language=result.source_language,
+                already_in_target=result.already_in_target,
+                lines_json=None
+                if result.lines is None
+                else json.dumps(result.lines, ensure_ascii=False),
+                model=result.model,
+            )
         )
-    )
-    db.commit()
+        db.commit()
     return _translation_response(
         deezer_id=deezer_id,
         lang=lang,

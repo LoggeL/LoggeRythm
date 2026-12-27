@@ -58,6 +58,7 @@ from ...schemas.karaoke import (
 )
 from ...schemas.track import ArtistRef, Track, load_artists
 from .. import storage
+from ..concurrency import lyrics_write_lock
 from . import KARAOKE_VERSION, bus
 
 logger = logging.getLogger(__name__)
@@ -890,7 +891,7 @@ def _upgrade_stored_lyrics(track_id: str, lyrics: KaraokeLyricsData) -> None:
     lines_json = json.dumps(serialized, ensure_ascii=False)
     source = _normalize_lyrics_source(lyrics.source, ai_generated=lyrics.ai_generated)
 
-    with SessionLocal() as db:
+    with lyrics_write_lock(track_id), SessionLocal() as db:
         row = db.get(StoredLyrics, track_id)
         if not lyrics.ai_generated:
             if row is None:

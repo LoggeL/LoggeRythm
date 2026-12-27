@@ -37,6 +37,7 @@ from ..config import STORAGE_RETENTION_DAYS
 from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack, TrackRequest
 from ..db.session import SessionLocal
 from . import audio_analysis, deezer
+from .concurrency import TrackLocks
 from .loudness import gain_db_for_lufs
 from .singleflight_cache import SingleFlightTtlCache
 
@@ -78,8 +79,7 @@ VALID_REQUEST_SOURCES = frozenset(
 # bytes=0- when starting playback; deduplicate cache-hit stream logs in this window.
 _STREAM_HIT_DEDUP_SEC = 30
 
-_locks_guard = threading.Lock()
-_locks: dict[str, threading.Lock] = {}
+_lock_for = TrackLocks()
 
 _preload_lock = threading.Lock()
 _preload_inflight: set[str] = set()
@@ -514,15 +514,6 @@ def reconcile() -> int:
                 created += 1
         db.commit()
     return created
-
-
-def _lock_for(deezer_id: str) -> threading.Lock:
-    with _locks_guard:
-        lock = _locks.get(deezer_id)
-        if lock is None:
-            lock = threading.Lock()
-            _locks[deezer_id] = lock
-        return lock
 
 
 def lock_for(deezer_id: str) -> threading.Lock:
