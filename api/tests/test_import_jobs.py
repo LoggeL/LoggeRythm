@@ -332,6 +332,23 @@ class ImportJobTests(unittest.TestCase):
             finally:
                 engine.dispose()
 
+    def test_import_cannot_outlive_its_original_account(self):
+        for reused in (False, True):
+            with self.subTest(id_reused=reused), self.Session() as db:
+                if not reused:
+                    self.db.delete(self.other)
+                    self.db.commit()
+                else:
+                    db.add(User(id=self.other.id, email="new@example.test", password_hash="x"))
+                    db.commit()
+                with self.assertRaises(HTTPException) as ctx:
+                    resolve_router.start_import_job(
+                        resolve_router.ImportJobCreate(url=LINK), user=self.other, db=db
+                    )
+                self.assertEqual(ctx.exception.status_code, 409)
+                self.assertEqual(self.submitted, [])
+                self.assertIsNone(db.scalar(select(ImportJob)))
+
     def test_failed_dispatch_finishes_the_job_and_releases_capacity(self) -> None:
         with (
             patch.object(import_jobs._executor, "submit", side_effect=RuntimeError("pool stopped")),

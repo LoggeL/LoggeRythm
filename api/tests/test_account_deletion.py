@@ -1,4 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import tempfile
+import threading
 import unittest
 import uuid
 from unittest.mock import patch
@@ -7,7 +11,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from support import memory_engine
+from support import file_engine, memory_engine
 from app.db.models import (
     DiagnosticEvent,
     FollowedArtist,
@@ -262,6 +266,34 @@ class AccountDeletionTests(unittest.TestCase):
         self.assertIsNone(self.db.get(User, departing.id))
         self.assertIsNotNone(self.db.get(User, surviving.id))
         self.assertTrue(self.db.get(User, surviving.id).is_admin)
+
+    def test_simultaneous_departures_keep_one_admin(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        engine = file_engine(Path(directory, "admins.db"))
+        self.addCleanup(engine.dispose)
+        with Session(engine) as db:
+            db.add_all([
+                User(id=i, email=f"a{i}@example.test", is_admin=True, is_approved=True,
+                     password_hash="x") for i in [1, 2]
+            ])
+            db.commit()
+        ready = threading.Barrier(2)
+
+        def leave(account):
+            with Session(engine) as db:
+                user = db.get(User, account)
+                ready.wait(timeout=4)
+                try:
+                    profile.delete_me(response=Response(), user=user, db=db)
+                    return 204
+                except HTTPException as exc:
+                    return exc.status_code
+
+        with patch.object(profile, "_remove_avatar_files"), ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(leave, [1, 2]))
+        self.assertEqual(sorted(results), [204, 400])
+        with Session(engine) as db:
+            self.assertEqual(db.scalar(select(func.count()).select_from(User).where(User.is_admin)), 1)
 
     def test_collaborator_deletion_unlinks_tracks_and_removes_membership(self) -> None:
         owner = self.add_user("owner@example.test")

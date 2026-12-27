@@ -22,6 +22,7 @@ from ..auth import (
     verify_password,
 )
 from ..config import STORAGE_DIR
+from ..db.accounts import lock_account
 from ..db.models import (
     FollowedArtist,
     HiddenRecommendation,
@@ -49,7 +50,7 @@ from ..db.models import (
     UserPlaybackState,
     WrappedSnapshot,
 )
-from ..db.session import get_db
+from ..db.session import begin_sqlite_write, get_db
 from ..email_identity import find_user_by_email, normalize_email
 from ..schemas.auth import UserOut
 from ..schemas.playlist import PlaylistSummary
@@ -206,8 +207,9 @@ def set_avatar(
     db: Session = Depends(get_db),
 ) -> UserOut:
     with stage_image_upload(file, _AVATARS_DIR) as image:
+        user = _lock_account(db, user)
         user.avatar_url = f"/api/users/{user.id}/avatar?v={image.version}"
-        db.flush()  # serialize replacement with other writes to this account
+        db.flush()
         with image.install(str(user.id)):
             db.commit()
     db.refresh(user)
@@ -274,6 +276,13 @@ def update_me(
     return _user_out(user)
 
 
+def _lock_account(db: Session, user: User) -> User:
+    current = lock_account(db, user)
+    if current is None:
+        raise HTTPException(status_code=409, detail="Das Konto hat sich inzwischen geändert.")
+    return current
+
+
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 def delete_me(
     response: Response,
@@ -287,10 +296,13 @@ def delete_me(
     are cleaned up explicitly so no orphaned rows survive.
     """
     if user.is_admin:
-        other_admin = db.scalar(
-            select(User).where(User.is_admin.is_(True), User.id != user.id)
-        )
-        if other_admin is None:
+        # Two simultaneous departures must not each count the other admin.
+        # Acquire the rows in a consistent order before locking one account.
+        begin_sqlite_write(db)
+        admins = db.scalars(
+            select(User.id).where(User.is_admin.is_(True)).order_by(User.id).with_for_update()
+        ).all()
+        if not any(other != user.id for other in admins):
             raise HTTPException(
                 status_code=400,
                 detail="Der letzte Admin kann sein Konto nicht löschen.",
@@ -305,12 +317,10 @@ def purge_user_account(db: Session, user: User) -> None:
     from . import home as home_router
     from . import party as party_router
 
+    # Lock before reading dependent rows so concurrent uploads cannot outlive
+    # their owner, even if they started while the account still existed.
+    user = _lock_account(db, user)
     user_id = user.id
-    # Lock the user row before deleting dependent rows, so a diagnostics upload
-    # in flight either commits first (and its rows are deleted below) or waits
-    # and then finds the account gone (no-op on SQLite, see
-    # diagnostics_service.lock_user_consents).
-    diagnostics_service.lock_user_consents(db, user_id)
     owned_playlists = list(
         db.scalars(select(Playlist).where(Playlist.user_id == user_id)).all()
     )
@@ -454,6 +464,7 @@ def update_settings(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PlaybackSettings:
+    user = _lock_account(db, user)
     activity_changed = False
     privacy = body.privacy
     share = body.share_listening_activity

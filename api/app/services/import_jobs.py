@@ -30,6 +30,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import SPOTIFY_IMPORT_JOB_LIMIT
+from ..db.accounts import lock_account
 from ..db.models import ImportJob, Playlist, PlaylistCollaborator, PlaylistTrack, User
 from ..db.session import SessionLocal
 from ..schemas.track import Track, dump_artists
@@ -174,6 +175,10 @@ def start(
             422,
             "target_playlist_id und create_playlist_name können nicht kombiniert werden.",
         )
+    # Serialize validation, counting and insertion with other imports and
+    # account deletion. A new account can have the same SQLite row ID.
+    if lock_account(db, user) is None:
+        raise InvalidImportTarget(409, "Das Konto hat sich inzwischen geändert.")
     if target_playlist_id is not None:
         pl = db.get(Playlist, target_playlist_id)
         if pl is None:
@@ -183,10 +188,6 @@ def start(
                 403, "Keine Berechtigung zum Bearbeiten der Ziel-Playlist."
             )
 
-    # Serialize the count and insertion per owner. FOR UPDATE locks the
-    # owner on Postgres. On SQLite the DELETE takes the writer lock even
-    # if there is no history to prune.
-    db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
     _prune_finished(db, user.id)
     active = db.scalar(
         select(func.count())

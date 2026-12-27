@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
@@ -71,6 +72,47 @@ class PrivateSessionTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
+
+    def test_device_can_end_a_session_started_after_it_loaded_the_account(self):
+        with self.SessionFactory() as db:
+            stale = db.get(User, self.bob.id)
+            self.assertIsNone(stale.private_session_until)
+            self._set_private(True)
+            state = profile.update_settings(
+                profile.PlaybackSettingsUpdate(private_session=False), user=stale, db=db
+            )
+            self.assertIsNone(state.private_session_until)
+            self.assertFalse(private_session.private_session_active(stale))
+        self._post_play()
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_two_devices_start_one_interval_and_can_end_it(self):
+        with self.SessionFactory() as db:
+            stale = db.get(User, self.bob.id)
+            self._set_private(True)
+            profile.update_settings(
+                profile.PlaybackSettingsUpdate(private_session=True), user=stale, db=db
+            )
+            self.assertEqual(db.scalar(select(func.count()).select_from(PrivateSessionInterval)), 1)
+        self._set_private(False)
+        self._post_play()
+        self.assertEqual(self._bob_play_count(), 1)
+
+    def test_settings_change_aborts_if_the_account_was_replaced(self):
+        with self.SessionFactory() as db:
+            stale = db.get(User, self.bob.id)
+            with self.SessionFactory.begin() as other:
+                other.delete(other.get(User, stale.id))
+                other.flush()
+                other.add(User(id=stale.id, email="replacement@example.test", password_hash="x"))
+            with self.assertRaises(HTTPException) as ctx:
+                profile.update_settings(
+                    profile.PlaybackSettingsUpdate(private_session=True), user=stale, db=db
+                )
+            self.assertEqual(ctx.exception.status_code, 409)
+        with self.SessionFactory() as db:
+            self.assertIsNone(db.get(User, self.bob.id).private_session_until)
+            self.assertIsNone(db.scalar(select(PrivateSessionInterval)))
 
     def _post_play(self, played_at: datetime | None = None) -> None:
         params = {} if played_at is None else {"played_at": played_at.isoformat()}

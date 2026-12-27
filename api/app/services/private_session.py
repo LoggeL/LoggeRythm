@@ -104,10 +104,9 @@ def start_private_session(db: Session, user: User, now: datetime | None = None) 
     """
     current = _naive_utc(now) if now is not None else _utc_now_naive()
     until = current + PRIVATE_SESSION_DURATION
-    if user.private_session_until is not None:
-        # Materializes a pre-interval session before its expiry is overwritten.
-        previous = _current_interval(db, user)
-    if private_session_active(user, current):
+    # Materialize a pre-interval session before its expiry is overwritten.
+    previous = _current_interval(db, user) if user.private_session_until is not None else None
+    if previous is not None and private_session_active(user, current):
         previous.ended_at = until
     else:
         db.add(PrivateSessionInterval(user_id=user.id, started_at=current, ended_at=until))
