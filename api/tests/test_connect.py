@@ -3,11 +3,13 @@ transfer playback, remote commands, capability enforcement, heartbeat & cleanup.
 """
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import time
 import unittest
+from datetime import timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
@@ -18,6 +20,9 @@ from app.auth import create_token
 from app.db.models import User
 from app.main import app
 from app.routers import connect as connect_router
+from app.schemas.connect import (
+    CommandMessage, ConnectPlaybackState, PlaybackStateMessage, RegisterMessage, TransferMessage,
+)
 from app.services import connect_hub
 
 
@@ -775,10 +780,6 @@ class ConnectModeTests(unittest.TestCase):
             self.assertEqual(closed_code, 4408)
 
     def test_drop_during_register_welcome_does_not_leak_ghost_device(self) -> None:
-        import asyncio
-
-        from app.schemas.connect import RegisterMessage
-
         class _DroppingSocket:
             async def send_json(self, _payload: dict) -> None:
                 raise WebSocketDisconnect(code=1006)
@@ -796,11 +797,147 @@ class ConnectModeTests(unittest.TestCase):
         self.assertEqual(state.devices, [])
         self.assertIsNone(state.active_device_id)
 
+    def test_new_playback_wins_during_rest_and_websocket_handoff(self) -> None:
+        async def scenario(rest: bool):
+            hub = connect_hub.ConnectHub()
+            source = await hub.register(
+                self.alice.id, AsyncMock(),
+                RegisterMessage.model_validate(_register_payload(
+                    "device-a", "Source", playback={
+                        "queue": [_sample_track("101")], "current_index": 0, "is_playing": True,
+                    },
+                )),
+            )
+            target = await hub.register(
+                self.alice.id, AsyncMock(),
+                RegisterMessage.model_validate(_register_payload("device-b", "Destination")),
+            )
+            frames = []
+            activated = asyncio.Event()
+            resume = asyncio.Event()
+
+            async def send(conn, payload):
+                frames.append((conn.device_id, payload))
+                if payload["type"] == "activate":
+                    activated.set()
+                    await asyncio.wait_for(resume.wait(), 3)
+
+            with (
+                patch.object(connect_hub, "send_json", side_effect=send),
+                patch.object(connect_hub, "_preload_transfer_tracks") as preload,
+            ):
+                if rest:
+                    request = hub.dispatch_rest_transfer(self.alice.id, target.device_id)
+                else:
+                    request = hub.handle_transfer(source, TransferMessage(
+                        type="transfer", target_device_id=target.device_id, request_id="move",
+                    ))
+                task = asyncio.create_task(request)
+                try:
+                    await asyncio.wait_for(activated.wait(), 3)
+                    with self.assertRaises(connect_hub.ConnectRestError) as busy:
+                        await hub.dispatch_rest_transfer(self.alice.id, target.device_id)
+                    self.assertEqual((busy.exception.status_code, busy.exception.code),
+                                     (409, "transfer_in_progress"))
+                    await hub.handle_playback_state(source, PlaybackStateMessage.model_validate({
+                        "type": "playback_state",
+                        "state": {"queue": [_sample_track("202")], "current_index": 0,
+                                  "is_playing": False, "position_sec": 12.5},
+                    }))
+                finally:
+                    resume.set()
+                if rest:
+                    with self.assertRaises(connect_hub.ConnectRestError) as rejected:
+                        await task
+                    self.assertEqual(rejected.exception.status_code, 409)
+                else:
+                    await task
+                    report = [p for device, p in frames if device == "device-a" and p["type"] == "error"]
+                    self.assertEqual([(p["code"], p["request_id"]) for p in report],
+                                     [("playback_changed", "move")])
+                state = hub.get_state(self.alice.id)
+                self.assertEqual(state.active_device_id, source.device_id)
+                self.assertEqual(state.playback.queue[0].id, "202")
+                self.assertFalse(state.playback.is_playing)
+                self.assertEqual([device for device, p in frames if p["type"] == "deactivated"],
+                                 [target.device_id])
+                preload.assert_not_called()
+                await hub.dispatch_rest_transfer(self.alice.id, target.device_id)
+                self.assertEqual(hub.get_state(self.alice.id).active_device_id, target.device_id)
+                preload.assert_called_once()
+
+        for rest in (False, True):
+            with self.subTest(rest=rest):
+                asyncio.run(scenario(rest))
+
+    def test_cancelled_transfer_releases_the_room(self) -> None:
+        async def scenario():
+            hub = connect_hub.ConnectHub()
+            source = await hub.register(
+                self.alice.id, AsyncMock(),
+                RegisterMessage.model_validate(_register_payload("a", "Source", take_active=True)),
+            )
+            target = await hub.register(
+                self.alice.id, AsyncMock(),
+                RegisterMessage.model_validate(_register_payload("b", "Destination")),
+            )
+            sending = asyncio.Event()
+
+            async def block_send(conn, payload):
+                sending.set()
+                await asyncio.Event().wait()
+
+            with patch.object(connect_hub, "send_json", side_effect=block_send):
+                task = asyncio.create_task(hub.dispatch_rest_transfer(self.alice.id, target.device_id))
+                await asyncio.wait_for(sending.wait(), 3)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            self.assertEqual(hub.get_state(self.alice.id).active_device_id, source.device_id)
+            with patch.object(connect_hub, "_preload_transfer_tracks"):
+                await hub.dispatch_rest_transfer(self.alice.id, target.device_id)
+            self.assertEqual(hub.get_state(self.alice.id).active_device_id, target.device_id)
+
+        asyncio.run(scenario())
+
+    def test_late_database_write_cannot_rewind_persisted_playback(self):
+        created = self.alice.created_at.replace(tzinfo=timezone.utc)
+        for second, position in ((30, 60), (40, 90), (35, 75)):
+            playback = ConnectPlaybackState.model_validate({
+                "queue": [_sample_track()], "current_index": 0, "position_sec": position,
+                "updated_at": (created + timedelta(seconds=second)).isoformat(),
+            })
+            connect_hub._persist_playback_state(
+                self.alice.id, playback, session_factory=self.session_factory
+            )
+        stored = connect_hub._load_persisted_playback_state(
+            self.alice.id, session_factory=self.session_factory
+        )
+        self.assertEqual(stored.position_sec, 90)
+
+    def test_delayed_playback_does_not_restore_queue_of_deleted_user(self):
+        playback = ConnectPlaybackState.model_validate({
+            "queue": [_sample_track()], "current_index": 0, "position_sec": 20,
+            "updated_at": connect_hub._utcnow_iso(),
+        })
+        with self.session_factory() as db:
+            db.delete(db.get(User, self.alice.id))
+            db.commit()
+        for reused in (False, True):
+            with self.subTest(id_reused=reused):
+                if reused:
+                    with self.session_factory() as db:
+                        db.add(User(id=self.alice.id, email="new@example.test",
+                                    password_hash="x", display_name="New"))
+                        db.commit()
+                connect_hub._persist_playback_state(
+                    self.alice.id, playback, session_factory=self.session_factory
+                )
+                self.assertIsNone(connect_hub._load_persisted_playback_state(
+                    self.alice.id, session_factory=self.session_factory
+                ))
+
     def test_failed_transfer_delivery_leaves_active_device_intact_and_reports_error(self) -> None:
-        import asyncio
-
-        from app.schemas.connect import RegisterMessage, TransferMessage
-
         class _RecordingSocket:
             def __init__(self, *, fail_on_type: str | None = None) -> None:
                 self.sent: list[dict] = []
@@ -925,10 +1062,6 @@ class ConnectModeTests(unittest.TestCase):
                 self.assertEqual(replaced.exception.code, 4409)
 
     def test_internal_error_in_command_validation_propagates_loudly(self) -> None:
-        import asyncio
-
-        from app.schemas.connect import CommandMessage, RegisterMessage
-
         class _DummySocket:
             async def send_json(self, _payload: dict) -> None:
                 return None

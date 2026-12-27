@@ -1,6 +1,7 @@
 """Atomic inserts for keyed snapshots shared by multiple clients."""
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from .session import Base
 
@@ -12,6 +13,7 @@ def upsert(
     *,
     key: tuple[str, ...],
     update: tuple[str, ...],
+    where: ColumnElement[bool] | None = None,
 ) -> None:
     """Insert once. On that exact unique conflict refresh only named fields.
 
@@ -27,7 +29,7 @@ def upsert(
         raise RuntimeError(f"Kein Upsert für Datenbank-Dialekt {dialect!r}.")
     if update:
         statement = statement.on_conflict_do_update(
-            index_elements=key, set_={column: values[column] for column in update}
+            index_elements=key, set_={column: values[column] for column in update}, where=where
         )
     else:
         statement = statement.on_conflict_do_nothing(index_elements=key)

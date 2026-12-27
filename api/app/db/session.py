@@ -3,7 +3,7 @@ import sqlite3
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import Connection, Engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from ..config import DATABASE_URL
@@ -114,6 +114,20 @@ def release_connection(db: Session) -> None:
     db.commit()
 
 
+def _sqlite_in_transaction(connection: Connection) -> bool:
+    driver = connection.connection.driver_connection
+    if not isinstance(driver, sqlite3.Connection):
+        raise RuntimeError("Expected an open sqlite3 connection")
+    return driver.in_transaction
+
+
+def begin_sqlite_write(db: Session) -> None:
+    """Protect a read-before-write check where SQLite ignores FOR UPDATE."""
+    connection = db.connection()
+    if connection.dialect.name == "sqlite" and not _sqlite_in_transaction(connection):
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def begin_read_snapshot(db: Session) -> None:
     """Let all following reads of this session see one state of the database.
 
@@ -124,7 +138,7 @@ def begin_read_snapshot(db: Session) -> None:
     connection = db.connection()
     if connection.dialect.name != "sqlite":
         raise RuntimeError(f"No read snapshot implemented for {connection.dialect.name}")
-    if connection.connection.driver_connection.in_transaction:
+    if _sqlite_in_transaction(connection):
         raise RuntimeError("Cannot start a read snapshot inside an open transaction")
     connection.exec_driver_sql("BEGIN")
 

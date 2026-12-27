@@ -26,10 +26,13 @@ from typing import Any
 
 from fastapi import WebSocket
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db.models import UserPlaybackState
-from ..db.session import SessionLocal
+from ..db.models import User, UserPlaybackState
+from ..db.session import SessionLocal, begin_sqlite_write
+from ..db.upsert import upsert
+from ..identifiers import is_deezer_id
 from ..schemas.connect import (
     CommandAckMessage,
     CommandAction,
@@ -158,33 +161,38 @@ def _persist_playback_state(
         ensure_ascii=False,
     )
     origins_payload = json.dumps(list(playback.origins), ensure_ascii=False)
-    now = _utcnow()
+    # Worker threads can finish out of order. Use the time the hub accepted
+    # this state, never the time the DB thread happened to run.
+    if playback.updated_at is None:
+        raise ValueError("Cannot persist a Connect state without a server timestamp")
+    observed = _parse_iso(playback.updated_at).replace(tzinfo=None)
+    values = {
+        "queue_json": queue_payload,
+        "origins_json": origins_payload,
+        "queue_context": playback.queue_context,
+        "current_index": playback.current_index,
+        "position_sec": float(playback.position_sec),
+        "duration_sec": float(playback.duration_sec),
+        "shuffle": bool(playback.shuffle),
+        "repeat": playback.repeat,
+        "updated_at": observed,
+    }
     with factory() as db:
-        row = db.get(UserPlaybackState, user_id)
-        if row is None:
-            row = UserPlaybackState(
-                user_id=user_id,
-                queue_json=queue_payload,
-                origins_json=origins_payload,
-                queue_context=playback.queue_context,
-                current_index=playback.current_index,
-                position_sec=float(playback.position_sec),
-                duration_sec=float(playback.duration_sec),
-                shuffle=bool(playback.shuffle),
-                repeat=playback.repeat,
-                updated_at=now,
-            )
-            db.add(row)
-        else:
-            row.queue_json = queue_payload
-            row.origins_json = origins_payload
-            row.queue_context = playback.queue_context
-            row.current_index = playback.current_index
-            row.position_sec = float(playback.position_sec)
-            row.duration_sec = float(playback.duration_sec)
-            row.shuffle = bool(playback.shuffle)
-            row.repeat = playback.repeat
-            row.updated_at = now
+        # A queued write can outlive both the socket and the account.
+        # Serialize the owner check with deletion. SQLite can reuse IDs
+        # and ignores FOR UPDATE, so acquire its write lock first.
+        begin_sqlite_write(db)
+        owner = db.scalar(
+            select(User.id).where(User.id == user_id, User.created_at <= observed).with_for_update()
+        )
+        if owner is None:
+            logger.info("Discarding obsolete Connect write after account removal")
+            return
+        upsert(
+            db, UserPlaybackState, {"user_id": user_id, **values},
+            key=("user_id",), update=tuple(values),
+            where=UserPlaybackState.updated_at < observed,
+        )
         db.commit()
 
 
@@ -243,7 +251,7 @@ def _preload_transfer_tracks(user_id: int, playback: ConnectPlaybackState) -> No
     for idx in (playback.current_index, playback.current_index + 1):
         if 0 <= idx < len(playback.queue):
             tid = str(playback.queue[idx].id or "").strip()
-            if tid.isdigit():
+            if is_deezer_id(tid):
                 ids.append(tid)
     if ids:
         storage.schedule_preload(ids, user_id=user_id, source="preload")
@@ -289,6 +297,7 @@ class _UserRoom:
     playback: ConnectPlaybackState = field(default_factory=ConnectPlaybackState)
     pending_commands: dict[str, _PendingCommand] = field(default_factory=dict)
     last_persisted_mono: float = 0.0
+    transfer_in_progress: bool = False
 
     def snapshot(self) -> ConnectStateOut:
         return ConnectStateOut(
@@ -923,127 +932,16 @@ class ConnectHub:
         *,
         session_factory: Callable[[], Session] | None = None,
     ) -> None:
-        now = _utcnow()
-        now_iso = now.isoformat()
-
-        # Phase 1: validate and prepare the activate frame without mutating room
-        # state or deactivating the current active device yet.
-        with self._lock:
-            room = self._rooms.get(conn.user_id)
-            if room is None or room.devices.get(conn.device_id) is not conn:
-                return
-            target = room.devices.get(msg.target_device_id)
-            if target is None:
-                err = error_frame(
-                    "device_not_found",
-                    f"Connected device {msg.target_device_id!r} not found",
-                    msg.request_id,
-                )
-                activate_payload = None
-            elif not target.capabilities.can_play_audio:
-                err = error_frame(
-                    "device_cannot_play",
-                    f"Device {target.name!r} cannot play audio",
-                    msg.request_id,
-                )
-                activate_payload = None
-            else:
-                err = None
-                pos = room.interpolated_position(now)
-                has_track = 0 <= room.playback.current_index < len(room.playback.queue)
-                if msg.play is not None:
-                    next_is_playing = bool(msg.play and has_track)
-                else:
-                    next_is_playing = bool(room.playback.is_playing and has_track)
-                projected_playback = room.playback.model_copy(
-                    deep=True,
-                    update={
-                        "position_sec": pos,
-                        "is_playing": next_is_playing,
-                        "volume": target.volume,
-                        "muted": target.muted,
-                        "updated_at": now_iso,
-                    },
-                )
-                activate_payload = {
-                    "type": "activate",
-                    "from_device_id": room.active_device_id,
-                    "playback": projected_playback.model_dump(mode="json"),
-                }
-
-        if err is not None:
-            await send_json(conn, err)
-            return
-
-        assert target is not None and activate_payload is not None
         try:
-            await send_json(target, activate_payload)
-        except Exception as exc:  # noqa: BLE001 — fail loud without mutating active state
-            await send_json(
-                conn,
-                error_frame(
-                    "device_unreachable",
-                    f"Could not deliver transfer to device {target.name!r}: {exc}",
-                    msg.request_id,
-                ),
+            await self._transfer(
+                conn.user_id, msg.target_device_id, msg.play, session_factory, requester=conn
             )
-            return
-
-        # Phase 2: target accepted the activate frame; commit active device swap
-        # only if target is still the live connection for its device_id.
-        deactivated_target: DeviceConnection | None = None
-        deactivated_payload: dict[str, Any] | None = None
-        commit_err: dict[str, Any] | None = None
-        state_payload: dict[str, Any] | None = None
-        recipients: list[DeviceConnection] = []
-
-        with self._lock:
-            room = self._rooms.get(conn.user_id)
-            if room is None:
-                return
-            if room.devices.get(target.device_id) is not target:
-                commit_err = error_frame(
-                    "device_unreachable",
-                    f"Device {target.name!r} disconnected or reconnected during transfer",
-                    msg.request_id,
-                )
-            else:
-                old_active_id = room.active_device_id
-                if old_active_id and old_active_id != target.device_id:
-                    old_conn = room.devices.get(old_active_id)
-                    if old_conn is not None:
-                        deactivated_target = old_conn
-                        deactivated_payload = {
-                            "type": "deactivated",
-                            "new_active_device_id": target.device_id,
-                            "reason": "transferred",
-                        }
-                room.active_device_id = target.device_id
-                room.playback = projected_playback
-                room.revision += 1
-                room.last_persisted_mono = time.monotonic()
-                state_payload = {
-                    "type": "state",
-                    "state": room.snapshot().model_dump(mode="json"),
-                }
-                recipients = list(room.devices.values())
-
-        if commit_err is not None:
-            await send_json(conn, commit_err)
-            return
-        if session_factory is not None:
-            await asyncio.to_thread(
-                _persist_playback_state,
-                conn.user_id,
-                projected_playback,
-                session_factory=session_factory,
-            )
-        _preload_transfer_tracks(conn.user_id, projected_playback)
-        if deactivated_target is not None and deactivated_payload is not None:
-            await _send_broadcast([deactivated_target], deactivated_payload)
-        if state_payload is not None:
-            await _send_broadcast(recipients, state_payload)
-        social_bus.notify()
+        except ConnectRestError as exc:
+            with self._lock:
+                room = self._rooms.get(conn.user_id)
+                if room is None or room.devices.get(conn.device_id) is not conn:
+                    return  # the requesting socket has already gone away
+            await send_json(conn, error_frame(exc.code, exc.detail, msg.request_id))
 
     async def dispatch_rest_transfer(
         self,
@@ -1054,96 +952,124 @@ class ConnectHub:
         session_factory: Callable[[], Session] | None = None,
     ) -> ConnectStateOut:
         """Stateless REST transfer between the user's connected devices."""
-        now = _utcnow()
-        now_iso = now.isoformat()
+        return await self._transfer(user_id, target_device_id, play, session_factory)
+
+    async def _transfer(
+        self,
+        user_id: int,
+        target_device_id: str,
+        play: bool | None,
+        session_factory: Callable[[], Session] | None,
+        *,
+        requester: DeviceConnection | None = None,
+    ) -> ConnectStateOut:
+        """Deliver first, then claim the target only if the source is still current."""
         with self._lock:
             room = self._rooms.get(user_id)
             if room is None or target_device_id not in room.devices:
                 raise ConnectRestError(
-                    404,
-                    "device_not_found",
-                    f"Connected device {target_device_id!r} not found",
+                    404, "device_not_found", f"Connected device {target_device_id!r} not found",
                 )
+            if requester and room.devices.get(requester.device_id) is not requester:
+                raise ConnectRestError(409, "device_unreachable", "Requesting device disconnected")
             target = room.devices[target_device_id]
             if not target.capabilities.can_play_audio:
                 raise ConnectRestError(
-                    400,
-                    "device_cannot_play",
-                    f"Device {target.name!r} cannot play audio",
+                    400, "device_cannot_play", f"Device {target.name!r} cannot play audio",
                 )
-            pos = room.interpolated_position(now)
-            has_track = 0 <= room.playback.current_index < len(room.playback.queue)
-            next_is_playing = (
-                bool(play and has_track)
-                if play is not None
-                else bool(room.playback.is_playing and has_track)
-            )
-            projected_playback = room.playback.model_copy(
+            if room.transfer_in_progress:
+                raise ConnectRestError(409, "transfer_in_progress", "Ein Gerätewechsel läuft bereits.")
+
+            now = _utcnow()
+            original = room.playback
+            active_id = room.active_device_id
+            source = room.devices.get(active_id) if active_id else None
+            has_track = 0 <= original.current_index < len(original.queue)
+            projected = original.model_copy(
                 deep=True,
                 update={
-                    "position_sec": pos,
-                    "is_playing": next_is_playing,
+                    "position_sec": room.interpolated_position(now),
+                    "is_playing": has_track and (original.is_playing if play is None else play),
                     "volume": target.volume,
                     "muted": target.muted,
-                    "updated_at": now_iso,
+                    "updated_at": now.isoformat(),
                 },
             )
-            activate_payload = {
-                "type": "activate",
-                "from_device_id": room.active_device_id,
-                "playback": projected_playback.model_dump(mode="json"),
-            }
+            room.transfer_in_progress = True
 
         try:
-            await send_json(target, activate_payload)
-        except Exception as exc:  # noqa: BLE001
-            raise ConnectRestError(
-                UPSTREAM_FAILURE_STATUS,
-                "device_unreachable",
-                f"Could not deliver transfer to device {target.name!r}: {exc}",
-            ) from exc
-
-        deactivated_target: DeviceConnection | None = None
-        deactivated_payload: dict[str, Any] | None = None
-        with self._lock:
-            room = self._rooms.get(user_id)
-            if room is None or room.devices.get(target.device_id) is not target:
+            try:
+                await send_json(target, {
+                    "type": "activate", "from_device_id": active_id,
+                    "playback": projected.model_dump(mode="json"),
+                })
+            except Exception as exc:
                 raise ConnectRestError(
-                    UPSTREAM_FAILURE_STATUS,
-                    "device_unreachable",
-                    f"Device {target.name!r} disconnected or reconnected during transfer",
-                )
-            old_active_id = room.active_device_id
-            if old_active_id and old_active_id != target.device_id:
-                old_conn = room.devices.get(old_active_id)
-                if old_conn is not None:
-                    deactivated_target = old_conn
-                    deactivated_payload = {
-                        "type": "deactivated",
-                        "new_active_device_id": target.device_id,
-                        "reason": "transferred",
-                    }
-            room.active_device_id = target.device_id
-            room.playback = projected_playback
-            room.revision += 1
-            room.last_persisted_mono = time.monotonic()
-            snapshot = room.snapshot()
-            state_payload = {"type": "state", "state": snapshot.model_dump(mode="json")}
-            recipients = list(room.devices.values())
+                    UPSTREAM_FAILURE_STATUS, "device_unreachable",
+                    f"Could not deliver transfer to device {target.name!r}: {exc}",
+                ) from exc
 
-        if session_factory is not None:
-            await asyncio.to_thread(
-                _persist_playback_state,
-                user_id,
-                projected_playback,
-                session_factory=session_factory,
-            )
-        _preload_transfer_tracks(user_id, projected_playback)
-        if deactivated_target is not None and deactivated_payload is not None:
-            await _send_broadcast([deactivated_target], deactivated_payload)
-        await _send_broadcast(recipients, state_payload)
-        social_bus.notify()
-        return snapshot
+            with self._lock:
+                if self._rooms.get(user_id) is not room or room.devices.get(target_device_id) is not target:
+                    raise ConnectRestError(
+                        UPSTREAM_FAILURE_STATUS, "device_unreachable",
+                        f"Device {target.name!r} disconnected or reconnected during transfer",
+                    )
+                # Playback changes replace the canonical object. An unrelated
+                # metadata update (e.g. renaming a third device) needn't abort.
+                changed = (
+                    room.playback is not original
+                    or room.active_device_id != active_id
+                    or (source is not None and room.devices.get(source.device_id) is not source)
+                    or (requester is not None and room.devices.get(requester.device_id) is not requester)
+                    or (target.volume, target.muted) != (projected.volume, projected.muted)
+                )
+                if not changed:
+                    room.active_device_id = target_device_id
+                    room.playback = projected
+                    room.revision += 1
+                    room.last_persisted_mono = time.monotonic()
+                snapshot = room.snapshot()
+                recipients = list(room.devices.values())
+
+            state = {"type": "state", "state": snapshot.model_dump(mode="json")}
+            if changed:
+                # The peer already received activate. Undo it before returning
+                # the conflict, without silencing the actual active device.
+                if snapshot.active_device_id and snapshot.active_device_id != target_device_id:
+                    correction = {
+                        "type": "deactivated", "reason": "claimed_by_other_device",
+                        "new_active_device_id": snapshot.active_device_id,
+                    }
+                else:
+                    correction = {
+                        "type": "activate", "from_device_id": snapshot.active_device_id,
+                        "playback": snapshot.playback.model_dump(mode="json"),
+                    }
+                await _send_broadcast([target], correction)
+                await _send_broadcast([target], state)
+                raise ConnectRestError(
+                    409, "playback_changed",
+                    "Die Wiedergabe hat sich geändert. Bitte versuche den Gerätewechsel erneut.",
+                )
+
+            if source is not None and source is not target:
+                await _send_broadcast([source], {
+                    "type": "deactivated", "new_active_device_id": target_device_id,
+                    "reason": "transferred",
+                })
+            await _send_broadcast(recipients, state)
+            social_bus.notify()
+            if session_factory is not None:
+                await asyncio.to_thread(
+                    _persist_playback_state, user_id, snapshot.playback,
+                    session_factory=session_factory,
+                )
+            _preload_transfer_tracks(user_id, snapshot.playback)
+            return snapshot
+        finally:
+            with self._lock:
+                room.transfer_in_progress = False
 
     async def dispatch_rest_command(
         self,
