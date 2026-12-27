@@ -449,6 +449,15 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         self.assertEqual(result.json(), {
             "cached": {"801": False, "802": True, "803": True}, "sizes": {"802": 7, "803": 4},
         })
+        tracks = self.tmp_path / "tracks"
+        (tracks / "803.mp3").write_bytes(b"fixture")
+        (tracks / "804.mp3").mkdir()
+        (tracks / "805.mp3").touch()
+        (tracks / "806.mp3.part").write_bytes(b"partial")
+        (tracks / "bad.mp3").write_bytes(b"invalid")
+        inventory = self.client.get("/api/cached-tracks", headers=self.headers)
+        self.assertEqual(inventory.status_code, 200, inventory.text)
+        self.assertEqual(inventory.json(), {"ids": ["802", "803"]})
 
     def test_invalid_track_ids_never_reach_cache_or_preload(self) -> None:
         for tid in ("unknown", "²", "8" * 33, " "):

@@ -38,7 +38,7 @@ from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack, TrackReque
 from ..db.session import SessionLocal
 from ..identifiers import is_deezer_id
 from . import audio_analysis, deezer
-from .concurrency import TrackLocks
+from .concurrency import ActiveLoads, TrackLocks
 from .loudness import gain_db_for_lufs
 from .singleflight_cache import SingleFlightTtlCache
 
@@ -481,23 +481,37 @@ def _deezer_id_from_audio_filename(fname: str) -> str | None:
     return stem if is_deezer_id(stem) else None
 
 
+_inventory_scans = ActiveLoads[dict[str, float]]()
+
+
+def _inventory() -> dict[str, float]:
+    """Newest mtime of each track with a nonempty, published variant."""
+    directory = _storage_dir()
+
+    def scan() -> dict[str, float]:
+        mtimes: dict[str, float] = {}
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                tid = _deezer_id_from_audio_filename(entry.name)
+                if tid is None:
+                    continue
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    # A concurrent eviction won the race with this scan.
+                    continue
+                if stat.S_ISREG(info.st_mode) and info.st_size > 0:
+                    if tid not in mtimes or info.st_mtime > mtimes[tid]:
+                        mtimes[tid] = info.st_mtime
+        return mtimes
+
+    return _inventory_scans.run(directory, scan)
+
+
 def reconcile() -> int:
-    """Ensure every stored audio track (.mp3/.saver.mp3/.flac) has a DB row.
-
-    One-time backfill for files materialized before DB tracking existed.
-    """
+    """Backfill DB rows for tracks materialized before DB tracking existed."""
     created = 0
-    d = _storage_dir()
-    by_id_mtime: dict[str, float] = {}
-    for fname in os.listdir(d):
-        did = _deezer_id_from_audio_filename(fname)
-        if did is None:
-            continue
-        mtime_ts = os.path.getmtime(os.path.join(d, fname))
-        prev = by_id_mtime.get(did)
-        if prev is None or mtime_ts > prev:
-            by_id_mtime[did] = mtime_ts
-
+    by_id_mtime = _inventory()
     with SessionLocal() as db:
         existing = {r.deezer_id for r in db.query(StoredTrack.deezer_id).all()}
         for did, mtime_ts in by_id_mtime.items():
@@ -544,13 +558,8 @@ def is_ready(deezer_id: str, quality: str | None = None) -> bool:
 
 
 def cached_ids() -> list[str]:
-    """All track ids currently stored on the server (ready to stream without
-    re-fetching from Deezer)."""
-    with SessionLocal() as db:
-        rows = db.query(StoredTrack.deezer_id).filter(
-            StoredTrack.status == "ready"
-        ).all()
-        return [r[0] for r in rows]
+    """Use actual files, just like /tracks/cached-check and playback."""
+    return sorted(_inventory())
 
 
 def get_meta(deezer_id: str) -> dict | None:

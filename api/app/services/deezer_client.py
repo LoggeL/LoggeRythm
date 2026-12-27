@@ -19,7 +19,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta
 from http import cookiejar
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 from urllib.parse import quote_plus
 
 import requests
@@ -872,7 +872,7 @@ def album_record_type(album_id: str) -> str:
 _CDN_COVER = re.compile(r"https://(?:[a-z0-9-]+\.)+dzcdn\.net/images/cover/[a-zA-Z0-9]+/[a-zA-Z0-9._-]+")
 
 
-def is_cdn_cover(address: object) -> bool:
+def is_cdn_cover(address: object) -> TypeGuard[str]:
     return isinstance(address, str) and _CDN_COVER.fullmatch(address) is not None
 
 
