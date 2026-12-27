@@ -86,7 +86,7 @@ from ..services.track_identity import (
     resolve_record_types_for_groups,
     same_recording,
 )
-from ..uploads import remove_uploads, stage_image_upload
+from ..uploads import preserve_uploads, remove_uploads, stage_image_upload
 from .download_templates import resolve_patterns
 from .errors import to_http
 from ..http_failure import UPSTREAM_FAILURE_STATUS
@@ -1824,8 +1824,9 @@ def delete_playlist(
     db.delete(pl)
     db.flush()
     # Before the commit, so a failure means the playlist is still there.
-    _remove_cover_files(playlist_id)
-    db.commit()
+    with preserve_uploads(_COVERS_DIR, str(playlist_id)):
+        _remove_cover_files(playlist_id)
+        db.commit()
     playlist_bus.publish_deleted(playlist_id, next_rev)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -47,6 +47,25 @@ def _looks_like_image(header: bytes, ext: str) -> bool:
     return False
 
 
+@contextmanager
+def preserve_uploads(directory: str, stem: str) -> Iterator[None]:
+    """Keep the original files until the caller's DB transaction commits."""
+    with ExitStack() as cleanup, ExitStack() as restore:
+        backup_dir = None
+        for current in Path(directory).glob(f"{glob.escape(stem)}.*"):
+            if not current.is_file():
+                continue  # remove_uploads reports any non-file in its error list
+            if backup_dir is None:
+                backup_dir = Path(cleanup.enter_context(
+                    tempfile.TemporaryDirectory(prefix=".undo-", dir=directory)
+                ))
+            backup = backup_dir / current.name
+            shutil.copy2(current, backup)
+            restore.callback(os.replace, backup, current)
+        yield
+        restore.pop_all()
+
+
 @dataclass(frozen=True)
 class StagedImage:
     path: Path
@@ -57,12 +76,7 @@ class StagedImage:
         """Install under the caller's DB write lock. Restore on failed commit."""
         directory = self.path.parent.parent
         target = directory / f"{stem}{self.path.suffix}"
-        with ExitStack() as rollback:
-            for current in directory.glob(f"{glob.escape(stem)}.*"):
-                if current.is_file():
-                    backup = self.path.parent / current.name
-                    shutil.copy2(current, backup)
-                    rollback.callback(os.replace, backup, current)
+        with preserve_uploads(str(directory), stem), ExitStack() as rollback:
             if not target.exists():
                 rollback.callback(target.unlink, missing_ok=True)
             os.replace(self.path, target)

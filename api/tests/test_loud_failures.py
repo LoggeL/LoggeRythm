@@ -199,6 +199,7 @@ class ImageCleanupTests(unittest.TestCase):
 
     def test_playlist_survives_when_its_cover_cannot_be_deleted(self) -> None:
         playlist_id = self.lists[0].id
+        original_files = self.covers_left()
         (self.covers / f"{playlist_id}.png").mkdir()
         with (
             patch.object(playlists.playlist_bus, "publish_deleted") as published,
@@ -207,10 +208,32 @@ class ImageCleanupTests(unittest.TestCase):
             playlists.delete_playlist(playlist_id, user=self.user, db=self.db)
         self.db.rollback()
         self.assertIsNotNone(self.db.get(Playlist, playlist_id))
+        self.assertEqual(self.covers_left(), sorted([*original_files, f"{playlist_id}.png"]))
         published.assert_not_called()
+
+    def test_commit_failure_restores_images_for_playlist_and_account(self) -> None:
+        user_id, playlist_id = self.user.id, self.lists[0].id
+        avatar = self.avatars / f"{user_id}.png"
+        avatar.write_bytes(b"avatar")
+        original_files = self.covers_left()
+        for action in ("playlist", "account"):
+            with self.subTest(action=action):
+                with (
+                    patch.object(self.db, "commit", side_effect=RuntimeError("commit failed")),
+                    self.assertRaisesRegex(RuntimeError, "commit failed"),
+                ):
+                    if action == "playlist":
+                        playlists.delete_playlist(playlist_id, user=self.user, db=self.db)
+                    else:
+                        profile.purge_user_account(self.db, self.user)
+                self.db.rollback()
+                self.assertEqual(self.covers_left(), original_files)
+                self.assertEqual(avatar.read_bytes(), b"avatar")
+                self.assertEqual([p.read_bytes() for p in self.covers.iterdir()], [b"image"] * 2)
 
     def test_account_survives_when_one_of_its_images_cannot_be_deleted(self) -> None:
         user_id = self.user.id
+        original_files = self.covers_left()
         # A directory cannot be removed like a file.
         (self.avatars / f"{user_id}.png").mkdir()
         (self.avatars / f"{user_id}.jpg").write_bytes(b"image")
@@ -219,8 +242,9 @@ class ImageCleanupTests(unittest.TestCase):
             profile.delete_me(response=response, user=self.user, db=self.db)
         self.db.rollback()
         self.assertIn(f"{user_id}.png", str(raised.exception.exceptions[0]))
-        self.assertEqual([path.name for path in self.avatars.iterdir()], [f"{user_id}.png"])
-        self.assertEqual(self.covers_left(), [])
+        self.assertEqual(sorted(path.name for path in self.avatars.iterdir()),
+                         [f"{user_id}.jpg", f"{user_id}.png"])
+        self.assertEqual(self.covers_left(), original_files)
         self.assertIsNotNone(self.db.get(User, user_id))
         self.assertNotIn("set-cookie", response.headers)
 
@@ -228,6 +252,8 @@ class ImageCleanupTests(unittest.TestCase):
         (self.avatars / f"{user_id}.png").rmdir()
         profile.delete_me(response=response, user=self.user, db=self.db)
         self.assertIsNone(self.db.get(User, user_id))
+        self.assertEqual(self.covers_left(), [])
+        self.assertEqual(list(self.avatars.iterdir()), [])
         self.assertIn("Max-Age=0", response.headers["set-cookie"])
 
 

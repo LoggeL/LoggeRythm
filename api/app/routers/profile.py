@@ -1,6 +1,7 @@
 """User profile: avatar upload/serving and public profile pages."""
 import glob
 import os
+from contextlib import ExitStack
 from datetime import datetime
 from typing import Literal
 
@@ -59,7 +60,7 @@ from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services import private_session as private_session_service
 from ..services import prompt_mix as prompt_mix_service
-from ..uploads import remove_uploads, stage_image_upload
+from ..uploads import preserve_uploads, remove_uploads, stage_image_upload
 from .playlists import build_playlist_summaries
 
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -403,20 +404,23 @@ def purge_user_account(db: Session, user: User) -> None:
     # Before the commit: if an image cannot be deleted, the error must mean
     # "account still there, try again", not a half-deleted account whose image
     # the next user with this id would inherit.
-    failures: list[RuntimeError] = []
-    for remove, owner_id in (
-        *((_remove_playlist_cover_files, pid) for pid, _rev in playlist_revs),
-        (_remove_avatar_files, user_id),
-    ):
-        try:
-            remove(owner_id)
-        except RuntimeError as exc:
-            failures.append(exc)
-    if failures:
-        raise ExceptionGroup(
-            f"Account {user_id} was not deleted: its images could not be removed", failures
-        )
-    db.commit()
+    covers = os.path.join(STORAGE_DIR, "covers")
+    failures: list[Exception] = []
+    with ExitStack() as images:
+        for directory, remove, owner_id in (
+            *((covers, _remove_playlist_cover_files, pid) for pid, _rev in playlist_revs),
+            (_AVATARS_DIR, _remove_avatar_files, user_id),
+        ):
+            try:
+                images.enter_context(preserve_uploads(directory, str(owner_id)))
+                remove(owner_id)
+            except (OSError, RuntimeError) as exc:
+                failures.append(exc)
+        if failures:
+            raise ExceptionGroup(
+                f"Account {user_id} was not deleted: its images could not be removed", failures
+            )
+        db.commit()
 
     # Evict live in-memory state after commit so no zombie WS/SSE state lingers.
     connect_hub.hub.evict_user(user_id)
