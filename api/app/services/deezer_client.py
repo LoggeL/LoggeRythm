@@ -17,11 +17,13 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 from http import cookiejar
+from time import monotonic
 from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import ReadTimeoutError
 
 from ..config import DEEZER_ARL, DEEZER_PUBLIC_API, DEEZER_QUALITY
 from . import deezer, deezer_settings
@@ -47,6 +49,14 @@ class AuthExpired(DeezerClientError):
 
 class TrackUnavailable(DeezerClientError):
     """The requested track/resource was not found (Deezer 404)."""
+
+
+class SearchTimeout(DeezerClientError):
+    """The public catalog missed the interactive search deadline."""
+
+
+class SearchConnectionError(DeezerClientError):
+    """The connection to the public search endpoint failed."""
 
 
 class DecryptFailed(DeezerClientError):
@@ -416,6 +426,10 @@ def track_public(deezer_id: str) -> dict:
 
 # --- public Deezer API browse (no auth) -----------------------------------
 _PUBLIC_HTTP_TIMEOUT = (3.05, 8.0)
+_PUBLIC_POOL_LIFETIME_SEC = 300
+# Requests uses separate connect / read timeouts. A listener is waiting on
+# search, unlike bulk enrichment. Never repeat a stalled interactive read.
+_SEARCH_HTTP_TIMEOUT = (2.0, 4.0)
 _INTERACTIVE_SEARCH_RETRIES = 1
 _INTERACTIVE_MAX_WAIT_SEC = 1.5
 _BULK_DEFAULT_RETRIES = 3
@@ -433,6 +447,29 @@ class _RejectAllCookies(cookiejar.DefaultCookiePolicy):
         return False
 
 
+class _PublicCatalogAdapter(HTTPAdapter):
+    """Keep short bursts fast without reusing stale Deezer connections."""
+
+    def __init__(self) -> None:
+        super().__init__(pool_connections=16, pool_maxsize=32)
+        self._pool_lock = threading.Lock()
+        self._renew_at = monotonic() + _PUBLIC_POOL_LIFETIME_SEC
+
+    def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
+        # After long idle periods seemingly open sockets can all time out in
+        # parallel. Cap the age of the entire pool: even a busy pool can have
+        # old idle sockets left over from an earlier burst. Only pool lookup
+        # is serialized. Network I/O runs after this method returns.
+        with self._pool_lock:
+            now = monotonic()
+            if now >= self._renew_at:
+                # HTTPAdapter clears direct and proxy pools. urllib3 lets
+                # in-flight requests finish on the previous connections.
+                super().close()
+                self._renew_at = now + _PUBLIC_POOL_LIFETIME_SEC
+            return super().get_connection_with_tls_context(request, verify, proxies, cert)
+
+
 def _build_public_session() -> requests.Session:
     """Pooled keep-alive session dedicated to unauthenticated public Deezer reads."""
     sess = requests.Session()
@@ -443,7 +480,7 @@ def _build_public_session() -> requests.Session:
             "User-Agent": deezer.USER_AGENT,
         }
     )
-    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+    adapter = _PublicCatalogAdapter()
     sess.mount("https://", adapter)
     sess.mount("http://", adapter)
     return sess
@@ -484,7 +521,7 @@ def _public_get(
     Deezer now and then leaves a request unanswered while the next one succeeds
     at once. These calls only read, so a connection error, a timeout or a 5xx is
     asked once more; a second miss fails loud. An interactive search is not
-    asked again after a read timeout: someone has already waited the whole 8 s.
+    asked again after a read timeout.
     """
     transport_retry_left = True
     retries_left = (
@@ -508,7 +545,7 @@ def _public_get(
         try:
             resp = _public_session.get(
                 f"{DEEZER_PUBLIC_API}{path}",
-                timeout=_PUBLIC_HTTP_TIMEOUT,
+                timeout=_SEARCH_HTTP_TIMEOUT if interactive else _PUBLIC_HTTP_TIMEOUT,
             )
         except requests.exceptions.RequestException as e:
             err_resp = getattr(e, "response", None)
@@ -524,14 +561,26 @@ def _public_get(
                     f"Public Deezer API rate limit reached (HTTP 429) for {path}",
                     retry_after_sec=delay,
                 ) from e
+            # Requests reports a stall before the headers as ReadTimeout,
+            # but a stall inside the body as ConnectionError(ReadTimeoutError).
+            # Both have already used the interactive read budget.
+            read_timeout = isinstance(e, requests.exceptions.ReadTimeout) or (
+                isinstance(e, requests.exceptions.ConnectionError)
+                and isinstance(next(iter(e.args), None), ReadTimeoutError)
+            )
             transient = isinstance(
                 e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
-            ) and not (interactive and isinstance(e, requests.exceptions.ReadTimeout))
+            ) and not (interactive and read_timeout)
             if transient and transport_retry_left:
                 transport_retry_left = False
                 logger.warning("Public Deezer API %s: %s; asking once more", path, type(e).__name__)
                 continue
-            raise DeezerClientError(f"Public Deezer API request failed: {e}") from e
+            message = f"Public Deezer API request failed: {e}"
+            if interactive and (read_timeout or isinstance(e, requests.exceptions.Timeout)):
+                raise SearchTimeout(message) from e
+            if interactive and isinstance(e, requests.exceptions.ConnectionError):
+                raise SearchConnectionError(message) from e
+            raise DeezerClientError(message) from e
 
         status_code = getattr(resp, "status_code", None)
         if isinstance(status_code, int) and status_code >= 500 and transport_retry_left:

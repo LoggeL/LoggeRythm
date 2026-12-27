@@ -314,6 +314,27 @@ class SearchCachingSingleflightAndBoundariesTests(unittest.TestCase):
         self.assertEqual(len(set(seen_sessions)), 1)
         self.assertEqual(len(dc._public_session.cookies), 0)
 
+    def test_public_pool_expires_even_when_one_search_connection_is_busy(self) -> None:
+        url = "https://api.deezer.com/search"
+        # Resolve real transport pools without opening a network connection.
+        with patch.object(dc, "monotonic", return_value=0) as clock, dc._build_public_session() as session:
+            adapter = session.get_adapter(url)
+
+            def lookup(kind: str):
+                req = requests.Request("GET", url + kind).prepare()
+                return adapter.get_connection_with_tls_context(req, verify=True)
+
+            initial = lookup("")
+            clock.return_value = 299
+            self.assertIs(lookup("/artist"), initial)
+            clock.return_value = 300
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                burst = list(executor.map(lookup, ("", "/artist", "/album", "/playlist")))
+            self.assertIsNot(burst[0], initial)
+            self.assertTrue(all(pool is burst[0] for pool in burst))
+            clock.return_value += 755
+            self.assertIsNot(lookup(""), burst[0])
+
 
 class PublicTransportRateLimitHttpTests(unittest.TestCase):
     @classmethod

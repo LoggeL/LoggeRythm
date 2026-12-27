@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from ..services import deezer_client as dc
 from ..services.deezer_rate_limit import DEFAULT_QUOTA_RETRY_AFTER_SEC
 from ..services.discovery import DiscoveryError
-from ..http_failure import UPSTREAM_FAILURE_STATUS
+from ..http_failure import UPSTREAM_FAILURE_STATUS, UpstreamFailure
 
 
 def _retry_after_seconds(exc: dc.RateLimited) -> int:
@@ -43,6 +43,14 @@ def to_http(exc: Exception) -> HTTPException:
             status_code=status,
             detail=f"Upstream error: {exc}",
             headers=headers,
+        )
+    if isinstance(exc, dc.SearchTimeout):
+        return UpstreamFailure(
+            "Deezer hat nicht rechtzeitig geantwortet.", log_detail=str(exc)
+        )
+    if isinstance(exc, dc.SearchConnectionError):
+        return UpstreamFailure(
+            "Deezer ist gerade nicht erreichbar.", log_detail=str(exc)
         )
     if isinstance(exc, dc.AuthExpired):
         return HTTPException(status_code=UPSTREAM_FAILURE_STATUS, detail="Deezer authentication expired")
