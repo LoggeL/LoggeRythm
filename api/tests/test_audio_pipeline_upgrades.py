@@ -433,6 +433,32 @@ class AudioPipelineUpgradeTests(unittest.TestCase):
         self.assertEqual(chk_body["cached"], {"101": True, "202": False})
         self.assertEqual(chk_body["sizes"], {"101": 4098})
 
+    def test_cached_check_reports_files_on_disk_even_when_the_index_is_stale(self) -> None:
+        with self.SessionFactory() as db:
+            for tid in ("801", "802"):
+                db.add(StoredTrack(deezer_id=tid, file_path=storage.path_for(tid), size_bytes=1234))
+            db.commit()
+        Path(storage.path_for("802")).write_bytes(b"fixture")
+        Path(storage.path_for_quality("803", "lossless")).touch()
+        Path(storage.path_for_quality("803", "saver")).write_bytes(b"test")
+        self.assertFalse(storage.is_ready("803", "lossless"))
+        self.assertEqual(storage.existing_audio_path("803"), storage.path_for_quality("803", "saver"))
+        result = self.client.post("/api/tracks/cached-check", headers=self.headers,
+                                  json={"ids": ["801", "802", "803", " 802 "]})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json(), {
+            "cached": {"801": False, "802": True, "803": True}, "sizes": {"802": 7, "803": 4},
+        })
+
+    def test_invalid_track_ids_never_reach_cache_or_preload(self) -> None:
+        for tid in ("unknown", "²", "8" * 33, " "):
+            with self.subTest(tid=tid), patch.object(storage, "schedule_preload") as schedule, patch.object(storage, "cached_size") as disk:
+                cached = self.client.post("/api/tracks/cached-check", json={"ids": ["17", tid]}, headers=self.headers)
+                preload = self.client.post("/api/tracks/preload", json={"track_ids": [tid]}, headers=self.headers)
+                self.assertEqual((cached.status_code, preload.status_code), (422, 422))
+                schedule.assert_not_called()
+                disk.assert_not_called()
+
     def test_real_ffmpeg_audio_analysis_endpoint_caching_db_backfill_and_503_when_missing(self) -> None:
         track_mp3 = self.tmp_path / "tracks" / "888.mp3"
         _generate_test_mp3(track_mp3)

@@ -10,19 +10,19 @@ import hashlib
 import os
 import re
 import subprocess
+from email.utils import formatdate
 from tempfile import TemporaryDirectory
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
-from ..db.models import StoredTrack, User
+from ..db.models import User
 from ..db.session import get_db, release_connection
 from ..schemas.track import Track, TrackAudioMeta
 from ..services import audio_analysis, deezer, storage
@@ -63,6 +63,15 @@ class CachedCheckResponse(BaseModel):
     sizes: dict[str, int] = Field(default_factory=dict)
 
 
+def _batch_track_ids(values: list[str]) -> list[str]:
+    ids = list(dict.fromkeys(value.strip() for value in values))
+    if not all(storage.is_track_id(tid) for tid in ids):
+        raise HTTPException(
+            status_code=422, detail="All track IDs must be numeric Deezer IDs (1-32 digits)."
+        )
+    return ids
+
+
 @router.get("/cached-tracks")
 async def cached_tracks(
     _user: User = Depends(get_current_user),
@@ -76,32 +85,17 @@ async def cached_tracks(
 def cached_check(
     body: CachedCheckRequest,
     _user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
 ) -> CachedCheckResponse:
     """Scoped check of whether specific Deezer track IDs are cached on the server."""
-    unique_ids = list(dict.fromkeys(tid.strip() for tid in body.ids if tid and tid.strip()))
-    if not unique_ids:
-        return CachedCheckResponse()
-    rows = db.execute(
-        select(StoredTrack.deezer_id, StoredTrack.size_bytes).where(
-            StoredTrack.deezer_id.in_(unique_ids),
-            StoredTrack.status == "ready",
-        )
-    ).all()
-    by_id = {r.deezer_id: max(int(r.size_bytes or 0), 0) for r in rows}
-    cached: dict[str, bool] = {}
+    # A DB row can outlive a file, or still describe another quality tier.
+    # For this bounded list report the actual best available file and size.
+    unique_ids = _batch_track_ids(body.ids)
     sizes: dict[str, int] = {}
     for tid in unique_ids:
-        ready = tid in by_id or storage.is_ready(tid)
-        cached[tid] = ready
-        if ready:
-            if tid in by_id and by_id[tid] > 0:
-                sizes[tid] = by_id[tid]
-            else:
-                disk = storage.existing_audio_path(tid)
-                if disk is not None:
-                    sizes[tid] = os.path.getsize(disk)
-    return CachedCheckResponse(cached=cached, sizes=sizes)
+        size = storage.cached_size(tid)
+        if size is not None:
+            sizes[tid] = size
+    return CachedCheckResponse(cached={tid: tid in sizes for tid in unique_ids}, sizes=sizes)
 
 
 @router.post("/tracks/preload", response_model=BatchPreloadResponse)
@@ -110,21 +104,15 @@ def preload_tracks_batch(
     user: User = Depends(get_current_user),
 ) -> BatchPreloadResponse:
     """Queue up to 50 tracks for background server-side materialization."""
-    invalid = [tid for tid in body.track_ids if not tid.strip().isdigit()]
-    if invalid:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"All track_ids must be numeric Deezer IDs; got invalid: {invalid[:5]!r}",
-        )
     queued, already_cached = storage.schedule_preload(
-        body.track_ids,
+        _batch_track_ids(body.track_ids),
         user_id=user.id,
         source="preload",
     )
     return BatchPreloadResponse(queued=queued, already_cached=already_cached)
 
 
-_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
+_RANGE_RE = re.compile(r"bytes=([0-9]*)-([0-9]*)", re.IGNORECASE)
 _CHUNK = 64 * 1024
 
 
@@ -137,7 +125,7 @@ def _is_initial_stream_request(request: Request) -> bool:
     if not match:
         return False
     start_s = match.group(1)
-    return start_s != "" and int(start_s) == 0
+    return bool(start_s) and not start_s.strip("0")
 
 
 async def _materialize_track(
@@ -148,7 +136,7 @@ async def _materialize_track(
     record_cache_hit: bool = True,
     quality: str = "high",
 ) -> str:
-    if not deezer_id.isdigit():
+    if not storage.is_track_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     try:
         if source is None and quality == "high":
@@ -194,7 +182,7 @@ async def _open_stream(
     quality: str,
 ) -> "str | storage.StreamingTrack":
     """The stored path, or a track still downloading (``storage.open_stream``)."""
-    if not deezer_id.isdigit():
+    if not storage.is_track_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     try:
         return await run_in_threadpool(
@@ -232,7 +220,7 @@ def _parse_range(range_header: str, size: int) -> tuple[int, int]:
         raise _unsatisfiable(size, "Invalid Range header")
 
     start_s, end_s = m.group(1), m.group(2)
-    if start_s == "" and end_s == "":
+    if not (start_s or end_s) or max(len(start_s), len(end_s)) > 20:
         raise _unsatisfiable(size, "Invalid Range header")
     if start_s == "":
         # suffix range: last N bytes
@@ -242,13 +230,10 @@ def _parse_range(range_header: str, size: int) -> tuple[int, int]:
         start = max(size - length, 0)
         end = size - 1
     else:
-        try:
-            start = int(start_s)
-            end = int(end_s) if end_s else size - 1
-        except ValueError as exc:
-            raise _unsatisfiable(size, "Invalid Range header") from exc
+        start = int(start_s)
+        end = int(end_s) if end_s else size - 1
 
-    if start > end or start >= size:
+    if start > end or start >= size or size <= 0:
         raise _unsatisfiable(size, "Requested Range Not Satisfiable")
     return start, min(end, size - 1)
 
@@ -273,16 +258,26 @@ def _range_response(
         "Content-Type": media_type,
         "Cache-Control": cache_control,
         "ETag": etag,
+        "Last-Modified": formatdate(st.st_mtime, usegmt=True),
         "X-Audio-Quality": quality,
     }
 
+    # Evaluate cache validators before Range. If-None-Match accepts weak
+    # comparison, but resuming a file requires a strong match (If-Range).
+    validators = request.headers.get("if-none-match", "").split(",")
+    if any(tag.strip().removeprefix("W/") in {"*", etag} for tag in validators):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     if range_header is None:
-        if_none_match = request.headers.get("if-none-match")
-        if if_none_match and etag in {tag.strip() for tag in if_none_match.split(",")}:
-            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-        return FileResponse(path, headers=headers, media_type=media_type)
+        return FileResponse(path, headers=headers, media_type=media_type, stat_result=st)
 
-    start, end = _parse_range(range_header, file_size)
+    if_range = request.headers.get("if-range")
+    if if_range is not None and if_range.strip() not in {etag, headers["Last-Modified"]}:
+        # Ignore the original range entirely, including a now impossible offset.
+        start, end, status_code = 0, file_size - 1, 200
+    else:
+        start, end = _parse_range(range_header, file_size)
+        status_code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
     length = end - start + 1
 
     def body():
@@ -296,13 +291,8 @@ def _range_response(
                 remaining -= len(chunk)
                 yield chunk
 
-    headers.update(
-        {
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(length),
-        }
-    )
-    return StreamingResponse(body(), status_code=206, headers=headers, media_type=media_type)
+    headers["Content-Length"] = str(length)
+    return StreamingResponse(body(), status_code=status_code, headers=headers, media_type=media_type)
 
 
 def _growing_response(
@@ -324,7 +314,8 @@ def _growing_response(
         "Cache-Control": _CACHE_CONTROL_DYNAMIC,
         "X-Audio-Quality": quality,
     }
-    if range_header is None:
+    # A growing transfer has no final validator to compare with If-Range.
+    if range_header is None or "if-range" in request.headers:
         start, end, status_code = 0, size - 1, 200
     else:
         start, end = _parse_range(range_header, size)
@@ -370,7 +361,7 @@ async def track_audio_meta(
     deezer_id: str,
     user: User = Depends(get_current_user),
 ) -> TrackAudioMeta:
-    if not deezer_id.isdigit():
+    if not storage.is_track_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     path = storage.existing_audio_path(deezer_id)
     if path is None:
@@ -466,7 +457,7 @@ async def download_track(
 ) -> FileResponse:
     """Download a single track as MP3 named by the user's download template,
     reusing a cached quality when available."""
-    if not deezer_id.isdigit():
+    if not storage.is_track_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
 
     def load_pattern() -> str:

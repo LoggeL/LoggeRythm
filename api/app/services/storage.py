@@ -25,6 +25,7 @@ import json
 import logging
 import math
 import os
+import stat
 import threading
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -221,25 +222,54 @@ def validate_quality(quality: str) -> str:
     return quality
 
 
+def is_track_id(value: object) -> bool:
+    """Track IDs used for storage and filenames fit the 32-character DB key."""
+    return isinstance(value, str) and 0 < len(value) <= 32 and value.isascii() and value.isdecimal()
+
+
+def _require_track_id(value: str) -> None:
+    if not is_track_id(value):
+        raise ValueError("A stored track needs a numeric Deezer ID (1-32 digits)")
+
+
 def path_for_quality(deezer_id: str, quality: str = "high") -> str:
     validate_quality(quality)
-    if quality == "high":
-        return path_for(deezer_id)
+    _require_track_id(deezer_id)
     if quality == "lossless":
         return os.path.join(_storage_dir(), f"{deezer_id}.flac")
-    return os.path.join(_storage_dir(), f"{deezer_id}.saver.mp3")
+    suffix = "saver.mp3" if quality == "saver" else "mp3"
+    return os.path.join(_storage_dir(), f"{deezer_id}.{suffix}")
+
+
+def _file_size(path: str) -> int | None:
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return info.st_size if stat.S_ISREG(info.st_mode) and info.st_size > 0 else None
+
+
+def _cached_files(deezer_id: str) -> Iterator[tuple[str, int]]:
+    for quality in VALID_QUALITIES:
+        path = path_for_quality(deezer_id, quality)
+        size = _file_size(path)
+        if size is not None:
+            yield path, size
+
+
+def cached_size(deezer_id: str) -> int | None:
+    """Size of the highest available quality, independent of the DB index."""
+    return next((size for _, size in _cached_files(deezer_id)), None)
 
 
 def existing_audio_paths(deezer_id: str) -> list[str]:
     """Every stored audio file of ``deezer_id``, best quality first."""
-    candidates = (path_for_quality(deezer_id, q) for q in ("lossless", "high", "saver"))
-    return [path for path in candidates if os.path.exists(path)]
+    return [path for path, _ in _cached_files(deezer_id)]
 
 
 def existing_audio_path(deezer_id: str) -> str | None:
     """Return any cached audio path on disk for ``deezer_id``, preferring best quality."""
-    paths = existing_audio_paths(deezer_id)
-    return paths[0] if paths else None
+    return next((path for path, _ in _cached_files(deezer_id)), None)
 
 
 def _upsert_record(
@@ -445,7 +475,7 @@ def _deezer_id_from_audio_filename(fname: str) -> str | None:
         stem = fname[:-5]
     else:
         return None
-    return stem if stem.isdigit() else None
+    return stem if is_track_id(stem) else None
 
 
 def reconcile() -> int:
@@ -505,16 +535,17 @@ def storage_dir() -> str:
 
 
 def path_for(deezer_id: str) -> str:
-    return os.path.join(_storage_dir(), f"{deezer_id}.mp3")
+    return path_for_quality(deezer_id)
 
 
 def meta_path_for(deezer_id: str) -> str:
+    _require_track_id(deezer_id)
     return os.path.join(_storage_dir(), f"{deezer_id}.json")
 
 
 def is_ready(deezer_id: str, quality: str | None = None) -> bool:
     if quality is not None:
-        return os.path.exists(path_for_quality(deezer_id, quality))
+        return _file_size(path_for_quality(deezer_id, quality)) is not None
     return existing_audio_path(deezer_id) is not None
 
 
@@ -824,12 +855,12 @@ def _stored_path(
     """The stored file with retention reset and the request recorded, or None
     on a cache miss."""
     final = path_for_quality(deezer_id, quality)
-    if not os.path.exists(final):
+    if _file_size(final) is None:
         return None
     with _lock_for(deezer_id):
         # Cleanup uses the same lock, so it cannot evict this track between the
         # existence check and the retention update.
-        if not os.path.exists(final):
+        if _file_size(final) is None:
             return None
         _touch_record(
             deezer_id,
@@ -1104,7 +1135,7 @@ def schedule_preload(
     to_submit: list[str] = []
     for raw_id in deezer_ids:
         tid = str(raw_id or "").strip()
-        if not tid or not tid.isdigit() or tid in seen:
+        if not is_track_id(tid) or tid in seen:
             continue
         seen.add(tid)
         if is_ready(tid, "high"):

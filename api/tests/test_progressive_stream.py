@@ -331,6 +331,38 @@ class StreamEndpointTests(StorageTestCase):
         )
         self.client = TestClient(app)
 
+    def test_seek_must_not_join_bytes_from_different_versions(self):
+        track_id = "941"
+        Path(storage.path_for(track_id)).write_bytes(TRACK)
+        url = f"/api/tracks/{track_id}/stream"
+        etag = self.client.get(url).headers["etag"]
+        for validator, expected in ((etag, 206), ('"old"', 200), ("W/" + etag, 200)):
+            with self.subTest(validator=validator):
+                result = self.client.get(url, headers={"Range": "bytes=3-9", "If-Range": validator})
+                self.assertEqual(result.status_code, expected)
+                self.assertEqual(result.content, TRACK[3:10] if expected == 206 else TRACK)
+                self.assertEqual("content-range" in result.headers, expected == 206)
+        for validator in ("*", "W/" + etag, '"other", ' + etag):
+            cached = self.client.get(url, headers={"Range": "bytes=1-2", "If-None-Match": validator})
+            self.assertEqual((cached.status_code, cached.content), (304, b""))
+
+    def test_unverifiable_resume_restarts_a_growing_response(self):
+        growing = SimpleNamespace(size=len(TRACK), media_type="audio/mpeg")
+        growing.iter_range = lambda start, end, size: iter((TRACK[start:end + 1],))
+        with patch.object(storage, "StreamingTrack", type(growing)), patch.object(storage, "open_stream", return_value=growing):
+            res = self.client.get("/api/tracks/943/stream", headers={"Range": "bytes=3-", "If-Range": '"previous"'})
+        self.assertEqual((res.status_code, res.content), (200, TRACK))
+        self.assertNotIn("content-range", res.headers)
+
+    def test_overlong_range_integers_are_rejected_as_416(self):
+        Path(storage.path_for("942")).write_bytes(TRACK)
+        large = "9" * 4600
+        for interval in (f"{large}-", f"0-{large}", f"-{large}"):
+            with self.subTest(start=interval[:2]):
+                r = self.client.get("/api/tracks/942/stream", headers={"Range": "bytes=" + interval})
+                self.assertEqual(r.status_code, 416)
+                self.assertEqual(r.headers["content-range"], f"bytes */{len(TRACK)}")
+
     def test_expired_account_blocks_only_cold_audio_and_keeps_stored_ranges_available(self):
         download = self.use_download(GatedDownload())
         download.release.set()
