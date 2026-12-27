@@ -1,12 +1,19 @@
 """Shared upload validation helpers."""
 from __future__ import annotations
 
-import contextlib
 import glob
 import os
+import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
+from PIL import Image
 
 MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024
 
@@ -40,39 +47,61 @@ def _looks_like_image(header: bytes, ext: str) -> bool:
     return False
 
 
-def save_image_upload(file: UploadFile, destination: str, ext: str) -> None:
-    """Stream an uploaded image to disk after size and magic-byte checks."""
-    os.makedirs(os.path.dirname(destination), exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".upload-", suffix=ext, dir=os.path.dirname(destination))
-    total = 0
-    header = b""
-    try:
-        with os.fdopen(fd, "wb") as out:
-            while True:
-                chunk = file.file.read(64 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_IMAGE_UPLOAD_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail="Bilddatei ist zu groß (maximal 5 MB).",
-                    )
-                if len(header) < 16:
-                    header = (header + chunk)[:16]
-                out.write(chunk)
-        if total == 0 or not _looks_like_image(header, ext):
-            raise HTTPException(
-                status_code=400,
-                detail="Bilddatei passt nicht zum angegebenen Format.",
-            )
-        os.replace(tmp_path, destination)
-    except Exception:
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(tmp_path)
-        raise
-    finally:
-        file.file.close()
+@dataclass(frozen=True)
+class StagedImage:
+    path: Path
+    version: str
+
+    @contextmanager
+    def install(self, stem: str) -> Iterator[None]:
+        """Install under the caller's DB write lock. Restore on failed commit."""
+        directory = self.path.parent.parent
+        target = directory / f"{stem}{self.path.suffix}"
+        with ExitStack() as rollback:
+            for current in directory.glob(f"{glob.escape(stem)}.*"):
+                if current.is_file():
+                    backup = self.path.parent / current.name
+                    shutil.copy2(current, backup)
+                    rollback.callback(os.replace, backup, current)
+            if not target.exists():
+                rollback.callback(target.unlink, missing_ok=True)
+            os.replace(self.path, target)
+            remove_uploads(str(directory), stem, keep_path=str(target))
+            yield
+            rollback.pop_all()
+
+
+@contextmanager
+def stage_image_upload(file: UploadFile, directory: str) -> Iterator[StagedImage]:
+    """Validate a private temporary copy before taking a DB write lock."""
+    with file.file as source:
+        ext = image_extension(file.content_type)
+        os.makedirs(directory, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".upload-", dir=directory) as tmp:
+            path = Path(tmp, "image" + ext)
+            total = 0
+            with path.open("wb") as out:
+                while chunk := source.read(64 * 1024):
+                    total += len(chunk)
+                    if total > MAX_IMAGE_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413, detail="Bilddatei ist zu groß (maximal 5 MB)."
+                        )
+                    out.write(chunk)
+            # Read separately so filesystem failures don't become invalid-upload
+            # errors. A matching prefix alone does not establish a valid image.
+            data = path.read_bytes()
+            fmt = {".jpg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".gif": "GIF"}[ext]
+            try:
+                with Image.open(BytesIO(data), formats=[fmt]) as image:
+                    image.verify()
+                with Image.open(BytesIO(data), formats=[fmt]) as image:
+                    image.load()
+            except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+                raise HTTPException(
+                    status_code=400, detail="Bilddatei ist beschädigt oder hat das falsche Format."
+                ) from exc
+            yield StagedImage(path=path, version=uuid4().hex)
 
 
 def remove_uploads(directory: str, stem: str, keep_path: str | None = None) -> None:

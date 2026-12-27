@@ -59,7 +59,7 @@ from ..services import library_pins as pin_service
 from ..services import playlist_folders as folder_service
 from ..services import private_session as private_session_service
 from ..services import prompt_mix as prompt_mix_service
-from ..uploads import image_extension, remove_uploads, save_image_upload
+from ..uploads import remove_uploads, stage_image_upload
 from .playlists import build_playlist_summaries
 
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -204,13 +204,11 @@ def set_avatar(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserOut:
-    ext = image_extension(file.content_type)
-    path = os.path.join(_AVATARS_DIR, f"{user.id}{ext}")
-    save_image_upload(file, path, ext)
-    _remove_avatar_files(user.id, keep_path=path)
-    # cache-bust via file mtime so the new image replaces the cached one
-    user.avatar_url = f"/api/users/{user.id}/avatar?v={int(os.path.getmtime(path))}"
-    db.commit()
+    with stage_image_upload(file, _AVATARS_DIR) as image:
+        user.avatar_url = f"/api/users/{user.id}/avatar?v={image.version}"
+        db.flush()  # serialize replacement with other writes to this account
+        with image.install(str(user.id)):
+            db.commit()
     db.refresh(user)
     return _user_out(user)
 
@@ -538,7 +536,7 @@ def _apply_diagnostics_privacy(
 
 @router.get("/users/{user_id}/avatar")
 def get_avatar(user_id: int) -> FileResponse:
-    for f in glob.glob(os.path.join(_AVATARS_DIR, f"{user_id}.*")):
+    for f in glob.glob(os.path.join(glob.escape(_AVATARS_DIR), f"{user_id}.*")):
         if os.path.isfile(f):
             return FileResponse(f)
     raise HTTPException(status_code=404, detail="Kein Avatar")

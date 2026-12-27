@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import Response, UploadFile
+from PIL import Image
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
@@ -189,9 +190,10 @@ class ImageCleanupTests(unittest.TestCase):
     def test_a_new_avatar_replaces_one_of_another_type(self) -> None:
         old = self.avatars / f"{self.user.id}.jpg"
         old.write_bytes(b"image")
-        png = UploadFile(
-            io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"\0" * 32), headers=Headers({"content-type": "image/png"})
-        )
+        data = io.BytesIO()
+        Image.new("RGB", (1, 1)).save(data, format="PNG")
+        data.seek(0)
+        png = UploadFile(data, headers=Headers({"content-type": "image/png"}))
         profile.set_avatar(png, user=self.user, db=self.db)
         self.assertEqual([path.name for path in self.avatars.iterdir()], [f"{self.user.id}.png"])
 

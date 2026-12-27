@@ -86,7 +86,7 @@ from ..services.track_identity import (
     resolve_record_types_for_groups,
     same_recording,
 )
-from ..uploads import image_extension, remove_uploads, save_image_upload
+from ..uploads import remove_uploads, stage_image_upload
 from .download_templates import resolve_patterns
 from .errors import to_http
 from ..http_failure import UPSTREAM_FAILURE_STATUS
@@ -129,14 +129,20 @@ def _snapshot_revision(pl: Playlist, expected_revision: int | None) -> int:
     return pl.revision
 
 
+def _claim_revision(
+    db: Session, pl: Playlist, *, expected_revision: int | None = None
+) -> int:
+    try:
+        return advance_revision(db, pl, expected_revision=expected_revision)
+    except PlaylistChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 def _commit_and_publish(
     db: Session, pl: Playlist, *, expected_revision: int | None = None
 ) -> int:
     playlist_id = pl.id
-    try:
-        revision = advance_revision(db, pl, expected_revision=expected_revision)
-    except PlaylistChanged as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    revision = _claim_revision(db, pl, expected_revision=expected_revision)
     db.commit()
     playlist_bus.publish(playlist_id, revision, event="updated")
     return revision
@@ -1832,13 +1838,12 @@ def set_cover(
     db: Session = Depends(get_db),
 ) -> PlaylistSummary:
     pl = _require_owner(db, playlist_id, user)
-    ext = image_extension(file.content_type)
-    path = os.path.join(_COVERS_DIR, f"{playlist_id}{ext}")
-    save_image_upload(file, path, ext)
-    _remove_cover_files(playlist_id, keep_path=path)
-    # cache-bust via file mtime so the new image replaces the cached one
-    pl.cover_url = f"/api/playlists/{playlist_id}/cover?v={int(os.path.getmtime(path))}"
-    _commit_and_publish(db, pl)
+    with stage_image_upload(file, _COVERS_DIR) as image:
+        revision = _claim_revision(db, pl)
+        pl.cover_url = f"/api/playlists/{playlist_id}/cover?v={image.version}"
+        with image.install(str(playlist_id)):
+            db.commit()
+    playlist_bus.publish(playlist_id, revision, event="updated")
     db.refresh(pl)
     return _summary_for(db, pl, viewer=user)
 
@@ -1851,7 +1856,7 @@ def get_cover(
 ) -> FileResponse:
     # Same visibility rule as get_playlist: owner, collaborator, or public.
     _load_access(db, playlist_id, user)
-    for f in glob.glob(os.path.join(_COVERS_DIR, f"{playlist_id}.*")):
+    for f in glob.glob(os.path.join(glob.escape(_COVERS_DIR), f"{playlist_id}.*")):
         if os.path.isfile(f):
             return FileResponse(f)
     raise HTTPException(status_code=404, detail="Kein Cover")
