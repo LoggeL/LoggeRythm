@@ -7,6 +7,7 @@ timestamps come from a Groq transcription, see ``services.lyrics_alignment``.
 import json
 import logging
 import re
+from typing import Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -104,8 +105,8 @@ def _lrclib_entry_to_result(item: dict) -> dict | None:
     return None
 
 
-def _lrclib_get(path: str, params: dict) -> object | None:
-    """JSON from lrclib, None for its 404 "no such track"; any failure raises.
+def _lrclib_entries(path: Literal["get", "search"], params: dict) -> list[dict] | None:
+    """Validated entries, None for lrclib's 404 "no such track"; any failure raises.
 
     A failure read as "no lyrics" would send the track to the AI transcription
     and store that guess for good.
@@ -126,13 +127,16 @@ def _lrclib_get(path: str, params: dict) -> object | None:
         if not isinstance(entries, list) or not all(
             isinstance(entry, dict)
             and ("syncedLyrics" in entry or "plainLyrics" in entry or entry.get("instrumental") is True)
+            and all(entry.get(key) is None or isinstance(entry[key], str)
+                    for key in ("syncedLyrics", "plainLyrics"))
+            and (entry.get("instrumental") is None or isinstance(entry["instrumental"], bool))
             for entry in entries
         ):
             raise HTTPException(
                 status_code=UPSTREAM_FAILURE_STATUS,
                 detail=f"Lyrics provider lrclib /api/{path} returned empty or malformed data.",
             )
-        return payload
+        return entries
     except (requests.exceptions.RequestException, ValueError) as exc:
         raise HTTPException(
             status_code=UPSTREAM_FAILURE_STATUS,
@@ -152,12 +156,14 @@ def _lrclib_lookup(
         params["album_name"] = album.strip()
     if duration_sec is not None and duration_sec > 0:
         params["duration"] = duration_sec
-    exact = _lrclib_get("get", params)
+    exact = _lrclib_entries("get", params)
     if exact is not None:
-        res = _lrclib_entry_to_result(exact)
+        res = _lrclib_entry_to_result(exact[0])
         if res is not None:
             return res
-    items = _lrclib_get("search", {"artist_name": artist, "track_name": title}) or []
+    items = _lrclib_entries("search", {"artist_name": artist, "track_name": title})
+    if items is None:
+        return None
     # Prefer synced lyrics across search results before falling back to
     # instrumental or plain lyrics.
     fallback_candidate: dict | None = None
@@ -625,8 +631,8 @@ def _stored_source_lines(row: StoredLyrics, variant: str) -> list[dict]:
 def _translation_response(
     *,
     deezer_id: str,
-    lang: str,
-    variant: str,
+    lang: TranslationLanguage,
+    variant: LyricsVariant,
     source_lines: list[dict],
     entry: StoredLyricsTranslation,
     cached: bool,

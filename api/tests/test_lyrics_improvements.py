@@ -161,12 +161,13 @@ class LyricsImprovementsTests(unittest.TestCase):
         self.assertEqual(result["source"], "lrclib-plain")
 
     def test_lrclib_empty_success_is_a_provider_failure_not_a_transcription_request(self) -> None:
-        for payload in (None, {}, []):
+        for payload in (None, {}, [], {"plainLyrics": ["invalid"]}, {"syncedLyrics": 5},
+                        {"instrumental": "yes", "plainLyrics": None}):
             provider = Mock(status_code=200)
             provider.json.return_value = payload
             with (
                 self.subTest(payload=payload),
-                patch.object(lyrics_router.requests, "get", return_value=provider),
+                patch.object(lyrics_router.requests, "get", return_value=provider) as fetch,
                 patch.object(lyrics_router.groq, "configured", return_value=True),
                 patch.object(lyrics_router, "_groq_transcription") as transcribe,
                 self.assertLogs("app", "ERROR"),
@@ -174,7 +175,22 @@ class LyricsImprovementsTests(unittest.TestCase):
                 response = self._lyrics("42")
                 self.assertEqual(response.status_code, 500)
                 self.assertIn("lrclib", response.json()["detail"])
+                fetch.assert_called_once()
                 transcribe.assert_not_called()
+
+    def test_bad_search_entries_do_not_trigger_transcription(self):
+        broken = Mock(status_code=200)
+        broken.json.return_value = [{"plainLyrics": {"error": "bad response"}}]
+        with (
+            patch.object(lyrics_router.requests, "get", side_effect=[Mock(status_code=404), broken]),
+            patch.object(lyrics_router.groq, "configured", return_value=True),
+            patch.object(lyrics_router, "_groq_transcription") as transcribe,
+            self.assertLogs("app", "ERROR"),
+        ):
+            response = self._lyrics("42")
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("lrclib", response.json()["detail"])
+            transcribe.assert_not_called()
 
     def test_lrclib_get_forwards_album_and_duration_params(self) -> None:
         get_resp = Mock(status_code=200)
