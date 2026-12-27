@@ -368,7 +368,7 @@ def system_status(
 
     invites_total = count(InviteCode)
     invites_used = db.scalar(
-        select(func.count()).select_from(InviteCode).where(InviteCode.used_by.isnot(None))
+        select(func.count()).select_from(InviteCode).where(~InviteCode.unused())
     ) or 0
 
     total_users = count(User)
@@ -454,16 +454,18 @@ def list_invites(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> list[InviteInfo]:
-    invites = db.scalars(
-        select(InviteCode).order_by(InviteCode.created_at.desc())
-    ).all()
+    invites = db.execute(
+        select(InviteCode, User.display_name)
+        .outerjoin(User, User.id == InviteCode.used_by)
+        .order_by(InviteCode.created_at.desc(), InviteCode.code)
+    )
     result: list[InviteInfo] = []
-    for inv in invites:
+    for inv, display_name in invites:
         used_by_name: str | None = None
         if inv.used_by is not None:
-            used_user = db.get(User, inv.used_by)
-            if used_user is not None:
-                used_by_name = used_user.display_name
+            used_by_name = (display_name or "").strip() or f"Konto #{inv.used_by}"
+        elif inv.used_at is not None:
+            used_by_name = "gelöschtem Konto"
         result.append(
             InviteInfo(
                 code=inv.code,

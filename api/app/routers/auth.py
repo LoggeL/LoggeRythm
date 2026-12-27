@@ -115,7 +115,7 @@ def create_account(
         # consume the same code.
         claimed = db.execute(
             update(InviteCode)
-            .where(InviteCode.code == invite.code, InviteCode.used_by.is_(None))
+            .where(InviteCode.code == invite.code, InviteCode.unused())
             .values(used_by=user.id, used_at=datetime.now(timezone.utc))
         )
         if claimed.rowcount != 1:
@@ -143,7 +143,7 @@ def check_signup(
     if not is_first and invite_code:
         invite = db.scalar(
             select(InviteCode).where(
-                InviteCode.code == invite_code, InviteCode.used_by.is_(None)
+                InviteCode.code == invite_code, InviteCode.unused()
             )
         )
         if invite is None:
@@ -447,7 +447,7 @@ def _resolve_or_create_google_user(
     if not is_first and invite_code:
         invite = db.scalar(
             select(InviteCode).where(
-                InviteCode.code == invite_code, InviteCode.used_by.is_(None)
+                InviteCode.code == invite_code, InviteCode.unused()
             )
         )
         if invite is None:
@@ -471,7 +471,7 @@ def _resolve_or_create_google_user(
     if invite is not None:
         claimed = db.execute(
             update(InviteCode)
-            .where(InviteCode.code == invite.code, InviteCode.used_by.is_(None))
+            .where(InviteCode.code == invite.code, InviteCode.unused())
             .values(used_by=user.id, used_at=datetime.now(timezone.utc))
         )
         if claimed.rowcount != 1:

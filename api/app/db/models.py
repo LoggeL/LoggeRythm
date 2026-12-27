@@ -409,6 +409,14 @@ class InviteCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    @classmethod
+    def unused(cls):
+        """SQL condition shared by signup, the atomic claim and admin totals.
+
+        Account deletion unlinks the recipient but never resets the claim.
+        """
+        return cls.used_by.is_(None) & cls.used_at.is_(None)
+
 
 class Play(Base):
     """A recorded play event, for personal listening statistics."""

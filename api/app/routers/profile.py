@@ -393,10 +393,12 @@ def purge_user_account(db: Session, user: User) -> None:
         .values(inviter_user_id=None)
     )
     db.execute(delete(InviteCode).where(InviteCode.created_by == user_id))
+    # Older invitations only recorded the user. Claims happen at signup,
+    # so preserve that time before removing the reference to the account.
     db.execute(
         update(InviteCode)
         .where(InviteCode.used_by == user_id)
-        .values(used_by=None)
+        .values(used_by=None, used_at=func.coalesce(InviteCode.used_at, user.created_at))
     )
     db.delete(user)
     db.flush()

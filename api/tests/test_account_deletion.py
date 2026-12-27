@@ -214,6 +214,7 @@ class AccountDeletionTests(unittest.TestCase):
         surviving_invite = self.db.get(InviteCode, used_invite_code)
         self.assertIsNotNone(surviving_invite)
         self.assertIsNone(surviving_invite.used_by)
+        self.assertIsNotNone(surviving_invite.used_at)
 
         remove_cover.assert_called_once_with(playlist_id)
         remove_avatar.assert_called_once_with(deleted_id)
