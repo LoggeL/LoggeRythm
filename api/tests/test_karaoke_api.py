@@ -336,6 +336,21 @@ class KaraokeApiTests(unittest.TestCase):
             time.sleep(0.02)
         self.fail(f"Timed out waiting for status in {wanted}; last={last}")
 
+    def test_unavailable_worker_never_announces_a_queued_song(self) -> None:
+        karaoke_service.shutdown()
+        with self.assertRaises(karaoke_service.KaraokePreparationError):
+            karaoke_service.prepare("12345", force=True)
+        karaoke_service.startup()
+        with (
+            mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("cannot start")),
+            mock.patch.object(karaoke_service.bus, "publish") as publish,
+            self.assertRaisesRegex(RuntimeError, "cannot start"),
+        ):
+            karaoke_service.prepare("12345", force=True)
+        publish.assert_not_called()
+        self.assertNotIn("12345", karaoke_service._queued_ids)
+        self.assertNotIn("12345", karaoke_service._jobs)
+
     def test_auth_is_required_and_enforces_approval(self) -> None:
         unauth = self.client.get("/api/karaoke/12345")
         self.assertEqual(unauth.status_code, 401)

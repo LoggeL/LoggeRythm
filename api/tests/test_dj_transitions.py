@@ -468,6 +468,37 @@ class DjJobQueueTest(unittest.TestCase):
         self.assertIsNone(service._running)
         self.assertIn("worker exited 1", service._failures["x"][1])
 
+    def test_idle_worker_exits_and_shutdown_discards_unstarted_jobs(self) -> None:
+        started = threading.Event()
+        release = threading.Event()
+        ran = []
+
+        def active():
+            started.set()
+            release.wait(5)
+            ran.append("active")
+
+        service._submit("active", active)
+        try:
+            self.assertTrue(started.wait(5))
+            worker = service._worker_thread
+            service._submit("queued", lambda: ran.append("queued"))
+            service.shutdown()
+        finally:
+            release.set()
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNone(service._worker_thread)
+        self.assertEqual(ran, ["active"])
+
+    def test_failed_worker_start_never_reserves_a_job(self) -> None:
+        with (
+            patch.object(threading.Thread, "start", side_effect=RuntimeError("cannot start")),
+            self.assertRaisesRegex(RuntimeError, "cannot start"),
+        ):
+            service._submit("x", lambda: None)
+        self.assertEqual(service._queued, {})
+
 
 class DjAudioIoTest(unittest.TestCase):
     """ffmpeg round trips (silent; nothing is played). The api-contract workflow installs

@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -510,11 +511,12 @@ class ReleaseRadarEndpointPreloadTests(StorageBackedTestCase):
 
 
 class ApiLifecycleTests(unittest.TestCase):
-    def test_api_startup_starts_the_preloader_and_shutdown_stops_it(self) -> None:
-        preloader = RadarPreloader()
-        with (
-            patch.object(radar_preload, "_preloader", preloader),
+    def setUp(self) -> None:
+        self.addCleanup(main.karaoke_service.reset_state_for_tests)
+        for stub in (
+            patch.object(radar_preload, "_preloader", RadarPreloader()),
             patch.object(main, "validate_runtime_config"),
+            patch.object(main.audio_analysis, "require_ffmpeg"),
             patch.object(main, "init_db"),
             patch.object(main, "_run_column_migrations"),
             patch.object(main, "_run_data_migrations"),
@@ -524,25 +526,51 @@ class ApiLifecycleTests(unittest.TestCase):
             patch.object(main.storage, "reconcile"),
             patch.object(main.storage, "cleanup_old"),
             patch.object(main.diagnostics_service, "prune_all_expired", return_value=0),
-            patch.object(main.likes_dedup, "start") as likes_dedup_start,
-            patch.object(main.likes_dedup, "stop") as likes_dedup_stop,
-            patch.object(main.cover_repair, "start") as cover_repair_start,
-            patch.object(main.cover_repair, "stop") as cover_repair_stop,
-            patch("threading.Thread") as cleanup_daemon,
             patch.object(main, "print", create=True),
         ):
-            main._startup()
-            cleanup_daemon.assert_called_once()
-            likes_dedup_start.assert_called_once()
-            cover_repair_start.assert_called_once()
-            # Running: an empty radar is accepted (nothing to queue).
-            self.assertIsNone(radar_preload.schedule([]))
+            self.enterContext(stub)
+        self.likes_start = self.enterContext(patch.object(main.likes_dedup, "start"))
+        self.likes_stop = self.enterContext(patch.object(main.likes_dedup, "stop"))
+        self.cover_start = self.enterContext(patch.object(main.cover_repair, "start"))
+        self.cover_stop = self.enterContext(patch.object(main.cover_repair, "stop"))
 
-            main._shutdown()
-            likes_dedup_stop.assert_called_once()
-            cover_repair_stop.assert_called_once()
+    def test_each_lifespan_owns_its_cleanup_thread_and_preloaders(self) -> None:
+        for cycle in (1, 2):
+            with TestClient(main.app) as client:
+                self.assertIsNone(radar_preload.schedule([]))
+                self.assertFalse(main.karaoke_service._shutdown_requested)
+                self.assertEqual(self.likes_start.call_count, cycle)
+                self.assertEqual(self.cover_start.call_count, cycle)
+                cleanup = [t for t in threading.enumerate() if t.name == "storage-cleanup"]
+                self.assertEqual(len(cleanup), 1)
+                response = client.get("/")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("text/html", response.headers["content-type"])
+            self.assertFalse(cleanup[0].is_alive())
+            self.assertEqual(self.likes_stop.call_count, cycle)
+            self.assertEqual(self.cover_stop.call_count, cycle)
             with self.assertRaisesRegex(RuntimeError, "preloader is not running"):
                 radar_preload.schedule([])
+
+    def test_failed_startup_stops_started_workers_and_allows_restart(self) -> None:
+        self.cover_start.side_effect = RuntimeError("cover startup failed")
+        with self.assertRaisesRegex(RuntimeError, "cover startup failed"):
+            main._startup()
+        self.likes_stop.assert_called_once()
+        self.cover_stop.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "preloader is not running"):
+            radar_preload.schedule([])
+        self.cover_start.side_effect = None
+        with main._startup():
+            self.assertIsNone(radar_preload.schedule([]))
+
+    def test_failed_shutdown_still_stops_the_other_workers(self) -> None:
+        self.cover_stop.side_effect = RuntimeError("cover stop failed")
+        with self.assertRaisesRegex(RuntimeError, "cover stop failed"), main._startup():
+            self.assertIsNone(radar_preload.schedule([]))
+        self.likes_stop.assert_called_once()
+        with self.assertRaisesRegex(RuntimeError, "preloader is not running"):
+            radar_preload.schedule([])
 
 
 if __name__ == "__main__":

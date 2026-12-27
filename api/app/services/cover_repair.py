@@ -215,20 +215,21 @@ def repair_covers(
     return changed
 
 
-def _run_startup(album_ids: list[str]) -> None:
-    changed = repair_covers(engine, album_ids, stop=_stop_event)
+def _run_startup(album_ids: list[str], stop: threading.Event) -> None:
+    changed = repair_covers(engine, album_ids, stop=stop)
     print(f"Cover repair: stored direct cover addresses in {changed} rows.")
 
 
 def start() -> None:
     """Repair stored covers in the background, so startup never waits on Deezer."""
-    _stop_event.clear()
+    global _stop_event
+    _stop_event = threading.Event()
     album_ids = pending_albums(engine)
     if not album_ids:
         return
     print(f"Cover repair: looking up the covers of {len(album_ids)} albums.")
     threading.Thread(
-        target=_run_startup, args=(album_ids,), name="cover-repair", daemon=True
+        target=_run_startup, args=(album_ids, _stop_event), name="cover-repair", daemon=True
     ).start()
 
 

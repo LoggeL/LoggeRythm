@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 import uuid
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, inspect, select
@@ -419,36 +419,25 @@ class ClientDiagnosticsTests(unittest.TestCase):
             db.commit()
         self.assertEqual(len(self.stored()), 2)
 
-        class StopLoop(Exception):
-            pass
-
-        sleeps = []
-
-        def sleep(seconds):
-            sleeps.append(seconds)
-            if len(sleeps) > 1:
-                raise StopLoop()
-
+        stop = Mock()
+        stop.wait.side_effect = [False, True]
         with (
-            patch("time.sleep", side_effect=sleep),
             patch.object(main.storage, "cleanup_old", return_value={"removed": 0}),
             patch.object(main.storage, "record_cleanup_daemon_failure") as record,
-            self.assertRaises(StopLoop),
         ):
-            main._cleanup_loop()
-        self.assertEqual(sleeps, [6 * 3600, 6 * 3600])
+            main._cleanup_loop(stop)
+        self.assertEqual(stop.wait.call_args_list, [call(6 * 3600), call(6 * 3600)])
         self.assertEqual([row.code for row in self.stored()], ["alignment-failed"])
-        record.assert_not_called()  # StopLoop came from sleep, outside the guarded work
+        record.assert_not_called()
 
     def test_cleanup_daemon_stops_loudly_when_diagnostics_prune_fails(self) -> None:
         with (
-            patch("time.sleep"),
             patch.object(main.storage, "cleanup_old", return_value={"removed": 0}),
             patch.object(service, "prune_all_expired", side_effect=RuntimeError("prune denied")),
             patch.object(main.storage, "record_cleanup_daemon_failure") as record,
             self.assertRaisesRegex(RuntimeError, "prune denied"),
         ):
-            main._cleanup_loop()
+            main._cleanup_loop(Mock(wait=Mock(return_value=False)))
         (exc,), _ = record.call_args
         self.assertEqual(str(exc), "prune denied")
 

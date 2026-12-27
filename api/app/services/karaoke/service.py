@@ -1396,6 +1396,8 @@ def prepare(
     clean_album = album.strip() if isinstance(album, str) and album.strip() else None
 
     with _wake:
+        if _shutdown_requested:
+            raise KaraokePreparationError("Karaoke wird gerade beendet.")
         existing = _jobs.get(safe_id)
         if existing is not None and not existing.cancelled and existing.status.status in ("queued", "preparing"):
             if existing.status.status == "queued":
@@ -1418,6 +1420,13 @@ def prepare(
             if manifest is not None:
                 _jobs.pop(safe_id, None)
                 return _status_from_manifest(safe_id, manifest)
+
+        # A failed Thread.start() must not publish an unserviceable queued
+        # status. The new worker waits for this same lock before taking work.
+        if _worker_thread is None or not _worker_thread.is_alive():
+            worker = threading.Thread(target=_worker_loop, name="karaoke-worker", daemon=True)
+            worker.start()
+            _worker_thread = worker
 
         _queue_seq_counter += 1
         seq_no = _queue_seq_counter
@@ -1450,11 +1459,6 @@ def prepare(
         bus.publish(safe_id, job.status.model_dump(mode="json"))
         _sync_queue_positions_locked(publish_changes=True)
 
-        if _worker_thread is None or not _worker_thread.is_alive():
-            _worker_thread = threading.Thread(
-                target=_worker_loop, name="karaoke-worker", daemon=True
-            )
-            _worker_thread.start()
         _wake.notify()
         return job.status
 
@@ -1538,6 +1542,15 @@ def delete_prepared(track_id: str) -> KaraokeStatusResponse:
     return status
 
 
+def startup() -> None:
+    """Reopen the scheduler for a new application lifespan."""
+    global _shutdown_requested
+    with _wake:
+        if _worker_thread is not None and _worker_thread.is_alive():
+            raise RuntimeError("The previous karaoke worker has not stopped")
+        _shutdown_requested = False
+
+
 def shutdown() -> None:
     """Stop the queue worker and terminate any in-flight karaoke subprocesses."""
     global _shutdown_requested, _worker_thread, _active_track_id
@@ -1560,7 +1573,8 @@ def shutdown() -> None:
     if worker is not None and worker.is_alive():
         worker.join(timeout=5.0)
     with _wake:
-        _worker_thread = None
+        if worker is None or not worker.is_alive():
+            _worker_thread = None
 
 
 def reset_state_for_tests() -> None:

@@ -98,6 +98,13 @@ def record_cleanup_daemon_failure(exc: BaseException) -> None:
         _daemon_failure = (_now(), f"{type(exc).__name__}: {exc}")
 
 
+def clear_cleanup_daemon_failure() -> None:
+    """A new lifespan starts a new cleanup worker."""
+    global _daemon_failure
+    with _daemon_failure_guard:
+        _daemon_failure = None
+
+
 def cleanup_daemon_failure() -> tuple[datetime, str] | None:
     """When and why the periodic cleanup daemon stopped, or None if running."""
     with _daemon_failure_guard:

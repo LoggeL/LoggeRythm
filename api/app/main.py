@@ -6,7 +6,9 @@ lives in routers/stream.py and is preserved verbatim from the verified spike.
 """
 import logging
 import os
+import threading
 import traceback
+from contextlib import ExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -80,9 +82,17 @@ from .services import (
     storage,
 )
 from .services import diagnostics as diagnostics_service
+from .services.dj import service as dj_service
 from .services.karaoke import service as karaoke_service
 
-app = FastAPI(title="LoggeRythm API", version=API_VERSION)
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    with _startup():
+        yield
+
+
+app = FastAPI(title="LoggeRythm API", version=API_VERSION, lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -479,7 +489,7 @@ def _bootstrap_admin() -> None:
             print(f"Bootstrapped admin: user id={first.id} ({first.email}).")
 
 
-def _cleanup_loop() -> None:
+def _cleanup_loop(stop: threading.Event) -> None:
     """Daemon: every few hours, evict tracks past the retention window and
     delete client diagnostics past their 90-day retention.
 
@@ -487,13 +497,25 @@ def _cleanup_loop() -> None:
     so ``/api/admin/status`` reports that automatic cleanup is down until the
     next restart, and re-raised so the thread's traceback lands in the log.
     """
-    import time
-
-    while True:
-        time.sleep(6 * 3600)
+    while not stop.wait(6 * 3600):
         try:
-            result = storage.cleanup_old()
-            pruned = diagnostics_service.prune_all_expired()
+            failures = []
+            try:
+                result = storage.cleanup_old()
+                if result.get("removed"):
+                    print(f"Storage cleanup: removed {result['removed']} stale tracks.")
+            except Exception as exc:
+                failures.append(exc)
+            try:
+                pruned = diagnostics_service.prune_all_expired()
+                if pruned:
+                    print(f"Diagnostics retention: removed {pruned} expired events.")
+            except Exception as exc:
+                failures.append(exc)
+            if len(failures) == 1:
+                raise failures[0]
+            if failures:
+                raise ExceptionGroup("Storage and diagnostics cleanup both failed", failures)
         except BaseException as exc:
             storage.record_cleanup_daemon_failure(exc)
             print(
@@ -503,16 +525,9 @@ def _cleanup_loop() -> None:
                 flush=True,
             )
             raise
-        if result.get("removed"):
-            print(f"Storage cleanup: removed {result['removed']} stale tracks.")
-        if pruned:
-            print(f"Diagnostics retention: removed {pruned} expired events.")
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    import threading
-
+def _startup() -> ExitStack:
     validate_runtime_config()
     audio_analysis.require_ffmpeg()  # loudness, exports and DJ transitions need it
     init_db()
@@ -526,21 +541,28 @@ def _startup() -> None:
     pruned = diagnostics_service.prune_all_expired()  # then every 6 h in _cleanup_loop
     if pruned:
         print(f"Diagnostics retention: removed {pruned} expired events.")
-    threading.Thread(target=_cleanup_loop, daemon=True).start()
-    radar_preload.start()  # background worker that pre-caches new radar tracks
-    likes_dedup.start()  # background worker that backfills ISRCs and merges duplicate likes
-    cover_repair.start()  # background lookup for missing or redirecting covers
-    print("LoggeRythm API started: DB ready.")
-
-
-@app.on_event("shutdown")
-def _shutdown() -> None:
-    # Drop queued radar preloads so a restart does not wait for them; the one
-    # download in flight finishes its track (materialize publishes atomically).
-    radar_preload.stop()
-    likes_dedup.stop()
-    cover_repair.stop()
-    karaoke_service.shutdown()
+    # Pair each start with its stop immediately. If a later startup step
+    # fails, unwind the workers already running, just like normal shutdown.
+    with ExitStack() as workers:
+        karaoke_service.startup()
+        workers.callback(karaoke_service.shutdown)
+        workers.callback(dj_service.shutdown)
+        radar_preload.start()
+        workers.callback(radar_preload.stop)
+        likes_dedup.start()
+        workers.callback(likes_dedup.stop)
+        cover_repair.start()
+        workers.callback(cover_repair.stop)
+        stop = threading.Event()
+        cleanup = threading.Thread(
+            target=_cleanup_loop, args=(stop,), name="storage-cleanup", daemon=True
+        )
+        storage.clear_cleanup_daemon_failure()
+        cleanup.start()
+        workers.callback(cleanup.join)
+        workers.callback(stop.set)
+        print("LoggeRythm API started: DB ready.")
+        return workers.pop_all()
 
 
 @app.get("/")

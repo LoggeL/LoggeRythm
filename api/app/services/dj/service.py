@@ -42,7 +42,6 @@ STALE_JOB_SEC = 60  # the client polls every RETRY_AFTER_SEC while the pair is c
 _API_ROOT = Path(__file__).resolve().parents[3]  # .../api (contains the app package)
 
 _lock = threading.Lock()
-_wake = threading.Condition(_lock)
 _queued: dict[str, tuple[Callable[[], None], float]] = {}  # key -> (job, last requested)
 _running: str | None = None
 _worker_thread: threading.Thread | None = None
@@ -105,31 +104,33 @@ def _run_worker(args: list[str], timeout: int) -> None:
 def _submit(key: str, job: Callable[[], None]) -> None:
     """Queue ``job`` under ``key`` (or mark an already queued one as requested again)."""
     global _worker_thread
-    with _wake:
+    with _lock:
         if key == _running:
             return
-        _queued[key] = (job, time.monotonic())
         if _worker_thread is None or not _worker_thread.is_alive():
-            _worker_thread = threading.Thread(target=_worker_loop, name="dj-worker", daemon=True)
-            _worker_thread.start()
-        _wake.notify()
+            worker = threading.Thread(target=_worker_loop, name="dj-worker", daemon=True)
+            worker.start()
+            _worker_thread = worker
+        _queued[key] = (job, time.monotonic())
 
 
-def _next_job() -> tuple[str, Callable[[], None]]:
-    global _running
-    with _wake:
-        while True:
-            now = time.monotonic()
-            for key, (_job, requested) in list(_queued.items()):
-                if now - requested > STALE_JOB_SEC:
-                    del _queued[key]
-                    logger.info("DJ job %s dropped: not requested for %.0fs", key, now - requested)
-            if _queued:
-                key = max(_queued, key=lambda k: _queued[k][1])
-                job, _requested = _queued.pop(key)
-                _running = key
-                return key, job
-            _wake.wait()
+def _next_job() -> tuple[str, Callable[[], None]] | None:
+    global _running, _worker_thread
+    with _lock:
+        now = time.monotonic()
+        for key, (_job, requested) in list(_queued.items()):
+            if now - requested > STALE_JOB_SEC:
+                del _queued[key]
+                logger.info("DJ job %s dropped: not requested for %.0fs", key, now - requested)
+        if not _queued:
+            # Retire under the same lock as submission, so a new request
+            # cannot enqueue behind a worker that is about to exit.
+            _worker_thread = None
+            return None
+        key = max(_queued, key=lambda k: _queued[k][1])
+        job, _requested = _queued.pop(key)
+        _running = key
+        return key, job
 
 
 def _run_job(key: str, job: Callable[[], None]) -> None:
@@ -148,8 +149,14 @@ def _run_job(key: str, job: Callable[[], None]) -> None:
 
 
 def _worker_loop() -> None:
-    while True:
-        _run_job(*_next_job())
+    while (item := _next_job()) is not None:
+        _run_job(*item)
+
+
+def shutdown() -> None:
+    """Drop pending transitions. The active job finishes its atomic writes."""
+    with _lock:
+        _queued.clear()
 
 
 def _raise_if_failed(key: str, what: str) -> None:

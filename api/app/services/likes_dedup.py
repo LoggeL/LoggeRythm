@@ -723,10 +723,10 @@ def merge_existing_library_duplicates(
     return report
 
 
-def _run_startup_worker() -> None:
+def _run_startup_worker(stop: threading.Event) -> None:
     global _last_failure
     try:
-        report = merge_existing_library_duplicates(stop_event=_stop_event)
+        report = merge_existing_library_duplicates(stop_event=stop)
     except BaseException as exc:
         with _last_failure_lock:
             _last_failure = f"{type(exc).__name__}: {exc}"
@@ -765,13 +765,14 @@ def _run_startup_worker() -> None:
 
 def start() -> None:
     """Start the non-blocking startup migration/merge worker when DB work exists."""
-    global _worker_thread
-    _stop_event.clear()
+    global _worker_thread, _stop_event
+    _stop_event = threading.Event()
     with SessionLocal() as db:
         if not _has_pending_work(db):
             return
     _worker_thread = threading.Thread(
         target=_run_startup_worker,
+        args=(_stop_event,),
         name="likes-dedup",
         daemon=True,
     )

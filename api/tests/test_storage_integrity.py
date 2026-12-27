@@ -269,15 +269,18 @@ class StorageIntegrityTests(unittest.TestCase):
         self.assertIsNone(self.row("114"))
 
     def test_cleanup_daemon_stops_on_failure_instead_of_continuing(self) -> None:
-        from app.main import _cleanup_loop
+        from app.main import _cleanup_loop, diagnostics_service
 
+        stop = threading.Event()
         with (
-            patch("time.sleep") as sleep,
+            patch.object(stop, "wait", return_value=False) as wait,
+            patch.object(diagnostics_service, "prune_all_expired", return_value=0) as prune,
             patch.object(storage, "cleanup_old", side_effect=RuntimeError("cleanup denied")) as cleanup,
             self.assertRaisesRegex(RuntimeError, "cleanup denied"),
         ):
-            _cleanup_loop()
-        sleep.assert_called_once_with(6 * 3600)
+            _cleanup_loop(stop)
+        wait.assert_called_once_with(6 * 3600)
+        prune.assert_called_once_with()
         cleanup.assert_called_once_with()
         stopped_at, cause = storage.cleanup_daemon_failure()
         self.assertEqual(cause, "RuntimeError: cleanup denied")
