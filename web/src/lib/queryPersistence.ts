@@ -61,6 +61,7 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "playlist-sync-preview",
   "following",
   "playback-settings",
+  "next-track-preload",
   "download-templates",
   "stats",
   "stats-insights",

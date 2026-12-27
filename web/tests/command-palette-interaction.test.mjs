@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { compileInto, compileSource } from "./support/compile.mjs";
 import test from "node:test";
-import ts from "typescript";
 
 const fixture = { hooks: [], effects: [], cursor: 0, nextEffects: [] };
 globalThis.__paletteFixture = fixture;
@@ -25,7 +24,7 @@ const stubs = {
     return {data: f.data[entity], isError: !!error, error, isFetching: !!f.fetching[entity], isSuccess: options.enabled && !error && !!f.data[entity], refetch: () => {f.retries.push(entity);}};
   }`),
   "@/lib/catalogQueries": moduleUrl(`
-    export const SEARCH_MIN_LENGTH = 2;
+    export const canSearch = true; export const SEARCH_MIN_LENGTH = 2;
     export const normalizeCatalogQuery = (value) => value.trim();
     const options = (entity) => (query) => ({queryKey: ['search', entity, query.trim()]});
     export const searchTracksOptions = options('track'); export const searchArtistsOptions = options('artist');
@@ -52,19 +51,14 @@ const stubs = {
   "@/hooks/useLibraryTracks": moduleUrl(`import {indexLibraryTracks} from ${JSON.stringify(new URL("../src/lib/libraryMatch.ts", import.meta.url).href)}; export function useLibraryTracks() {const f = globalThis.__paletteFixture; return {index: indexLibraryTracks(f.library), likes: f.likes};}`),
   "./commandPaletteModel": new URL("../src/components/commandPaletteModel.ts", import.meta.url).href,
 };
-const rateLimitAlertSource = await readFile(new URL("../src/components/SearchRateLimitAlert.tsx", import.meta.url), "utf8");
-const rateLimitAlertCompiled = ts.transpileModule(rateLimitAlertSource, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext } }).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-  assert.ok(stubs[name], `Unmocked rateLimitAlert import: ${name}`);
-  return `from ${JSON.stringify(stubs[name])}`;
-});
-stubs["@/components/SearchRateLimitAlert"] = moduleUrl(rateLimitAlertCompiled);
-
-const source = await readFile(new URL("../src/components/CommandPalette.tsx", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext } }).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-  assert.ok(stubs[name], `Unmocked palette import: ${name}`);
-  return `from ${JSON.stringify(stubs[name])}`;
-});
-const { PaletteDialog } = await import(moduleUrl(compiled));
+await compileInto(stubs, [
+  ["@/components/icons", "src/components/icons.tsx"],
+  ["@/components/feedbackIcons", "src/components/feedbackIcons.tsx"],
+  ["@/hooks/useCatalogSearch", "src/hooks/useCatalogSearch.ts"],
+  ["@/lib/searchFeedback", "src/lib/searchFeedback.ts"],
+  ["@/components/SearchFeedback", "src/components/SearchFeedback.tsx"],
+]);
+const { PaletteDialog } = await import(await compileSource("src/components/CommandPalette.tsx", stubs));
 
 function unmount() {
   for (const effect of fixture.effects) effect?.cleanup?.();
@@ -98,12 +92,17 @@ function setup({ input = "Queen", query = input.trim(), preparing = false, data 
 function nodes(node, predicate, found = []) {
   if (!node || typeof node !== "object") return found;
   if (Array.isArray(node)) { for (const child of node) nodes(child, predicate, found); return found; }
-  if (typeof node.type === "function" && node.type.name === "SearchRateLimitAlert") {
+  if (typeof node.type === "function" && node.type.name === "SearchFeedback") {
     return nodes(node.type(node.props), predicate, found);
   }
   if (predicate(node)) found.push(node);
   nodes(node.props?.children, predicate, found);
   return found;
+}
+function textOf(node) {
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (node && typeof node === "object") return textOf(node.props?.children);
+  return typeof node === "string" ? node : "";
 }
 function render() {
   fixture.cursor = 0;
@@ -203,8 +202,8 @@ test("source errors expose details and retry only the failed source", () => {
   setup({errors: {artist: "HTTP 503: upstream unavailable"}, data: {track: [track]}});
   const screen = render();
   assert.equal(screen.rows.length, 1);
-  assert.match(screen.alerts[0].props.children[0].props.children.join(""), /HTTP 503/);
-  screen.buttons.find((button) => button.children === "Erneut versuchen").onClick();
+  assert.match(textOf(screen.alerts[0]), /HTTP 503/);
+  screen.buttons.find((button) => textOf(button.children) === "Erneut versuchen").onClick();
   assert.deepEqual(fixture.retries, ["artist"]);
 });
 test("IME Enter does not play or navigate and the palette seed remains fixed", () => {
@@ -262,8 +261,8 @@ test("a saved song stays when the catalog fails or finds nothing, and a stale ro
 test("a failed liked-songs request is reported with its cause and can be retried", () => {
   setup({ input: "queen", query: "", preparing: true, likesError: "HTTP 500" });
   const screen = render();
-  assert.match(screen.alerts[0].props.children[0].props.children.join(""), /Lieblingssongs konnten nicht geladen werden: HTTP 500/);
-  screen.buttons.find((button) => button.children === "Erneut versuchen").onClick();
+  assert.match(textOf(screen.alerts[0]), /HTTP 500.*Lieblingssongs konnten nicht geladen werden/);
+  screen.buttons.find((button) => textOf(button.children) === "Erneut versuchen").onClick();
   assert.deepEqual(fixture.retries, ["likes"]);
   setup({ input: "q", likesError: "HTTP 500" });
   assert.equal(render().alerts.length, 0);
@@ -271,12 +270,10 @@ test("a failed liked-songs request is reported with its cause and can be retried
 test("failed playlists and followed-artists queries are surfaced loudly with retry instead of swallowed", () => {
   setup({ input: "queen", query: "", preparing: true, playlistsError: "HTTP 502", followingError: "HTTP 503" });
   const screen = render();
-  assert.equal(screen.alerts.length, 2);
-  assert.match(screen.alerts[0].props.children[0].props.children.join(""), /Deine Playlists konnten nicht geladen werden: HTTP 502/);
-  assert.match(screen.alerts[1].props.children[0].props.children.join(""), /Gefolgte Künstler konnten nicht geladen werden: HTTP 503/);
-  const retries = screen.buttons.filter((button) => button.children === "Erneut versuchen");
-  retries[0].onClick();
-  retries[1].onClick();
+  assert.equal(screen.alerts.length, 1);
+  assert.match(textOf(screen.alerts[0]), /Deine Playlists.*HTTP 502/);
+  assert.match(textOf(screen.alerts[0]), /Gefolgte Künstler.*HTTP 503/);
+  screen.buttons.find((button) => textOf(button.children) === "Erneut versuchen").onClick();
   assert.deepEqual(fixture.retries, ["own-playlists", "following"]);
 });
 test("preparing and command mode detach catalog query keys immediately to abort superseded requests", () => {
@@ -289,7 +286,29 @@ test("simultaneous 429 rate limits in command palette consolidate into one alert
   setup({ errors: { track: rateLimit, artist: rateLimit, album: rateLimit, playlist: rateLimit } });
   const screen = render();
   assert.equal(screen.alerts.length, 1);
-  assert.match(screen.alerts[0].props.children[0].props.children, /Titel, Künstler, Alben und Playlists: Anfragelimit erreicht – bitte in 4 Sekunden erneut versuchen/);
-  const retryButton = screen.buttons.find((button) => button.children === "Erneut versuchen (4 s)");
+  assert.match(textOf(screen.alerts[0]), /Zu viele Suchanfragen.*Titel, Künstler, Alben und Playlists/);
+  const retryButton = screen.buttons.find((button) => textOf(button.children).includes("Erneut versuchen (4 s)"));
   assert.equal(retryButton.disabled, true);
+  key(screen.field, "Enter");
+  assert.deepEqual(fixture.retries, []);
+  assert.equal(fixture.closed, 0);
+});
+
+test("Enter recovers a palette with no selectable results without leaving the dialog", () => {
+  setup({ errors: { track: "HTTP 503", album: "HTTP 503" } });
+  key(render().field, "Enter");
+  assert.deepEqual(fixture.retries, ["track", "album"]);
+  assert.equal(fixture.closed, 0);
+});
+
+test("cached catalog rows stay selectable after a failed refresh, with a single safe retry", () => {
+  const failure = { status: 500, message: "Deezer error: HTTPSConnectionPool Read timed out." };
+  setup({ data: {track: [track]}, errors: {track: failure, artist: failure, album: failure} });
+  const screen = render();
+  assert.equal(screen.alerts.length, 1);
+  assert.doesNotMatch(textOf(screen.alerts[0]), /ConnectionPool/);
+  screen.buttons.find((button) => textOf(button.children) === "Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["track", "artist", "album"]);
+  screen.rows[0].onClick();
+  assert.equal(fixture.played[0].tracks[0].id, track.id);
 });

@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { normalizeCatalogQuery, searchTracksOptions } from "@/lib/catalogQueries";
-import { isRateLimitError } from "@/lib/rateLimit";
-import { partyFailureMessage } from "../requests";
+import { canSearch, normalizeCatalogQuery, searchTracksOptions } from "@/lib/catalogQueries";
+import { searchFeedback } from "@/lib/searchFeedback";
 
 /**
  * Explicit-submit track search for the party, backed by the shared catalog
@@ -18,8 +17,10 @@ export function usePartySearch() {
 
   const searchQuery = useQuery({
     ...searchTracksOptions(submittedTerm ?? ""),
-    enabled: submittedTerm !== null,
+    enabled: submittedTerm !== null && canSearch,
   });
+  const active = submittedTerm !== null;
+  const feedback = searchFeedback(active ? [{ label: "Titel", result: searchQuery }] : []);
 
   const change = (value: string) => {
     setQuery(value);
@@ -30,36 +31,24 @@ export function usePartySearch() {
     const term = normalizeCatalogQuery(query);
     if (!term) return;
     if (submittedTerm === term) {
-      void searchQuery.refetch();
+      if (feedback.hasIssue) feedback.retry();
+      else void searchQuery.refetch({ cancelRefetch: false });
     } else {
       setSubmittedTerm(term);
     }
   };
 
-  const active = submittedTerm !== null;
   const searching = active && searchQuery.isFetching;
-  const rateLimitError =
-    active && searchQuery.isError && isRateLimitError(searchQuery.error)
-      ? searchQuery.error
-      : null;
-  const error =
-    active && searchQuery.isError && !rateLimitError
-      ? partyFailureMessage(
-          `Suche nach "${submittedTerm}" fehlgeschlagen`,
-          searchQuery.error,
-        )
-      : null;
-  const results = active && searchQuery.isSuccess && !searching ? searchQuery.data : [];
-  const searchedTerm = active && searchQuery.isSuccess && !searching ? submittedTerm : null;
+  const results = active ? searchQuery.data ?? [] : [];
+  const searchedTerm = active && searchQuery.isSuccess && !searching && !feedback.hasIssue ? submittedTerm : null;
 
   return {
     query,
     results,
     searching,
     searchedTerm,
-    error,
-    rateLimitError,
-    canSubmit: !searching && normalizeCatalogQuery(query).length > 0,
+    feedback,
+    canSubmit: !searching && !feedback.hasIssue && normalizeCatalogQuery(query).length > 0,
     change,
     clear: () => change(""),
     run,

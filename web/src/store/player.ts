@@ -287,8 +287,8 @@ interface PlayerState {
   nowPlayingOpen: boolean;
   /** True while the standalone Web Audio Karaoke stem engine owns local playback. */
   karaokeAudioOwned: boolean;
-  /** Next-track preload failure for the current queue pair, if any. */
-  preloadError: string | null;
+  /** Queue-only hint. It never describes the currently playing track. */
+  preloadError: { trackId: string; reason: string } | null;
   /** Active audible track transition (non-null strictly while two decks overlap). */
   transition: TrackTransition | null;
   /** Most recent transition end event so UI distinguishes natural finish vs cancellation. */
@@ -376,7 +376,7 @@ interface PlayerState {
   setLyricsOpen: (v: boolean) => void;
   setNowPlayingOpen: (v: boolean) => void;
   setKaraokeAudioOwned: (owned: boolean) => void;
-  _setPreloadError: (msg: string | null) => void;
+  _setPreloadError: (issue: PlayerState["preloadError"]) => void;
   playTrack: (track: Track) => void;
   /** A numeric start keeps earlier entries in history. "shuffle" starts with the entire collection available. */
   playQueue: (tracks: Track[], startIndex?: number | "shuffle", context?: string) => void;

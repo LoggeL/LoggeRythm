@@ -98,6 +98,27 @@ test("deadline covers a stalled response body after headers arrive", async (t) =
   await rejection;
 });
 
+test("the shorter search timeout aborts stalled bodies across all search types", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const signals = [];
+  t.mock.method(globalThis, "fetch", async (_url, { signal }) => ({
+    text: () => new Promise((_resolve, reject) => {
+      signals.push(signal);
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }),
+  }));
+  const deadlines = [api.search("a", "track"), api.search("a", "album"), api.searchArtists("a"),
+    api.searchPlaylists("a"), api.searchUsers("a")].map((request) =>
+    assert.rejects(request, /Zeitüberschreitung nach 10 Sekunden/));
+  await new Promise(setImmediate);
+  assert.equal(signals.length, 5);
+  t.mock.timers.tick(9_999);
+  assert.ok(signals.every((signal) => !signal.aborted));
+  t.mock.timers.tick(1);
+  await Promise.all(deadlines);
+  assert.ok(signals.every((signal) => signal.aborted));
+});
+
 test("search cancellation reaches fetch and is not converted to a network failure", async (t) => {
   const controller = new AbortController();
   t.mock.method(globalThis, "fetch", async (_url, { signal }) => new Promise((_resolve, reject) => {

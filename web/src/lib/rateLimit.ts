@@ -13,7 +13,7 @@ export interface RateLimitErrorLike {
 export interface RetryableErrorLike {
   error: Error | null;
   isFetching: boolean;
-  refetch: () => Promise<unknown> | void;
+  refetch: (options?: { cancelRefetch?: boolean }) => Promise<unknown> | void;
 }
 
 export interface FailureEntry<T extends RetryableErrorLike = RetryableErrorLike> {
@@ -71,7 +71,7 @@ export function retryAfterSeconds(error: unknown, nowMs = Date.now()): number | 
   return null;
 }
 
-function formatGermanList(labels: readonly string[]): string {
+export function formatGermanList(labels: readonly string[]): string {
   if (labels.length === 0) return "Suche";
   if (labels.length === 1) return labels[0];
   if (labels.length === 2) return `${labels[0]} und ${labels[1]}`;

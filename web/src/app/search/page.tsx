@@ -1,33 +1,26 @@
 "use client";
 
-import { useMemo, useState, type MouseEvent } from "react";
+import { useImperativeHandle, useMemo, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import {
-  SEARCH_MIN_LENGTH,
-  searchTracksOptions,
-  searchAlbumsOptions,
-  searchArtistsOptions,
-  searchPlaylistsOptions,
-  peopleSearchOptions,
-} from "@/lib/catalogQueries";
+import { SEARCH_MIN_LENGTH, canSearch, peopleSearchOptions } from "@/lib/catalogQueries";
+import { useCatalogSearch } from "@/hooks/useCatalogSearch";
+import { searchFeedback } from "@/lib/searchFeedback";
 import { usePlayerStore } from "@/store/player";
 import type { Track } from "@/types";
 import { useSearchNavigation } from "@/hooks/useSearchNavigation";
 import { useRecentSearches } from "@/hooks/useRecentSearches";
 import { useLibraryTracks } from "@/hooks/useLibraryTracks";
 import { matchLibraryTracks, withoutTracks } from "@/lib/libraryMatch";
-import { partitionRateLimitFailures } from "@/lib/rateLimit";
 import { CardGridSkeleton, RowListSkeleton } from "@/components/Skeleton";
 import ImportPanel from "@/components/ImportPanel";
-import SearchRateLimitAlert from "@/components/SearchRateLimitAlert";
+import SearchFeedback from "@/components/SearchFeedback";
 import EmptyState from "@/components/ui/EmptyState";
-import QueryError from "@/components/ui/QueryError";
-import { SearchIcon, ImportIcon } from "@/components/icons";
+import { SearchIcon, ImportIcon, LibraryIcon, DownloadIcon, SpinnerIcon } from "@/components/icons";
 import SearchFilters from "./_components/SearchFilters";
 import SearchIdle from "./_components/SearchIdle";
 import ResultSection from "./_components/ResultSection";
-import ResultCards, { type ResultLayout } from "./_components/ResultCards";
+import type { ResultLayout } from "./_components/ResultCards";
 import TopHit from "./_components/TopHit";
 import TrackResults from "./_components/TrackResults";
 import LibraryResults from "./_components/LibraryResults";
@@ -45,7 +38,7 @@ const PREVIEW_LIBRARY = 5;
 const LIBRARY_TRACKS = 10;
 
 export default function SearchPage() {
-  const { input, query, tab, sort, preparing, setTab, setSort, openResults } = useSearchNavigation();
+  const { input, query, tab, sort, preparing, setTab, setSort, openResults, retryRef } = useSearchNavigation();
   const { recent, remember, remove, clear: clearRecent } = useRecentSearches();
   const [importing, setImporting] = useState(false);
   const playQueue = usePlayerStore((state) => state.playQueue);
@@ -74,25 +67,17 @@ export default function SearchPage() {
   }
 
   const wantTracks = combined || tab === "track";
-  const wantAlbums = combined || tab === "album";
-  const wantArtists = combined || tab === "artist";
-  const wantPlaylists = combined || tab === "playlist";
-  const wantProfiles = combined || tab === "profile";
-  // Pass `""` when disabled so TanStack Query detaches the observer from the
-  // previous query key immediately (aborting superseded in-flight fetches on
-  // resumed typing, tab switches, or Spotify-Import without cancelling shared observers).
-  const tracksQ = useQuery({ ...searchTracksOptions(enabled && wantTracks ? query : ""), enabled: enabled && wantTracks });
-  const albumsQ = useQuery({ ...searchAlbumsOptions(enabled && wantAlbums ? query : ""), enabled: enabled && wantAlbums });
-  const artistsQ = useQuery({ ...searchArtistsOptions(enabled && wantArtists ? query : ""), enabled: enabled && wantArtists });
-  const playlistsQ = useQuery({ ...searchPlaylistsOptions(enabled && wantPlaylists ? query : ""), enabled: enabled && wantPlaylists });
-  const profilesQ = useQuery({ ...peopleSearchOptions(enabled && wantProfiles ? query : ""), enabled: enabled && wantProfiles });
+  const { tracks: tracksQ, artists: artistsQ, albums: albumsQ, playlists: playlistsQ, sources } =
+    useCatalogSearch(enabled ? query : "", tab);
+  const wantProfiles = enabled && (combined || tab === "profile");
+  const profilesQ = useQuery({ ...peopleSearchOptions(wantProfiles ? query : ""), enabled: wantProfiles && canSearch });
 
   /**
    * Saved songs matching the typed text. They follow `input`, not the debounced
    * `query`, and need no request, so they show before, while and even if the
    * catalog search fails.
    */
-  const { index: libraryIndex, likes } = useLibraryTracks();
+  const { index: libraryIndex, likes, hasDownloads } = useLibraryTracks();
   const libraryActive = !importing && wantTracks && input.trim().length >= SEARCH_MIN_LENGTH;
   const libraryMatches = useMemo(() => (libraryActive ? matchLibraryTracks(libraryIndex, input) : []), [libraryActive, libraryIndex, input]);
   const libraryShown = libraryMatches.slice(0, combined ? PREVIEW_LIBRARY : LIBRARY_TRACKS);
@@ -105,21 +90,19 @@ export default function SearchPage() {
   const artists = artistsQ.data ?? [];
   const playlists = playlistsQ.data ?? [];
   const profiles = profilesQ.data ?? [];
-  const activeQueries = [
-    ...(wantTracks ? [{ label: "Titel", result: tracksQ }] : []),
-    ...(wantAlbums ? [{ label: "Alben", result: albumsQ }] : []),
-    ...(wantArtists ? [{ label: "Künstler", result: artistsQ }] : []),
-    ...(wantPlaylists ? [{ label: "Playlists", result: playlistsQ }] : []),
-    ...(wantProfiles ? [{ label: "Profile", result: profilesQ }] : []),
-  ];
-  const activeErrors = activeQueries.filter(({ result }) => result.isError);
-  const { rateLimit: rateLimitFailure, other: otherFailures } = partitionRateLimitFailures(activeErrors);
-  const nothing = enabled && libraryShown.length === 0 && activeQueries.every(({ result }) => result.isSuccess && result.data.length === 0);
-  const fetching = activeQueries.some(({ result }) => result.isFetching);
-  const loadedCount = activeQueries.reduce((count, { result }) => (result.isSuccess ? count + result.data.length : count), 0);
-
-  const topHitLoading = tracksQ.isLoading || artistsQ.isLoading;
-  const topHit = combined && enabled && !topHitLoading ? pickTopHit(query, foundTracks, artists) : null;
+  const activeQueries = [...sources, ...(wantProfiles ? [{ label: "Profile", result: profilesQ }] : [])];
+  const feedback = searchFeedback([
+    ...activeQueries,
+    ...(libraryActive ? [{ label: "Lieblingssongs", result: likes }] : []),
+  ]);
+  useImperativeHandle(retryRef, () => feedback.retry, [feedback.retry]);
+  const fetching = activeQueries.some(({ result }) => result.isFetching) || (libraryActive && likes.isFetching);
+  const loadedCount = libraryShown.length + tracks.length + albums.length + artists.length + playlists.length + profiles.length;
+  const hasResults = loadedCount > 0;
+  const showNotice = feedback.hasIssue && (hasResults || !fetching || feedback.paused);
+  const nothing = enabled && !hasResults && !feedback.hasIssue && !fetching && activeQueries.every(({ result }) => result.isSuccess);
+  // A slow section must never mask a usable result in another section.
+  const topHit = combined && enabled ? pickTopHit(query, foundTracks, artists) : null;
   // The featured artist is not repeated in the row right below it.
   const featuredArtist = topHit?.kind === "artist" ? topHit.artist : null;
   const listedArtists = combined ? artists.filter((artist) => artist !== featuredArtist).slice(0, PREVIEW_CARDS) : artists;
@@ -199,45 +182,48 @@ export default function SearchPage() {
         />
       )}
 
-      {libraryActive && <QueryError label="Lieblingssongs" query={likes} />}
       {libraryShown.length > 0 && (
         <ResultSection label="In deiner Bibliothek" heading>
           <LibraryResults tracks={libraryShown} onPlay={playLibraryTrack} onActivate={rememberLibraryResult} />
         </ResultSection>
       )}
 
-      {!importing && preparing && (
-        <div aria-busy="true" role="status">
-          <span className="sr-only">Suche wird geladen…</span>
-          {wantTracks ? <RowListSkeleton /> : <CardGridSkeleton count={10} />}
+      {enabled && showNotice && (
+        <SearchFeedback
+          feedback={feedback}
+          standalone={!hasResults && !fetching}
+          alternative={hasDownloads ? (
+            <Link href="/library?tab=downloads" className="action-secondary min-h-11">
+              <DownloadIcon width={16} height={16} /> Downloads
+            </Link>
+          ) : (
+            <Link href="/library?tab=liked" className="action-secondary min-h-11">
+              <LibraryIcon width={16} height={16} /> Zur Bibliothek
+            </Link>
+          )}
+        />
+      )}
+
+      {!importing && (preparing || (enabled && fetching)) && (
+        <div aria-busy="true" className="flex flex-col gap-3">
+          <p role="status" className="flex items-center gap-2 text-sm text-muted">
+            <SpinnerIcon aria-hidden="true" className="motion-safe:animate-spin" width={16} height={16} />
+            {hasResults ? "Suche nach weiteren Treffern…" : "Suche läuft…"}
+          </p>
+          {!preparing && !hasResults && !showNotice && (
+            <div aria-hidden="true">
+              {wantTracks ? <RowListSkeleton count={4} /> : <CardGridSkeleton count={4} />}
+            </div>
+          )}
         </div>
       )}
 
-      {enabled && (
-        <div className="flex flex-col gap-9" aria-busy={fetching}>
-          <p role="status" aria-live="polite" className="sr-only">
-            {fetching
-              ? "Suche wird geladen…"
-              : activeQueries.every(({ result }) => result.isSuccess)
-                ? `${loadedCount} ${loadedCount === 1 ? "Ergebnis" : "Ergebnisse"} geladen.`
-                : ""}
-          </p>
-          {activeErrors.length > 0 && (
-            <div className="flex flex-col gap-3">
-              {rateLimitFailure && (
-                <SearchRateLimitAlert
-                  labels={rateLimitFailure.labels}
-                  error={rateLimitFailure.error}
-                  retryAfterSec={rateLimitFailure.retryAfterSec}
-                  retryAfterAt={rateLimitFailure.retryAfterAt}
-                  isFetching={rateLimitFailure.isFetching}
-                  onRetry={rateLimitFailure.refetch}
-                />
-              )}
-              {otherFailures.map(({ label, result }) => (
-                <QueryError key={label} label={label} query={result} />
-              ))}
-            </div>
+      {enabled && (hasResults || nothing) && (
+        <div className="flex flex-col gap-9">
+          {!fetching && !feedback.hasIssue && (
+            <p role="status" aria-live="polite" className="sr-only">
+              {loadedCount} {loadedCount === 1 ? "Ergebnis" : "Ergebnisse"} geladen.
+            </p>
           )}
           {nothing && (
             <EmptyState
@@ -259,68 +245,46 @@ export default function SearchPage() {
             </EmptyState>
           )}
 
-          {combined && (topHitLoading || topHit || tracks.length > 0) && (
-            <div className="grid gap-9 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6">
-              {(topHitLoading || topHit) && (
-                <ResultSection label="Top-Treffer" heading className="flex flex-col">
-                  {topHit ? <TopHit hit={topHit} onPlay={playTopHit} onOpen={rememberQuery} /> : <div className="skeleton h-48 rounded-xl" />}
-                </ResultSection>
-              )}
-              {(tracksQ.isLoading || tracks.length > 0) && (
+          {combined && topHit && (
+            <div className={tracks.length > 0 ? "grid gap-9 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6" : "max-w-xl"}>
+              <ResultSection label="Top-Treffer" heading className="flex flex-col">
+                <TopHit hit={topHit} onPlay={playTopHit} onOpen={rememberQuery} />
+              </ResultSection>
+              {tracks.length > 0 && (
                 <ResultSection label="Titel" heading onShowAll={showAll("track")}>
-                  {tracksQ.isLoading ? (
-                    <RowListSkeleton count={PREVIEW_TRACKS} />
-                  ) : (
-                    <TrackResults tracks={tracks} limit={PREVIEW_TRACKS} onPlay={playTrack} onActivate={rememberResult} />
-                  )}
+                  <TrackResults tracks={tracks} limit={PREVIEW_TRACKS} onPlay={playTrack} onActivate={rememberResult} />
                 </ResultSection>
               )}
             </div>
           )}
 
-          {tab === "track" && (tracksQ.isLoading || tracks.length > 0) && (
+          {tab === "track" && tracks.length > 0 && (
             <ResultSection label={libraryShown.length > 0 ? "Weitere Titel" : "Titel"} heading={libraryShown.length > 0}>
-              {tracksQ.isLoading ? <RowListSkeleton /> : <TrackResults tracks={tracks} onPlay={playTrack} onActivate={rememberResult} />}
+              <TrackResults tracks={tracks} onPlay={playTrack} onActivate={rememberResult} />
             </ResultSection>
           )}
 
-          {wantArtists && (artistsQ.isLoading || listedArtists.length > 0) && (
+          {(combined || tab === "artist") && listedArtists.length > 0 && (
             <ResultSection label="Künstler" heading={combined} onShowAll={showAll("artist")}>
-              {artistsQ.isLoading ? (
-                <ResultCards label="Künstler" layout={layout} loading round />
-              ) : (
-                <ArtistResults artists={listedArtists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
-              )}
+              <ArtistResults artists={listedArtists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}
 
-          {wantProfiles && (profilesQ.isLoading || profiles.length > 0) && (
+          {wantProfiles && profiles.length > 0 && (
             <ResultSection label="Profile" heading={combined} onShowAll={showAll("profile")}>
-              {profilesQ.isLoading ? (
-                <ResultCards label="Profile" layout={layout} loading round />
-              ) : (
-                <ProfileResults profiles={combined ? profiles.slice(0, PREVIEW_CARDS) : profiles} layout={layout} onActivate={rememberResult} />
-              )}
+              <ProfileResults profiles={combined ? profiles.slice(0, PREVIEW_CARDS) : profiles} layout={layout} onActivate={rememberResult} />
             </ResultSection>
           )}
 
-          {wantAlbums && (albumsQ.isLoading || albums.length > 0) && (
+          {(combined || tab === "album") && albums.length > 0 && (
             <ResultSection label="Alben" heading={combined} onShowAll={showAll("album")}>
-              {albumsQ.isLoading ? (
-                <ResultCards label="Alben" layout={layout} loading />
-              ) : (
-                <AlbumResults albums={combined ? albums.slice(0, PREVIEW_CARDS) : albums} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
-              )}
+              <AlbumResults albums={combined ? albums.slice(0, PREVIEW_CARDS) : albums} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}
 
-          {wantPlaylists && (playlistsQ.isLoading || playlists.length > 0) && (
+          {(combined || tab === "playlist") && playlists.length > 0 && (
             <ResultSection label="Playlists" heading={combined} onShowAll={showAll("playlist")}>
-              {playlistsQ.isLoading ? (
-                <ResultCards label="Playlists" layout={layout} loading />
-              ) : (
-                <PlaylistResults playlists={combined ? playlists.slice(0, PREVIEW_CARDS) : playlists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
-              )}
+              <PlaylistResults playlists={combined ? playlists.slice(0, PREVIEW_CARDS) : playlists} layout={layout} onActivate={rememberResult} onPlayed={rememberQuery} />
             </ResultSection>
           )}
         </div>

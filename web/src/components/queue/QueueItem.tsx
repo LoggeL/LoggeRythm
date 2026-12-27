@@ -11,6 +11,7 @@ import KaraokeMarker from "@/components/karaoke/KaraokeMarker";
 import TrackTitle from "@/components/TrackTitle";
 import ArtistLinks from "@/components/ArtistLinks";
 import Cover from "@/components/ui/Cover";
+import PreloadHint from "./PreloadHint";
 import type { DropEdge, QueueRowDragProps } from "./useQueueReorder";
 
 /**
@@ -21,6 +22,7 @@ import type { DropEdge, QueueRowDragProps } from "./useQueueReorder";
 export default function QueueItem({
   track,
   index,
+  next = false,
   dragging,
   dropEdge,
   dragProps,
@@ -34,6 +36,7 @@ export default function QueueItem({
   track: Track;
   /** Position in the full queue. */
   index: number;
+  next?: boolean;
   dragging: boolean;
   dropEdge: DropEdge | null;
   dragProps: QueueRowDragProps;
@@ -82,6 +85,7 @@ export default function QueueItem({
                 Empfehlung
               </span>
             )}
+            {next && <PreloadHint trackId={track.id} />}
             <CacheMarker trackId={track.id} />
             <KaraokeMarker track={track} />
             <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />

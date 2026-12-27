@@ -5,6 +5,7 @@ import { resolveSourceImports } from "./support/resolve.mjs";
 
 const resolver = resolveSourceImports();
 const {
+  canSearch,
   catalogSearchKey,
   normalizeCatalogQuery,
   SEARCH_DEBOUNCE_MS,
@@ -14,7 +15,79 @@ const {
   searchArtistsOptions,
   searchPlaylistsOptions,
 } = await import("../src/lib/catalogQueries.ts");
+const { searchFeedback } = await import("../src/lib/searchFeedback.ts");
 resolver.deregister();
+
+test("the palette and a tab switch reuse a fresh failure, while deliberate retry still works", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => ++attempts === 1
+    ? Response.json({ detail: "Deezer hat nicht rechtzeitig geantwortet." }, { status: 500 })
+    : Response.json([]));
+  const options = { ...searchTracksOptions("same"), enabled: canSearch };
+  await assert.rejects(client.fetchQuery(options));
+  const route = new QueryObserver(client, options);
+  const palette = new QueryObserver(client, options);
+  t.after(route.subscribe(() => {}));
+  t.after(palette.subscribe(() => {}));
+  route.setOptions({ ...searchTracksOptions(""), enabled: false });
+  route.setOptions(options);
+  assert.equal(attempts, 1);
+  assert.equal(palette.getCurrentResult().isError, true);
+  const feedback = searchFeedback([{ label: "Titel", result: route.getCurrentResult() }]);
+  feedback.retry();
+  feedback.retry();
+  await palette.getCurrentQuery().promise;
+  assert.equal(attempts, 2);
+  assert.equal(palette.getCurrentResult().isSuccess, true);
+  assert.equal(route.getCurrentResult().isSuccess, true);
+});
+
+test("a second observer does not repeat a dropped connection but reconnect can recover immediately", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++attempts === 1) throw new TypeError("Failed to fetch");
+    return Response.json([]);
+  });
+  const options = { ...searchArtistsOptions("same"), enabled: canSearch };
+  await assert.rejects(client.fetchQuery(options));
+  const observer = new QueryObserver(client, options);
+  t.after(observer.subscribe(() => {}));
+  assert.equal(attempts, 1);
+  observer.getCurrentQuery().onOnline();
+  await observer.getCurrentQuery().promise;
+  assert.equal(attempts, 2);
+  assert.equal(observer.getCurrentResult().isSuccess, true);
+});
+
+test("a failed refresh cannot bypass Retry-After by opening another search or pressing Enter", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const options = { ...searchTracksOptions("cached"), enabled: canSearch };
+  const data = [{ id: "1", title: "Keep me" }];
+  client.setQueryData(options.queryKey, data, { updatedAt: Date.now() - SEARCH_STALE_TIME - 1 });
+  let attempts = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    attempts++;
+    return Response.json({ detail: "Wait" }, { status: 429, headers: { "Retry-After": "9" } });
+  });
+  await assert.rejects(client.fetchQuery(options));
+  const palette = new QueryObserver(client, options);
+  t.after(palette.subscribe(() => {}));
+  const result = palette.getCurrentResult();
+  assert.deepEqual(result.data, data);
+  const feedback = searchFeedback([{ label: "Titel", result }]);
+  feedback.retry();
+  assert.equal(attempts, 1);
+  const after = Date.now() + 10_000;
+  t.mock.method(Date, "now", () => after);
+  feedback.retry();
+  assert.equal(attempts, 2);
+  await assert.rejects(palette.getCurrentQuery().promise);
+});
 
 test("route and palette share one in-flight request and reuse its fresh result", async (t) => {
   const client = new QueryClient();
@@ -61,6 +134,25 @@ test("search entities have separate keys and send their canonical text", async (
     "/api/search/playlist?q=Portishead",
   ]);
   assert.equal(client.getQueryCache().getAll().length, 4);
+});
+
+test("typing past a partial term cancels the second wave before it reaches the provider", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    urls.push(url);
+    return Response.json([]);
+  });
+  const first = [searchAlbumsOptions("nur", true), searchPlaylistsOptions("nur", true)];
+  const stop = first.map((options) => new QueryObserver(client, options).subscribe(() => {}));
+  assert.deepEqual(urls, []);
+  stop.forEach((unsubscribe) => unsubscribe());
+  await Promise.all([
+    client.fetchQuery(searchAlbumsOptions("nur wegen", true)),
+    client.fetchQuery(searchPlaylistsOptions("nur wegen", true)),
+  ]);
+  assert.deepEqual(urls, ["/api/search?q=nur%20wegen&type=album", "/api/search/playlist?q=nur%20wegen"]);
 });
 
 test("closing one shared search observer keeps the other request alive", async (t) => {

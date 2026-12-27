@@ -37,6 +37,8 @@ beforeEach(() => {
   fixture.audioEffectsOpen = false;
   fixture.sleepAt = null;
   fixture.sleepAfterTrack = false;
+  fixture.error = null;
+  fixture.preloadError = null;
 });
 
 const reactUrl = import.meta.resolve("react");
@@ -105,6 +107,8 @@ const stubs = {
     const base = ${JSON.stringify(playerState)};
     const state = () => ({
       ...base,
+      error: globalThis.__qualityBadgeFixture.error,
+      preloadError: globalThis.__qualityBadgeFixture.preloadError,
       sleepAt: globalThis.__qualityBadgeFixture.sleepAt,
       sleepAfterTrack: globalThis.__qualityBadgeFixture.sleepAfterTrack,
     });
@@ -217,6 +221,16 @@ test("Tooltip renders data-tooltip during SSR without leaking a native title att
   assert.match(html, /data-tooltip="Audioqualität: Hoch \(320 kbps\)"/);
   assert.doesNotMatch(html, /\stitle=/);
   assert.doesNotMatch(html, /role="tooltip"/);
+});
+
+test("the player banner is reserved for a real playback failure", () => {
+  fixture.preloadError = { trackId: "next", reason: "Keine Verbindung zum Server" };
+  assert.doesNotMatch(renderToStaticMarkup(createElement(PlayerBar)), /data-player-error|Keine Verbindung/);
+  fixture.error = "Aktueller Titel kann nicht abgespielt werden.";
+  const html = renderToStaticMarkup(createElement(PlayerBar));
+  assert.match(html, /data-player-error/);
+  assert.match(html, /Aktueller Titel kann nicht abgespielt werden/);
+  assert.doesNotMatch(html, /Keine Verbindung/);
 });
 
 test("PlayerBar QualityBadge renders a small icon with Tooltip and no raw numeric pill or title", () => {

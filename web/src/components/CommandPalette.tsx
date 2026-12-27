@@ -2,16 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import {
-  normalizeCatalogQuery, SEARCH_MIN_LENGTH,
-  searchAlbumsOptions, searchArtistsOptions, searchPlaylistsOptions, searchTracksOptions,
-} from "@/lib/catalogQueries";
+import { normalizeCatalogQuery, SEARCH_MIN_LENGTH } from "@/lib/catalogQueries";
+import { useCatalogSearch } from "@/hooks/useCatalogSearch";
+import { searchFeedback } from "@/lib/searchFeedback";
 import { deezerPlaylistPath, playlistPath } from "@/lib/slugs";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { matchLibraryTracks } from "@/lib/libraryMatch";
-import { partitionRateLimitFailures } from "@/lib/rateLimit";
-import { userMessage } from "@/lib/userMessage";
 import { usePlayerStore } from "@/store/player";
 import { useConnectStore } from "@/store/connect";
 import { useUiModalsStore } from "@/store/uiModals";
@@ -19,7 +15,7 @@ import { toast } from "@/store/toast";
 import { PlayIcon, CloseIcon } from "@/components/icons";
 import CoverPlaceholder from "@/components/CoverPlaceholder";
 import SearchField from "@/components/SearchField";
-import SearchRateLimitAlert from "@/components/SearchRateLimitAlert";
+import SearchFeedback from "@/components/SearchFeedback";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useSearchInput } from "@/hooks/useSearchInput";
 import { useSearchNavigation } from "@/hooks/useSearchNavigation";
@@ -84,17 +80,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
 
   const commandMode = isCommandQuery(search.input);
   const enabled = !commandMode && !search.preparing && search.query.length >= SEARCH_MIN_LENGTH;
-  // Pass `""` while disabled so superseded in-flight catalog requests abort
-  // immediately when typing resumes or `>` command mode starts.
-  const activeQuery = enabled ? search.query : "";
-  const tracks = useQuery({ ...searchTracksOptions(activeQuery), enabled });
-  const artists = useQuery({ ...searchArtistsOptions(activeQuery), enabled });
-  const albums = useQuery({ ...searchAlbumsOptions(activeQuery), enabled });
-  const playlists = useQuery({ ...searchPlaylistsOptions(activeQuery), enabled });
-  const sources = [
-    { label: "Titel", result: tracks }, { label: "Künstler", result: artists },
-    { label: "Alben", result: albums }, { label: "Playlists", result: playlists },
-  ];
+  const { tracks, artists, albums, playlists, sources } = useCatalogSearch(enabled ? search.query : "");
   // Saved songs, own playlists and followed artists follow the draft without blocking catalog queries.
   const library = useLibraryTracks();
   const ownPlaylistsQuery = usePlaylists(true);
@@ -112,31 +98,24 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
     ownPlaylists: ownPlaylistMatches,
     followedArtists: followedArtistMatches,
     ...(enabled ? {
-      tracks: tracks.isError ? undefined : tracks.data,
-      artists: artists.isError ? undefined : artists.data,
-      albums: albums.isError ? undefined : albums.data,
-      playlists: playlists.isError ? undefined : playlists.data,
+      tracks: tracks.data,
+      artists: artists.data,
+      albums: albums.data,
+      playlists: playlists.data,
     } : {}),
   });
-  const catalogRows = rows.filter((row) => row.kind === "track" || row.kind === "artist" || row.kind === "album" || row.kind === "playlist").length;
   const selected = paletteSelectedIndex(rows, selectedKey);
-  const fetching = enabled && sources.some(({ result }) => result.isFetching);
-  const empty =
-    (commandMode && commandMatches.length === 0) ||
-    (enabled &&
-      libraryMatches.length === 0 &&
-      ownPlaylistMatches.length === 0 &&
-      followedArtistMatches.length === 0 &&
-      commandMatches.length === 0 &&
-      sources.every(({ result }) => result.isSuccess && result.data.length === 0));
   const localActive = !commandMode && term.length >= SEARCH_MIN_LENGTH;
-  const failures = [
-    ...(localActive && library.likes.isError ? [{ label: "Lieblingssongs", result: library.likes }] : []),
-    ...(localActive && ownPlaylistsQuery?.isError ? [{ label: "Deine Playlists", result: ownPlaylistsQuery }] : []),
-    ...(localActive && followingQuery?.isError ? [{ label: "Gefolgte Künstler", result: followingQuery }] : []),
-    ...(enabled ? sources.filter(({ result }) => result.isError) : []),
-  ];
-  const { rateLimit: rateLimitFailure, other: otherFailures } = partitionRateLimitFailures(failures);
+  const localSources = localActive ? [
+    { label: "Lieblingssongs", result: library.likes },
+    { label: "Deine Playlists", result: ownPlaylistsQuery },
+    { label: "Gefolgte Künstler", result: followingQuery },
+  ] : [];
+  const active = [...sources, ...localSources];
+  const feedback = searchFeedback(active);
+  const fetching = active.some(({ result }) => result.isFetching);
+  const empty = rows.length === 0 && !feedback.hasIssue && !fetching &&
+    (commandMode || (enabled && sources.every(({ result }) => result.isSuccess)));
 
   useEffect(() => {
     panelRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
@@ -273,7 +252,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
     if (!mounted.current || !enabled || normalizeCatalogQuery(inputSnapshot.current) !== search.query) return;
     if (!rows.some((current) => paletteRowKey(current) === paletteRowKey(row))) return;
     if (row.kind === "track") {
-      if (!tracks.data || tracks.isError) throw new Error("Suche: Die ausgewählten Titel sind nicht verfügbar.");
+      if (!tracks.data) throw new Error("Suche: Die ausgewählten Titel sind nicht verfügbar.");
       const index = tracks.data.findIndex((track) => String(track.id) === String(row.track.id));
       if (index < 0) throw new Error("Suche: Der ausgewählte Titel fehlt in den aktuellen Ergebnissen.");
       if (mode === "next") {
@@ -305,6 +284,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
         chosen.kind === "own-playlist" ||
         chosen.kind === "followed-artist");
     if (chosen && (instantKind || !search.preparing)) activate(chosen, mode);
+    else if (!chosen && enabled && feedback.hasIssue) feedback.retry();
     else fullResults();
   }
 
@@ -322,7 +302,8 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const searching = !commandMode && term.length >= SEARCH_MIN_LENGTH && (search.preparing || (fetching && catalogRows === 0));
+  const showNotice = feedback.hasIssue && (rows.length > 0 || !fetching || feedback.paused);
+  const searching = localActive && !showNotice && (search.preparing || fetching);
 
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center bg-backdrop/80 px-2 pt-[calc(.5rem+env(safe-area-inset-top))] sm:px-4 sm:pt-[11dvh]" onClick={closeDialog}>
@@ -359,21 +340,7 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
           {empty && <div role="status" className="px-5 pb-8 pt-7 sm:px-6">
             <p className="font-display text-xl font-extrabold tracking-[-0.03em] [overflow-wrap:anywhere]">Keine Treffer für „{term}“</p>
           </div>}
-          {rateLimitFailure && (
-            <SearchRateLimitAlert
-              className="mx-3 mt-3"
-              labels={rateLimitFailure.labels}
-              error={rateLimitFailure.error}
-              retryAfterSec={rateLimitFailure.retryAfterSec}
-              retryAfterAt={rateLimitFailure.retryAfterAt}
-              isFetching={rateLimitFailure.isFetching}
-              onRetry={rateLimitFailure.refetch}
-            />
-          )}
-          {otherFailures.map(({ label, result }) => <div key={label} role="alert" className="error-panel mx-3 mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 [overflow-wrap:anywhere]">{label} konnten nicht geladen werden: {userMessage(result.error)}</p>
-            <button type="button" className="action-secondary min-h-9 px-4 text-xs max-sm:min-h-11" disabled={result.isFetching} onClick={() => void result.refetch()}>Erneut versuchen</button>
-          </div>)}
+          {showNotice && <SearchFeedback className="mx-3 mt-3" feedback={feedback} />}
           <div id={listId} role="listbox" aria-label="Suchergebnisse" aria-busy={search.preparing || fetching} className="px-2">
             {rows.map((row, index) => {
               const active = index === selected;
@@ -443,7 +410,8 @@ export function PaletteDialog({ onClose }: { onClose: () => void }) {
               </div>;
             })}
           </div>
-          {searching && <div role="status" aria-label="Suche läuft" className="flex flex-col gap-1 px-2 pt-3">
+          {searching && rows.length > 0 && <p role="status" className="px-5 py-3 text-xs text-muted">Suche nach weiteren Treffern…</p>}
+          {searching && rows.length === 0 && <div role="status" aria-label="Suche läuft" className="flex flex-col gap-1 px-2 pt-3">
             {[0, 1, 2, 3, 4].map((row) => <div key={row} className="flex items-center gap-3 px-3 py-2">
               <span className="skeleton h-10 w-10 shrink-0 rounded-art" />
               <span className="flex min-w-0 flex-1 flex-col gap-2"><span className="skeleton h-3.5 w-1/2 rounded" /><span className="skeleton h-3 w-1/3 rounded" /></span>

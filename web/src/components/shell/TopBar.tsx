@@ -27,7 +27,7 @@ export default function TopBar() {
     <header className="vt-topbar sticky top-0 z-30 flex h-16 items-center gap-2 px-4 sm:gap-3 sm:px-6 lg:px-10">
       {/* Blurred backing fades in over scrolled content without a hard edge. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-background/80 backdrop-blur-xl [mask-image:linear-gradient(to_bottom,black_70%,transparent)]" />
-      <Link href="/" transitionTypes={NAV_LATERAL} className="shrink-0 lg:hidden" aria-label="Start">
+      <Link href="/" transitionTypes={NAV_LATERAL} className={`shrink-0 lg:hidden ${searchPage ? "max-[360px]:hidden" : ""}`} aria-label="Start">
         <Logo size={30} />
       </Link>
       <div className="hidden items-center gap-1.5 lg:flex">
@@ -46,9 +46,11 @@ export default function TopBar() {
           onClear={search.clear}
           inputRef={inputRef}
           placeholder="Suchen"
-          className="w-full max-w-xl"
+          className="w-full max-w-xl max-sm:gap-2 max-sm:px-3"
           inputProps={{
             "data-global-search-input": "",
+            className: "max-sm:text-base",
+            enterKeyHint: "search",
             onCompositionStart: () => search.setComposing(true),
             onCompositionEnd: () => search.setComposing(false),
           } as React.InputHTMLAttributes<HTMLInputElement>}

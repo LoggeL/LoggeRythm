@@ -1,5 +1,5 @@
 import SearchField from "@/components/SearchField";
-import SearchRateLimitAlert from "@/components/SearchRateLimitAlert";
+import SearchFeedback from "@/components/SearchFeedback";
 import EmptyState from "@/components/ui/EmptyState";
 import { NextIcon, PlusIcon, SearchIcon } from "@/components/icons";
 import { trackArtistLabel } from "@/lib/trackArtists";
@@ -28,7 +28,7 @@ export default function PartySearch({
   onAdd: (track: Track) => void | Promise<void>;
   onAddNext?: (track: Track) => void | Promise<void>;
 }) {
-  const { query, results, searching, searchedTerm, error, rateLimitError } = search;
+  const { query, results, searching, searchedTerm, feedback } = search;
   return (
     <section id="party-search" aria-labelledby="party-search-title" className="min-w-0 scroll-mt-24">
       <h2 id="party-search-title" className="mb-3 font-display text-[1.625rem] font-bold leading-tight tracking-tight">
@@ -51,25 +51,8 @@ export default function PartySearch({
       />
 
       <div className="mt-4 empty:hidden">
-        {searching && <PartyTrackRowsSkeleton label="Titel werden gesucht…" />}
-        {rateLimitError && (
-          <SearchRateLimitAlert
-            labels={["Titelsuche"]}
-            error={rateLimitError}
-            isFetching={searching}
-            onRetry={search.run}
-          />
-        )}
-        {error && (
-          <div className="error-panel flex flex-wrap items-center justify-between gap-3">
-            <p role="alert" className="min-w-0">
-              {error}
-            </p>
-            <button type="button" onClick={search.run} className="action-secondary min-h-9 px-4 text-xs">
-              Erneut versuchen
-            </button>
-          </div>
-        )}
+        {searching && !results.length && <PartyTrackRowsSkeleton label="Titel werden gesucht…" />}
+        <SearchFeedback feedback={feedback} />
         {results.length === 0 && searchedTerm && !searching && (
           <EmptyState icon={<SearchIcon width={22} height={22} />} title={`Keine Treffer für „${searchedTerm}“`}>
             Prüfe die Schreibweise oder suche nach dem Interpreten statt nach dem Titel.

@@ -42,7 +42,7 @@ import { useMe } from "@/hooks/useAuth";
 import { toast } from "@/store/toast";
 import { usePlayerSideEffects } from "@/components/player/usePlayerSideEffects";
 import type { TrackTransitionKind } from "@/types";
-import { userMessage } from "@/lib/userMessage";
+import { nextTrackPreloadOptions, preloadReason } from "@/lib/nextTrackPreload";
 import { toastUnlessInline } from "@/lib/toastUnlessInline";
 
 const MEDIA_ERROR_LABELS: Record<number, string> = {
@@ -254,11 +254,6 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   // avoids competing with the current track's first materialization while
   // still giving the next download almost the full song length to finish.
   const [readyTrackId, setReadyTrackId] = useState<string | null>(null);
-  const [preloadFailure, setPreloadFailure] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
-
   const track = usePlayerStore(currentTrack);
   const queue = usePlayerStore((s) => s.queue);
   const index = usePlayerStore((s) => s.index);
@@ -369,9 +364,8 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   );
 
   const { data: me } = useMe();
-  const localDownloadedIds = useDownloadedTracks((s) => s.ids);
 
-  const { data: settings } = useQuery({
+  const { data: settings, isPending: settingsPending } = useQuery({
     queryKey: ["playback-settings"],
     queryFn: api.settings,
     enabled: !!me?.is_approved,
@@ -390,60 +384,33 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
   const nextTrack = nextIndex >= 0 ? queue[nextIndex] : null;
   const currentTrackId = trackId == null ? null : String(trackId);
   const nextTrackId = nextTrack == null ? null : String(nextTrack.id);
-  const nextTrackTitle = nextTrack == null ? null : nextTrack.title;
   const crossfadeActiveSetting = Boolean(settings?.crossfade_enabled && settings.crossfade_duration_sec > 0);
   const currentAudioMeta = useTrackAudioMeta(currentTrackId, crossfadeActiveSetting && Boolean(currentTrackId));
   const nextAudioMeta = useTrackAudioMeta(nextTrackId, crossfadeActiveSetting && Boolean(nextTrackId));
-  // Repeating a one-item queue is already backed by the current materialized
-  // file, so there is nothing new to preload.
-  const preloadKey =
-    currentTrackId && nextTrackId && currentTrackId !== nextTrackId
-      ? `${currentTrackId}:${nextTrackId}`
-      : null;
-  const visiblePreloadError =
-    preloadKey && preloadFailure?.key === preloadKey
-      ? preloadFailure.message
-      : null;
-
-  // Materialize the next queue entry on the server while the current title is
-  // playing. Obsolete requests are allowed to finish because aborting the
-  // browser request cannot stop the backend worker; the cached file stays useful.
+  const downloaded = useDownloadedTracks((s) => !!nextTrackId && s.ids.has(nextTrackId));
+  const [idleBuffer, setIdleBuffer] = useState<{
+    deck: DeckIndex;
+    trackId: string;
+    error: string | null;
+  } | null>(null);
+  const target = !offlineOnly && !suppressLocalAudio && !karaokeAudioOwned && isPlaying &&
+    me?.is_approved && !settingsPending && currentTrackId && readyTrackId === currentTrackId &&
+    nextTrackId && currentTrackId !== nextTrackId && !downloaded
+    ? { userId: me.id, trackId: nextTrackId, quality: preferredQuality }
+    : null;
+  // The actual buffer takes precedence over an earlier server response.
+  // Seeking on the playing deck must not reset the other deck's readiness.
+  const buffer = idleBuffer && idleBuffer.deck !== activeIdx && idleBuffer.trackId === target?.trackId ? idleBuffer : null;
+  const { error: preloadError, isFetching: preloading } = useQuery(nextTrackPreloadOptions(buffer ? null : target));
+  const setPreloadError = usePlayerStore((s) => s._setPreloadError);
+  const preloadId = target?.trackId;
+  const reason = buffer ? buffer.error : !preloading && preloadError ? preloadReason(preloadError) : null;
   useEffect(() => {
-    if (
-      suppressLocalAudio ||
-      !me?.is_approved ||
-      !preloadKey ||
-      readyTrackId !== currentTrackId ||
-      !nextTrackId ||
-      nextTrackTitle == null ||
-      localDownloadedIds.has(nextTrackId)
-    ) {
-      return;
-    }
-
-    let relevant = true;
-    api
-      .preloadTrack(nextTrackId)
-      .then(() => {
-        if (!relevant) return;
-        setPreloadFailure((failure) =>
-          failure?.key === preloadKey ? null : failure,
-        );
-      })
-      .catch((reason: unknown) => {
-        const detail = userMessage(reason);
-        const message = `„${nextTrackTitle}“ konnte nicht vorgeladen werden: ${detail}`;
-        console.error(`[player] next-track preload failed (${preloadKey})`, reason);
-        if (!relevant) return;
-        setPreloadFailure({ key: preloadKey, message });
-        toastUnlessInline(message);
-      });
-
-    return () => {
-      relevant = false;
-    };
-  }, [suppressLocalAudio, me?.is_approved, localDownloadedIds, currentTrackId, nextTrackId, nextTrackTitle, preloadKey, readyTrackId]);
-
+    if (!preloadId || !reason) return;
+    if (preloadError) console.error(`[player] next-track preload failed (${preloadId})`, preloadError);
+    setPreloadError({ trackId: preloadId, reason });
+    return () => setPreloadError(null);
+  }, [preloadId, preloadError, reason, setPreloadError]);
 
   // Load the current track into the active deck — unless that deck is already
   // playing it, which is the case right after a crossfade handoff. When local
@@ -662,15 +629,10 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
       return;
     }
 
-    if (
-      idle.dataset.trackId === nextTrackId &&
-      !idle.error &&
-      (idle.dataset.prebuffer === prebufferMode ||
-        (prebufferMode === "gapless" && idle.dataset.gapless === "1"))
-    ) {
-      return;
-    }
-    if (idle.dataset.trackId === nextTrackId && !idle.error && idle.dataset.prebuffer) {
+    if (idle.dataset.trackId === nextTrackId && idle.dataset.prebuffer) {
+      // A timeupdate runs several times per second. A failed speculative
+      // stream gets another chance at the actual handoff, not on every tick.
+      if (idle.error || idle.dataset.prebuffer === prebufferMode) return;
       idle.dataset.prebuffer = prebufferMode;
       idle.dataset.gapless = prebufferMode === "gapless" ? "1" : "";
       return;
@@ -1229,10 +1191,18 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     idx: DeckIndex,
     e: SyntheticEvent<HTMLAudioElement>,
   ) => {
-    if (!deckOwnsCurrentTrack(idx, e.currentTarget)) return;
     const id = e.currentTarget.dataset.trackId;
+    if (idx !== activeIdxRef.current && id && id === nextTrackId) {
+      // The idle deck can succeed even when the preparatory POST failed.
+      setIdleBuffer({ deck: idx, trackId: id, error: null });
+      return;
+    }
+    if (!deckOwnsCurrentTrack(idx, e.currentTarget)) return;
     if (id) setReadyTrackId(id);
     _setBuffering(false);
+  };
+  const handleEmptied = (idx: DeckIndex) => {
+    setIdleBuffer((previous) => previous?.deck === idx ? null : previous);
   };
   const handleError = (idx: DeckIndex, e: SyntheticEvent<HTMLAudioElement>) => {
     const el = e.currentTarget;
@@ -1255,6 +1225,12 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         const outgoingEnded = run.outgoing.ended;
         cancelCrossfade();
         if (outgoingEnded) _onEnded();
+      } else if (el.dataset.prebuffer && el.dataset.trackId === nextTrackId) {
+        console.error(`[player] idle deck failed to buffer ${nextTrackId}`, el.error);
+        setIdleBuffer({
+          deck: idx, trackId: nextTrackId,
+          error: MEDIA_ERROR_LABELS[el.error?.code ?? 0] ?? "Der nächste Titel konnte nicht gepuffert werden",
+        });
       }
       return;
     }
@@ -1367,11 +1343,6 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
     );
   };
 
-  const setPreloadError = usePlayerStore((s) => s._setPreloadError);
-  useEffect(() => {
-    setPreloadError(visiblePreloadError);
-  }, [setPreloadError, visiblePreloadError]);
-
   return (
     <>
       <audio
@@ -1385,6 +1356,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         onStalled={(e) => handleWaiting(0, e)}
         onPlaying={(e) => handlePlaying(0, e)}
         onCanPlay={(e) => handleCanPlay(0, e)}
+        onEmptied={() => handleEmptied(0)}
         onError={(e) => handleError(0, e)}
       />
       <audio
@@ -1398,6 +1370,7 @@ export default function PlaybackEngine({ offlineOnly = false }: { offlineOnly?: 
         onStalled={(e) => handleWaiting(1, e)}
         onPlaying={(e) => handlePlaying(1, e)}
         onCanPlay={(e) => handleCanPlay(1, e)}
+        onEmptied={() => handleEmptied(1)}
         onError={(e) => handleError(1, e)}
       />
     </>

@@ -1,61 +1,245 @@
+/**
+ * Run against a built web app. Every API response is local to this isolated
+ * browser context. Never use an existing account or contact a music provider.
+ */
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-const browser = await chromium.launch({ headless: true });
+
+const url = new URL(process.env.LR_QA_URL || "http://localhost:3107/search");
+const browser = await chromium.launch({ executablePath: process.env.LR_CHROMIUM, headless: true, args: ["--mute-audio"] });
+const track = {
+  id: "6001", title: "Nur wegen dir", artist: "Nachtfalter", album: "Neonregen",
+  cover: "", duration_sec: 180, artist_id: "100", album_id: "5000",
+};
+const saved = { ...track, id: "6002", title: "Sternenstaub" };
+const fixture = {
+  "/api/auth/me": { id: 1, email: "qa@example.test", display_name: "QA", is_approved: true, is_admin: false },
+  "/api/me/settings": {
+    preferred_quality: "high", crossfade_enabled: false, crossfade_duration_sec: 0,
+    share_listening_activity: false, auto_radio_enabled: false,
+    privacy: { share_listening_activity: false, diagnostics_transitions: false, diagnostics_audio_performance: false, diagnostics_include_tracks: false },
+  },
+  "/api/party/active": null,
+  "/api/karaoke/ready": { track_ids: [] },
+  "/api/cached-tracks": { ids: [] },
+  "/api/track-plays": {},
+  "/api/resolve/jobs": [],
+  "/api/genres": [],
+  "/api/me/likes": [],
+  "/api/me/following/artists": [],
+  "/api/playlists": [],
+  "/api/home/release-radar": [],
+};
+const diagnostic = "Deezer error: Public Deezer API request failed: HTTPSConnectionPool(host='api.deezer.com', port=443): Read timed out. (read timeout=8.0)";
+const errors = [];
 try {
-  const context = await browser.newContext({ serviceWorkers: "block" });
+  const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce" });
+  await context.addInitScript((song) => {
+    delete Navigator.prototype.serviceWorker;
+    localStorage.setItem("sf_downloads", JSON.stringify({ local: { name: "Reise", total: 1, tracks: [song] } }));
+  }, saved);
+  await context.routeWebSocket("**/*", () => {});
   const page = await context.newPage();
-  const errors = [];
+  page.setDefaultTimeout(7500);
   page.on("pageerror", (error) => errors.push(error.message));
   let sessionFails = true;
-  let searchFails = true;
-  await page.route("**/api/**", async (route) => {
-    const url = new URL(route.request().url());
-    let body;
-    let status = 200;
-    if (url.pathname === "/api/auth/me") {
-      status = sessionFails ? 503 : 200;
-      body = sessionFails ? { detail: "Test: Sitzung nicht erreichbar" } : { id: "qa", email: "qa@example.test", display_name: "QA", is_approved: true, is_admin: false };
-    } else if (url.pathname.startsWith("/api/search")) {
-      status = searchFails ? 503 : 200;
-      body = searchFails ? { detail: "Test: Suchdienst nicht erreichbar" } : url.pathname === "/api/search/artist" && url.searchParams.get("q") === "tab regression" ? [{ id: "123", name: "Test Artist", picture: null }] : [];
-    } else if (url.pathname === "/api/me/settings") {
-      body = {
-        crossfade_enabled: false,
-        crossfade_duration_sec: 0,
-        share_listening_activity: false,
-        privacy: { share_listening_activity: false, diagnostics_transitions: false, diagnostics_audio_performance: false, diagnostics_include_tracks: false },
-      };
-    } else if (url.pathname === "/api/cached-tracks") {
-      body = { ids: [] };
-    } else if (["/api/genres", "/api/me/likes", "/api/playlists", "/api/home/release-radar"].includes(url.pathname)) {
-      body = [];
-    } else {
-      throw new Error(`Missing QA fixture: ${url.pathname}`);
+  let mode = "outage";
+  const requests = [];
+  const count = (term, kind) => requests.filter(([q, type]) => q === term && (!kind || type === kind)).length;
+  await context.route("**/*", async (route) => {
+    const { origin, pathname, searchParams } = new URL(route.request().url());
+    if (origin !== url.origin) return route.abort();
+    if (!pathname.startsWith("/api/")) return route.continue();
+    if (pathname === "/api/auth/me" && sessionFails) return route.fulfill({ status: 503, json: { detail: "Sitzung nicht erreichbar" } });
+    if (pathname.startsWith("/api/search") || pathname === "/api/users") {
+      const term = searchParams.get("q");
+      const kind = searchParams.get("type") ?? pathname.split("/").at(-1);
+      requests.push([term, kind]);
+      if (kind === "users") return route.fulfill({ json: [] });
+      if (mode === "partial" && kind === "track") return route.fulfill({ json: [track] });
+      if (mode === "outage" || mode === "partial") return route.fulfill({ status: 500, json: { detail: diagnostic } });
+      if (mode === "quota") return route.fulfill({ status: 429, headers: { "Retry-After": "2" }, json: { detail: "Limit" } });
+      if (mode === "artist" && kind === "artist") return route.fulfill({ json: [{ id: "123", name: "Test Artist", picture: "" }] });
+      return route.fulfill({ json: [] });
     }
-    await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (Object.hasOwn(fixture, pathname)) return route.fulfill({ json: fixture[pathname] });
+    errors.push("Missing QA fixture " + pathname);
+    return route.fulfill({ status: 501, json: { detail: "Missing QA fixture " + pathname } });
   });
-  await page.goto(process.env.LR_QA_URL || "http://localhost:3107/search");
+  const input = page.locator("[data-global-search-input]");
+  const notice = page.locator("[data-search-notice]");
+  const retry = notice.getByRole("button", { name: /Erneut versuchen/ });
+  const noHits = page.getByText("Keine Ergebnisse für", { exact: false });
+  const assertFits = async () => {
+    assert.ok(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Sitzung konnte nicht geladen werden" }).waitFor();
   sessionFails = false;
   await page.getByRole("button", { name: "Erneut versuchen" }).click();
-  await page.getByRole("heading", { name: "Suche", exact: true }).waitFor();
-  await page.getByPlaceholder("Titel, Künstler, Alben, Playlists…").fill("loading regression");
-  await page.getByRole("alert").filter({ hasText: "Titel konnten nicht geladen werden" }).waitFor();
-  assert.equal(await page.getByText("Keine Ergebnisse für", { exact: false }).count(), 0);
-  searchFails = false;
-  for (const label of ["Titel", "Alben", "Künstler", "Playlists"]) {
-    await page.getByRole("alert").filter({ hasText: `${label} konnten nicht geladen werden` }).getByRole("button", { name: "Erneut versuchen" }).click();
-  }
-  await page.getByText("Keine Ergebnisse für", { exact: false }).waitFor();
-  assert.equal(await page.getByRole("alert").filter({ hasText: "konnten nicht geladen werden" }).count(), 0);
-  await page.getByPlaceholder("Titel, Künstler, Alben, Playlists…").fill("tab regression");
+  await input.fill("nur wegen");
+  await notice.getByText("Titel, Künstler, Alben und Playlists konnten nicht geladen werden.").waitFor();
+  assert.equal(await notice.count(), 1);
+  assert.equal(await retry.count(), 1);
+  assert.equal(await noHits.count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /HTTPSConnectionPool|api.deezer.com|Read timed out/);
+  assert.equal(count("nur wegen"), 5);
+  await page.getByRole("button", { name: "Schnellsuche öffnen" }).click();
+  await page.getByRole("dialog").getByText("Deezer antwortet zu langsam").waitFor();
+  assert.equal(count("nur wegen"), 5, "opening the palette must not repeat the failed search");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+
+  mode = "partial";
+  await retry.click();
+  await page.getByRole("button", { name: "Nur wegen dir von Nachtfalter abspielen" }).waitFor();
+  await notice.getByText("Künstler, Alben und Playlists konnten nicht geladen werden.").waitFor();
+  assert.equal(count("nur wegen"), 9);
+  assert.equal(count("nur wegen", "users"), 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertFits();
+  assert.ok((await notice.boundingBox()).height < 120, "keep partial results within reach on phones");
+  mode = "success";
+  await input.press("Enter");
+  await notice.waitFor({ state: "hidden" });
+  await page.getByText("Top-Treffer", { exact: true }).waitFor();
+  assert.equal(count("nur wegen", "track"), 2, "a good result must survive retry");
+  assert.equal(count("nur wegen"), 12);
+  await page.getByText(/Ergebnis geladen/).waitFor({ state: "attached" });
+  console.log("PASS session, four timeouts, shared quick search, mobile layout, partial retry and Enter");
+
+  mode = "quota";
+  await input.fill("Wartezeit");
+  await notice.getByText("Zu viele Suchanfragen auf einmal").waitFor();
+  assert.equal(await retry.isDisabled(), true);
+  await input.press("Enter");
+  assert.equal(count("Wartezeit"), 5);
+  mode = "success";
+  await retry.click();
+  await noHits.waitFor();
+  assert.equal(count("Wartezeit"), 9);
+  assert.equal(await notice.count(), 0);
+
+  mode = "artist";
+  await input.fill("tab regression");
   await page.getByText("Test Artist", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Titel", exact: true }).click();
   await page.getByText("Keine Ergebnisse für „tab regression“.", { exact: true }).waitFor();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: "/tmp/loggerythm-search-recovery.png" });
+  console.log("PASS rate limit, countdown, real empty response and active tab");
+
+  await context.setOffline(true);
+  await input.fill("Sternenstaub");
+  await notice.getByText("Du bist offline").waitFor();
+  await page.getByText("Sternenstaub", { exact: true }).first().waitFor();
+  assert.equal(count("Sternenstaub"), 0);
+  assert.equal(await noHits.count(), 0);
+  await context.setOffline(false);
+  await notice.waitFor({ state: "hidden" });
+  await page.getByText(/1 Ergebnis geladen/).waitFor({ state: "attached" });
+  assert.equal(count("Sternenstaub"), 1);
+  assert.equal(await noHits.count(), 0);
   assert.deepEqual(errors, []);
-  console.log("PASS: session recovery, search errors and retries, empty results, no browser exceptions");
+  console.log("PASS on-device match, offline pause, automatic reconnect and no uncaught browser errors");
+  await page.close();
+  await checkPlayback(context);
+  assert.deepEqual(errors, []);
+} catch (error) {
+  console.error("Browser diagnostics", errors);
+  throw error;
 } finally {
   await browser.close();
+}
+
+// An actual media element plays silence in a muted browser. The next track's
+// preparatory POST fails twice, then its stream works when explicitly chosen.
+async function checkPlayback(context) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1728, height: 950 });
+  page.setDefaultTimeout(9000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  const next = { ...track, id: "6003", title: "Nachtfahrt" };
+  // Keep the queue above the separate auto-radio top-up threshold.
+  const queue = [track, next, next, ...Array.from({ length: 5 }, (_, i) => ({ ...track, id: String(6100 + i) }))];
+  await page.addInitScript((queue) => {
+    const origins = queue.map(() => "context");
+    localStorage.setItem("sf_player", JSON.stringify({ version: 0, state: { muted: true, volume: 0, queueOpen: true } }));
+    localStorage.setItem("sf_player_session:1", JSON.stringify({
+      version: 1, userId: "1", queue, origins, originalQueue: queue, originalOrigins: origins,
+      originalIndexes: queue.map((_, i) => i), queueContext: "Test", index: 0, currentTime: 0, shuffle: false, radioActive: false,
+    }));
+  }, queue);
+  const silence = silentWave(30);
+  const attempts = [];
+  await page.route("**/api/me/plays", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/tracks/**", (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.endsWith("/preload")) {
+      attempts.push([pathname, searchParams.get("quality")]);
+      return route.abort("failed");
+    }
+    if (pathname.endsWith("/stream")) {
+      const start = route.request().headers().range?.match(/^bytes=(\d+)-/);
+      const offset = start ? Number(start[1]) : 0;
+      return route.fulfill({
+        status: start ? 206 : 200,
+        contentType: "audio/wav", body: silence.subarray(offset),
+        headers: {
+          "Accept-Ranges": "bytes",
+          ...(start ? { "Content-Range": `bytes ${offset}-${silence.length - 1}/${silence.length}` } : {}),
+        },
+      });
+    }
+    const song = queue.find(({ id }) => pathname === "/api/tracks/" + id);
+    if (song) return route.fulfill({ json: song });
+    return route.fallback();
+  });
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  const player = page.locator('footer[aria-label="Musikplayer"]');
+  const hint = page.locator('[data-queue-index="1"] [data-preload-hint]');
+  await page.locator('[data-queue-index="1"]').waitFor();
+  assert.equal(attempts.length, 0);
+  await player.getByRole("button", { name: "Abspielen", exact: true }).click();
+  await hint.waitFor();
+  assert.deepEqual(attempts, Array(2).fill(["/api/tracks/6003/preload", "high"]));
+  const first = page.locator('audio[data-track-id="6001"]');
+  assert.ok(await first.evaluate((el) => !el.paused && el.currentTime > 2));
+  assert.equal(await page.locator("[data-preload-hint]").count(), 1, "duplicate queue rows must not show the issue twice");
+  assert.equal(await page.locator("[data-player-error]").count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /Failed to fetch|konnte nicht vorgeladen/);
+  // Near the end, the second deck can buffer a working stream even though
+  // its POST failed. Seeking on the first deck must not revive that failure.
+  await first.evaluate((el) => { el.currentTime = el.duration - 9; });
+  await hint.waitFor({ state: "hidden" });
+  await first.evaluate((el) => new Promise((resolve) => {
+    el.addEventListener("canplay", () => requestAnimationFrame(() => requestAnimationFrame(resolve)), { once: true });
+    el.currentTime = el.duration - 6;
+  }));
+  assert.equal(await hint.count(), 0);
+  await player.getByRole("button", { name: "Nächster Titel", exact: true }).click();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll("audio")).some(
+    (el) => el.dataset.trackId === "6003" && !el.paused && el.currentTime > 0,
+  ));
+  await hint.waitFor({ state: "hidden" });
+  assert.equal(await page.locator("[data-player-error]").count(), 0);
+  console.log("PASS failed preload, uninterrupted playback, one queue hint and successful skip");
+}
+
+function silentWave(seconds) {
+  const rate = 8000;
+  const bytes = 2 * rate * seconds;
+  const buffer = Buffer.alloc(44 + bytes);
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + bytes, 4);
+  buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // PCM
+  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(rate, 24);
+  buffer.writeUInt32LE(rate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(bytes, 40);
+  return buffer;
 }

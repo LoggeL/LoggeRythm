@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import type { SearchSort, SearchTab } from "../results";
 
 const TABS: { key: SearchTab; label: string }[] = [
@@ -31,12 +32,14 @@ export default function SearchFilters({
   onTab: (tab: SearchTab) => void;
   onSort: (sort: SearchSort) => void;
 }) {
+  const filters = useActiveTabScroll(tab);
   return (
     <>
-      <nav aria-label="Suchbereiche" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1">
+      <nav ref={filters} aria-label="Suchbereiche" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1 max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%_-_22px),transparent)]">
         {TABS.map((item) => (
           <button
             key={item.key}
+            data-tab={item.key}
             type="button"
             onClick={() => onTab(item.key)}
             aria-pressed={tab === item.key}

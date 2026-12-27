@@ -5,13 +5,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { compileSource } from "./support/compile.mjs";
 
-const fixture = { likes: { data: undefined } };
+const fixture = { likes: { data: undefined }, downloads: {} };
 globalThis.__libraryTracksFixture = fixture;
 const { cachedOwnPlaylists, ownPlaylistStore, useLibraryTracks } = await import(
   await compileSource("src/hooks/useLibraryTracks.ts", {
     react: import.meta.resolve("react"),
     "@tanstack/react-query": import.meta.resolve("@tanstack/react-query"),
     "@/hooks/useLibrary": `data:text/javascript,export const useLikes = () => globalThis.__libraryTracksFixture.likes;`,
+    "@/hooks/useLocalJson": "data:text/javascript,export const useLocalJson = () => [globalThis.__libraryTracksFixture.downloads];",
+    "@/lib/offlineDownloads": "data:text/javascript,export const DOWNLOADS_STORAGE_KEY = 'sf_downloads'; export function assertDownloadEntries() {}",
     "@/lib/libraryMatch": new URL("../src/lib/libraryMatch.ts", import.meta.url).href,
   }, "hook"),
 );
@@ -71,4 +73,16 @@ test("the index lists liked songs before anything else and waits for them withou
   fixture.likes = { data: [song("x", "Liked One"), song("y", "Liked Two"), song("x", "Liked One")] };
   render();
   assert.deepEqual(result.index.map(({ track }) => track.id), ["x", "y"]);
+  assert.equal(result.hasDownloads, false);
+  fixture.downloads = {
+    legacy: { trackIds: ["z"] },
+    album: { tracks: [song("y", "Older snapshot"), song("w", "Offline only")] },
+  };
+  render();
+  assert.equal(result.hasDownloads, true);
+  assert.deepEqual(result.index.map(({ track }) => track.title), ["Liked One", "Liked Two", "Offline only"]);
+  fixture.likes = { isError: true, error: new Error("offline") };
+  render();
+  assert.deepEqual(result.index.map(({ track }) => track.title), ["Older snapshot", "Offline only"]);
+  assert.equal(result.likes.error.message, "offline");
 });

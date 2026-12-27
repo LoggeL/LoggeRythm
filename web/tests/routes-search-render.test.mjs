@@ -43,10 +43,10 @@ const stubs = {
     `import {createElement} from ${JSON.stringify(reactUrl)}; export default function Link({href, children, ...props}) { return createElement("a", {...props, href}, children); }`,
   ),
   "@tanstack/react-query": moduleUrl(
-    `export function useQuery(options) { const fixture = globalThis.__searchScreenFixture; fixture.requests.push(options); const entity = options.queryKey[1]; const rawError = fixture.errors[entity]; const error = !rawError ? null : rawError instanceof Error ? rawError : typeof rawError === 'object' ? Object.assign(new Error(rawError.message ?? 'HTTP ' + rawError.status), rawError) : new Error(rawError); const loading = fixture.loading.includes(entity); return {data: fixture.data[entity] ?? [], isError: !!error, error, isLoading: loading, isFetching: loading, isSuccess: options.enabled && !error && !loading, refetch: async () => {fixture.retries.push(entity);}}; }`,
+    `export function useQuery(options) { const fixture = globalThis.__searchScreenFixture; fixture.requests.push(options); const entity = options.queryKey[1]; const rawError = fixture.errors[entity]; const error = !rawError ? null : rawError instanceof Error ? rawError : typeof rawError === 'object' ? Object.assign(new Error(rawError.message ?? 'HTTP ' + rawError.status), rawError) : new Error(rawError); const loading = fixture.loading.includes(entity); return {isPaused: fixture.paused.includes(entity), data: fixture.data[entity] ?? [], isError: !!error, error, isLoading: loading, isFetching: loading, isSuccess: options.enabled && !error && !loading, refetch: async () => {fixture.retries.push(entity);}}; }`,
   ),
   "@/lib/catalogQueries": moduleUrl(
-    `export const SEARCH_MIN_LENGTH = 2; const options = (entity) => (query) => ({queryKey: ['search', entity, query.trim()]}); export const searchTracksOptions = options('track'); export const searchAlbumsOptions = options('album'); export const searchArtistsOptions = options('artist'); export const searchPlaylistsOptions = options('playlist'); export const peopleSearchOptions = (query) => ({queryKey: ['people-search', 'profile', query.trim()]});`,
+    `export const canSearch = true; export const SEARCH_MIN_LENGTH = 2; const options = (entity) => (query) => ({queryKey: ['search', entity, query.trim()]}); export const searchTracksOptions = options('track'); export const searchAlbumsOptions = options('album'); export const searchArtistsOptions = options('artist'); export const searchPlaylistsOptions = options('playlist'); export const peopleSearchOptions = (query) => ({queryKey: ['people-search', 'profile', query.trim()]});`,
   ),
   "@/store/player": moduleUrl(
     "export const usePlayerStore = (selector) => selector(globalThis.__searchScreenFixture.player); usePlayerStore.getState = () => globalThis.__searchScreenFixture.player;",
@@ -67,7 +67,7 @@ const stubs = {
   "@/lib/libraryMatch": new URL("../src/lib/libraryMatch.ts", import.meta.url).href,
   "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
   "@/hooks/useLibraryTracks": moduleUrl(
-    `import {indexLibraryTracks} from ${JSON.stringify(new URL("../src/lib/libraryMatch.ts", import.meta.url).href)}; export const useLibraryTracks = () => { const fixture = globalThis.__searchScreenFixture; return {index: indexLibraryTracks(fixture.library), likes: fixture.likes}; };`,
+    `import {indexLibraryTracks} from ${JSON.stringify(new URL("../src/lib/libraryMatch.ts", import.meta.url).href)}; export const useLibraryTracks = () => { const fixture = globalThis.__searchScreenFixture; return {index: indexLibraryTracks(fixture.library), likes: fixture.likes, hasDownloads: fixture.hasDownloads}; };`,
   ),
   "@/components/TrackRow": moduleUrl(
     `import {createElement} from ${JSON.stringify(reactUrl)}; export default function TrackRow(props) {globalThis.__searchScreenFixture.trackRows.push(props); return createElement('button', {className: 'track-row-play', onClick: props.onPlay}, props.track.title);}`,
@@ -107,10 +107,14 @@ const stubs = {
 // The page's own sections and the shared primitives are the real components,
 // compiled against the same stubs so their buttons and handlers are captured.
 await compileInto(stubs, [
+  ["@/components/ui/useActiveTabScroll", "src/components/ui/useActiveTabScroll.ts"],
   ["@/components/ui/Cover", "src/components/ui/Cover.tsx"],
   ["@/components/ui/EmptyState", "src/components/ui/EmptyState.tsx"],
-  ["@/components/ui/QueryError", "src/components/ui/QueryError.tsx"],
-  ["@/components/SearchRateLimitAlert", "src/components/SearchRateLimitAlert.tsx"],
+  ["@/components/icons", "src/components/icons.tsx"],
+  ["@/components/feedbackIcons", "src/components/feedbackIcons.tsx"],
+  ["@/hooks/useCatalogSearch", "src/hooks/useCatalogSearch.ts"],
+  ["@/lib/searchFeedback", "src/lib/searchFeedback.ts"],
+  ["@/components/SearchFeedback", "src/components/SearchFeedback.tsx"],
   ["@/components/browse/BrowseTile", "src/components/browse/BrowseTile.tsx"],
   ["./ResultCards", "src/app/search/_components/ResultCards.tsx"],
   ["./_components/ResultCards", "src/app/search/_components/ResultCards.tsx"],
@@ -128,8 +132,22 @@ await compileInto(stubs, [
 const { default: SearchPage } = await import(
   await compileSource("src/app/search/page.tsx", stubs),
 );
+const { default: PlaylistQuickAdd } = await import(
+  await compileSource("src/app/playlist/_components/PlaylistQuickAdd.tsx", {
+    ...stubs,
+    "@/lib/api": moduleUrl("export const api = {};"),
+    "@/lib/format": moduleUrl("export const formatTime = String;"),
+    "@/hooks/useSearchInput": moduleUrl(
+      "export const useSearchInput = () => globalThis.__searchScreenFixture.navigation;",
+    ),
+    "@/hooks/useLibrary": moduleUrl("export const useAddToPlaylist = () => ({});"),
+    "@/components/Avatar": nullComponent,
+    "@/components/SearchField": nullComponent,
+  }),
+);
 
 function screen({
+  quickAdd = false,
   input,
   query = "",
   tab = "all",
@@ -137,6 +155,8 @@ function screen({
   preparing = false,
   recent = [],
   loading = [],
+  paused = [],
+  hasDownloads = false,
   importing = false,
   data = {},
   errors = {},
@@ -144,7 +164,7 @@ function screen({
   likesError = null,
 } = {}) {
   fixture.stateIndex = 0;
-  fixture.states = [importing, null];
+  fixture.states = quickAdd ? [] : [importing, null];
   fixture.requests = [];
   fixture.data = data;
   fixture.errors = errors;
@@ -153,6 +173,8 @@ function screen({
   fixture.played = [];
   fixture.toasts = [];
   fixture.loading = loading;
+  fixture.paused = paused;
+  fixture.hasDownloads = hasDownloads;
   fixture.library = library;
   fixture.likes = {
     isError: !!likesError,
@@ -197,7 +219,9 @@ function screen({
     playQueue: (tracks, index, title) =>
       fixture.played.push({ tracks, index, title }),
   };
-  return renderToStaticMarkup(createElement(SearchPage));
+  return renderToStaticMarkup(quickAdd
+    ? createElement(PlaylistQuickAdd, { playlistId: "1", existingTrackIds: new Set() })
+    : createElement(SearchPage));
 }
 
 function requestedEntities() {
@@ -223,8 +247,8 @@ test("search fetches just the selected entity while All includes each entity", (
   screen({ query: "Artist" });
   assert.deepEqual(requestedEntities(), [
     "track",
-    "album",
     "artist",
+    "album",
     "playlist",
     "profile",
   ]);
@@ -283,7 +307,7 @@ test("playlist results open their detail page and only the play button starts th
 
 
 function buttonWithText(text) {
-  return fixture.buttons.find((button) => button.children === text);
+  return fixture.buttons.find((button) => [button.children].flat().some((child) => child === text || child?.props?.children === text));
 }
 
 const songs = [
@@ -383,6 +407,20 @@ test("search announces a settled count to screen readers without extra visible c
   assert.match(html, /role="status" aria-live="polite" class="sr-only">2 Ergebnisse/);
 });
 
+test("playlist quick-add shares both queries and can recover a missing artist without discarding songs", () => {
+  const options = { quickAdd: true, query: "Zulu" };
+  const errors = { artist: { status: 500, message: "Deezer hat nicht rechtzeitig geantwortet." } };
+  const html = screen({ ...options, errors, data: { track: songs } });
+  assert.deepEqual(requestedEntities(), ["track", "artist"]);
+  assert.match(html, /Zulu zur Playlist hinzufügen/);
+  assert.match(html, /Künstler konnten nicht geladen/);
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["artist"]);
+  assert.doesNotMatch(screen({ ...options, errors }), /Keine Titel oder Interpreten/);
+  assert.doesNotMatch(screen({ ...options, loading: ["artist"] }), /Keine Titel oder Interpreten/);
+  assert.match(screen(options), /Keine Titel oder Interpreten/);
+});
+
 
 test("result history includes menu selection and middle-click links, while right-click only opens options", () => {
   screen({ query: "Songs", tab: "track", data: { track: songs } });
@@ -461,7 +499,8 @@ test("the library stays while the catalog loads and when it fails", () => {
   assert.match(loading, /In deiner Bibliothek/);
   assert.deepEqual(rowIds(), ["s1", "s2"]);
   const failed = screen({ query: "zulu", library: saved, errors: { track: "HTTP 503" } });
-  assert.match(failed, /Titel konnten nicht geladen werden: HTTP 503/);
+  assert.match(failed, /Titel konnten nicht geladen werden/);
+  assert.match(failed, /HTTP 503/);
   assert.deepEqual(rowIds(), ["s1", "s2"]);
   assert.ok(failed.indexOf("In deiner Bibliothek") < failed.indexOf('role="alert"'), "the failure is reported below the library");
 });
@@ -524,7 +563,8 @@ test("using a library row before the query settles records the typed text", () =
 
 test("a failed liked-songs request is reported where the library would be, with a retry", async () => {
   const html = screen({ query: "zulu", likesError: "HTTP 500" });
-  assert.match(html, /Lieblingssongs konnten nicht geladen werden: HTTP 500/);
+  assert.match(html, /Lieblingssongs konnten nicht geladen werden/);
+  assert.match(html, /HTTP 500/);
   buttonWithText("Erneut versuchen").onClick();
   await new Promise(setImmediate);
   assert.deepEqual(fixture.retries, ["likes"]);
@@ -549,8 +589,8 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
     fixture.requests.map((r) => [r.queryKey[1], r.queryKey[2], r.enabled]),
     [
       ["track", "", false],
-      ["album", "", false],
       ["artist", "", false],
+      ["album", "", false],
       ["playlist", "", false],
       ["profile", "", false],
     ],
@@ -560,8 +600,8 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
     fixture.requests.map((r) => [r.queryKey[1], r.queryKey[2], r.enabled]),
     [
       ["track", "Queen", true],
-      ["album", "", false],
       ["artist", "", false],
+      ["album", "", false],
       ["playlist", "", false],
       ["profile", "", false],
     ],
@@ -570,30 +610,82 @@ test("preparing, single-entity tabs, and import detach disabled query keys immed
   assert.ok(fixture.requests.every((r) => r.queryKey[2] === "" && !r.enabled));
 });
 
-test("simultaneous HTTP 429 rate limits consolidate into one alert with Retry-After countdown and combined retry", async () => {
-  const rateLimit = { status: 429, retryAfterSec: 7, message: "Deezer rate limit reached. Retry after 7s." };
+test("all four timeouts produce one recovery action and never show transport diagnostics", () => {
+  const timeout = { status: 500, message: "Deezer error: Public Deezer API request failed: HTTPSConnectionPool(host='api.deezer.com', port=443): Read timed out. (read timeout=8.0)" };
+  const errors = { track: timeout, artist: timeout, album: timeout, playlist: timeout };
+  const html = screen({ query: "nur wegen", errors, hasDownloads: true });
+  assert.equal((html.match(/role="alert"/g) ?? []).length, 1);
+  assert.match(html, /Deezer antwortet zu langsam/);
+  assert.match(html, /Titel, Künstler, Alben und Playlists/);
+  assert.match(html, /href="\/library\?tab=downloads"/);
+  assert.doesNotMatch(html, /HTTPSConnectionPool|api.deezer.com|Read timed out|timeout=|Keine Ergebnisse|error-panel/);
+  assert.equal((html.match(/Erneut versuchen/g) ?? []).length, 1);
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["track", "artist", "album", "playlist"]);
+  const partial = screen({ query: "nur wegen", errors, data: { profile: [{ id: 8, display_name: "Nur wegen mir" }] } });
+  assert.match(partial, /Nur wegen mir/);
+  assert.doesNotMatch(partial, /Zur Bibliothek/);
+});
+
+test("proxy responses and malformed search results stay distinct without exposing implementation details", () => {
   const html = screen({
-    query: "Queen",
-    errors: { track: rateLimit, album: rateLimit, artist: rateLimit, playlist: rateLimit },
+    query: "Test", errors: {
+      artist: { status: 504, message: "gateway HTML response" },
+      album: { status: 500, message: "Deezer error: Public Deezer album search: data must be an array" },
+      playlist: { status: 502, message: "proxy internals" },
+    },
   });
   assert.equal((html.match(/role="alert"/g) ?? []).length, 1);
-  assert.match(html, /Titel, Alben, Künstler und Playlists: Anfragelimit erreicht – bitte in 7 Sekunden erneut versuchen/);
-  assert.match(html, /Erneut versuchen \(7 s\)/);
-  const retryButton = fixture.buttons.find((button) => button.children === "Erneut versuchen (7 s)");
-  assert.equal(retryButton.disabled, true);
+  assert.match(html, /Die Suche dauert zu lange/);
+  assert.match(html, /Die Suchantwort ist ungültig/);
+  assert.match(html, /Die Suche ist gerade nicht verfügbar/);
+  assert.doesNotMatch(html, /HTML response|data must be|internals|Keine Ergebnisse/);
+});
+
+test("a slow artist section never delays the first usable track, even when a sibling fails", () => {
+  const html = screen({ query: "Zulu", data: { track: songs }, loading: ["artist", "playlist"], errors: { album: "HTTP 503" } });
+  assert.match(html, /Top-Treffer/);
+  assert.match(html, /Zulu/);
+  assert.match(html, /Suche nach weiteren Treffern/);
+  assert.equal((html.match(/aria-busy="true"/g) ?? []).length, 1);
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["album"]);
+});
+
+test("an offline search retains local matches and waits for reconnect without a fake empty state", () => {
+  const html = screen({ query: "Zulu", library: saved, tab: "track", paused: ["track"] });
+  assert.match(html, /Du bist offline/);
+  assert.match(html, /Zulu Dawn/);
+  assert.doesNotMatch(html, /Keine Ergebnisse|Erneut versuchen|Wird geladen/);
+});
+
+test("a failed refresh keeps same-term cached results actionable and does not retry pending sections", () => {
+  const html = screen({ query: "Zulu", data: { track: songs }, errors: { track: "HTTP 503", album: "HTTP 503" }, loading: ["album"] });
+  assert.match(html, /letzten Treffer für Titel/);
+  fixture.trackRows[0].onPlay();
+  assert.equal(fixture.played[0].tracks[0].id, "one");
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["track"]);
+});
+
+test("rate limits share one countdown, while unrelated failures remain retryable", () => {
+  const limit = { status: 429, retryAfterSec: 7, message: "Deezer rate limit reached. Retry after 7s." };
+  const html = screen({ query: "Queen", errors: { track: limit, album: limit, artist: limit, playlist: limit } });
+  assert.equal((html.match(/role="alert"/g) ?? []).length, 1);
+  assert.match(html, /Titel, Künstler, Alben und Playlists/);
+  assert.match(html, /Zu viele Suchanfragen/);
+  assert.equal(buttonWithText("Erneut versuchen (7 s)").disabled, true);
   assert.doesNotMatch(html, /Keine Ergebnisse/);
 
-  // Once cooldown is 0 (or absent), Retry is enabled and refetches every rate-limited section.
-  const readyLimit = { status: 429, retryAfterSec: 0, message: "Deezer rate limit reached" };
-  const mixed = screen({
-    query: "Queen",
-    errors: { track: readyLimit, artist: readyLimit, playlist: "HTTP 503" },
-  });
-  assert.equal((mixed.match(/role="alert"/g) ?? []).length, 2);
-  assert.match(mixed, /Titel und Künstler: Anfragelimit war vorübergehend erreicht/);
-  assert.match(mixed, /Playlists konnten nicht geladen werden: HTTP 503/);
-  const readyButton = fixture.buttons.find((button) => button.children === "Erneut versuchen" && !button.disabled);
-  readyButton.onClick();
-  await new Promise(setImmediate);
-  assert.deepEqual(fixture.retries, ["track", "artist"]);
+  const mixed = screen({ query: "Queen", errors: { track: limit, artist: limit, playlist: "HTTP 503" } });
+  assert.equal((mixed.match(/role="alert"/g) ?? []).length, 1);
+  assert.match(mixed, /Titel und Künstler/);
+  assert.match(mixed, /Playlists.*HTTP 503/);
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["playlist"]);
+
+  const ready = { ...limit, retryAfterSec: 0 };
+  screen({ query: "Queen", errors: { track: ready, artist: ready, playlist: "HTTP 503" } });
+  buttonWithText("Erneut versuchen").onClick();
+  assert.deepEqual(fixture.retries, ["track", "artist", "playlist"]);
 });

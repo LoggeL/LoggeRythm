@@ -6,6 +6,7 @@ import { useMe } from "@/hooks/useAuth";
 import { groupUpcomingContextRuns, resolveQueueTailMode } from "@/lib/autoRadio";
 import { ChevronDownIcon, CloseIcon, SavePlaylistIcon } from "@/components/icons";
 import { useUpcomingQueue } from "@/components/queue/QueueList";
+import PreloadHint from "@/components/queue/PreloadHint";
 import QueueAutoRadioFooter from "@/components/queue/QueueAutoRadioFooter";
 import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo";
 import { useQueueReorder } from "@/components/queue/useQueueReorder";
@@ -153,7 +154,9 @@ export default function QueuePanel({
             queued={queued(head.index)}
             onPlay={() => jumpTo(head.index)}
             onNavigate={onClose}
-          />
+          >
+            <PreloadHint trackId={head.track.id} />
+          </Headliner>
           <div data-np-scroll className={styles.acts}>
             {section("manual", "Deine nächsten Titel", manual)}
             {contextRuns.map((run, runIndex) =>

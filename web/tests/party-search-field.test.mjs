@@ -72,13 +72,14 @@ const iconStub = moduleUrl(`
   export const EditIcon = PlayIcon;
   export const ClockIcon = PlayIcon;
   export const SpinnerIcon = PlayIcon;
+  export const RefreshIcon = PlayIcon;
   export const SavePlaylistIcon = PlayIcon;
   export const CinemaIcon = PlayIcon;
   export const SparklesIcon = PlayIcon;
   export const CrownIcon = PlayIcon;
 `);
 const feedbackIconStub = moduleUrl(
-  "export function CopyIcon() {return null;} export const CheckCircleIcon = CopyIcon; export const InfoCircleIcon = CopyIcon; export const AlertCircleIcon = CopyIcon;",
+  "export function CopyIcon() {return null;} export const CheckCircleIcon = CopyIcon; export const WifiOffIcon = CopyIcon; export const InfoCircleIcon = CopyIcon; export const AlertCircleIcon = CopyIcon;",
 );
 const nullStub = moduleUrl("export default function Placeholder() { return null; }");
 const cacheMarkerStub = moduleUrl(
@@ -89,7 +90,7 @@ async function compile(path, given) {
   const substitutions = { "@/lib/userMessage": new URL("../src/lib/userMessage.ts", import.meta.url).href, ...given };
   const source = await readFile(new URL(path, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext },
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
     assert.ok(substitutions[name], `Unmocked party search import: ${name} (in ${path})`);
     return `from ${JSON.stringify(substitutions[name])}`;
@@ -168,8 +169,14 @@ const rateLimitUrl = new URL("../src/lib/rateLimit.ts", import.meta.url).href;
 const catalogQueriesUrl = await compile("../src/lib/catalogQueries.ts", {
   "@tanstack/react-query": reactQueryStub,
   "@/lib/api": partyApiStub,
+  "@/lib/rateLimit": rateLimitUrl,
 });
-const rateLimitAlertUrl = await compile("../src/components/SearchRateLimitAlert.tsx", {
+const feedbackModel = await compile("../src/lib/searchFeedback.ts", {
+  "@/lib/rateLimit": rateLimitUrl,
+});
+const feedbackUrl = await compile("../src/components/SearchFeedback.tsx", {
+  "@/components/icons": iconStub,
+  "@/components/feedbackIcons": feedbackIconStub,
   react: reactStub,
   "react/jsx-runtime": jsxRuntime,
   "@/lib/rateLimit": rateLimitUrl,
@@ -178,8 +185,7 @@ const searchUrl = await compile(party("usePartySearch.ts"), {
   react: reactStub,
   "@tanstack/react-query": reactQueryStub,
   "@/lib/catalogQueries": catalogQueriesUrl,
-  "@/lib/rateLimit": rateLimitUrl,
-  "../requests": requestsUrl,
+  "@/lib/searchFeedback": feedbackModel,
 });
 const shareLinkUrl = await compile(party("useShareLink.ts"), {
   react: reactStub,
@@ -199,7 +205,7 @@ const trackRowUrl = await compile(party("PartyTrackRow.tsx"), {
 const searchPanelUrl = await compile(party("PartySearch.tsx"), {
   "react/jsx-runtime": jsxRuntime,
   "@/components/SearchField": fieldUrl,
-  "@/components/SearchRateLimitAlert": rateLimitAlertUrl,
+  "@/components/SearchFeedback": feedbackUrl,
   "@/components/ui/EmptyState": nullStub,
   "@/components/icons": iconStub,
   "@/lib/trackArtists": artistsStub,
@@ -290,6 +296,11 @@ function setup(partyOverride = {}) {
       ...partyOverride,
     },
   });
+}
+function textOf(node) {
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (node && typeof node === "object") return textOf(node.props?.children);
+  return typeof node === "string" ? node : "";
 }
 function nodes(node, predicate, found = []) {
   if (!node || typeof node !== "object") return found;
@@ -410,7 +421,7 @@ test("party clear removes completed search actions and prior search failures", a
   render();
   fixture.requests[1].reject(new Error("HTTP 503"));
   await flush();
-  assert.match(render().alerts[0].props.children, /HTTP 503/);
+  assert.match(textOf(render().alerts[0]), /HTTP 503/);
   render().field.onClear();
   assert.equal(render().alerts.length, 0);
 });
@@ -478,9 +489,11 @@ test("party search surfaces HTTP 429 with Retry-After guidance and cooldown retr
   await flush();
   const after = render();
   assert.equal(after.alerts.length, 1);
-  const text = after.alerts[0].props.children[0].props.children;
-  assert.match(text, /Titelsuche: Anfragelimit erreicht – bitte in 9 Sekunden erneut versuchen/);
-  const button = after.alerts[0].props.children[1].props;
-  assert.equal(button.disabled, true);
-  assert.equal(button.children, "Erneut versuchen (9 s)");
+  assert.match(textOf(after.alerts[0]), /Zu viele Suchanfragen.*Titel/);
+  const retry = nodes(after.tree, (node) => node.type === "button" && textOf(node).includes("Erneut versuchen (9 s)"));
+  assert.equal(retry.length, 1);
+  assert.equal(retry[0].props.disabled, true);
+  assert.equal(after.field.trailing.props.disabled, true);
+  submit(after);
+  assert.equal(fixture.requests.length, 1);
 });

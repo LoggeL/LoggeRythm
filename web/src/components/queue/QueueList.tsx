@@ -130,6 +130,7 @@ export default function QueueList({
               key={`${track.id}-${index}`}
               track={track}
               index={index}
+              next={index === upcoming[0]?.index}
               dragging={reorder.dragIndex === index}
               dropEdge={reorder.dropEdge(index)}
               dragProps={reorder.rowProps(index)}

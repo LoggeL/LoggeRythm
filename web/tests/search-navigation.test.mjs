@@ -193,6 +193,19 @@ function back() {
   return render();
 }
 
+test("Enter on the settled term retries just the active surface, never a previous draft", () => {
+  setup("/search?q=Roads");
+  let retries = 0;
+  fixture.control.retryRef.current = () => { retries++; };
+  act("submit");
+  assert.equal(retries, 1);
+  assert.equal(fixture.history.length, 1);
+  act("setInput", "New term");
+  act("submit");
+  assert.equal(retries, 1);
+  assert.equal(fixture.control.query, "New term");
+});
+
 test("the same search can be opened again after returning Home", () => {
   setup("/");
   act("setInput", "Roads");

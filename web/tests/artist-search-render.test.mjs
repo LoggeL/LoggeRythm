@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { compileInto, compileSource } from "./support/compile.mjs";
 import test from "node:test";
-import ts from "typescript";
 
 const fixture = {};
 globalThis.__artistSearchFixture = fixture;
@@ -11,7 +10,7 @@ const stubs = {
   react: moduleUrl("export const useCallback = (fn) => fn; export const useSyncExternalStore = (_sub, _client, server) => server();"),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "@tanstack/react-query": moduleUrl("export function useQuery(options) {globalThis.__artistSearchFixture.options = options; return globalThis.__artistSearchFixture.result;}"),
-  "@/lib/catalogQueries": moduleUrl("export const SEARCH_MIN_LENGTH = 2; export function searchTracksOptions(query) {return {queryKey: ['search', 'track', query]};}"),
+  "@/lib/catalogQueries": moduleUrl("export const canSearch = true; export const SEARCH_MIN_LENGTH = 2; export function searchTracksOptions(query) {return {queryKey: ['search', 'track', query]};}"),
   "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
   "@/hooks/useSearchInput": moduleUrl("export function useSearchInput(source, scope) {const f = globalThis.__artistSearchFixture; f.scope = scope; return f.search;}"),
   "@/components/SearchField": moduleUrl("export default function SearchField() {return null;}"),
@@ -20,22 +19,22 @@ const stubs = {
   "@/components/ui/SectionHeader": moduleUrl("export default function SectionHeader() {return null;}"),
   "./artistSearchModel": new URL("../src/components/artistSearchModel.ts", import.meta.url).href,
 };
-const rateLimitAlertSource = await readFile(new URL("../src/components/SearchRateLimitAlert.tsx", import.meta.url), "utf8");
-const rateLimitAlertCompiled = ts.transpileModule(rateLimitAlertSource, {compilerOptions: {jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext}}).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-  assert.ok(stubs[name], `Unmocked rateLimitAlert import: ${name}`);
-  return `from ${JSON.stringify(stubs[name])}`;
-});
-stubs["@/components/SearchRateLimitAlert"] = moduleUrl(rateLimitAlertCompiled);
-const source = await readFile(new URL("../src/components/ArtistSongSearch.tsx", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, {compilerOptions: {jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext}}).outputText.replace(/from (["'])([^"']+)\1/g, (_match, _quote, name) => {
-  assert.ok(stubs[name], `Unmocked artist search import: ${name}`);
-  return `from ${JSON.stringify(stubs[name])}`;
-});
-const {default: ArtistSongSearch} = await import(moduleUrl(compiled));
+await compileInto(stubs, [
+  ["@/components/icons", "src/components/icons.tsx"],
+  ["@/components/feedbackIcons", "src/components/feedbackIcons.tsx"],
+  ["@/lib/searchFeedback", "src/lib/searchFeedback.ts"],
+  ["@/components/SearchFeedback", "src/components/SearchFeedback.tsx"],
+]);
+const { default: ArtistSongSearch } = await import(await compileSource("src/components/ArtistSongSearch.tsx", stubs));
+function textOf(node) {
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (node && typeof node === "object") return textOf(node.props?.children);
+  return typeof node === "string" ? node : "";
+}
 function nodes(node, predicate, found = []) {
   if (!node || typeof node !== "object") return found;
   if (Array.isArray(node)) {for (const child of node) nodes(child, predicate, found); return found;}
-  if (typeof node.type === "function" && node.type.name === "SearchRateLimitAlert") {
+  if (typeof node.type === "function" && node.type.name === "SearchFeedback") {
     return nodes(node.type(node.props), predicate, found);
   }
   if (predicate(node)) found.push(node);
@@ -92,7 +91,7 @@ test("results match exact performer credits and exclude known different artists"
 test("errors expose the upstream message and retry without a false empty result", () => {
   const ui = screen({error: "API search: HTTP 503"});
   assert.equal(ui.alerts.length, 1);
-  assert.match(ui.alerts[0].props.children.slice(0, 2).join(""), /HTTP 503/);
+  assert.match(textOf(ui.alerts[0]), /HTTP 503/);
   assert.deepEqual(ui.statuses, []);
   ui.buttons[0].props.onClick();
   assert.equal(fixture.retries, 1);
@@ -100,7 +99,9 @@ test("errors expose the upstream message and retry without a false empty result"
 test("HTTP 429 on artist song search surfaces Retry-After countdown visibly", () => {
   const ui = screen({error: {status: 429, retryAfterSec: 5, message: "Deezer rate limit reached. Retry after 5s."}});
   assert.equal(ui.alerts.length, 1);
-  assert.match(ui.alerts[0].props.children[0].props.children, /Songs: Anfragelimit erreicht – bitte in 5 Sekunden erneut versuchen/);
+  assert.match(textOf(ui.alerts[0]), /Zu viele Suchanfragen.*Songs/);
   assert.equal(ui.buttons[0].props.disabled, true);
-  assert.equal(ui.buttons[0].props.children, "Erneut versuchen (5 s)");
+  assert.match(textOf(ui.buttons[0]), /Erneut versuchen \(5 s\)/);
+  ui.field.onSubmit();
+  assert.equal(fixture.retries, 0);
 });

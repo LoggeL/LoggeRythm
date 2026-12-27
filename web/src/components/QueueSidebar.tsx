@@ -143,7 +143,7 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
           </header>
 
           <div className="flex flex-shrink-0 flex-col gap-2 px-4 pb-4">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {!offlineOnly && (
                 partyActive && partyCode ? (
                   <button
@@ -152,22 +152,22 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                       if (!docked) closeQueue();
                       router.push(`/party/${encodeURIComponent(partyCode)}`);
                     }}
-                    className="action-primary min-h-9 flex-1 px-4 text-[13px]"
+                    className="action-primary min-h-9 min-w-0 flex-1 px-3 text-[13px]"
                   >
                     <UsersIcon width={15} height={15} />
                     <span className="truncate">Zur Jam ({partyName || partyCode})</span>
                   </button>
                 ) : (
                   <>
-                    <button type="button" onClick={startParty} disabled={startingParty} className="action-secondary min-h-9 flex-1 px-3 text-[13px]">
-                      <UsersIcon width={15} height={15} />
-                      {startingParty ? "Wird gestartet…" : "Jam starten"}
+                    <button type="button" onClick={startParty} disabled={startingParty} className="action-secondary min-h-9 min-w-0 flex-1 gap-1.5 px-2 text-[13px]">
+                      <UsersIcon width={15} height={15} className="shrink-0 max-[350px]:hidden" />
+                      <span className="truncate">{startingParty ? "Wird gestartet…" : "Jam starten"}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowJoinForm((v) => !v)}
                       aria-expanded={showJoinForm}
-                      className="action-secondary min-h-9 px-3 text-[13px]"
+                      className="action-secondary min-h-9 px-2.5 text-[13px]"
                     >
                       Code
                     </button>
@@ -185,13 +185,13 @@ export default function QueueSidebar({ offlineOnly = false }: { offlineOnly?: bo
                   }
                   aria-label="Warteschlange als Playlist speichern"
                   title="Als Playlist speichern"
-                  className="action-icon h-9 min-h-9 w-9 border border-border"
+                  className="action-icon h-9 min-h-9 w-9 shrink-0 border border-border max-sm:size-11"
                 >
                   <SavePlaylistIcon width={16} height={16} />
                 </button>
               )}
               {clearing.canClear && upcoming.length > 0 && (
-                <button type="button" onClick={clearing.clear} className="action-secondary min-h-9 px-3 text-[13px]">
+                <button type="button" onClick={clearing.clear} className="action-secondary min-h-9 px-2.5 text-[13px]">
                   Leeren
                 </button>
               )}

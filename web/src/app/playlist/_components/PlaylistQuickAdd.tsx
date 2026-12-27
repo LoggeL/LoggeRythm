@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { SEARCH_MIN_LENGTH, searchTracksOptions } from "@/lib/catalogQueries";
-import { isRateLimitError } from "@/lib/rateLimit";
+import { SEARCH_MIN_LENGTH, canSearch } from "@/lib/catalogQueries";
+import { useCatalogSearch } from "@/hooks/useCatalogSearch";
+import { searchFeedback } from "@/lib/searchFeedback";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { formatTime } from "@/lib/format";
 import { useSearchInput } from "@/hooks/useSearchInput";
@@ -12,9 +13,8 @@ import { useAddToPlaylist } from "@/hooks/useLibrary";
 import { toast } from "@/store/toast";
 import Avatar from "@/components/Avatar";
 import SearchField from "@/components/SearchField";
-import SearchRateLimitAlert from "@/components/SearchRateLimitAlert";
+import SearchFeedback from "@/components/SearchFeedback";
 import Cover from "@/components/ui/Cover";
-import QueryError from "@/components/ui/QueryError";
 import { CheckIcon, ChevronLeftIcon, PlusIcon, SpinnerIcon } from "@/components/icons";
 import type { ArtistSummary, Track } from "@/types";
 
@@ -36,35 +36,21 @@ export default function PlaylistQuickAdd({
   const [selectedArtist, setSelectedArtist] = useState<ArtistSummary | null>(null);
 
   const enabled = !search.preparing && search.query.length >= SEARCH_MIN_LENGTH;
-  const tracksQuery = useQuery({
-    ...searchTracksOptions(enabled ? search.query : ""),
-    enabled: enabled && selectedArtist === null,
-  });
-  const artistsQuery = useQuery({
-    queryKey: ["search-artists-quick-add", enabled ? search.query : ""],
-    queryFn: ({ signal }) => api.searchArtists(search.query, signal),
-    enabled: enabled && selectedArtist === null,
-    staleTime: 60_000,
-  });
+  const { tracks: tracksQuery, artists: artistsQuery, sources } =
+    useCatalogSearch(enabled && !selectedArtist ? search.query : "", "quick-add");
   const artistTopQuery = useQuery({
     queryKey: ["artist-top-quick-add", selectedArtist ? String(selectedArtist.id) : ""],
     queryFn: ({ signal }) => api.artistTop(String(selectedArtist!.id), signal),
-    enabled: selectedArtist !== null,
+    enabled: selectedArtist !== null && canSearch,
+    retry: false,
     staleTime: 60_000,
   });
 
-  const artists =
-    enabled && selectedArtist === null && !artistsQuery.isError
-      ? (artistsQuery.data ?? []).slice(0, 6)
-      : [];
-  const tracks =
-    selectedArtist !== null
-      ? !artistTopQuery.isError
-        ? (artistTopQuery.data ?? []).slice(0, 10)
-        : []
-      : enabled && !tracksQuery.isError
-        ? (tracksQuery.data ?? []).slice(0, 8)
-        : [];
+  const feedback = searchFeedback(selectedArtist ? [{ label: "Top-Songs", result: artistTopQuery }] : sources);
+  const artists = enabled && !selectedArtist ? (artistsQuery.data ?? []).slice(0, 6) : [];
+  const tracks = selectedArtist
+    ? (artistTopQuery.data ?? []).slice(0, 10)
+    : enabled ? (tracksQuery.data ?? []).slice(0, 8) : [];
 
   function handleAdd(track: Track) {
     const id = String(track.id);
@@ -81,20 +67,8 @@ export default function PlaylistQuickAdd({
     );
   }
 
-  const activeErrorQuery =
-    selectedArtist !== null
-      ? artistTopQuery.isError
-        ? artistTopQuery
-        : null
-      : enabled && tracksQuery.isError
-        ? tracksQuery
-        : null;
-
-  const isLoadingList =
-    selectedArtist !== null
-      ? artistTopQuery.isLoading
-      : search.input.trim().length >= SEARCH_MIN_LENGTH &&
-        (search.preparing || tracksQuery.isLoading);
+  const isLoadingList = !tracks.length && !artists.length && !feedback.hasIssue &&
+    (selectedArtist ? artistTopQuery.isLoading : sources.some(({ result }) => result.isLoading));
 
   return (
     <section aria-label="Titel zur Playlist hinzufügen" className="mt-8 border-t border-hairline pt-6">
@@ -106,6 +80,7 @@ export default function PlaylistQuickAdd({
           if (selectedArtist !== null) setSelectedArtist(null);
         }}
         onSubmit={() => {
+          if (!selectedArtist && enabled) feedback.retry();
           setSelectedArtist(null);
           search.submit();
         }}
@@ -159,19 +134,7 @@ export default function PlaylistQuickAdd({
         </div>
       )}
 
-      {activeErrorQuery && (
-        isRateLimitError(activeErrorQuery.error) ? (
-          <SearchRateLimitAlert
-            className="mt-3 max-w-xl"
-            labels={["Suchergebnisse"]}
-            error={activeErrorQuery.error}
-            isFetching={activeErrorQuery.isFetching}
-            onRetry={() => activeErrorQuery.refetch()}
-          />
-        ) : (
-          <QueryError label="Suchergebnisse" query={activeErrorQuery} className="mt-3 max-w-xl" />
-        )
-      )}
+      <SearchFeedback className="mt-3 max-w-2xl" feedback={feedback} />
 
       {isLoadingList && (
         <div role="status" aria-label="Suche läuft" className="mt-3 flex max-w-2xl flex-col gap-1">
@@ -228,13 +191,13 @@ export default function PlaylistQuickAdd({
         </ul>
       )}
 
-      {selectedArtist !== null && artistTopQuery.isSuccess && tracks.length === 0 && (
+      {selectedArtist !== null && artistTopQuery.isSuccess && !artistTopQuery.isFetching && !feedback.hasIssue && tracks.length === 0 && (
         <p role="status" className="mt-3 text-sm text-muted">
           Keine Top-Songs für {selectedArtist.name} gefunden.
         </p>
       )}
 
-      {selectedArtist === null && enabled && tracksQuery.isSuccess && tracks.length === 0 && artists.length === 0 && (
+      {selectedArtist === null && enabled && !feedback.hasIssue && sources.every(({ result }) => result.isSuccess && !result.isFetching) && tracks.length === 0 && artists.length === 0 && (
         <p role="status" className="mt-3 text-sm text-muted">
           Keine Titel oder Interpreten für „{search.query}“ gefunden.
         </p>

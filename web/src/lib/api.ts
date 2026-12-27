@@ -253,7 +253,9 @@ async function req<T>(
 }
 
 async function searchReq<T>(path: string, decode: (value: unknown) => T, signal?: AbortSignal): Promise<T> {
-  const payload = await req<unknown>(path, { signal });
+  // Keep the search interactive even if the proxy never delivers the API's
+  // own timeout. Superseded input still cancels immediately via the caller.
+  const payload = await req<unknown>(path, { signal, timeoutMs: 10_000 });
   try {
     return decode(payload);
   } catch (cause) {
@@ -773,8 +775,8 @@ export const api = {
 
   // Track ids cached on the server (no Deezer re-fetch needed)
   cachedTracks: () => req<{ ids: string[] }>(`/cached-tracks`),
-  preloadTrack: (deezerId: string) =>
-    req<void>(`/tracks/${encodeURIComponent(deezerId)}/preload`, {
+  preloadTrack: (deezerId: string, quality?: AudioQuality) =>
+    req<void>(`/tracks/${encodeURIComponent(deezerId)}/preload${quality ? `?quality=${quality}` : ""}`, {
       method: "POST",
       timeoutMs: 180_000,
     }),

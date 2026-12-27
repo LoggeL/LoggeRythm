@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSearchInput } from "@/hooks/useSearchInput";
 import { useRecentSearches } from "@/hooks/useRecentSearches";
@@ -16,6 +16,7 @@ type SearchNavigation = {
   setInput: (value: string) => void;
   setComposing: (value: boolean) => void;
   submit: (value?: string) => void;
+  retryRef: RefObject<(() => void) | null>;
   clear: () => void;
   setTab: (value: SearchTab) => void;
   setSort: (value: SearchSort) => void;
@@ -33,6 +34,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   const { submit: commitInput, clear: clearInput } = control;
   const { remember } = useRecentSearches();
   const pendingHref = useRef<string | null>(null);
+  const retryRef = useRef<(() => void) | null>(null);
   const currentHref = `${pathname}${params.size ? `?${params}` : ""}`;
 
   useEffect(() => {
@@ -81,6 +83,9 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   }, [control.query, searching, location.query, location.tab, location.sort, router]);
 
   function submit(value = control.input) {
+    // Submitting the current term again should recover the missing sections.
+    // The results page owns the list of failures and their Retry-After limits.
+    if (searching && !control.preparing && value.trim() === control.query) retryRef.current?.();
     control.submit(value);
     remember(value);
     navigate({ query: value, tab: location.tab, sort: location.sort }, false);
@@ -91,6 +96,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     tab: location.tab,
     sort: location.sort,
     submit,
+    retryRef,
     clear: () => {
       control.clear();
       if (searching) navigate({ query: "", tab: "all", sort: "relevance" }, false);
