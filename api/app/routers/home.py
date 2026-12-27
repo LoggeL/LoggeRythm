@@ -440,7 +440,10 @@ _radar_cache = SingleFlightTtlCache[tuple, CatalogResult](
 
 def discard_release_radar(user_id: int) -> int:
     """Drop every cached radar of ``user_id`` (account deletion)."""
-    return _radar_cache.discard_where(lambda key: key[0] == user_id)
+    removed = _snapshots.discard_where(
+        lambda key: isinstance(key, tuple) and key[:2] == ("radar", user_id)
+    )
+    return removed + _radar_cache.discard_where(lambda key: key[0] == user_id)
 
 
 def _assemble_radar(user_id: int, artists: list[RadarArtist], refresh: bool,
@@ -581,7 +584,10 @@ def radar_state(refresh: bool = False, user: User = Depends(get_current_user),
     hidden = hidden_sets(db, user_id)
     # Hiding a watched artist changes this list and thus rebuilds the snapshot.
     artists = _radar_artists(db, user, hidden_artist_ids=hidden.artist_ids)
-    state = _snapshots.read(("radar", user_id), (date.today(), tuple(artists)), len(artists),
+    # A refresh serves the previous items until the new list is ready.
+    # Never carry those items over to a reused user ID or a cleared history.
+    owner = ("radar", *_personal_cache_owner(user))
+    state = _snapshots.read(owner, (date.today(), tuple(artists)), len(artists),
                             lambda progress: _assemble_radar(user_id, artists, refresh, progress,
                                                              hidden=hidden),
                             refresh=refresh)

@@ -1,11 +1,15 @@
 import time
 import unittest
 from threading import Event
+from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.routers import home
+from app.services.hidden_recommendations import HiddenSets
 from app.services import deezer_client as deezer
 from app.services.catalog_snapshot import CatalogResult, CatalogSnapshots
 
@@ -21,6 +25,75 @@ def wait_for(read, status):
 
 
 class ProgressiveCatalogTest(unittest.TestCase):
+    def test_submit_error_keeps_prior_result_and_frees_the_slot(self):
+        store = CatalogSnapshots(max_entries=1, workers=1)
+        self.addCleanup(store._pool.shutdown)
+        def read():
+            return store.read("first", 1, 1, lambda _: ["complete"])
+        self.assertEqual(wait_for(read, "ready")["items"], ["complete"])
+        with patch.object(store._pool, "submit", side_effect=RuntimeError("no worker")):
+            for key in ("first", "second"):
+                with self.assertRaisesRegex(RuntimeError, "no worker"):
+                    store.read(key, 1, 1, lambda _: [], refresh=True)
+                self.assertEqual(read()["items"], ["complete"])
+        def other():
+            return store.read("other", 2, 1, lambda _: [])
+        self.assertEqual(wait_for(other, "ready")["items"], [])
+
+    def test_radar_state_belongs_to_the_account_even_after_row_id_reuse(self):
+        store = CatalogSnapshots(max_entries=5, workers=1)
+        self.addCleanup(store._pool.shutdown)
+        former = SimpleNamespace(id=71, created_at=datetime(2024, 1, 1))
+        current = SimpleNamespace(id=71, created_at=datetime(2025, 1, 1))
+        with (
+            patch.object(home, "_snapshots", store),
+            patch.object(home, "_radar_artists", return_value=[]),
+            patch.object(home, "hidden_sets", return_value=HiddenSets()),
+            patch.object(home, "_assemble_radar", side_effect=[
+                CatalogResult([{"id": "41"}]), CatalogResult([{"id": "42"}]),
+            ]),
+        ):
+            def read(user):
+                return home.radar_state(False, user=user, db=None)
+
+            old = wait_for(lambda: read(former), "ready")
+            self.assertEqual(old["items"], [{"id": "41"}])
+            self.assertIsNone(read(current)["items"])
+            self.assertEqual(wait_for(lambda: read(current), "ready")["items"], [{"id": "42"}])
+            home.discard_release_radar(current.id)
+            self.assertEqual(len(store._entries), 0)
+
+    def test_new_releases_state_reports_progress_and_preserves_a_complete_result(self):
+        store = CatalogSnapshots(max_entries=2, workers=1)
+        self.addCleanup(store._pool.shutdown)
+        client = TestClient(app)
+        self.addCleanup(client.close)
+
+        def releases(*, refresh, progressed):
+            progressed()
+            if refresh:
+                raise deezer.DeezerClientError("upstream test failure")
+            return [{"id": "22", "title": "Test"}]
+
+        def read():
+            response = client.get("/api/home/new-releases/state")
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()
+
+        with (
+            patch.object(home, "_snapshots", store),
+            patch.object(deezer, "new_release_source_count", return_value=1),
+            patch.object(deezer, "new_releases", side_effect=releases),
+        ):
+            state = wait_for(read, "ready")
+            self.assertEqual((state["completed"], state["total"]), (1, 1))
+            self.assertEqual(state["items"][0]["id"], "22")
+            client.get("/api/home/new-releases/state?refresh=true").raise_for_status()
+            failed = wait_for(read, "failed")
+            self.assertEqual(failed["items"], state["items"])
+            self.assertIn("Katalog", failed["error"])
+            self.assertNotIn("upstream test failure", failed["error"])
+
     def test_playable_section_and_external_playlist_never_request_individual_tracks(self):
         song = {"id": 42, "title": "Song", "artist": {"id": 7, "name": "Artist"},
                 "album": {"id": 9, "title": "Album"}, "duration": 90}
