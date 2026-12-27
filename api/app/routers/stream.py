@@ -24,6 +24,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user
 from ..db.models import User
 from ..db.session import get_db, release_connection
+from ..identifiers import is_deezer_id
 from ..schemas.track import Track, TrackAudioMeta
 from ..services import audio_analysis, deezer, storage
 from ..services import deezer_client as dc
@@ -65,7 +66,7 @@ class CachedCheckResponse(BaseModel):
 
 def _batch_track_ids(values: list[str]) -> list[str]:
     ids = list(dict.fromkeys(value.strip() for value in values))
-    if not all(storage.is_track_id(tid) for tid in ids):
+    if not all(is_deezer_id(tid) for tid in ids):
         raise HTTPException(
             status_code=422, detail="All track IDs must be numeric Deezer IDs (1-32 digits)."
         )
@@ -136,7 +137,7 @@ async def _materialize_track(
     record_cache_hit: bool = True,
     quality: str = "high",
 ) -> str:
-    if not storage.is_track_id(deezer_id):
+    if not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     try:
         if source is None and quality == "high":
@@ -182,7 +183,7 @@ async def _open_stream(
     quality: str,
 ) -> "str | storage.StreamingTrack":
     """The stored path, or a track still downloading (``storage.open_stream``)."""
-    if not storage.is_track_id(deezer_id):
+    if not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     try:
         return await run_in_threadpool(
@@ -361,7 +362,7 @@ async def track_audio_meta(
     deezer_id: str,
     user: User = Depends(get_current_user),
 ) -> TrackAudioMeta:
-    if not storage.is_track_id(deezer_id):
+    if not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     path = storage.existing_audio_path(deezer_id)
     if path is None:
@@ -457,7 +458,7 @@ async def download_track(
 ) -> FileResponse:
     """Download a single track as MP3 named by the user's download template,
     reusing a cached quality when available."""
-    if not storage.is_track_id(deezer_id):
+    if not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
 
     def load_pattern() -> str:

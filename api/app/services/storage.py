@@ -36,6 +36,7 @@ from sqlalchemy import exists, select, update
 from ..config import STORAGE_RETENTION_DAYS
 from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack, TrackRequest
 from ..db.session import SessionLocal
+from ..identifiers import is_deezer_id
 from . import audio_analysis, deezer
 from .concurrency import TrackLocks
 from .loudness import gain_db_for_lufs
@@ -229,13 +230,8 @@ def validate_quality(quality: str) -> str:
     return quality
 
 
-def is_track_id(value: object) -> bool:
-    """Track IDs used for storage and filenames fit the 32-character DB key."""
-    return isinstance(value, str) and 0 < len(value) <= 32 and value.isascii() and value.isdecimal()
-
-
 def _require_track_id(value: str) -> None:
-    if not is_track_id(value):
+    if not is_deezer_id(value):
         raise ValueError("A stored track needs a numeric Deezer ID (1-32 digits)")
 
 
@@ -482,7 +478,7 @@ def _deezer_id_from_audio_filename(fname: str) -> str | None:
         stem = fname[:-5]
     else:
         return None
-    return stem if is_track_id(stem) else None
+    return stem if is_deezer_id(stem) else None
 
 
 def reconcile() -> int:
@@ -1133,7 +1129,7 @@ def schedule_preload(
     to_submit: list[str] = []
     for raw_id in deezer_ids:
         tid = str(raw_id or "").strip()
-        if not is_track_id(tid) or tid in seen:
+        if not is_deezer_id(tid) or tid in seen:
             continue
         seen.add(tid)
         if is_ready(tid, "high"):

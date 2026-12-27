@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from ...identifiers import is_deezer_id
 from .. import storage
 from ..compute_gate import compute_gate
 from . import analysis, planner, render
@@ -263,7 +264,7 @@ def _pending(reason: str) -> dict[str, Any]:
 def get_transition(
     from_id: str, to_id: str, quality: str, a_gain: float, b_gain: float, user_id: int
 ) -> dict[str, Any]:
-    if not (from_id.isdigit() and to_id.isdigit()):
+    if not (is_deezer_id(from_id) and is_deezer_id(to_id)):
         raise ValueError("track ids must be numeric")
     if from_id == to_id:
         raise ValueError("a transition needs two different tracks")

@@ -12,7 +12,7 @@ artist radio degrades to "that artist's own three songs" with an empty related
 list — which used to make song radio a single-artist loop.
 """
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import get_current_user_optional
 from ..db.models import Play, User
 from ..db.session import get_db, release_connection
+from ..identifiers import is_deezer_id
 from ..schemas.track import Track
 from ..services import deezer_client as dc
 from ..services import deezer_discovery, recommend
@@ -237,7 +238,7 @@ def _load_recent_and_hidden(db: Session, user: User) -> tuple[list[str], HiddenS
     """The ids played in the last 7 days and the listener's hidden sets."""
     recent_ids = db.scalars(
         select(Play.deezer_id)
-        .where(Play.user_id == user.id, Play.played_at >= datetime.utcnow() - timedelta(days=7))
+        .where(Play.user_id == user.id, Play.played_at >= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=7))
         .distinct()
     ).all()
     return list(recent_ids), _load_hidden(db, user)
@@ -250,6 +251,8 @@ async def radio(
     db: Session = Depends(get_db),
 ) -> list[dict]:
     """Song radio; signed-in listeners never get their hidden tracks/artists."""
+    if not is_deezer_id(deezer_id):
+        raise HTTPException(status_code=422, detail="Ungültige Deezer-ID für das Radio.")
     hidden = await run_in_threadpool(_load_hidden, db, user) if user is not None else None
     try:
         tracks = await run_in_threadpool(_radio, deezer_id)
@@ -339,7 +342,7 @@ async def seeded_radio(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Provide at least one track_id or mood_tag to seed radio.",
         )
-    bad = [tid for tid in cleaned_tracks if not tid.isdigit()]
+    bad = [tid for tid in cleaned_tracks if not is_deezer_id(tid)]
     if bad:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

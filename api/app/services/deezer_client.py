@@ -406,11 +406,13 @@ def normalize_artist_summary(a: dict) -> dict:
 
 def normalize_album_summary(a: dict) -> dict:
     """Map a public Deezer API album object to the AlbumSummary shape."""
-    artist = a.get("artist") or {}
+    artist = a.get("artist")
+    if artist is not None and not isinstance(artist, dict):
+        raise DeezerClientError(f"Album {a.get('id')} has an invalid artist object")
     return {
         "id": str(a.get("id", "")),
         "title": a.get("title", "") or "",
-        "artist": artist.get("name", "") or "",
+        "artist": (artist or {}).get("name", "") or "",
         "cover": a.get("cover_medium") or a.get("cover_big") or a.get("cover", "") or "",
         "release_date": a.get("release_date") or "",
     }
@@ -1684,18 +1686,26 @@ def album_detail(album_id: str, *, track_limit: int | None = None, enrich: bool 
             str(data.get("id") or album_id),
             str(data["record_type"]).strip().lower(),
         )
-    artist = data.get("artist") or {}
+    artist = data.get("artist")
+    if artist is None:
+        artist = {}
+    elif not isinstance(artist, dict):
+        raise DeezerClientError(f"Album {album_id} has an invalid artist object")
     tracks = _catalog_items(data.get("tracks"), f"/album/{album_id}")
     if track_limit is not None:
         tracks = tracks[:track_limit]
     norm_tracks = []
     for t in tracks:
-        # album/{id} track items omit the album object; inject it.
-        t.setdefault("album", {})
-        t["album"].setdefault("id", data.get("id"))
-        t["album"].setdefault("title", data.get("title"))
-        t["album"].setdefault("cover_medium", data.get("cover_medium"))
-        norm_tracks.append(t)
+        # Album track summaries can omit the parent or explicitly send null.
+        # Use the enclosing record without mutating provider/cache objects.
+        embedded = t.get("album")
+        if embedded is not None and not isinstance(embedded, dict):
+            raise DeezerClientError(f"Album {album_id}, track {t.get('id')}: invalid album object")
+        parent = dict(embedded or {})
+        for field in ("id", "title", "cover_medium", "cover_big", "cover"):
+            if not parent.get(field) and data.get(field) is not None:
+                parent[field] = data[field]
+        norm_tracks.append({**t, "album": parent})
     norm_tracks = normalize_public_tracks(norm_tracks, enrich_missing_details=enrich)
     return {
         "id": str(data.get("id", album_id)),

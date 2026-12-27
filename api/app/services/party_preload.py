@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Literal
 
+from ..identifiers import is_deezer_id
 from . import storage
 
 logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def schedule(
     """
     candidates = list(dict.fromkeys(deezer_ids))
     for deezer_id in candidates:
-        if not storage.is_track_id(deezer_id):
+        if not is_deezer_id(deezer_id):
             raise ValueError(f"Party track id must be a numeric Deezer id, got {deezer_id!r}")
     now = time.monotonic()
     accepted: list[str] = []

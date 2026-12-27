@@ -233,7 +233,7 @@ def _radar_artists(
     Each entry also carries what a client needs to explain the watch: the
     artist's name, the play count in that window, and whether they are followed.
     """
-    since = datetime.utcnow() - timedelta(days=90)
+    since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=90)
     # One row per (artist, spelling of the name): an artist ID can have been
     # recorded under several names, and with an empty one.
     rows = db.execute(
@@ -1160,7 +1160,7 @@ def personal_mixes(
     if user.id is None:
         raise RuntimeError("Personal mixes need a persisted user, but user.id is None")
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     shelves: list[Shelf] = [
         shelf
         for shelf in (

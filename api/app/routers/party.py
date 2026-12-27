@@ -44,6 +44,7 @@ from ..db.models import (
     User,
 )
 from ..db.session import SessionLocal, get_db
+from ..identifiers import is_deezer_id
 from ..party_auth import (
     PartyActor,
     clear_guest_cookie,
@@ -539,7 +540,7 @@ party_preload.set_settled_listener(_publish_load_change)
 
 
 def _require_numeric_track_id(track: Track) -> None:
-    if not track.id.isdigit():
+    if not is_deezer_id(track.id):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Party tracks need a numeric Deezer id, got {track.id!r}",
@@ -673,7 +674,7 @@ def _append_auto_dj_candidates(db: Session, session: PartySession, ordered: list
     added = 0
     for item in candidates:
         tid = str(item.get("id") or "")
-        if not tid or not tid.isdigit() or tid in existing_ids:
+        if not is_deezer_id(tid) or tid in existing_ids:
             continue
         existing_ids.add(tid)
         track = Track.model_validate(item)

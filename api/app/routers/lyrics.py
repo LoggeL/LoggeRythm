@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..db.models import StoredLyrics, StoredLyricsTranslation, User
 from ..db.session import get_db, release_connection
+from ..identifiers import is_deezer_id
 from ..schemas.lyrics_translation import (
     LyricsTranslationResponse,
     LyricsVariant,
@@ -503,7 +504,7 @@ def lyrics(
     # Database access and providers are synchronous. FastAPI runs this entire
     # handler in its worker pool so a slow DB read/commit cannot block other
     # requests on the event loop.
-    if deezer_id is not None and not storage.is_track_id(deezer_id):
+    if deezer_id is not None and not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
 
     # variant=ai: the client explicitly wants the Whisper transcription (e.g.
@@ -678,7 +679,7 @@ def lyrics_translation_endpoint(
     timestamps. Cached per track, language and variant, and redone when the
     stored source lines change.
     """
-    if not storage.is_track_id(deezer_id):
+    if not is_deezer_id(deezer_id):
         raise HTTPException(status_code=400, detail="deezer_id must be numeric")
     release_connection(db)
     return _translations.run(
