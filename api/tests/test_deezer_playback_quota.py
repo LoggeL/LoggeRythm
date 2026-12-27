@@ -109,6 +109,28 @@ class PlaybackQuotaTests(unittest.TestCase):
         self.session.get.assert_called_once()
         self.sleep.assert_not_called()
 
+    def test_only_a_definitive_rejection_of_every_format_is_unavailable(self):
+        song = {key: value for key, value in self.song.items() if key != "FALLBACK"}
+        denied = deezer.TrackFormatUnavailable("format unavailable: insufficient rights")
+        with (patch.object(deezer, "_candidate_formats", return_value=["first", "second"]),
+              patch.object(deezer, "get_song_url", side_effect=[denied, denied])):
+            with self.assertRaisesRegex(deezer.TrackFormatUnavailable, "insufficient rights"):
+                deezer.download_song(song, "unused")
+        with (patch.object(deezer, "_candidate_formats", return_value=["first", "second"]),
+              patch.object(deezer, "get_song_url", side_effect=[denied, ValueError("invalid response")])):
+            with self.assertRaisesRegex(deezer.DeezerApiException, "invalid response") as error:
+                deezer.download_song(song, "unused")
+            self.assertNotIsInstance(error.exception, deezer.TrackFormatUnavailable)
+
+    def test_incomplete_media_envelopes_do_not_mark_a_track_unavailable(self):
+        for data in ([], [None], [{"errors": []}], [{"errors": [{}]}]):
+            with (self.subTest(data=data),
+                  patch.object(deezer, "get_user_data", return_value=("test-license", {})),
+                  patch.object(deezer.requests, "post", return_value=response(200, {"data": data}))):
+                with self.assertRaisesRegex(deezer.DeezerApiException, "Deezer media") as caught:
+                    deezer.get_song_url("test", "MP3_128")
+                self.assertNotIsInstance(caught.exception, deezer.TrackFormatUnavailable)
+
     def test_gateway_json_quota_also_gates_song_pages_without_blocking_public_search(self):
         self.session.post.return_value = response(200, {"error": {"code": 4}}, wait="42")
         with self.assertRaises(dc.RateLimited) as caught:

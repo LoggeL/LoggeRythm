@@ -563,13 +563,17 @@ def get_song_url(track_token: str, fmt: str | None = None) -> str:
     data = response.json()
     _check_quota(response, _media_quota, data)
 
-    entry = (data.get("data") or [None])[0]
-    if not entry or "errors" in entry:
-        msg = (
-            entry["errors"][0]["message"]
-            if entry and entry.get("errors")
-            else "no media returned"
-        )
+    entries = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
+        raise DeezerApiException(f"Missing Deezer media response for format {fmt}")
+    entry = entries[0]
+    if "errors" in entry:
+        errors = entry["errors"]
+        if not isinstance(errors, list) or not errors or not isinstance(errors[0], dict):
+            raise DeezerApiException(f"Invalid Deezer media error for format {fmt}")
+        msg = errors[0].get("message")
+        if not isinstance(msg, str) or not msg.strip():
+            raise DeezerApiException(f"Missing Deezer media error message for format {fmt}")
         raise TrackFormatUnavailable(f"format {fmt} unavailable: {msg}")
 
     url = entry["media"][0]["sources"][0]["url"]
@@ -727,6 +731,7 @@ def download_song(
     # Try the primary track, then Deezer's designated FALLBACK track (if any).
     candidates = [song] + ([song["FALLBACK"]] if "FALLBACK" in song else [])
     errors: list[str] = []
+    rejected_formats = 0
 
     for cand in candidates:
         if not cand.get("TRACK_TOKEN") or not cand.get("SNG_ID"):
@@ -741,6 +746,7 @@ def download_song(
                 # other audio qualities or a different version of the track.
                 raise
             except TrackFormatUnavailable as e:
+                rejected_formats += 1
                 errors.append(str(e))
                 continue
             except Exception as e:  # noqa: BLE001 — recorded and surfaced below
@@ -765,7 +771,10 @@ def download_song(
             print(f"Download finished ({fmt}, track {cand['SNG_ID']}): {output_file}")
             return fmt
 
-    raise DeezerApiException(
+    # Keep a definite catalogue refusal distinct from outages, incomplete
+    # metadata and failed transfers. A mixed failure must remain retryable.
+    error_type = TrackFormatUnavailable if errors and rejected_formats == len(errors) else DeezerApiException
+    raise error_type(
         f"Track {song.get('SNG_ID')} could not be downloaded after "
         f"{len(errors)} attempt(s). It may be unavailable in this region. "
         f"Last errors: {'; '.join(errors[-4:])}"

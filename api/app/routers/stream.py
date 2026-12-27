@@ -168,6 +168,10 @@ async def _materialize_track(
 def _track_error(deezer_id: str, exc: Exception) -> HTTPException:
     if isinstance(exc, dc.RateLimited):
         return to_http(exc)
+    if isinstance(exc, deezer.TrackFormatUnavailable):
+        return HTTPException(
+            status_code=404, detail="Dieser Titel ist bei Deezer derzeit nicht verfügbar."
+        )
     if isinstance(exc, deezer.Deezer404Exception):
         # Withdrawn catalog entries (``readable: false``) 404 on Deezer. That
         # is a client-visible fact about the track, not a gateway failure, and

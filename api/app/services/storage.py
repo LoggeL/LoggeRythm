@@ -37,6 +37,7 @@ from ..db.models import Like, PartyTrack, PlaylistTrack, StoredTrack, TrackReque
 from ..db.session import SessionLocal
 from . import audio_analysis, deezer
 from .loudness import gain_db_for_lufs
+from .singleflight_cache import SingleFlightTtlCache
 
 logger = logging.getLogger(__name__)
 
@@ -774,6 +775,12 @@ class StreamingTrack:
 
 _downloads_guard = threading.Lock()
 _downloads: dict[tuple[str, str], Download] = {}
+# A player can probe the same unavailable track repeatedly via range,
+# preload and waveform requests. Remember only definitive format refusals.
+# Store text, never an exception with its traceback and request data.
+_unavailable = SingleFlightTtlCache[tuple[str, str], str](
+    ttl_seconds=120, max_entries=512, max_inflight=1,
+)
 
 
 def _claim(deezer_id: str, quality: str) -> tuple[Download, bool]:
@@ -784,9 +791,21 @@ def _claim(deezer_id: str, quality: str) -> tuple[Download, bool]:
         download = _downloads.get(key)
         if download is not None:
             return download, False
+        denied, reason = _unavailable.peek(key)
+        if denied:
+            if not is_ready(deezer_id, quality):
+                raise deezer.TrackFormatUnavailable(reason)
+            _unavailable.discard(key)
         download = Download(deezer_id, quality)
         _downloads[key] = download
         return download, True
+
+
+def _release_claim(download: Download) -> None:
+    key = (download.deezer_id, download.quality)
+    with _downloads_guard:
+        if _downloads.get(key) is download:
+            del _downloads[key]
 
 
 def _is_downloading(deezer_id: str) -> bool:
@@ -831,13 +850,13 @@ def _run(download: Download, request: dict) -> str:
         except BaseException as exc:
             # Waiters block until one of _finish/_fail; never leave them hanging.
             download._fail(exc)
+            if isinstance(exc, deezer.TrackFormatUnavailable):
+                _unavailable.put(key, str(exc))
             raise
     finally:
         # After the outcome is published: later callers either find the
         # stored file or start a fresh download after a failure.
-        with _downloads_guard:
-            if _downloads.get(key) is download:
-                del _downloads[key]
+        _release_claim(download)
     failures = []
     for joined in deferred:
         try:
@@ -926,12 +945,18 @@ def open_stream(
         return stored
     download, owner = _claim(deezer_id, quality)
     if owner:
-        threading.Thread(
-            target=_run_in_background,
-            args=(download, request),
-            name=f"download-{deezer_id}-{quality}",
-            daemon=True,
-        ).start()
+        try:
+            threading.Thread(
+                target=_run_in_background,
+                args=(download, request),
+                name=f"download-{deezer_id}-{quality}",
+                daemon=True,
+            ).start()
+        except BaseException as exc:
+            # There is no worker to publish this failure to concurrent readers.
+            download._fail(exc)
+            _release_claim(download)
+            raise
     elif not download.defer_request(request):
         # It ended between the cache check and the claim.
         stored = _stored_path(deezer_id, quality, **request)
@@ -1093,7 +1118,7 @@ def schedule_preload(
         queued.append(tid)
         to_submit.append(tid)
 
-    for tid in to_submit:
+    for index, tid in enumerate(to_submit):
         def _worker(track_id: str = tid) -> None:
             try:
                 if not is_ready(track_id, "high"):
@@ -1108,7 +1133,12 @@ def schedule_preload(
                 with _preload_lock:
                     _preload_inflight.discard(track_id)
 
-        _preload_executor.submit(_worker)
+        try:
+            _preload_executor.submit(_worker)
+        except BaseException:
+            with _preload_lock:
+                _preload_inflight.difference_update(to_submit[index:])
+            raise
 
     return queued, already_cached
 

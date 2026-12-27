@@ -122,6 +122,36 @@ class StorageTestCase(unittest.TestCase):
 
 
 class OpenStreamTests(StorageTestCase):
+    def test_failed_thread_start_releases_every_waiter_and_the_claim(self) -> None:
+        waiting = []
+
+        def fail_start():
+            download, owner = storage._claim("677", "high")
+            self.assertFalse(owner)
+            waiting.append(download)
+            raise RuntimeError("thread unavailable")
+
+        try:
+            with patch.object(threading.Thread, "start", side_effect=fail_start):
+                with self.assertRaisesRegex(RuntimeError, "thread unavailable"):
+                    storage.open_stream("677")
+            self.assertFalse(storage._is_downloading("677"))
+            self.assertIsInstance(waiting[0]._error, RuntimeError)
+            with self.assertRaisesRegex(RuntimeError, "thread unavailable"):
+                waiting[0].wait_complete()
+        finally:
+            storage._downloads.pop(("677", "high"), None)
+
+    def test_preload_submit_failure_does_not_leave_phantom_jobs(self) -> None:
+        with patch.object(storage, "_preload_inflight", set()), patch.object(storage, "_preload_executor") as executor:
+            executor.submit.side_effect = [None, RuntimeError("pool stopped")]
+            with self.assertRaisesRegex(RuntimeError, "pool stopped"):
+                storage.schedule_preload(["683", "684", "685"])
+            self.assertEqual(storage._preload_inflight, {"683"})
+            executor.submit.side_effect = None
+            storage.schedule_preload(["683", "684", "685"])
+            self.assertEqual(executor.submit.call_count, 4)
+
     def test_cache_miss_streams_bytes_before_the_download_finishes(self) -> None:
         download = self.use_download(GatedDownload())
 
@@ -368,6 +398,35 @@ class StreamEndpointTests(StorageTestCase):
             response = self.client.get("/api/tracks/314/stream")
             self.wait_until_done("314")
         self.assertEqual(response.status_code, 404)
+
+    def test_media_rejection_is_shared_across_routes_only_for_that_quality_and_expires(self):
+        now = [0.0]
+        denied = deezer.TrackFormatUnavailable("format unavailable: insufficient rights")
+        self.use_download(denied)
+        with patch.object(storage._unavailable, "_clock", lambda: now[0]), patch.dict(storage._unavailable.cache, clear=True):
+            with self.assertLogs(storage.logger, "ERROR"):
+                first = self.client.get("/api/tracks/654/stream")
+                self.wait_until_done("654")
+            self.assertEqual(first.status_code, 404)
+            self.assertIn("nicht verfügbar", first.json()["detail"])
+            self.assertNotIn("insufficient rights", first.json()["detail"])
+            self.assertEqual(self.client.post("/api/tracks/654/preload").status_code, 404)
+            self.assertEqual(self.client.get("/api/tracks/654/audio-meta").status_code, 404)
+            self.assertEqual(deezer.download_song.call_count, 1)
+            self.assertEqual(self.client.post("/api/tracks/654/preload?quality=saver").status_code, 404)
+            self.assertEqual(deezer.download_song.call_count, 2)
+            now[0] += 121
+            self.assertEqual(self.client.post("/api/tracks/654/preload").status_code, 404)
+            self.assertEqual(deezer.download_song.call_count, 3)
+            Path(storage.path_for("654")).write_bytes(TRACK)
+            self.assertEqual(self.client.get("/api/tracks/654/stream").content, TRACK)
+            self.assertEqual(self.client.post("/api/tracks/654/preload").status_code, 204)
+
+    def test_transient_media_error_can_be_retried_immediately(self):
+        self.use_download(deezer.DeezerApiException("provider offline"))
+        for _ in range(2):
+            self.assertEqual(self.client.post("/api/tracks/655/preload").status_code, 500)
+        self.assertEqual(deezer.download_song.call_count, 2)
 
     def test_quota_leaves_stored_streams_and_matching_preload_quality_available(self) -> None:
         clock = [100.0]
