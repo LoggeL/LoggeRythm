@@ -117,6 +117,25 @@ class VocalRecognitionTests(unittest.TestCase):
                 )
                 session.run.assert_not_called()
 
+    def test_a_decoder_loop_with_valid_times_is_rechecked_not_deduplicated(self):
+        samples = np.zeros(24 * SR, np.float32)
+        loop = SimpleNamespace(
+            text="La " * 100,
+            words=[
+                result("La," if i % 2 else "la", i * 170, (i + 1) * 170).words[0]
+                for i in range(100)
+            ],
+        )
+        session = Mock()
+        session.run.return_value = loop
+        chant = SimpleNamespace(text="La " * 14, words=loop.words[:14])
+        session.run_batch.return_value = [chant, result("Ende")]
+        words = asr._decode(session, samples, [(0, 24 * SR)], Truncated)
+        self.assertEqual(len(words), 15)
+        self.assertEqual([w["text"] for w in words[:14]], ["la", "La,"] * 7)
+        self.assertEqual(words[-1]["t"], 12.1)
+        session.run_batch.assert_called_once()
+
     def test_repeated_chant_can_exhaust_only_one_half_again(self):
         samples = np.zeros(48 * SR, np.float32)
         session = Mock()

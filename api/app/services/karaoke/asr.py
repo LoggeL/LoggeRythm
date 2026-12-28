@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 _BATCH = 8
 _TARGET_SECONDS = 24
 _MAX_SECONDS = 28  # Stay below the model's automatic long-form split.
+_RECHECK_RUN = 32  # A single repeated token, never a repeated phrase.
 
 
 def _quiet_cut(audio: np.ndarray, ideal: int, low: int, high: int) -> int:
@@ -60,10 +61,19 @@ def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
     if len(result.words) > 16 + 12 * duration:
         raise _InvalidSegment("Implausible word density")
     out = []
+    previous = ""
+    run = 0
     for word in result.words:
         text = word.text.strip()
         if not text or len(text) > 64:
             raise _InvalidSegment("Invalid or runaway token")
+        # A loop can carry perfectly valid word timestamps. Ask the model
+        # again with less context instead of deleting repeated syllables.
+        token = "".join(c for c in text.casefold() if c.isalnum())
+        run = run + 1 if token and token == previous else 1
+        previous = token
+        if run >= _RECHECK_RUN:
+            raise _InvalidSegment("Extreme single-token repetition")
         a, b = word.t0_ms / 1000, word.t1_ms / 1000
         if not (0 <= a < b <= duration + 0.12 and a < duration):
             raise _InvalidSegment("Word timestamp outside the audio window")
