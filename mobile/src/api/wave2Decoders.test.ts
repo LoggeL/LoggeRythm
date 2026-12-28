@@ -18,6 +18,20 @@ import {
 } from './decoders';
 
 describe('Wave 2 API decoders', () => {
+  it('distinguishes a lyrics job from an empty result and rejects invalid timers', () => {
+    const empty = { source: null, synced: false, ai_generated: false, lines: null };
+    for (const transcription of [{ state: 'queued', position: 2 },
+      { state: 'processing', stage: 'transcribing' }, { state: 'failed', message: 'Test' }]) {
+      expect(decodeLyricsResponse({ ...empty, transcription })).toEqual({ ...empty, transcription });
+    }
+    for (const transcription of [{ state: 'queued', position: 0 },
+      { state: 'processing', stage: 'unknown' }, { state: 'failed', message: ' ' }]) {
+      expect(() => decodeLyricsResponse({ ...empty, transcription })).toThrow(/transcription/);
+    }
+    const line = { t: 1, text: 'T', words: [{ t: 1, end: 0.1, text: 'T' }] };
+    expect(() => decodeLyricsResponse({ ...empty, lines: [line] })).toThrow(/end/);
+  });
+
   it('decodes TrackAudioMeta strictly and rejects invalid shapes', () => {
     const meta = decodeTrackAudioMeta({
       deezer_id: '42',

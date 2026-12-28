@@ -100,6 +100,21 @@ function rowRenderer(
 }
 
 describe('LyricsPanelView', () => {
+  it('shows recognition progress between polls without flashing an empty result', () => {
+    const response: LyricsResponse = { source: null, lines: null, synced: false, ai_generated: false,
+      transcription: { state: 'queued', position: 3 } };
+    const queued = view({ response, recognition: 'Platz 3', isPending: false, isFetching: false });
+    expect(textContent(byTestId(queued, 'lyrics-recognition'))).toContain('Platz 3');
+    expect(byTestId(queued, 'lyrics-empty')).toBeNull();
+    expect(byTestId(queued, 'lyrics-loading')).not.toBeNull();
+    const failed = view({
+      response: { ...response, transcription: { state: 'failed', message: 'Test' } },
+      error: new Error('Test'), isPending: false, isFetching: false,
+    });
+    expect(byTestId(failed, 'lyrics-error')).not.toBeNull();
+    expect(byTestId(failed, 'lyrics-retry')).not.toBeNull();
+  });
+
   it('renders exclusive accessible loading, hard-error, and empty states', () => {
     const loading = view();
     expect(byTestId(loading, 'lyrics-loading')?.props.accessibilityRole).toBe('progressbar');

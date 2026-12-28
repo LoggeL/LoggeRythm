@@ -62,6 +62,19 @@ describe('API request deadline through the response body', () => {
     vi.unstubAllGlobals();
   });
 
+  it('sends the async lyrics preference and action only on recognition requests', async () => {
+    const { apiRequest } = await import('./client');
+    mocks.fetch.mockImplementation(() => Promise.resolve(responseWithBody(200, Promise.resolve('{}'))));
+    for (const lyricAction of ['open', 'poll', 'retry'] as const) {
+      await apiRequest('/api/lyrics', { lyricAction });
+      const { headers } = mocks.fetch.mock.lastCall![1];
+      expect(headers.Prefer).toBe('respond-async');
+      expect(headers['X-Lyrics-Action']).toBe(lyricAction === 'open' ? undefined : lyricAction);
+    }
+    await apiRequest('/api/example');
+    expect(mocks.fetch.mock.lastCall![1].headers).not.toHaveProperty('Prefer');
+  });
+
   it('times out when the response headers arrive but the body never resolves', async () => {
     const body = deferred<string>();
     const response = responseWithBody(200, body.promise);

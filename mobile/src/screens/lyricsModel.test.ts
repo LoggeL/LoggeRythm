@@ -157,6 +157,10 @@ describe('lyrics query presentation model', () => {
     expect(lyricsSourceKind('groq-word-v1')).toBe('loggerythm-ai');
     expect(lyricsSourceKind('groq-word-v2')).toBe('loggerythm-ai');
     expect(lyricsSourceKind('groq')).toBe('loggerythm-ai');
+    expect(lyricsSourceKind('karaoke-cohere2-q8-v1-vocal')).toBe('loggerythm-ai');
+    expect(lyricsSourceKind('karaoke-groq-vocal')).toBe('loggerythm-ai');
+    expect(lyricsSourceKind('karaoke-ref-aligned')).toBe('lrclib');
+    expect(lyricsSourceKind('lrclib-plain')).toBe('lrclib');
     expect(lyricsSourceKind('provider stack trace secret')).toBe('external');
     expect(lyricsSourceKind(null)).toBeNull();
     expect(lyricLineKey(lines[0], 4)).toBe('10:4');

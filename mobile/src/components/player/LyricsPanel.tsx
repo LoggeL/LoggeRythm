@@ -114,6 +114,7 @@ export interface LyricsSelectionMode {
 }
 
 export interface LyricsPanelViewProps {
+  recognition?: string | null;
   response: LyricsResponse | undefined;
   error: unknown;
   isPending: boolean;
@@ -388,6 +389,7 @@ const MemoLyricLineRow = React.memo(LyricLineRow);
 
 /** Pure rendering contract; network state and auto-follow ownership live outside it. */
 export function LyricsPanelView({
+  recognition,
   response,
   error,
   isPending,
@@ -421,7 +423,7 @@ export function LyricsPanelView({
   const selecting = selectionMode !== null;
   const translations = translation.translations;
   const visual = resolveLyricsVisualState({
-    data: response,
+    data: response?.transcription && !response.lines?.length ? undefined : response,
     error,
     isPending,
     isFetching,
@@ -589,13 +591,14 @@ export function LyricsPanelView({
       ) : null}
 
       <LyricsNotices
+        recognition={recognition}
         notice={visual.notice}
         error={error}
         isFetching={isFetching}
         onRetry={onRetry}
         showingStandardForAi={showingStandardForAi}
         aiUnavailable={
-          showingStandardForAi && !isPending && !isFetching && !error && fetchStatus !== 'paused'
+          showingStandardForAi && !recognition && !isPending && !isFetching && !error && fetchStatus !== 'paused'
         }
         wordsPending={wordsPending}
         wordsError={wordsError}
@@ -653,11 +656,16 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   });
   const wordTimed = wantWords && words.data?.lines?.length ? words.data : undefined;
   const response = showingStandardForAi ? standard.data : (wordTimed ?? query.data);
-  const wordsPending = wantWords && words.isFetching;
-  const wordsError =
-    !wantWords || words.isFetching || !words.error
-      ? null
-      : errorDetail(words.error);
+  const task = wantWords ? words : query;
+  const job = task.data?.transcription;
+  const recognition = task.error || task.fetchStatus === 'paused' || connectivity.status === 'offline'
+    ? null
+    : job?.state === 'queued'
+      ? wave2Strings.lyrics.queued(job.position)
+      : job?.state === 'processing' ? wave2Strings.lyrics[job.stage] : null;
+  const taskError = task.error ?? (!task.isFetching && job?.state === 'failed' ? new Error(job.message) : null);
+  const wordsPending = wantWords && (words.isFetching || recognition !== null);
+  const wordsError = wantWords && !wordsPending && taskError ? errorDetail(taskError) : null;
   useEffect(() => {
     if (wordsError !== null) {
       console.error(`[LoggeRythm] Word timing for track ${track.id} failed: ${wordsError}`);
@@ -685,7 +693,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
   // translate exactly what is on screen.
   const translationVariant: LyricsVariant = showingStandardForAi ? 'default' : variant;
   const translationQuery = useQuery({
-    ...musicQueries.lyricsTranslation(track.id, getActiveLocale(), translationVariant),
+    ...musicQueries.lyricsTranslation(track.id, getActiveLocale(), translationVariant, response?.source),
     enabled: translationOn && canTranslate,
   });
   const translation = useMemo(
@@ -741,10 +749,12 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
     void translationQuery.refetch();
   }, [translationQuery]);
 
-  // Selection belongs to one track + lyrics variant; switching either ends it.
+  // Indices belong to the exact lines the listener selected. A background
+  // upgrade can replace them while the track and variant stay the same.
   const [selectionState, setSelectionState] = useState<{
     trackId: string;
     variant: LyricsVariant;
+    lines: typeof lines;
     selection: LyricsSelection;
     limited: boolean;
   } | null>(null);
@@ -753,6 +763,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
     selectionState !== null
     && selectionState.trackId === track.id
     && selectionState.variant === variant
+    && selectionState.lines === lines
       ? selectionState
       : null;
   const selecting = activeSelection !== null;
@@ -766,6 +777,7 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       setSelectionState({
         trackId: track.id,
         variant,
+        lines,
         selection: startLyricsSelection(lines, index),
         limited: false,
       });
@@ -889,9 +901,10 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
 
   return (
     <MemoLyricsPanelView
+      recognition={recognition}
       response={response}
       showingStandardForAi={showingStandardForAi}
-      error={query.error}
+      error={wantWords ? query.error : taskError}
       isPending={query.isPending}
       isFetching={query.isFetching}
       isStale={query.isStale}
@@ -905,7 +918,8 @@ const LyricsPanelCore = React.memo(function LyricsPanelCore({
       onUserScrollStart={handleUserScrollStart}
       onSyncToCurrent={handleSyncToCurrent}
       variant={variant}
-      onToggleVariant={handleToggleVariant}
+      onToggleVariant={standard.data?.lines?.length && !standard.data.ai_generated && !standard.data.instrumental
+        ? handleToggleVariant : undefined}
       onStartSelection={handleStartSelection}
       selectionMode={selectionMode}
       shareError={shareError}

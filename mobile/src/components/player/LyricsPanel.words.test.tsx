@@ -120,6 +120,21 @@ describe('LyricsPanel word timing', () => {
     expect(props.wordsError).toBeNull();
   });
 
+  it('keeps the existing words while a background replacement runs between polls', () => {
+    const previous: LyricsResponse = {
+      ...timed, source: 'groq-word-v4', ai_generated: true,
+      transcription: { state: 'queued', position: 3 },
+    };
+    mocks.queries.set('default', query(previous));
+    const props = shown();
+    expect(props.response).toBe(previous);
+    expect(props.recognition).toContain('3');
+    expect(props.error).toBeNull();
+    expect(props.onToggleVariant).toBeUndefined();
+    mocks.queries.set('default', query({ ...previous, transcription: { state: 'failed', message: 'Test' } }));
+    expect(shown().error).toMatchObject({ message: 'Test' });
+  });
+
   it('shows the word-timed text once it has arrived', () => {
     mocks.queries.set('words', query(timed));
     const props = shown();

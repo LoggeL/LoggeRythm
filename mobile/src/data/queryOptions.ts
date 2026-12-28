@@ -7,6 +7,7 @@ import { musicRepository, type MusicRepository } from './repositories';
 import type {
   AdminUsageRange, DeezerId,
   ImportJobStatus,
+  LyricsResponse,
   LyricsTranslationLanguage,
   StatsInsightsRange,
   TrackPlayQuery,
@@ -304,7 +305,9 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       const normalizedTitle = title.trim();
       return queryOptions({
         queryKey: queryKeys.lyrics(normalizedArtist, normalizedTitle, deezerId, variant),
-        queryFn: async ({ signal }) => {
+        queryFn: async ({ signal, client, queryKey }) => {
+          const previous = client.getQueryData<LyricsResponse>(queryKey);
+          const job = previous?.transcription;
           const offlineScope = getOfflineSnapshot().scope;
           const cacheableOffline =
             deezerId !== undefined
@@ -317,14 +320,14 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
               || (options.durationSec !== undefined && options.durationSec > 0)
             );
           try {
-            const response = hasLookupOptions
+            const response = hasLookupOptions || job
               ? await repository.getLyrics(
                   normalizedArtist,
                   normalizedTitle,
                   deezerId,
                   signal,
                   variant,
-                  options,
+                  job ? { ...options, action: job.state === 'failed' ? 'retry' : 'poll' } : options,
                 )
               : variant === undefined
                 ? await repository.getLyrics(
@@ -340,7 +343,7 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
                     signal,
                     variant,
                   );
-            if (cacheableOffline && trackIsExplicitlyDownloaded(deezerId)) {
+            if (cacheableOffline && trackIsExplicitlyDownloaded(deezerId) && !response.transcription) {
               void saveOfflineLyrics(offlineScope, deezerId, response).catch((persistError: unknown) => {
                 console.error('[LoggeRythm] Failed to cache offline lyrics:', persistError);
               });
@@ -360,7 +363,7 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
               );
             // A saved copy may lack word times, so it never answers a `words` request:
             // that would pass off a failed timing as done.
-            if (cacheableOffline && variant !== 'words' && !isAborted && !isAuthOrClientError) {
+            if (cacheableOffline && !previous?.lines?.length && variant !== 'words' && !isAborted && !isAuthOrClientError) {
               try {
                 const saved = await readOfflineLyrics(offlineScope, deezerId);
                 if (saved !== null) return saved;
@@ -371,9 +374,17 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
             throw error;
           }
         },
-        staleTime: LYRICS_STALE_TIME_MS,
-        // Lyrics resolution can materialize/transcribe audio server-side. Never
-        // repeat that expensive request invisibly; the UI exposes explicit Retry.
+        staleTime: ({ state }) => {
+          const job = state.data?.transcription;
+          if (!job) return LYRICS_STALE_TIME_MS;
+          return job.state === 'failed' ? 300_000 : 2500;
+        },
+        refetchInterval: ({ state }) => {
+          const job = state.data?.transcription;
+          if (state.error || !job || job.state === 'failed') return false;
+          return job.state === 'queued' || job.stage === 'separating' ? 5000 : 2500;
+        },
+        // A failed job stays visible and has an explicit retry.
         retry: false,
       });
     },
@@ -381,9 +392,11 @@ export function createMusicQueryOptions(repository: MusicRepository = musicRepos
       deezerId: DeezerId,
       language: LyricsTranslationLanguage,
       variant: LyricsVariant,
+      source?: string | null,
     ) {
+      const key = queryKeys.lyricsTranslation(deezerId, language, variant);
       return queryOptions({
-        queryKey: queryKeys.lyricsTranslation(deezerId, language, variant),
+        queryKey: source ? [...key, source] as const : key,
         queryFn: ({ signal }) =>
           repository.getLyricsTranslation(deezerId, language, variant, signal),
         // The server caches translations permanently; they only change when

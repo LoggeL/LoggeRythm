@@ -738,6 +738,10 @@ export interface LyricsResponse {
   instrumental?: boolean;
   source: string | null;
   ai_generated: boolean;
+  transcription?:
+    | { state: 'queued'; position: number }
+    | { state: 'processing'; stage: 'preparing' | 'separating' | 'transcribing' }
+    | { state: 'failed'; message: string };
   /** Present once provider lyrics were checked against a transcription. */
   word_alignment?: LyricsWordAlignment;
   cached?: true;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import { ApiError } from '../api/error';
 import {
   createMusicQueryOptions,
@@ -28,7 +29,7 @@ vi.mock('../offline/lyricsCache', () => ({
 
 function queryContext(signal: AbortSignal): never {
   return {
-    client: undefined,
+    client: new QueryClient(),
     queryKey: [],
     meta: undefined,
     signal,
@@ -660,7 +661,10 @@ describe('music query options', () => {
     const lyrics = queries.lyrics('  AC/DC  ', '  One & Two  ', '12');
     const counts = queries.trackPlayCounts(tracks);
     expect(lyrics.queryKey).toEqual(['music', 'lyrics', 'AC/DC', 'One & Two', '12']);
-    expect(lyrics.staleTime).toBe(LYRICS_STALE_TIME_MS);
+    expect(typeof lyrics.staleTime).toBe('function');
+    if (typeof lyrics.staleTime === 'function') {
+      expect(lyrics.staleTime({ state: {} } as never)).toBe(LYRICS_STALE_TIME_MS);
+    }
     expect(lyrics.retry).toBe(false);
     await lyrics.queryFn!(queryContext(controller.signal));
     await counts.queryFn!(queryContext(controller.signal));
@@ -689,6 +693,31 @@ describe('music query options', () => {
     await expect(option.queryFn!(queryContext(controller.signal))).resolves.toBe(tracks);
     expect(getRadio).toHaveBeenCalledOnce();
     expect(getRadio).toHaveBeenCalledWith('42', controller.signal);
+  });
+
+  it('uses the cached job to poll, then explicitly retry, without polling failures', async () => {
+    const getLyrics = vi.fn();
+    const queries = createMusicQueryOptions({ getLyrics } as unknown as MusicRepository);
+    const options = queries.lyrics('A', 'B', '42', 'ai');
+    const client = new QueryClient();
+    const queued = { synced: false, lines: null, source: null, ai_generated: false,
+      transcription: { state: 'queued' as const, position: 2 } };
+    const failed = { ...queued, transcription: { state: 'failed' as const, message: 'Test' } };
+    const done = { ...queued, transcription: undefined, lines: [{ t: 1, text: 'T' }], synced: true };
+    const interval = options.refetchInterval;
+    if (typeof interval !== 'function') throw Error('Missing poll interval');
+    expect(interval({ state: { data: queued } } as never)).toBe(5000);
+    expect(interval({ state: { data: failed } } as never)).toBe(false);
+    expect(interval({ state: { data: queued, error: new Error() } } as never)).toBe(false);
+    getLyrics.mockResolvedValueOnce(failed).mockResolvedValueOnce(done);
+    client.setQueryData(options.queryKey, queued);
+    await client.fetchQuery({ ...options, staleTime: 0 });
+    expect(getLyrics.mock.calls[0][5]).toEqual({ action: 'poll' });
+    await client.fetchQuery({ ...options, staleTime: 0 });
+    expect(getLyrics.mock.calls[1][5]).toEqual({ action: 'retry' });
+    expect(client.getQueryData(options.queryKey)).toEqual(done);
+    expect(interval({ state: { data: done } } as never)).toBe(false);
+    client.clear();
   });
 
   it('never answers a word-timing request from the offline copy', async () => {

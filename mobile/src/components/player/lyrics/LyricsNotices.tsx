@@ -30,6 +30,7 @@ function StatusLine({ testID, busy = false, children }: {
 }
 
 export interface LyricsNoticesProps {
+  recognition?: string | null;
   notice: LyricsVisualState['notice'];
   /** The failed refresh behind `cached-refresh-error`. */
   error: unknown;
@@ -51,6 +52,7 @@ export interface LyricsNoticesProps {
 
 /** Everything that is still going on, or went wrong, around a visible text. */
 export function LyricsNotices({
+  recognition,
   notice,
   error,
   isFetching,
@@ -74,7 +76,9 @@ export function LyricsNotices({
   });
   return (
     <View style={styles.notices}>
-      {notice === 'refreshing' ? (
+      {recognition ? (
+        <StatusLine testID="lyrics-recognition" busy>{recognition}</StatusLine>
+      ) : notice === 'refreshing' ? (
         <StatusLine testID="lyrics-refreshing" busy>
           {showingStandardForAi ? copy.aiPending : copy.refreshing}
         </StatusLine>
@@ -99,7 +103,7 @@ export function LyricsNotices({
         />
       ) : null}
 
-      {wordsPending ? (
+      {wordsPending && !recognition ? (
         <StatusLine testID="lyrics-words-pending" busy>{wave2Strings.lyrics.wordsPending}</StatusLine>
       ) : null}
 

@@ -62,6 +62,10 @@ export interface Wave2Strings {
     wordLines: (aligned: number, total: number) => string;
     lineByLine: string;
     wordsPending: string;
+    queued: (position: number) => string;
+    preparing: string;
+    separating: string;
+    transcribing: string;
     wordsFailed: string;
   };
   visualizer: {
@@ -323,6 +327,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       wordLines: (aligned, total) => `${aligned} von ${total} Zeilen Wort für Wort`,
       lineByLine: 'läuft zeilenweise mit',
       wordsPending: 'Wortzeiten werden berechnet…',
+      queued: (position) => `Warteschlange · Platz ${position}`,
+      preparing: 'Aufnahme wird vorbereitet…',
+      separating: 'Gesang wird isoliert…',
+      transcribing: 'Gesang wird erkannt…',
       wordsFailed: 'Der Text läuft nur zeilenweise mit, die Wortzeiten sind fehlgeschlagen.',
     },
     visualizer: {
@@ -599,6 +607,10 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       wordLines: (aligned, total) => `${aligned} of ${total} lines word by word`,
       lineByLine: 'follows line by line',
       wordsPending: 'Timing the words…',
+      queued: (position) => `Queue · Position ${position}`,
+      preparing: 'Preparing audio…',
+      separating: 'Isolating vocals…',
+      transcribing: 'Recognizing vocals…',
       wordsFailed: 'The text follows line by line only, timing the words failed.',
     },
     visualizer: {

@@ -249,6 +249,7 @@ export interface PlaylistSyncManifestOptions {
 export interface LyricsLookupOptions {
   album?: string;
   durationSec?: number;
+  action?: 'poll' | 'retry';
 }
 
 export type PartyTrackInsertMode = 'end' | 'next';
@@ -777,11 +778,8 @@ export function getLyrics(
     `/api/lyrics?artist=${encodeURIComponent(artist)}&title=${encodeURIComponent(title)}${track}${variantQuery}${albumQuery}${durationQuery}`,
     {
       signal,
-      // A cache miss can perform two bounded LRCLIB lookups, materialize the
-      // complete track, and run a 90-second Groq transcription. The ordinary
-      // 20-second request budget aborts that valid server operation before it
-      // can return and persist the generated lyrics.
-      timeoutMs: 180_000,
+      lyricAction: options?.action ?? 'open',
+      timeoutMs: 30_000,
       decode: decodeLyricsResponse,
     },
   );

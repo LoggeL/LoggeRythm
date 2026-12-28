@@ -665,12 +665,12 @@ describe('web-parity endpoint contracts', () => {
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       1,
       '/api/lyrics?artist=Artist&title=Title&deezer_id=12&variant=words',
-      expect.objectContaining({ timeoutMs: 180_000 }),
+      expect.objectContaining({ timeoutMs: 30_000, lyricAction: 'open' }),
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(
       2,
       '/api/lyrics?artist=Artist&title=Title&deezer_id=12',
-      expect.objectContaining({ timeoutMs: 180_000 }),
+      expect.objectContaining({ timeoutMs: 30_000, lyricAction: 'open' }),
     );
   });
 
@@ -701,7 +701,7 @@ describe('web-parity endpoint contracts', () => {
       expect.objectContaining({
         decode: expect.any(Function),
         signal: undefined,
-        timeoutMs: 180_000,
+        timeoutMs: 30_000, lyricAction: 'open',
       }),
     );
     expect(mocks.apiRequest).toHaveBeenNthCalledWith(

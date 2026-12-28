@@ -1056,11 +1056,13 @@ export function decodeDeezerPlaylistDetail(value: unknown): DeezerPlaylistDetail
 
 function decodeLyricsWord(value: unknown, path: string): LyricsWord {
   const source = object(value, path);
-  return {
+  const word = {
     t: nonNegativeNumber(source.t, `${path}.t`),
     end: nonNegativeNumber(source.end, `${path}.end`),
     text: string(source.text, `${path}.text`),
   };
+  if (word.end < word.t) throw new Error(`${path}.end cannot precede the word`);
+  return word;
 }
 
 function decodeLyricsLine(value: unknown, path: string): LyricsLine {
@@ -1087,6 +1089,21 @@ export function decodeLyricsResponse(value: unknown): LyricsResponse {
   };
   if ('instrumental' in source && source.instrumental !== undefined) {
     result.instrumental = boolean(source.instrumental, 'LyricsResponse.instrumental');
+  }
+  if (source.transcription !== undefined) {
+    const path = 'LyricsResponse.transcription';
+    const job = object(source.transcription, path);
+    const state = literal(job.state, `${path}.state`, ['queued', 'processing', 'failed']);
+    if (state === 'queued') {
+      result.transcription = { state, position: positiveInteger(job.position, `${path}.position`) };
+    } else if (state === 'processing') {
+      const stage = literal(job.stage, `${path}.stage`, ['preparing', 'separating', 'transcribing']);
+      result.transcription = { state, stage };
+    } else {
+      const message = string(job.message, `${path}.message`).trim();
+      if (!message) throw new Error(`${path}.message cannot be blank`);
+      result.transcription = { state, message };
+    }
   }
   if (source.word_alignment !== undefined && source.word_alignment !== null) {
     const path = 'LyricsResponse.word_alignment';

@@ -123,8 +123,15 @@ export function lyricsFollowTarget(
 export function lyricsSourceKind(source: string | null): LyricsSourceKind {
   const normalized = source?.trim().toLowerCase();
   if (!normalized) return null;
-  if (normalized === 'lrclib') return 'lrclib';
-  if (normalized === 'groq' || normalized.startsWith('groq-word-')) {
+  if (normalized === 'lrclib' || normalized === 'lrclib-plain' || normalized.startsWith('karaoke-ref-')) {
+    return 'lrclib';
+  }
+  if (
+    normalized === 'groq'
+    || normalized.startsWith('groq-word-')
+    || normalized.startsWith('karaoke-groq-')
+    || normalized.startsWith('karaoke-cohere2-')
+  ) {
     return 'loggerythm-ai';
   }
   return 'external';

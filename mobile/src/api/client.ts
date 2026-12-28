@@ -493,6 +493,8 @@ interface RequestOptions<T> {
   /** Bind this request to one exact process-local authenticated session. */
   authenticatedRequestAuthority?: AuthenticatedRequestAuthority;
   timeoutMs?: number;
+  /** Status requests for server-side lyric jobs share the usual session. */
+  lyricAction?: 'open' | 'poll' | 'retry';
   decode?: (value: unknown) => T;
 }
 
@@ -557,6 +559,10 @@ async function sendRequest<T>(path: string, opts: RequestOptions<T>): Promise<T>
   const method = opts.method ?? 'GET';
 
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (opts.lyricAction) {
+    headers.Prefer = 'respond-async';
+    if (opts.lyricAction !== 'open') headers['X-Lyrics-Action'] = opts.lyricAction;
+  }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey !== undefined) {
     headers['Idempotency-Key'] = opts.idempotencyKey;
