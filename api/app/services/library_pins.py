@@ -23,6 +23,7 @@ from ..db.models import (
     SavedAlbum,
     User,
 )
+from ..identifiers import is_row_id
 from ..schemas.library_pin import LIKED_PIN_ITEM_ID, LibraryPinKind
 from .playlist_folders import library_playlist_ids
 
@@ -68,7 +69,8 @@ def purge_user_pins(db: Session, user_id: int) -> None:
 
 
 def _int_ids(item_ids: Iterable[str]) -> list[int]:
-    return [int(item_id) for item_id in item_ids if item_id.isdigit()]
+    # Corrupt legacy IDs cannot name a row. Let the orphan check report them.
+    return [int(item_id) for item_id in item_ids if is_row_id(item_id)]
 
 
 def resolve_targets(
@@ -113,7 +115,8 @@ def resolve_targets(
                     )
                 found[("playlist", str(pl.id))] = PinTarget(
                     title=pl.name,
-                    subtitle=owner.display_name,
+                    # The owner may have no public name. Never use their email.
+                    subtitle=owner.display_name if owner.display_name is not None else "",
                     cover=pl.cover_url,
                     item_count=track_counts.get(pl.id, 0),
                 )

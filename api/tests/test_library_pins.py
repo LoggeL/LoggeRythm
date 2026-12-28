@@ -290,6 +290,17 @@ class LibraryPinTests(unittest.TestCase):
         pin = res.json()[0]
         self.assertEqual((pin["title"], pin["subtitle"]), ("Roadtrip", "Bob"))
 
+    def test_owner_without_display_name_does_not_break_the_pin_list(self) -> None:
+        self.bob.display_name = None
+        self.db.commit()
+        self.assertEqual(self._pin("liked", "liked").status_code, 200)
+        response = self._pin("playlist", self.shared.id)
+        self.assertEqual(response.status_code, 200, response.text)
+        pins = self._list()
+        self.assertEqual([pin["kind"] for pin in pins], ["liked", "playlist"])
+        self.assertEqual(pins[1]["subtitle"], "")
+        self.assertNotIn(self.bob.email, response.text)
+
     def test_playlist_delete_unpins_for_owner_and_collaborators(self) -> None:
         self._pin("playlist", self.shared.id)  # Alice, collaborator
         self._pin("playlist", self.shared.id, self.bob)  # Bob, owner
@@ -391,6 +402,38 @@ class LibraryPinTests(unittest.TestCase):
             self.assertNoLogs("app.routers.library_pins", level="ERROR"),
         ):
             self.assertEqual(self._list(), [])
+        self.assertEqual(self._stored_pins(), [])
+
+    def test_reused_row_id_does_not_remove_a_new_pin_during_cleanup(self) -> None:
+        self._pin("album", "302127")
+        real = pins_router.resolve_targets
+        replaced = False
+
+        def replace_then_resolve(db, user, refs):
+            nonlocal replaced
+            if not replaced:
+                replaced = True
+                with Session(self.engine) as other:
+                    old_id = other.scalar(select(LibraryPin.id))
+                    other.execute(delete(SavedAlbum).where(SavedAlbum.album_id == "302127"))
+                    unpin(other, "album", ["302127"], user_id=self.alice.id)
+                    other.add(LibraryPin(id=old_id, user_id=self.alice.id, kind="artist",
+                                         item_id="27", position=0))
+                    other.commit()
+            return real(db, user, refs)
+
+        with (
+            patch.object(pins_router, "resolve_targets", side_effect=replace_then_resolve),
+            self.assertNoLogs("app.routers.library_pins", level="ERROR"),
+        ):
+            self.assertEqual(self._keys(), [("artist", "27")])
+        self.assertEqual(self._keys(), [("artist", "27")])
+
+    def test_unrepresentable_legacy_folder_id_is_handled_as_an_orphan(self) -> None:
+        self.db.add(LibraryPin(user_id=self.alice.id, kind="folder", item_id="9" * 32, position=0))
+        self.db.commit()
+        with self.assertLogs("app.routers.library_pins", level="ERROR"):
+            self.assertEqual(self._keys(), [])
         self.assertEqual(self._stored_pins(), [])
 
     def test_target_removed_between_check_and_insert_is_404_not_an_orphan(self) -> None:

@@ -82,14 +82,16 @@ def _remove_orphans(db: Session, user: User, candidate_ids: list[int]) -> None:
     """
     db.execute(
         update(LibraryPin)
-        .where(LibraryPin.id.in_(candidate_ids))
+        .where(LibraryPin.id.in_(candidate_ids), LibraryPin.user_id == user.id)
         .values(position=LibraryPin.position)
     )
     pins = list(
         db.scalars(
-            select(LibraryPin).where(
-                LibraryPin.id.in_(candidate_ids), LibraryPin.user_id == user.id
-            )
+            # SQLite may have reused a removed pin's row ID for a different
+            # target. Re-check the actual row, not the pre-lock ORM object.
+            select(LibraryPin)
+            .where(LibraryPin.id.in_(candidate_ids), LibraryPin.user_id == user.id)
+            .execution_options(populate_existing=True)
         ).all()
     )
     targets = resolve_targets(db, user, [(pin.kind, pin.item_id) for pin in pins])
