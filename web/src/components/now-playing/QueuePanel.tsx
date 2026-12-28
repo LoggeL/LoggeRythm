@@ -75,6 +75,7 @@ export default function QueuePanel({
         <ul>
           {rest.map(({ track, index }) => (
             <Act
+              offlineOnly={offlineOnly}
               key={`${track.id}-${index}`}
               number={upcoming.findIndex((entry) => entry.index === index) + 1}
               track={track}
@@ -96,7 +97,7 @@ export default function QueuePanel({
       </summary>
       <ul>
         {[...previous].reverse().map(({ track, index }) => (
-          <Act key={`prev-${track.id}-${index}`} track={track} onPlay={() => jumpTo(index)} onNavigate={onClose}>
+          <Act offlineOnly={offlineOnly} key={`prev-${track.id}-${index}`} track={track} onPlay={() => jumpTo(index)} onNavigate={onClose}>
             <button type="button" onClick={() => removeFromQueue(index)} aria-label={`${track.title} aus Warteschlange entfernen`} title="Entfernen" className="action-icon h-10 w-9">
               <CloseIcon width={16} height={16} />
             </button>
@@ -117,7 +118,7 @@ export default function QueuePanel({
       }
       actions={
         <>
-          {me?.is_approved && queue.length > 0 && (
+          {!offlineOnly && me?.is_approved && queue.length > 0 && (
             <button
               type="button"
               onClick={() =>
@@ -150,12 +151,13 @@ export default function QueuePanel({
       {head ? (
         <div data-queue-list data-np-scroll className={styles.runningOrder}>
           <Headliner
+            offlineOnly={offlineOnly}
             track={head.track}
             queued={queued(head.index)}
             onPlay={() => jumpTo(head.index)}
             onNavigate={onClose}
           >
-            <PreloadHint trackId={head.track.id} />
+            {!offlineOnly && <PreloadHint trackId={head.track.id} />}
           </Headliner>
           <div data-np-scroll className={styles.acts}>
             {section("manual", "Deine nächsten Titel", manual)}

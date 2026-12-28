@@ -1,6 +1,6 @@
 /**
  * Device-local Cache Storage bucket (`sf-lyrics`) for synced/plain lyrics
- * fetched through `GET /api/playlists/{id}/sync-manifest?include_lyrics=true`.
+ * from the playlist sync manifest and completed on-demand word timings.
  * Enables full karaoke & static lyrics inside Offline Mode without bloating
  * localStorage.
  */
@@ -16,7 +16,7 @@ function lyricsCacheKey(trackId: string): string {
 
 function validLine(line: LyricsLine): boolean {
   if (!line || !Number.isFinite(line.t) || typeof line.text !== "string") return false;
-  if (line.words === undefined) return true;
+  if (line.words == null) return true;
   return Array.isArray(line.words) && line.words.every((word) =>
     word && Number.isFinite(word.t) && Number.isFinite(word.end) && typeof word.text === "string",
   );
@@ -26,11 +26,26 @@ function assertLyrics(trackId: string, value: unknown): asserts value is LyricsR
   const lyrics = value as Partial<LyricsResponse> | null;
   if (
     !lyrics ||
+    lyrics.transcription !== undefined ||
     typeof lyrics.synced !== "boolean" ||
     (lyrics.lines !== null && (!Array.isArray(lyrics.lines) || !lyrics.lines.every(validLine)))
   ) {
     throw new Error(`Offline-Songtext für Titel ${trackId} ist beschädigt.`);
   }
+}
+
+// A manifest only includes the primary lines. Downloading another playlist
+// containing the same song should not erase already computed word timings.
+async function keepWordTimes(cache: Cache, trackId: string, entry: LyricsResponse): Promise<boolean> {
+  const lines = entry.lines;
+  if (entry.ai_generated || !entry.synced || entry.instrumental || entry.word_alignment ||
+      !lines?.length || lines.some((line) => line.words?.length)) return false;
+  const hit = await cache.match(lyricsCacheKey(trackId));
+  if (!hit) return false;
+  const saved = await decodeLyrics(trackId, hit);
+  return !saved.ai_generated && saved.source === entry.source && saved.synced &&
+    saved.lines?.length === lines.length && saved.lines.some((line) => line.words?.length) &&
+    saved.lines.every((line, i) => line.text === lines[i].text && line.t === lines[i].t);
 }
 
 export async function cacheOfflineLyricsMap(
@@ -43,6 +58,10 @@ export async function cacheOfflineLyricsMap(
   let stored = 0;
   for (const [trackId, payload] of entries) {
     assertLyrics(trackId, payload);
+    if (await keepWordTimes(cache, trackId, payload)) {
+      stored += 1;
+      continue;
+    }
     const response = new Response(JSON.stringify(payload), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -58,6 +77,10 @@ export async function readOfflineLyrics(trackId: string): Promise<LyricsResponse
   const cache = await caches.open(LYRICS_CACHE_NAME);
   const hit = await cache.match(lyricsCacheKey(trackId));
   if (!hit) return null;
+  return decodeLyrics(trackId, hit);
+}
+
+async function decodeLyrics(trackId: string, hit: Response): Promise<LyricsResponse> {
   let parsed: unknown;
   try {
     parsed = await hit.json();

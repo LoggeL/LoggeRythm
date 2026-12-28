@@ -11,12 +11,14 @@ export default function TrackTitle({
   track,
   className,
   onNavigate,
+  linked = true,
 }: {
   track: Track;
   className?: string;
   onNavigate?: () => void;
+  linked?: boolean;
 }) {
-  if (track.album_id) {
+  if (linked && track.album_id) {
     return (
       <Link
         href={`/album/${track.album_id}`}

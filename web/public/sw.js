@@ -51,6 +51,11 @@ const ASSET_TYPES = {
   css: /^text\/css\b/i,
   woff2: /^(font\/woff2|application\/font-woff2)\b/i,
 };
+const SHELL_IMAGES = {
+  "/Logo.svg": /^image\/svg\+xml\b/i,
+  "/icon.png": /^image\/png\b/i,
+  "/favicon.ico": /^image\/(?:x-icon|vnd\.microsoft\.icon)\b/i,
+};
 
 /** Files a script loads later, on a click: they appear in no HTML, only in the scripts. */
 function lazyFiles(script) {
@@ -81,15 +86,15 @@ async function storeOfflineShell({ onlyNewBuild = false } = {}) {
   const assets = new Map();
   const add = (path) => {
     const url = new URL(path, root);
-    if (url.origin !== self.location.origin || (!isStatic(url) && url.pathname !== "/Logo.svg")) {
+    if (url.origin !== self.location.origin || !isStatic(url)) {
       throw new Error(`Offline-Start: Unzulässiger Dateipfad ${path}.`);
     }
-    const type = url.pathname === "/Logo.svg" ? /^image\/svg\+xml\b/i : ASSET_TYPES[url.pathname.split(".").pop()];
+    const type = SHELL_IMAGES[url.pathname] ?? ASSET_TYPES[url.pathname.split(".").pop()];
     if (type) assets.set(url.href, type);
   };
   // Next emits links for the styles, font preloads and script chunks in the
   // static HTML. Workers have no DOMParser. Only accept this origin's static files.
-  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["'](\/_next\/static\/[^"']+|\/Logo\.svg)["']/gi)) {
+  for (const [, path] of html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)=["'](\/_next\/static\/[^"']+|\/(?:Logo\.svg|icon\.png|favicon\.ico)(?:\?[^"']*)?)["']/gi)) {
     add(path.replaceAll("&amp;", "&"));
   }
   for (const suffix of [".js", ".css"]) {
@@ -171,7 +176,7 @@ function isAudio(url) {
   return url.pathname.includes("/tracks/") && url.pathname.endsWith("/stream");
 }
 function isStatic(url) {
-  return url.pathname.startsWith("/_next/static/");
+  return url.pathname.startsWith("/_next/static/") || Object.hasOwn(SHELL_IMAGES, url.pathname);
 }
 
 self.addEventListener("fetch", (event) => {
@@ -196,8 +201,14 @@ self.addEventListener("fetch", (event) => {
     }
     return;
   }
+  // Uploaded playlist covers use a versioned API image URL. A local
+  // download can supply the image, never an API or navigation response.
+  if (req.destination === "image" && url.pathname.startsWith("/api/")) {
+    event.respondWith(downloadedImage(req));
+    return;
+  }
   // Immutable static assets: cache-first.
-  if (isStatic(url) || url.pathname === "/Logo.svg") {
+  if (isStatic(url)) {
     event.respondWith(cacheFirst(event));
     return;
   }
@@ -209,6 +220,11 @@ self.addEventListener("fetch", (event) => {
   }
   // Everything else (API, etc.): passthrough to the network.
 });
+
+async function downloadedImage(req) {
+  const saved = await (await caches.open(DOWNLOAD_COVERS)).match(req);
+  return saved ?? fetch(req);
+}
 
 async function cacheFirst(event) {
   const c = await caches.open(STATIC);

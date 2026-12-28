@@ -342,7 +342,7 @@ function TrackSummary({ track, offlineOnly = false }: { track: Track; offlineOnl
   }
 
   return (
-    <TrackContext track={track} className="flex min-w-0 items-center gap-3.5">
+    <TrackContext disabled={offlineOnly} track={track} className="flex min-w-0 items-center gap-3.5">
       <button type="button" onClick={openNowPlaying} aria-label="Jetzt läuft öffnen" title="Jetzt läuft öffnen (F)" className="group/cover relative shrink-0 overflow-hidden rounded-[var(--radius-art)] shadow-[0_6px_18px_rgb(0_0_0/0.5)]">
         <TrackSwap slot={slot} item={track}>
           {(shown) => (
@@ -358,21 +358,21 @@ function TrackSummary({ track, offlineOnly = false }: { track: Track; offlineOnl
       <TrackSwap slot={slot} item={track}>
         {(shown) => (
           <div data-swap-part="text" className="min-w-0">
-            {shown.album_id ? (
+            {shown.album_id && !offlineOnly ? (
               <Link href={`/album/${shown.album_id}`} transitionTypes={NAV_FORWARD} className="font-display block truncate text-[15px] font-bold tracking-tight hover:underline">{shown.title}</Link>
             ) : (
               <p className="font-display truncate text-[15px] font-bold tracking-tight">{shown.title}</p>
             )}
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
               <EqualizerBars height={12} isPlaying={playing} />
-              <CacheMarker trackId={shown.id} />
+              {!offlineOnly && <CacheMarker trackId={shown.id} />}
               <QualityBadge offlineOnly={offlineOnly} />
-              <ArtistLinks track={shown} className="truncate text-[13px] text-muted" linkClassName="hover:underline hover:text-foreground" />
+              <ArtistLinks linked={!offlineOnly} track={shown} className="truncate text-[13px] text-muted" linkClassName="hover:underline hover:text-foreground" />
             </div>
           </div>
         )}
       </TrackSwap>
-      <LikeButton key={track.id} track={track} />
+      {!offlineOnly && <LikeButton key={track.id} track={track} />}
     </TrackContext>
   );
 }
@@ -478,7 +478,7 @@ function MiniPlayer({
         </button>
       )}
       {!offlineOnly && <DeviceSelectorTrigger compact />}
-      <LikeButton key={likeTrack.id} track={likeTrack} />
+      {!offlineOnly && <LikeButton key={likeTrack.id} track={likeTrack} />}
       <PlayPauseButton iconSize={22} className="play-fab h-10 w-10 shadow-none" />
       <button type="button" onClick={next} disabled={lock.locked} aria-label="Nächster Titel" className="grid h-11 w-9 shrink-0 place-items-center text-foreground disabled:opacity-40">
         <NextIcon width={22} height={22} />

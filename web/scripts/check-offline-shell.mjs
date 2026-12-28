@@ -22,8 +22,13 @@ const sandbox = {
   },
   async fetch({ url }) {
     const { pathname } = new URL(url);
-    const file = pathname === "/" ? ".next/server/app/index.html" : pathname === "/Logo.svg" ? "public/Logo.svg" : pathname.replace("/_next/", ".next/");
-    const type = { html: "text/html", svg: "image/svg+xml", js: "text/javascript", css: "text/css", woff2: "font/woff2" }[file.split(".").pop()];
+    const file = {
+      "/": ".next/server/app/index.html",
+      "/Logo.svg": "public/Logo.svg",
+      "/icon.png": "src/app/icon.png",
+      "/favicon.ico": "src/app/favicon.ico",
+    }[pathname] ?? pathname.replace("/_next/", ".next/");
+    const type = { html: "text/html", svg: "image/svg+xml", ico: "image/x-icon", png: "image/png", js: "text/javascript", css: "text/css", woff2: "font/woff2" }[file.split(".").pop()];
     return new Response(await readFile(new URL(file, web)), { headers: { "content-type": type } });
   },
 };

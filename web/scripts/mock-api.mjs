@@ -1053,6 +1053,24 @@ async function handle(req, res) {
     const own = isOwnerOf(playlist);
     const canEdit = canEditTracksOf(playlist);
     if (is("GET", "/playlists/[^/]+")) return send(res, 200, playlistDetail(playlist));
+    if (is("GET", "/playlists/[^/]+/recommendations")) {
+      const current = new Set(playlist.tracks.map((track) => track.id));
+      const limit = Number(url.searchParams.get("limit") ?? 8);
+      return send(res, 200, pick(5, 48, 7).filter((track) => !current.has(track.id)).slice(0, limit));
+    }
+    if (is("GET", "/playlists/[^/]+/sync-manifest")) {
+      const tracks = playlist.tracks.map((track) => ({
+        playlist_entry_id: track.playlist_entry_id, deezer_id: String(track.id),
+        title: track.title, artist: track.artist, duration_sec: track.duration_sec,
+        is_stored: false, size_bytes: null, audio_format: null, has_lyrics: false,
+        loudness_gain_db: null, loudness_lufs: null, loudness_peak: null,
+      }));
+      return send(res, 200, {
+        playlist_id: playlist.id, revision: playlist.revision, tracks,
+        track_count: tracks.length, stored_count: 0, total_known_bytes: 0,
+        lyrics: url.searchParams.get("include_lyrics") === "true" ? {} : null,
+      });
+    }
     if (is("GET", "/playlists/[^/]+/export")) return send(res, 200, "mock export", { "Content-Disposition": 'attachment; filename="playlist.txt"' });
     if (is("POST", "/playlists/[^/]+/leave")) {
       if (own) return fail(res, 400, "Eigentümer können ihre eigene Playlist nicht verlassen.");

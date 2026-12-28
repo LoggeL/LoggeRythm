@@ -264,8 +264,7 @@ export async function cachePlaylistTracks(
     }
     onProgress(index + 1);
   }
-  // An uploaded playlist cover is on this origin, where the service worker serves nothing from the cache.
-  if (collectionCover && !collectionCover.startsWith("/")) {
+  if (collectionCover) {
     try {
       await cacheCover(collectionCover);
     } catch (cause) {

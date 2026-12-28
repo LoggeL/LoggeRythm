@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { usePlayerStore } from "@/store/player";
+import { currentTrack, usePlayerStore } from "@/store/player";
 import { switchPlaybackAccount } from "@/store/accountSession";
 import Sidebar from "@/components/shell/Sidebar";
 import TopBar from "@/components/shell/TopBar";
@@ -123,22 +123,22 @@ function SessionError({
  */
 function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => void; reconnecting: boolean }) {
   useAmbientColor();
+  const hasTrack = usePlayerStore((state) => !!currentTrack(state));
   return (
     <div className="flex h-full flex-col bg-backdrop">
-      <PwaBanner />
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-3 sm:px-6 lg:px-10">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline bg-background px-4 pt-[calc(.75rem+env(safe-area-inset-top))] pb-3 sm:px-6 lg:px-10">
         <div className="flex items-center gap-2.5">
           <Logo size={26} decorative />
-          <Wordmark />
-          <span className="label-mono rounded-full border border-hairline bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-success">
-            Offline-Modus
+          <Wordmark className="max-sm:hidden" />
+          <span role="status" className="label-mono whitespace-nowrap rounded-full border border-hairline bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-success">
+            Offline<span className="max-sm:sr-only">-Modus</span>
           </span>
         </div>
         <button
           type="button"
           disabled={reconnecting}
           onClick={onReconnect}
-          className="action-secondary min-h-9 gap-2 px-3.5 text-xs"
+          className="action-secondary min-h-11 gap-2 px-3 text-xs sm:min-h-9"
         >
           <RefreshIcon width={14} height={14} className={reconnecting ? "animate-spin" : undefined} />
           {reconnecting ? "Verbindet…" : "Erneut verbinden"}
@@ -151,7 +151,7 @@ function OfflineWorkspace({ onReconnect, reconnecting }: { onReconnect: () => vo
               <DownloadsTab playlistsHref="/library?tab=downloads" offlineOnly />
             </div>
           </main>
-          <Lyrics />
+          {hasTrack && <Lyrics />}
         </div>
         <QueueSidebar offlineOnly />
       </div>

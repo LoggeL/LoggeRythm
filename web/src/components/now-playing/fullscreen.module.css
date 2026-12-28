@@ -775,7 +775,7 @@ a.actTitle:hover { text-decoration: underline; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.title:hover { text-decoration: underline; }
+a.title:hover { text-decoration: underline; }
 
 .upNext {
   display: flex;

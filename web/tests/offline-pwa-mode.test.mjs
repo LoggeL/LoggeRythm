@@ -310,6 +310,25 @@ function publicShellAsset(req, version) {
   return new Response(path === "/" ? anonymousShell(version) : path, { headers: { "content-type": type } });
 }
 
+test("the app icons are available offline under their exact versioned URLs", async () => {
+  const icons = { "/icon.png?icon.next.png": "image/png", "/favicon.ico?favicon.next.ico": "image/x-icon" };
+  const sw = bootServiceWorker({
+    fetchImpl: async (req) => {
+      const { pathname, search } = new URL(req.url);
+      if (pathname === "/") {
+        const links = Object.keys(icons).map((href) => '<link rel="icon" href="' + href + '">').join("");
+        return new Response(anonymousShell("app") + links, { headers: { "content-type": "text/html" } });
+      }
+      const type = icons[pathname + search];
+      if (type) return new Response(pathname, { headers: { "content-type": type } });
+      return publicShellAsset(req, "app");
+    },
+  });
+  await sw.lifecycle("install");
+  const urls = await stored(sw, "sf-v4-static");
+  for (const icon of Object.keys(icons)) assert.ok(urls.includes(ORIGIN + icon));
+});
+
 test("first install alone boots offline with anonymous HTML, scripts, CSS, fonts and logo", async () => {
   let online = true;
   const sw = bootServiceWorker({
@@ -550,4 +569,21 @@ test("sw.js serves a downloaded cover without asking the network", async () => {
   cdn.online = false;
   assert.equal((await sw.dispatchFetch(new Request(COVER, { mode: "no-cors" }))).type, "opaque");
   assert.deepEqual(cdn.asked, []);
+});
+
+test("uploaded covers stay visible offline only for image requests of the downloaded version", async () => {
+  const asked = [];
+  const sw = bootServiceWorker({ fetchImpl: async (req) => {
+    asked.push(req.url);
+    return new Response("live");
+  } });
+  const url = "https://music.example/api/playlists/77/cover?v=1";
+  await (await sw.caches.open("sf-img")).put(url, new Response("saved"));
+  const image = (src) => ({ method: "GET", url: src, destination: "image", mode: "no-cors" });
+  assert.equal(await (await sw.dispatchFetch(image(url))).text(), "saved");
+  assert.equal(await sw.dispatchFetch(new Request(url)), null);
+  const other = url.replace("v=1", "v=2");
+  assert.equal(await (await sw.dispatchFetch(image(other))).text(), "live");
+  assert.deepEqual(asked, [other]);
+  assert.deepEqual(await stored(sw, "sf-covers"), []);
 });

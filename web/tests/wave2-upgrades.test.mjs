@@ -218,6 +218,21 @@ test("offlineLyrics caches, reads, deletes, and clears lyrics in Cache Storage a
     assert.equal(lyric902?.instrumental, true);
     assert.equal(await readOfflineLyrics("999"), null);
 
+    const line = { t: 1.2, text: "Zwei" };
+    const plain = { synced: true, source: "lrclib", lines: [line] };
+    const timed = { ...plain, word_alignment: { aligned_lines: 1, text_lines: 1 },
+      lines: [{ ...line, words: [{ ...line, end: 1.7 }] }] };
+    await cacheOfflineLyricsMap({ 903: timed });
+    await cacheOfflineLyricsMap({ 903: plain });
+    assert.deepEqual(await readOfflineLyrics("903"), timed, "playlist sync keeps identical aligned text");
+    await assert.rejects(cacheOfflineLyricsMap({
+      903: { ...plain, transcription: { state: "processing", stage: "transcribing" } },
+    }), /beschädigt/);
+    assert.deepEqual(await readOfflineLyrics("903"), timed);
+    const revised = { ...plain, lines: [{ ...line, t: 1.5 }] };
+    await cacheOfflineLyricsMap({ 903: revised });
+    assert.deepEqual(await readOfflineLyrics("903"), revised, "a real timing change invalidates prior words");
+
     await deleteOfflineLyrics(["901"]);
     assert.equal(await readOfflineLyrics("901"), null);
     assert.equal((await readOfflineLyrics("902"))?.instrumental, true);

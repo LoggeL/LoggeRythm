@@ -164,7 +164,7 @@ test("the download check waits for worker activation and rejects a missing start
 });
 
 test("one download produces exactly one notification and only publishes verified entries", async (t) => {
-  const state = { index: {}, messages: [], ready: false };
+  const state = { index: {}, messages: [], ready: false, serverId: "101", checks: 0 };
   globalThis.offlineDownload = state;
   t.after(() => { delete globalThis.offlineDownload; });
   const stubs = {
@@ -182,7 +182,10 @@ test("one download produces exactly one notification and only publishes verified
     "@/lib/offlineDownloads": moduleUrl(`
       export const DOWNLOADS_STORAGE_KEY = "sf_downloads";
       export const assertDownloadEntries = () => {};
-      export const cachePlaylistTracks = async tracks => tracks.map(track => track.id);
+      export const cachePlaylistTracks = async tracks => {
+        globalThis.offlineDownload.checks++;
+        return tracks.map(track => track.id);
+      };
       export const withDownloadLock = task => task();
       export const clearOfflineCaches = null, removePlaylistAudio = null, resolveLegacyDownloadEntries = null;
     `),
@@ -192,7 +195,10 @@ test("one download produces exactly one notification and only publishes verified
         if (!globalThis.offlineDownload.ready) throw new Error("Missing CSS");
       }
     `),
-    "@/lib/api": moduleUrl("export const api = { playlistSyncManifest: async () => ({revision:1, lyrics:{101:{}}}) };"),
+    "@/lib/api": moduleUrl(`export const api = { playlistSyncManifest: async () => ({
+      playlist_id: 1, revision: 1, lyrics: {101:{}}, track_count: 1,
+      tracks: [{ deezer_id: globalThis.offlineDownload.serverId }],
+    }) };`),
     "@/store/downloads": moduleUrl("export const refreshDownloadedTracks = async () => {};"),
     "@/store/toast": moduleUrl(`
       const capture = type => message => globalThis.offlineDownload.messages.push([type, message]);
@@ -214,4 +220,13 @@ test("one download produces exactly one notification and only publishes verified
   await offline.toggle();
   assert.equal(state.index["1"].tracks[0].id, "101");
   assert.deepEqual(state.messages, [["success", "„Nacht“: 1 Titel und 1 Songtext offline gespeichert."]]);
+  // A second tab holding the same revision still verifies the actual files.
+  await offline.toggle();
+  assert.equal(state.checks, 2);
+  state.serverId = "102";
+  await offline.toggle();
+  assert.equal(state.checks, 2);
+  assert.equal(state.index["1"].tracks[0].id, "101");
+  assert.equal(state.messages.at(-1)[0], "error");
+  assert.match(state.messages.at(-1)[1], /Playlist hat sich geändert/);
 });

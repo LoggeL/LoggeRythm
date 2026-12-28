@@ -6,6 +6,7 @@ import { trackArtistCredits } from "@/lib/trackArtists";
 
 interface ArtistLinksProps {
   track: Track;
+  linked?: boolean;
   /** Applied to the wrapping element. */
   className?: string;
   /** Applied to each individual artist link. */
@@ -24,6 +25,7 @@ export default function ArtistLinks({
   className,
   linkClassName = "hover:underline hover:text-foreground",
   onNavigate,
+  linked = true,
 }: ArtistLinksProps) {
   const artists = trackArtistCredits(track);
 
@@ -32,7 +34,7 @@ export default function ArtistLinks({
       {artists.map((a, i) => (
         <Fragment key={`${a.id}-${i}`}>
           {i > 0 && ", "}
-          {a.id ? (
+          {linked && a.id ? (
             <Link
               href={`/artist/${a.id}`}
               onClick={onNavigate}

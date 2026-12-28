@@ -90,22 +90,8 @@ export default function DownloadsTab({
   }
 
   return (
-    <section aria-labelledby="download-heading">
-      <TabHeader id="download-heading" title="Offline hören" meta="Nur auf diesem Gerät gespeichert.">
-        {supported && entries.length > 0 && (
-          <button
-            type="button"
-            className="action-secondary"
-            disabled={removing !== null}
-            onClick={() => {
-              setClearError(null);
-              setConfirmClear(true);
-            }}
-          >
-            Alle Offline-Downloads löschen
-          </button>
-        )}
-      </TabHeader>
+    <section aria-labelledby="download-heading" className="@container/downloads">
+      <TabHeader id="download-heading" title="Offline hören" meta="Nur auf diesem Gerät gespeichert." />
 
       {!supported ? (
         <EmptyState icon={<DownloadIcon width={24} height={24} />} title="Offline-Downloads sind hier nicht verfügbar">
@@ -132,14 +118,14 @@ export default function DownloadsTab({
             const kindLabel = KIND_LABELS[info.kind ?? "playlist"];
             const titleBlock = (
               <>
-                <span className="block truncate text-sm font-semibold group-hover:underline">{info.name}</span>
+                <span className="block text-sm font-semibold [overflow-wrap:anywhere] group-hover:underline">{info.name}</span>
                 <span className="mt-0.5 block text-xs text-muted">
                   {kindLabel} · {info.total} Titel offline
                 </span>
               </>
             );
             return (
-              <li key={id} className="flex flex-wrap items-center gap-3 py-3">
+              <li key={id} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 py-4 @[28rem]/downloads:grid-cols-[3rem_minmax(0,1fr)_auto]">
                 {info.cover ? (
                   <Cover src={info.cover} className="h-12 w-12 shrink-0 rounded-lg" />
                 ) : (
@@ -154,7 +140,7 @@ export default function DownloadsTab({
                     {titleBlock}
                   </Link>
                 )}
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="col-span-2 flex items-center gap-2 @[28rem]/downloads:col-span-1">
                   {hasSnapshot && (
                     <>
                       <button
@@ -162,7 +148,7 @@ export default function DownloadsTab({
                         onClick={() => playOffline(info, false)}
                         aria-label={`${info.name} offline abspielen`}
                         title="Offline abspielen"
-                        className="play-fab h-10 w-10 shadow-none"
+                        className="play-fab h-11 w-11 shadow-none"
                       >
                         <PlayIcon width={17} height={17} />
                       </button>
@@ -171,7 +157,7 @@ export default function DownloadsTab({
                         onClick={() => playOffline(info, true)}
                         aria-label={`${info.name} zufällig offline abspielen`}
                         title="Zufällig offline abspielen"
-                        className="action-icon h-10 w-10"
+                        className="action-icon h-11 w-11"
                       >
                         <ShuffleIcon width={17} height={17} />
                       </button>
@@ -182,7 +168,7 @@ export default function DownloadsTab({
                     onClick={() => void handleRemove(id)}
                     disabled={removing !== null}
                     aria-label={`Download entfernen: ${info.name}`}
-                    className="action-secondary shrink-0 px-4 text-xs sm:min-h-9"
+                    className="action-secondary ml-auto min-h-11 shrink-0 px-4 text-xs sm:min-h-9"
                   >
                     {removing === id ? "Entfernt…" : "Entfernen"}
                   </button>
@@ -191,6 +177,22 @@ export default function DownloadsTab({
             );
           })}
         </ul>
+      )}
+
+      {supported && entries.length > 0 && (
+        <div className="mt-4 flex justify-end border-t border-hairline pt-3">
+          <button
+            type="button"
+            className="min-h-11 rounded-lg px-2 text-sm text-muted hover:text-danger focus-visible:text-danger"
+            disabled={removing !== null}
+            onClick={() => {
+              setClearError(null);
+              setConfirmClear(true);
+            }}
+          >
+            Alle Offline-Downloads löschen
+          </button>
+        </div>
       )}
 
       <Modal

@@ -23,6 +23,7 @@ export default function QueueItem({
   track,
   index,
   next = false,
+  offlineOnly = false,
   dragging,
   dropEdge,
   dragProps,
@@ -37,6 +38,7 @@ export default function QueueItem({
   /** Position in the full queue. */
   index: number;
   next?: boolean;
+  offlineOnly?: boolean;
   dragging: boolean;
   dropEdge: DropEdge | null;
   dragProps: QueueRowDragProps;
@@ -63,7 +65,7 @@ export default function QueueItem({
           className={`pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-accent shadow-[0_0_10px_var(--accent)] ${dropEdge === "before" ? "-top-px" : "-bottom-px"}`}
         />
       )}
-      <TrackContext track={track} onRemove={onRemove} removeLabel="Aus Warteschlange entfernen" className="contents">
+      <TrackContext disabled={offlineOnly} track={track} onRemove={onRemove} removeLabel="Aus Warteschlange entfernen" className="contents">
         <span aria-hidden="true" className="-ml-1 hidden shrink-0 cursor-grab text-subtle transition-colors active:cursor-grabbing group-hover:text-muted [@media(hover:hover)]:block">
           <GripIcon />
         </span>
@@ -74,7 +76,7 @@ export default function QueueItem({
           </span>
         </button>
         <div className="min-w-0 flex-1">
-          <TrackTitle track={track} onNavigate={onNavigate} className="block truncate text-sm font-medium hover:underline" />
+          <TrackTitle linked={!offlineOnly} track={track} onNavigate={onNavigate} className="block truncate text-sm font-medium hover:underline" />
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
             {track.recommended_for && (
               <span
@@ -85,10 +87,10 @@ export default function QueueItem({
                 Empfehlung
               </span>
             )}
-            {next && <PreloadHint trackId={track.id} />}
-            <CacheMarker trackId={track.id} />
-            <KaraokeMarker track={track} />
-            <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
+            {!offlineOnly && next && <PreloadHint trackId={track.id} />}
+            {!offlineOnly && <CacheMarker trackId={track.id} />}
+            {!offlineOnly && <KaraokeMarker track={track} />}
+            <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
         </div>
         <button

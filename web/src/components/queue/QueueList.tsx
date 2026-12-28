@@ -34,7 +34,7 @@ export function useUpcomingQueue() {
   };
 }
 
-function NowPlayingCard({ track, onNavigate }: { track: Track; onNavigate?: () => void }) {
+function NowPlayingCard({ track, onNavigate, offlineOnly }: { track: Track; onNavigate?: () => void; offlineOnly: boolean }) {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const toggle = usePlayerStore((s) => s.toggle);
   return (
@@ -46,12 +46,12 @@ function NowPlayingCard({ track, onNavigate }: { track: Track; onNavigate?: () =
       >
         <Cover src={track.cover} className="h-12 w-12 rounded-lg" />
         <div className="min-w-0 flex-1">
-          <TrackTitle track={track} onNavigate={onNavigate} className="block truncate text-sm font-semibold hover:underline" />
+          <TrackTitle linked={!offlineOnly} track={track} onNavigate={onNavigate} className="block truncate text-sm font-semibold hover:underline" />
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
             <EqualizerBars height={12} isPlaying={isPlaying} />
-            <CacheMarker trackId={track.id} />
-            <KaraokeMarker track={track} />
-            <ArtistLinks track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
+            {!offlineOnly && <CacheMarker trackId={track.id} />}
+            {!offlineOnly && <KaraokeMarker track={track} />}
+            <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onNavigate} className="truncate text-xs text-muted" linkClassName="hover:text-foreground hover:underline" />
           </div>
         </div>
         <button type="button" onClick={toggle} aria-label={isPlaying ? "Pause" : "Abspielen"} className="action-icon">
@@ -127,6 +127,7 @@ export default function QueueList({
         <ul className="flex flex-col">
           {entries.map(({ track, index }) => (
             <QueueItem
+              offlineOnly={offlineOnly}
               key={`${track.id}-${index}`}
               track={track}
               index={index}
@@ -148,7 +149,7 @@ export default function QueueList({
 
   return (
     <div data-queue-list>
-      {cur && <NowPlayingCard track={cur} onNavigate={onNavigate} />}
+      {cur && <NowPlayingCard offlineOnly={offlineOnly} track={cur} onNavigate={onNavigate} />}
       {suggestions > 0 && (
         <section aria-label="Smart Shuffle" className="mx-2 mb-4 flex flex-wrap items-center justify-between gap-x-2 rounded-xl border border-accent/20 bg-accent/5 px-3 py-1">
           <div className="py-2">
@@ -203,6 +204,7 @@ export default function QueueList({
           <ul className="mt-1 flex flex-col opacity-80">
             {[...previous].reverse().map(({ track, index }) => (
               <QueueItem
+                offlineOnly={offlineOnly}
                 key={`prev-${track.id}-${index}`}
                 track={track}
                 index={index}

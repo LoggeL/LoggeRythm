@@ -18,7 +18,7 @@ import { prepareOfflinePlayback } from "@/lib/offlineShell";
 import { api } from "@/lib/api";
 import { refreshDownloadedTracks } from "@/store/downloads";
 import { toast } from "@/store/toast";
-import type { Track } from "@/types";
+import type { PlaylistSyncManifest, Track } from "@/types";
 import { userMessage } from "@/lib/userMessage";
 
 const NUMERIC_ID_RE = /^\d+$/;
@@ -85,37 +85,33 @@ export function useDownloads() {
     try {
       await prepareOfflinePlayback();
       const kind = options.kind ?? "playlist";
-      let revision: number | undefined;
+      let manifest: PlaylistSyncManifest | undefined;
       let lyricsCount = 0;
 
-      // For server playlists, fetch the sync manifest (including offline lyrics)
-      // so unchanged revisions skip redundant work and cached lyrics work offline.
+      // Another collaborator may have edited the playlist since it was
+      // displayed. Never stamp those older tracks with the new revision.
       if (kind === "playlist" && NUMERIC_ID_RE.test(id)) {
-        const manifest = await api.playlistSyncManifest(id, {
+        manifest = await api.playlistSyncManifest(id, {
           include_lyrics: true,
           preload: true,
         });
-        revision = manifest.revision;
-        if (manifest.lyrics) {
-          lyricsCount = await cacheOfflineLyricsMap(manifest.lyrics);
+        if (!Array.isArray(manifest?.tracks) || !Number.isSafeInteger(manifest.revision)
+          || manifest.track_count !== manifest.tracks.length || String(manifest.playlist_id) !== id) {
+          throw new Error("Die Titelliste für den Download ist ungültig.");
         }
-        const existing = readLocalJsonSnapshot(DOWNLOADS_STORAGE_KEY, EMPTY)[id];
-        if (
-          existing &&
-          existing.revision !== undefined &&
-          existing.revision === manifest.revision &&
-          existing.tracks &&
-          existing.tracks.length === tracks.length
-        ) {
-          await refreshDownloadedTracks();
-          toast.info(`„${name}“ ist bereits offline aktuell.`);
-          return;
+        if (manifest.tracks.length !== tracks.length
+          || manifest.tracks.some((entry, i) => entry?.deezer_id !== String(tracks[i].id))) {
+          throw new Error("Die Playlist hat sich geändert. Lade die Seite neu und versuche es noch einmal.");
         }
       }
 
       const cover = options.cover ?? tracks.find((t) => t.cover)?.cover ?? "";
       await withDownloadLock(async () => {
+        // A revision only describes the playlist. The browser may have
+        // evicted individual files. This reuses each intact cache entry.
         const trackIds = await cachePlaylistTracks(tracks, (done) => setProgress({ id, done, total: tracks.length }), cover);
+        if (manifest?.lyrics) lyricsCount = await cacheOfflineLyricsMap(manifest.lyrics);
+        const revision = manifest?.revision;
         setDownloads((current) => ({
           ...current,
           [id]: {

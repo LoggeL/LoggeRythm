@@ -14,14 +14,17 @@ export default function TrackContext({
   removeLabel,
   children,
   className,
+  disabled = false,
 }: {
   track: Track;
   onRemove?: () => void;
   removeLabel?: string;
   children: React.ReactNode;
   className?: string;
+  disabled?: boolean;
 }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  if (disabled) return <div className={className}>{children}</div>;
   return (
     <div
       className={className}

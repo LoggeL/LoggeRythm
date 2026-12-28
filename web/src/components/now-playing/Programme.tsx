@@ -29,6 +29,7 @@ export interface QueuedAct {
 }
 
 interface ActProps {
+  offlineOnly?: boolean;
   track: Track;
   onPlay: () => void;
   /** Called when a title/artist link navigates away (closes the player). */
@@ -100,7 +101,7 @@ function QueueButtons({ track, queued }: { track: Track; queued: QueuedAct }) {
   );
 }
 
-function Byline({ track, onNavigate }: { track: Track; onNavigate: () => void }) {
+function Byline({ track, onNavigate, offlineOnly }: Pick<ActProps, "track" | "onNavigate" | "offlineOnly">) {
   return (
     <>
       {track.recommended_for && (
@@ -115,21 +116,21 @@ function Byline({ track, onNavigate }: { track: Track; onNavigate: () => void })
           Auto-Radio
         </span>
       )}
-      <CacheMarker trackId={track.id} />
-      <KaraokeMarker track={track} />
-      <ArtistLinks track={track} onNavigate={onNavigate} className={styles.actArtist} linkClassName="hover:underline" />
+      {!offlineOnly && <CacheMarker trackId={track.id} />}
+      {!offlineOnly && <KaraokeMarker track={track} />}
+      <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onNavigate} className={styles.actArtist} linkClassName="hover:underline" />
     </>
   );
 }
 
 /** The track billed next: its sleeve, and its title set as poster type. */
-export function Headliner({ track, onPlay, onNavigate, queued, children }: ActProps) {
+export function Headliner({ track, onPlay, onNavigate, queued, children, offlineOnly }: ActProps) {
   return (
     <ul className={styles.headlinerSlot}>
       <li {...queueItemProps(track, queued)} className={styles.headliner}>
-        <TrackContext track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
+        <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
           <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.headlinerSleeve}>
-            <Cover src={track.cover ? hiResCover(track.cover) : ""} className="h-full w-full" eager />
+            <Cover src={offlineOnly ? track.cover : hiResCover(track.cover)} className="h-full w-full" eager />
             <span aria-hidden="true">
               <PlayIcon width={34} height={34} />
             </span>
@@ -139,7 +140,7 @@ export function Headliner({ track, onPlay, onNavigate, queued, children }: ActPr
           </div>
           <div className={styles.headlinerLine}>
             <p>
-              <Byline track={track} onNavigate={onNavigate} />
+              <Byline offlineOnly={offlineOnly} track={track} onNavigate={onNavigate} />
               <span className={styles.actDuration}>{formatTime(track.duration_sec)}</span>
             </p>
             <div className={styles.actButtons}>
@@ -154,10 +155,10 @@ export function Headliner({ track, onPlay, onNavigate, queued, children }: ActPr
 }
 
 /** One line of the bill. */
-export function Act({ number, track, onPlay, onNavigate, queued, children }: ActProps & { number?: number }) {
+export function Act({ number, track, onPlay, onNavigate, queued, children, offlineOnly }: ActProps & { number?: number }) {
   return (
     <li {...queueItemProps(track, queued)} className={styles.act}>
-      <TrackContext track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
+      <TrackContext disabled={offlineOnly} track={track} onRemove={queued?.onRemove} removeLabel={queued ? "Aus Warteschlange entfernen" : undefined} className="contents">
         <span aria-hidden="true" className={styles.actNumber}>{number === undefined ? "" : String(number).padStart(2, "0")}</span>
         <button type="button" onClick={onPlay} aria-label={`${track.title} abspielen`} className={styles.actCover}>
           <Cover src={track.cover} className="h-full w-full" />
@@ -166,9 +167,9 @@ export function Act({ number, track, onPlay, onNavigate, queued, children }: Act
           </span>
         </button>
         <div className={styles.actName}>
-          <TrackTitle track={track} onNavigate={onNavigate} className={styles.actTitle} />
+          <TrackTitle linked={!offlineOnly} track={track} onNavigate={onNavigate} className={styles.actTitle} />
           <p>
-            <Byline track={track} onNavigate={onNavigate} />
+            <Byline offlineOnly={offlineOnly} track={track} onNavigate={onNavigate} />
           </p>
         </div>
         <span className={styles.actDuration}>{formatTime(track.duration_sec)}</span>

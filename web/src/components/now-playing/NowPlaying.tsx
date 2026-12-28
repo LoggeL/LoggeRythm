@@ -79,6 +79,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const latestReaction = usePartyStore((s) => (s.active ? s.party?.latest_reaction ?? null : null));
 
   const [view, setView] = useState<ViewKey>("poster");
+  const views = offlineOnly ? VIEWS.filter((item) => item.key !== "similar") : VIEWS;
   const [signalStatus, setSignalStatus] = useState<VisualizerStatus>("waiting");
   const print = usePosterPrint(track?.cover);
   const { preferences, scene, night } = print;
@@ -110,10 +111,10 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
-    const current = VIEWS.findIndex((item) => item.key === view);
+    const current = views.findIndex((item) => item.key === view);
     const target =
-      event.key === "Home" ? 0 : event.key === "End" ? VIEWS.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + VIEWS.length) % VIEWS.length;
-    const key = VIEWS[target].key;
+      event.key === "Home" ? 0 : event.key === "End" ? views.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + views.length) % views.length;
+    const key = views[target].key;
     setView(key);
     rootRef.current?.querySelector<HTMLButtonElement>(`#now-playing-tab-${key}`)?.focus();
   };
@@ -152,7 +153,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           {queueContext && <strong>{queueContext}</strong>}
         </p>
         <div role="tablist" aria-label="Playeransicht" data-np-scroll className={`${styles.tabs} no-scrollbar`}>
-          {VIEWS.map(({ key, label }) => (
+          {views.map(({ key, label }) => (
             <button
               key={key}
               type="button"
@@ -183,7 +184,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
           <div className="flex items-center lg:hidden">
             <SleepTimerTrigger compact />
             <AudioEffectsTrigger compact />
-            <DeviceSelectorTrigger forceVisible compact />
+            {!offlineOnly && <DeviceSelectorTrigger forceVisible compact />}
           </div>
         </div>
       </header>
@@ -200,7 +201,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
         >
           <div className={styles.sleeveColumn} data-np-swipe-track>
             <div ref={sleeveRef} className={styles.sleeve}>
-              <RasterSleeve src={track.cover ? hiResCover(track.cover) : ""} alt={track.album} reacting={preferences.enabled && !scene && isPlaying} />
+              <RasterSleeve src={offlineOnly ? track.cover : hiResCover(track.cover)} alt={track.album} reacting={preferences.enabled && !scene && isPlaying} />
               {jam && <JamSticker {...jam} />}
             </div>
           </div>
@@ -225,15 +226,15 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
       </div>
 
       <section className={`${styles.meta} like-celebration-surface`} aria-label="Laufender Titel">
-        <LikeButton key={track.id} track={track} />
+        {!offlineOnly && <LikeButton key={track.id} track={track} />}
         <div className={styles.name}>
-          <TrackTitle track={track} onNavigate={onClose} className={styles.title} />
+          <TrackTitle linked={!offlineOnly} track={track} onNavigate={onClose} className={styles.title} />
           <p>
-            <ArtistLinks track={track} onNavigate={onClose} linkClassName="hover:underline" />
+            <ArtistLinks linked={!offlineOnly} track={track} onNavigate={onClose} linkClassName="hover:underline" />
             {addedBy && <span> · gewünscht von {addedBy}</span>}
           </p>
         </div>
-        <TrackMenu track={track} />
+        {!offlineOnly && <TrackMenu track={track} />}
         {upNext && (
           <button type="button" className={styles.upNext} onClick={next} disabled={!canControl} title={canControl ? "Jetzt abspielen" : undefined}>
             <Cover src={upNext.cover} className={styles.upNextCover} eager />
@@ -271,7 +272,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
             <AudioEffectsTrigger />
             <SleepTimerTrigger />
             <PictureInPictureButton />
-            <DeviceSelectorTrigger forceVisible />
+            {!offlineOnly && <DeviceSelectorTrigger forceVisible />}
             <VolumeRow />
           </div>
         </div>

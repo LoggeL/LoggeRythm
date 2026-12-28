@@ -138,9 +138,8 @@ test("a download keeps the collection's own cover for offline use", async (t) =>
   t.mock.method(globalThis, "fetch", async () => new Response("audio or artwork"));
   await cachePlaylistTracks([track("1", "/cover-1.jpg")], () => {}, "https://cdn.example/playlist.jpg");
   assert.deepEqual([...cached.images.keys()].sort(), ["/cover-1.jpg", "https://cdn.example/playlist.jpg"]);
-  // An uploaded playlist cover is on the app's own origin: the service worker never serves it from the cache.
   await cachePlaylistTracks([track("1", "/cover-1.jpg")], () => {}, "/api/playlists/7/cover?v=1");
-  assert.equal(cached.images.size, 2);
+  assert.ok(cached.images.has("/api/playlists/7/cover?v=1"));
 });
 
 test("pruning keeps the covers of downloads and drops everything merely browsed", async () => {
