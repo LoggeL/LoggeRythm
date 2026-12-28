@@ -16,6 +16,15 @@ function titleWords(title: string): string[] {
   return title.split(/\s+/).filter(Boolean);
 }
 
+function PosterTitle({ track }: { track: Track }) {
+  return (
+    <>
+      <PosterType key={String(track.id)} words={titleWords(track.title)} maxRows={4} />
+      <p className={styles.byline}>{trackArtistLabel(track)}</p>
+    </>
+  );
+}
+
 function posterNote(lyrics: LyricsData): string | null {
   if (lyrics.isError) return null; // The alert below shows the actual failure.
   if (lyrics.isPaused) return "Songtext wartet auf Verbindung.";
@@ -42,6 +51,22 @@ export default function PosterStage({
   /** Why this device's playback clock does not belong to `track`; then no line is timed. */
   unsynced?: string;
 }) {
+  // A detached screen has no clock for this song. Mounting the lyrics
+  // query here could start an expensive upgrade that nobody can read.
+  if (unsynced) {
+    return (
+      <div className={styles.copy}>
+        <PosterTitle track={track} />
+        <div className={styles.cue}>
+          <p role="status" className={styles.note}>{unsynced}</p>
+        </div>
+      </div>
+    );
+  }
+  return <TimedPoster track={track} canSeek={canSeek} />;
+}
+
+function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
   const time = useLivePlaybackTime(true);
   const seek = usePlayerStore((s) => s.seek);
   const lyrics = useLyrics(track.artist, track.title, track.id, time, {
@@ -50,14 +75,14 @@ export default function PosterStage({
   });
   const { lines, active, hasTimedLines, instrumental } = lyrics;
   const retryWait = useLyricsWait(lyrics.updateError);
-  const timed = !unsynced && !lyrics.isError && !instrumental && hasTimedLines;
+  const timed = !lyrics.isError && !instrumental && hasTimedLines;
 
   const current = timed && active >= 0 ? lines[active] : null;
   const next = timed ? lines[active + 1] ?? null : null;
   const words = current ? posterWords(current) : null;
   const dots = countInDots(time, next?.t ?? null, sungUntil(current));
 
-  const note = unsynced || posterNote(lyrics);
+  const note = posterNote(lyrics);
 
   return (
     <div className={styles.copy}>
@@ -68,10 +93,7 @@ export default function PosterStage({
           render={(_, i) => <InkedWord word={words[i]} time={time} index={i} />}
         />
       ) : (
-        <>
-          <PosterType key={String(track.id)} words={titleWords(track.title)} maxRows={4} />
-          <p className={styles.byline}>{trackArtistLabel(track)}</p>
-        </>
+        <PosterTitle track={track} />
       )}
 
       <div className={styles.cue}>

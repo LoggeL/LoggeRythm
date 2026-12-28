@@ -13,6 +13,39 @@ const reactUrl = import.meta.resolve("react");
 const element = (source) => moduleUrl(`import { createElement as h } from ${JSON.stringify(reactUrl)}; ${source}`);
 const nothing = moduleUrl("export default function Nothing() { return null; }");
 
+test("a detached Jam poster never requests an invisible transcription or samples the local song", async () => {
+  const stage = await import(await compileSource("src/components/now-playing/PosterStage.tsx", {
+    "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
+    "@/store/player": moduleUrl("export const usePlayerStore = (select) => select({});"),
+    "@/components/LyricsRetry": moduleUrl("export const useLyricsWait = () => null; export default () => null;"),
+    "@/hooks/useLyrics": moduleUrl(`
+      export function useLyrics(artist, title, id) {
+        globalThis.__partyScreenFixture.requests.push(id);
+        return { lines: [], active: -1, progress: "Gesang wird erkannt" };
+      }
+    `),
+    "@/hooks/useLivePlaybackTime": moduleUrl("export const useLivePlaybackTime = () => ++globalThis.__partyScreenFixture.clocks;"),
+    "@/lib/poster": moduleUrl("export const countInDots = () => null, posterWords = () => [], sungUntil = () => null;"),
+    "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (t) => t.artist;"),
+    "./InkedWord": nothing,
+    "./PosterType": element("export default ({ words }) => h('p', null, words.join(' '));"),
+    "./fullscreen.module.css": moduleUrl("export default {};"),
+  }));
+  fixture.clocks = 0;
+  fixture.requests = [];
+  const track = { id: "41", title: "Laut und leise", artist: "Band" };
+  const poster = (unsynced) => renderToStaticMarkup(createElement(stage.default, { track, canSeek: false, unsynced }));
+  const detached = poster("Andere Wiedergabe");
+  assert.match(detached, /Laut und leise/);
+  assert.match(detached, /Andere Wiedergabe/);
+  assert.doesNotMatch(detached, /Gesang wird erkannt/);
+  assert.deepEqual(fixture.requests, []);
+  assert.equal(fixture.clocks, 0);
+  assert.match(poster(undefined), /Gesang wird erkannt/);
+  assert.deepEqual(fixture.requests, ["41"]);
+  assert.equal(fixture.clocks, 1);
+});
+
 const kiosk = await import(
   await compileSource(
     "src/components/party/PartyScreenKiosk.tsx",
