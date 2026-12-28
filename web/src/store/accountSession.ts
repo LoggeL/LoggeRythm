@@ -6,7 +6,7 @@ import { useAddToPlaylistStore } from "@/store/addToPlaylist";
 import { useConnectStore } from "@/store/connect";
 import { switchKaraokeAccount } from "@/store/karaokeAccount";
 import { usePartyStore } from "@/store/party";
-import { usePlayerStore } from "@/store/player";
+import { isQueueDocked, usePlayerStore } from "@/store/player";
 import { useSaveAsPlaylistStore } from "@/store/saveAsPlaylist";
 import { useToastStore } from "@/store/toast";
 import { useUiModalsStore } from "@/store/uiModals";
@@ -60,11 +60,12 @@ export function switchPlaybackAccount(client: QueryClient, userId: string | null
   useSaveAsPlaylistStore.getState().close();
   useUiModalsStore.setState(useUiModalsStore.getInitialState(), true);
   useToastStore.setState({ toasts: [] });
-  const { volume, lastVolume, muted, shuffle, repeat, lyricsOpen, queueOpen } = previous;
+  const { volume, lastVolume, muted, shuffle, repeat, lyricsOpen, queueDockOpen } = previous;
   usePlayerStore.setState({
     ...usePlayerStore.getInitialState(),
     // These are the persisted preferences of this browser, independent of the queue.
-    volume, lastVolume, muted, shuffle, repeat, lyricsOpen, queueOpen,
+    volume, lastVolume, muted, shuffle, repeat, lyricsOpen, queueDockOpen,
+    queueOpen: isQueueDocked() && queueDockOpen,
     ...(userId !== null ? readPlayerSession(userId) : null),
     accountId: userId,
     radioSession: previous.radioSession + 1,

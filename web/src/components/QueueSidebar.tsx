@@ -17,8 +17,14 @@ import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo"
 const CLOSED_AFTER_MS = 300;
 function subscribeDock(listener: () => void) {
   const media = window.matchMedia(QUEUE_DOCK_QUERY);
-  media.addEventListener("change", listener);
-  return () => media.removeEventListener("change", listener);
+  const resize = () => {
+    // When the dock loses its column, never turn it into a modal. Restore
+    // the desktop preference when the column fits again.
+    usePlayerStore.setState((s) => ({ queueOpen: media.matches && s.queueDockOpen }));
+    listener();
+  };
+  media.addEventListener("change", resize);
+  return () => media.removeEventListener("change", resize);
 }
 const dockSnapshot = () => window.matchMedia(QUEUE_DOCK_QUERY).matches;
 const serverDockSnapshot = () => false;

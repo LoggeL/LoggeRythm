@@ -309,6 +309,7 @@ async function checkPlayback(context) {
   await checkPageRecovery(page);
   await checkCatalogCooldown(page);
   await checkLyricScroll(page);
+  await checkInstrumentalLabel(page, player);
 }
 
 async function checkPlayerTitle(page, song) {
@@ -331,6 +332,63 @@ async function checkPlayerTitle(page, song) {
   assert.deepEqual(seen, [expected]);
   assert.equal(await page.locator("head > title").count(), 1);
   console.log("PASS current song stays in the tab title during navigation");
+}
+
+async function checkInstrumentalLabel(page, player) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const calls = [];
+  await page.route("**/api/lyrics?*", (route) => {
+    const variant = new URL(route.request().url()).searchParams.get("variant") || "default";
+    const action = route.request().headers()["x-lyrics-action"];
+    calls.push([variant, action]);
+    if (variant !== "ai") return route.fulfill({ json: {
+      lines: [], synced: false, instrumental: true, source: "lrclib", ai_generated: false,
+    } });
+    return route.fulfill({ json: action === "retry" ? {
+      synced: true, source: "karaoke-cohere2-q8-v1-vocal", ai_generated: true,
+      lines: [{ t: 0, text: "Gesprochener Test" }],
+    } : {
+      synced: false, source: null, ai_generated: false, lines: null,
+      transcription: { state: "failed", message: "Die Aufnahme fehlt." },
+    } });
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const dock = page.getByRole("region", { name: "Songtext" });
+  await player.getByRole("button", { name: "Songtext", exact: true }).click();
+  await dock.getByText(/instrumental/i).first().waitFor();
+  assert.deepEqual(calls, [["default", undefined]]);
+  const ai = dock.getByRole("button", { name: "KI", exact: true });
+  assert.equal(await ai.count(), 1, "A provider flag must allow manual recognition");
+  await ai.click();
+  await dock.getByText(/Die Aufnahme fehlt/).waitFor();
+  await dock.getByRole("button", { name: /Erneut versuchen/ }).click();
+  await dock.getByText("Gesprochener Test", { exact: true }).waitFor();
+  await dock.getByRole("button", { name: "Original", exact: true }).click();
+  await dock.getByText(/instrumental/i).first().waitFor();
+  await ai.click();
+  await dock.getByText("Gesprochener Test", { exact: true }).waitFor();
+  assert.deepEqual(calls, [["default", undefined], ["ai", undefined], ["ai", "retry"]]);
+  console.log("PASS manual vocal lookup on an instrumental label, retry, original label and cached return");
+
+  // A short stage must keep both the source switch and the text within reach.
+  const queueDock = page.getByRole("complementary", { name: "Warteschlange" });
+  await queueDock.waitFor();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await queueDock.waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("dialog", { name: "Warteschlange" }).count(), 0);
+  await page.getByRole("button", { name: /Jetzt läuft öffnen/ }).first().click();
+  await page.getByRole("tab", { name: "Text", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Text" });
+  await panel.getByRole("button", { name: "Original", exact: true }).click();
+  await panel.getByText("Als instrumental markiert", { exact: true }).waitFor();
+  await panel.getByRole("button", { name: "KI", exact: true }).click();
+  await panel.getByText("Gesprochener Test", { exact: true }).waitFor();
+  assert.equal(calls.length, 3);
+  console.log("PASS landscape source controls remain reachable above the instrumental notice");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await queueDock.waitFor();
+  console.log("PASS a dock never turns into a blocking sheet and reappears when the window widens");
 }
 
 async function checkLyricScroll(page) {

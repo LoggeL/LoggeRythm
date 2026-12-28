@@ -282,6 +282,8 @@ interface PlayerState {
   isBuffering: boolean;
   error: string | null;
   queueOpen: boolean;
+  /** Persisted layout choice. A temporary queue sheet never changes it. */
+  queueDockOpen: boolean;
   lyricsOpen: boolean;
   /** Fullscreen "now playing" surface. */
   nowPlayingOpen: boolean;
@@ -435,6 +437,10 @@ interface PlayerState {
 
 export const QUEUE_DOCK_QUERY = "(min-width: 1280px)";
 
+export function isQueueDocked(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.(QUEUE_DOCK_QUERY).matches === true;
+}
+
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
@@ -456,6 +462,7 @@ export const usePlayerStore = create<PlayerState>()(
       isBuffering: false,
       error: null,
       queueOpen: false,
+      queueDockOpen: false,
       lyricsOpen: false,
       nowPlayingOpen: false,
       karaokeAudioOwned: false,
@@ -779,8 +786,8 @@ export const usePlayerStore = create<PlayerState>()(
         });
       },
 
-      toggleQueue: () => set({ queueOpen: !get().queueOpen }),
-      setQueueOpen: (v) => set({ queueOpen: v }),
+      toggleQueue: () => get().setQueueOpen(!get().queueOpen),
+      setQueueOpen: (queueOpen) => set(isQueueDocked() ? { queueOpen, queueDockOpen: queueOpen } : { queueOpen }),
       toggleLyrics: () => set({ lyricsOpen: !get().lyricsOpen }),
       setLyricsOpen: (v) => set({ lyricsOpen: v }),
       setNowPlayingOpen: (v) =>
@@ -1496,8 +1503,8 @@ export const usePlayerStore = create<PlayerState>()(
       // on load, e.g. after changing from a desktop window to a phone width.
       merge: (saved, state) => {
         const restored = { ...state, ...(saved as Partial<PlayerState>) };
-        const docked = typeof window !== "undefined" && window.matchMedia?.(QUEUE_DOCK_QUERY).matches;
-        if (!docked) restored.queueOpen = false;
+        restored.queueDockOpen = restored.queueOpen === true;
+        restored.queueOpen = isQueueDocked() && restored.queueDockOpen;
         return restored;
       },
       partialize: (s) => ({
@@ -1507,7 +1514,7 @@ export const usePlayerStore = create<PlayerState>()(
         shuffle: s.shuffle,
         repeat: s.repeat,
         lyricsOpen: s.lyricsOpen,
-        queueOpen: s.queueOpen,
+        queueOpen: s.queueDockOpen,
       }),
     },
   ),

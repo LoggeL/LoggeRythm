@@ -46,6 +46,33 @@ beforeEach(() => {
   useToastStore.setState({ toasts: [] });
 });
 
+test("a temporary queue sheet and the desktop dock remember separate choices", async () => {
+  let wide = false;
+  globalThis.window.matchMedia = () => ({ matches: wide });
+  const remembered = () => JSON.parse(saved.get("sf_player")).state.queueOpen;
+  try {
+    saved.set("sf_player", JSON.stringify({ version: 0, state: { queueOpen: true } }));
+    await usePlayerStore.persist.rehydrate();
+    state().toggleQueue();
+    assert.equal(state().queueOpen, true);
+    state().setQueueOpen(false);
+    assert.equal(state().queueOpen, false);
+    assert.equal(remembered(), true, "closing a sheet must not disable the dock");
+    wide = true;
+    await usePlayerStore.persist.rehydrate();
+    assert.equal(state().queueOpen, true);
+    state().toggleQueue();
+    assert.equal(remembered(), false);
+    wide = false;
+    state().setQueueOpen(true);
+    assert.equal(remembered(), false, "an open sheet must not turn on the dock");
+    await usePlayerStore.persist.rehydrate();
+    assert.equal(state().queueOpen, false);
+  } finally {
+    delete globalThis.window.matchMedia;
+  }
+});
+
 test("queue dock preferences cannot cover a fresh narrow window with a modal sheet", async () => {
   try {
     for (const wide of [false, true]) {
