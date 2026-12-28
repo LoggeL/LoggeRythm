@@ -10,6 +10,7 @@
 // tool only; unknown routes answer 501 loudly instead of pretending to work.
 
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
 const PORT = Number(process.env.MOCK_API_PORT ?? 8000);
@@ -656,6 +657,7 @@ async function handle(req, res) {
   if (is("GET", "/version")) return send(res, 200, { api_version: "mock", min_android_version_code: 0 });
 
   // Auth
+  if (is("GET", "/auth/providers")) return send(res, 200, { google: false, passkey: false });
   if (is("POST", "/auth/login") || is("POST", "/auth/register")) { loggedIn = true; return send(res, 200, me); }
   if (is("POST", "/auth/logout")) { loggedIn = false; return send(res, 204); }
   if (is("POST", "/auth/password/forgot")) return send(res, 204);
@@ -672,6 +674,45 @@ async function handle(req, res) {
   const publicWhenLoggedOut = is("GET", "/search") || (seg[0] === "party" && seg[1]);
   if (!loggedIn && !publicWhenLoggedOut) return fail(res, 401, "Nicht angemeldet");
 
+  if (is("GET", "/admin/status/deezer")) return send(res, 200, true);
+  if (is("GET", "/social/activity")) return send(res, 200, { items: [], server_time: new Date().toISOString() });
+  if (is("GET", "/me/friends") || is("GET", "/users") || is("GET", "/playlist-folders")) return send(res, 200, []);
+  if (is("GET", "/karaoke/ready")) return send(res, 200, { track_ids: [] });
+  if (is("GET", "/karaoke/library")) return send(res, 200, { tracks: [] });
+  if (is("POST", "/karaoke/status/batch")) {
+    const { track_ids } = await readJson(req);
+    const items = Object.fromEntries(track_ids.map((track_id) => [track_id, {
+      track_id, status: "not_prepared", stage: "idle", progress: 0, stage_progress: 0,
+    }]));
+    return send(res, 200, { items, active_track_id: null, queued_track_ids: [] });
+  }
+  if (is("GET", "/karaoke/events") || is("GET", "/social/activity/events")) {
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    res.write(": ready\n\n");
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 15_000);
+    res.on("close", () => clearInterval(heartbeat));
+    return;
+  }
+  if (is("GET", "/me/stats/wrapped/artwork")) {
+    if (!url.searchParams.get("url")) return fail(res, 422, "Bildadresse fehlt.");
+    // createImageBitmap needs a raster file. Keep the fixture entirely local.
+    const picture = await readFile(new URL("../public/icon-192.png", import.meta.url));
+    return send(res, 200, picture, { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600" });
+  }
+  if (is("GET", "/me/stats/wrapped/(years|exhibition)")) {
+    const fixture = JSON.parse(await readFile(new URL("../tests/fixtures/wrapped-exhibition-api.json", import.meta.url), "utf8"));
+    if (seg[3] === "years") return send(res, 200, { years: [fixture.year], current_year: fixture.year });
+    if (Number(url.searchParams.get("year")) !== fixture.year) return fail(res, 409, "In diesem Jahr gibt es keine Wiedergaben.");
+    return send(res, 200, fixture);
+  }
+  if (is("GET", "/me/stats/insights")) {
+    return send(res, 200, {
+      range: url.searchParams.get("range") ?? "30d", listening_sec: 0, play_count: 0,
+      unique_tracks: 0, unique_artists: 0, new_artists_count: 0, top_tracks: [], top_artists: [],
+      top_albums: [], current_streak_days: 0, longest_streak_days: 0, recent_plays: [],
+      hourly_distribution: Array(24).fill(0), weekday_distribution: Array(7).fill(0),
+    });
+  }
   if (is("PATCH", "/me")) {
     const { password, current_password, ...profile } = await readJson(req);
     // Every current password is right except "falsch".
@@ -729,10 +770,16 @@ async function handle(req, res) {
   }
   if (is("GET", "/charts")) return send(res, 200, pick(0, 40, 1).sort((a, b) => b.rank - a.rank));
   if (is("GET", "/home/mixes")) return send(res, 200, SHELVES);
+  if (is("GET", "/home/personal-mixes")) return send(res, 200, SHELVES.slice(0, 2));
+  if (is("GET", "/home/sections/(because|charts|mixes)(/items)?")) {
+    const rows = { because: BECAUSE, charts: CHART_COLLECTIONS, mixes: SHELVES }[seg[2]];
+    const keys = url.searchParams.getAll("key");
+    return send(res, 200, seg[3] ? rows.filter((s) => keys.includes(s.key)) : rows.map((s) => s.key));
+  }
   if (is("GET", "/home/because-you-listened")) return send(res, 200, BECAUSE);
   if (is("GET", "/home/charts-collections")) return send(res, 200, CHART_COLLECTIONS);
-  if (is("GET", "/home/release-radar")) {
-    return send(res, 200, pick(2, 18, 6).map((track, index) => {
+  if (is("GET", "/home/(release-radar|new-releases)/state") || is("GET", "/home/release-radar")) {
+    const items = seg[1] === "new-releases" ? ALBUMS.slice(0, 18).map(albumSummary) : pick(2, 18, 6).map((track, index) => {
       // Every third track comes from a watched artist who is not its primary artist.
       const contributor = index % 3 === 2
         ? track.artists[1] ?? ARTISTS.find((artist) => artist.id !== track.artist_id)
@@ -749,13 +796,18 @@ async function handle(req, res) {
           play_count: followed ? index % 2 : 2 + index,
         },
       };
-    }));
+    });
+    return send(res, 200, seg[2] ? {
+      state: "ready", completed: items.length, total: items.length,
+      items, updated_at: new Date().toISOString(), error: null, missing: [],
+    } : items);
   }
   if (is("GET", "/home/mood/[^/]+")) return send(res, 200, pick(hash(seg[2]) % TRACKS.length, 30, 5));
   if (is("GET", "/genres")) return send(res, 200, GENRES);
-  if (is("GET", "/genres/[^/]+")) {
+  if (is("GET", "/genres/[^/]+(/profile|/chart)?")) {
     const genre = GENRES.find((entry) => entry.id === seg[1]);
     if (!genre) return fail(res, 404, "Genre nicht gefunden");
+    if (seg[2] === "profile") return send(res, 200, genre);
     const offset = Number(genre.id) * 5;
     return send(res, 200, { ...genre, tracks: pick(offset, 20, 3),
       albums: Array.from({ length: 10 }, (_, i) => albumSummary(ALBUMS[(offset + i) % ALBUMS.length])),
@@ -799,13 +851,16 @@ async function handle(req, res) {
     const tracks = TRACKS.filter((track) => track.album_id === album.id);
     return send(res, 200, { ...album, nb_tracks: tracks.length, tracks });
   }
-  if (is("GET", "/artists/[^/]+")) {
+  if (is("GET", "/artists/[^/]+(/profile|/top|/albums|/related)?")) {
     const artist = ARTISTS.find((entry) => entry.id === seg[1]);
     if (!artist) return fail(res, 404, "Künstler nicht gefunden");
     const albums = ALBUMS.filter((album) => album.artist_id === artist.id);
-    return send(res, 200, { ...artistSummary(artist), fans: 48000 + hash(artist.id) % 900000, albums_count: albums.length,
+    const profile = { ...artistSummary(artist), fans: 48000 + hash(artist.id) % 900000, albums_count: albums.length };
+    const sections = {
       top: TRACKS.filter((track) => track.artist_id === artist.id).slice(0, 10), albums: albums.map(albumSummary),
-      related: ARTISTS.filter((entry) => entry.id !== artist.id).slice(0, 6).map(artistSummary) });
+      related: ARTISTS.filter((entry) => entry.id !== artist.id).slice(0, 6).map(artistSummary),
+    };
+    return send(res, 200, seg[2] === "profile" ? profile : seg[2] ? sections[seg[2]] : { ...profile, ...sections });
   }
   if (is("GET", "/artist-about")) {
     const name = url.searchParams.get("name") ?? "";
@@ -823,7 +878,9 @@ async function handle(req, res) {
     return send(res, 200, { ...payload, lines: timed, word_alignment: { aligned_lines: timed.filter((line) => line.words).length, text_lines: timed.length } });
   }
   if (is("GET", "/deezer-playlist/[^/]+")) {
-    const shelf = CHART_COLLECTIONS[(Number(seg[1]) - 7000 + CHART_COLLECTIONS.length * 100) % CHART_COLLECTIONS.length];
+    if (!/^\d+$/.test(seg[1])) return fail(res, 404, "Playlist nicht gefunden");
+    const pos = (Number(seg[1]) - 7000) % CHART_COLLECTIONS.length;
+    const shelf = CHART_COLLECTIONS[(pos + CHART_COLLECTIONS.length) % CHART_COLLECTIONS.length];
     return send(res, 200, { id: seg[1], name: shelf.title, cover: shelf.cover, tracks: shelf.tracks });
   }
   if (is("GET", "/radio/[^/]+")) return send(res, 200, pick(hash(seg[1]) % TRACKS.length, 12, 11));

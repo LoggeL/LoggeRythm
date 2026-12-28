@@ -40,6 +40,17 @@ test("fitPosterRows keeps every word, in order, inside the box", () => {
   assert.deepEqual(poster.fitPosterRows(widths, space, { width: 0, height: 800 }, options), []);
 });
 
+test("the active line keeps attached punctuation and does not change the source timestamps", () => {
+  const words = ["(", "Test", ")", "passt", "!"].map((text, t) => ({ text, t, end: t + 1 }));
+  const line = { t: 0, text: "(Test) passt!", words };
+  assert.deepEqual(poster.displayWords(line), [
+    { t: 0, end: 3, text: "(Test)" }, { t: 3, end: 5, text: "passt!" },
+  ]);
+  assert.deepEqual(poster.posterWords(line).map((w) => w.text), ["(Test)", "passt!"]);
+  assert.deepEqual(poster.displayWords({ ...line, text: "Abweichender Text" }), words);
+  assert.equal(words[0].text, "(");
+});
+
 test("posterWords prefers timed words and marks an empty line as a break", () => {
   const timed = poster.posterWords({ t: 1, text: "Halt mich", words: [{ t: 1, end: 1.4, text: " Halt " }, { t: 1.4, end: 2, text: "mich" }] });
   assert.deepEqual(timed.map((w) => w.text), ["Halt", "mich"]);

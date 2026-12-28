@@ -62,6 +62,8 @@ const PRIVATE_QUERY_ROOTS = new Set<string>([
   "following",
   "playback-settings",
   "next-track-preload",
+  "lyrics",
+  "lyrics-translation",
   "download-templates",
   "stats",
   "stats-insights",
@@ -104,6 +106,23 @@ export function shouldRemoveQueryForUserChange(
   if (PRIVATE_QUERY_ROOTS.has(root)) return true;
   if (!USER_SCOPED_QUERY_ROOTS.has(root)) return false;
   return nextUserId === undefined || queryKey[1] !== nextUserId;
+}
+
+/** Scope a manual error-boundary retry to data for the failed page. */
+export function belongsToPage(pathname: string, key: readonly unknown[]): boolean {
+  const [, page, id] = pathname.split("/");
+  const [root, entity] = key;
+  if (typeof root !== "string") return false;
+  if (id) {
+    if (page === "users") return root === "public-profile" && String(entity) === id;
+    if (page === "playlist") return root === page && String(entity) === id.split("-")[0];
+    return (DETAIL_PAGE_ROOTS.has(page) || page === "deezer-playlist") && root === page && String(entity) === id;
+  }
+  if (page === "genre") return ["genres", "new-releases-state", "public-playlists", "chart-index", "chart-shelf"].includes(root);
+  if (page === "radar") return root === "release-radar";
+  if (page === "search") return root === "search";
+  if (!page) return isPersistedQueryKey(key) && !DETAIL_PAGE_ROOTS.has(root);
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -199,7 +218,7 @@ function isQuotaError(cause: unknown): boolean {
 
 /**
  * A strict localStorage persister. Cache corruption and storage errors are
- * reported to React and then crash through the nearest error boundary. A full
+ * reported to React for explicit recovery by the root provider. A full
  * storage is different: this cache only saves loading time, so it gives its
  * space back (the download index needs it), says so once through `reportFull`
  * and writes nothing more until the next start.

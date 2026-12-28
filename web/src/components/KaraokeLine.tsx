@@ -1,11 +1,12 @@
 "use client";
 
 import { wordKaraokeProgress } from "@/lib/audioIntelligence";
+import { displayWords } from "@/lib/poster";
 import type { LyricsLine } from "@/types";
 
 /**
  * Renders a lyric line with smooth word-by-word karaoke fill whenever the line
- * carries `words: [{ t, end, text }]` (from Whisper `groq-word-*`), or clean
+ * carries word timestamps, or clean
  * static text otherwise.
  */
 export default function KaraokeLine({
@@ -19,13 +20,10 @@ export default function KaraokeLine({
   isPast: boolean;
   currentTime: number;
 }) {
-  const words = line.words;
-  if (!words || words.length === 0) {
+  if (!isActive || !line.words?.length) {
     return <>{line.text || "♪"}</>;
   }
-  if (!isActive) {
-    return <>{line.text || "♪"}</>;
-  }
+  const words = displayWords(line);
 
   return (
     <span className="inline">

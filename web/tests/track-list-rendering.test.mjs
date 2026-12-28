@@ -34,7 +34,7 @@ const stubs = {
   "next/navigation": moduleUrl("export const useRouter = () => ({push() {}});"),
   "@/lib/api": moduleUrl("export const api = globalThis.__trackList.api; export const trackDownloadUrl = (id) => `/download/${id}`;"),
   "@/store/toast": moduleUrl("const add = (message) => { globalThis.__trackList.toasts.push(message); }; export const toast = {error: add, info: add, success: add};"),
-  "@/store/player": moduleUrl("export const usePlayerStore = globalThis.__trackList.player; export const currentTrack = (state) => state.current;"),
+  "@/store/player": moduleUrl("export const QUEUE_DOCK_QUERY = '(min-width: 1280px)'; export const usePlayerStore = globalThis.__trackList.player; export const currentTrack = (state) => state.current;"),
   "@/store/party": moduleUrl("export const usePartyStore = (select) => select({active: false, detached: false});"),
   "@/store/karaokeQueue": moduleUrl("export const useKaraokeQueueStore = globalThis.__trackList.karaoke;"),
   "@/store/addToPlaylist": nothing("openAddToPlaylist"),

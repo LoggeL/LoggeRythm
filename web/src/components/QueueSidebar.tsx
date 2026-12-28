@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { usePlayerStore } from "@/store/player";
+import { QUEUE_DOCK_QUERY, usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
 import { openSaveAsPlaylist } from "@/store/saveAsPlaylist";
 import { api } from "@/lib/api";
@@ -15,13 +15,12 @@ import { useClearQueueWithUndo } from "@/components/queue/useClearQueueWithUndo"
 
 /** Longer than the panel's closing transition below. */
 const CLOSED_AFTER_MS = 300;
-const DOCK_QUERY = "(min-width: 1280px)";
 function subscribeDock(listener: () => void) {
-  const media = window.matchMedia(DOCK_QUERY);
+  const media = window.matchMedia(QUEUE_DOCK_QUERY);
   media.addEventListener("change", listener);
   return () => media.removeEventListener("change", listener);
 }
-const dockSnapshot = () => window.matchMedia(DOCK_QUERY).matches;
+const dockSnapshot = () => window.matchMedia(QUEUE_DOCK_QUERY).matches;
 const serverDockSnapshot = () => false;
 
 /**

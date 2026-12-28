@@ -18,6 +18,7 @@ function titleWords(title: string): string[] {
 function posterNote(lyrics: LyricsData): string | null {
   if (lyrics.isError) return null; // The alert below shows the actual failure.
   if (lyrics.isPaused) return "Songtext wartet auf Verbindung.";
+  if (lyrics.progress && !lyrics.lines.length) return lyrics.progress;
   if (lyrics.isLoading) return "Songtext wird geladen…";
   if (lyrics.instrumental) return "Instrumental";
   if (!lyrics.lines.length) {
@@ -93,9 +94,10 @@ export default function PosterStage({
             <LyricsRetry lyrics={lyrics} />
           </p>
         )}
-        {lyrics.isAiGenerated && words && <span className={styles.note}>Text von der KI mitgehört</span>}
-        {timed && lyrics.wordsError && (
-          <span role="alert" className={styles.note}>Wortzeiten fehlgeschlagen, Grund unter „Text“</span>
+        {lyrics.progress && lyrics.lines.length > 0 && <span role="status" className={styles.note}>{lyrics.progress}</span>}
+        {lyrics.isAiGenerated && !lyrics.progress && !lyrics.updateError && words && <span className={styles.note}>KI-Transkription</span>}
+        {lyrics.updateError && (
+          <span role="status" className={styles.note}>Aktualisierung fehlgeschlagen. Unter „Text“ erneut versuchen.</span>
         )}
       </div>
     </div>

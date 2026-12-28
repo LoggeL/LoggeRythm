@@ -5,7 +5,7 @@
  */
 
 import { contrastRatio, hslToRgb, rgbToHsl, type Rgb } from "./fullscreenTheme";
-import type { LyricsLine } from "../types";
+import type { LyricsLine, LyricsWord } from "../types";
 
 export interface PosterInks {
   /** The bright stock the poster is printed on. */
@@ -128,9 +128,30 @@ export interface PosterWord {
   timing: { t: number; end: number } | null;
 }
 
+/** Keep an apostrophe or punctuation token attached when it is attached
+ * in the actual line. Keep separate word timings in scripts without spaces. */
+export function displayWords(line: LyricsLine): LyricsWord[] {
+  const words = (line.words ?? []).map((w) => ({ ...w, text: w.text.trim() })).filter((w) => w.text);
+  if (words.length < 2 || !words.some((w) => /^\p{P}+$/u.test(w.text))) return words;
+  const original = line.text.trim().split(/\s+/);
+  if (original.join("") !== words.map((w) => w.text).join("")) return words;
+  const grouped: LyricsWord[] = [];
+  let index = 0;
+  for (const text of original) {
+    const first = index;
+    let length = 0;
+    while (length < text.length && index < words.length) length += words[index++].text.length;
+    if (length !== text.length) return words;
+    const tokens = words.slice(first, index);
+    if (tokens.filter((w) => /[\p{L}\p{N}]/u.test(w.text)).length > 1) grouped.push(...tokens);
+    else grouped.push({ text, t: words[first].t, end: words[index - 1].end });
+  }
+  return grouped;
+}
+
 export function posterWords(line: LyricsLine): PosterWord[] {
   if (line.words?.length) {
-    return line.words.map((word) => ({ text: word.text.trim(), timing: { t: word.t, end: word.end } })).filter((word) => word.text);
+    return displayWords(line).map((word) => ({ text: word.text, timing: { t: word.t, end: word.end } }));
   }
   const words = line.text.split(/\s+/).filter(Boolean);
   return (words.length ? words : ["♪"]).map((text) => ({ text, timing: null }));

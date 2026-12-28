@@ -84,6 +84,26 @@ test("cached lyrics load with TanStack offline and distinguish absent and corrup
   await assert.rejects(load("103"), /Offline-Songtext für Titel 103 ist beschädigt/);
 });
 
+test("a dropped connection keeps readable lyrics for this track only and stops polling", async (t) => {
+  const client = new QueryClient();
+  t.after(() => {
+    client.clear();
+    delete globalThis.offlineQueries;
+  });
+  const active = { lines: [{ t: 1, text: "Bisher" }], synced: true, source: "groq-word-v4",
+    ai_generated: true, transcription: { state: "processing", stage: "transcribing" } };
+  client.setQueryData(["lyrics", "42", "online"], active);
+  client.setQueryData(["lyrics", "43", "online"], { ...active, lines: [{ t: 0, text: "Anderer Titel" }] });
+  globalThis.offlineQueries = [];
+  collectLyricsOptions("A", "B", "42", 1);
+  const [base] = globalThis.offlineQueries;
+  const data = await client.fetchQuery(base);
+  assert.deepEqual(data.lines, active.lines);
+  assert.equal(data.transcription, undefined);
+  assert.equal(base.refetchInterval({ state: { data } }), false);
+  assert.deepEqual(client.getQueryData(["lyrics", "42", "online"]), active);
+});
+
 test("opening the offline player does not remount-loop a failed session query", async (t) => {
   const client = new QueryClient();
   t.after(() => {

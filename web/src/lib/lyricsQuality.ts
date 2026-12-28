@@ -2,7 +2,7 @@ import type { LyricsLine } from "@/types";
 
 // Heuristics for spotting broken provider (lrclib) lyrics — wrong track match,
 // shifted or garbage timestamps. When one fires, the UI auto-prefers the
-// Whisper transcription; the user can always toggle back.
+// local vocal transcription. The user can always switch back.
 const MAX_LINE_GAP_SECONDS = 45;
 const END_OVERSHOOT_SECONDS = 3;
 const CLUMP_MIN_LINES = 4;

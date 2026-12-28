@@ -254,6 +254,93 @@ async function checkPlayback(context) {
   await hint.waitFor({ state: "hidden" });
   assert.equal(await page.locator("[data-player-error]").count(), 0);
   console.log("PASS failed preload, uninterrupted playback, one queue hint and successful skip");
+  await player.getByRole("button", { name: "Pause", exact: true }).click();
+  await checkVocalUpgrade(context, page, player);
+  await checkPageRecovery(page);
+}
+
+async function checkVocalUpgrade(context, page, player) {
+  const calls = [];
+  let phase = "pending";
+  await page.route("**/api/lyrics?*", (route) => {
+    const headers = route.request().headers();
+    calls.push([headers.prefer, headers["x-lyrics-action"]]);
+    const transcription = phase === "pending"
+      ? { state: "processing", stage: "transcribing" }
+      : phase === "error" ? { state: "failed", message: "Die Aufnahme fehlt." } : undefined;
+    return route.fulfill({ json: {
+      synced: true, source: transcription ? "groq-word-v4" : "karaoke-cohere2-q8-v1-vocal",
+      ai_generated: true, lines: [{ t: 0, text: transcription ? "Bisherige Fassung" : "Neue Fassung" }], transcription,
+    } });
+  });
+  const button = player.getByRole("button", { name: "Songtext", exact: true });
+  const dock = page.getByRole("region", { name: "Songtext" });
+  await button.click();
+  const old = dock.getByText("Bisherige Fassung", { exact: true });
+  await old.waitFor();
+  await dock.getByText(/Gesang wird erkannt/).waitFor();
+  await context.setOffline(true);
+  await dock.getByText(/Gesang wird erkannt/).waitFor({ state: "hidden" });
+  assert.ok(await old.isVisible());
+  assert.deepEqual(calls, [["respond-async", undefined]]);
+  phase = "error";
+  await context.setOffline(false);
+  const retry = dock.getByRole("button", { name: /Text erneut prüfen/ });
+  await retry.waitFor();
+  assert.ok(await old.isVisible());
+  assert.deepEqual(calls.at(-1), ["respond-async", "poll"]);
+  phase = "ready";
+  await retry.click();
+  await dock.getByText("Neue Fassung", { exact: true }).waitFor();
+  assert.equal(await old.count(), 0);
+  assert.deepEqual(calls.at(-1), ["respond-async", "retry"]);
+  await button.click();
+  await button.click();
+  await dock.getByText("Neue Fassung", { exact: true }).waitFor();
+  assert.equal(calls.filter(([, action]) => action === "retry").length, 1);
+  console.log("PASS readable old lyrics, offline interruption, job polling and explicit retry");
+}
+
+async function checkPageRecovery(page) {
+  // Seed the same cache format an older client can leave on disk. A route
+  // retry must forget the malformed document without resetting the player.
+  await page.addInitScript(() => {
+    const queryKey = ["genre", "1", "chart"];
+    const timestamp = Date.now();
+    const cache = {
+      timestamp, buster: "loggerhythm-ui-v3", clientState: {
+        mutations: [], queries: [{
+          queryKey, queryHash: JSON.stringify(queryKey),
+          state: { data: { tracks: { invalid: true } }, dataUpdatedAt: timestamp, dataUpdateCount: 1,
+            status: "success", fetchStatus: "idle", error: null, isInvalidated: false },
+        }],
+      },
+    };
+    if (!sessionStorage.getItem("recovery-seeded")) {
+      sessionStorage.setItem("recovery-seeded", "1");
+      localStorage.setItem("loggerhythm:query-cache", JSON.stringify(cache));
+    }
+  });
+  let calls = 0;
+  await page.route("**/api/genres/1/profile", (r) => r.fulfill({ json: { id: "1", name: "Testgenre", picture: "" } }));
+  await page.route("**/api/genres/1/chart", (r) => {
+    calls++;
+    return r.fulfill({ json: { tracks: [track], albums: [], artists: [] } });
+  });
+  await page.goto(new URL("/genre/1", url).href, { waitUntil: "domcontentloaded" });
+  await page.getByText("Diese Seite konnte nicht angezeigt werden").waitFor();
+  await page.locator('[data-queue-index="1"]').waitFor();
+  assert.equal(calls, 0);
+  await page.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+  await page.locator("main").getByText(track.title, { exact: true }).first().waitFor();
+  assert.equal(calls, 1);
+  assert.ok(await page.locator('[data-queue-index="1"]').isVisible());
+  await page.evaluate(() => localStorage.setItem("loggerhythm:query-cache", "{broken"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Seite neu laden" }).click();
+  await page.locator("main").getByText(track.title, { exact: true }).first().waitFor();
+  assert.ok(await page.locator('[data-queue-index="1"]').isVisible());
+  console.log("PASS page retry replaces a bad chart, root cache recovery preserves the queue");
 }
 
 function silentWave(seconds) {

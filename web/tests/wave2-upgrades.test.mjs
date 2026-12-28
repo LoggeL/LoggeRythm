@@ -331,6 +331,8 @@ test("queryPersistence evicts all Wave 2 private & user-scoped queries on accoun
   for (const key of [
     ["stats-insights", "30d"],
     ["social-activity"],
+    ["lyrics", "42", "online"],
+    ["lyrics-translation", "42", "de", "ai"],
     ["playlist-duplicates", "42"],
     ["playlist-sync-preview", "42"],
   ]) {

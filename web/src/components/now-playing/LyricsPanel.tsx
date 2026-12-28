@@ -58,7 +58,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
         <h2 className="sr-only">Songtext</h2>
         <LyricsVariantToggle lyrics={lyrics} />
         {showLines && !hasTimedLines && <span className={`${PILL} border-white/14 text-foreground/85`}>Nicht synchronisiert</span>}
-        {showLines && hasTimedLines && <WordTimingStatus lyrics={lyrics} />}
+        {showLines && <WordTimingStatus lyrics={lyrics} />}
         {showLines && translation.available && (
           <button
             type="button"
@@ -76,7 +76,6 @@ export default function LyricsPanel({ track }: { track: Track }) {
           translationFailed ? (
             <button
               type="button"
-              role="alert"
               onClick={translation.retry}
               title={translation.error ? `${userMessage(translation.error)} – erneut versuchen` : "Erneut versuchen"}
               className="rounded-full bg-[#1a1114]/88 px-2.5 py-0.5 text-[11px] text-danger underline-offset-2 hover:underline"
@@ -100,9 +99,25 @@ export default function LyricsPanel({ track }: { track: Track }) {
         )}
       </div>
       {showLines ? (
-        <div ref={scrollRef} data-np-scroll data-timed={hasTimedLines ? "true" : undefined} className={`no-scrollbar ${styles.verses}`}>
+        <div
+          ref={scrollRef}
+          data-np-scroll
+          data-timed={hasTimedLines ? "true" : undefined}
+          role="region"
+          aria-label="Songtextzeilen"
+          tabIndex={hasTimedLines ? undefined : 0}
+          className={`no-scrollbar ${styles.verses}`}
+        >
           {lines.map((line, i) => {
-            const isActive = hasTimedLines && i === active;
+            if (!hasTimedLines) {
+              return (
+                <p key={i} data-state="plain" className={styles.verse}>
+                  <span className={styles.verseText}>{line.text || "♪"}</span>
+                  {translation.translations?.[i] ? <span className={styles.translation}>{translation.translations[i]}</span> : null}
+                </p>
+              );
+            }
+            const isActive = i === active;
             const words = isActive ? posterWords(line) : null;
             return (
               <button
@@ -113,9 +128,8 @@ export default function LyricsPanel({ track }: { track: Track }) {
                   seek(line.t);
                   resumeSync();
                 }}
-                disabled={!hasTimedLines}
                 aria-current={isActive ? "true" : undefined}
-                data-state={!hasTimedLines ? "plain" : isActive ? "now" : i < active ? "past" : "next"}
+                data-state={isActive ? "now" : i < active ? "past" : "next"}
                 className={styles.verse}
               >
                 {dots !== null && i === active + 1 && (

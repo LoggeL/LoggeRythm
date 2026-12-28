@@ -39,6 +39,9 @@ export default function Lyrics() {
   const rows = expanded ? EXPANDED_ROWS : COLLAPSED_ROWS;
   // Lines shown above the active one: it sits in the middle of the window.
   const above = expanded ? 3 : 1;
+  // Keep the bordering lines mounted while the current line slides up.
+  const first = Math.max(0, a - above - 2);
+  const last = a + above + 3;
 
   return (
     <div
@@ -49,21 +52,34 @@ export default function Lyrics() {
       }`}
     >
       <div className="min-h-0 overflow-hidden">
-        <section aria-label="Songtext" className="glass grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-t border-hairline px-4 py-3 sm:flex sm:px-6">
-          <div className="flex flex-shrink-0 items-center gap-2 pt-1.5 text-muted">
+        <section aria-label="Songtext" className="glass grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 border-t border-hairline px-4 py-3 lg:flex lg:px-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-muted lg:max-w-[40%]">
             <LyricsIcon width={16} height={16} />
             <span className="text-xs font-semibold max-sm:sr-only">Songtext</span>
             <LyricsVariantToggle lyrics={lyrics} />
             <WordTimingStatus lyrics={lyrics} quiet />
           </div>
 
-          {hasLyrics ? (
+          {hasLyrics && !hasTimedLines ? (
+            <div
+              key={track.id}
+              role="region"
+              tabIndex={0}
+              aria-label="Songtext ohne Zeitmarken"
+              className="col-span-2 row-start-2 min-w-0 flex-1 overflow-y-auto overscroll-contain rounded-md px-2 text-center text-sm leading-8 wrap-anywhere focus-visible:outline-2 focus-visible:outline-accent"
+              style={{ height: rows * LINE_H }}
+            >
+              {lines.map((line, i) => <p key={i}>{line.text || "♪"}</p>)}
+            </div>
+          ) : hasLyrics ? (
             <div className="col-span-2 row-start-2 min-w-0 flex-1 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: rows * LINE_H }}>
               <div
                 className="transition-transform duration-500 ease-out will-change-transform motion-reduce:transition-none"
-                style={{ transform: `translateY(${(above - a) * LINE_H}px)` }}
+                key={track.id}
+                style={{ paddingTop: first * LINE_H, transform: `translateY(${(above - a) * LINE_H}px)` }}
               >
-                {lines.map((line, i) => {
+                {lines.slice(first, last).map((line, offset) => {
+                  const i = first + offset;
                   const isActive = i === active;
                   const near = Math.abs(i - a) <= above;
                   return (
@@ -71,7 +87,7 @@ export default function Lyrics() {
                       key={i}
                       type="button"
                       onClick={() => seek(line.t)}
-                      disabled={!hasTimedLines}
+                      aria-hidden={!near}
                       tabIndex={near ? 0 : -1}
                       aria-current={isActive ? "true" : undefined}
                       style={{ height: LINE_H }}
@@ -79,16 +95,12 @@ export default function Lyrics() {
                         isActive ? "font-display text-base font-bold text-foreground" : "text-sm text-foreground/58 enabled:hover:text-foreground"
                       }`}
                     >
-                      {hasTimedLines ? (
-                        <KaraokeLine
-                          line={line}
-                          isActive={isActive}
-                          isPast={active >= 0 && i < active}
-                          currentTime={currentTime}
-                        />
-                      ) : (
-                        line.text || "♪"
-                      )}
+                      <KaraokeLine
+                        line={line}
+                        isActive={isActive}
+                        isPast={active >= 0 && i < active}
+                        currentTime={currentTime}
+                      />
                     </button>
                   );
                 })}
@@ -104,6 +116,8 @@ export default function Lyrics() {
                 <p className="truncate text-sm text-muted">Starte einen Titel, um den Songtext zu sehen.</p>
               ) : lyrics.isPaused ? (
                 <p role="status" className="text-sm text-muted">Songtext wartet auf Verbindung.</p>
+              ) : lyrics.progress ? (
+                <p role="status" className="text-sm text-muted">{lyrics.progress}</p>
               ) : isLoading ? (
                 <span role="status" aria-label="Songtext wird geladen" className="flex w-full max-w-sm flex-col items-center gap-2.5">
                   <span className="skeleton h-3.5 w-3/5 rounded" />

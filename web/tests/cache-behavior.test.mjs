@@ -7,6 +7,7 @@ import {
   radarTrackIds,
 } from "../src/lib/releaseRadar.ts";
 import {
+  belongsToPage,
   createBrowserQueryPersister,
   isPersistedQueryKey,
   keepLastGoodQueryData,
@@ -14,6 +15,18 @@ import {
   MAX_PERSISTED_DETAIL_PAGES,
   shouldRemoveQueryForUserChange,
 } from "../src/lib/queryPersistence.ts";
+
+test("a page retry forgets only its own cached payload", () => {
+  assert.equal(belongsToPage("/genre/1", ["genre", "1", "chart"]), true);
+  assert.equal(belongsToPage("/genre/1", ["genre", "2", "chart"]), false);
+  assert.equal(belongsToPage("/playlist/8-roadtrip", ["playlist", 8]), true);
+  assert.equal(belongsToPage("/artist/8", ["album", 8]), false);
+  assert.equal(belongsToPage("/genre", ["new-releases-state"]), true);
+  for (const root of ["playlist", "playback-settings", "me", "lyrics", "likes", "next-track-preload"]) {
+    assert.equal(belongsToPage("/genre/1", [root, "1"]), false);
+    assert.equal(belongsToPage("/", [root, "1"]), false);
+  }
+});
 
 test("radar ignores ordering, removals, and duplicate track ids", () => {
   assert.equal(countUnseenRadarTracks(["2", "1", "1"], ["1", "2"]), 0);

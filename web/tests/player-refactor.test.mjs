@@ -46,6 +46,22 @@ beforeEach(() => {
   useToastStore.setState({ toasts: [] });
 });
 
+test("queue dock preferences cannot cover a fresh narrow window with a modal sheet", async () => {
+  try {
+    for (const wide of [false, true]) {
+      globalThis.window.matchMedia = () => ({ matches: wide });
+      saved.set("sf_player", JSON.stringify({ version: 0, state: { queueOpen: true, volume: 0.4 } }));
+      await usePlayerStore.persist.rehydrate();
+      assert.equal(state().queueOpen, wide);
+      assert.equal(state().volume, 0.4);
+      state().setQueueOpen(true);
+      assert.equal(state().queueOpen, true);
+    }
+  } finally {
+    delete globalThis.window.matchMedia;
+  }
+});
+
 test("explicit replay requests a native seek even when the track ID is unchanged", () => {
   state().playTrack(track(1));
   state()._clearSeek();

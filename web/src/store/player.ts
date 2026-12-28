@@ -433,6 +433,8 @@ interface PlayerState {
   _clearSeek: () => void;
 }
 
+export const QUEUE_DOCK_QUERY = "(min-width: 1280px)";
+
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
@@ -1490,6 +1492,14 @@ export const usePlayerStore = create<PlayerState>()(
     {
       name: "sf_player",
       storage: createJSONStorage(changedOnlyStorage),
+      // A dock is a layout preference. Never cover the page with a sheet
+      // on load, e.g. after changing from a desktop window to a phone width.
+      merge: (saved, state) => {
+        const restored = { ...state, ...(saved as Partial<PlayerState>) };
+        const docked = typeof window !== "undefined" && window.matchMedia?.(QUEUE_DOCK_QUERY).matches;
+        if (!docked) restored.queueOpen = false;
+        return restored;
+      },
       partialize: (s) => ({
         volume: s.volume,
         muted: s.muted,

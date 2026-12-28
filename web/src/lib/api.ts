@@ -69,6 +69,7 @@ import type {
   RegistrationResponseJSON,
 } from "@simplewebauthn/browser";
 import { decodeReleaseRadar } from "@/lib/releaseRadar";
+import { decodeAlbumList, decodeGenreChart, decodeSnapshot } from "@/lib/catalogResponses";
 import { decodeFriends } from "@/lib/sendToFriend";
 import { decodeSearchArtists, decodeSearchPlaylists, decodeSearchTracks, decodeSearchUsers } from "@/lib/searchDecoders";
 import {
@@ -304,11 +305,20 @@ export const api = {
     req<Track[]>(`/home/mood/${encodeURIComponent(tag)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
   genres: () => req<Genre[]>(`/genres`),
   genreProfile: (id: string) => req<Genre>(`/genres/${encodeURIComponent(id)}/profile`),
-  genreChart: (id: string) => req<Pick<GenreDetail, "albums" | "artists" | "tracks">>(`/genres/${encodeURIComponent(id)}/chart`),
+  genreChart: async (id: string) => {
+    const path = `/genres/${encodeURIComponent(id)}/chart`;
+    return decodeOrThrow(path, await req<unknown>(path), decodeGenreChart);
+  },
   albumGenres: (id: string) => req<Album["genres"]>(`/albums/${encodeURIComponent(id)}/genres`),
   genre: (id: string) => req<GenreDetail>(`/genres/${encodeURIComponent(id)}?summary=true`),
-  radarState: (refresh = false) => req<CatalogState<RadarTrack>>(`/home/release-radar/state?refresh=${refresh}`),
-  releasesState: (refresh = false) => req<CatalogState<AlbumSummary>>(`/home/new-releases/state?refresh=${refresh}`),
+  radarState: async (refresh = false, signal?: AbortSignal): Promise<CatalogState<RadarTrack>> => {
+    const path = `/home/release-radar/state?refresh=${refresh}`;
+    return decodeOrThrow(path, await req<unknown>(path, { signal }), (value) => decodeSnapshot(value, decodeReleaseRadar));
+  },
+  releasesState: async (refresh = false, signal?: AbortSignal): Promise<CatalogState<AlbumSummary>> => {
+    const path = `/home/new-releases/state?refresh=${refresh}`;
+    return decodeOrThrow(path, await req<unknown>(path, { signal }), (value) => decodeSnapshot(value, decodeAlbumList));
+  },
   newReleases: () => req<AlbumSummary[]>(`/new-releases`),
   track: (id: string, signal?: AbortSignal) =>
     req<Track>(`/tracks/${encodeURIComponent(id)}`, { signal }),
@@ -627,13 +637,13 @@ export const api = {
     req<void>(`/resolve/jobs/${encodeURIComponent(id)}${cancelOnly ? "?cancel_only=true" : ""}`, { method: "DELETE" }),
 
   // Synchronized lyrics (lrclib LRC, parsed to timestamped lines; cached
-  // server-side). variant "ai" forces the Whisper transcription instead.
+  // server-side). The local vocal recognizer works outside the HTTP request.
   lyrics: async (
     artist: string,
     title: string,
     deezerId?: string,
     variant?: "ai" | "words",
-    options?: { album?: string; duration_sec?: number },
+    options?: { album?: string; duration_sec?: number; action?: "poll" | "retry"; signal?: AbortSignal },
   ) => {
     const parts = [
       `artist=${encodeURIComponent(artist)}`,
@@ -646,7 +656,12 @@ export const api = {
       parts.push(`duration_sec=${encodeURIComponent(String(Math.round(options.duration_sec)))}`);
     }
     const data = await req<LyricsResponse>(`/lyrics?${parts.join("&")}`, {
-      timeoutMs: 300_000,
+      signal: options?.signal,
+      headers: {
+        Prefer: "respond-async",
+        ...(options?.action ? { "X-Lyrics-Action": options.action } : {}),
+      },
+      cache: "no-store",
       errorPrefix: "",
     });
     // A provider miss is explicitly lines:null. An empty 2xx or blank AI result
@@ -654,10 +669,20 @@ export const api = {
     if (!data || typeof data.synced !== "boolean") {
       throw new ApiError(data === undefined ? 204 : 200, "Die Songtext-Antwort ist leer oder ungültig.", data);
     }
-    const missing = !variant && data.lines === null && !data.ai_generated && !data.source && !data.synced && !data.instrumental;
+    const job = data.transcription;
+    if (job !== undefined && !(
+      (job?.state === "queued" && Number.isInteger(job.position) && job.position > 0) ||
+      (job?.state === "processing" && ["preparing", "separating", "transcribing"].includes(job.stage)) ||
+      (job?.state === "failed" && typeof job.message === "string" && job.message.trim())
+    )) {
+      throw new ApiError(200, "Der Status der Gesangserkennung ist ungültig.", data);
+    }
+    const missing = (!variant || !!job) && data.lines === null && !data.ai_generated && !data.source && !data.synced && !data.instrumental;
     if (missing || (!variant && data.instrumental === true && Array.isArray(data.lines) && data.lines.length === 0)) return data;
     if (!Array.isArray(data.lines)
-      || !data.lines.every((line) => line && typeof line.text === "string" && Number.isFinite(line.t))
+      || !data.lines.every((line) => line && typeof line.text === "string" && Number.isFinite(line.t) &&
+        (line.words == null || (Array.isArray(line.words) && line.words.every((word) => word &&
+          typeof word.text === "string" && Number.isFinite(word.t) && Number.isFinite(word.end) && word.end >= word.t))))
       || !data.lines.some((line) => line.text.trim())) {
       throw new ApiError(200, "Der Server hat keine gültigen Songtextzeilen geliefert.", data);
     }

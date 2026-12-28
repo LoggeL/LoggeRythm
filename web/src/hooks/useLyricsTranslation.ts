@@ -55,7 +55,9 @@ export function useLyricsTranslation(
     !lyrics.offlineMode && DEEZER_TRACK_ID.test(id) && !lyrics.instrumental && lyrics.lines.some((line) => line.text.trim().length > 0);
   const variant = lyrics.variant === "ai" ? "ai" : "default";
   const query = useQuery({
-    queryKey: ["lyrics-translation", id, "de", variant],
+    // A replacement may have the same track and variant but different text
+    // and line boundaries. Do not retain the old translation for an hour.
+    queryKey: ["lyrics-translation", id, "de", variant, lyrics.source],
     queryFn: () => api.lyricsTranslation(id, "de", variant),
     enabled: enabled && available,
     staleTime: 3600_000,

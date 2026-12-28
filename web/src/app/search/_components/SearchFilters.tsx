@@ -1,6 +1,5 @@
 "use client";
 
-import { useActiveTabScroll } from "@/components/ui/useActiveTabScroll";
 import type { SearchSort, SearchTab } from "../results";
 
 const TABS: { key: SearchTab; label: string }[] = [
@@ -32,10 +31,9 @@ export default function SearchFilters({
   onTab: (tab: SearchTab) => void;
   onSort: (sort: SearchSort) => void;
 }) {
-  const filters = useActiveTabScroll(tab);
   return (
     <>
-      <nav ref={filters} aria-label="Suchbereiche" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1 max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%_-_22px),transparent)]">
+      <nav aria-label="Suchbereiche" className="grid min-w-0 flex-1 grid-cols-3 gap-1.5 py-1 @[32rem]/search:flex @[32rem]/search:gap-2">
         {TABS.map((item) => (
           <button
             key={item.key}
@@ -43,21 +41,18 @@ export default function SearchFilters({
             type="button"
             onClick={() => onTab(item.key)}
             aria-pressed={tab === item.key}
-            className="filter-chip shrink-0 max-sm:min-h-11"
+            className="filter-chip min-w-0 @max-[32rem]/search:min-h-11 @max-[35rem]/search:px-1.5 @max-[35rem]/search:text-xs"
           >
             {item.label}
           </button>
         ))}
       </nav>
       {showSort && (
-        <>
-          {/* Phones: the sort order takes a second line below the chips and the import button. */}
-          <span aria-hidden="true" className="basis-full max-md:order-2 md:hidden" />
           <select
             aria-label="Titel sortieren"
             value={sort}
             onChange={(event) => onSort(event.target.value as SearchSort)}
-            className="field-input w-auto shrink-0 max-md:order-3 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-9"
+            className="field-input w-auto shrink-0 rounded-full py-2 pl-4 pr-3 text-xs font-semibold sm:min-h-9 @max-[55rem]/search:order-last @max-[55rem]/search:basis-full"
           >
             {SORTS.map((item) => (
               <option key={item.key} value={item.key}>
@@ -65,7 +60,6 @@ export default function SearchFilters({
               </option>
             ))}
           </select>
-        </>
       )}
     </>
   );

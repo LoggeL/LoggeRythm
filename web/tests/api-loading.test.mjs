@@ -30,6 +30,19 @@ test("the interface names the cause without the request path, the message keeps 
   assert.equal(userMessage("abgebrochen"), "abgebrochen");
 });
 
+test("transport diagnostics stay available for logs without appearing in player or catalog messages", async (t) => {
+  const raw = "Deezer error: HTTPSConnectionPool(host='api.deezer.com', port=443): Read timed out. (read timeout=8.0)";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ detail: raw }, { status: 500 }));
+  await assert.rejects(api.me(), (error) => {
+    assert.ok(error.message.includes(raw));
+    assert.equal(error.body.detail, raw);
+    assert.equal(userMessage(error), "Deezer hat nicht rechtzeitig geantwortet.");
+    return true;
+  });
+  assert.equal(userMessage(new TypeError("Failed to fetch")), "Keine Verbindung zum Server.");
+  assert.equal(userMessage(new Error('{"detail":[{"input":"raw"}]}')), "Der Server konnte die Anfrage nicht verarbeiten.");
+});
+
 test("proxy HTML error pages become a short message and keep the page on body", async (t) => {
   const page = "<!DOCTYPE html>\n<html><head><title>logge.top | 502: Bad gateway</title></head><body>…</body></html>";
   for (const headers of [{ "content-type": "text/html; charset=UTF-8" }, {}]) {
@@ -66,6 +79,37 @@ test("admin ARL is sent only in the same-origin PUT body and a redirect cannot f
   assert.equal(await api.adminSetDeezerArl(arl), undefined);
   globalThis.fetch.mock.mockImplementation(async () => Response.json({ ok: true }));
   await assert.rejects(api.adminSetDeezerArl(arl), /Unerwartete Antwort/);
+});
+
+test("the lyrics client distinguishes opening, polling and retrying an unchanged track", async (t) => {
+  const pending = { lines: null, synced: false, transcription: { state: "queued", position: 2 } };
+  const old = { lines: [{ t: 1, text: "Text" }], synced: true, source: "groq-word-v4", ai_generated: true };
+  const payloads = [pending, { ...old, transcription: { state: "processing", stage: "transcribing" } },
+    { ...old, transcription: { state: "failed", message: "Bitte erneut versuchen." } }];
+  const seen = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.headers.get("prefer"), "respond-async");
+    assert.equal(init.cache, "no-store");
+    seen.push(init.headers.get("x-lyrics-action"));
+    return Response.json(payloads[seen.length - 1]);
+  });
+  for (const action of [undefined, "poll", "retry"]) {
+    const response = await api.lyrics("A", "B", "1", "ai", { action });
+    assert.deepEqual(response, payloads[seen.length - 1]);
+  }
+  assert.deepEqual(seen, [null, "poll", "retry"]);
+});
+
+test("unknown job states and malformed word times do not enter the lyric cache", async (t) => {
+  let body;
+  t.mock.method(globalThis, "fetch", async () => Response.json(body));
+  for (const transcription of [{ state: "processing", stage: "done" }, { state: "failed", message: " " },
+    { state: "queued", position: 0 }, { state: "unknown" }, null]) {
+    body = { lines: null, synced: false, transcription };
+    await assert.rejects(api.lyrics("A", "B", "1", "ai"), /Status/);
+  }
+  body = { lines: [{ t: 2, text: "Test", words: [{ t: 2, end: 1, text: "Test" }] }], synced: true };
+  await assert.rejects(api.lyrics("A", "B", "1", "words"), /Songtextzeilen/);
 });
 
 test("stalled connections time out and abort the network request", async (t) => {
@@ -129,16 +173,17 @@ test("search cancellation reaches fetch and is not converted to a network failur
   await rejection;
 });
 
-test("AI lyrics retain both the variant query and the transcription deadline", async (t) => {
+test("AI lyrics ask for background processing and bound the HTTP request", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let requestedUrl;
-  t.mock.method(globalThis, "fetch", async (url, { signal }) => {
+  t.mock.method(globalThis, "fetch", async (url, { signal, headers }) => {
     requestedUrl = url;
+    assert.equal(headers.get("prefer"), "respond-async");
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
-  const rejection = assert.rejects(api.lyrics("A & B", "Song", "42", "ai"), /Zeitüberschreitung nach 300 Sekunden/);
+  const rejection = assert.rejects(api.lyrics("A & B", "Song", "42", "ai"), /Zeitüberschreitung nach 30 Sekunden/);
   assert.equal(requestedUrl, "/api/lyrics?artist=A%20%26%20B&title=Song&deezer_id=42&variant=ai");
-  t.mock.timers.tick(300_000);
+  t.mock.timers.tick(30_000);
   await rejection;
 });
 
@@ -249,6 +294,19 @@ test("HTTP 429 parses Retry-After headers (delta-seconds and HTTP-date) and JSON
     assert.equal(error.retryAfterSec, 5);
     return true;
   });
+});
+
+test("bad charts and incomplete catalogs cannot be cached as successful pages", async (t) => {
+  const valid = { state: "loading", missing: [], items: null, error: null, updated_at: null, completed: 0, total: 3 };
+  const brokenChart = { tracks: {}, artists: [], albums: [] };
+  const data = [brokenChart, { state: "ready" }, valid, { ...valid, state: "ready" },
+    { ...valid, state: "ready", items: [{ id: "1", title: "Test" }] }];
+  t.mock.method(globalThis, "fetch", async () => Response.json(data.shift()));
+  await assert.rejects(api.genreChart("1"), (err) => err instanceof ApiError && err.status === 200 && err.body.tracks !== undefined);
+  await assert.rejects(api.releasesState(), /Katalogstatus/);
+  assert.deepEqual(await api.releasesState(), valid);
+  await assert.rejects(api.releasesState(), /Katalogstatus/);
+  await assert.rejects(api.radarState(), /Release-Radar/);
 });
 
 test("track detail and play-count requests forward AbortSignal", async (t) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
@@ -72,7 +72,32 @@ export default function Providers({
     createBrowserQueryPersister(setCacheError, reportFullStorage),
   );
 
-  if (cacheError) throw cacheError;
+  useEffect(() => {
+    if (cacheError) console.error("LoggeRythm page cache failed", cacheError);
+  }, [cacheError]);
+
+  // Route boundaries live below the query provider. A corrupt snapshot
+  // otherwise strands the entire application on a generic browser error.
+  if (cacheError) {
+    const blocked = cacheError.cause instanceof DOMException && cacheError.cause.name === "SecurityError";
+    return (
+      <main className="grid min-h-dvh place-items-center px-5">
+        <section role="alert" className="empty-panel w-full max-w-md">
+          <h1 className="font-display text-xl font-bold text-foreground">
+            {blocked ? "Der Browser blockiert den Speicher" : "Gespeicherte Seiten lassen sich nicht laden"}
+          </h1>
+          <p className="mt-2 text-sm text-muted">
+            {blocked
+              ? "Erlaube den lokalen Speicher für LoggeRythm und lade die Seite neu."
+              : "Lade die Seite neu, um den Seitencache aufzubauen. Deine Downloads und die Warteschlange bleiben erhalten."}
+          </p>
+          <button type="button" className="action-primary mt-5" onClick={() => window.location.reload()}>
+            Seite neu laden
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <PersistQueryClientProvider

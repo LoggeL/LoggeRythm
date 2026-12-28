@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryFunctionContext } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { readOfflineLyrics } from "@/lib/offlineLyrics";
@@ -20,8 +20,32 @@ function canReloadLyrics(query: { state: { error: Error | null } }): boolean {
   return (retryAfterSeconds(query.state.error) ?? 0) === 0;
 }
 
+type VocalJob = LyricsResponse["transcription"];
+type LyricsQuery = { state: { data?: LyricsResponse | null; error: Error | null } };
+
+function jobLabel(job: VocalJob): string | null {
+  switch (job?.state) {
+    case "queued": return `Warteschlange · Platz ${job.position}`;
+    case "processing":
+      if (job.stage === "separating") return "Gesang wird isoliert…";
+      if (job.stage === "transcribing") return "Gesang wird erkannt…";
+      return "Aufnahme wird vorbereitet…";
+    default: return null;
+  }
+}
+
 const lyricsRetryPolicy = {
   retry: false,
+  refetchInterval: ({ state }: LyricsQuery) => {
+    const job = state.data?.transcription;
+    if (state.error || !job || job.state === "failed") return false;
+    return job.state === "queued" || job.stage === "separating" ? 5_000 : 2_500;
+  },
+  staleTime: ({ state }: LyricsQuery) => {
+    const job = state.data?.transcription;
+    if (!job) return 3600_000;
+    return job.state === "failed" ? 300_000 : 2_500;
+  },
   retryOnMount: canReloadLyrics,
   refetchOnReconnect: canReloadLyrics,
 };
@@ -50,14 +74,12 @@ export interface LyricsData {
   hasWordTimings: boolean;
   /** How many lines of the provider text got word times, once checked. */
   wordAlignment: LyricsResponse["word_alignment"] | null;
-  /** Word times for the provider text are being computed. */
-  wordsLoading: boolean;
-  /** Why the word times could not be computed; the text stays line-timed. */
-  wordsError: Error | null;
-  retryWords: () => void;
+  /** Non-blocking progress or failure, also when the old text is readable. */
+  progress: string | null;
+  updateError: Error | null;
   /** True when lrclib explicitly identified this track as instrumental. */
   instrumental: boolean;
-  /** Provider source label (e.g. "lrclib", "lrclib-plain", "groq-word-v4"). */
+  /** Provider source label (e.g. "lrclib" or the karaoke engine version). */
   source: string | null;
   isLoading: boolean;
   isPaused: boolean;
@@ -75,10 +97,8 @@ export interface LyricsData {
   autoAi: boolean;
   /** Why the provider lyrics look wrong, when they do. */
   suspicion: string | null;
-  /** The AI variant is wanted but still transcribing/loading. */
-  aiLoading: boolean;
-  /** The AI variant is wanted but the request failed. */
-  aiError: Error | null;
+  /** Which source the listener requested while the other one is visible. */
+  wantAi: boolean;
   toggleVariant: () => void;
 }
 
@@ -99,6 +119,8 @@ export function useLyrics(
   const override = useLyricsVariantOverride();
   const online = useBrowserOnline();
   const offlineMode = !me?.is_approved || !online;
+  const catalogId = /^\d{1,32}$/.test(String(trackId)) ? String(trackId) : undefined;
+  const overrideVariant = override.trackId === String(trackId) ? override.variant : null;
   const effectiveDuration =
     options?.duration_sec && options.duration_sec > 0
       ? options.duration_sec
@@ -106,24 +128,38 @@ export function useLyrics(
         ? duration
         : undefined;
 
-  const { data, isLoading, isPaused, isFetching, isError, error, refetch } = useQuery<LyricsResponse | null>({
-    queryKey: ["lyrics", String(trackId), offlineMode ? "offline" : "online"],
-    queryFn: async () => {
-      if (offlineMode) {
-        return await readOfflineLyrics(String(trackId));
-      }
-      return await api.lyrics(artist, title, String(trackId), undefined, {
+  const lookup = (variant?: "ai" | "words") =>
+    ({ client, queryKey, signal }: QueryFunctionContext) => {
+      const job = client.getQueryData<LyricsResponse>(queryKey)?.transcription;
+      return api.lyrics(artist, title, catalogId, variant, {
         album: options?.album,
         duration_sec: effectiveDuration,
+        action: job?.state === "failed" ? "retry" : job ? "poll" : undefined,
+        signal,
       });
-    },
-    enabled: !!trackId,
-    // Cache Storage is local. The default online policy would pause this read
-    // before it even reaches the cache. Re-read after a new download or removal.
-    networkMode: offlineMode ? "always" : "online",
-    staleTime: offlineMode ? 0 : 3600_000,
+    };
+  const primary = useQuery<LyricsResponse | null>({
     ...lyricsRetryPolicy,
+    queryKey: ["lyrics", String(trackId), offlineMode ? "offline" : "online"],
+    queryFn: offlineMode ? ({ client }) => {
+      // A connection loss during an upgrade must not clear readable lyrics
+      // or keep polling. A disk-only download still uses the offline store.
+      if (me?.is_approved) {
+        const id = String(trackId);
+        const live = client.getQueryData<LyricsResponse>(["lyrics", id, "online"]);
+        const selected = overrideVariant === "ai" ? "ai" : "words";
+        const alternate = client.getQueryData<LyricsResponse>(["lyrics", id, selected]);
+        const text = !live?.ai_generated && !live?.instrumental && alternate?.lines?.length ? alternate : live;
+        if (text?.lines?.length || text?.instrumental) return { ...text, transcription: undefined };
+      }
+      return readOfflineLyrics(String(trackId));
+    } : lookup(),
+    enabled: !!trackId,
+    networkMode: offlineMode ? "always" : "online",
+    // A download can replace or remove the offline entry at any time.
+    staleTime: offlineMode ? 0 : lyricsRetryPolicy.staleTime,
   });
+  const { data } = primary;
 
   const instrumental = Boolean(data?.instrumental);
   const normalLines = instrumental ? [] : (data?.lines ?? []);
@@ -135,48 +171,43 @@ export function useLyrics(
 
   // The toggle only exists when online, non-instrumental, and a distinct AI
   // transcription can be fetched.
-  const canToggle = !offlineMode && !instrumental && !!trackId && normalLines.length > 0 && !normalIsAi;
-  const overrideVariant =
-    override.trackId === String(trackId) ? override.variant : null;
+  const canToggle = !offlineMode && !instrumental && !!catalogId && normalLines.length > 0 && !normalIsAi;
   const wantAi =
     canToggle && (overrideVariant ?? (suspicion ? "ai" : "normal")) === "ai";
 
   const aiQuery = useQuery({
     queryKey: ["lyrics", String(trackId), "ai"],
-    queryFn: () =>
-      api.lyrics(artist, title, String(trackId), "ai", {
-        album: options?.album,
-        duration_sec: effectiveDuration,
-      }),
+    queryFn: lookup("ai"),
     enabled: wantAi,
-    staleTime: 3600_000,
     ...lyricsRetryPolicy,
   });
 
   // Provider lyrics are timed line by line only. The server puts the word times
   // of a transcription under them, unless it already did.
   const wantWords =
-    !offlineMode && !instrumental && !!trackId && !normalIsAi && !wantAi &&
+    !offlineMode && !instrumental && !!catalogId && !normalIsAi && !wantAi &&
     data?.synced === true && normalLines.length > 0 && !data.word_alignment;
   const wordsQuery = useQuery({
     queryKey: ["lyrics", String(trackId), "words"],
-    queryFn: () =>
-      api.lyrics(artist, title, String(trackId), "words", {
-        album: options?.album,
-        duration_sec: effectiveDuration,
-      }),
+    queryFn: lookup("words"),
     enabled: wantWords,
-    staleTime: 3600_000,
     ...lyricsRetryPolicy,
   });
 
   const aiLines = aiQuery.data?.lines ?? [];
   const aiReady = wantAi && aiLines.length > 0;
-  const wordsReady = wantWords && !!wordsQuery.data?.lines?.length;
+  const wordsReady = canToggle && !data?.word_alignment && !!wordsQuery.data?.lines?.length;
   const providerPayload = wordsReady ? wordsQuery.data : data;
   const activePayload = aiReady ? aiQuery.data : providerPayload;
   const lines = aiReady ? aiLines : wordsReady ? (wordsQuery.data?.lines ?? []) : normalLines;
   const variant: LyricsVariant = aiReady || normalIsAi ? "ai" : "normal";
+
+  const request = wantAi ? aiQuery : wantWords ? wordsQuery : primary;
+  const job = request.data?.transcription;
+  const failure = request.error ?? (job?.state === "failed" ? new Error(job.message) : null);
+  const progress = failure ? null : jobLabel(job) ??
+    (wantAi && aiQuery.isLoading ? "KI-Text wird geladen…" : null);
+  const fatal = !lines.length && !instrumental && !!failure;
 
   const syncedFlag = activePayload?.synced;
   const hasTimedLines =
@@ -198,25 +229,23 @@ export function useLyrics(
     hasTimedLines,
     hasWordTimings,
     wordAlignment: activePayload?.word_alignment ?? null,
-    wordsLoading: wantWords && wordsQuery.isFetching,
-    wordsError: wantWords && !wordsQuery.isFetching ? wordsQuery.error : null,
-    retryWords: () => { void wordsQuery.refetch(); },
+    progress,
+    updateError: fatal || request.isFetching ? null : failure,
     instrumental,
     source: activePayload?.source ?? null,
-    isLoading,
-    isPaused,
+    isLoading: primary.isLoading || (!lines.length && !!progress),
+    isPaused: request.isPaused,
     offlineMode,
-    isFetching,
-    isError,
-    error,
-    retry: () => { void refetch(); },
+    isFetching: request.isFetching,
+    isError: fatal,
+    error: fatal ? failure : null,
+    retry: () => { void request.refetch(); },
     isAiGenerated: variant === "ai",
     variant,
     canToggle,
     autoAi: wantAi && overrideVariant === null,
     suspicion,
-    aiLoading: wantAi && aiQuery.isLoading,
-    aiError: wantAi ? aiQuery.error : null,
+    wantAi,
     toggleVariant: () => {
       if (!canToggle) return;
       useLyricsVariantOverride

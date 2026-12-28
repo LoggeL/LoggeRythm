@@ -45,7 +45,12 @@ function GenreView({ id }: { id: string }) {
 
   // The whole page failed: one notice with both causes.
   if (profile.isError && !profile.data && chart.isError && !chart.data) {
-    return <QueryErrors sources={[{ label: "Genredaten", query: profile }, { label: "Genre-Charts", query: chart }]} />;
+    return (
+      <div>
+        <h1 className="page-title mb-5">Genre</h1>
+        <QueryErrors sources={[{ label: "Genredaten", query: profile }, { label: "Genre-Charts", query: chart }]} />
+      </div>
+    );
   }
 
   return (

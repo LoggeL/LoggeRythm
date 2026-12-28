@@ -21,6 +21,15 @@ export default function LyricsStatus({ lyrics }: { lyrics: LyricsData }) {
     return <p role="status" className="text-sm text-muted">Songtext wartet auf Verbindung.</p>;
   }
 
+  if (lyrics.progress) {
+    return (
+      <div role="status" className="flex flex-col items-center gap-2 text-sm text-foreground">
+        <p>{lyrics.progress}</p>
+        <p className="text-xs text-muted">Du kannst weiterhören. Der Text erscheint hier automatisch.</p>
+      </div>
+    );
+  }
+
   if (lyrics.isLoading) {
     return (
       <div role="status" aria-label="Songtext wird geladen" className="flex w-full max-w-xl flex-col gap-4">
