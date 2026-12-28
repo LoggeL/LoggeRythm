@@ -310,6 +310,8 @@ class RecognitionTests(unittest.TestCase):
         variables = {
             "PYTHONPATH": "/opt/asr/python",
             "KARAOKE_ASR_MODEL": "/opt/asr/model",
+            "KARAOKE_LYRICS_NCNN": "/opt/asr/inst.ncnn.param",
+            "VK_DRIVER_FILES": "/etc/vulkan/driver.json",
             "KARAOKE_SEPARATION_DEVICE": "cpu",
             "HTTPS_PROXY": "http://example.test",
             "GROQ_API_KEY": "test",
@@ -321,6 +323,8 @@ class RecognitionTests(unittest.TestCase):
             for lookup in (True, False):
                 env = service.worker_environment(reference_lookup=lookup)
                 self.assertEqual(env["KARAOKE_ASR_MODEL"], "/opt/asr/model")
+                self.assertEqual(env["KARAOKE_LYRICS_NCNN"], "/opt/asr/inst.ncnn.param")
+                self.assertEqual(env["VK_DRIVER_FILES"], "/etc/vulkan/driver.json")
                 self.assertEqual(env["KARAOKE_SEPARATION_DEVICE"], "cpu")
                 self.assertIn("/opt/asr/python", env["PYTHONPATH"].split(os.pathsep))
                 self.assertEqual("HTTPS_PROXY" in env, lookup)

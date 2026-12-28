@@ -1,14 +1,30 @@
 # Optional AMD64 runtime for a host with a Vulkan-capable Radeon and
 # an explicitly passed render node. Build after the normal karaoke image.
 ARG APP_IMAGE=loggerythm:cpu
+FROM $APP_IMAGE AS converter
+# Convert the same verified weights to the fixed, full-band ncnn graph.
+WORKDIR /convert
+RUN echo 'pnnx==20261020 --hash=sha256:d50d921e5897293d616444191c1a2dc5366423c81bdb4bd22a985fe8071cf17c' \
+    | pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /dev/stdin \
+    && repo=https://huggingface.co/aaatmy/uvr-mdx-net-onnx/resolve/1d1cf7c799e578a6ba1167c6ecbb010fe4c92649 \
+    && curl -fsSL --retry 4 -o inst.onnx "$repo/UVR-MDX-NET-Inst_HQ_4.onnx" \
+    && echo '3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8  inst.onnx' | sha256sum -c - \
+    && "$(python -c 'from importlib.metadata import distribution; print(distribution("pnnx").locate_file("pnnx/pnnx"))')" \
+       inst.onnx 'inputshape=[1,4,2560,256]' fp16=0 \
+    && test -s inst.ncnn.bin && test -s inst.ncnn.param
+
 FROM $APP_IMAGE
 RUN test -s /opt/asr/vocals.gguf \
     && apt-get update \
     && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/* \
-    && echo 'transcribe-cpp-native==0.6.0 --hash=sha256:3e3bad2ba39de3ba6ebd3e9bee2a7a8bc50cf90e016394ba5be4d9703af90fbb' \
+    && printf '%s\n' \
+       'ncnn==1.0.20261020 --hash=sha256:fe5e25b45554d9cafbcd6ed03160bf91e7b24dfab9160215004142a85572d000' \
+       'transcribe-cpp-native==0.6.0 --hash=sha256:3e3bad2ba39de3ba6ebd3e9bee2a7a8bc50cf90e016394ba5be4d9703af90fbb' \
        | pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /dev/stdin
+COPY --from=converter /convert/inst.ncnn.bin /convert/inst.ncnn.param /opt/asr/
 # Discover the pinned Vulkan provider and restrict it to the Radeon driver.
 ENV TRANSCRIBE_LIBRARY="" KARAOKE_ASR_BACKEND=vulkan \
+    KARAOKE_LYRICS_NCNN=/opt/asr/inst.ncnn.param \
     VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
-RUN test -r "$VK_DRIVER_FILES" && python -c 'import transcribe_cpp'
+RUN test -r "$VK_DRIVER_FILES" && python -c 'import transcribe_cpp, ncnn'

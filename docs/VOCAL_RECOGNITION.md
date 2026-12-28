@@ -63,6 +63,7 @@ read existing lyrics but cannot generate new local transcriptions.
 | `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` |
 | `KARAOKE_ASR_BACKEND` | `cpu`, or `vulkan` in the optional Radeon image |
 | `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` with adjacent `inst.bin` |
+| `KARAOKE_LYRICS_NCNN` | Unset in the CPU image. `/opt/asr/inst.ncnn.param` with adjacent `.bin` in the Radeon image |
 | `TRANSCRIBE_LIBRARY` | `/opt/asr/lib/libtranscribe.so` |
 | `PYTHONPATH` | `/opt/asr/python` |
 | `KARAOKE_THREADS` | `8` |
@@ -110,11 +111,25 @@ docker run --rm --network none --device /dev/dri/renderD128 \
 
 Use the render node matching the host. For a full benchmark, add the same
 device mapping to the `fast` and `lyrics` commands below and substitute the
-Radeon image. Only the recognizer uses Vulkan. The separator still uses
-the CPU. A missing device or unexpected backend fails the request. The
-Radeon image loads the wheel provider instead of the CPU library with the
-custom kernel. Use the standard image for the CPU controls and on services
-where a render node cannot be assigned.
+Radeon image. This image uses the Vulkan provider from the wheel for
+recognition. A missing device or unexpected backend fails the request.
+Use the standard image for the CPU controls and on services where a render
+node cannot be assigned.
+
+For lyrics without a prepared stem, the Radeon build also converts the same
+verified MDX model using [PNNX](https://pypi.org/project/pnnx/). The
+[ncnn](https://pypi.org/project/ncnn/) Vulkan path stores tensors in FP16
+with FP32 accumulation. The GPU processes two windows per group of three.
+OpenVINO handles the middle one with the remaining CPU threads. Each
+predictor has its own serial queue. Fixed assignment keeps device-specific
+rounding repeatable even when the host load changes. With one available
+thread all windows go to the GPU. Set `KARAOKE_LYRICS_NCNN=""` to test CPU
+separation with Vulkan recognition. The full karaoke stem export uses its
+own separator in either image.
+
+When comparing cold and repeated requests, record whether workers share
+a shader cache. A new container per recording also pays for setting up the
+driver and compiling shaders that a running service can reuse.
 
 ## Reproduce a comparison
 

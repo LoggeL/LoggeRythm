@@ -1,4 +1,4 @@
-"""Lightweight, CPU-only vocal extraction for word recognition.
+"""Lightweight vocal extraction for word recognition.
 
 Karaoke still produces full-resolution, replayable stems with BS-RoFormer.
 This path only needs a mono, 16 kHz recognition signal. It estimates the
@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -107,13 +108,17 @@ def _extract(
     stereo: np.ndarray,
     predict: _Predict,
     progress_cb: Callable[[int, int], None] | None,
+    *,
+    gpu: _Predict | None = None,
 ) -> np.ndarray:
     if stereo.ndim != 2 or stereo.shape[0] != 2 or not stereo.shape[1]:
         raise KaraokeSeparationError("Expected non-empty stereo audio")
     n = stereo.shape[1]
     chunks = (n + _STEP - 1) // _STEP
     estimate = np.empty(n, dtype=np.float32)
-    for i, start in enumerate(range(0, n, _STEP)):
+
+    def process(i: int, infer: _Predict) -> None:
+        start = i * _STEP
         # Pad only the first and last windows. Interior windows share the
         # input buffer and discard eight frames on either side at the seam.
         end = min(start + _STEP, n)
@@ -126,9 +131,32 @@ def _extract(
             last = n - 1
             phases = np.arange(a, b) % max(1, 2 * last)
             chunk = stereo[:, last - np.abs(last - phases)]
-        estimate[start:end] = _window(chunk, predict)[: end - start]
-        if progress_cb:
-            progress_cb(i + 1, chunks)
+        estimate[start:end] = _window(chunk, infer)[: end - start]
+
+    if gpu is None:
+        for i in range(chunks):
+            process(i, predict)
+            if progress_cb:
+                progress_cb(i + 1, chunks)
+        return estimate
+
+    # One request at a time per model. The fixed 2:1 split is repeatable
+    # despite different FP16/BF16 rounding. Windows write disjoint samples.
+    with ThreadPoolExecutor(1) as cpu_lane, ThreadPoolExecutor(1) as gpu_lane:
+        tasks = [
+            cpu_lane.submit(process, i, predict)
+            if i % 3 == 1
+            else gpu_lane.submit(process, i, gpu)
+            for i in range(chunks)
+        ]
+        try:
+            for done, task in enumerate(as_completed(tasks), 1):
+                task.result()
+                if progress_cb:
+                    progress_cb(done, chunks)
+        finally:
+            for task in tasks:
+                task.cancel()
     return estimate
 
 
@@ -157,10 +185,21 @@ def extract_for_recognition(
     threads: int,
     progress_cb: Callable[[int, int], None] | None = None,
 ) -> np.ndarray:
-    predict = _predictor(threads)
+    graph = os.environ.get("KARAOKE_LYRICS_NCNN", "").strip()
+    gpu: _Predict | None = None
+    if not graph:
+        predict = _predictor(threads)
+    else:
+        from .lyrics_vulkan import load_predictor
+
+        if threads > 1:
+            gpu = load_predictor(Path(graph))
+            predict = _predictor(threads - 1)
+        else:
+            predict = load_predictor(Path(graph))
     stereo = decode_stereo_f32(input_path, SEPARATION_SR)
-    estimate = _extract(stereo, predict, progress_cb)
-    del predict
+    estimate = _extract(stereo, predict, progress_cb, gpu=gpu)
+    del predict, gpu
     original = stereo.mean(axis=0)
     del stereo
     return _blend(

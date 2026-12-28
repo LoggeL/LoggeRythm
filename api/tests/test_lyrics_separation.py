@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import threading
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
@@ -12,7 +13,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-from app.services.karaoke import ASR_SOURCE, ASR_SR, separation, transcription, worker
+from app.services.karaoke import (
+    ASR_SOURCE,
+    ASR_SR,
+    lyrics_vulkan,
+    separation,
+    transcription,
+    worker,
+)
 from app.services.karaoke import lyrics_separation as mdx
 
 
@@ -74,6 +82,83 @@ class RecognitionSignalTests(unittest.TestCase):
                 )
             np.testing.assert_array_equal(result, audio[0])
             self.assertEqual(progress, [(i + 1, chunks) for i in range(chunks)])
+
+    def test_hybrid_windows_use_independent_lanes_with_serial_progress(self):
+        size = mdx._STEP * 6 + 17
+        audio = np.zeros((2, size), dtype=np.float32)
+        overlap = threading.Barrier(2)
+        progress = []
+        main = threading.get_ident()
+
+        def lane(value):
+            owner = None
+
+            def window(_):
+                nonlocal owner
+                if owner is None:
+                    owner = threading.get_ident()
+                    overlap.wait(timeout=5)
+                self.assertEqual(threading.get_ident(), owner)
+                return np.full(mdx._STEP, value, dtype=np.float32)
+
+            return window
+
+        def notify(i, total):
+            self.assertEqual(threading.get_ident(), main)
+            progress.append((i, total))
+
+        with patch.object(mdx, "_window", lambda data, f: f(data)):
+            result = mdx._extract(audio, lane(1), notify, gpu=lane(2))
+        expected = np.repeat([2, 1, 2, 2, 1, 2, 2], mdx._STEP)
+        np.testing.assert_array_equal(result, expected[:size])
+        self.assertEqual(progress, [(i, 7) for i in range(1, 8)])
+
+    def test_hybrid_failure_does_not_return_partial_or_reroute_to_cpu(self):
+        def fail(_):
+            raise mdx.KaraokeSeparationError("Vulkan failed")
+
+        with (
+            patch.object(mdx, "_window", lambda data, f: f(data)),
+            self.assertRaisesRegex(mdx.KaraokeSeparationError, "Vulkan failed"),
+        ):
+            mdx._extract(
+                np.zeros((2, mdx._STEP), dtype=np.float32),
+                lambda _: self.fail("unexpected CPU retry"),
+                None,
+                gpu=fail,
+            )
+        with self.assertRaisesRegex(mdx.KaraokeDependencyError, "KARAOKE_LYRICS_NCNN"):
+            lyrics_vulkan.load_predictor(Path("missing.param"))
+
+    def test_only_the_opt_in_image_loads_a_second_predictor(self):
+        stereo = np.ones((2, 4410), np.float32)
+        for path, threads in (("", 8), ("inst.ncnn.param", 8), ("inst.ncnn.param", 1)):
+            with (
+                self.subTest(path=path, threads=threads),
+                patch.dict("os.environ", {"KARAOKE_LYRICS_NCNN": path}),
+                patch.object(mdx, "_predictor") as cpu,
+                patch.object(lyrics_vulkan, "load_predictor") as gpu,
+                patch.object(mdx, "decode_stereo_f32", return_value=stereo),
+                patch.object(mdx, "_extract", return_value=stereo[0]) as extract,
+            ):
+                mdx.extract_for_recognition(Path("example"), threads=threads)
+                if path:
+                    gpu.assert_called_once_with(Path(path))
+                else:
+                    gpu.assert_not_called()
+                if threads == 1:
+                    cpu.assert_not_called()
+                    extract.assert_called_once_with(
+                        stereo, gpu.return_value, None, gpu=None
+                    )
+                else:
+                    cpu.assert_called_once_with(threads - int(bool(path)))
+                    extract.assert_called_once_with(
+                        stereo,
+                        cpu.return_value,
+                        None,
+                        gpu=gpu.return_value if path else None,
+                    )
 
     def test_no_vocals_do_not_let_the_accompaniment_back_in(self):
         music = np.ones(ASR_SR, dtype=np.float32)
