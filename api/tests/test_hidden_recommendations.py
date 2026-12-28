@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
-
 from support import file_engine, memory_engine, use_sessions
+
 from app.auth import create_token
 from app.db.models import FollowedArtist, HiddenRecommendation, Play, Playlist, User
 from app.main import app
@@ -256,6 +256,22 @@ class HomeFilterTests(HiddenApiTestCase):
         with patch.object(home, "_build_mixes", side_effect=AssertionError("rebuilt")):
             restored = self.client.get("/api/home/mixes", headers=self.alice_h)
         self.assertEqual([s["key"] for s in restored.json()], ["weekly", "chill"])
+
+    def test_artist_radio_accepts_a_genre_with_slash_and_filters_hidden(self) -> None:
+        self.hide("artist", "3")
+        with patch.object(deezer_discovery, "mood_tracks", return_value=POOL) as lookup:
+            answer = self.client.get("/api/home/mood/Pop%2FRock", headers=self.alice_h)
+        self.assertEqual(answer.status_code, 200)
+        lookup.assert_called_once_with(["Pop/Rock"], 40)
+        self.assertEqual(_ids(answer.json()), ["100", "200", "400"])
+
+    def test_invalid_radio_tag_never_reaches_the_provider(self) -> None:
+        with patch.object(deezer_discovery, "mood_tracks", return_value=[]) as lookup:
+            for tag in ("%20", "punk%00rock", "a" * 121, "%2E%2E"):
+                with self.subTest(tag=tag):
+                    answer = self.client.get("/api/home/mood/" + tag)
+                    self.assertEqual(answer.status_code, 422)
+        lookup.assert_not_called()
 
     def test_shared_mood_pool_is_filtered_for_a_and_untouched_for_b(self) -> None:
         shared = [dict(t) for t in POOL]  # stands in for the cross-user mood cache

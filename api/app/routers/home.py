@@ -8,14 +8,14 @@ blocking DB session with blocking network calls.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 import hashlib
 import logging
 import threading
-from typing import Callable, Generic, Literal, TypeVar
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from typing import Callable, Generic, Literal, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -23,13 +23,21 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, get_current_user_optional
-from ..db.models import FollowedArtist, Like, Play, Playlist, PlaylistTrack, StoredTrack, User
+from ..db.models import (
+    FollowedArtist,
+    Like,
+    Play,
+    Playlist,
+    PlaylistTrack,
+    StoredTrack,
+    User,
+)
 from ..db.session import get_db, release_connection
 from ..schemas.track import AlbumSummary, RadarTrack, Track, load_artists
-from ..services.catalog_snapshot import CatalogResult, CatalogSnapshots
-from ..services import deezer_client as dc
 from ..services import daypart_mix as dm
+from ..services import deezer_client as dc
 from ..services import deezer_discovery, radar_preload
+from ..services.catalog_snapshot import CatalogResult, CatalogSnapshots
 from ..services.discovery import DiscoveryError, run_jobs
 from ..services.hidden_recommendations import HiddenSets, filter_tracks, hidden_sets
 from ..services.lastfm_client import LastfmError
@@ -666,12 +674,15 @@ def _build_chart_collections() -> list[Shelf]:
     return shelves
 
 
-@router.get("/mood/{tag}", response_model=list[Track])
+@router.get("/mood/{tag:path}", response_model=list[Track])
 def mood(
     tag: str,
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    # Artist tags can include slashes, e.g. Pop/Rock.
+    if tag.strip() in {"", ".", ".."} or len(tag) > 120 or not tag.isprintable():
+        raise HTTPException(422, "Invalid radio tag")
     tags = _MOODS.get(tag, [tag])
     hidden = _hidden_for(db, user)
     release_connection(db)
