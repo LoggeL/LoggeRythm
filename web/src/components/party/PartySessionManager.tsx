@@ -235,7 +235,7 @@ export default function PartySessionManager() {
       handleIncomingState(existingOnOpen);
     }
 
-    const disposeStream = openPartyStream(code, handleIncomingState, {
+    const connect = () => openPartyStream(code, handleIncomingState, {
       onStatus: (status, err) => {
         if (!disposed && usePartyStore.getState().exitingCode !== code) {
           usePartyStore.getState().setStreamStatus(status, err ?? null);
@@ -248,10 +248,19 @@ export default function PartySessionManager() {
       },
     });
 
+    // A terminal EventSource error does not reconnect on its own. Replace
+    // only the transport, keeping playback ownership and revision guards.
+    let disposeStream = connect();
+    const stopRetries = usePartyStore.subscribe((next, prev) => {
+      if (next.code !== code || next.streamRetry === prev.streamRetry) return;
+      disposeStream();
+      disposeStream = connect();
+    });
     const safetyPoll = window.setInterval(fetchLatest, 20_000);
 
     return () => {
       disposed = true;
+      stopRetries();
       disposeStream();
       window.clearInterval(safetyPoll);
       releaseLocalPartyOwnership();

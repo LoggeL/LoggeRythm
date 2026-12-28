@@ -97,6 +97,15 @@ export default function GuestParty({ code }: { code: string }) {
           </div>
         </header>
 
+        {guest.streamError && (
+          <div className="error-panel mb-4 flex flex-wrap items-center justify-between gap-3">
+            <p role="alert" className="min-w-0">{guest.streamError}</p>
+            <button type="button" onClick={guest.retryStream} className="action-secondary min-h-9 px-4 text-xs">
+              Erneut verbinden
+            </button>
+          </div>
+        )}
+
         <p className="mb-8 flex items-start gap-3 border-l-2 border-border py-0.5 pl-4 text-sm leading-relaxed text-muted">
           <InfoCircleIcon width={18} height={18} className="mt-0.5 shrink-0 text-muted" />
           <span>

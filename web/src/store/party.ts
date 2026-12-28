@@ -48,6 +48,7 @@ export interface PartyStoreState {
 
   streamStatus: "idle" | PartyStreamStatus;
   streamError: string | null;
+  streamRetry: number;
 
   setActiveCode: (code: string | null) => void;
   applyPartyState: (party: PartyState) => void;
@@ -77,6 +78,7 @@ export interface PartyStoreState {
   cancelExit: (code: string) => void;
   completeExit: (code: string) => void;
   setStreamStatus: (status: "idle" | PartyStreamStatus, error?: string | null) => void;
+  retryStream: (code: string) => void;
   markEnded: (reason: string, endedCode?: string | null) => void;
   clearParty: () => void;
 }
@@ -109,6 +111,7 @@ const INITIAL = {
   listenLocally: true,
   streamStatus: "idle" as const,
   streamError: null as string | null,
+  streamRetry: 0,
 };
 
 export const usePartyStore = create<PartyStoreState>((set) => ({
@@ -124,7 +127,7 @@ export const usePartyStore = create<PartyStoreState>((set) => ({
             endedReason: null,
             exitingCode: null,
             lastExitedCode: null,
-            ...(s.code === code.toUpperCase() ? {} : { party: null, streamError: null, detached: false, listenLocally: true }),
+            ...(s.code === code.toUpperCase() ? {} : { party: null, streamError: null, streamStatus: "idle" as const, detached: false, listenLocally: true }),
           }
         : { ...INITIAL },
     ),
@@ -200,6 +203,11 @@ export const usePartyStore = create<PartyStoreState>((set) => ({
     }),
 
   setStreamStatus: (streamStatus, streamError = null) => set({ streamStatus, streamError }),
+  retryStream: (code) => set((s) =>
+    s.code === code.toUpperCase() && !s.exitingCode && s.streamStatus === "error"
+      ? { streamRetry: s.streamRetry + 1 }
+      : s,
+  ),
 
   markEnded: (reason, endedCode) =>
     set((s) => ({

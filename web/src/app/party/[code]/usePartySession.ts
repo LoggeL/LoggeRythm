@@ -56,6 +56,7 @@ export function usePartySession(code: string) {
   const setListenLocally = usePartyStore((s) => s.setListenLocally);
   const detached = usePartyStore((s) => s.detached);
   const setDetached = usePartyStore((s) => s.setDetached);
+  const retryStream = usePartyStore((s) => s.retryStream);
   const isHost = Boolean(party?.is_host);
   const guestsCanControl = Boolean(party?.guests_can_control);
 
@@ -107,6 +108,7 @@ export function usePartySession(code: string) {
     setReloading(true);
     try {
       await refetch({ throwOnError: true });
+      retryStream(code);
     } catch (cause) {
       toast.error(partyFailureMessage(LOAD_FAILED, cause));
     } finally {

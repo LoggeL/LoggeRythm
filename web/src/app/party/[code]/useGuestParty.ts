@@ -55,6 +55,8 @@ export function useGuestParty(code: string) {
   const [leaving, setLeaving] = useState(false);
   const [cachedIds, setCachedIds] = useState<Set<string>>(() => new Set());
   const [cacheError, setCacheError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamRetry, setStreamRetry] = useState(0);
   const busy = useRef(false);
 
   useEffect(() => {
@@ -140,12 +142,16 @@ export function useGuestParty(code: string) {
         });
       }
       setPhase({ kind: "joined", party, receivedAt: Date.now() });
+    }, {
+      onStatus: (status, message) => {
+        if (!cancelled) setStreamError(status === "error" ? message : null);
+      },
     });
     return () => {
       cancelled = true;
       dispose();
     };
-  }, [code, joined]);
+  }, [code, joined, streamRetry]);
 
   const join = async (nickname: string) => {
     setJoining(true);
@@ -201,6 +207,8 @@ export function useGuestParty(code: string) {
     phase,
     cachedIds,
     cacheError,
+    streamError,
+    retryStream: () => setStreamRetry((attempt) => attempt + 1),
     retryCache: loadPartyCachedTracks,
     reload,
     join,
