@@ -21,10 +21,14 @@ describe('Wave 2 API decoders', () => {
   it('distinguishes a lyrics job from an empty result and rejects invalid timers', () => {
     const empty = { source: null, synced: false, ai_generated: false, lines: null };
     for (const transcription of [{ state: 'queued', position: 2 },
+      { state: 'processing', stage: 'separating', stage_percent: 73 },
       { state: 'processing', stage: 'transcribing' }, { state: 'failed', message: 'Test' }]) {
       expect(decodeLyricsResponse({ ...empty, transcription })).toEqual({ ...empty, transcription });
     }
     for (const transcription of [{ state: 'queued', position: 0 },
+      { state: 'processing', stage: 'separating', stage_percent: 101 },
+      { state: 'processing', stage: 'preparing', stage_percent: 55 },
+      { state: 'processing', stage: 'separating', stage_percent: -1 },
       { state: 'processing', stage: 'unknown' }, { state: 'failed', message: ' ' }]) {
       expect(() => decodeLyricsResponse({ ...empty, transcription })).toThrow(/transcription/);
     }

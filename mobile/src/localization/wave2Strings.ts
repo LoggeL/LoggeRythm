@@ -65,6 +65,7 @@ export interface Wave2Strings {
     queued: (position: number) => string;
     preparing: string;
     separating: string;
+    separated: (percent: number) => string;
     transcribing: string;
     wordsFailed: string;
   };
@@ -330,6 +331,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       queued: (position) => `Warteschlange · Platz ${position}`,
       preparing: 'Aufnahme wird vorbereitet…',
       separating: 'Gesang wird isoliert…',
+      separated: (percent) => `Gesang wird isoliert · ${percent} %`,
       transcribing: 'Gesang wird erkannt…',
       wordsFailed: 'Der Text läuft nur zeilenweise mit, die Wortzeiten sind fehlgeschlagen.',
     },
@@ -610,6 +612,7 @@ const catalogs: Readonly<Record<AppLocale, Wave2Strings>> = {
       queued: (position) => `Queue · Position ${position}`,
       preparing: 'Preparing audio…',
       separating: 'Isolating vocals…',
+      separated: (percent) => `Isolating vocals · ${percent}%`,
       transcribing: 'Recognizing vocals…',
       wordsFailed: 'The text follows line by line only, timing the words failed.',
     },

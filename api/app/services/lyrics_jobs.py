@@ -49,8 +49,22 @@ def configured() -> bool:
 class Job:
     future: Future[dict] = field(init=False)
     stage: str = "queued"
+    separation_percent: int | None = None
     stopped: threading.Event = field(default_factory=threading.Event)
     process: subprocess.Popen[str] | None = None
+
+    def report_progress(self, event: dict) -> None:
+        stage = event["stage"]
+        if stage == "separating":
+            # Only the separator counts actual completed chunks. The ASR
+            # worker's stage weights are estimates for the karaoke view.
+            value = event["stage_progress"]
+            if type(value) not in (int, float) or not 0 <= value <= 1:
+                raise ValueError(f"Invalid separator progress: {value!r}")
+            self.separation_percent = int(round(100 * value))
+        elif stage != "transcribing":
+            raise ValueError(f"Unexpected lyrics worker stage: {stage!r}")
+        self.stage = stage
 
     def stop(self) -> None:
         self.stopped.set()
@@ -128,15 +142,19 @@ class RecognitionQueue:
 
     def status(self, key: Hashable, job: Job) -> dict:
         with self._lock:
-            if job.stage == "queued" and self._active.get(key) is job:
+            stage = job.stage
+            if stage == "queued" and self._active.get(key) is job:
                 return {
                     "state": "queued",
                     "position": list(self._active).index(key) + 1,
                 }
-            return {
+            status: dict = {
                 "state": "processing",
-                "stage": "preparing" if job.stage == "queued" else job.stage,
+                "stage": "preparing" if stage == "queued" else stage,
             }
+            if stage == "separating" and job.separation_percent is not None:
+                status["stage_percent"] = job.separation_percent
+            return status
 
     def shutdown(self) -> None:
         with self._lock:
@@ -237,11 +255,7 @@ def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[
                 for line in proc.stdout:
                     event = json.loads(line)
                     if event["event"] == "progress":
-                        if event["stage"] not in {"separating", "transcribing"}:
-                            raise ValueError(
-                                f"Unexpected lyrics worker stage: {event['stage']!r}"
-                            )
-                        job.stage = event["stage"]
+                        job.report_progress(event)
                 code = proc.wait()
             finally:
                 timer.cancel()

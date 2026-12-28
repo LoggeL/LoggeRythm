@@ -152,6 +152,10 @@ describe('LyricsPanel word timing', () => {
     const waiting = poster();
     expect(byTestId(waiting, 'poster-line').props.words).toMatchObject([{ text: 'Signal' }]);
     expect(textContent(byTestId(waiting, 'poster-note'))).toContain(wave2Strings.lyrics.transcribing);
+    mocks.queries.set('words', query({
+      ...timed, transcription: { state: 'processing', stage: 'separating', stage_percent: 47 },
+    }));
+    expect(textContent(byTestId(poster(), 'poster-note'))).toContain(wave2Strings.lyrics.separated(47));
     const failed = query({ ...timed, transcription: { state: 'failed', message: 'Test' } });
     mocks.queries.set('words', failed);
     const view = poster();

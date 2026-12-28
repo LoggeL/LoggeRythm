@@ -283,6 +283,29 @@ class RecognitionTests(unittest.TestCase):
         with patch.object(service, "track_dir", return_value=base):
             self.assertIsNone(service.vocal_stem_path("1"))
 
+    def test_only_completed_separation_chunks_are_exposed_as_percentages(self):
+        job = jobs.Job()
+        queue = jobs.RecognitionQueue()
+        progress = {"stage": "separating", "stage_progress": 0.4286}
+        job.report_progress(progress)
+        self.assertEqual(
+            queue.status("x", job),
+            {
+                "state": "processing",
+                "stage": "separating",
+                "stage_percent": 43,
+            },
+        )
+        job.report_progress({"stage": "transcribing", "stage_progress": 0.35})
+        self.assertEqual(
+            queue.status("x", job), {"state": "processing", "stage": "transcribing"}
+        )
+        for value in (float("nan"), -1, 1.1, True, "0.5"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                job.report_progress({**progress, "stage_progress": value})
+        with self.assertRaises(ValueError):
+            job.report_progress({"stage": "unknown"})
+
     def test_reuses_prepared_vocals_and_keeps_credentials_out_of_the_worker(self):
         job = jobs.Job()
         process = MagicMock()

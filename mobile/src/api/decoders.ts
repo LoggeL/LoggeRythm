@@ -1099,6 +1099,11 @@ export function decodeLyricsResponse(value: unknown): LyricsResponse {
     } else if (state === 'processing') {
       const stage = literal(job.stage, `${path}.stage`, ['preparing', 'separating', 'transcribing']);
       result.transcription = { state, stage };
+      if (job.stage_percent !== undefined) {
+        const percent = nonNegativeInteger(job.stage_percent, `${path}.stage_percent`);
+        if (percent > 100 || stage !== 'separating') throw new Error(`${path}.stage_percent is invalid`);
+        result.transcription.stage_percent = percent;
+      }
     } else {
       const message = string(job.message, `${path}.message`).trim();
       if (!message) throw new Error(`${path}.message cannot be blank`);

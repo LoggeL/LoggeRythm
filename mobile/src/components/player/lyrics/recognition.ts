@@ -9,10 +9,13 @@ export function recognitionState(
 ): { recognition: string | null; taskError: unknown } {
   const job: LyricsResponse['transcription'] = task.data?.transcription;
   const taskError = task.error ?? (!task.isFetching && job?.state === 'failed' ? new Error(job.message) : null);
-  const recognition = taskError || task.fetchStatus === 'paused' || offline
-    ? null
-    : job?.state === 'queued'
-      ? wave2Strings.lyrics.queued(job.position)
-      : job?.state === 'processing' ? wave2Strings.lyrics[job.stage] : null;
+  const recognition = (() => {
+    if (taskError || task.fetchStatus === 'paused' || offline) return null;
+    if (job?.state === 'queued') return wave2Strings.lyrics.queued(job.position);
+    if (job?.state !== 'processing') return null;
+    return job.stage === 'separating' && job.stage_percent !== undefined
+      ? wave2Strings.lyrics.separated(job.stage_percent)
+      : wave2Strings.lyrics[job.stage];
+  })();
   return { recognition, taskError };
 }

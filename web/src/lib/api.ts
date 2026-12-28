@@ -672,7 +672,9 @@ export const api = {
     const job = data.transcription;
     if (job !== undefined && !(
       (job?.state === "queued" && Number.isInteger(job.position) && job.position > 0) ||
-      (job?.state === "processing" && ["preparing", "separating", "transcribing"].includes(job.stage)) ||
+      (job?.state === "processing" && ["preparing", "separating", "transcribing"].includes(job.stage)
+        && (job.stage_percent === undefined || (job.stage === "separating"
+          && Number.isInteger(job.stage_percent) && job.stage_percent >= 0 && job.stage_percent <= 100))) ||
       (job?.state === "failed" && typeof job.message === "string" && job.message.trim())
     )) {
       throw new ApiError(200, "Der Status der Gesangserkennung ist ungültig.", data);

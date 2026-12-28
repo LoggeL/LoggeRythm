@@ -37,6 +37,10 @@ on explicit retry. A cold response can have `lines: null` while queued.
 Older clients can still wait for a cold result. Do not persist a pending
 response as an offline transcript.
 
+During `separating`, `stage_percent` is the rounded fraction of completed
+audio chunks, from 0 to 100. It applies to separation alone. Recognition
+reports its stage without guessing how many seconds remain.
+
 Each API process admits up to eight jobs, runs one worker at a time and
 shares a job for the same database and track. The worker also takes the
 shared compute gate. Failures are remembered for five minutes unless retried.
@@ -76,7 +80,9 @@ clock. It cuts near low-energy frames around 24 seconds, caps windows at
 28 seconds and processes up to eight together. A truncated or invalid
 window of at least four seconds is split in two. A damaged half of at
 least eight seconds can be split again. Valid siblings and intentional
-repetitions stay intact. If repair fails, the previous text is preserved.
+repetitions stay intact. A run of 32 identical consecutive tokens triggers
+the same check even with plausible timestamps. If repair fails, the
+previous text is preserved.
 
 The optional x86 encoder kernel reuses each block of 16 output channels
 across eight frames, quantizes activations once, corrects the unsigned

@@ -27,7 +27,11 @@ function jobLabel(job: VocalJob): string | null {
   switch (job?.state) {
     case "queued": return `Warteschlange · Platz ${job.position}`;
     case "processing":
-      if (job.stage === "separating") return "Gesang wird isoliert…";
+      if (job.stage === "separating") {
+        return job.stage_percent === undefined
+          ? "Gesang wird isoliert…"
+          : `Gesang wird isoliert · ${job.stage_percent} %`;
+      }
       if (job.stage === "transcribing") return "Gesang wird erkannt…";
       return "Aufnahme wird vorbereitet…";
     default: return null;

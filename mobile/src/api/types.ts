@@ -740,7 +740,7 @@ export interface LyricsResponse {
   ai_generated: boolean;
   transcription?:
     | { state: 'queued'; position: number }
-    | { state: 'processing'; stage: 'preparing' | 'separating' | 'transcribing' }
+    | { state: 'processing'; stage: 'preparing' | 'separating' | 'transcribing'; stage_percent?: number }
     | { state: 'failed'; message: string };
   /** Present once provider lyrics were checked against a transcription. */
   word_alignment?: LyricsWordAlignment;

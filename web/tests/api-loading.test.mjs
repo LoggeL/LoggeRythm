@@ -84,7 +84,7 @@ test("admin ARL is sent only in the same-origin PUT body and a redirect cannot f
 test("the lyrics client distinguishes opening, polling and retrying an unchanged track", async (t) => {
   const pending = { lines: null, synced: false, transcription: { state: "queued", position: 2 } };
   const old = { lines: [{ t: 1, text: "Text" }], synced: true, source: "groq-word-v4", ai_generated: true };
-  const payloads = [pending, { ...old, transcription: { state: "processing", stage: "transcribing" } },
+  const payloads = [pending, { ...old, transcription: { state: "processing", stage: "separating", stage_percent: 36 } },
     { ...old, transcription: { state: "failed", message: "Bitte erneut versuchen." } }];
   const seen = [];
   t.mock.method(globalThis, "fetch", async (_url, init) => {
@@ -104,6 +104,9 @@ test("unknown job states and malformed word times do not enter the lyric cache",
   let body;
   t.mock.method(globalThis, "fetch", async () => Response.json(body));
   for (const transcription of [{ state: "processing", stage: "done" }, { state: "failed", message: " " },
+    { state: "processing", stage: "separating", stage_percent: 101 },
+    { state: "processing", stage: "separating", stage_percent: 0.1 },
+    { state: "processing", stage: "preparing", stage_percent: 40 },
     { state: "queued", position: 0 }, { state: "unknown" }, null]) {
     body = { lines: null, synced: false, transcription };
     await assert.rejects(api.lyrics("A", "B", "1", "ai"), /Status/);

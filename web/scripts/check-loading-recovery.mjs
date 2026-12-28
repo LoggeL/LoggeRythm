@@ -311,7 +311,7 @@ async function checkVocalUpgrade(context, page, player) {
     const headers = route.request().headers();
     calls.push([headers.prefer, headers["x-lyrics-action"]]);
     const transcription = phase === "pending"
-      ? { state: "processing", stage: "transcribing" }
+      ? { state: "processing", stage: "separating", stage_percent: 47 }
       : phase === "error" ? { state: "failed", message: "Die Aufnahme fehlt." } : undefined;
     return route.fulfill({ json: {
       synced: true, source: transcription ? "groq-word-v4" : "karaoke-cohere2-q8-v1-vocal",
@@ -323,9 +323,9 @@ async function checkVocalUpgrade(context, page, player) {
   await button.click();
   const old = dock.getByText("Bisherige Fassung", { exact: true });
   await old.waitFor();
-  await dock.getByText(/Gesang wird erkannt/).waitFor();
+  await dock.getByText(/Gesang wird isoliert · 47 %/).waitFor();
   await context.setOffline(true);
-  await dock.getByText(/Gesang wird erkannt/).waitFor({ state: "hidden" });
+  await dock.getByText(/Gesang wird isoliert · 47 %/).waitFor({ state: "hidden" });
   assert.ok(await old.isVisible());
   assert.deepEqual(calls, [["respond-async", undefined]]);
   phase = "error";

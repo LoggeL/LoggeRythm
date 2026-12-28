@@ -335,7 +335,7 @@ export interface LyricsResponse {
   /** Existing lines remain usable until the worker has committed a replacement. */
   transcription?:
     | { state: "queued"; position: number }
-    | { state: "processing"; stage: "preparing" | "separating" | "transcribing" }
+    | { state: "processing"; stage: "preparing" | "separating" | "transcribing"; stage_percent?: number }
     | { state: "failed"; message: string };
   /** Set once provider lines were checked against a transcription for word times. */
   word_alignment?: { aligned_lines: number; text_lines: number };
