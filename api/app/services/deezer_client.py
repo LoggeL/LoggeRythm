@@ -27,6 +27,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.exceptions import ReadTimeoutError
 
 from ..config import DEEZER_ARL, DEEZER_PUBLIC_API, DEEZER_QUALITY
+from ..identifiers import is_deezer_id
 from . import deezer, deezer_settings
 from .deezer_rate_limit import (
     DeezerClientError,
@@ -37,7 +38,7 @@ from .deezer_rate_limit import (
 )
 from .loudness import gain_db_for_lufs
 from .singleflight_cache import SingleFlightTtlCache
-from .track_identity import dedupe_tracks, normalize_isrc
+from .track_identity import dedupe_tracks, fold_text, normalize_isrc
 
 if TYPE_CHECKING:
     from ..schemas.track import Track
@@ -869,11 +870,40 @@ def album_record_type(album_id: str) -> str:
     return _album_record_type_flights.get(aid, load)
 
 
-_CDN_COVER = re.compile(r"https://(?:[a-z0-9-]+\.)+dzcdn\.net/images/cover/[a-zA-Z0-9]+/[a-zA-Z0-9._-]+")
+_CDN_COVER = re.compile(r"https://(?:[a-z0-9-]+\.)+dzcdn\.net/images/cover/([a-zA-Z0-9]+)/[a-zA-Z0-9._-]+")
+_COVER_FIELDS = ("cover_big", "cover_medium", "cover_xl", "cover_small")
+# The first CDN key redirects to the second. Both denote the same generic
+# grey disc, even though the final response is a perfectly valid JPEG.
+PLACEHOLDER_ART_IDS = frozenset({
+    "d167d9a9b2f3f49ed72878a00530415b",
+    "d41d8cd98f00b204e9800998ecf8427e",
+})
+
+
+class PlaceholderCover(DeezerClientError):
+    """The album has no artwork. A recording may have another edition."""
+
+    def __init__(self, album_id: str, track: dict | None) -> None:
+        super().__init__(f"Deezer album {album_id} only has placeholder artwork")
+        self.track = track
+
+
+def is_placeholder_cover(address: object) -> bool:
+    match = _CDN_COVER.fullmatch(address) if isinstance(address, str) else None
+    return match is not None and match.group(1).lower() in PLACEHOLDER_ART_IDS
 
 
 def is_cdn_cover(address: object) -> TypeGuard[str]:
-    return isinstance(address, str) and _CDN_COVER.fullmatch(address) is not None
+    match = _CDN_COVER.fullmatch(address) if isinstance(address, str) else None
+    return match is not None and match.group(1).lower() not in PLACEHOLDER_ART_IDS
+
+
+def _direct_artwork(album: dict) -> str | None:
+    for field in _COVER_FIELDS:
+        cover = album.get(field)
+        if is_cdn_cover(cover):
+            return cover
+    return None
 
 
 def album_cover(album_id: str, *, track_id: str | None = None) -> str:
@@ -885,6 +915,7 @@ def album_cover(album_id: str, *, track_id: str | None = None) -> str:
     aid = str(album_id).strip()
 
     def load() -> str:
+        track = None
         try:
             detail = _public_get(f"/album/{aid}")
         except TrackUnavailable as missing:
@@ -904,13 +935,65 @@ def album_cover(album_id: str, *, track_id: str | None = None) -> str:
             raise _rewrap_deezer_error(e, f"Could not load the cover of album {aid}") from e
         if "id" in detail and str(detail["id"]) != aid:
             raise DeezerClientError(f"Deezer returned the wrong album for cover {aid}")
-        for field in ("cover_big", "cover_medium", "cover_xl", "cover_small"):
-            cover = detail.get(field)
-            if is_cdn_cover(cover):
-                return cover
+        cover = _direct_artwork(detail)
+        if cover is not None:
+            return cover
+        if any(is_placeholder_cover(detail.get(field)) for field in _COVER_FIELDS):
+            raise PlaceholderCover(aid, track)
         raise DeezerClientError(f"Deezer album {aid} has no CDN cover address")
 
     return _album_cover_flights.get(aid, load)
+
+
+def recording_cover(album_id: str, track_id: str, *, known_track: dict | None = None) -> str:
+    """Artwork for this recording only, never the entire compilation.
+
+    Only called after a confirmed placeholder. Match public catalog records
+    by full ISRC, main artist ID and base title. Prefer the same album name,
+    otherwise keep the catalog's order among verified editions.
+    """
+    if not is_deezer_id(track_id):
+        raise DeezerClientError("Recording artwork requires a numeric track ID")
+
+    def load() -> str:
+        source = known_track
+        if source is None or str(source.get("id")) != track_id:
+            source = _validated_track_detail(track_id, context=f"Artwork for track {track_id}")
+        album, artist = source.get("album"), source.get("artist")
+        if not isinstance(album, dict) or str(album.get("id")) != album_id:
+            raise TrackUnavailable(f"Track {track_id} does not confirm album {album_id}")
+        original = _direct_artwork(album)
+        if original is not None:
+            return original
+        isrc = normalize_isrc(source.get("isrc"))
+        title = source.get("title_short") or source.get("title")
+        if (
+            re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", isrc) is None
+            or not isinstance(artist, dict) or not is_deezer_id(str(artist.get("id")))
+            or not fold_text(artist.get("name")) or not fold_text(title)
+        ):
+            raise TrackUnavailable(f"Track {track_id} lacks a complete ISRC, artist or title")
+        query = quote_plus(f"{artist['name']} {title}")
+        results = _catalog_items(_public_get(f"/search?q={query}&limit=25"), "artwork search")
+        matches: list[tuple[bool, str]] = []
+        for item in results:
+            release, performer = item.get("album"), item.get("artist")
+            if (
+                normalize_isrc(item.get("isrc")) != isrc
+                or not isinstance(performer, dict) or str(performer.get("id")) != str(artist["id"])
+                or fold_text(item.get("title_short") or item.get("title")) != fold_text(title)
+                or not isinstance(release, dict) or not is_deezer_id(str(release.get("id")))
+            ):
+                continue
+            artwork = _direct_artwork(release)
+            if artwork is not None:
+                same_album = fold_text(release.get("title")) == fold_text(album.get("title"))
+                matches.append((same_album, artwork))
+        if not matches:
+            raise TrackUnavailable(f"No verified artwork for recording {track_id} on album {album_id}")
+        return max(matches, key=lambda match: match[0])[1]
+
+    return _album_cover_flights.get(f"recording:{album_id}:{track_id}", load)
 
 
 def _peek_album_record_type(album_id: str) -> str:

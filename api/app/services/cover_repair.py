@@ -1,4 +1,4 @@
-"""Store direct CDN addresses where a cover is missing or only redirects.
+"""Store direct CDN addresses for missing, generic and redirecting covers.
 
 ``https://api.deezer.com/album/{id}/image`` answers with a redirect to the CDN
 file. The Android app disables HTTP redirects for its whole process
@@ -69,10 +69,24 @@ def album_needing_cover(cover: str | None, album_id: str | int | None) -> str | 
     ``None`` when the track already has a loadable cover, or names no Deezer
     album one could be looked up for.
     """
-    if not cover:
+    if not cover or deezer_client.is_placeholder_cover(cover):
         return _deezer_album_id(album_id)
     redirect = _REDIRECT_COVER.fullmatch(cover)
     return redirect.group(1) if redirect else None
+
+
+def _missing_play_cover(db: Session, album_id: str | None = None):
+    """Narrow via SQL, then match the entire URL before replacing a stored image."""
+    candidates = select(Play.cover_url).where(or_(*(
+        Play.cover_url.like(f"https://%.dzcdn.net/images/cover/{marker}/%")
+        for marker in deezer_client.PLACEHOLDER_ART_IDS
+    )))
+    if album_id is not None:
+        candidates = candidates.where(Play.album_id == album_id)
+    placeholders = [
+        url for url in db.scalars(candidates.distinct()) if deezer_client.is_placeholder_cover(url)
+    ]
+    return or_(_COVERLESS_PLAY, Play.cover_url.in_(placeholders))
 
 
 def pending_albums(bind: Engine) -> list[str]:
@@ -90,7 +104,7 @@ def pending_albums(bind: Engine) -> list[str]:
                 if album:
                     albums.add(album)
         for album_id in db.scalars(
-            select(Play.album_id).where(_COVERLESS_PLAY).distinct()
+            select(Play.album_id).where(_missing_play_cover(db)).distinct()
         ):
             album = _deezer_album_id(album_id)
             if album is not None:
@@ -109,6 +123,13 @@ def _redirects(db: Session, model, album_id: str) -> list[str]:
     return [address for address in candidates if _REDIRECT_COVER.fullmatch(address)]
 
 
+def _pending_plays(db: Session, album_id: str):
+    return (
+        Play.album_id == album_id,
+        or_(_missing_play_cover(db, album_id), Play.cover_url.in_(_redirects(db, Play, album_id))),
+    )
+
+
 def _reuse_play_cover(bind: Engine, album_id: str) -> int:
     """Use unambiguous server metadata for an exact album ID and title.
 
@@ -117,11 +138,7 @@ def _reuse_play_cover(bind: Engine, album_id: str) -> int:
     the source of artwork for somebody else's history.
     """
     with Session(bind) as db, db.begin():
-        target = (
-            Play.album_id == album_id,
-            Play.album != "",
-            or_(_COVERLESS_PLAY, Play.cover_url.in_(_redirects(db, Play, album_id))),
-        )
+        target = (*_pending_plays(db, album_id), Play.album != "")
         stored = (
             select(Play.album, StoredTrack.cover_url)
             .join(StoredTrack, StoredTrack.deezer_id == Play.deezer_id)
@@ -159,7 +176,7 @@ def _store_cover(bind: Engine, album_id: str, cover: str) -> int:
             ).rowcount
         changed += db.execute(
             update(Play)
-            .where(Play.album_id == album_id, _COVERLESS_PLAY)
+            .where(Play.album_id == album_id, _missing_play_cover(db, album_id))
             .values(cover_url=cover)
         ).rowcount
     return changed
@@ -169,13 +186,44 @@ def _play_track_id(bind: Engine, album_id: str) -> str | None:
     with Session(bind) as db:
         track_id = db.scalar(
             select(Play.deezer_id)
-            .where(Play.album_id == album_id)
+            .where(*_pending_plays(db, album_id))
             .order_by(Play.id.desc())
             .limit(1)
         )
     if track_id and len(track_id) <= 32 and track_id.isascii() and track_id.isdecimal():
         return track_id
     return None
+
+
+def _repair_recordings(
+    bind: Engine, album_id: str, placeholder: deezer_client.PlaceholderCover,
+    failures: list[str], stop: threading.Event | None,
+) -> int:
+    """One compilation can have a different replacement for each recording."""
+    with Session(bind) as db:
+        ids = db.scalars(select(Play.deezer_id).where(*_pending_plays(db, album_id)).distinct()).all()
+    if not ids:
+        failures.append(f"album {album_id}: {placeholder} and no play to verify")
+    track_errors: list[str] = []
+    changed = 0
+    for track_id in ids:
+        if stop is not None and stop.is_set():
+            break
+        try:
+            cover = deezer_client.recording_cover(album_id, track_id, known_track=placeholder.track)
+        except deezer_client.DeezerClientError as exc:
+            track_errors.append(f"track {track_id}: {type(exc).__name__}: {exc}")
+            continue
+        # Never copy a different edition's artwork to another track or change
+        # the release metadata. Re-check the target after external requests.
+        with Session(bind) as db, db.begin():
+            changed += db.execute(
+                update(Play).where(*_pending_plays(db, album_id), Play.deezer_id == track_id)
+                .values(cover_url=cover)
+            ).rowcount
+    if track_errors:
+        failures.append(f"album {album_id}: " + "; ".join(track_errors))
+    return changed
 
 
 def repair_covers(
@@ -203,6 +251,9 @@ def repair_covers(
             break
         try:
             cover = deezer_client.album_cover(album_id, track_id=_play_track_id(bind, album_id))
+        except deezer_client.PlaceholderCover as exc:
+            changed += _repair_recordings(bind, album_id, exc, failures, stop)
+            continue
         except deezer_client.DeezerClientError as exc:
             failures.append(f"album {album_id}: {type(exc).__name__}: {exc}")
             continue

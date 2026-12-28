@@ -16,6 +16,15 @@ from app.services import cover_repair, deezer_client
 _REDIRECT = "https://api.deezer.com/album/302127/image?size=big"
 _CDN = "https://cdn-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"
 _KEPT = "https://cdn.example.test/kept.jpg"
+_PLACEHOLDER = _CDN.replace("abc", "d167d9a9b2f3f49ed72878a00530415b")
+_EMPTY_ART = _CDN.replace("abc", "d41d8cd98f00b204e9800998ecf8427e")
+
+
+def recording(track_id, *, album_id=302127, isrc="DEABC1234567", artist=123, title="Example",
+              image=_PLACEHOLDER, album="Original"):
+    return {"id": track_id, "isrc": isrc, "artist": {"id": artist, "name": "Demo"},
+            "title": title, "title_short": title,
+            "album": {"id": album_id, "title": album, "cover_big": image}}
 
 
 class CoverRepairTests(unittest.TestCase):
@@ -215,6 +224,107 @@ class CoverRepairTests(unittest.TestCase):
             self.assertEqual(cover_repair.repair_covers(self.engine, ["302127"]), 1)
             self.assertEqual([call.args[0] for call in lookup.call_args_list], ["/album/302127", "/track/1"])
         self.assertEqual(self._covers(row), [_CDN])
+
+    def test_generic_cdn_placeholders_are_pending_but_custom_images_are_untouched(self):
+        broken = self._play("302127", _PLACEHOLDER)
+        blank = self._play("302127", _EMPTY_ART)
+        custom = self._play("302127", _PLACEHOLDER + "?private=true")
+        for value in (_PLACEHOLDER, _EMPTY_ART):
+            self.assertFalse(deezer_client.is_cdn_cover(value))
+            self.assertEqual(cover_repair.album_needing_cover(value, "302127"), "302127")
+        self.assertEqual(cover_repair.pending_albums(self.engine), ["302127"])
+        with patch.object(deezer_client, "_public_get", return_value={"cover_big": _CDN}):
+            self.assertEqual(cover_repair.repair_covers(self.engine, ["302127"]), 2)
+        self.assertEqual(self._covers(broken, blank, custom), [_CDN, _CDN, _PLACEHOLDER + "?private=true"])
+        self.assertEqual(cover_repair.pending_albums(self.engine), [])
+
+    def test_other_edition_art_is_scoped_to_the_verified_recording(self):
+        first = self._play("302127", _PLACEHOLDER)
+        second = self._play("302127", _PLACEHOLDER)
+        second.deezer_id = "2"
+        second.album = "Stored album"
+        second.title = "Original spelling"
+        self.db.commit()
+        other = _CDN.replace("abc", "other")
+        unrelated = self._play("302127", _KEPT)
+        second_source = recording(2, title="Song Two", isrc="DEABC1212345")
+
+        def lookup(path):
+            if path == "/album/302127":
+                raise deezer_client.TrackUnavailable("withdrawn")
+            if path == "/track/1":
+                return recording(1)
+            if path == "/track/2":
+                return second_source
+            if path.startswith("/search?q="):
+                return {"data": [
+                    recording(11, album_id=5, image=other, isrc="USXYZ1200000"),
+                    recording(12, album_id=5, image=other, artist=909),
+                    recording(13, album_id=5, image=other, title="Different"),
+                    recording(14, album_id=5, image=_EMPTY_ART),
+                    recording(15, album_id=5, image=_CDN, album="Other edition"),
+                    recording(16, album_id=6, image=other, album="Different release",
+                              title="Song Two", isrc="DEABC1212345"),
+                ]}
+            self.fail(f"unexpected catalog request {path}")
+
+        with patch.object(deezer_client, "_public_get", side_effect=lookup):
+            self.assertEqual(cover_repair.repair_covers(self.engine, ["302127"]), 2)
+        self.assertEqual(self._covers(first, second, unrelated), [_CDN, other, _KEPT])
+        self.assertEqual((second.deezer_id, second.album_id, second.album, second.title),
+                         ("2", "302127", "Stored album", "Original spelling"))
+        self.assertEqual(cover_repair.pending_albums(self.engine), [])
+
+    def test_missing_or_unconfirmed_recording_never_borrows_a_cover(self):
+        row = self._play("302127", _PLACEHOLDER)
+        for code in ("", "bad", "DEABC1234567"):
+            with self.subTest(isrc=code), patch.object(deezer_client, "_public_get", side_effect=[
+                {"id": 302127, "cover_big": _PLACEHOLDER},
+                recording(1, isrc=code),
+                {"data": [recording(3, isrc="DEABC1200000", album_id=44, image=_CDN)]},
+            ]) as lookup:
+                with self.assertRaises(cover_repair.CoverRepairError):
+                    cover_repair.repair_covers(self.engine, ["302127"])
+                self.assertEqual(lookup.call_count, 3 if len(code) == 12 else 2)
+                self.assertEqual(self._covers(row), [_PLACEHOLDER])
+
+    def test_artwork_prefers_same_album_and_never_uses_another_recordings_cache(self):
+        primary = recording(1)
+        first = recording(11, album_id=91, image=_CDN, album="Compilation")
+        exact = recording(12, album_id=92, image=_CDN.replace("abc", "preferred"))
+        with patch.object(deezer_client, "_public_get", side_effect=[
+            primary, {"data": [first, exact]}, recording(2, album_id=54321),
+        ]) as lookup:
+            cover = deezer_client.recording_cover("302127", "1")
+            self.assertEqual(cover, exact["album"]["cover_big"])
+            self.assertEqual(deezer_client.recording_cover("302127", "1"), cover)
+            with self.assertRaisesRegex(deezer_client.TrackUnavailable, "does not confirm"):
+                deezer_client.recording_cover("302127", "2")
+            self.assertEqual(lookup.call_count, 3)
+
+    def test_track_repair_rechecks_after_provider_call_and_reports_every_miss(self):
+        rows = [self._play("302127", _PLACEHOLDER) for _ in range(3)]
+        for i, row in enumerate(rows, 1):
+            row.deezer_id = str(i)
+        self.db.commit()
+
+        def find(_aid, tid, **kwargs):
+            if tid == "1":
+                rows[0].cover_url = _KEPT
+                self.db.commit()
+                return _CDN
+            raise deezer_client.TrackUnavailable(f"Missing track {tid}")
+
+        with (
+            patch.object(deezer_client, "_public_get", return_value={"cover_big": _PLACEHOLDER}),
+            patch.object(deezer_client, "recording_cover", side_effect=find),
+            self.assertRaises(cover_repair.CoverRepairError) as raised,
+        ):
+            cover_repair.repair_covers(self.engine, ["302127"])
+        self.assertIn("1 of 1 albums", str(raised.exception))
+        for tid in ("2", "3"):
+            self.assertIn(f"Missing track {tid}", str(raised.exception))
+        self.assertEqual(self._covers(*rows), [_KEPT, _PLACEHOLDER, _PLACEHOLDER])
 
     def test_wrong_track_or_album_and_upstream_errors_never_change_a_cover(self):
         row = self._play("302127", _REDIRECT)
