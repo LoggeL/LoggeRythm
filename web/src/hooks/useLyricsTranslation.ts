@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { LyricsData } from "@/hooks/useLyrics";
 import type { LyricsLine, LyricsTranslationResponse } from "@/types";
@@ -67,6 +68,12 @@ export function useLyricsTranslation(
   const retry = () => {
     void query.refetch();
   };
+  const lines = lyrics.lines;
+  const payload = enabled && available ? query.data : undefined;
+  const translations = useMemo(
+    () => payload && !payload.already_in_target ? alignLyricsTranslation(lines, payload) : null,
+    [lines, payload],
+  );
 
   if (!enabled || !available) return { available, status: "off", translations: null, error: null, retry };
   if (query.isFetching || (!query.data && !query.error)) {
@@ -78,7 +85,6 @@ export function useLyricsTranslation(
   }
   const data = query.data as LyricsTranslationResponse;
   if (data.already_in_target) return { available, status: "already-in-language", translations: null, error: null, retry };
-  const translations = alignLyricsTranslation(lyrics.lines, data);
   if (translations === null) {
     return {
       available,

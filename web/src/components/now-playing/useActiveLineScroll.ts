@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { LyricsLine } from "@/types";
 
 export const MANUAL_SCROLL_PAUSE_MS = 5_000;
 
@@ -15,7 +16,12 @@ export function isManualScrollActive(pausedUntilMs: number | null, nowMs: number
  * touch, or scrollbar drag), auto-scroll pauses for ~5 seconds (or until they
  * tap "Synchronisieren").
  */
-export function useActiveLineScroll(active: number, lineCount: number) {
+export function useActiveLineScroll(
+  active: number,
+  lines: readonly LyricsLine[],
+  translations: readonly string[] | null,
+) {
+  const lineCount = lines.length;
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const positioned = useRef(false);
@@ -73,30 +79,40 @@ export function useActiveLineScroll(active: number, lineCount: number) {
       container.removeEventListener("wheel", noteManualScroll);
       container.removeEventListener("touchmove", noteManualScroll);
       container.removeEventListener("pointerdown", onPointerDown);
-      if (resumeTimerRef.current !== null) {
-        window.clearTimeout(resumeTimerRef.current);
-        resumeTimerRef.current = null;
-      }
     };
   }, [centerActiveLine, lineCount]);
 
-  useLayoutEffect(() => {
-    if (isManualScrollActive(pausedUntilRef.current, Date.now())) return;
-    const position = () => {
-      const ok = centerActiveLine(positioned.current);
-      if (ok) positioned.current = true;
-      return ok;
-    };
+  // A new transcript can replace the lines while the listener is reading
+  // ahead. The timeout belongs to the panel, not to the old line count.
+  useEffect(() => () => {
+    if (resumeTimerRef.current !== null) window.clearTimeout(resumeTimerRef.current);
+  }, []);
 
-    if (position()) return;
+  useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container) return;
+    const line = activeRef.current;
+    if (!container || !line) return;
+    const position = (smooth: boolean) => {
+      if (isManualScrollActive(pausedUntilRef.current, Date.now())) return;
+      if (centerActiveLine(smooth)) positioned.current = true;
+    };
+    position(positioned.current);
+    // Rotation, new text with the same line count and translations can
+    // all move the active verse without changing its index.
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    let lineHeight = line.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (position()) observer.disconnect();
+      if (width === container.clientWidth && height === container.clientHeight && lineHeight === line.clientHeight) return;
+      width = container.clientWidth;
+      height = container.clientHeight;
+      lineHeight = line.clientHeight;
+      position(false);
     });
     observer.observe(container);
+    observer.observe(line);
     return () => observer.disconnect();
-  }, [active, lineCount, centerActiveLine]);
+  }, [active, lines, translations, centerActiveLine]);
 
   return { scrollRef, activeRef, userScrolled, resumeSync };
 }

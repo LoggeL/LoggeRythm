@@ -31,10 +31,10 @@ export default function LyricsPanel({ track }: { track: Track }) {
     duration_sec: track.duration_sec,
   });
   const { lines, active, hasTimedLines, instrumental } = lyrics;
-  const { scrollRef, activeRef, userScrolled, resumeSync } = useActiveLineScroll(active, lines.length);
   const showLines = !instrumental && lines.length > 0 && !lyrics.isError;
   const [translateOn, setTranslateOn] = useState(false);
   const translation = useLyricsTranslation(track.id, lyrics, translateOn);
+  const { scrollRef, activeRef, userScrolled, resumeSync } = useActiveLineScroll(active, lines, translation.translations);
   const translationNotice =
     translation.status === "loading"
       ? "Wird übersetzt…"

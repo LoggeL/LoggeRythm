@@ -176,6 +176,13 @@ async function checkPlayback(context) {
   await page.route("**/api/me/plays", (route) => route.fulfill({ status: 204 }));
   await page.route("**/api/tracks/**", (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.endsWith("/audio-meta")) {
+      return route.fulfill({ json: {
+        deezer_id: pathname.split("/").at(-2), peaks: Array(96).fill(0),
+        loudness_lufs: null, loudness_gain_db: null, loudness_peak: 0,
+        bpm: null, duration_sec: 30, intro_end_sec: null, outro_start_sec: null, analyzed_at: null,
+      } });
+    }
     if (pathname.endsWith("/preload")) {
       attempts.push([pathname, searchParams.get("quality")]);
       return route.abort("failed");
@@ -258,6 +265,43 @@ async function checkPlayback(context) {
   await checkVocalUpgrade(context, page, player);
   await checkPageRecovery(page);
   await checkCatalogCooldown(page);
+  await checkLyricScroll(page);
+}
+
+async function checkLyricScroll(page) {
+  let ready = false;
+  await page.route("**/api/lyrics?*", (route) => route.fulfill({ json: {
+    ai_generated: true, synced: true, source: ready ? "karaoke-cohere2-q8-v1-vocal" : "groq-word-v4",
+    transcription: ready ? undefined : { state: "processing", stage: "transcribing" },
+    lines: Array.from({ length: ready ? 54 : 48 }, (_, index) => ({
+      t: index * 0.5, text: (ready ? "Neue Zeile " : "Alte Zeile ") + (index + 1),
+    })),
+  } }));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Jetzt läuft öffnen" }).first().click();
+  await page.getByRole("tab", { name: "Text", exact: true }).click();
+  const verses = page.getByRole("region", { name: "Songtextzeilen" });
+  const active = verses.locator('[aria-current="true"]');
+  const resume = page.getByRole("button", { name: "Synchronisieren", exact: true });
+  const offset = () => active.evaluate((line) => {
+    const box = line.getBoundingClientRect();
+    const pane = line.parentElement.getBoundingClientRect();
+    return Math.abs(box.top + box.height / 2 - pane.top - pane.height / 2);
+  });
+  await verses.getByText("Alte Zeile 18", { exact: true }).click();
+  await active.filter({ hasText: /Alte Zeile 1[78]/ }).waitFor();
+  await verses.hover();
+  await page.mouse.wheel(0, 620);
+  await resume.waitFor();
+  ready = true;
+  await verses.getByText("Neue Zeile 1", { exact: true }).waitFor({ state: "attached" });
+  assert.ok(await offset() > 100, "receiving a new transcript must not interrupt manual reading");
+  await resume.waitFor({ state: "hidden" });
+  assert.ok(await offset() < 4, "return to the current verse after five seconds");
+  await page.setViewportSize({ width: 820, height: 680 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await offset() < 4, "keep a paused verse centered across layout changes");
+  console.log("PASS manual reading survives lyric replacement, timeout and resize");
 }
 
 async function checkVocalUpgrade(context, page, player) {
