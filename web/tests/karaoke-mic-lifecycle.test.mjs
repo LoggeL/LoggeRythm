@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MicPitchTracker } from "../src/lib/karaoke/micPitch.ts";
+import { isMicAccessDenied, MicPitchTracker } from "../src/lib/karaoke/micPitch.ts";
 
 function mediaStream() {
   const tracks = [0, 1].map(() => ({
@@ -217,12 +217,26 @@ for (const permission of ["grant", "deny"]) {
   });
 }
 
+test("only denied permission requires an explicit microphone retry", () => {
+  for (const name of ["NotAllowedError", "PermissionDeniedError"]) {
+    const cause = new DOMException("Denied", name);
+    assert.equal(isMicAccessDenied(cause), true);
+    assert.equal(isMicAccessDenied(new Error("Start failed", { cause })), true);
+  }
+  assert.equal(isMicAccessDenied(new Error("NotAllowedError")), false);
+  assert.equal(isMicAccessDenied(new DOMException("Busy", "NotReadableError")), false);
+});
+
 test("a real permission error stays actionable and permits a fresh retry", async (t) => {
   const env = browser(t);
   const tracker = new MicPitchTracker();
   const denied = tracker.start();
   env.permissions[0].reject(new DOMException("Denied", "NotAllowedError"));
-  await assert.rejects(denied, /Mikrofonzugriff wurde verweigert/);
+  await assert.rejects(denied, (error) => {
+    assert.equal(isMicAccessDenied(error), true);
+    assert.match(error.message, /Mikrofonzugriff wurde verweigert.*Browser/);
+    return true;
+  });
   const granted = tracker.start();
   const stream = mediaStream();
   env.permissions[1].resolve(stream);

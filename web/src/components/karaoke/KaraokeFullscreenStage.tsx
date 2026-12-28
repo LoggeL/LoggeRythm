@@ -7,6 +7,7 @@ import { trackArtistLabel } from "@/lib/trackArtists";
 import Cover from "@/components/ui/Cover";
 import { CloseIcon } from "@/components/icons";
 import KaraokeStage, { type KaraokeStageHandle } from "./KaraokeStage";
+import styles from "./karaoke.module.css";
 
 /**
  * Standalone fullscreen Karaoke Studio overlay owned by `/karaoke`.
@@ -44,7 +45,7 @@ export default function KaraokeFullscreenStage() {
       aria-label={`Karaoke-Studio: ${stageTrack.title}`}
       className="fixed inset-0 z-[85] flex h-dvh flex-col bg-backdrop text-foreground"
     >
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-2.5 sm:px-6">
+      <header className={`${styles.stageHeader} flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-background px-4 py-2.5 sm:px-6`}>
         <div className="flex min-w-0 items-center gap-3">
           <Cover
             src={stageTrack.cover}
@@ -77,7 +78,7 @@ export default function KaraokeFullscreenStage() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col p-2.5 sm:p-4">
+      <div className={`${styles.stageBody} flex min-h-0 flex-1 flex-col p-2.5 sm:p-4`}>
         <KaraokeStage key={stageTrack.id} ref={stageRef} track={stageTrack} />
       </div>
     </div>

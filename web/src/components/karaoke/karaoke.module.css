@@ -1735,6 +1735,31 @@
   min-width: 0;
 }
 
+.studio > .inlineAlert {
+  gap: 0.4rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.65rem;
+  line-height: 1.3;
+}
+
+.studio > .inlineAlert > span {
+  max-height: clamp(2.6em, 12dvh, 8em);
+  overflow: auto;
+}
+
+.studio > .inlineAlert > button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+}
+
+@media (max-height: 640px) {
+  .stageHeader,
+  .stageBody {
+    padding-block: 0.25rem;
+  }
+}
+
 .toolBtn[aria-pressed=true] {
   border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
@@ -1834,6 +1859,14 @@
   .lineNext,
   .countInRow {
     display: none;
+  }
+}
+
+/* Leave room for four wrapped lines alongside the pitch display. */
+@container lyric (max-height: 85px) and (max-width: 320px) {
+  .lineActive {
+    font-size: 1rem;
+    line-height: 1.12;
   }
 }
 

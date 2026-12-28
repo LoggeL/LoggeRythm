@@ -632,18 +632,25 @@ registerProcessor("${PITCH_WORKLET_NAME}", MpmPitchProcessor);
 registerProcessor("${RAW_TAP_WORKLET_NAME}", RawMicTapProcessor);
 `;
 
+/** MicPitchTracker wraps browser errors for display and keeps the original cause. */
+export function isMicAccessDenied(error: unknown): boolean {
+  const reason = error instanceof Error && error.cause instanceof DOMException ? error.cause : error;
+  return reason instanceof DOMException &&
+    (reason.name === "NotAllowedError" || reason.name === "PermissionDeniedError");
+}
+
 function describeMicError(error: unknown): string {
+  if (isMicAccessDenied(error)) {
+    return "Mikrofonzugriff wurde verweigert. Im Browser freigeben.";
+  }
   if (error instanceof DOMException) {
     switch (error.name) {
-      case "NotAllowedError":
-      case "PermissionDeniedError":
-        return "Mikrofonzugriff wurde verweigert. Bitte erlaube das Mikrofon in den Browser-Einstellungen.";
       case "NotFoundError":
       case "DevicesNotFoundError":
-        return "Kein Mikrofon gefunden. Bitte schließe ein Mikrofon an oder prüfe die Systemeinstellungen.";
+        return "Kein Mikrofon gefunden. Bitte Anschluss und Einstellungen prüfen.";
       case "NotReadableError":
       case "TrackStartError":
-        return "Das Mikrofon ist belegt oder konnte nicht geöffnet werden (evtl. von einer anderen App genutzt).";
+        return "Mikrofon nicht verfügbar. Nutzt eine andere App das Mikrofon?";
       case "OverconstrainedError":
         return "Die angeforderten Mikrofon-Einstellungen werden von diesem Gerät nicht unterstützt.";
       default:

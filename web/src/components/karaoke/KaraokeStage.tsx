@@ -16,6 +16,7 @@ import { toast } from "@/store/toast";
 import { useKaraoke } from "@/hooks/useKaraoke";
 import { KaraokeStemEngine, type StemEngineState } from "@/lib/karaoke/stemEngine";
 import {
+  isMicAccessDenied,
   MicPitchTracker,
   type CalibrationSelfCheckResult,
 } from "@/lib/karaoke/micPitch";
@@ -284,14 +285,10 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
         const message =
           cause instanceof Error ? cause.message : "Mikrofon konnte nicht gestartet werden.";
         setMicActive(false);
-        if (opts?.automatic) {
-          micRetryOnPlayRef.current = true;
-          setMicError(
-            `${/[.!?]$/.test(message) ? message : `${message}.`} Tippe auf „Mikrofon an“ oder starte die Wiedergabe, um es erneut zu versuchen.`,
-          );
-        } else {
-          setMicError(message);
-        }
+        // A denied permission needs an explicit mic action. Playing the
+        // backing track must still work without another permission prompt.
+        micRetryOnPlayRef.current = !!opts?.automatic && !isMicAccessDenied(cause);
+        setMicError(message);
         return false;
       } finally {
         if (current()) {
@@ -1108,7 +1105,10 @@ export default function KaraokeStage({ track, ref }: { track: Track; ref?: Ref<K
           <span className="min-w-0 [overflow-wrap:anywhere]">{micError}</span>
           <button
             type="button"
-            onClick={() => setMicError(null)}
+            onClick={() => {
+              micRetryOnPlayRef.current = false;
+              setMicError(null);
+            }}
             aria-label="Fehlermeldung schließen"
             className="shrink-0 text-danger hover:text-foreground"
           >
