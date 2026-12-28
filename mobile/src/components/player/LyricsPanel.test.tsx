@@ -298,6 +298,21 @@ describe('LyricsPanelView', () => {
     );
   });
 
+  it('seeks to an early first word and announces the same time to screen readers', () => {
+    const onSeek = vi.fn();
+    const line = { t: 12.5, text: 'Signal', words: [{ t: 11.6, end: 12, text: 'Signal' }] };
+    const rendered = view({
+      response: { ...response(), lines: [line] },
+      isPending: false,
+      isFetching: false,
+      onSeek,
+    });
+    const row = rowRenderer(byTestId(rendered, 'lyrics-list'))({ item: line, index: 0 });
+    (row.props.onPress as () => void)();
+    expect(onSeek).toHaveBeenCalledWith(11.6);
+    expect(row.props.accessibilityLabel).toBe(strings.player.lyrics.lineLabel('Signal', '0:11'));
+  });
+
   it('keeps last-good lyrics visible during refresh and cached refresh failure', () => {
     const refreshing = view({
       response: response(),

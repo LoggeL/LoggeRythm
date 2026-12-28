@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { useLyrics } from "@/hooks/useLyrics";
+import { lineStartsAt } from "@/lib/poster";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import KaraokeLine from "@/components/KaraokeLine";
 import LyricsRetry from "@/components/LyricsRetry";
@@ -86,7 +87,7 @@ export default function Lyrics() {
                     <button
                       key={i}
                       type="button"
-                      onClick={() => seek(line.t)}
+                      onClick={() => seek(lineStartsAt(line))}
                       aria-hidden={!near}
                       tabIndex={near ? 0 : -1}
                       aria-current={isActive ? "true" : undefined}

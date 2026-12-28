@@ -43,6 +43,7 @@ import {
 } from '../ui';
 import {
   activeLyricIndex,
+  lineStartsAt,
   lyricLineKey,
   lyricsFollowTarget,
   resolveLyricsTranslation,
@@ -349,13 +350,14 @@ export function LyricLineRow({
     );
   }
   const focusController = lineFocusController(line);
+  const seekTime = lineStartsAt(line);
   return (
     <Pressable
       testID={`lyrics-line-${index}`}
       accessibilityRole="button"
       accessibilityLabel={strings.player.lyrics.lineLabel(
         translated.length > 0 ? `${text}. ${translated}` : text,
-        formatTimestamp(line.t),
+        formatTimestamp(seekTime),
       )}
       accessibilityHint={
         canSelect
@@ -368,7 +370,7 @@ export function LyricLineRow({
       onAccessibilityAction={handleSelectAction}
       onFocus={() => focusController.setFocused(true)}
       onBlur={() => focusController.setFocused(false)}
-      onPress={() => onSeek(line.t)}
+      onPress={() => onSeek(seekTime)}
       onLongPress={canSelect ? () => onStartSelection(index) : undefined}
       style={({ pressed }) => [styles.line, pressed ? styles.pressed : null]}
     >

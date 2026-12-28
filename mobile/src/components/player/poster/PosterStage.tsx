@@ -5,7 +5,7 @@ import { trackArtistLabel } from '../../../api/trackArtists';
 import { useEffectiveProgress } from '../../../connect/effectivePlaybackState';
 import { useTrackLyrics } from '../lyrics/useTrackLyrics';
 import { posterStrings } from '../../../localization/posterStrings';
-import { activeLyricIndex } from '../../../screens/lyricsModel';
+import { activeLyricIndex, lineStartsAt } from '../../../screens/lyricsModel';
 import { recognitionState } from '../lyrics/recognition';
 import {
   countInDots,
@@ -100,7 +100,7 @@ export function PosterStage({ track, displayTrack, playing, theme }: PosterStage
       text,
       progress: timing === null ? 1 : wordProgress(timing, time + WORD_LEAD_SEC),
     }));
-  const dots = timed ? countInDots(time, next?.t ?? null, sungUntil(line)) : null;
+  const dots = timed ? countInDots(time, next ? lineStartsAt(next) : null, sungUntil(line)) : null;
 
   const note = (() => {
     if (lyrics.status !== null) return lyrics.status;

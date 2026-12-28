@@ -25,7 +25,7 @@ test("a detached Jam poster never requests an invisible transcription or samples
       }
     `),
     "@/hooks/useLivePlaybackTime": moduleUrl("export const useLivePlaybackTime = () => ++globalThis.__partyScreenFixture.clocks;"),
-    "@/lib/poster": moduleUrl("export const countInDots = () => null, posterWords = () => [], sungUntil = () => null;"),
+    "@/lib/poster": moduleUrl("export const countInDots = () => null, lineStartsAt = (line) => line.t, posterWords = () => [], sungUntil = () => null;"),
     "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (t) => t.artist;"),
     "./InkedWord": nothing,
     "./PosterType": element("export default ({ words }) => h('p', null, words.join(' '));"),

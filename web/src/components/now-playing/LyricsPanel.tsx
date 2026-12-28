@@ -7,7 +7,7 @@ import { useLyricsTranslation } from "@/hooks/useLyricsTranslation";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
 import LyricsVariantToggle from "@/components/LyricsVariantToggle";
 import WordTimingStatus from "@/components/WordTimingStatus";
-import { countInDots, posterWords, sungUntil } from "@/lib/poster";
+import { countInDots, lineStartsAt, posterWords, sungUntil } from "@/lib/poster";
 import type { Track } from "@/types";
 import InkedWord from "./InkedWord";
 import LyricsStatus from "./LyricsStatus";
@@ -48,8 +48,9 @@ export default function LyricsPanel({ track }: { track: Track }) {
               ? "Übersetzung fehlgeschlagen"
               : null;
   const translationFailed = translation.status === "failed" || translation.status === "mismatch";
-  const dots = hasTimedLines
-    ? countInDots(currentTime, lines[active + 1]?.t ?? null, sungUntil(active >= 0 ? lines[active] : null))
+  const next = lines[active + 1];
+  const dots = hasTimedLines && next
+    ? countInDots(currentTime, lineStartsAt(next), sungUntil(active >= 0 ? lines[active] : null))
     : null;
 
   return (
@@ -125,7 +126,7 @@ export default function LyricsPanel({ track }: { track: Track }) {
                 type="button"
                 ref={isActive ? activeRef : undefined}
                 onClick={() => {
-                  seek(line.t);
+                  seek(lineStartsAt(line));
                   resumeSync();
                 }}
                 aria-current={isActive ? "true" : undefined}

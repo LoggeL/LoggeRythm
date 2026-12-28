@@ -4,7 +4,7 @@ import { usePlayerStore } from "@/store/player";
 import LyricsRetry, { useLyricsWait } from "@/components/LyricsRetry";
 import { useLyrics, type LyricsData } from "@/hooks/useLyrics";
 import { useLivePlaybackTime } from "@/hooks/useLivePlaybackTime";
-import { countInDots, posterWords, sungUntil } from "@/lib/poster";
+import { countInDots, lineStartsAt, posterWords, sungUntil } from "@/lib/poster";
 import { trackArtistLabel } from "@/lib/trackArtists";
 import { userMessage } from "@/lib/userMessage";
 import type { Track } from "@/types";
@@ -80,7 +80,7 @@ function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
   const current = timed && active >= 0 ? lines[active] : null;
   const next = timed ? lines[active + 1] ?? null : null;
   const words = current ? posterWords(current) : null;
-  const dots = countInDots(time, next?.t ?? null, sungUntil(current));
+  const dots = countInDots(time, next ? lineStartsAt(next) : null, sungUntil(current));
 
   const note = posterNote(lyrics);
 
@@ -105,7 +105,7 @@ function TimedPoster({ track, canSeek }: { track: Track; canSeek: boolean }) {
           </span>
         )}
         {next?.text.trim() ? (
-          <button type="button" className={styles.nextLine} disabled={!canSeek} onClick={() => seek(next.t)} title={canSeek ? "Zu dieser Zeile springen" : undefined}>
+          <button type="button" className={styles.nextLine} disabled={!canSeek} onClick={() => seek(lineStartsAt(next))} title={canSeek ? "Zu dieser Zeile springen" : undefined}>
             {next.text}
           </button>
         ) : note ? (

@@ -275,6 +275,11 @@ async function checkLyricScroll(page) {
     transcription: ready ? undefined : { state: "processing", stage: "transcribing" },
     lines: Array.from({ length: ready ? 54 : 48 }, (_, index) => ({
       t: index * 0.5, text: (ready ? "Neue Zeile " : "Alte Zeile ") + (index + 1),
+      words: ready && index === 27 ? [
+        { t: 13.2, end: 13.42, text: "Neue" },
+        { t: 13.5, end: 13.63, text: "Zeile" },
+        { t: 13.7, end: 13.9, text: "28" },
+      ] : undefined,
     })),
   } }));
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -302,6 +307,11 @@ async function checkLyricScroll(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.ok(await offset() < 4, "keep a paused verse centered across layout changes");
   console.log("PASS manual reading survives lyric replacement, timeout and resize");
+  await verses.getByText("Neue Zeile 28", { exact: true }).click();
+  await active.filter({ hasText: /Neue\s*Zeile\s*28/ }).waitFor();
+  const positions = await page.locator("audio[data-track-id]").evaluateAll((els) => els.map((el) => el.currentTime));
+  assert.ok(positions.some((t) => Math.abs(t - 13.2) < 0.025), `Expected first word at 13.2 s, got ${positions}`);
+  console.log("PASS jump to a lyric before its first word has finished");
 }
 
 async function checkVocalUpgrade(context, page, player) {
