@@ -214,9 +214,7 @@ const commonStubs = {
   "./useSmartShuffle": moduleUrl(
     `export const useSmartShuffle = () => ({ start() {}, pending: false, active: false });`,
   ),
-  "@/lib/radio": moduleUrl(
-    `export const startSeededRadio = async () => {};`,
-  ),
+  "@/lib/radioStation": new URL("../src/lib/radioStation.ts", import.meta.url).href,
   "@/hooks/usePlaylistEvents": moduleUrl(
     `export const usePlaylistEvents = () => {};`,
   ),

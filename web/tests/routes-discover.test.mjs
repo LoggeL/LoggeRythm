@@ -12,7 +12,7 @@ const imports = {
   react: reactUrl,
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "next/link": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Link({href, children, ...props}) { return createElement('a', {...props, href}, children); }`),
-  "@tanstack/react-query": moduleUrl(`export function useQuery(options) {
+  "@tanstack/react-query": moduleUrl(`export const useQueryClient = () => ({}); export function useQuery(options) {
     const response = globalThis.__discoverRouteFixture.results[options.queryKey[0]];
     if (!response) throw new Error('Unconfigured query: ' + options.queryKey[0]);
     return response;
@@ -29,7 +29,6 @@ const imports = {
   // Shelves need a browser to measure; the stub keeps their content and loading marker.
   "@/components/browse/Shelf": moduleUrl(`import {createElement} from ${JSON.stringify(reactUrl)}; export default function Shelf({label, children}) { return createElement('div', {'data-shelf': label}, children); } export const ShelfSkeleton = () => createElement('span', {'data-testid': 'loading'});`),
   "@/components/icons": moduleUrl("export const CompassIcon = () => null; export const ChevronRightIcon = CompassIcon; export const CloseIcon = CompassIcon; export const PauseIcon = CompassIcon; export const PlayIcon = CompassIcon; export const RadioIcon = CompassIcon; export const SpinnerIcon = CompassIcon;"),
-  "@/lib/radio": moduleUrl("export const startTrackRadio = async () => {}; export const startTrackListRadio = () => {};"),
   "@/lib/trackArtists": moduleUrl("export const trackArtistLabel = (track) => track.artist;"),
   "@/lib/accountStorage": new URL("../src/lib/accountStorage.ts", import.meta.url).href,
   "@/hooks/useAuth": moduleUrl("export const useMe = () => ({data:{id:1,is_approved:true}});"),
@@ -45,9 +44,8 @@ await compileInto(imports, [
   ["@/components/browse/QueryState", "src/components/browse/QueryState.tsx"],
   ["./discoverPlaylists", "src/app/genre/discoverPlaylists.ts"],
   ["@/hooks/useRecentTracks", "src/hooks/useRecentTracks.ts"],
-  ["./useRadioStations", "src/components/radio/useRadioStations.ts"],
+  ["@/lib/radioStation", "src/lib/radioStation.ts"],
 ], "Discover route");
-imports["@/components/radio/useRadioStations"] = imports["./useRadioStations"];
 await compileInto(imports, [["@/components/radio/RadioStations", "src/components/radio/RadioStations.tsx"]], "Discover route");
 const { default: DiscoverPage } = await import(await compileSource("src/app/genre/page.tsx", imports, "Discover route"));
 const success = (data) => ({ data, error: null, isError: false, isLoading: false, isFetching: false, refetch: async () => {} });
@@ -145,7 +143,7 @@ test("genres render as radio cards that also link to their pages, and charts, re
   const html = screen();
   const genres = html.match(/<section id="genre-radios"[\s\S]*?<\/section>/)?.[0];
   assert.ok(genres);
-  assert.match(genres, /<button[^>]*aria-label="Rock-Radio starten"/);
+  assert.match(genres, /<a(?=[^>]*href="\/radio\/genre\/152")(?=[^>]*aria-label="Rock-Radio öffnen")/);
   assert.match(genres, /<a(?=[^>]*href="\/genre\/152")(?=[^>]*aria-label="Genre Rock öffnen")/);
   assert.match(genres, /src="rock.jpg"/);
   assert.match(html, /data-shelf="Charts"/);
@@ -212,10 +210,10 @@ test("Entdecken lists the stations and the catalog in the Android order", () => 
 
 test("the On Air pill names the loaded station and whether it plays", () => {
   assert.doesNotMatch(screen(), /On Air|Pausiert/);
-  fixture.player = { ...fixture.player, radioActive: true, queueContext: "Chill-Radio", isPlaying: true };
+  fixture.player = { ...fixture.player, radioActive: true, radioStation: "/radio/mood/chill", queueContext: "Chill-Radio", isPlaying: true };
   let html = screen();
   assert.match(html, /On Air<\/span><span aria-hidden="true"> · <\/span><span[^>]*>Chill-Radio<\/span>/);
-  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>)[\s\S])*Chill-Radio/);
+  assert.match(html, /href="\/radio\/mood\/chill"/);
   fixture.player.isPlaying = false;
   html = screen();
   assert.match(html, /Pausiert<\/span><span aria-hidden="true"> · <\/span><span[^>]*>Chill-Radio<\/span>/);

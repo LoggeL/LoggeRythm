@@ -54,6 +54,9 @@
 
 /* ---- Rail ------------------------------------------------------------- */
 .rail {
+  /* Transparent parts of the poster font can extend above the stage. */
+  position: relative;
+  z-index: 5;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "close source tabs tools";
@@ -83,6 +86,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.stationLink {
+  position: relative;
+  justify-self: start;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding-right: 1.25rem;
+}
+.stationLink:hover strong { text-decoration: underline; }
+.stationLink svg { position: absolute; right: 0; }
 
 .tabs {
   grid-area: tabs;

@@ -301,13 +301,13 @@ export const api = {
       throw error;
     }
   },
-  homeMood: (tag: string) =>
-    req<Track[]>(`/home/mood/${encodeURIComponent(tag)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
+  homeMood: (tag: string, signal?: AbortSignal) =>
+    req<Track[]>(`/home/mood/${encodeURIComponent(tag)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS, signal }),
   genres: () => req<Genre[]>(`/genres`),
-  genreProfile: (id: string) => req<Genre>(`/genres/${encodeURIComponent(id)}/profile`),
-  genreChart: async (id: string) => {
+  genreProfile: (id: string, signal?: AbortSignal) => req<Genre>(`/genres/${encodeURIComponent(id)}/profile`, { signal }),
+  genreChart: async (id: string, signal?: AbortSignal) => {
     const path = `/genres/${encodeURIComponent(id)}/chart`;
-    return decodeOrThrow(path, await req<unknown>(path), decodeGenreChart);
+    return decodeOrThrow(path, await req<unknown>(path, { signal }), decodeGenreChart);
   },
   albumGenres: (id: string) => req<Album["genres"]>(`/albums/${encodeURIComponent(id)}/genres`),
   genre: (id: string) => req<GenreDetail>(`/genres/${encodeURIComponent(id)}?summary=true`),
@@ -429,7 +429,7 @@ export const api = {
     }),
 
   // Likes
-  likes: () => req<Track[]>(`/me/likes`),
+  likes: (signal?: AbortSignal) => req<Track[]>(`/me/likes`, { signal }),
   likedContains: (ids: string[]) =>
     req<Record<string, boolean>>(
       `/me/likes/contains?ids=${encodeURIComponent(ids.join(","))}`,
@@ -498,8 +498,8 @@ export const api = {
         ...(isCollaborative !== undefined ? { is_collaborative: isCollaborative } : {}),
       }),
     }),
-  playlist: (id: string) =>
-    req<Playlist>(`/playlists/${encodeURIComponent(id)}`),
+  playlist: (id: string, signal?: AbortSignal) =>
+    req<Playlist>(`/playlists/${encodeURIComponent(id)}`, { signal }),
   updatePlaylist: (
     id: string,
     patch: { name?: string; description?: string },
@@ -714,15 +714,16 @@ export const api = {
     req<DeezerPlaylistDetail>(`/deezer-playlist/${encodeURIComponent(id)}?summary=true`),
 
   // Song radio (seed track → similar tracks) & multi-seed radio (playlists/liked)
-  radio: (deezerId: string) =>
-    req<Track[]>(`/radio/${encodeURIComponent(deezerId)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS }),
+  radio: (deezerId: string, signal?: AbortSignal) =>
+    req<Track[]>(`/radio/${encodeURIComponent(deezerId)}`, { timeoutMs: DISCOVERY_TIMEOUT_MS, signal }),
   radioSeed: (body: {
     track_ids?: string[];
     exclude_ids?: string[];
     mood_tag?: string;
     limit?: number;
-  }) =>
+  }, signal?: AbortSignal) =>
     req<Track[]>(`/radio/seed`, {
+      signal,
       method: "POST",
       body: JSON.stringify(body),
       timeoutMs: DISCOVERY_TIMEOUT_MS,

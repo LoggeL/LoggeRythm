@@ -26,6 +26,10 @@ const fixture = {
   "/api/resolve/jobs": [],
   "/api/genres": [],
   "/api/me/likes": [],
+  "/api/me/download-templates": {
+    templates: [], builtin_track_pattern: "{artist} - {title}",
+    builtin_playlist_pattern: "{index} - {artist} - {title}", placeholders: [],
+  },
   "/api/me/following/artists": [],
   "/api/playlists": [],
   "/api/playlists/invitations": [],
@@ -310,6 +314,75 @@ async function checkPlayback(context) {
   await checkCatalogCooldown(page);
   await checkLyricScroll(page);
   await checkInstrumentalLabel(page, player);
+  await checkRadioPreview(page, player, queue);
+}
+
+// The menu can open a station for the very same song that is already
+// playing. Until the user picks a row, preserve the current media and queue.
+async function checkRadioPreview(page, player, queue) {
+  const snapshot = () => page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    const session = JSON.parse(localStorage.getItem("sf_player_session:1"));
+    const media = document.querySelector("audio[data-track-id]");
+    return {
+      index: session.index, context: session.queueContext, station: session.radioStation,
+      ids: session.queue.map((track) => track.id), radio: session.radioActive,
+      time: media.currentTime, paused: media.paused,
+    };
+  });
+  const result = page.locator("main");
+  const links = result.getByRole("button", { name: /^Weitere Optionen für / });
+  const extra = queue.slice(3);
+  await page.route("**/api/search**", (route) => {
+    const u = new URL(route.request().url());
+    const kind = u.searchParams.get("type") ?? u.pathname.split("/").at(-1);
+    return route.fulfill({ json: kind === "track" ? [track] : [] });
+  });
+  await page.route("**/api/users**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/radio/6001", (route) => route.fulfill({ json: [track, ...extra, track, extra[0]] }));
+  await page.goto(new URL("/search?q=Vorschau", url).href, { waitUntil: "domcontentloaded" });
+  await links.first().waitFor();
+  await player.getByRole("button", { name: "Abspielen", exact: true }).click();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll("audio")).some(
+    (el) => el.dataset.trackId === "6001" && !el.paused && el.currentTime > 0,
+  ));
+  const before = await snapshot();
+  assert.equal(before.context, "Test");
+  await links.first().click();
+  await page.getByText("Zum Song-Radio", { exact: true }).click();
+  await page.waitForURL("**/radio/song/6001");
+  await result.getByRole("button", { name: "Radio starten", exact: true }).waitFor();
+  const after = await snapshot();
+  assert.ok(after.time >= before.time);
+  assert.equal(after.paused, false);
+  assert.deepEqual({ ...after, time: before.time }, before);
+  const rows = result.getByRole("button", { name: /^Abspielen:/ });
+  assert.equal(await rows.count(), extra.length + 1);
+  await rows.nth(1).click();
+  await result.getByRole("button", { name: "Pausieren", exact: true }).click();
+  const picked = await snapshot();
+  assert.equal(picked.index, 1);
+  assert.equal(picked.station, "/radio/song/6001");
+  assert.equal(picked.radio, true);
+  assert.deepEqual(picked.ids, [track, ...extra].map((t) => t.id));
+  await page.goBack();
+  await links.first().waitFor();
+  await page.goForward();
+  await result.getByRole("button", { name: "Fortsetzen", exact: true }).waitFor();
+  assert.equal((await snapshot()).index, 1);
+  await page.goBack();
+  await links.first().waitFor();
+  await player.getByRole("button", { name: /Jetzt läuft öffnen/ }).first().click();
+  const fullscreen = page.getByRole("dialog", { name: "Vollbildplayer" });
+  const source = fullscreen.getByRole("link", { name: /^Zum Radio:/ });
+  assert.equal(await source.getAttribute("href"), picked.station);
+  await source.click();
+  await fullscreen.waitFor({ state: "hidden" });
+  await result.getByRole("button", { name: "Fortsetzen", exact: true }).waitFor();
+  const returned = await snapshot();
+  assert.equal(returned.paused, true);
+  assert.deepEqual({ ...returned, time: picked.time }, picked);
+  console.log("PASS song radio opens without interrupting playback and starts only on the chosen row");
 }
 
 async function checkPlayerTitle(page, song) {

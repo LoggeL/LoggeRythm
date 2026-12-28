@@ -7,6 +7,7 @@ import { SEARCH_MIN_LENGTH, canSearch, peopleSearchOptions } from "@/lib/catalog
 import { useCatalogSearch } from "@/hooks/useCatalogSearch";
 import { searchFeedback } from "@/lib/searchFeedback";
 import { usePlayerStore } from "@/store/player";
+import { radioHref, stationLabel } from "@/lib/radioStation";
 import type { Track } from "@/types";
 import { useSearchNavigation } from "@/hooks/useSearchNavigation";
 import { useRecentSearches } from "@/hooks/useRecentSearches";
@@ -122,8 +123,7 @@ export default function SearchPage() {
       state.toggle();
       return;
     }
-    playQueue([track], 0, `Radio – ${track.title}`);
-    usePlayerStore.getState().setRadioActive(true);
+    playQueue([track], 0, stationLabel.personal(track), { station: radioHref("song", track.id) });
   };
   const playTrack = (index: number) => {
     playWithRadio(tracks, index);

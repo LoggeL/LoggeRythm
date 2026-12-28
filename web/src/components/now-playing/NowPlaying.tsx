@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import Link from "next/link";
 import { usePlayerStore, currentTrack } from "@/store/player";
 import { canControlPartyPlayback, usePartyStore } from "@/store/party";
 import { useUiModalsStore } from "@/store/uiModals";
@@ -8,7 +9,7 @@ import { useHydratedTrack } from "@/hooks/useHydratedTrack";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { hiResCover } from "@/lib/cover";
 import { trackArtistLabel } from "@/lib/trackArtists";
-import { ChevronDownIcon, CinemaIcon } from "@/components/icons";
+import { ChevronDownIcon, ChevronRightIcon, CinemaIcon } from "@/components/icons";
 import LikeButton from "@/components/LikeButton";
 import TrackMenu from "@/components/TrackMenu";
 import TrackTitle from "@/components/TrackTitle";
@@ -56,6 +57,7 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
   const error = usePlayerStore((s) => s.error);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const queueContext = usePlayerStore((s) => s.queueContext);
+  const station = usePlayerStore((s) => s.radioActive ? s.radioStation : null);
   // Smart Shuffle suggestion: the header says whose recommendation it is.
   const recommended = queueContext !== null && rawTrack?.recommended_for === queueContext;
   const upNext = usePlayerStore((s) => s.queue[s.index + 1] ?? (s.repeat === "all" && s.queue.length > 1 ? s.queue[0] : null));
@@ -148,10 +150,24 @@ export default function NowPlaying({ onClose, offlineOnly = false }: { onClose: 
         <button data-dialog-autofocus type="button" onClick={onClose} aria-label="Schließen" title="Schließen (Esc)" className="action-icon h-11 w-11">
           <ChevronDownIcon width={26} height={26} />
         </button>
-        <p className={styles.source} data-context={queueContext ? "true" : undefined}>
-          <span>{!queueContext ? "Jetzt läuft" : recommended ? "Empfehlung für" : "Wiedergabe aus"}</span>
-          {queueContext && <strong>{queueContext}</strong>}
-        </p>
+        {station && queueContext && !offlineOnly ? (
+          <Link
+            href={station}
+            onClick={onClose}
+            className={`${styles.source} ${styles.stationLink}`}
+            data-context="true"
+            aria-label={`Zum Radio: ${queueContext}`}
+          >
+            <span>{recommended ? "Empfehlung für" : "Wiedergabe aus"}</span>
+            <strong>{queueContext}</strong>
+            <ChevronRightIcon width={16} height={16} aria-hidden="true" />
+          </Link>
+        ) : (
+          <p className={styles.source} data-context={queueContext ? "true" : undefined}>
+            <span>{!queueContext ? "Jetzt läuft" : recommended ? "Empfehlung für" : "Wiedergabe aus"}</span>
+            {queueContext && <strong>{queueContext}</strong>}
+          </p>
+        )}
         <div role="tablist" aria-label="Playeransicht" data-np-scroll className={`${styles.tabs} no-scrollbar`}>
           {views.map(({ key, label }) => (
             <button

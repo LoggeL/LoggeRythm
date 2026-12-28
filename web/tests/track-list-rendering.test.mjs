@@ -34,11 +34,11 @@ const stubs = {
   "next/navigation": moduleUrl("export const useRouter = () => ({push() {}});"),
   "@/lib/api": moduleUrl("export const api = globalThis.__trackList.api; export const trackDownloadUrl = (id) => `/download/${id}`;"),
   "@/store/toast": moduleUrl("const add = (message) => { globalThis.__trackList.toasts.push(message); }; export const toast = {error: add, info: add, success: add};"),
-  "@/store/player": moduleUrl("export const QUEUE_DOCK_QUERY = '(min-width: 1280px)'; export const usePlayerStore = globalThis.__trackList.player; export const currentTrack = (state) => state.current;"),
+  "@/store/player": moduleUrl("export const isQueueDocked = () => true; export const QUEUE_DOCK_QUERY = '(min-width: 1280px)'; export const usePlayerStore = globalThis.__trackList.player; export const currentTrack = (state) => state.current;"),
   "@/store/party": moduleUrl("export const usePartyStore = (select) => select({active: false, detached: false});"),
   "@/store/karaokeQueue": moduleUrl("export const useKaraokeQueueStore = globalThis.__trackList.karaoke;"),
   "@/store/addToPlaylist": nothing("openAddToPlaylist"),
-  "@/lib/radio": nothing("startTrackRadio"),
+  "@/lib/radioStation": new URL("../src/lib/radioStation.ts", import.meta.url).href,
   "@/hooks/useAuth": moduleUrl("export const useMe = () => ({data: {id: 1, is_approved: true}});"),
   "@/hooks/usePlaylistFolders": nothing("usePlaylistFoldersKey"),
   "@/hooks/useKaraokeQueueSync": nothing("openKaraokeQueueDrawer", "openTrackInKaraoke"),
@@ -207,7 +207,7 @@ test("closed row menus cost nothing; the button and a right-click open the full 
   const labels = () => menu().querySelectorAll('[role="menuitem"]').map((item) => item.textContent);
 
   await click(container.querySelector('[aria-label="Weitere Optionen für Song 5"]'));
-  const expected = ["Als Nächstes spielen", "Zur Warteschlange", "Song-Radio starten", "Als MP3 herunterladen", "Zu Playlist hinzufügen…", "Für Karaoke vorbereiten", "Zum Album", "Zum Künstler", "Nach oben verschieben", "Aus Playlist entfernen"];
+  const expected = ["Als Nächstes spielen", "Zur Warteschlange", "Zum Song-Radio", "Als MP3 herunterladen", "Zu Playlist hinzufügen…", "Für Karaoke vorbereiten", "Zum Album", "Zum Künstler", "Nach oben verschieben", "Aus Playlist entfernen"];
   assert.deepEqual(labels(), expected);
   assert.equal(container.querySelectorAll('[aria-expanded="true"]').length, 1);
   await act(async () => { fire(document, "keydown", { key: "Tab" }); });

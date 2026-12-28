@@ -1,21 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import type { Track } from "@/types";
-import { usePlayerStore } from "@/store/player";
+import { isQueueDocked, usePlayerStore } from "@/store/player";
 import { usePartyStore } from "@/store/party";
 import { useKaraokeQueueStore } from "@/store/karaokeQueue";
 import { toast } from "@/store/toast";
 import { trackDownloadUrl } from "@/lib/api";
-import { startTrackRadio } from "@/lib/radio";
+import { radioHref, rememberRadioSong } from "@/lib/radioStation";
 import { useMe } from "@/hooks/useAuth";
 import { openKaraokeQueueDrawer, openTrackInKaraoke } from "@/hooks/useKaraokeQueueSync";
 import { openAddToPlaylist } from "@/store/addToPlaylist";
 import { DownloadIcon, MicrophoneIcon, MoreIcon, MusicNoteIcon, NextIcon, PlusIcon, QueueIcon, RadioIcon, TrashIcon, UserIcon } from "@/components/icons";
 import ContextMenu, { type ContextMenuItem } from "@/components/ContextMenu";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
-import { userMessage } from "@/lib/userMessage";
 
 const ICON = { width: 17, height: 17 } as const;
 
@@ -30,6 +30,13 @@ export function useTrackMenuItems(
   extraItems: ContextMenuItem[] = [],
 ): ContextMenuItem[] {
   const router = useRouter();
+  const client = useQueryClient();
+  function navigate(url: string) {
+    const player = usePlayerStore.getState();
+    if (player.nowPlayingOpen) player.setNowPlayingOpen(false);
+    if (player.queueOpen && !isQueueDocked()) player.setQueueOpen(false);
+    router.push(url);
+  }
   const playNext = usePlayerStore((s) => s.playNext);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const partyActive = usePartyStore((s) => s.active && !s.detached);
@@ -68,12 +75,11 @@ export function useTrackMenuItems(
       },
     },
     {
-      label: "Song-Radio starten",
+      label: "Zum Song-Radio",
       icon: <RadioIcon {...ICON} />,
       onClick: () => {
-        void startTrackRadio(track).catch((error: Error) => {
-          usePlayerStore.getState()._setError(userMessage(error));
-        });
+        rememberRadioSong(client, track);
+        navigate(radioHref("song", track.id));
       },
     },
   ];
@@ -150,14 +156,14 @@ export function useTrackMenuItems(
       label: "Zum Album",
       icon: <MusicNoteIcon {...ICON} />,
       separated: true,
-      onClick: () => router.push(`/album/${track.album_id}`),
+      onClick: () => navigate(`/album/${track.album_id}`),
     });
   if (track.artist_id)
     items.push({
       label: "Zum Künstler",
       icon: <UserIcon {...ICON} />,
       separated: !track.album_id,
-      onClick: () => router.push(`/artist/${track.artist_id}`),
+      onClick: () => navigate(`/artist/${track.artist_id}`),
     });
   extraItems.forEach((item, index) => items.push({ ...item, separated: item.separated ?? index === 0 }));
   if (onRemove)

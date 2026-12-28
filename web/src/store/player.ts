@@ -295,6 +295,7 @@ interface PlayerState {
   transition: TrackTransition | null;
   /** Most recent transition end event so UI distinguishes natural finish vs cancellation. */
   lastTransitionEnd: TrackTransitionEnd | null;
+  radioStation: string | null; // identity survives top-ups, shuffle and pause
   radioActive: boolean; // endless "song radio" — auto-extends the queue
   // Changes on every explicit radio-mode transition, even when the boolean
   // value is unchanged, so async station work can identify its owning session.
@@ -352,7 +353,6 @@ interface PlayerState {
   // numeric `seekTo` only when a drift correction is needed (null = leave the
   // playhead alone). No-op while nothing is loaded (index < 0).
   followHostPlayback: (isPlaying: boolean, seekTo: number | null) => void;
-  setRadioActive: (v: boolean) => void;
   /** Mirror the account's Auto-Radio setting; disabling removes unplayed Auto-Radio suggestions. */
   syncAutoRadioEnabled: (enabled: boolean) => void;
   /** Mark explicit Offline Mode so Auto-Radio stays quiet without network access. */
@@ -365,12 +365,6 @@ interface PlayerState {
   pruneUpcomingAutoRadio: () => void;
   /** Keep the active track, manual picks and Auto-Radio when removing Smart Shuffle suggestions. */
   pruneUpcomingSmartShuffle: () => void;
-  /**
-   * Start a new radio request without touching `radioActive`: pending station
-   * work of the previous session is superseded, while the station that is on
-   * air keeps playing (and stays marked) until the new queue replaces it.
-   */
-  claimRadioSession: () => number;
   appendToQueue: (tracks: Track[]) => void;
   toggleQueue: () => void;
   setQueueOpen: (v: boolean) => void;
@@ -381,7 +375,8 @@ interface PlayerState {
   _setPreloadError: (issue: PlayerState["preloadError"]) => void;
   playTrack: (track: Track) => void;
   /** A numeric start keeps earlier entries in history. "shuffle" starts with the entire collection available. */
-  playQueue: (tracks: Track[], startIndex?: number | "shuffle", context?: string) => void;
+  /** Commit the radio source and its queue together, only for local playback. */
+  playQueue: (tracks: Track[], startIndex?: number | "shuffle", context?: string, radio?: { station: string }) => void;
   /**
    * Smart Shuffle: play the playlist shuffled with the given suggestions
    * interleaved (marked `recommended_for: context`). Local playback only:
@@ -476,6 +471,7 @@ export const usePlayerStore = create<PlayerState>()(
       suppressLocalAudio: false,
 
       radioActive: false,
+      radioStation: null,
       radioSession: 0,
       autoRadioEnabled: true,
       autoRadioOffline: false,
@@ -505,6 +501,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...(b
             ? {
                 radioActive: false,
+                radioStation: null,
                 radioSession: s.radioSession + 1,
                 awaitingAutoRadio: false,
                 autoRadioLoading: false,
@@ -518,6 +515,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...(b
             ? {
                 radioActive: false,
+                radioStation: null,
                 radioSession: s.radioSession + 1,
                 awaitingAutoRadio: false,
                 autoRadioLoading: false,
@@ -602,6 +600,7 @@ export const usePlayerStore = create<PlayerState>()(
           isBuffering: false,
           error: null,
           radioActive: false,
+          radioStation: null,
           radioSession: s.radioSession + 1,
           awaitingAutoRadio: false,
           autoRadioLoading: false,
@@ -691,13 +690,6 @@ export const usePlayerStore = create<PlayerState>()(
           }
           return patch;
         }),
-      setRadioActive: (v) =>
-        set((s) => ({
-          radioActive: v,
-          radioSession: s.radioSession + 1,
-          autoRadioError: null,
-          ...(!v && !s.autoRadioEnabled ? { awaitingAutoRadio: false } : {}),
-        })),
       syncAutoRadioEnabled: (enabled) =>
         set((s) => {
           const base: Partial<PlayerState> = {
@@ -756,10 +748,6 @@ export const usePlayerStore = create<PlayerState>()(
           }
           return pruneUpcomingSuggestions(s, (track) => s.queueContext !== null && track.recommended_for === s.queueContext);
         }),
-      claimRadioSession: () => {
-        set((s) => ({ radioSession: s.radioSession + 1 }));
-        return get().radioSession;
-      },
       appendToQueue: (tracks) => {
         if (!tracks.length) return;
         set((s) => {
@@ -819,6 +807,7 @@ export const usePlayerStore = create<PlayerState>()(
           queueContext: null,
           ...startTrack([queueTrack], 0),
           radioActive: false,
+          radioStation: null,
           radioSession: s.radioSession + 1,
           awaitingAutoRadio: false,
           autoRadioError: null,
@@ -827,7 +816,7 @@ export const usePlayerStore = create<PlayerState>()(
         }));
       },
 
-      playQueue: (tracks, startIndex = 0, context) => {
+      playQueue: (tracks, startIndex = 0, context, radio) => {
         if (!tracks.length) return;
         const remote = !get().partyBridge ? get().remoteBridge : null;
         if (remote) {
@@ -854,7 +843,8 @@ export const usePlayerStore = create<PlayerState>()(
           ...productQueue,
           queueContext: context ?? null,
           ...startTrack(productQueue.queue, productQueue.index),
-          radioActive: false,
+          radioActive: !!radio,
+          radioStation: radio?.station ?? null,
           radioSession: s.radioSession + 1,
           awaitingAutoRadio: false,
           autoRadioError: null,
@@ -879,6 +869,7 @@ export const usePlayerStore = create<PlayerState>()(
           queueContext: context,
           ...startTrack(queue, 0),
           radioActive: false,
+          radioStation: null,
           radioSession: s.radioSession + 1,
           awaitingAutoRadio: false,
           autoRadioError: null,
@@ -1029,6 +1020,7 @@ export const usePlayerStore = create<PlayerState>()(
               ...next,
               ...reconcileTransitionPatch(s, next),
               radioActive: false,
+              radioStation: null,
               radioSession: s.radioSession + 1,
               awaitingAutoRadio: false,
               autoRadioError: null,
@@ -1043,6 +1035,7 @@ export const usePlayerStore = create<PlayerState>()(
             queueContext: null,
             ...startTrack([], -1, false),
             radioActive: false,
+            radioStation: null,
             radioSession: s.radioSession + 1,
             awaitingAutoRadio: false,
             autoRadioLoading: false,
@@ -1098,8 +1091,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...startTrack(queue, i),
           awaitingAutoRadio: false,
           autoRadioError: null,
-          // A pending radio start has disabled radioActive. Choosing another
-          // existing entry must supersede it just like choosing a new queue.
+          // Cancel an outstanding automatic refill when jumping outside a station.
           ...(!state.radioActive ? { radioSession: state.radioSession + 1 } : {}),
           ...cancelledTransitionPatch(state.transition),
         });

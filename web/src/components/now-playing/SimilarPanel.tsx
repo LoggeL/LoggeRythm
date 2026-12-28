@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { usePlayerStore } from "@/store/player";
 import { api } from "@/lib/api";
 import { startTrackListRadio } from "@/lib/radio";
+import { radioHref } from "@/lib/radioStation";
 import { PlayIcon, PlusIcon } from "@/components/icons";
 import QueryError from "@/components/ui/QueryError";
 import type { Track } from "@/types";
@@ -12,8 +13,6 @@ import styles from "./fullscreen.module.css";
 
 /** "Ähnlich" of the fullscreen player: a programme of song radio for the current track. */
 export default function SimilarPanel({ seedId, onClose }: { seedId: string | number; onClose: () => void }) {
-  const playQueue = usePlayerStore((s) => s.playQueue);
-  const setRadioActive = usePlayerStore((s) => s.setRadioActive);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const query = useQuery({
     queryKey: ["similar-tracks", seedId],
@@ -25,12 +24,7 @@ export default function SimilarPanel({ seedId, onClose }: { seedId: string | num
 
   function playSimilarRadio(startIndex = 0) {
     if (!tracks || tracks.length === 0) return;
-    if (startIndex === 0) {
-      startTrackListRadio(tracks, "Ähnliche Titel");
-      return;
-    }
-    playQueue(tracks, startIndex, "Ähnliche Titel");
-    setRadioActive(true);
+    startTrackListRadio(tracks, "Ähnliche Titel", startIndex, radioHref("song", seedId));
   }
 
   const add = (track: Track) => (

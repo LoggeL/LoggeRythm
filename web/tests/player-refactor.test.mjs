@@ -22,7 +22,9 @@ const { getRecentTracks, pushRecent } = await import("../src/store/playHistory.t
 const { readLocalJsonSnapshot } = await import("../src/hooks/useLocalJson.ts");
 const { api } = await import("../src/lib/api.ts");
 const { reportGraphFailure } = await import("../src/lib/reportGraphFailure.ts");
-const { startTrackRadio } = await import("../src/lib/radio.ts");
+const { startTrackListRadio } = await import("../src/lib/radio.ts");
+const { loadRadio } = await import("../src/lib/radioStation.ts");
+const preview = (song) => loadRadio({ kind: "song", id: song.id }, api, { getQueryData: () => song }, new AbortController().signal);
 const { useToastStore } = await import("../src/store/toast.ts");
 const { clearQueueForUndo, restoreClearedQueue } = await import("../src/components/queue/clearedQueue.ts");
 const { capturePlayerSession, parsePlayerSession, restoredPlayerState } = await import("../src/store/playerSession.ts");
@@ -154,25 +156,28 @@ test("crossfade promotion retains the incoming deck's clock without seeking", ()
   assert.equal(state().seekTo, null);
 });
 
-test("a slower radio start cannot overwrite a newer station", async (t) => {
+test("a slower radio preview cannot overwrite an explicitly selected station", async (t) => {
   const first = deferred();
   const second = deferred();
   t.mock.method(api, "radio", (id) => id === "1" ? first.promise : second.promise);
-  const older = startTrackRadio(track(1));
-  const newer = startTrackRadio(track(2));
+  const older = preview(track(1));
+  const newer = preview(track(2));
   second.resolve([track(3)]);
-  await newer;
+  const fresh = await newer;
+  assert.deepEqual(ids(), []);
+  startTrackListRadio(fresh.tracks, fresh.context, 0, "/radio/song/2");
   first.resolve([track(4)]);
   await older;
   assert.deepEqual(ids(), ["2", "3"]);
   assert.equal(state().radioActive, true);
-  assert.equal(useToastStore.getState().toasts.length, 1);
+  assert.equal(state().radioStation, "/radio/song/2");
+  assert.equal(useToastStore.getState().toasts.length, 0);
 });
 
 test("choosing a track or clearing the queue cancels pending radio ownership", async (t) => {
   const request = deferred();
   t.mock.method(api, "radio", () => request.promise);
-  const pending = startTrackRadio(track(1));
+  const pending = preview(track(1));
   state().playTrack(track(2));
   request.resolve([track(3)]);
   await pending;
@@ -181,8 +186,9 @@ test("choosing a track or clearing the queue cancels pending radio ownership", a
 
   const clearedRequest = deferred();
   api.radio.mock.mockImplementation(() => clearedRequest.promise);
-  const clearedPending = startTrackRadio(track(4));
-  assert.deepEqual(ids(), ["4"]);
+  state().playQueue([track(4), track(6)]);
+  const clearedPending = preview(track(4));
+  assert.deepEqual(ids(), ["4", "6"]);
   state().clearQueue();
   clearedRequest.resolve([track(5)]);
   await clearedPending;
@@ -193,7 +199,7 @@ test("choosing a track or clearing the queue cancels pending radio ownership", a
 test("entering a party cancels pending radio ownership", async (t) => {
   const request = deferred();
   t.mock.method(api, "radio", () => request.promise);
-  const pending = startTrackRadio(track(1));
+  const pending = preview(track(1));
   state().setPartyBridge({ addToQueue() {}, removeAt() {}, reorder() {}, setCurrent() {} });
   state().setPartyQueue([track(2)], 0, [100]);
   request.resolve([track(3)]);
@@ -206,19 +212,17 @@ test("choosing another queued entry cancels a pending radio start", async (t) =>
   state().playQueue([track(1), track(2)]);
   const request = deferred();
   t.mock.method(api, "radio", () => request.promise);
-  const pending = startTrackRadio(track(3));
-  state().appendToQueue([track(2)]);
+  const pending = preview(track(3));
   state().jumpTo(1);
   request.resolve([track(4)]);
   await pending;
-  assert.deepEqual(ids(), ["3", "2"]);
+  assert.deepEqual(ids(), ["1", "2"]);
   assert.equal(state().index, 1);
   assert.equal(state().radioActive, false);
 });
 
 test("advancing within an active station keeps its top-up session valid", () => {
-  state().playQueue([track(1), track(2)]);
-  state().setRadioActive(true);
+  startTrackListRadio([track(1), track(2)], "Chill", 0, "/radio/mood/chill");
   const session = state().radioSession;
   state().next();
   assert.equal(state().index, 1);
@@ -226,25 +230,26 @@ test("advancing within an active station keeps its top-up session valid", () => 
   assert.equal(state().radioActive, true);
 });
 
-test("radio start reports the upstream cause and rejects instead of succeeding silently", async (t) => {
+test("a failed radio preview reports the cause and never interrupts a different station", async (t) => {
+  startTrackListRadio([track(11), track(22)], "Radio", 1, "/radio/song/11");
+  const before = state();
   t.mock.method(api, "radio", async () => { throw new Error("Deezer unavailable"); });
-  const pending = [];
-  t.mock.method(window, "setTimeout", (callback) => pending.push(callback));
-  let inline = [];
-  globalThis.document = { querySelectorAll: () => inline, elementFromPoint: () => inline[0] ?? null };
-  t.after(() => { delete globalThis.document; });
-  const report = async () => {
-    await assert.rejects(startTrackRadio(track(1)), /Deezer unavailable/);
-    pending.splice(0).forEach((callback) => callback());
-    return useToastStore.getState().toasts.map(({ message }) => message);
-  };
-  assert.match((await report()).at(-1), /Deezer unavailable/);
+  await assert.rejects(preview(track(1)), /Deezer unavailable/);
+  assert.equal(state(), before);
+  assert.equal(useToastStore.getState().toasts.length, 0);
+});
 
-  // The song menu shows the message in the player: no second one on top.
-  useToastStore.setState({ toasts: [] });
-  inline = [{ textContent: "Ähnliche Titel konnten nicht geladen werden: Deezer unavailable", contains: () => true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 9, height: 9 }) }];
-  assert.deepEqual(await report(), []);
-  assert.equal(state().radioActive, false);
+test("radio identity survives extension, clear undo and a session reload until another queue plays", () => {
+  startTrackListRadio([track(1), track(2)], "Chill", 0, "/radio/mood/chill");
+  state().appendToQueue([track(3)]);
+  const cleared = clearQueueForUndo();
+  assert.equal(state().radioStation, null);
+  restoreClearedQueue(cleared);
+  assert.equal(state().radioStation, "/radio/mood/chill");
+  const saved = capturePlayerSession(state(), "7");
+  assert.equal(restoredPlayerState(parsePlayerSession(JSON.parse(JSON.stringify(saved)))).radioStation, "/radio/mood/chill");
+  state().playQueue([track(11)], 0, "Chill");
+  assert.equal(state().radioStation, null);
 });
 
 test("party queue index shifts preserve the active entry's clock and pending seek", () => {
@@ -319,8 +324,7 @@ test("undoing a cleared queue brings back the shuffle mode its order belongs to"
 });
 
 test("undoing a cleared queue resumes a running radio station in a fresh session", () => {
-  state().playQueue([track(1), track(2), track(3)], 0, "Radio – Track 1");
-  state().setRadioActive(true);
+  startTrackListRadio([track(1), track(2), track(3)], "Radio – Track 1", 0, "/radio/song/1");
   const cleared = clearQueueForUndo();
   assert.equal(state().radioActive, false);
   const sessionAfterClear = state().radioSession;
@@ -393,6 +397,29 @@ test("fresh shuffle draws the last track first without putting earlier tracks in
   state().toggleShuffle();
   assert.deepEqual(ids(), ["10", ...original.slice(0, -1)]);
   assert.equal(state().index, 0);
+});
+
+test("radio start publishes its tracks, position and station in a single update", () => {
+  const updates = [];
+  const off = usePlayerStore.subscribe(s => updates.push([s.queue[s.index]?.id, s.radioActive, s.radioStation]));
+  try {
+    startTrackListRadio([track(1), track(2)], "Chill", 1, "/radio/mood/chill");
+  } finally {
+    off();
+  }
+  assert.deepEqual(updates, [["2", true, "/radio/mood/chill"]]);
+});
+
+test("remote radio playback forwards the visible queue without claiming the local player", () => {
+  state().playTrack(track(8));
+  const calls = [];
+  state().setRemoteBridge({
+    playQueue: (tracks, index, context) => calls.push([tracks.map(t => t.id), index, context]),
+  });
+  const previous = state();
+  startTrackListRadio([track(1), track(2)], "Chill", 1, "/radio/mood/chill");
+  assert.deepEqual(calls, [[["1", "2"], 1, "Chill"]]);
+  assert.equal(state(), previous);
 });
 
 test("fresh shuffle forwards the full collection in one remote operation and leaves local playback alone", (t) => {

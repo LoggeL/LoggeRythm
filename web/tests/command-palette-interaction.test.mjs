@@ -85,7 +85,6 @@ function setup({ input = "Queen", query = input.trim(), preparing = false, data 
   };
   fixture.navigation = { input, query, openResults: (value) => {fixture.fullSearches.push(value); fixture.history.remember(value);} };
   fixture.player = {
-    radioSession: 0, setRadioActive() {this.radioSession += 1;},
     playQueue: (tracks, index, context) => fixture.played.push({tracks, index, context}),
   };
 }

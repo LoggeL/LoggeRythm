@@ -64,6 +64,7 @@ const stubs = {
     "export const useTrackPlays = (tracks) => {globalThis.__searchScreenFixture.plays = tracks; return {};};",
   ),
   // The library index is the real one, built from the fixture's saved songs.
+  "@/lib/radioStation": new URL("../src/lib/radioStation.ts", import.meta.url).href,
   "@/lib/libraryMatch": new URL("../src/lib/libraryMatch.ts", import.meta.url).href,
   "@/lib/rateLimit": new URL("../src/lib/rateLimit.ts", import.meta.url).href,
   "@/hooks/useLibraryTracks": moduleUrl(
@@ -209,15 +210,13 @@ function screen({
     radioSession: 0,
     queue: [],
     index: -1,
-    setRadioActive(active) {
-      this.radioSession += 1;
-      fixture.radio.push(active);
-    },
     toggle: () => {
       fixture.toggles += 1;
     },
-    playQueue: (tracks, index, title) =>
-      fixture.played.push({ tracks, index, title }),
+    playQueue: (tracks, index, title, radio) => {
+      if (radio) fixture.radio.push(radio.station);
+      fixture.played.push({ tracks, index, title });
+    },
   };
   return renderToStaticMarkup(quickAdd
     ? createElement(PlaylistQuickAdd, { playlistId: "1", existingTrackIds: new Set() })
@@ -522,7 +521,7 @@ test("a library song is not listed again among the catalog songs, and a chosen s
   fixture.trackRows[1].onPlay();
   assert.deepEqual(fixture.played[1].tracks.map(({ id }) => id), ["s2"]);
   assert.equal(fixture.played[1].index, 0);
-  assert.deepEqual(fixture.radio, [true, true]);
+  assert.deepEqual(fixture.radio, ["/radio/song/c2", "/radio/song/s2"]);
   assert.deepEqual(fixture.historyCalls, [["remember", "zulu"], ["remember", "zulu"]]);
 });
 
@@ -545,7 +544,7 @@ test("the library previews five songs in the combined view, ten in the songs fil
   assert.equal(fixture.trackRows.length, 5);
   fixture.trackRows[4].onPlay();
   assert.deepEqual(fixture.played[0].tracks.map(({ id }) => id), ["m4"], "only the chosen match plays");
-  assert.deepEqual(fixture.radio, [true], "its song radio continues after it");
+  assert.deepEqual(fixture.radio, ["/radio/song/m4"], "its song radio continues after it");
   const filtered = screen({ query: "zulu", tab: "track", library: many, data: { track: songs } });
   assert.deepEqual(rowIds(), [...many.slice(0, 10).map(({ id }) => id), "one", "two"]);
   assert.match(filtered, /<h2>Weitere Titel<\/h2>/);

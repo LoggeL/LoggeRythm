@@ -33,6 +33,8 @@ interface TrackRowProps {
   index?: number;
   /** Used instead of single-track playback, e.g. to play the whole list. */
   onPlay?: () => void;
+  /** A seed may already be playing from another list. Start its radio on this page. */
+  inCurrentQueue?: boolean;
   onRemove?: () => void;
   /** Reordering: offered in the overflow menu (and by `dragHandle`). */
   onMoveUp?: () => void;
@@ -63,6 +65,7 @@ function TrackRow({
   track,
   index,
   onPlay,
+  inCurrentQueue = true,
   onRemove,
   onMoveUp,
   onMoveDown,
@@ -75,8 +78,8 @@ function TrackRow({
 }: TrackRowProps) {
   // Two booleans instead of the track itself: a song change then renders the
   // row it leaves and the row it reaches, not the whole list.
-  const isCurrent = usePlayerStore((s) => currentTrack(s)?.id === track.id);
-  const playingThis = usePlayerStore((s) => s.isPlaying && currentTrack(s)?.id === track.id);
+  const isCurrent = usePlayerStore((s) => inCurrentQueue && currentTrack(s)?.id === track.id);
+  const playingThis = usePlayerStore((s) => inCurrentQueue && s.isPlaying && currentTrack(s)?.id === track.id);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggle = usePlayerStore((s) => s.toggle);
 

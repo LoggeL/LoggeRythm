@@ -883,6 +883,10 @@ async function handle(req, res) {
     const shelf = CHART_COLLECTIONS[(pos + CHART_COLLECTIONS.length) % CHART_COLLECTIONS.length];
     return send(res, 200, { id: seg[1], name: shelf.title, cover: shelf.cover, tracks: shelf.tracks });
   }
+  if (is("POST", "/radio/seed")) {
+    const body = await readJson(req);
+    return send(res, 200, pick(hash(body.track_ids.join(",")) % TRACKS.length, Math.min(30, body.limit ?? 30), 11));
+  }
   if (is("GET", "/radio/[^/]+")) return send(res, 200, pick(hash(seg[1]) % TRACKS.length, 12, 11));
   if (is("POST", "/track-plays")) {
     const body = await readJson(req);

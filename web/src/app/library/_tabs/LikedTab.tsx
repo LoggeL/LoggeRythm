@@ -1,12 +1,10 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import QueryState, { type StatefulQuery } from "@/components/browse/QueryState";
 import EmptyState from "@/components/ui/EmptyState";
 import { RowListSkeleton } from "@/components/Skeleton";
 import { DownloadIcon, DownloadedIcon, HeartIcon, RadioIcon, SpinnerIcon } from "@/components/icons";
-import { startSeededRadio } from "@/lib/radio";
 import { usePlaylistOffline } from "@/app/playlist/_components/usePlaylistOffline";
 import OfflineDownloadNotice from "@/app/playlist/_components/OfflineDownloadNotice";
 import type { Track } from "@/types";
@@ -14,29 +12,12 @@ import TabHeader from "./TabHeader";
 import TrackCollection from "./TrackCollection";
 
 function LikedRadioButton({ tracks }: { tracks: Track[] }) {
-  const [starting, setStarting] = useState(false);
   if (tracks.length === 0) return null;
-  async function handleStart() {
-    if (starting) return;
-    setStarting(true);
-    try {
-      await startSeededRadio(tracks, "Lieblingssongs-Radio");
-    } catch {
-      // startSeededRadio already displays toast.error loudly.
-    } finally {
-      setStarting(false);
-    }
-  }
   return (
-    <button
-      type="button"
-      onClick={() => void handleStart()}
-      disabled={starting}
-      className="action-secondary min-h-9 gap-1.5 px-3 text-xs"
-    >
-      {starting ? <SpinnerIcon width={15} height={15} className="animate-spin" /> : <RadioIcon width={15} height={15} />}
-      {starting ? "Startet…" : "Lieblingssongs-Radio"}
-    </button>
+    <Link href="/radio/liked" className="action-secondary min-h-9 gap-1.5 px-3 text-xs">
+      <RadioIcon aria-hidden="true" width={15} height={15} />
+      Lieblingssongs-Radio
+    </Link>
   );
 }
 

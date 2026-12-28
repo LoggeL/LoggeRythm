@@ -7,7 +7,7 @@ type PlayerSnapshot = ReturnType<typeof usePlayerStore.getState>;
 export interface ClearedQueue {
   trackId: string;
   index: number;
-  state: Pick<PlayerSnapshot, "queue" | "origins" | "originalQueue" | "originalOrigins" | "queueContext" | "shuffle">;
+  state: Pick<PlayerSnapshot, "queue" | "origins" | "originalQueue" | "originalOrigins" | "queueContext" | "radioStation" | "shuffle">;
   radioActive: boolean;
 }
 
@@ -29,6 +29,7 @@ export function clearQueueForUndo(): ClearedQueue | null {
       originalQueue: before.originalQueue,
       originalOrigins: before.originalOrigins,
       queueContext: before.queueContext,
+      radioStation: before.radioStation,
       shuffle: before.shuffle,
     },
     radioActive: before.radioActive,
@@ -62,10 +63,10 @@ export function restoreClearedQueue(cleared: ClearedQueue): void {
   }
   usePlayerStore.setState((s) => ({
     ...cleared.state,
+    radioActive: cleared.radioActive,
     awaitingAutoRadio: false,
     autoRadioError: null,
     // Supersede any in-flight Auto-Radio fetch that started while the queue was cleared.
     radioSession: s.radioSession + 1,
   }));
-  if (cleared.radioActive) usePlayerStore.getState().setRadioActive(true);
 }

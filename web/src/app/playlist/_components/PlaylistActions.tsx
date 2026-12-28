@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { playlistExportUrl } from "@/lib/api";
 import { canEditPlaylistTracks, playlistMemberCount } from "@/lib/playlistPermissions";
-import { startSeededRadio } from "@/lib/radio";
+import { radioHref } from "@/lib/radioStation";
 import { usePlayerStore } from "@/store/player";
 import { useDownloadMenuItems } from "@/components/useDownloadMenuItems";
 import {
@@ -124,7 +125,8 @@ export default function PlaylistActions({
   onDeduplicate?: () => void;
   onMoveToFolder: () => void;
 }) {
-  const [startingRadio, setStartingRadio] = useState(false);
+  const router = useRouter();
+  const station = radioHref("playlist", playlist.id);
   const playQueue = usePlayerStore((state) => state.playQueue);
   const tracks = playlist.tracks;
   const isOwner = Boolean(playlist.is_owner);
@@ -146,18 +148,6 @@ export default function PlaylistActions({
     tracks.length > 0,
   );
 
-  async function handleStartRadio() {
-    if (startingRadio || tracks.length === 0) return;
-    setStartingRadio(true);
-    try {
-      await startSeededRadio(tracks, `Radio – ${playlist.name}`);
-    } catch {
-      // startSeededRadio surfaces toast.error loudly.
-    } finally {
-      setStartingRadio(false);
-    }
-  }
-
   const items: CollectionMenuItem[] = [];
   if (filtered) {
     items.push({
@@ -178,11 +168,10 @@ export default function PlaylistActions({
   }
   if (tracks.length > 0) {
     items.push({
-      label: startingRadio ? "Playlist-Radio startet…" : "Playlist-Radio starten",
+      label: "Zum Playlist-Radio",
       icon: <RadioIcon width={18} height={18} />,
-      disabled: startingRadio,
       toolbarAction: "radio",
-      onClick: () => void handleStartRadio(),
+      onClick: () => router.push(station),
     });
   }
   if (canEdit && tracks.length > 1 && onDeduplicate) {
@@ -233,17 +222,15 @@ export default function PlaylistActions({
       <PlayCollectionButton tracks={displayedTracks} context={playbackContext} />
       <ShuffleCollectionButton tracks={displayedTracks} context={playbackContext} smart={smartShuffle} />
       {tracks.length > 0 && (
-        <button
+        <Link
           data-action="radio"
-          type="button"
-          onClick={() => void handleStartRadio()}
-          disabled={startingRadio}
-          aria-label="Playlist-Radio starten"
-          title="Playlist-Radio starten"
+          href={station}
+          aria-label="Zum Playlist-Radio"
+          title="Zum Playlist-Radio"
           className={`action-icon h-11 w-11 ${styles.radio}`}
         >
-          {startingRadio ? <SpinnerIcon width={20} height={20} className="animate-spin" /> : <RadioIcon width={20} height={20} />}
-        </button>
+          <RadioIcon width={20} height={20} />
+        </Link>
       )}
       {offline.supported && tracks.length > 0 && <OfflineButton offline={offline} filtered={filtered} />}
       {(isOwner || isCollaborator) && (

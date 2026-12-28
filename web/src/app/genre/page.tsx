@@ -17,7 +17,6 @@ import Cover from "@/components/ui/Cover";
 import EmptyState from "@/components/ui/EmptyState";
 import SectionHeader from "@/components/ui/SectionHeader";
 import { GenreStations, MoodStations, OnAirStatus, PersonalStations } from "@/components/radio/RadioStations";
-import { useRadioStations } from "@/components/radio/useRadioStations";
 import type { Genre, PlaylistSummary } from "@/types";
 import { discoverPlaylistsQuery } from "./discoverPlaylists";
 
@@ -27,8 +26,6 @@ import { discoverPlaylistsQuery } from "./discoverPlaylists";
  * the Android app, where Radio is part of Entdecken and not a tab of its own.
  */
 export default function DiscoverPage() {
-  // First hook: the station start lock and failure live with the page.
-  const radio = useRadioStations();
   // A link to a shelf (/genre#stimmungen, or the old /radio) lands on it. The
   // app scrolls its own main column and resets it on every page change, so the
   // browser's fragment scroll alone never reaches the section. An unknown
@@ -49,7 +46,7 @@ export default function DiscoverPage() {
     <div className={`flex flex-col gap-9 md:gap-11 ${cardStyles.singleLineCaptions}`}>
       <header>
         <h1 className="page-title">Entdecken</h1>
-        <OnAirStatus radio={radio} />
+        <OnAirStatus />
         <nav aria-label="Bereiche auf dieser Seite" className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 py-1 sm:mx-0 sm:flex-wrap sm:px-0">
           <a href="#fuer-dich" className="filter-chip shrink-0 max-sm:min-h-11">Für dich</a>
           <a href="#stimmungen" className="filter-chip shrink-0 max-sm:min-h-11">Stimmungen</a>
@@ -60,12 +57,8 @@ export default function DiscoverPage() {
         </nav>
       </header>
 
-      <div className="sr-only" role="status" aria-live="polite">
-        {radio.startingKey !== null ? "Radio wird gestartet. Bitte einen Moment warten." : ""}
-      </div>
-
-      <PersonalStations radio={radio} />
-      <MoodStations radio={radio} />
+      <PersonalStations />
+      <MoodStations />
 
       <section id="charts" aria-labelledby="charts-title" aria-busy={collections.isLoading} className="scroll-mt-20">
         <SectionHeader id="charts-title" title="Charts" />
@@ -158,7 +151,7 @@ export default function DiscoverPage() {
         </QueryState>
       </section>
 
-      <GenreStations radio={radio} genres={genres} />
+      <GenreStations genres={genres} />
     </div>
   );
 }

@@ -81,7 +81,6 @@ const stubs = {
   "@/components/icons": moduleUrl(
     `export function HeartIcon() { return null; } export const CloseIcon = HeartIcon; export const RefreshIcon = HeartIcon; export const DownloadIcon = HeartIcon; export const DownloadedIcon = HeartIcon; export const PlayIcon = HeartIcon; export const PlusIcon = HeartIcon; export const LibraryIcon = HeartIcon; export const ShuffleIcon = HeartIcon; export const SearchIcon = HeartIcon; export const ClockIcon = HeartIcon; export const UserIcon = HeartIcon; export const UsersIcon = HeartIcon; export const SpinnerIcon = HeartIcon; export const RadioIcon = HeartIcon; export const ChevronDownIcon = HeartIcon; export const EditIcon = HeartIcon; export const FolderIcon = HeartIcon; export const MoreIcon = HeartIcon; export const TrashIcon = HeartIcon;`,
   ),
-  "@/lib/radio": moduleUrl(`export const startSeededRadio = async () => {};`),
   "@/app/playlist/_components/usePlaylistOffline": moduleUrl(
     `export const usePlaylistOffline = () => ({ supported: false, downloaded: false, pending: null, progress: null, sizePreviewBytes: null, toggle() {} });`,
   ),

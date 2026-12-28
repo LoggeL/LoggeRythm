@@ -26,6 +26,7 @@ export interface PlayerSessionSnapshot {
   currentTime: number;
   shuffle: boolean;
   radioActive: boolean;
+  radioStation?: string | null;
 }
 
 /** The slice of the player store a snapshot is taken from. */
@@ -39,6 +40,7 @@ export interface PlayerSessionSource {
   currentTime: number;
   shuffle: boolean;
   radioActive: boolean;
+  radioStation?: string | null;
   partyBridge: object | null;
   remoteBridge?: object | null;
 }
@@ -74,6 +76,7 @@ export function capturePlayerSession(
     currentTime: state.currentTime,
     shuffle: state.shuffle,
     radioActive: state.radioActive,
+    ...(state.radioActive && state.radioStation ? { radioStation: state.radioStation } : {}),
   };
 }
 
@@ -182,6 +185,10 @@ export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
   if (typeof currentTime !== "number" || !Number.isFinite(currentTime) || currentTime < 0) {
     throw invalid(`"currentTime" muss eine nicht negative Zahl sein, gefunden: ${JSON.stringify(currentTime)}.`);
   }
+  const station = raw.radioStation;
+  if (station != null && (typeof station !== "string" || !station.startsWith("/radio/") || !radioActive)) {
+    throw invalid('Die gespeicherte Radiostation ist ungültig.');
+  }
   if (typeof shuffle !== "boolean" || typeof radioActive !== "boolean") {
     throw invalid('"shuffle" und "radioActive" müssen Wahrheitswerte sein.');
   }
@@ -197,6 +204,7 @@ export function parsePlayerSession(value: unknown): PlayerSessionSnapshot {
     currentTime,
     shuffle,
     radioActive,
+    ...(station ? { radioStation: station } : {}),
   };
 }
 
@@ -215,6 +223,7 @@ export function restoredPlayerState(snapshot: PlayerSessionSnapshot) {
     index: snapshot.index,
     shuffle: snapshot.shuffle,
     radioActive: snapshot.radioActive,
+    radioStation: snapshot.radioStation ?? null,
     isPlaying: false,
     isBuffering: false,
     error: null,
