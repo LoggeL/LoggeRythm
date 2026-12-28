@@ -119,8 +119,7 @@ def _decode(
         except _InvalidSegment as exc:
             # A repeated chant can exhaust the decoder again in one half.
             # Keep good siblings and avoid recursion into tiny fragments.
-            minimum = 4 if splits_left == 2 else 8
-            if splits_left <= 0 or end - start < minimum * ASR_SR:
+            if splits_left <= 0 or end - start < 4 * ASR_SR:
                 raise KaraokeTranscriptionError(
                     f"Invalid vocal recognition at {start / ASR_SR:.2f}s: {exc}"
                 ) from exc

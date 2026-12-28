@@ -157,6 +157,25 @@ class VocalRecognitionTests(unittest.TestCase):
             [[24, 24], [12, 12], [6, 6]],
         )
 
+    def test_short_gap_recheck_can_repair_one_truncated_half(self):
+        samples = np.zeros(13 * SR, np.float32)
+        session = Mock()
+        session.run.side_effect = Truncated()
+        session.run_batch.side_effect = [
+            [result("Anfang"), Truncated()],
+            [result("Mitte"), result("Ende")],
+        ]
+        words = asr._decode(session, samples, [(3 * SR, 13 * SR)], Truncated)
+        self.assertEqual([w["text"] for w in words], ["Anfang", "Mitte", "Ende"])
+        self.assertEqual([w["t"] for w in words], [3.1, 8.1, 10.6])
+        self.assertEqual(
+            [
+                [len(chunk) / SR for chunk in c.args[0]]
+                for c in session.run_batch.call_args_list
+            ],
+            [[5, 5], [2.5, 2.5]],
+        )
+
     def test_repair_budget_is_bounded_even_for_long_windows(self):
         session = Mock()
         session.run.side_effect = Truncated()
@@ -168,9 +187,10 @@ class VocalRecognitionTests(unittest.TestCase):
         self.assertEqual(session.run_batch.call_count, 2)
 
     def test_real_decode_failures_are_not_replaced_with_partial_output(self):
-        for second in (
-            [result(), Truncated()],
-            [SimpleNamespace(words=[], text="")] * 2,
+        for seconds, second, attempts in (
+            (7, [result(), Truncated()], 1),
+            (8, [result(), Truncated()], 2),
+            (8, [SimpleNamespace(words=[], text="")] * 2, 1),
         ):
             session = Mock()
             session.run.side_effect = Truncated()
@@ -178,11 +198,11 @@ class VocalRecognitionTests(unittest.TestCase):
             with self.assertRaises(KaraokeTranscriptionError):
                 asr._decode(
                     session,
-                    np.zeros(8 * SR, np.float32),
-                    [(0, 8 * SR)],
+                    np.zeros(seconds * SR, np.float32),
+                    [(0, seconds * SR)],
                     Truncated,
                 )
-            self.assertEqual(session.run_batch.call_count, 1)
+            self.assertEqual(session.run_batch.call_count, attempts)
         session.run_batch.return_value = [result(), RuntimeError("model error")]
         with self.assertRaisesRegex(RuntimeError, "model error"):
             asr._decode(

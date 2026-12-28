@@ -79,8 +79,8 @@ describes supported inference precisions.
 The recognizer packs active regions at 16 kHz, keeping a map to the original
 clock. It cuts near low-energy frames around 24 seconds, caps windows at
 28 seconds and processes up to eight together. A truncated or invalid
-window of at least four seconds is split in two. A damaged half of at
-least eight seconds can be split again. Valid siblings and intentional
+window of at least four seconds is split in two. A damaged half can be
+split once more at the same minimum length. Valid siblings and intentional
 repetitions stay intact. A run of 32 identical consecutive tokens triggers
 the same check even with plausible timestamps. If repair fails, the
 previous text is preserved.
