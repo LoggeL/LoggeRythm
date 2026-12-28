@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ASR_SR, KaraokeTranscriptionError, model_path
+from . import ASR_SR, KaraokeTranscriptionError, model_path, recognition_backend
 
 log = logging.getLogger(__name__)
 _BATCH = 8
@@ -131,6 +131,7 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
         raise KaraokeTranscriptionError(
             "Expected finite, non-empty mono vocals at 16 kHz"
         )
+    backend = recognition_backend()
     path = model_path()
     if not path or not Path(path).is_file():
         raise KaraokeTranscriptionError(
@@ -143,20 +144,28 @@ def recognize(audio: np.ndarray, *, threads: int) -> list[dict[str, Any]]:
             f"Local transcribe.cpp binding unavailable: {exc}"
         ) from exc
 
+    if not transcribe_cpp.backend_available(backend):
+        raise KaraokeTranscriptionError(
+            f"The configured {backend} backend is unavailable. Check the native "
+            "provider and device access for KARAOKE_ASR_BACKEND."
+        )
     spans = windows(audio)
     words = []
-    with (
-        transcribe_cpp.Model(path, backend="cpu") as model,
-        model.session(n_threads=threads) as session,
-    ):
-        for i in range(0, len(spans), _BATCH):
-            words.extend(
-                _decode(
-                    session,
-                    audio,
-                    spans[i : i + _BATCH],
-                    transcribe_cpp.OutputTruncated,
-                    retry=True,
-                )
+    with transcribe_cpp.Model(path, backend=backend) as model:
+        if model.device.kind != backend:
+            raise KaraokeTranscriptionError(
+                f"Requested {backend} recognition, loaded {model.device.kind}"
             )
+        log.info("Vocal recognition on %s (%s)", backend, model.device.description)
+        with model.session(n_threads=threads) as session:
+            for i in range(0, len(spans), _BATCH):
+                words.extend(
+                    _decode(
+                        session,
+                        audio,
+                        spans[i : i + _BATCH],
+                        transcribe_cpp.OutputTruncated,
+                        retry=True,
+                    )
+                )
     return words

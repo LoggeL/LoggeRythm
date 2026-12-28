@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -23,6 +25,39 @@ def result(text="Test", a=100, b=400):
 
 
 class VocalRecognitionTests(unittest.TestCase):
+    def test_device_is_explicit_and_unavailable_gpu_is_never_silently_replaced(self):
+        audio = np.zeros(SR, dtype="f4")
+        binding = Mock(OutputTruncated=Truncated)
+        with (
+            patch.dict("os.environ", {"KARAOKE_ASR_BACKEND": "auto"}),
+            patch.dict(sys.modules, {"transcribe_cpp": binding}),
+            patch.object(asr, "model_path", return_value=__file__),
+        ):
+            with self.assertRaisesRegex(KaraokeTranscriptionError, "cpu or vulkan"):
+                asr.recognize(audio, threads=2)
+            os.environ["KARAOKE_ASR_BACKEND"] = "vulkan"
+            binding.backend_available.return_value = False
+            with self.assertRaisesRegex(KaraokeTranscriptionError, "unavailable"):
+                asr.recognize(audio, threads=2)
+            binding.Model.assert_not_called()
+            binding.backend_available.return_value = True
+            with patch.object(binding, "Model") as factory:
+                model = factory.return_value.__enter__.return_value
+                model.device.kind = "cpu"
+                with self.assertRaisesRegex(KaraokeTranscriptionError, "loaded cpu"):
+                    asr.recognize(audio, threads=2)
+                factory.assert_called_once_with(__file__, backend="vulkan")
+                model.session.assert_not_called()
+                session = model.session.return_value.__enter__.return_value
+                session.run.return_value = result()
+                model.device.kind = "vulkan"
+                self.assertEqual(asr.recognize(audio, threads=2)[0]["text"], "Test")
+                model.session.assert_called_once_with(n_threads=2)
+                os.environ.pop("KARAOKE_ASR_BACKEND")
+                model.device.kind = "cpu"
+                asr.recognize(audio, threads=2)
+                factory.assert_called_with(__file__, backend="cpu")
+
     def test_partition_covers_every_sample_once_even_around_thresholds(self):
         for size in (
             1,

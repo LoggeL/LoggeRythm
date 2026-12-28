@@ -65,6 +65,7 @@ Tests: `cd api && .venv/bin/python -m unittest discover -s tests`. The OpenAPI c
 | `SPOTIFY_CLIENT_ID` / `_SECRET` | — | Enables Spotify import |
 | `SPOTIFY_RESOLVE_LIMIT` / `SPOTIFY_IMPORT_JOB_LIMIT` | `200` / `10000` | Track caps for sync resolve and import jobs |
 | `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` in Docker | Local Cohere Transcribe 2 model for lyrics and karaoke |
+| `KARAOKE_ASR_BACKEND` | `cpu` | Use `vulkan` only with the [Radeon build and render device](docs/VOCAL_RECOGNITION.md#optional-radeon-build) |
 | `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` in Docker | UVR-MDX-NET-Inst_HQ_4 for recognition when no stem exists |
 | `GROQ_API_KEY` | — | Optional translation and prompt mixes |
 | `GROQ_TRANSLATION_MODEL` | `openai/gpt-oss-120b` | Groq chat model for line-by-line lyrics translation (needs `GROQ_API_KEY`) |

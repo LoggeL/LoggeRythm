@@ -1,0 +1,14 @@
+# Optional AMD64 runtime for a host with a Vulkan-capable Radeon and
+# an explicitly passed render node. Build after the normal karaoke image.
+ARG APP_IMAGE=loggerythm:cpu
+FROM $APP_IMAGE
+RUN test -s /opt/asr/vocals.gguf \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo 'transcribe-cpp-native==0.6.0 --hash=sha256:3e3bad2ba39de3ba6ebd3e9bee2a7a8bc50cf90e016394ba5be4d9703af90fbb' \
+       | pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /dev/stdin
+# Discover the pinned Vulkan provider and restrict it to the Radeon driver.
+ENV TRANSCRIBE_LIBRARY="" KARAOKE_ASR_BACKEND=vulkan \
+    VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
+RUN test -r "$VK_DRIVER_FILES" && python -c 'import transcribe_cpp'

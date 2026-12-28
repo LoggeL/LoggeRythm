@@ -57,6 +57,7 @@ read existing lyrics but cannot generate new local transcriptions.
 | Variable | Docker default |
 | --- | --- |
 | `KARAOKE_ASR_MODEL` | `/opt/asr/vocals.gguf` |
+| `KARAOKE_ASR_BACKEND` | `cpu`, or `vulkan` in the optional Radeon image |
 | `KARAOKE_LYRICS_SEPARATOR` | `/opt/asr/inst.xml` with adjacent `inst.bin` |
 | `TRANSCRIBE_LIBRARY` | `/opt/asr/lib/libtranscribe.so` |
 | `PYTHONPATH` | `/opt/asr/python` |
@@ -83,6 +84,29 @@ Unsupported shapes and processors use GGML. Set `LGR_ASR_DISABLE_VNNI=1`
 before starting a process to benchmark GGML on the same host. Leave it
 unset for normal operation. A different accumulation order can change
 individual tokens.
+
+### Optional Radeon build
+
+The standard image runs without GPU access. On Linux x86-64, a container
+with explicit access to a Radeon render node can use the separate
+[Vulkan provider](https://pypi.org/project/transcribe-cpp-native/0.6.0/).
+The following smoke test needs no account, network or music.
+
+```sh
+docker build -t loggerythm:cpu .
+docker build -f docker/Dockerfile.radeon -t loggerythm:radeon .
+docker run --rm --network none --device /dev/dri/renderD128 \
+  --entrypoint python loggerythm:radeon -c \
+  'import transcribe_cpp as t; print([d.description for d in t.backends()]); assert t.backend_available("vulkan")'
+```
+
+Use the render node matching the host. For a full benchmark, add the same
+device mapping to the `fast` and `lyrics` commands below and substitute the
+Radeon image. Only the recognizer uses Vulkan. The separator still uses
+the CPU. A missing device or unexpected backend fails the request. The
+Radeon image loads the wheel provider instead of the CPU library with the
+custom kernel. Use the standard image for the CPU controls and on services
+where a render node cannot be assigned.
 
 ## Reproduce a comparison
 

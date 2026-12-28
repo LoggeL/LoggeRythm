@@ -208,6 +208,8 @@ def transcribe_file(path: str, *, deezer_id: str, stem: bool, job: Job) -> list[
                 "TMPDIR",
                 "TRANSCRIBE_LIBRARY",
                 "KARAOKE_ASR_MODEL",
+                "KARAOKE_ASR_BACKEND",
+                "VK_DRIVER_FILES",
                 "LGR_ASR_DISABLE_VNNI",
                 "KARAOKE_LYRICS_SEPARATOR",
                 "TORCH_HOME",

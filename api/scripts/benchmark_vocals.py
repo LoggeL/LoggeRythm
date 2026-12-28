@@ -175,6 +175,8 @@ def main() -> None:
     if args.score_truncated and args.mode != "stock":
         parser.error("Only stock mode can score truncated outputs")
     if args.mode in {"stock", "control", "batched"}:
+        if os.environ.get("KARAOKE_ASR_BACKEND", "cpu").strip().lower() != "cpu":
+            parser.error("Use a CPU image for the stock, control and batched modes")
         os.environ["LGR_ASR_DISABLE_VNNI"] = "1"
     elif "LGR_ASR_DISABLE_VNNI" in os.environ:
         parser.error(
@@ -182,7 +184,7 @@ def main() -> None:
         )
     os.environ["OPENVINO_TELEMETRY_OPTOUT"] = "1"
 
-    from app.services.karaoke import ASR_SR, asr
+    from app.services.karaoke import ASR_SR, asr, recognition_backend
 
     if args.mode in {"control", "serial"}:
         asr._BATCH = 1
@@ -211,6 +213,7 @@ def main() -> None:
         json.dumps(
             {
                 "mode": args.mode,
+                "backend": recognition_backend(),
                 "threads": args.threads,
                 "summary": summarize(rows),
                 "rows": rows,
