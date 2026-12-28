@@ -82,8 +82,12 @@ clock. It cuts near low-energy frames around 24 seconds, caps windows at
 window of at least four seconds is split in two. A damaged half can be
 split once more at the same minimum length. Valid siblings and intentional
 repetitions stay intact. A run of 32 identical consecutive tokens triggers
-the same check even with plausible timestamps. If repair fails, the
-previous text is preserved.
+the same check even with plausible timestamps. If both splits still
+produce more than 45 alphanumeric characters per second without any word
+times in a section of at least four seconds, the worker tries one final
+batch of up to five equal slices. This changes where a beat falls relative
+to the cut. Every slice must return valid timed words. If any repair
+fails, the previous text is preserved.
 
 Two adjacent windows can both miss part of the same sung phrase. After
 decoding, the same session checks at most two internal gaps of 8 to 28

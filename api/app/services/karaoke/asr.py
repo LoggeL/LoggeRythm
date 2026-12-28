@@ -55,6 +55,10 @@ class _InvalidSegment(KaraokeTranscriptionError):
     """A local decode failure eligible for a shorter re-decode."""
 
 
+class _UntimedLoop(_InvalidSegment):
+    """Text far denser than speech with no CTC alignment."""
+
+
 def _word_key(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
@@ -62,6 +66,8 @@ def _word_key(text: str) -> str:
 def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
     duration = (end - start) / ASR_SR
     if not result.words and result.text.strip():
+        if len(_word_key(result.text)) > 45 * duration:
+            raise _UntimedLoop("Runaway text without word timestamps")
         raise _InvalidSegment("Decoded text has no word timestamps")
     if len(result.words) > 16 + 12 * duration:
         raise _InvalidSegment("Implausible word density")
@@ -92,6 +98,37 @@ def _words(result: Any, start: int, end: int) -> list[dict[str, Any]]:
     return out
 
 
+def _recover_untimed_loop(
+    session: Any,
+    audio: np.ndarray,
+    start: int,
+    end: int,
+    truncated: type[Exception],
+) -> list[dict[str, Any]]:
+    """One bounded batch on a different grid for a runaway chant."""
+    # A quiet cut can land on the same beat at every recursion. Use
+    # equal spans of about two seconds here, without more recursion.
+    count = min(5, math.ceil((end - start) / (2.5 * ASR_SR)))
+    edges = [start + (end - start) * i // count for i in range(count + 1)]
+    spans = list(zip(edges[:-1], edges[1:], strict=True))
+    results = session.run_batch(
+        [audio[a:b] for a, b in spans], timestamps="word", return_exceptions=True
+    )
+    out = []
+    for (a, b), result in zip(spans, results, strict=True):
+        if isinstance(result, truncated):
+            raise KaraokeTranscriptionError(
+                "Token budget exhausted on short chant"
+            ) from result
+        if isinstance(result, Exception):
+            raise result
+        words = _words(result, a, b)
+        if not words:
+            raise KaraokeTranscriptionError("Untimed chant still missing word times")
+        out.extend(words)
+    return out
+
+
 def _decode(
     session: Any,
     audio: np.ndarray,
@@ -119,6 +156,18 @@ def _decode(
         except _InvalidSegment as exc:
             # A repeated chant can exhaust the decoder again in one half.
             # Keep good siblings and avoid recursion into tiny fragments.
+            if (
+                splits_left == 0
+                and isinstance(exc, _UntimedLoop)
+                and end - start >= 4 * ASR_SR
+            ):
+                log.info(
+                    "Checking untimed chant at %.2fs on short even cuts", start / ASR_SR
+                )
+                words.extend(
+                    _recover_untimed_loop(session, audio, start, end, truncated)
+                )
+                continue
             if splits_left <= 0 or end - start < 4 * ASR_SR:
                 raise KaraokeTranscriptionError(
                     f"Invalid vocal recognition at {start / ASR_SR:.2f}s: {exc}"

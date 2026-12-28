@@ -157,6 +157,61 @@ class VocalRecognitionTests(unittest.TestCase):
             [[24, 24], [12, 12], [6, 6]],
         )
 
+    def test_runaway_text_without_times_gets_one_uniform_short_batch(self):
+        session = Mock()
+        runaway = SimpleNamespace(words=[], text="ta " * 220)
+        session.run.side_effect = Truncated()
+        session.run_batch.side_effect = [
+            [result("Intro"), runaway],
+            [runaway, result("Ende")],
+            [result("La"), result("La"), result("La")],
+        ]
+        words = asr._decode(
+            session, np.zeros(24 * SR, np.float32), [(0, 24 * SR)], Truncated
+        )
+        self.assertEqual(
+            [w["text"] for w in words], ["Intro", "La", "La", "La", "Ende"]
+        )
+        self.assertEqual([w["t"] for w in words], [0.1, 12.1, 14.1, 16.1, 18.1])
+        self.assertEqual(
+            [len(chunk) for chunk in session.run_batch.call_args.args[0]], [2 * SR] * 3
+        )
+
+    def test_final_short_batch_rejects_missing_or_broken_parts(self):
+        runaway = SimpleNamespace(words=[], text="ta " * 220)
+        for bad in (
+            SimpleNamespace(words=[], text=""),
+            runaway,
+            Truncated(),
+            result(b=5000),
+        ):
+            with self.subTest(bad=bad):
+                session = Mock()
+                session.run.return_value = runaway
+                session.run_batch.return_value = [result("La"), bad, result("La")]
+                with self.assertRaises(KaraokeTranscriptionError):
+                    asr._decode(
+                        session,
+                        np.zeros(6 * SR, np.float32),
+                        [(0, 6 * SR)],
+                        Truncated,
+                        splits_left=0,
+                    )
+                self.assertEqual(session.run_batch.call_count, 1)
+
+    def test_short_untimed_text_is_not_a_runaway_loop(self):
+        session = Mock()
+        session.run.return_value = SimpleNamespace(words=[], text="without times")
+        with self.assertRaisesRegex(KaraokeTranscriptionError, "no word timestamps"):
+            asr._decode(
+                session,
+                np.zeros(6 * SR, np.float32),
+                [(0, 6 * SR)],
+                Truncated,
+                splits_left=0,
+            )
+        session.run_batch.assert_not_called()
+
     def test_short_gap_recheck_can_repair_one_truncated_half(self):
         samples = np.zeros(13 * SR, np.float32)
         session = Mock()
